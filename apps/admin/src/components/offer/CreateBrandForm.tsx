@@ -38,6 +38,7 @@ import {
 import {
   policyTermsMapFromCategoryList,
   resolveConfiguredOfferPolicyTerms,
+  resolveOfferGoGoCashCategoryName,
 } from "@/lib/offerPolicyTerms";
 import {
   DEFAULT_OFFER_DISPLAY_TAGS,
@@ -413,20 +414,22 @@ export default function CreateBrandForm() {
     return out;
   }, [categoriesSortedForTags]);
 
-  const policyCategoriesSorted = useMemo(
-    () => [...policyCategories].sort((a, b) => a.name.localeCompare(b.name)),
-    [policyCategories],
+  // #724: policy always follows the GoGoCash brand category (the one the
+  // operator picks in Brand category); there is no separate policy-category
+  // picker. "" resolves the automatic (brand-category) policy.
+  const gogocashPolicyCategoryName = resolveOfferGoGoCashCategoryName(
+    offerDisplayTags.brand_category_label,
+    CREATE_BRAND_INITIAL_CATEGORY,
   );
-
   const configuredTemplateTerms = useMemo(
     () =>
       resolveConfiguredOfferPolicyTerms(
-        policyCategoryId,
-        CREATE_BRAND_INITIAL_CATEGORY,
+        "",
+        gogocashPolicyCategoryName,
         policyCategories,
         policiesList,
       ),
-    [policyCategoryId, policyCategories, policiesList],
+    [gogocashPolicyCategoryName, policyCategories, policiesList],
   );
   const effectiveTemplateTerms = templateTermsTouched
     ? templateTerms
@@ -581,8 +584,10 @@ export default function CreateBrandForm() {
     });
     formData.append("offer_display_tags", JSON.stringify(normalizedDisplayTags));
     formData.append(
+      // #724: template = automatic ("") → policy follows the GoGoCash brand
+      // category; only "custom" persists a non-empty policy_category_id.
       "policy_category_id",
-      policyMode === "custom" ? CUSTOM_POLICY_CATEGORY_ID : policyCategoryId,
+      policyMode === "custom" ? CUSTOM_POLICY_CATEGORY_ID : "",
     );
     formData.append(
       "custom_terms",
@@ -1667,39 +1672,14 @@ export default function CreateBrandForm() {
             <div className="space-y-3 border-t border-gray-200 pt-4 dark:border-gray-600">
               <FieldLabel
                 label="Which category policy applies"
-                description="Pick the category whose terms you configured under Policy Management. “Automatic” uses this offer’s own category label."
+                description="Uses the GoGoCash brand category's policy. Set the category in Brand category above, or switch to Custom Writing for bespoke terms."
               />
-              <select
-                id="create-brand-policy-category"
-                className="w-full max-w-xl rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-                value={policyCategoryId}
-                onChange={(e) => {
-                  const nextCategoryId = e.target.value;
-                  setPolicyCategoryId(nextCategoryId);
-                  setTemplateTermsTouched(false);
-                  setTemplateTerms(
-                    resolveConfiguredOfferPolicyTerms(
-                      nextCategoryId,
-                      CREATE_BRAND_INITIAL_CATEGORY,
-                      policyCategories,
-                      policiesList,
-                    ),
-                  );
-                }}
-              >
-                <option value="">
-                  Automatic — use offer category ({CREATE_BRAND_INITIAL_CATEGORY})
-                </option>
-                {policyCategoriesSorted.map((cat) => {
-                  const hasPolicy = Boolean(policiesList[cat._id]?.trim());
-                  return (
-                    <option key={cat._id} value={cat._id}>
-                      {cat.name}
-                      {hasPolicy ? " — T&C configured" : " — no T&C yet"}
-                    </option>
-                  );
-                })}
-              </select>
+              <p className="text-sm text-gray-700 dark:text-gray-300">
+                Follows the GoGoCash brand category:{" "}
+                <span className="font-medium">
+                  {gogocashPolicyCategoryName || "—"}
+                </span>
+              </p>
 
               {!configuredTemplateTerms ? (
                 <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">

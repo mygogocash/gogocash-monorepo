@@ -33,7 +33,7 @@ describe("CreateBrandForm — Cashback tracking period section", () => {
   it("submit FormData appends tracking_period_mode always and day counts only in manual mode", () => {
     const handler = formSource.slice(
       formSource.indexOf("const handleSubmit"),
-      formSource.indexOf("const handleSubmit") + 5500,
+      formSource.indexOf("const handleSubmit") + 6500,
     );
     expect(handler).toContain('formData.append("tracking_period_mode"');
     expect(handler).toMatch(
@@ -44,7 +44,7 @@ describe("CreateBrandForm — Cashback tracking period section", () => {
   it("submit FormData always appends flow_type and both subtitles", () => {
     const handler = formSource.slice(
       formSource.indexOf("const handleSubmit"),
-      formSource.indexOf("const handleSubmit") + 5500,
+      formSource.indexOf("const handleSubmit") + 6500,
     );
     expect(handler).toContain('formData.append("flow_type"');
     expect(handler).toContain(

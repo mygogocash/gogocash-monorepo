@@ -742,7 +742,6 @@ const FormOffer = ({
     note_to_user: string;
   } | null>(null);
   const [policySaveError, setPolicySaveError] = useState<string | null>(null);
-  const [templatePolicyCategoryId, setTemplatePolicyCategoryId] = useState("");
   const [templateTermsDraft, setTemplateTermsDraft] = useState("");
   const [templateTermsTouched, setTemplateTermsTouched] = useState(false);
   const [customWritingDraft, setCustomWritingDraft] = useState("");
@@ -763,10 +762,10 @@ const FormOffer = ({
   const beginEditPolicy = () => {
     const mode = inferOfferPolicyMode(form.policy_category_id);
     const savedTerms = form.custom_terms ?? "";
-    const nextTemplateCategoryId =
-      mode === "template" ? (form.policy_category_id ?? "") : "";
+    // #724: template policy always follows the GoGoCash brand category
+    // (automatic, ""); there is no per-offer policy-category picker anymore.
     const configuredTerms = resolveConfiguredOfferPolicyTerms(
-      nextTemplateCategoryId,
+      "",
       gogocashPolicyCategoryName,
       policyCategories,
       policiesList,
@@ -776,7 +775,6 @@ const FormOffer = ({
       custom_terms: savedTerms,
       note_to_user: form.note_to_user ?? "",
     });
-    setTemplatePolicyCategoryId(nextTemplateCategoryId);
     setTemplateTermsTouched(false);
     setTemplateTermsDraft(
       mode === "template" ? savedTerms || configuredTerms : configuredTerms,
@@ -798,7 +796,6 @@ const FormOffer = ({
     if (nextMode === currentMode) return;
 
     if (nextMode === "custom") {
-      setTemplatePolicyCategoryId(form.policy_category_id ?? "");
       setTemplateTermsDraft(form.custom_terms ?? "");
       setForm((prev) => ({
         ...prev,
@@ -808,34 +805,19 @@ const FormOffer = ({
       return;
     }
 
+    // Template mode = automatic: the policy category is always the GoGoCash
+    // brand category ("" resolves it), so there is no category to pick.
     setCustomWritingDraft(form.custom_terms ?? "");
     const configuredTerms = resolveConfiguredOfferPolicyTerms(
-      templatePolicyCategoryId,
+      "",
       gogocashPolicyCategoryName,
       policyCategories,
       policiesList,
     );
     setForm((prev) => ({
       ...prev,
-      policy_category_id: templatePolicyCategoryId,
+      policy_category_id: "",
       custom_terms: templateTermsDraft || configuredTerms,
-    }));
-  };
-
-  const changeTemplatePolicyCategory = (categoryId: string) => {
-    const configuredTerms = resolveConfiguredOfferPolicyTerms(
-      categoryId,
-      gogocashPolicyCategoryName,
-      policyCategories,
-      policiesList,
-    );
-    setTemplatePolicyCategoryId(categoryId);
-    setTemplateTermsTouched(false);
-    setTemplateTermsDraft(configuredTerms);
-    setForm((prev) => ({
-      ...prev,
-      policy_category_id: categoryId,
-      custom_terms: configuredTerms,
     }));
   };
 
@@ -865,15 +847,20 @@ const FormOffer = ({
 
   const savePolicyEdit = async () => {
     if (!form.id) return;
-    const policyTermsToSave =
-      inferOfferPolicyMode(form.policy_category_id) === "template"
-        ? effectiveTemplateTerms
-        : (form.custom_terms ?? "");
+    const isCustom = inferOfferPolicyMode(form.policy_category_id) === "custom";
+    const policyTermsToSave = isCustom
+      ? (form.custom_terms ?? "")
+      : effectiveTemplateTerms;
+    // #724: only two persisted policy states remain — "custom" or "" (automatic,
+    // follows the GoGoCash brand category). Any legacy explicit category id
+    // collapses to "" here, so saving a brand unifies its policy with its
+    // browse category.
+    const savedPolicyCategoryId = isCustom ? CUSTOM_POLICY_CATEGORY_ID : "";
     setSavingPolicy(true);
     setPolicySaveError(null);
     try {
       const fd = new FormData();
-      fd.append("policy_category_id", form.policy_category_id ?? "");
+      fd.append("policy_category_id", savedPolicyCategoryId);
       fd.append("custom_terms", policyTermsToSave);
       fd.append("note_to_user", form.note_to_user ?? "");
       await client.patch(`/admin/update-offer/${form.id}`, fd, {
@@ -887,12 +874,16 @@ const FormOffer = ({
         ...prev,
         snapshot: {
           ...prev.snapshot,
-          policy_category_id: form.policy_category_id ?? "",
+          policy_category_id: savedPolicyCategoryId,
           custom_terms: policyTermsToSave,
           note_to_user: form.note_to_user ?? "",
         },
       }));
-      setForm((prev) => ({ ...prev, custom_terms: policyTermsToSave }));
+      setForm((prev) => ({
+        ...prev,
+        policy_category_id: savedPolicyCategoryId,
+        custom_terms: policyTermsToSave,
+      }));
       setEditingPolicy(false);
       fetchOffers();
       toast.success("Policy updated successfully");
@@ -1735,9 +1726,8 @@ const FormOffer = ({
 
   const policyMode = inferOfferPolicyMode(form.policy_category_id);
   const configuredTemplateTerms = resolveConfiguredOfferPolicyTerms(
-    policyMode === "template"
-      ? (form.policy_category_id ?? "")
-      : templatePolicyCategoryId,
+    // Template = automatic ("") → the GoGoCash brand category's policy.
+    policyMode === "template" ? "" : CUSTOM_POLICY_CATEGORY_ID,
     gogocashPolicyCategoryName,
     policyCategories,
     policiesList,
@@ -4137,30 +4127,17 @@ const FormOffer = ({
                 <div className="space-y-3 border-t border-gray-200 pt-3 dark:border-gray-600">
                   <FieldLabel
                     label="Terms template"
-                    description="Pick a configured category policy and review its editable preview."
+                    description="Uses the GoGoCash brand category's policy. Set the category in Brand category above, or switch to Custom Writing for bespoke terms."
                   />
-                  <select
+                  <p
                     id="offer-policy-category"
-                    className="w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-                    value={form.policy_category_id}
-                    onChange={(e) =>
-                      changeTemplatePolicyCategory(e.target.value)
-                    }
+                    className="text-sm text-gray-700 dark:text-gray-300"
                   >
-                    <option value="">
-                      Automatic — follows the GoGoCash brand category (
-                      {gogocashPolicyCategoryName || "—"})
-                    </option>
-                    {policyCategories.map((cat) => {
-                      const hasPolicy = Boolean(policiesList[cat._id]?.trim());
-                      return (
-                        <option key={cat._id} value={cat._id}>
-                          {cat.name}
-                          {hasPolicy ? " — T&C configured" : " — no T&C yet"}
-                        </option>
-                      );
-                    })}
-                  </select>
+                    Follows the GoGoCash brand category:{" "}
+                    <span className="font-medium">
+                      {gogocashPolicyCategoryName || "—"}
+                    </span>
+                  </p>
 
                   {!configuredTemplateTerms ? (
                     <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-900/20 dark:text-amber-200">
