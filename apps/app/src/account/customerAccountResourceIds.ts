@@ -6,6 +6,8 @@ export type CustomerAccountResourceId =
   | "catalog"
   | "categoryList"
   | "exploreXtraShops"
+  | "explorePlatformShops"
+  | "explorePlatformDeals"
   | "homeBanner"
   | "landingRails"
   | "merchant"

@@ -135,4 +135,31 @@ describe('ExploreService.listDeals', () => {
     );
     expect(res).toMatchObject({ page: 1, limit: 20, total: 1, totalPages: 1 });
   });
+
+  // #503 — scope the products/deals rail to a single platform brand's deals.
+  it('filters by platformOfferId (offerId) when given', async () => {
+    const campaignModel = chainModel([], 0);
+    const service = new ExploreService(
+      chainModel([], 0) as never,
+      campaignModel as never,
+    );
+    const platformId = '6a49f3e6ce2e0da81d6dc375';
+
+    await service.listDeals({ platformOfferId: platformId }, NOW);
+
+    const filter = campaignModel.find.mock.calls[0][0];
+    expect(String(filter.offerId)).toBe(platformId);
+  });
+
+  it('omits the offerId filter when no platformOfferId is given', async () => {
+    const campaignModel = chainModel([], 0);
+    const service = new ExploreService(
+      chainModel([], 0) as never,
+      campaignModel as never,
+    );
+
+    await service.listDeals({ category: 'fashion' }, NOW);
+
+    expect(campaignModel.find.mock.calls[0][0].offerId).toBeUndefined();
+  });
 });

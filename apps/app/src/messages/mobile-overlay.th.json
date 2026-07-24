@@ -479,6 +479,9 @@
   "mobileNavExploreBrand": "เลือกชมแบรนด์",
   "mobileNavExploreShops": "เลือกชมร้านค้า",
   "mobileNavExploreProducts": "เลือกชมสินค้า",
+  "shopDetailExploreMoreBrands": "ค้นพบแบรนด์เพิ่มเติม",
+  "shopDetailExploreMoreShops": "ค้นพบร้านค้าเพิ่มเติม",
+  "shopDetailExploreMoreProducts": "ค้นพบสินค้าเพิ่มเติม",
   "mobileProductRateViewMore": "ดูเพิ่มเติม",
   "mobileProductRateViewLess": "ย่อ"
 }

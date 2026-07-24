@@ -45,6 +45,12 @@ export type MerchantOfferResponse = {
   offer_display_tags?: OfferDisplayTags | null;
   offer_name_display?: string;
   policy_category_id?: string;
+  /**
+   * #503 — platform brand flag (Shopee / Lazada / TikTok Shop). Drives the
+   * brand-detail bottom rails: platform brands get "Explore more Shops" +
+   * "Explore more Products"; single brands get "Explore more brands".
+   */
+  is_platform?: boolean;
   tracking_link?: string;
   /** API-derived tracking windows (GET /offer/:id attaches this; raw config stays admin-only). */
   tracking_period?: {

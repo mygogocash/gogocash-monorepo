@@ -108,6 +108,8 @@ type LiveShopDetailFields = {
   bannerUri?: string;
   customTerms?: string;
   disclaimer: string;
+  /** #503 — platform brand (Shopee/Lazada/TikTok) → platform-scoped bottom rails. */
+  isPlatform: boolean;
   extraCashback: string;
   logoText: string;
   logoUri?: string;
@@ -271,6 +273,7 @@ export function mapMerchantOfferToShopDetail<
       "Final approval remains subject to the merchant and partner network.",
     extraCashback: cashback,
     id: offer._id,
+    isPlatform: offer.is_platform === true,
     logoText: initialsFromBrand(brand),
     logoUri: firstImageUri(apiBaseUrl, BRAND_LOGO_IMAGE_WIDTH, resolvePublicOfferLogo(offer)),
     merchantId: typeof offer.merchant_id === "number" ? offer.merchant_id : undefined,

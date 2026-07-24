@@ -319,13 +319,14 @@ describe("Shop detail parity", () => {
     expect(shopFile).toMatch(/cashbackHeader:[\s\S]*?alignItems: "baseline"/);
   });
 
-  it("shop detail parity > given Explore other shops rail > then it renders shared BrandCards over the live catalog", () => {
+  it("shop detail parity > given the bottom suggestion rail > then it renders shared BrandCards over the live catalog", () => {
     const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
 
     expect(shopFile).toContain("resolveLiveDirectoryStores");
     expect(shopFile).toContain("getFixtureShopDirectoryResults");
+    // #503 — the rail is brand-type aware; the call site passes isPlatform.
     expect(shopFile).toContain(
-      "<ShopExploreRelated excludeShopId={shop.id} />",
+      "<ShopExploreRelated excludeShopId={shop.id} isPlatform={shop.isPlatform} />",
     );
     // Final-form alignment 2026-07-11: rail cards ARE the compact BrandCard
     // (fixed 144pt like the home carousels); the bespoke card is gone.
@@ -334,6 +335,24 @@ describe("Shop detail parity", () => {
       /getScaledCompactBrandCardMetrics\(\s*FIXED_RELATED_CARD_WIDTH\s*,?\s*\)/,
     );
     expect(shopFile).not.toContain("relatedVisual");
+  });
+
+  it("shop detail parity > #503 > platform brands get scoped Shops + Products rails, single brands get a brands rail", () => {
+    const shopFile = readMobileFile("src/screens/CustomerShopDetailScreen.tsx");
+
+    // Single-brand rail + both platform rails, all tc()-wrapped.
+    expect(shopFile).toContain('tc("Explore more brands")');
+    expect(shopFile).toContain('tc("Explore more Shops")');
+    expect(shopFile).toContain('tc("Explore more Products")');
+    // Platform rails source from the platform-scoped explore resources.
+    expect(shopFile).toContain("mapExploreShopsToDirectoryStores");
+    expect(shopFile).toContain("mapExploreDealsToCards");
+    expect(shopFile).toContain('resourceId: "explorePlatformShops"');
+    expect(shopFile).toContain('resourceId: "explorePlatformDeals"');
+    // Platform rails are scoped to the current offer id.
+    expect(shopFile).toContain("merchantId: excludeShopId");
+    // The generic single-rail copy is gone.
+    expect(shopFile).not.toContain('tc("Explore other shops")');
   });
 
   it("mobile hero > given the reference cover overlay > then a floating circular back button is present", () => {

@@ -31,6 +31,10 @@ describe("Thai locale sweep — catalog coverage", () => {
       "from the following month",
       "after validation",
       "Tracking and confirm",
+      // #503: brand-detail bottom suggestion rails (single vs platform brand).
+      "Explore more brands",
+      "Explore more Shops",
+      "Explore more Products",
       "10% Cashback Bonus",
       "No deals available right now",
       "Please favorite us to stay updated on great deals",
@@ -124,7 +128,10 @@ describe("Thai locale sweep — render sites are tc()-wrapped", () => {
       'tc("up to")',
       'tc("NOTE")',
       'tc("Cashback Tracking Period")',
-      'tc("Explore other shops")',
+      // #503 — brand-detail bottom rails branch on brand type.
+      'tc("Explore more brands")',
+      'tc("Explore more Shops")',
+      'tc("Explore more Products")',
     ]) {
       expect(s).toContain(needle);
     }

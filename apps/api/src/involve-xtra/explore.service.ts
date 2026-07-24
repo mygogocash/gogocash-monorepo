@@ -114,6 +114,10 @@ export class ExploreService {
       ...activeWindowClause('dateEnd', now),
     };
     if (query.category?.trim()) filter.categoryKey = query.category.trim();
+    // #503 — scope to one platform brand's deals (brand-detail "Explore more Products").
+    if (query.platformOfferId) {
+      filter.offerId = new Types.ObjectId(query.platformOfferId);
+    }
 
     return this.paginate(
       this.campaignModel,

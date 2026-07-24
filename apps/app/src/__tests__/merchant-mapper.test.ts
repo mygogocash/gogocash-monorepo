@@ -123,6 +123,18 @@ describe("mapMerchantOfferToShopDetail", () => {
     expect(shop.trackingUrl).toBeUndefined();
   });
 
+  // #503 — platform flag drives the brand-detail bottom rails.
+  it("given is_platform > then maps isPlatform (true only when explicitly true)", () => {
+    expect(
+      mapMerchantOfferToShopDetail({ ...liveOffer, is_platform: true }, fixtureShop)
+        .isPlatform,
+    ).toBe(true);
+    expect(
+      mapMerchantOfferToShopDetail({ ...liveOffer, is_platform: undefined }, fixtureShop)
+        .isPlatform,
+    ).toBe(false);
+  });
+
   it("#310 > given the custom-writing sentinel > then no category policy endpoint is requested", () => {
     const shop = mapMerchantOfferToShopDetail(
       { ...liveOffer, policy_category_id: "custom" },

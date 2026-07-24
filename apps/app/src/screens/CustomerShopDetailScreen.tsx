@@ -34,6 +34,15 @@ import {
   getFixtureShopDirectoryResults,
   resolveLiveDirectoryStores,
 } from "@mobile/account/directoryCatalogResource";
+import {
+  mapExploreShopsToDirectoryStores,
+  type ExploreShopsPayload,
+} from "@mobile/account/exploreShopsResource";
+import {
+  mapExploreDealsToCards,
+  type ExploreDealsPayload,
+} from "@mobile/account/exploreDealsResource";
+import type { BrandDirectoryStore } from "@mobile/screens/discovery/discoveryTypes";
 import type { OfferListResponse } from "@mobile/api/catalogTypes";
 import {
   resolveShopTerms,
@@ -110,6 +119,8 @@ type ShopDetail = Omit<
   category: string;
   customTerms?: string;
   id: string;
+  /** #503 — platform brand (Shopee/Lazada/TikTok) → platform-scoped bottom rails. */
+  isPlatform?: boolean;
   logoUri?: string;
   merchantId?: number;
   noteToUser?: string;
@@ -392,7 +403,7 @@ export function CustomerShopDetailScreen({ shopId }: { shopId?: string }) {
         </View>
       </View>
       {!isDesktop ? <ShopTermsPanel terms={shopTerms} /> : null}
-      <ShopExploreRelated excludeShopId={shop.id} />
+      <ShopExploreRelated excludeShopId={shop.id} isPlatform={shop.isPlatform} />
     </>
   );
 
@@ -959,48 +970,36 @@ const relatedCardMetrics = getScaledCompactBrandCardMetrics(
   FIXED_RELATED_CARD_WIDTH,
 );
 
-function ShopExploreRelated({ excludeShopId }: { excludeShopId: string }) {
+/** One horizontal suggestion rail (title + compact BrandCard row). Hides itself
+ *  when empty so a rail with no live data leaves no dangling heading. */
+function RelatedRail({
+  title,
+  stores,
+  showFavoriteHeart,
+}: {
+  title: string;
+  stores: readonly BrandDirectoryStore[];
+  showFavoriteHeart: boolean;
+}) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
-  const tc = useCopy();
-  const { region } = useLocale();
-  const { isAuthed, ready: authReady } = useAuthGuardSession();
-  const showFavoriteHeart = authReady && isAuthed;
-  const catalogResource = useCustomerAccountResource<
-    OfferListResponse,
-    OfferListResponse
-  >({
-    fixtureData: { data: [], limit: 80, page: 1, total: 0, totalPages: 0 },
-    resourceId: "brandCatalog",
-  });
-  const related = useMemo(() => {
-    const stores =
-      catalogResource.source === "backend"
-        ? resolveLiveDirectoryStores(
-            catalogResource.source,
-            catalogResource.data,
-            [],
-            region,
-          )
-        : getFixtureShopDirectoryResults({ regionCode: region });
-
-    return stores.filter((store) => store.id !== excludeShopId).slice(0, 6);
-  }, [catalogResource.data, catalogResource.source, excludeShopId, region]);
-
+  if (stores.length === 0) {
+    return null;
+  }
   return (
     <View style={styles.relatedSection}>
-      <Text style={styles.sectionTitle}>{tc("Explore other shops")}</Text>
+      <Text style={styles.sectionTitle}>{title}</Text>
       <ScrollView
         contentContainerStyle={styles.relatedRow}
         horizontal
         showsHorizontalScrollIndicator={false}
       >
-        {related.map((store) => (
+        {stores.map((store) => (
           <BrandCard
             brand={store.brand}
             cardHeight={relatedCardMetrics.cardHeight}
             cardWidth={FIXED_RELATED_CARD_WIDTH}
             cashback={store.cashback}
-            href={`/shop/${store.id}`}
+            href={store.href?.trim() ? store.href : `/shop/${store.id}`}
             id={store.id}
             key={store.id}
             logoUri={store.logoUri}
@@ -1012,6 +1011,119 @@ function ShopExploreRelated({ excludeShopId }: { excludeShopId: string }) {
         ))}
       </ScrollView>
     </View>
+  );
+}
+
+// #503 — brand-detail bottom suggestions branch on brand type:
+//   single brand   → one "Explore more brands" rail (similar brands)
+//   platform brand → "Explore more Shops" + "Explore more Products", both
+//                    scoped to the current platform offer via ?platformOfferId=.
+// Hooks are always called (React rule); the disabled branch's resource is gated
+// off with `enabled` so a single brand never fetches the platform rails.
+function ShopExploreRelated({
+  excludeShopId,
+  isPlatform = false,
+}: {
+  excludeShopId: string;
+  isPlatform?: boolean;
+}) {
+  const tc = useCopy();
+  const { region } = useLocale();
+  const { isAuthed, ready: authReady } = useAuthGuardSession();
+  const showFavoriteHeart = authReady && isAuthed;
+
+  // Single-brand rail source (existing brand directory).
+  const catalogResource = useCustomerAccountResource<
+    OfferListResponse,
+    OfferListResponse
+  >({
+    enabled: !isPlatform,
+    fixtureData: { data: [], limit: 80, page: 1, total: 0, totalPages: 0 },
+    resourceId: "brandCatalog",
+  });
+  const relatedBrands = useMemo(() => {
+    if (isPlatform) {
+      return [];
+    }
+    const stores =
+      catalogResource.source === "backend"
+        ? resolveLiveDirectoryStores(
+            catalogResource.source,
+            catalogResource.data,
+            [],
+            region,
+          )
+        : getFixtureShopDirectoryResults({ regionCode: region });
+
+    return stores.filter((store) => store.id !== excludeShopId).slice(0, 6);
+  }, [
+    catalogResource.data,
+    catalogResource.source,
+    excludeShopId,
+    isPlatform,
+    region,
+  ]);
+
+  // Platform-brand rails: shops + products scoped to this platform offer id.
+  const platformShopsResource = useCustomerAccountResource<
+    ExploreShopsPayload,
+    ExploreShopsPayload
+  >({
+    enabled: isPlatform,
+    fixtureData: { data: [] },
+    merchantId: excludeShopId,
+    resourceId: "explorePlatformShops",
+  });
+  const platformDealsResource = useCustomerAccountResource<
+    ExploreDealsPayload,
+    ExploreDealsPayload
+  >({
+    enabled: isPlatform,
+    fixtureData: { data: [] },
+    merchantId: excludeShopId,
+    resourceId: "explorePlatformDeals",
+  });
+  const platformShops = useMemo(
+    () =>
+      isPlatform
+        ? mapExploreShopsToDirectoryStores(platformShopsResource.data).slice(
+            0,
+            12,
+          )
+        : [],
+    [isPlatform, platformShopsResource.data],
+  );
+  const platformDeals = useMemo(
+    () =>
+      isPlatform
+        ? mapExploreDealsToCards(platformDealsResource.data).slice(0, 12)
+        : [],
+    [isPlatform, platformDealsResource.data],
+  );
+
+  if (isPlatform) {
+    return (
+      <>
+        <RelatedRail
+          showFavoriteHeart={showFavoriteHeart}
+          stores={platformShops}
+          title={tc("Explore more Shops")}
+        />
+        <RelatedRail
+          showFavoriteHeart={showFavoriteHeart}
+          stores={platformDeals}
+          title={tc("Explore more Products")}
+        />
+      </>
+    );
+  }
+
+  return (
+    <RelatedRail
+      showFavoriteHeart={showFavoriteHeart}
+      stores={relatedBrands}
+      title={tc("Explore more brands")}
+    />
   );
 }
 

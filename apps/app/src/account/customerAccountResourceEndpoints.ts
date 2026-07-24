@@ -112,6 +112,22 @@ export function resolveCustomerAccountResourceEndpoint({
     );
   }
 
+  if (resourceId === "explorePlatformShops") {
+    // #503 — "Explore more Shops" rail on a platform brand-detail page, scoped
+    // to the current platform offer. Fetched only in backend mode (not a
+    // fixtures-hybrid resource), so `merchantId` is always a real offer id here.
+    return appendCountryQueryParam(
+      `/explore/shops?platformOfferId=${encodeURIComponent(merchantId)}&limit=12&page=1`,
+      regionCode,
+    );
+  }
+
+  if (resourceId === "explorePlatformDeals") {
+    // #503 — "Explore more Products" rail on a platform brand-detail page. The
+    // /explore/deals endpoint has no country param (campaigns are pre-scoped).
+    return `/explore/deals?platformOfferId=${encodeURIComponent(merchantId)}&limit=12&page=1`;
+  }
+
   if (resourceId === "landingRails") {
     return "/offer/landing-rails";
   }
