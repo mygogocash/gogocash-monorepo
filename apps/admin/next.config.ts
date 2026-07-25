@@ -27,9 +27,9 @@ const nextConfig: NextConfig = {
     // MAX_PROXY_BODY_BYTES in apps/admin/src/lib/backendProxy.ts (32 MiB).
     proxyClientMaxBodySize: 32 * 1024 * 1024,
   },
-  // @gogocash/contracts is a source-consumed (JIT) workspace package — Next
-  // must transpile its TS directly (#19 P4-1).
-  transpilePackages: ["@gogocash/contracts"],
+  // @gogocash/contracts & @gogocash/analytics-schema are source-consumed (JIT) workspace packages — Next
+  // must transpile their TS directly (#19 P4-1).
+  transpilePackages: ["@gogocash/contracts", "@gogocash/analytics-schema"],
   ...(basePath ? { basePath } : {}),
   ...(assetPrefix ? { assetPrefix } : {}),
   ...(process.env.BUILD_FOR_FIREBASE === "1"

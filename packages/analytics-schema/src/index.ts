@@ -1,0 +1,1103 @@
+/**
+ * Customer Intelligence Platform — Unified Event Schema & Taxonomy Definitions
+ *
+ * Source-consumed (JIT) package shared by apps/app, apps/api, and apps/admin.
+ * Erasable TypeScript types and pure constants only (no enums/classes).
+ */
+
+export type ConsentPurpose =
+  | "essential"
+  | "product_analytics"
+  | "session_replay"
+  | "marketing_analytics";
+
+export type PlatformType =
+  | "web"
+  | "ios"
+  | "android"
+  | "api"
+  | "admin"
+  | "cms";
+
+export type EventDestination = "PH" | "GA" | "Ads";
+
+export type EventSource = "client" | "server" | "both";
+
+export type PiiClassification = "none" | "pseudonymous" | "gated_pii";
+
+export interface GlobalSuperProperties {
+  platform: PlatformType;
+  app_version: string;
+  app_build?: string;
+  env: "production" | "staging" | "development";
+  locale: "en" | "th";
+  region?: string;
+  login_state: "authenticated" | "guest";
+  session_id: string;
+  is_telegram_miniapp?: boolean;
+  network_type?: "wifi" | "cellular" | "unknown";
+  consent_purposes: ConsentPurpose[];
+  schema_version: number;
+}
+
+export interface PersonProperties {
+  region?: string;
+  locale?: string;
+  platform?: PlatformType;
+  login_state?: "authenticated" | "guest";
+  auth_flow?: string;
+  signup_date?: string;
+  signup_source?: string;
+  signup_campaign?: string;
+  membership_tier?: string;
+  lifetime_cashback_band?: string;
+  lifetime_points_band?: string;
+  total_conversions?: number;
+  days_since_last_conversion?: number;
+  rfm_recency?: number;
+  rfm_frequency?: number;
+  rfm_monetary?: number;
+  rfm_segment?: string;
+  churn_risk_score?: number;
+  predicted_ltv_band?: string;
+  favourite_category_top1?: string;
+  favourite_category_top2?: string;
+  favourite_category_top3?: string;
+  preferred_brand_top1?: string;
+  preferred_brand_top2?: string;
+  preferred_brand_top3?: string;
+  gototrack_enabled?: boolean;
+  gototrack_activation_count?: number;
+  referral_count?: number;
+  referred_by_cohort?: string;
+  // PII (Gated on marketing_analytics purpose, written server-side only)
+  email?: string;
+  phone_e164?: string;
+  full_name?: string;
+  // Pseudonymous
+  email_sha256?: string;
+  phone_sha256?: string;
+}
+
+/** Group analytics targets */
+export type GroupType = "brand" | "campaign" | "merchant_category";
+
+export interface EventMetadata {
+  source: EventSource;
+  destinations: EventDestination[];
+  pii: PiiClassification;
+  owner: string;
+  description: string;
+}
+
+// -----------------------------------------------------------------------------
+// EVENT DICTIONARY PAYLOAD DEFINITIONS
+// -----------------------------------------------------------------------------
+
+export interface AppInstalledProps {
+  install_source?: string;
+  utm_source?: string;
+  utm_medium?: string;
+  utm_campaign?: string;
+  referrer_code?: string;
+  is_reinstall?: boolean;
+}
+
+export interface AppOpenedProps {
+  open_source: "cold" | "warm" | "deeplink" | "push" | "telegram";
+  time_since_last_open_h?: number;
+}
+
+export interface OnboardingStartedProps {
+  entry_point?: string;
+  variant?: string;
+}
+
+export interface OnboardingStepViewedProps {
+  step_index: number;
+  step_name: string;
+  total_steps: number;
+}
+
+export interface OnboardingCompletedProps {
+  duration_s: number;
+  steps_skipped?: number;
+}
+
+export interface OnboardingAbandonedProps {
+  last_step_name: string;
+  duration_s: number;
+  abandon_reason?: string;
+}
+
+export interface SignupStartedProps {
+  auth_provider: string;
+  source_section?: string;
+}
+
+export interface CompleteRegistrationProps {
+  auth_provider: string;
+  source_section?: string;
+  referrer_code?: string;
+  time_to_signup_s?: number;
+}
+
+export interface UserLoginProps {
+  auth_provider: string;
+  is_first_login_on_device?: boolean;
+  days_since_last_login?: number;
+}
+
+export interface LoginFailedProps {
+  auth_provider: string;
+  failure_reason: string;
+  attempt_number?: number;
+}
+
+export interface LogoutProps {
+  session_duration_s?: number;
+  trigger: "user" | "expiry" | "forced";
+}
+
+// Consent Events
+export interface ConsentBannerShownProps {
+  banner_variant?: string;
+  platform: PlatformType;
+}
+
+export interface ConsentGrantedProps {
+  purposes: ConsentPurpose[];
+  method: string;
+  consent_id: string;
+  cross_border_ack: boolean;
+}
+
+export interface ConsentDeniedProps {
+  purposes_denied: ConsentPurpose[];
+  method: string;
+}
+
+export interface ConsentRevokedProps {
+  purposes_revoked: ConsentPurpose[];
+  days_since_grant?: number;
+}
+
+export interface PrivacyCenterViewedProps {
+  entry_point?: string;
+}
+
+export interface DataExportRequestedProps {
+  request_id: string;
+}
+
+export interface DataDeletionRequestedProps {
+  request_id: string;
+  scope?: string;
+}
+
+// Discovery & Browse
+export interface PageViewProps {
+  page_type: string;
+  page_path: string;
+  referrer_page_type?: string;
+  load_time_ms?: number;
+}
+
+export interface HomeRailViewedProps {
+  rail_id: string;
+  rail_type: string;
+  rail_position: number;
+  item_count: number;
+}
+
+export interface HomeRailScrolledProps {
+  rail_id: string;
+  max_index_seen: number;
+  scroll_depth_pct: number;
+}
+
+export interface BrandListViewedProps {
+  list_type: string;
+  item_count: number;
+  filter_applied?: string[];
+  sort_order?: string;
+}
+
+export interface BrandViewedProps {
+  brand_id: string;
+  brand_name: string;
+  category?: string;
+  cashback_rate?: string;
+  position?: number;
+  source_section?: string;
+}
+
+export interface MerchantCategorySelectProps {
+  merchant_category: string;
+  source_section?: string;
+}
+
+export interface ShopViewProps {
+  shop_count: number;
+  source_section?: string;
+  country?: string;
+}
+
+export interface ShopClickProps {
+  shop_id: string;
+  cashback?: string;
+  shop_position?: number;
+  source_section?: string;
+}
+
+export interface SearchOpenProps {
+  source_section?: string;
+}
+
+export interface SearchSubmitProps {
+  search_term: string;
+  source_section?: string;
+  result_count: number;
+  has_results: boolean;
+}
+
+export interface SearchResultClickedProps {
+  search_term: string;
+  result_id: string;
+  result_position: number;
+  result_type?: string;
+}
+
+export interface SearchAbandonedProps {
+  search_term: string;
+  result_count: number;
+  dwell_ms?: number;
+}
+
+export interface FilterAppliedProps {
+  filter_type: string;
+  filter_value: string;
+  result_count_before?: number;
+  result_count_after?: number;
+}
+
+export interface FavoriteChangedProps {
+  brand_id: string;
+  source_section?: string;
+}
+
+export interface SelectPromotionProps {
+  promotion_id: string;
+  promotion_name?: string;
+  creative_slot?: string;
+  destination?: string;
+}
+
+export interface CouponActionProps {
+  coupon_id: string;
+  brand_id: string;
+  discount_type?: string;
+  source_section?: string;
+}
+
+// Intent & Activation
+export interface CashbackActivationStartedProps {
+  brand_id: string;
+  offer_id?: string;
+  cashback_rate?: string;
+  source_section?: string;
+}
+
+export interface AffiliateDeeplinkGeneratedProps {
+  brand_id: string;
+  network?: string;
+  aff_sub?: string;
+  link_type?: string;
+  generation_ms?: number;
+}
+
+export interface AffiliateLinkOpenedProps {
+  brand_id: string;
+  open_method: "inapp_browser" | "external" | "app_deeplink";
+  time_to_open_ms?: number;
+}
+
+export interface AffiliateLinkFailedProps {
+  brand_id: string;
+  failure_stage: string;
+  failure_reason: string;
+}
+
+export interface CashbackActivationConfirmedProps {
+  brand_id: string;
+  confirmation_method?: string;
+  elapsed_ms?: number;
+}
+
+export interface CashbackActivationAbandonedProps {
+  brand_id: string;
+  last_stage: string;
+  elapsed_ms?: number;
+}
+
+export interface StoreReturnDetectedProps {
+  brand_id: string;
+  away_duration_s: number;
+  purchase_intent_signal?: boolean;
+}
+
+// Attribution & Earning
+export interface ConversionRecordedProps {
+  brand_id: string;
+  network?: string;
+  amount_band: string;
+  commission_band?: string;
+  currency?: string;
+  status: string;
+  days_click_to_conversion?: number;
+}
+
+export interface ConversionStatusChangedProps {
+  from_status: string;
+  to_status: string;
+  days_in_previous_status?: number;
+  reason?: string;
+}
+
+export interface ConversionRejectedProps {
+  brand_id: string;
+  network?: string;
+  rejection_reason?: string;
+  amount_band?: string;
+}
+
+export interface ConversionOrphanedProps {
+  network: string;
+  reason: string;
+}
+
+export interface MissingConversionReportedProps {
+  brand_id: string;
+  days_since_purchase?: number;
+  has_receipt?: boolean;
+}
+
+export interface PointsGrantedProps {
+  points: number;
+  reason?: string;
+  source?: string;
+  balance_band_after?: string;
+}
+
+export interface InvolveXtraSyncProps {
+  shops_synced: number;
+  duration_ms: number;
+  error_count: number;
+}
+
+// Quests
+export interface QuestStartedProps {
+  quest_id: string;
+  quest_type?: string;
+  source_section?: string;
+  difficulty?: string;
+}
+
+export interface QuestTaskViewedProps {
+  quest_id: string;
+  task_id: string;
+  task_index: number;
+  task_type?: string;
+}
+
+export interface QuestTaskCompletedProps {
+  quest_id: string;
+  task_id: string;
+  time_to_complete_s?: number;
+  attempt_count?: number;
+}
+
+export interface QuestTaskFailedProps {
+  quest_id: string;
+  task_id: string;
+  failure_reason: string;
+}
+
+export interface QuestCompletedProps {
+  quest_id: string;
+  total_duration_h?: number;
+  points_awarded?: number;
+  tasks_completed?: number;
+}
+
+export interface QuestAbandonedProps {
+  quest_id: string;
+  last_task_index: number;
+  completion_pct: number;
+  hours_since_start?: number;
+}
+
+export interface LeaderboardViewedProps {
+  leaderboard_type: string;
+  user_rank_band?: string;
+  period?: string;
+}
+
+export interface StreakProps {
+  streak_length: number;
+  streak_type: string;
+}
+
+// Wallet & Withdrawal
+export interface WalletViewedProps {
+  balance_band?: string;
+  pending_band?: string;
+  has_pending_conversions?: boolean;
+}
+
+export interface WithdrawStartedProps {
+  balance_band?: string;
+  entry_point?: string;
+}
+
+export interface WithdrawMethodSelectedProps {
+  withdraw_method: string;
+  is_first_time?: boolean;
+}
+
+export interface WithdrawFormErrorProps {
+  field_name: string;
+  error_type: string;
+  attempt_number?: number;
+}
+
+export interface WithdrawRequestedProps {
+  amount_band: string;
+  withdraw_method: string;
+  currency?: string;
+  balance_band_after?: string;
+}
+
+export interface WithdrawBlockedProps {
+  block_reason: "kyc" | "min_amount" | "cooldown" | "risk";
+  amount_band?: string;
+}
+
+export interface CashbackWithdrawSuccessProps {
+  amount_band: string;
+  withdraw_method: string;
+  processing_duration_h?: number;
+}
+
+export interface WithdrawFailedProps {
+  failure_reason: string;
+  amount_band?: string;
+  retry_eligible?: boolean;
+}
+
+export interface KycStatusProps {
+  kyc_level: string;
+  rejection_reason?: string;
+  duration_h?: number;
+}
+
+// GoGoTrack
+export interface GoGoTrackPromptProps {
+  merchant_id: string;
+  prompt_type?: string;
+  trigger_source?: string;
+}
+
+export interface GoGoTrackPromptActionProps {
+  merchant_id: string;
+  time_to_action_ms?: number;
+}
+
+export interface GoGoTrackPermissionProps {
+  permission_type: string;
+  is_reprompt?: boolean;
+}
+
+export interface GoGoTrackMerchantDetectedProps {
+  merchant_id: string;
+  detection_method?: string;
+  confidence?: number;
+}
+
+export interface GoGoTrackActivationCompletedProps {
+  merchant_id: string;
+  elapsed_ms?: number;
+}
+
+export interface GoGoTrackAgentMerchantMatchedProps {
+  merchant_id: string;
+  match_confidence?: number;
+}
+
+export interface GoGoTrackDisabledProps {
+  days_active?: number;
+  disable_reason?: string;
+}
+
+export interface GoGoTrackBatteryWarningShownProps {
+  os_version?: string;
+}
+
+// Retention & Lifecycle
+export interface PushPermissionProps {
+  prompt_context?: string;
+  is_reprompt?: boolean;
+}
+
+export interface PushEventProps {
+  campaign_id?: string;
+  notification_type?: string;
+  hours_since_sent?: number;
+}
+
+export interface ReferralSharedProps {
+  share_channel: string;
+  source_section?: string;
+}
+
+export interface ReferralAttributedProps {
+  referrer_cohort?: string;
+  days_from_share?: number;
+}
+
+export interface MembershipTierChangedProps {
+  from_tier: string;
+  to_tier: string;
+  direction: "upgrade" | "downgrade";
+  trigger?: string;
+}
+
+export interface SubscriptionProps {
+  plan_id: string;
+  price_band?: string;
+  cancel_reason?: string;
+}
+
+export interface LearnContentViewedProps {
+  content_id: string;
+  content_type?: string;
+  read_pct?: number;
+  dwell_s?: number;
+}
+
+export interface AppAppStateProps {
+  session_duration_s?: number;
+  screens_viewed?: number;
+}
+
+// Friction & Errors
+export interface ExceptionProps {
+  exception_type: string;
+  sentry_event_id?: string;
+  page_type?: string;
+  is_fatal?: boolean;
+}
+
+export interface ApiRequestFailedProps {
+  endpoint_group: string;
+  status_code: number;
+  latency_ms?: number;
+  retry_count?: number;
+}
+
+export interface ApiSlowResponseProps {
+  endpoint_group: string;
+  latency_ms: number;
+  threshold_ms: number;
+}
+
+export interface ScreenLoadSlowProps {
+  page_type: string;
+  load_ms: number;
+  threshold_ms: number;
+}
+
+export interface FormFieldErrorProps {
+  form_name: string;
+  field_name: string;
+  error_type: string;
+  attempt_number?: number;
+}
+
+export interface FormAbandonedProps {
+  form_name: string;
+  last_field?: string;
+  fields_completed?: number;
+  dwell_s?: number;
+}
+
+export interface EmptyStateShownProps {
+  page_type: string;
+  empty_reason?: string;
+}
+
+export interface ErrorScreenShownProps {
+  page_type: string;
+  error_type: string;
+  is_retryable?: boolean;
+}
+
+export interface RetryAttemptedProps {
+  action_type: string;
+  attempt_number: number;
+  succeeded: boolean;
+}
+
+export interface StuckStateDetectedProps {
+  page_type: string;
+  stuck_signal: string;
+  dwell_s: number;
+}
+
+export interface WebVitalsProps {
+  lcp_ms?: number;
+  inp_ms?: number;
+  cls?: number;
+  ttfb_ms?: number;
+  page_type?: string;
+}
+
+// Admin & CMS
+export interface AdminPageViewedProps {
+  page_path: string;
+  admin_role?: string;
+}
+
+export interface AdminReportViewedProps {
+  report_id: string;
+  filters_applied?: string[];
+  date_range_days?: number;
+}
+
+export interface AdminActionPerformedProps {
+  action_type: string;
+  entity_type: string;
+  bulk_count?: number;
+}
+
+export interface AdminExportDownloadedProps {
+  export_type: string;
+  row_count?: number;
+}
+
+export interface AdminSearchPerformedProps {
+  search_scope: string;
+  result_count: number;
+}
+
+export interface CmsContentPublishedProps {
+  collection: string;
+  locale: string;
+  time_to_publish_h?: number;
+}
+
+// -----------------------------------------------------------------------------
+// EVENT DICTIONARY MAP
+// -----------------------------------------------------------------------------
+
+export interface EventPayloadMap {
+  // Acquisition & Onboarding
+  app_installed: AppInstalledProps;
+  app_opened: AppOpenedProps;
+  onboarding_started: OnboardingStartedProps;
+  onboarding_step_viewed: OnboardingStepViewedProps;
+  onboarding_completed: OnboardingCompletedProps;
+  onboarding_abandoned: OnboardingAbandonedProps;
+  signup_started: SignupStartedProps;
+  complete_registration: CompleteRegistrationProps;
+  user_login: UserLoginProps;
+  login_failed: LoginFailedProps;
+  logout: LogoutProps;
+
+  // Consent & Privacy
+  consent_banner_shown: ConsentBannerShownProps;
+  consent_granted: ConsentGrantedProps;
+  consent_denied: ConsentDeniedProps;
+  consent_revoked: ConsentRevokedProps;
+  privacy_center_viewed: PrivacyCenterViewedProps;
+  data_export_requested: DataExportRequestedProps;
+  data_deletion_requested: DataDeletionRequestedProps;
+
+  // Discovery & Browse
+  page_view: PageViewProps;
+  home_rail_viewed: HomeRailViewedProps;
+  home_rail_scrolled: HomeRailScrolledProps;
+  brand_list_viewed: BrandListViewedProps;
+  brand_viewed: BrandViewedProps;
+  merchant_category_select: MerchantCategorySelectProps;
+  shop_view: ShopViewProps;
+  shop_click: ShopClickProps;
+  search_open: SearchOpenProps;
+  search_submit: SearchSubmitProps;
+  search_result_clicked: SearchResultClickedProps;
+  search_abandoned: SearchAbandonedProps;
+  filter_applied: FilterAppliedProps;
+  favorite_added: FavoriteChangedProps;
+  favorite_removed: FavoriteChangedProps;
+  select_promotion: SelectPromotionProps;
+  coupon_viewed: CouponActionProps;
+  coupon_copied: CouponActionProps;
+
+  // Intent & Activation
+  cashback_activation_started: CashbackActivationStartedProps;
+  affiliate_deeplink_generated: AffiliateDeeplinkGeneratedProps;
+  affiliate_link_opened: AffiliateLinkOpenedProps;
+  affiliate_link_failed: AffiliateLinkFailedProps;
+  cashback_activation_confirmed: CashbackActivationConfirmedProps;
+  cashback_activation_abandoned: CashbackActivationAbandonedProps;
+  store_return_detected: StoreReturnDetectedProps;
+
+  // Attribution & Earning
+  conversion_recorded: ConversionRecordedProps;
+  conversion_status_changed: ConversionStatusChangedProps;
+  conversion_rejected: ConversionRejectedProps;
+  conversion_orphaned: ConversionOrphanedProps;
+  missing_conversion_reported: MissingConversionReportedProps;
+  points_granted: PointsGrantedProps;
+  involve_xtra_sync: InvolveXtraSyncProps;
+
+  // Quests
+  quest_started: QuestStartedProps;
+  quest_task_viewed: QuestTaskViewedProps;
+  quest_task_completed: QuestTaskCompletedProps;
+  quest_task_failed: QuestTaskFailedProps;
+  quest_completed: QuestCompletedProps;
+  quest_abandoned: QuestAbandonedProps;
+  leaderboard_viewed: LeaderboardViewedProps;
+  streak_continued: StreakProps;
+  streak_broken: StreakProps;
+
+  // Wallet & Withdrawal
+  wallet_viewed: WalletViewedProps;
+  withdraw_started: WithdrawStartedProps;
+  withdraw_method_selected: WithdrawMethodSelectedProps;
+  withdraw_form_error: WithdrawFormErrorProps;
+  withdraw_requested: WithdrawRequestedProps;
+  withdraw_blocked: WithdrawBlockedProps;
+  cashback_withdraw_success: CashbackWithdrawSuccessProps;
+  withdraw_failed: WithdrawFailedProps;
+  kyc_started: KycStatusProps;
+  kyc_submitted: KycStatusProps;
+  kyc_approved: KycStatusProps;
+  kyc_rejected: KycStatusProps;
+
+  // GoGoTrack
+  gototrack_prompt_shown: GoGoTrackPromptProps;
+  gototrack_prompt_accepted: GoGoTrackPromptActionProps;
+  gototrack_prompt_dismissed: GoGoTrackPromptActionProps;
+  gototrack_permission_requested: GoGoTrackPermissionProps;
+  gototrack_permission_granted: GoGoTrackPermissionProps;
+  gototrack_permission_denied: GoGoTrackPermissionProps;
+  gototrack_merchant_detected: GoGoTrackMerchantDetectedProps;
+  gototrack_activation_completed: GoGoTrackActivationCompletedProps;
+  gototrack_agent_merchant_matched: GoGoTrackAgentMerchantMatchedProps;
+  gototrack_disabled: GoGoTrackDisabledProps;
+  gototrack_battery_warning_shown: GoGoTrackBatteryWarningShownProps;
+
+  // Retention & Lifecycle
+  push_permission_requested: PushPermissionProps;
+  push_permission_granted: PushPermissionProps;
+  push_permission_denied: PushPermissionProps;
+  push_received: PushEventProps;
+  push_opened: PushEventProps;
+  referral_link_shared: ReferralSharedProps;
+  referral_signup_attributed: ReferralAttributedProps;
+  membership_tier_changed: MembershipTierChangedProps;
+  subscription_started: SubscriptionProps;
+  subscription_cancelled: SubscriptionProps;
+  learn_content_viewed: LearnContentViewedProps;
+  app_backgrounded: AppAppStateProps;
+  app_foregrounded: AppAppStateProps;
+
+  // Friction & Errors
+  $rageclick: Record<string, unknown>;
+  dead_click: Record<string, unknown>;
+  $exception: ExceptionProps;
+  api_request_failed: ApiRequestFailedProps;
+  api_slow_response: ApiSlowResponseProps;
+  screen_load_slow: ScreenLoadSlowProps;
+  form_field_error: FormFieldErrorProps;
+  form_abandoned: FormAbandonedProps;
+  empty_state_shown: EmptyStateShownProps;
+  error_screen_shown: ErrorScreenShownProps;
+  retry_attempted: RetryAttemptedProps;
+  stuck_state_detected: StuckStateDetectedProps;
+  web_vitals: WebVitalsProps;
+
+  // Admin & CMS
+  admin_page_viewed: AdminPageViewedProps;
+  admin_report_viewed: AdminReportViewedProps;
+  admin_action_performed: AdminActionPerformedProps;
+  admin_export_downloaded: AdminExportDownloadedProps;
+  admin_search_performed: AdminSearchPerformedProps;
+  cms_content_published: CmsContentPublishedProps;
+}
+
+export type EventName = keyof EventPayloadMap;
+
+// -----------------------------------------------------------------------------
+// EVENT ROUTING POLICY CONSTANT
+// -----------------------------------------------------------------------------
+
+export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
+  app_installed: ["PH", "GA"],
+  app_opened: ["PH"],
+  onboarding_started: ["PH"],
+  onboarding_step_viewed: ["PH"],
+  onboarding_completed: ["PH", "GA"],
+  onboarding_abandoned: ["PH"],
+  signup_started: ["PH"],
+  complete_registration: ["PH", "GA", "Ads"],
+  user_login: ["PH"],
+  login_failed: ["PH"],
+  logout: ["PH"],
+
+  consent_banner_shown: ["PH"],
+  consent_granted: ["PH"],
+  consent_denied: ["PH"],
+  consent_revoked: ["PH"],
+  privacy_center_viewed: ["PH"],
+  data_export_requested: ["PH"],
+  data_deletion_requested: ["PH"],
+
+  page_view: ["PH", "GA"],
+  home_rail_viewed: ["PH"],
+  home_rail_scrolled: ["PH"],
+  brand_list_viewed: ["PH"],
+  brand_viewed: ["PH"],
+  merchant_category_select: ["PH"],
+  shop_view: ["PH"],
+  shop_click: ["PH", "GA"],
+  search_open: ["PH"],
+  search_submit: ["PH", "GA"],
+  search_result_clicked: ["PH"],
+  search_abandoned: ["PH"],
+  filter_applied: ["PH"],
+  favorite_added: ["PH"],
+  favorite_removed: ["PH"],
+  select_promotion: ["PH", "GA"],
+  coupon_viewed: ["PH"],
+  coupon_copied: ["PH"],
+
+  cashback_activation_started: ["PH"],
+  affiliate_deeplink_generated: ["PH"],
+  affiliate_link_opened: ["PH", "GA"],
+  affiliate_link_failed: ["PH"],
+  cashback_activation_confirmed: ["PH"],
+  cashback_activation_abandoned: ["PH"],
+  store_return_detected: ["PH"],
+
+  conversion_recorded: ["PH", "GA", "Ads"],
+  conversion_status_changed: ["PH"],
+  conversion_rejected: ["PH"],
+  conversion_orphaned: ["PH"],
+  missing_conversion_reported: ["PH"],
+  points_granted: ["PH"],
+  involve_xtra_sync: ["PH"],
+
+  quest_started: ["PH", "GA"],
+  quest_task_viewed: ["PH"],
+  quest_task_completed: ["PH"],
+  quest_task_failed: ["PH"],
+  quest_completed: ["PH", "GA"],
+  quest_abandoned: ["PH"],
+  leaderboard_viewed: ["PH"],
+  streak_continued: ["PH"],
+  streak_broken: ["PH"],
+
+  wallet_viewed: ["PH"],
+  withdraw_started: ["PH"],
+  withdraw_method_selected: ["PH"],
+  withdraw_form_error: ["PH"],
+  withdraw_requested: ["PH", "GA"],
+  withdraw_blocked: ["PH"],
+  cashback_withdraw_success: ["PH", "GA", "Ads"],
+  withdraw_failed: ["PH"],
+  kyc_started: ["PH"],
+  kyc_submitted: ["PH"],
+  kyc_approved: ["PH"],
+  kyc_rejected: ["PH"],
+
+  gototrack_prompt_shown: ["PH"],
+  gototrack_prompt_accepted: ["PH"],
+  gototrack_prompt_dismissed: ["PH"],
+  gototrack_permission_requested: ["PH"],
+  gototrack_permission_granted: ["PH"],
+  gototrack_permission_denied: ["PH"],
+  gototrack_merchant_detected: ["PH"],
+  gototrack_activation_completed: ["PH"],
+  gototrack_agent_merchant_matched: ["PH"],
+  gototrack_disabled: ["PH"],
+  gototrack_battery_warning_shown: ["PH"],
+
+  push_permission_requested: ["PH"],
+  push_permission_granted: ["PH"],
+  push_permission_denied: ["PH"],
+  push_received: ["PH"],
+  push_opened: ["PH"],
+  referral_link_shared: ["PH", "GA"],
+  referral_signup_attributed: ["PH", "GA", "Ads"],
+  membership_tier_changed: ["PH"],
+  subscription_started: ["PH", "GA", "Ads"],
+  subscription_cancelled: ["PH", "GA", "Ads"],
+  learn_content_viewed: ["PH"],
+  app_backgrounded: ["PH"],
+  app_foregrounded: ["PH"],
+
+  $rageclick: ["PH"],
+  dead_click: ["PH"],
+  $exception: ["PH"],
+  api_request_failed: ["PH"],
+  api_slow_response: ["PH"],
+  screen_load_slow: ["PH"],
+  form_field_error: ["PH"],
+  form_abandoned: ["PH"],
+  empty_state_shown: ["PH"],
+  error_screen_shown: ["PH"],
+  retry_attempted: ["PH"],
+  stuck_state_detected: ["PH"],
+  web_vitals: ["PH"],
+
+  admin_page_viewed: ["PH"],
+  admin_report_viewed: ["PH"],
+  admin_action_performed: ["PH"],
+  admin_export_downloaded: ["PH"],
+  admin_search_performed: ["PH"],
+  cms_content_published: ["PH"],
+};
+
+// -----------------------------------------------------------------------------
+// EVENT METADATA CONSTANT FOR CONTRACT VERIFICATION
+// -----------------------------------------------------------------------------
+
+export const EVENT_METADATA: Record<EventName, EventMetadata> = {
+  app_installed: { source: "client", destinations: ["PH", "GA"], pii: "none", owner: "growth", description: "First launch after installation" },
+  app_opened: { source: "client", destinations: ["PH"], pii: "none", owner: "growth", description: "App session entry" },
+  onboarding_started: { source: "client", destinations: ["PH"], pii: "none", owner: "growth", description: "Onboarding flow started" },
+  onboarding_step_viewed: { source: "client", destinations: ["PH"], pii: "none", owner: "growth", description: "Onboarding slide viewed" },
+  onboarding_completed: { source: "client", destinations: ["PH", "GA"], pii: "none", owner: "growth", description: "Onboarding finished" },
+  onboarding_abandoned: { source: "client", destinations: ["PH"], pii: "none", owner: "growth", description: "Onboarding exited early" },
+  signup_started: { source: "client", destinations: ["PH"], pii: "none", owner: "growth", description: "Registration flow opened" },
+  complete_registration: { source: "both", destinations: ["PH", "GA", "Ads"], pii: "none", owner: "growth", description: "User registered" },
+  user_login: { source: "server", destinations: ["PH"], pii: "none", owner: "auth", description: "User authenticated" },
+  login_failed: { source: "both", destinations: ["PH"], pii: "none", owner: "auth", description: "Authentication error" },
+  logout: { source: "client", destinations: ["PH"], pii: "none", owner: "auth", description: "Session ended by logout" },
+
+  consent_banner_shown: { source: "client", destinations: ["PH"], pii: "none", owner: "pdpa", description: "PDPA banner displayed" },
+  consent_granted: { source: "both", destinations: ["PH"], pii: "none", owner: "pdpa", description: "Consent purposes accepted" },
+  consent_denied: { source: "both", destinations: ["PH"], pii: "none", owner: "pdpa", description: "Consent purposes rejected" },
+  consent_revoked: { source: "both", destinations: ["PH"], pii: "none", owner: "pdpa", description: "Consent revoked in settings" },
+  privacy_center_viewed: { source: "client", destinations: ["PH"], pii: "none", owner: "pdpa", description: "Privacy Center opened" },
+  data_export_requested: { source: "server", destinations: ["PH"], pii: "none", owner: "pdpa", description: "DSAR export requested" },
+  data_deletion_requested: { source: "server", destinations: ["PH"], pii: "none", owner: "pdpa", description: "DSAR deletion requested" },
+
+  page_view: { source: "client", destinations: ["PH", "GA"], pii: "none", owner: "product", description: "Screen or web page loaded" },
+  home_rail_viewed: { source: "client", destinations: ["PH"], pii: "none", owner: "product", description: "Home section scrolled into view" },
+  home_rail_scrolled: { source: "client", destinations: ["PH"], pii: "none", owner: "product", description: "Home section scrolled horizontally" },
+  brand_list_viewed: { source: "client", destinations: ["PH"], pii: "none", owner: "product", description: "Brand directory page viewed" },
+  brand_viewed: { source: "client", destinations: ["PH"], pii: "none", owner: "product", description: "Brand details page viewed" },
+  merchant_category_select: { source: "client", destinations: ["PH"], pii: "none", owner: "product", description: "Category filter selected" },
+  shop_view: { source: "client", destinations: ["PH"], pii: "none", owner: "product", description: "Shop list viewed" },
+  shop_click: { source: "client", destinations: ["PH", "GA"], pii: "none", owner: "product", description: "Shop item selected" },
+  search_open: { source: "client", destinations: ["PH"], pii: "none", owner: "product", description: "Search UI opened" },
+  search_submit: { source: "client", destinations: ["PH", "GA"], pii: "none", owner: "product", description: "Search query executed" },
+  search_result_clicked: { source: "client", destinations: ["PH"], pii: "none", owner: "product", description: "Search result item selected" },
+  search_abandoned: { source: "client", destinations: ["PH"], pii: "none", owner: "product", description: "Search exited without click" },
+  filter_applied: { source: "client", destinations: ["PH"], pii: "none", owner: "product", description: "Filter option toggled" },
+  favorite_added: { source: "both", destinations: ["PH"], pii: "none", owner: "product", description: "Brand added to favorites" },
+  favorite_removed: { source: "both", destinations: ["PH"], pii: "none", owner: "product", description: "Brand removed from favorites" },
+  select_promotion: { source: "client", destinations: ["PH", "GA"], pii: "none", owner: "marketing", description: "Promo banner tapped" },
+  coupon_viewed: { source: "client", destinations: ["PH"], pii: "none", owner: "product", description: "Coupon detail viewed" },
+  coupon_copied: { source: "client", destinations: ["PH"], pii: "none", owner: "product", description: "Coupon code copied" },
+
+  cashback_activation_started: { source: "client", destinations: ["PH"], pii: "none", owner: "growth", description: "Cashback click-out initiated" },
+  affiliate_deeplink_generated: { source: "server", destinations: ["PH"], pii: "pseudonymous", owner: "backend", description: "Affiliate link generated" },
+  affiliate_link_opened: { source: "client", destinations: ["PH", "GA"], pii: "none", owner: "growth", description: "Affiliate link handoff completed" },
+  affiliate_link_failed: { source: "both", destinations: ["PH"], pii: "none", owner: "growth", description: "Affiliate link generation/open failed" },
+  cashback_activation_confirmed: { source: "client", destinations: ["PH"], pii: "none", owner: "growth", description: "Click-out confirmed by user" },
+  cashback_activation_abandoned: { source: "client", destinations: ["PH"], pii: "none", owner: "growth", description: "Click-out abandoned before open" },
+  store_return_detected: { source: "client", destinations: ["PH"], pii: "none", owner: "growth", description: "User returned from merchant app" },
+
+  conversion_recorded: { source: "server", destinations: ["PH", "GA", "Ads"], pii: "pseudonymous", owner: "finance", description: "Affiliate conversion recorded" },
+  conversion_status_changed: { source: "server", destinations: ["PH"], pii: "none", owner: "finance", description: "Pending/approved status updated" },
+  conversion_rejected: { source: "server", destinations: ["PH"], pii: "none", owner: "finance", description: "Conversion rejected by merchant" },
+  conversion_orphaned: { source: "server", destinations: ["PH"], pii: "none", owner: "finance", description: "Conversion with no click match" },
+  missing_conversion_reported: { source: "both", destinations: ["PH"], pii: "none", owner: "support", description: "User reported missing cashback" },
+  points_granted: { source: "server", destinations: ["PH"], pii: "none", owner: "gamification", description: "Points added to account" },
+  involve_xtra_sync: { source: "server", destinations: ["PH"], pii: "none", owner: "backend", description: "Involve Asia Xtra sync complete" },
+
+  quest_started: { source: "both", destinations: ["PH", "GA"], pii: "none", owner: "gamification", description: "Quest joined" },
+  quest_task_viewed: { source: "client", destinations: ["PH"], pii: "none", owner: "gamification", description: "Quest step details opened" },
+  quest_task_completed: { source: "server", destinations: ["PH"], pii: "none", owner: "gamification", description: "Quest step finished" },
+  quest_task_failed: { source: "both", destinations: ["PH"], pii: "none", owner: "gamification", description: "Quest step failed" },
+  quest_completed: { source: "server", destinations: ["PH", "GA"], pii: "none", owner: "gamification", description: "All quest steps finished" },
+  quest_abandoned: { source: "server", destinations: ["PH"], pii: "none", owner: "gamification", description: "Quest expired or abandoned" },
+  leaderboard_viewed: { source: "client", destinations: ["PH"], pii: "none", owner: "gamification", description: "Leaderboard opened" },
+  streak_continued: { source: "server", destinations: ["PH"], pii: "none", owner: "gamification", description: "Daily streak maintained" },
+  streak_broken: { source: "server", destinations: ["PH"], pii: "none", owner: "gamification", description: "Daily streak lost" },
+
+  wallet_viewed: { source: "client", destinations: ["PH"], pii: "none", owner: "finance", description: "Wallet screen opened" },
+  withdraw_started: { source: "client", destinations: ["PH"], pii: "none", owner: "finance", description: "Withdrawal flow initiated" },
+  withdraw_method_selected: { source: "client", destinations: ["PH"], pii: "none", owner: "finance", description: "Payout channel chosen" },
+  withdraw_form_error: { source: "client", destinations: ["PH"], pii: "none", owner: "finance", description: "Form validation error" },
+  withdraw_requested: { source: "server", destinations: ["PH", "GA"], pii: "none", owner: "finance", description: "Payout requested" },
+  withdraw_blocked: { source: "server", destinations: ["PH"], pii: "none", owner: "finance", description: "Payout blocked by risk/kyc/limit" },
+  cashback_withdraw_success: { source: "server", destinations: ["PH", "GA", "Ads"], pii: "none", owner: "finance", description: "Payout processed successfully" },
+  withdraw_failed: { source: "server", destinations: ["PH"], pii: "none", owner: "finance", description: "Payout processing error" },
+  kyc_started: { source: "both", destinations: ["PH"], pii: "none", owner: "compliance", description: "KYC verification started" },
+  kyc_submitted: { source: "both", destinations: ["PH"], pii: "none", owner: "compliance", description: "KYC docs uploaded" },
+  kyc_approved: { source: "both", destinations: ["PH"], pii: "none", owner: "compliance", description: "KYC verified" },
+  kyc_rejected: { source: "both", destinations: ["PH"], pii: "none", owner: "compliance", description: "KYC rejected" },
+
+  gototrack_prompt_shown: { source: "client", destinations: ["PH"], pii: "none", owner: "gototrack", description: "GoGoTrack detection prompt shown" },
+  gototrack_prompt_accepted: { source: "client", destinations: ["PH"], pii: "none", owner: "gototrack", description: "GoGoTrack prompt accepted" },
+  gototrack_prompt_dismissed: { source: "client", destinations: ["PH"], pii: "none", owner: "gototrack", description: "GoGoTrack prompt dismissed" },
+  gototrack_permission_requested: { source: "client", destinations: ["PH"], pii: "none", owner: "gototrack", description: "Usage stats permission asked" },
+  gototrack_permission_granted: { source: "client", destinations: ["PH"], pii: "none", owner: "gototrack", description: "Usage stats permission granted" },
+  gototrack_permission_denied: { source: "client", destinations: ["PH"], pii: "none", owner: "gototrack", description: "Usage stats permission denied" },
+  gototrack_merchant_detected: { source: "server", destinations: ["PH"], pii: "none", owner: "gototrack", description: "Merchant app launch detected" },
+  gototrack_activation_completed: { source: "server", destinations: ["PH"], pii: "none", owner: "gototrack", description: "GoGoTrack background activation complete" },
+  gototrack_agent_merchant_matched: { source: "server", destinations: ["PH"], pii: "none", owner: "gototrack", description: "GoGoTrack AI agent matched merchant" },
+  gototrack_disabled: { source: "client", destinations: ["PH"], pii: "none", owner: "gototrack", description: "GoGoTrack feature turned off" },
+  gototrack_battery_warning_shown: { source: "client", destinations: ["PH"], pii: "none", owner: "gototrack", description: "Battery optimization warning shown" },
+
+  push_permission_requested: { source: "client", destinations: ["PH"], pii: "none", owner: "growth", description: "Push permission asked" },
+  push_permission_granted: { source: "client", destinations: ["PH"], pii: "none", owner: "growth", description: "Push permission granted" },
+  push_permission_denied: { source: "client", destinations: ["PH"], pii: "none", owner: "growth", description: "Push permission denied" },
+  push_received: { source: "client", destinations: ["PH"], pii: "none", owner: "growth", description: "Push notification delivered" },
+  push_opened: { source: "client", destinations: ["PH"], pii: "none", owner: "growth", description: "Push notification tapped" },
+  referral_link_shared: { source: "client", destinations: ["PH", "GA"], pii: "none", owner: "growth", description: "Referral link shared" },
+  referral_signup_attributed: { source: "server", destinations: ["PH", "GA", "Ads"], pii: "pseudonymous", owner: "growth", description: "Referral attributed to referee" },
+  membership_tier_changed: { source: "server", destinations: ["PH"], pii: "none", owner: "growth", description: "GoGoPass tier updated" },
+  subscription_started: { source: "server", destinations: ["PH", "GA", "Ads"], pii: "none", owner: "growth", description: "GoGoPass tier subscribed" },
+  subscription_cancelled: { source: "server", destinations: ["PH", "GA", "Ads"], pii: "none", owner: "growth", description: "GoGoPass subscription cancelled" },
+  learn_content_viewed: { source: "client", destinations: ["PH"], pii: "none", owner: "product", description: "Learn guide viewed" },
+  app_backgrounded: { source: "client", destinations: ["PH"], pii: "none", owner: "core", description: "App moved to background" },
+  app_foregrounded: { source: "client", destinations: ["PH"], pii: "none", owner: "core", description: "App restored to foreground" },
+
+  $rageclick: { source: "client", destinations: ["PH"], pii: "none", owner: "ux", description: "Rapid repeated clicks on element" },
+  dead_click: { source: "client", destinations: ["PH"], pii: "none", owner: "ux", description: "Click on non-interactive element" },
+  $exception: { source: "both", destinations: ["PH"], pii: "none", owner: "core", description: "Unhandled exception caught" },
+  api_request_failed: { source: "client", destinations: ["PH"], pii: "none", owner: "core", description: "Client HTTP call failed" },
+  api_slow_response: { source: "client", destinations: ["PH"], pii: "none", owner: "core", description: "Client HTTP call latency high" },
+  screen_load_slow: { source: "client", destinations: ["PH"], pii: "none", owner: "core", description: "Screen render load time high" },
+  form_field_error: { source: "client", destinations: ["PH"], pii: "none", owner: "ux", description: "Input field validation error" },
+  form_abandoned: { source: "client", destinations: ["PH"], pii: "none", owner: "ux", description: "Form exited with unfilled fields" },
+  empty_state_shown: { source: "client", destinations: ["PH"], pii: "none", owner: "ux", description: "Empty list or search screen rendered" },
+  error_screen_shown: { source: "client", destinations: ["PH"], pii: "none", owner: "ux", description: "Full-page error component displayed" },
+  retry_attempted: { source: "client", destinations: ["PH"], pii: "none", owner: "ux", description: "User tapped retry button" },
+  stuck_state_detected: { source: "client", destinations: ["PH"], pii: "none", owner: "ux", description: "Composite friction heuristic fired" },
+  web_vitals: { source: "client", destinations: ["PH"], pii: "none", owner: "core", description: "LCP/INP/CLS/TTFB metric" },
+
+  admin_page_viewed: { source: "client", destinations: ["PH"], pii: "none", owner: "admin", description: "Admin panel route loaded" },
+  admin_report_viewed: { source: "client", destinations: ["PH"], pii: "none", owner: "admin", description: "Admin report viewed" },
+  admin_action_performed: { source: "both", destinations: ["PH"], pii: "none", owner: "admin", description: "Admin operation executed" },
+  admin_export_downloaded: { source: "server", destinations: ["PH"], pii: "none", owner: "admin", description: "Admin CSV/Excel export downloaded" },
+  admin_search_performed: { source: "client", destinations: ["PH"], pii: "none", owner: "admin", description: "Admin search executed" },
+  cms_content_published: { source: "server", destinations: ["PH"], pii: "none", owner: "cms", description: "Payload CMS article published" },
+};

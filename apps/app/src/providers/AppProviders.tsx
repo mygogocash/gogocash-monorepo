@@ -16,6 +16,7 @@ import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
 import { getObservabilityConfig, initObservability } from "@mobile/observability/client";
+import { initConsentStoreAsync, useConsentStore } from "@mobile/pdpa/consentStore";
 import { readAnalyticsConsentGrantedSync } from "@mobile/pdpa/cookieConsentStorage";
 import { FavoriteBrandsProvider } from "@mobile/account/FavoriteBrandsProvider";
 import { DeepLinkReplay } from "@mobile/navigation/DeepLinkReplay";
@@ -37,6 +38,7 @@ export function AppProviders({ children }: PropsWithChildren) {
   useOtaUpdateOnLaunch();
   const [fontsLoaded, fontError] = useFonts(gogoCashRuntimeFonts);
   const { ready: sessionReady } = useAuthGuardSession();
+  const { consent } = useConsentStore();
   const queryClient = useMemo(
     () =>
       new QueryClient({
@@ -49,21 +51,19 @@ export function AppProviders({ children }: PropsWithChildren) {
   const posthogConfig = useMemo(() => getObservabilityConfig(), []);
   // Fenced construction: analytics init failure degrades to the no-op client
   // instead of crashing boot (see createPostHogClient for the incident note).
-  // PDPA: gate construction on explicit analytics consent. Read synchronously so
-  // no PostHog instance (and no network call) exists before the visitor opts in.
-  // Consent granted later takes effect on the next app load — deliberately
-  // conservative rather than hot-swapping the provider mid-session.
+  // PDPA: gate construction on explicit analytics consent.
   const posthogClient = useMemo(
     () =>
       createPostHogClient(posthogConfig, {
-        analyticsConsentGranted: readAnalyticsConsentGrantedSync(),
+        analyticsConsentGranted: consent.product_analytics,
       }),
-    [posthogConfig],
+    [posthogConfig, consent.product_analytics],
   );
   const fontsReady = fontsLoaded || Boolean(fontError);
   const appReady = fontsReady && sessionReady;
 
   useEffect(() => {
+    initConsentStoreAsync();
     initObservability();
   }, []);
 

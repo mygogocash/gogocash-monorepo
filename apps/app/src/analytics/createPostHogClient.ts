@@ -1,4 +1,6 @@
 import { PostHog } from "posthog-react-native";
+import { registerAnalyticsAdapter, unregisterAnalyticsAdapter } from "./bus";
+import { createPostHogAdapter } from "./destinations/posthog";
 
 /**
  * No-op PostHog client used when analytics is unconfigured OR when the real
@@ -35,23 +37,28 @@ export function createPostHogClient(
   options?: { analyticsConsentGranted?: boolean },
 ): PostHog {
   if (!config?.posthogKey) {
+    unregisterAnalyticsAdapter("PH");
     return noOpPostHogClient;
   }
   // PDPA: analytics must not run until the visitor has explicitly consented.
   // Fail closed — a missing/false flag yields the no-op client, so a configured
   // key alone can never start tracking (previously it did).
   if (options?.analyticsConsentGranted !== true) {
+    unregisterAnalyticsAdapter("PH");
     return noOpPostHogClient;
   }
   try {
-    return new PostHog(config.posthogKey, {
+    const client = new PostHog(config.posthogKey, {
       host: config.posthogHost || undefined,
     });
+    registerAnalyticsAdapter(createPostHogAdapter(client));
+    return client;
   } catch (error) {
     console.warn(
       "[analytics] PostHog init failed — analytics disabled for this session",
       error,
     );
+    unregisterAnalyticsAdapter("PH");
     return noOpPostHogClient;
   }
 }
