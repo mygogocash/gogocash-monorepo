@@ -1,6 +1,7 @@
 /**
  * One-time AUDITED backfill (#810): persist the EXPLICIT MyCashback link for the
- * users whose legacy phone/email heuristic resolves to exactly ONE account.
+ * users whose legacy phone/email heuristic resolves to exactly ONE account that
+ * no other user also resolves to.
  *
  * Why: money used to settle against a per-request heuristic — match
  * `usermycashbacks.phoneNumber` in either Thai format, fall back to a
@@ -14,12 +15,41 @@
  * Classification (measured on production 2026-07-25 — 746 users vs 1,410,613
  * `usermycashbacks`):
  *   zero        (326) → 0 candidates. Nothing to link; left unlinked.
- *   unambiguous (373) → exactly 1 candidate. LINKED by this script.
+ *   unambiguous (373) → exactly 1 candidate for that user. Of these, 349 are
+ *                       LINKED and 24 are `contested` (below) and withheld.
  *   ambiguous   ( 47) → more than 1 candidate. NEVER auto-linked; printed for
  *                       manual review. A recycled Thai mobile means "matches" is
  *                       not "owns", so picking one of several would hand a
  *                       stranger's balance to whoever asked first — the exact
  *                       failure #810 closed.
+ *   contested   ( 24) → unambiguous PER USER, but the account they resolved to is
+ *                       also the one another user resolved to. Withheld from
+ *                       EVERY claimant and printed for manual review.
+ *
+ * WHY CONTESTED IS ITS OWN CLASS: `unambiguous` counts candidates for ONE user,
+ * and per-user uniqueness is not ownership. Two users whose stored mobiles are
+ * the two Thai formats of the same number (`+66812345678` and `0812345678`) each
+ * match exactly one account — the SAME account. On production the 373
+ * unambiguous users resolve to only 361 distinct accounts: 12 accounts are each
+ * claimed by 2 different users, 24 users in total.
+ *
+ * WHY NOT FIRST-WRITER-WINS: refusing only the SECOND writer (the earlier
+ * `already claimed` check below, kept as defence-in-depth) still links ONE
+ * arbitrary user of each contested pair to an account that may belong to the
+ * other, and which of the two wins depends on Mongo cursor order — which is not
+ * guaranteed and can differ between runs of the same data. Arbitrary attribution
+ * of real money is not an acceptable outcome, and "we linked the wrong one" is
+ * far more expensive to unwind than "we linked neither": an unlinked user simply
+ * has nothing to withdraw until an operator decides, while a wrongly linked one
+ * can withdraw a stranger's balance before anybody notices. So a contested
+ * account is linked to NOBODY.
+ *
+ * That verdict cannot be reached one user at a time, so the run is TWO-PASS:
+ *   pass 1 → classify every user and record each unambiguous claim. No writes.
+ *   pass 2 → link only the accounts exactly one user claimed.
+ * Pass 1 holds one small claim record per unambiguous user (~750 users) and
+ * never reads the 1.4M-document MyCashback collection into memory — it keeps
+ * only the single candidate each user resolved to.
  *
  * SAFE BY DEFAULT: writes require an explicit `--apply`. No flags (or
  * `--dry-run`) is a zero-write preview, and `--dry-run` wins when both are
@@ -29,11 +59,12 @@
  *
  * A MyCashback account may fund AT MOST ONE user: two users linked to the same
  * account could each withdraw the same balance, paying out the same real money
- * twice. So a candidate already claimed by another user is skipped and reported
- * rather than linked, and the `uniq_user_mycashback_linked_id` unique index is
- * the backstop if a concurrent writer wins the race between the check and the
- * write (E11000 is counted, not fatal — one contended user must not abort the
- * remaining hundreds).
+ * twice. Contested accounts are how that is prevented within a run; a candidate
+ * already claimed by another user (from an earlier run, or an operator) is
+ * likewise skipped and reported rather than linked, and the
+ * `uniq_user_mycashback_linked_id` unique index is the backstop if a concurrent
+ * writer wins the race between the check and the write (E11000 is counted, not
+ * fatal — one contended user must not abort the remaining hundreds).
  *
  * Never logs a full phone number or email address — contact details are masked
  * to their last 4 characters.
@@ -52,6 +83,12 @@ import {
   UserMyCashbackSchema,
 } from '../src/user/schemas/user-my-cashback.schema';
 import { escapeRegexLiteral } from '../src/common/escape-regex';
+import {
+  maskTail,
+  partitionMyCashbackClaims,
+  phoneVariants,
+} from '../src/user/mycashback-backfill-claims';
+import type { MyCashbackClaim } from '../src/user/mycashback-backfill-claims';
 
 /** Provenance stamped on every link this script creates (audit trail for #810). */
 const LINKED_BY = 'backfill:unambiguous-phone';
@@ -68,31 +105,6 @@ type MyCashbackRow = {
   buyerId?: string;
   balance?: { amount?: number; currency?: string }[];
 };
-
-/** Last 4 characters only — never log a full phone number or email address. */
-function maskTail(value: string | undefined | null): string {
-  const raw = typeof value === 'string' ? value.trim() : '';
-  if (raw.length === 0) return '(none)';
-  return `***${raw.slice(-4)}`;
-}
-
-/**
- * The two Thai formats the legacy heuristic matched on: `mobile` exactly as
- * stored, plus its counterpart (`+66xxxxxxxxx` ⇄ `0xxxxxxxxx`). Both directions
- * are derived on purpose — a wider candidate set can only push a user into
- * `ambiguous` (skipped), never into a wrong auto-link.
- */
-function phoneVariants(mobile: string | undefined): string[] {
-  const raw = typeof mobile === 'string' ? mobile.trim() : '';
-  if (raw.length === 0) return [];
-  const variants = new Set<string>([raw]);
-  if (raw.startsWith('+66') && raw.length > 3) {
-    variants.add(`0${raw.slice(3)}`);
-  } else if (raw.startsWith('0') && raw.length > 1) {
-    variants.add(`+66${raw.slice(1)}`);
-  }
-  return [...variants];
-}
 
 function formatBalances(row: MyCashbackRow): string {
   const balances = Array.isArray(row.balance) ? row.balance : [];
@@ -177,6 +189,7 @@ async function main() {
   let noContact = 0;
   let unambiguous = 0;
   let ambiguous = 0;
+  let wouldLink = 0;
   let linked = 0;
   let linkRaceSkipped = 0;
   let alreadyClaimed = 0;
@@ -185,7 +198,10 @@ async function main() {
   let errors = 0;
   const ambiguousReport: string[] = [];
   const claimedReport: string[] = [];
+  const claims: MyCashbackClaim[] = [];
 
+  // PASS 1 — classify every user, write nothing. A candidate account cannot be
+  // known to be uncontested until the last user has been classified.
   const cursor = UserModel.find(
     {},
     { _id: 1, email: 1, mobile: 1, mycashback_linked_ids: 1 },
@@ -246,36 +262,61 @@ async function main() {
     unambiguous += 1;
     if (matchedBy === 'email') matchedByEmail += 1;
 
-    const candidateId = candidates[0]._id;
+    const candidate = candidates[0];
+    claims.push({
+      userId: String(row._id),
+      mycashbackId: String(candidate._id),
+      // `matchedBy` is 'phone' or 'email' here: 'none' only accompanies zero
+      // candidates, which returned above.
+      matchedBy: matchedBy === 'email' ? 'email' : 'phone',
+      maskedMobile: maskTail(row.mobile),
+      maskedEmail: maskTail(row.email),
+      buyerId: candidate.buyerId ?? '(none)',
+      balanceSummary: formatBalances(candidate),
+    });
+  }
 
-    // One MyCashback account, at most one user. The heuristic can resolve two
-    // different users to the SAME account (a recycled Thai mobile, or two rows
-    // sharing an email), and linking both would let each withdraw the same
-    // balance. Checked in dry-run too, so the preview counts are the real ones.
+  // Two users can be unambiguous and still resolve to the SAME account (the two
+  // Thai formats of one number, or a shared email). Neither may be linked: see
+  // the header on why first-writer-wins was rejected.
+  const { linkable, contested, contestedUserCount } =
+    partitionMyCashbackClaims(claims);
+
+  // PASS 2 — link only the accounts exactly one user claimed.
+  for (const claim of linkable) {
+    const userId = new Types.ObjectId(claim.userId);
+    const candidateId = new Types.ObjectId(claim.mycashbackId);
+
+    // Defence-in-depth behind the contested partition: catches an account a
+    // PREVIOUS run or an operator already linked to somebody else. Checked in
+    // dry-run too, so the preview counts are the real ones.
     const claimedBy = (await UserModel.findOne(
-      { _id: { $ne: row._id }, mycashback_linked_ids: candidateId },
+      { _id: { $ne: userId }, mycashback_linked_ids: candidateId },
       { _id: 1 },
     ).lean()) as { _id: Types.ObjectId } | null;
     if (claimedBy) {
       alreadyClaimed += 1;
       claimedReport.push(
-        `  - user=${String(row._id)} mobile=${maskTail(row.mobile)} email=${maskTail(
-          row.email,
-        )} matched_by=${matchedBy} mycashback_id=${String(
-          candidateId,
-        )} already_linked_to_user=${String(claimedBy._id)}`,
+        `  - user=${claim.userId} mobile=${claim.maskedMobile} email=${
+          claim.maskedEmail
+        } matched_by=${claim.matchedBy} mycashback_id=${
+          claim.mycashbackId
+        } already_linked_to_user=${String(claimedBy._id)}`,
       );
       continue;
     }
 
-    if (dryRun) continue;
+    if (dryRun) {
+      wouldLink += 1;
+      continue;
+    }
 
     try {
       // Compare-and-set: only link a user whose link set is still absent/empty,
       // so a concurrent admin link is never clobbered and a re-run is a no-op.
       const result = await UserModel.updateOne(
         {
-          _id: row._id,
+          _id: userId,
           $or: [
             { mycashback_linked_ids: null },
             { mycashback_linked_ids: { $size: 0 } },
@@ -294,9 +335,7 @@ async function main() {
       } else {
         linkRaceSkipped += 1;
         console.warn(
-          `[backfill-mycashback-links] user=${String(
-            row._id,
-          )} gained a link mid-run; left untouched.`,
+          `[backfill-mycashback-links] user=${claim.userId} gained a link mid-run; left untouched.`,
         );
       }
     } catch (err) {
@@ -307,17 +346,13 @@ async function main() {
       if ((err as { code?: number }).code === 11000) {
         duplicateKeySkipped += 1;
         console.warn(
-          `[backfill-mycashback-links] user=${String(
-            row._id,
-          )} mycashback_id=${String(
-            candidateId,
-          )} was claimed by another user mid-run (duplicate key); left unlinked.`,
+          `[backfill-mycashback-links] user=${claim.userId} mycashback_id=${claim.mycashbackId} was claimed by another user mid-run (duplicate key); left unlinked.`,
         );
         continue;
       }
       errors += 1;
       console.error(
-        `[backfill-mycashback-links] failed user=${String(row._id)}:`,
+        `[backfill-mycashback-links] failed user=${claim.userId}:`,
         err,
       );
     }
@@ -329,6 +364,22 @@ async function main() {
     );
     for (const line of ambiguousReport) {
       console.log(line);
+    }
+  }
+
+  if (contested.length > 0) {
+    console.log(
+      `[backfill-mycashback-links] CONTESTED — ${contested.length} MyCashback account(s) were each resolved by more than one user (${contestedUserCount} user(s) in total). NONE of those users was linked: each is individually unambiguous, so linking either would attribute the same real money arbitrarily. An operator must decide who owns each account:`,
+    );
+    for (const account of contested) {
+      console.log(
+        `  - mycashback_id=${account.mycashbackId} buyerId=${account.buyerId} balance=[${account.balanceSummary}] claimed_by=${account.claimants.length} users`,
+      );
+      for (const claimant of account.claimants) {
+        console.log(
+          `      user=${claimant.userId} mobile=${claimant.maskedMobile} email=${claimant.maskedEmail} matched_by=${claimant.matchedBy}`,
+        );
+      }
     }
   }
 
@@ -344,9 +395,11 @@ async function main() {
   console.log(
     `[backfill-mycashback-links] done (${
       dryRun ? 'DRY RUN' : 'APPLY'
-    }) — scanned=${scanned} already-linked(skipped)=${alreadyLinked} zero=${zero} (no-contact=${noContact}) unambiguous=${unambiguous} (matched-by-email=${matchedByEmail}) ambiguous(needs-review)=${ambiguous} account-already-claimed(needs-review)=${alreadyClaimed} ${
+    }) — scanned=${scanned} already-linked(skipped)=${alreadyLinked} zero=${zero} (no-contact=${noContact}) unambiguous=${unambiguous} (matched-by-email=${matchedByEmail}) ambiguous(needs-review)=${ambiguous} contested(needs-review)=${contestedUserCount} (contested-accounts=${
+      contested.length
+    }) account-already-claimed(needs-review)=${alreadyClaimed} ${
       dryRun ? 'would-link' : 'linked'
-    }=${dryRun ? unambiguous - alreadyClaimed : linked} link-race-skipped=${linkRaceSkipped} duplicate-key-skipped=${duplicateKeySkipped} errors=${errors}`,
+    }=${dryRun ? wouldLink : linked} link-race-skipped=${linkRaceSkipped} duplicate-key-skipped=${duplicateKeySkipped} errors=${errors}`,
   );
   if (dryRun) {
     console.log(

@@ -37,8 +37,9 @@
  * someone else's money. Linking is an explicit operation, and the only writer
  * today is scripts/backfill-mycashback-links.ts — the audited one-time backfill
  * of provably unambiguous matches. There is no admin or self-service link flow
- * yet, so the users that backfill reports as ambiguous or unmatched stay
- * unlinked, and therefore have nothing to withdraw, until one is built.
+ * yet, so the users that backfill reports as ambiguous, contested (two users
+ * resolving to one account) or unmatched stay unlinked, and therefore have
+ * nothing to withdraw, until one is built.
  */
 import { Types } from 'mongoose';
 
