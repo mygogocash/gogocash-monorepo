@@ -130,39 +130,36 @@ function CustomerQuestMainScreen() {
         source={questBannerImage}
         style={[styles.heroBanner, { height: heroHeight }]}
       />
-      <View style={styles.tabStrip}>
-        {webQuestTabs.map((tab) => {
-          const active = activeTab === tab.id;
-          return (
-            <MotionPressable
-              hoverLift={false}
-              key={tab.id}
-              onPress={() => {
-                haptics.impact();
-                setActiveTab(tab.id);
-              }}
-              pressScale={0.98}
-              style={[styles.tabButton, active ? styles.tabButtonActive : null]}
-            >
-              <Text
-                style={[styles.tabText, active ? styles.tabTextActive : null]}
+      {/* Desktop already shows How-to-win + Tasks + Leaderboard in one two-column
+          layout, so the mobile tab strip is redundant and hidden there. */}
+      {isDesktop ? null : (
+        <View style={styles.tabStrip}>
+          {webQuestTabs.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <MotionPressable
+                hoverLift={false}
+                key={tab.id}
+                onPress={() => {
+                  haptics.impact();
+                  setActiveTab(tab.id);
+                }}
+                pressScale={0.98}
+                style={[styles.tabButton, active ? styles.tabButtonActive : null]}
               >
-                {"icon" in tab ? "🏆 " : ""}
-                {tc(tab.label)}
-              </Text>
-            </MotionPressable>
-          );
-        })}
-      </View>
-      <View
-        style={[
-          styles.questGrid,
-          isDesktop && activeTab !== "leaderboard"
-            ? styles.questGridDesktop
-            : null,
-        ]}
-      >
-        {activeTab === "how-to-win" ? (
+                <Text
+                  style={[styles.tabText, active ? styles.tabTextActive : null]}
+                >
+                  {"icon" in tab ? "🏆 " : ""}
+                  {tc(tab.label)}
+                </Text>
+              </MotionPressable>
+            );
+          })}
+        </View>
+      )}
+      {isDesktop ? (
+        <View style={[styles.questGrid, styles.questGridDesktop]}>
           <View style={styles.questColumn}>
             <Image
               alt={tc("GoGoQuest how to earn illustration")}
@@ -173,29 +170,43 @@ function CustomerQuestMainScreen() {
                 { height: mediaColumnWidth / (1216 / 930) },
               ]}
             />
-            {/* Prod parity: the task list is visible under the how-to-earn tab too. */}
             <QuestTaskPanel />
           </View>
-        ) : null}
-        {activeTab === "tasks" ? (
-          <View style={styles.questColumn}>
-            <QuestTaskPanel />
-          </View>
-        ) : null}
-        {activeTab === "leaderboard" ? (
-          // Full leaderboard: list every ranked participant (no limit).
-          <QuestLeaderboardPanel mediaColumnWidth={contentWidth} />
-        ) : null}
-        {/* Secondary desktop rail beside the other tabs: keep it a compact glance. */}
-        {isDesktop && activeTab !== "leaderboard" ? (
           <View style={styles.questColumn}>
             <QuestLeaderboardPanel
               limit={QUEST_LEADERBOARD_TOP_N}
               mediaColumnWidth={mediaColumnWidth}
             />
           </View>
-        ) : null}
-      </View>
+        </View>
+      ) : (
+        <View style={styles.questGrid}>
+          {activeTab === "how-to-win" ? (
+            <View style={styles.questColumn}>
+              <Image
+                alt={tc("GoGoQuest how to earn illustration")}
+                resizeMode="cover"
+                source={questHowToEarnImage}
+                style={[
+                  styles.howToEarnImage,
+                  { height: mediaColumnWidth / (1216 / 930) },
+                ]}
+              />
+              {/* Prod parity: the task list is visible under the how-to-earn tab too. */}
+              <QuestTaskPanel />
+            </View>
+          ) : null}
+          {activeTab === "tasks" ? (
+            <View style={styles.questColumn}>
+              <QuestTaskPanel />
+            </View>
+          ) : null}
+          {activeTab === "leaderboard" ? (
+            // Full leaderboard: list every ranked participant (no limit).
+            <QuestLeaderboardPanel mediaColumnWidth={contentWidth} />
+          ) : null}
+        </View>
+      )}
       <ExploreOtherShopsSection contentWidth={contentWidth} />
     </AccountPageShell>
   );

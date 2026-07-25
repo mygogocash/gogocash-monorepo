@@ -56,6 +56,12 @@ describe("Quest desktop two-column layout parity", () => {
     expect(body).toContain("minWidth: 0");
   });
 
+  it("desktop quest > given two-column layout > then the How to win / Tasks / Leaderboard tab strip is not rendered", () => {
+    // Tabs are mobile-only; desktop always shows how-to + tasks + leaderboard rail.
+    expect(normalized).toContain("{isDesktop ? null : ( <View style={styles.tabStrip}>");
+    expect(normalized).toContain("{isDesktop ? ( <View style={[styles.questGrid, styles.questGridDesktop]}>");
+  });
+
   it("quest task list > given premium compact sizing > then rows and points chips stay dense", () => {
     const title = questScreen.match(/taskTitle:\s*\{([^}]*)\}/)?.[1] ?? "";
     const row = questScreen.match(/taskRow:\s*\{([^}]*)\}/)?.[1] ?? "";
