@@ -20,15 +20,12 @@ import fs from "node:fs";
 import path from "node:path";
 
 /**
- * Expo Router does not serve `/en` or `/th` path prefixes (locale is in-app).
- * Sitemap locs must match real customer routes only.
- */
-export const SITEMAP_LOCALES = [];
-
-/**
  * Escape the five XML metacharacters. An unescaped `&` in a site URL (query
  * strings are legal in EXPO_PUBLIC_FRONTEND_URL) makes the sitemap invalid XML,
  * which crawlers reject silently rather than visibly.
+ *
+ * Expo Router does not serve `/en` or `/th` path prefixes (locale is in-app),
+ * so sitemap locs are absolute customer routes only.
  */
 function xmlEscape(value) {
   return value
