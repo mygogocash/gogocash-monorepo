@@ -39,7 +39,8 @@ describe("posthog native config > env and dependencies", () => {
     // PDPA: construction is additionally gated on explicit analytics consent, so
     // a configured key alone can never start tracking.
     expect(appProviders).toContain("analyticsConsentGranted");
-    expect(appProviders).toContain("readAnalyticsConsentGrantedSync()");
+    expect(appProviders).toContain("consent.product_analytics");
+    expect(appProviders).toContain("useConsentStore");
     expect(observability).toContain("posthogKey");
     expect(observability).toContain("posthogHost");
   });

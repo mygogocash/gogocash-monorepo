@@ -1,5 +1,8 @@
 import { PostHog } from "posthog-react-native";
-import { registerAnalyticsAdapter, unregisterAnalyticsAdapter } from "./bus";
+import {
+  registerAnalyticsAdapter,
+  unregisterAnalyticsAdapter,
+} from "./adapters";
 import { createPostHogAdapter } from "./destinations/posthog";
 
 /**

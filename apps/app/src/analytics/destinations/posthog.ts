@@ -1,5 +1,5 @@
 import type { PostHog } from "posthog-react-native";
-import type { AnalyticsDestinationAdapter } from "../bus";
+import type { AnalyticsDestinationAdapter } from "../adapters";
 
 export function createPostHogAdapter(client: PostHog): AnalyticsDestinationAdapter {
   return {

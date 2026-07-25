@@ -1,33 +1,29 @@
-import { Platform } from "react-native";
 import Constants from "expo-constants";
+import { Platform } from "react-native";
 import {
   EVENT_ROUTING_POLICY,
-  type EventDestination,
   type EventName,
   type EventPayloadMap,
   type GlobalSuperProperties,
   type PlatformType,
 } from "@gogocash/analytics-schema";
 
-import { getActiveConsentPurposes, readAnalyticsConsentGrantedSync } from "@mobile/pdpa/cookieConsentStorage";
 import { getMobileEnv } from "@mobile/config/env";
+import {
+  getActiveConsentPurposes,
+  readAnalyticsConsentGrantedSync,
+} from "@mobile/pdpa/cookieConsentStorage";
 
-export interface AnalyticsDestinationAdapter {
-  name: EventDestination;
-  track: (event: string, properties: Record<string, unknown>) => void;
-  identify?: (distinctId: string, traits?: Record<string, unknown>) => void;
-  reset?: () => void;
-}
+import {
+  getRegisteredAnalyticsAdapter,
+  getRegisteredAnalyticsAdapters,
+  registerAnalyticsAdapter,
+  unregisterAnalyticsAdapter,
+  type AnalyticsDestinationAdapter,
+} from "./adapters";
 
-const registeredAdapters: Map<EventDestination, AnalyticsDestinationAdapter> = new Map();
-
-export function registerAnalyticsAdapter(adapter: AnalyticsDestinationAdapter): void {
-  registeredAdapters.set(adapter.name, adapter);
-}
-
-export function unregisterAnalyticsAdapter(name: EventDestination): void {
-  registeredAdapters.delete(name);
-}
+export type { AnalyticsDestinationAdapter };
+export { registerAnalyticsAdapter, unregisterAnalyticsAdapter };
 
 let activeSessionId: string | null = null;
 export function getOrCreateSessionId(): string {
@@ -43,14 +39,23 @@ export function resetAnalyticsSessionId(): void {
   activeSessionId = `s_${Date.now().toString(36)}_${rand()}`;
 }
 
-export function getGlobalSuperProperties(loginState: "authenticated" | "guest" = "guest"): GlobalSuperProperties {
+export function getGlobalSuperProperties(
+  loginState: "authenticated" | "guest" = "guest",
+): GlobalSuperProperties {
   const envRaw = getMobileEnv().appEnv || "development";
   const env: "production" | "staging" | "development" =
-    envRaw === "production" ? "production" : envRaw === "staging" ? "staging" : "development";
+    envRaw === "production"
+      ? "production"
+      : envRaw === "staging"
+        ? "staging"
+        : "development";
 
-  const platform: PlatformType = Platform.OS === "web" ? "web" : Platform.OS === "ios" ? "ios" : "android";
+  const platform: PlatformType =
+    Platform.OS === "web" ? "web" : Platform.OS === "ios" ? "ios" : "android";
   const appVersion = Constants.expoConfig?.version || "1.0.0";
-  const appBuild = Constants.expoConfig?.ios?.buildNumber || String(Constants.expoConfig?.android?.versionCode || "1");
+  const appBuild =
+    Constants.expoConfig?.ios?.buildNumber ||
+    String(Constants.expoConfig?.android?.versionCode || "1");
 
   return {
     platform,
@@ -76,7 +81,11 @@ export function trackClientEvent<TName extends EventName>(
 ): void {
   try {
     // PDPA Gate: product_analytics consent required for non-essential telemetry
-    if (!readAnalyticsConsentGrantedSync() && event !== "consent_banner_shown" && event !== "consent_granted") {
+    if (
+      !readAnalyticsConsentGrantedSync() &&
+      event !== "consent_banner_shown" &&
+      event !== "consent_granted"
+    ) {
       return;
     }
 
@@ -89,12 +98,15 @@ export function trackClientEvent<TName extends EventName>(
     const targetDestinations = EVENT_ROUTING_POLICY[event] || ["PH"];
 
     for (const destName of targetDestinations) {
-      const adapter = registeredAdapters.get(destName);
+      const adapter = getRegisteredAnalyticsAdapter(destName);
       if (adapter) {
         try {
           adapter.track(event, fullPayload);
         } catch (e) {
-          console.warn(`[analytics-bus] Adapter ${destName} threw on event ${event}`, e);
+          console.warn(
+            `[analytics-bus] Adapter ${destName} threw on event ${event}`,
+            e,
+          );
         }
       }
     }
@@ -104,13 +116,19 @@ export function trackClientEvent<TName extends EventName>(
   }
 }
 
-export function identifyClientUser(distinctId: string, traits?: Record<string, unknown>): void {
+export function identifyClientUser(
+  distinctId: string,
+  traits?: Record<string, unknown>,
+): void {
   try {
-    for (const adapter of registeredAdapters.values()) {
+    for (const adapter of getRegisteredAnalyticsAdapters()) {
       try {
         adapter.identify?.(distinctId, traits);
       } catch (e) {
-        console.warn(`[analytics-bus] Adapter ${adapter.name} threw on identify`, e);
+        console.warn(
+          `[analytics-bus] Adapter ${adapter.name} threw on identify`,
+          e,
+        );
       }
     }
   } catch (err) {
@@ -121,11 +139,14 @@ export function identifyClientUser(distinctId: string, traits?: Record<string, u
 export function resetClientUser(): void {
   try {
     resetAnalyticsSessionId();
-    for (const adapter of registeredAdapters.values()) {
+    for (const adapter of getRegisteredAnalyticsAdapters()) {
       try {
         adapter.reset?.();
       } catch (e) {
-        console.warn(`[analytics-bus] Adapter ${adapter.name} threw on reset`, e);
+        console.warn(
+          `[analytics-bus] Adapter ${adapter.name} threw on reset`,
+          e,
+        );
       }
     }
   } catch (err) {

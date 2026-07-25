@@ -1,4 +1,14 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("expo-constants", () => ({
+  default: {
+    expoConfig: {
+      version: "1.0.0",
+      ios: { buildNumber: "1" },
+      android: { versionCode: 1 },
+    },
+  },
+}));
 
 import {
   getGlobalSuperProperties,
@@ -6,7 +16,10 @@ import {
   trackClientEvent,
   unregisterAnalyticsAdapter,
 } from "@mobile/analytics/bus";
-import { writeGranularConsent, _resetConsentCacheForTesting } from "@mobile/pdpa/cookieConsentStorage";
+import {
+  writeGranularConsent,
+  _resetConsentCacheForTesting,
+} from "@mobile/pdpa/cookieConsentStorage";
 
 describe("Analytics Event Bus (bus.ts)", () => {
   beforeEach(() => {

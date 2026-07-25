@@ -1,5 +1,5 @@
 import { Platform } from "react-native";
-import type { AnalyticsDestinationAdapter } from "../bus";
+import type { AnalyticsDestinationAdapter } from "../adapters";
 
 declare global {
   interface Window {
