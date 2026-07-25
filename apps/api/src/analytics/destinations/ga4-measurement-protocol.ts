@@ -1,10 +1,5 @@
 import { Logger } from '@nestjs/common';
 
-export interface GA4MeasurementProtocolConfig {
-  measurementId?: string;
-  apiSecret?: string;
-}
-
 export class GA4MeasurementProtocolDestination {
   private readonly logger = new Logger(GA4MeasurementProtocolDestination.name);
   private readonly measurementId = process.env.GA4_MEASUREMENT_ID;

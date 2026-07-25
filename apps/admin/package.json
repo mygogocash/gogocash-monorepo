@@ -43,7 +43,6 @@
     "@fullcalendar/list": "^6.1.21",
     "@fullcalendar/react": "^6.1.21",
     "@fullcalendar/timegrid": "^6.1.21",
-    "@gogocash/analytics-schema": "0.1.0",
     "@gogocash/contracts": "0.1.0",
     "@mui/material": "^9.2.0",
     "@mui/system": "^9.2.0",
