@@ -8,7 +8,6 @@ import { expoConversionRouteOwnership } from "@mobile/navigation/expoConversionM
 import {
   buildRobotsTxt,
   buildSitemapXml,
-  SITEMAP_LOCALES,
 } from "../../scripts/webMetadataContent.mjs";
 
 /**
@@ -17,39 +16,38 @@ import {
  * committed. These cases therefore assert the GENERATOR for an explicit site
  * URL instead of reading whatever happens to be on disk.
  *
- * The previous version read public/sitemap.xml and hard-coded the staging host,
- * which made it pass or fail based on which environment last ran
- * `npm run export:web`: a developer who built for any other environment got a
- * red suite for a reason unrelated to their change, and CI only escaped it
- * because its `app` job happens to run tests before the export step.
+ * Locale path prefixes (`/en`, `/th`) are NOT used — Expo keeps locale in-app.
  */
 const concreteCustomerRoutes = expoConversionRouteOwnership
   .filter((route) => route.owner === "expo_customer")
   .filter((route) => !route.webPath.includes("["));
 
 describe("web metadata content generation", () => {
-  it("given a site URL > emits one localized <loc> per concrete customer route", () => {
+  it("given a site URL > emits one <loc> per concrete customer route (no locale prefix)", () => {
     const sitemap = buildSitemapXml("https://app-staging.gogocash.co");
     const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-    const expected = concreteCustomerRoutes.flatMap((route) =>
-      SITEMAP_LOCALES.map(
-        (locale: string) =>
-          `https://app-staging.gogocash.co/${locale}${
-            route.webPath === "/" ? "" : route.webPath
-          }`,
-      ),
+    const expected = concreteCustomerRoutes.map((route) =>
+      route.webPath === "/"
+        ? "https://app-staging.gogocash.co/"
+        : `https://app-staging.gogocash.co${route.webPath}`,
     );
 
     expect(sitemap).toContain(
       'urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"',
     );
     expect(locs).toEqual(expected);
-    expect(locs).toContain("https://app-staging.gogocash.co/en");
-    expect(locs).toContain("https://app-staging.gogocash.co/th/privacy-policy");
+    expect(locs).toContain("https://app-staging.gogocash.co/");
+    expect(locs).toContain("https://app-staging.gogocash.co/privacy-policy");
+    expect(locs.some((loc) => loc.includes("/en/") || /\/en$/.test(loc))).toBe(
+      false,
+    );
+    expect(locs.some((loc) => loc.includes("/th/") || /\/th$/.test(loc))).toBe(
+      false,
+    );
   });
 
   it("never emits a dynamic route segment — a crawler cannot resolve `[id]`", () => {
-    const sitemap = buildSitemapXml("https://app.gogocash.co");
+    const sitemap = buildSitemapXml("https://gogocash.co");
     expect(sitemap).not.toContain("[");
     expect(sitemap).not.toContain("]");
   });
@@ -62,17 +60,15 @@ describe("web metadata content generation", () => {
     expect(sitemap).not.toMatch(/&(?!amp;|quot;|lt;|gt;)/);
   });
 
-  it("tracks whichever site URL it is given, with no trailing slash", () => {
-    // The generated artifact must never be assumed to hold the staging host:
-    // that assumption is what made the old file-reading test order-dependent.
-    const sitemap = buildSitemapXml("https://app.gogocash.co/");
-    expect(sitemap).toContain("https://app.gogocash.co/en");
+  it("tracks whichever site URL it is given, with no trailing slash doubling", () => {
+    const sitemap = buildSitemapXml("https://gogocash.co/");
+    expect(sitemap).toContain("https://gogocash.co/");
     expect(sitemap).not.toContain("gogocash.co//");
   });
 
   it("robots.txt allows all crawlers and points at the matching sitemap host", () => {
-    expect(buildRobotsTxt("https://app.gogocash.co")).toBe(
-      "User-agent: *\nAllow: /\n\nSitemap: https://app.gogocash.co/sitemap.xml\n",
+    expect(buildRobotsTxt("https://gogocash.co")).toBe(
+      "User-agent: *\nAllow: /\n\nSitemap: https://gogocash.co/sitemap.xml\n",
     );
   });
 });

@@ -19,8 +19,11 @@
 import fs from "node:fs";
 import path from "node:path";
 
-/** Locales the sitemap enumerates. Mirrors the app's i18n route prefixes. */
-export const SITEMAP_LOCALES = ["en", "th"];
+/**
+ * Expo Router does not serve `/en` or `/th` path prefixes (locale is in-app).
+ * Sitemap locs must match real customer routes only.
+ */
+export const SITEMAP_LOCALES = [];
 
 /**
  * Escape the five XML metacharacters. An unescaped `&` in a site URL (query
@@ -35,15 +38,14 @@ function xmlEscape(value) {
     .replaceAll(">", "&gt;");
 }
 
-/** Strip trailing slashes so joins never produce `host//en`. */
+/** Strip trailing slashes so joins never produce `host//path`. */
 function normalizeSiteUrl(siteUrl) {
   return String(siteUrl).replace(/\/+$/, "");
 }
 
-function localizedRoute(siteUrl, locale, webPath) {
-  return `${normalizeSiteUrl(siteUrl)}/${locale}${
-    webPath === "/" ? "" : webPath
-  }`;
+function absoluteRoute(siteUrl, webPath) {
+  const base = normalizeSiteUrl(siteUrl);
+  return webPath === "/" ? `${base}/` : `${base}${webPath}`;
 }
 
 /**
@@ -55,9 +57,7 @@ function localizedRoute(siteUrl, locale, webPath) {
  */
 export function buildSitemapXml(siteUrl, webPaths = concreteCustomerWebPaths()) {
   const entries = webPaths
-    .flatMap((webPath) =>
-      SITEMAP_LOCALES.map((locale) => localizedRoute(siteUrl, locale, webPath)),
-    )
+    .map((webPath) => absoluteRoute(siteUrl, webPath))
     .map((loc) => `  <url><loc>${xmlEscape(loc)}</loc></url>`)
     .join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${entries}\n</urlset>\n`;

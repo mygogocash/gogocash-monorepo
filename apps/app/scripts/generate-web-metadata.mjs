@@ -17,7 +17,9 @@ assertWebExportEnv(process.env);
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(__dirname, "..");
 const publicDir = path.join(mobileRoot, "public");
-const fallbackSiteUrl = "https://app-staging.gogocash.co";
+// Production apex is the canonical crawl host; staging/preview builds still
+// override via EXPO_PUBLIC_FRONTEND_URL.
+const fallbackSiteUrl = "https://gogocash.co";
 const siteUrl = process.env.EXPO_PUBLIC_FRONTEND_URL || fallbackSiteUrl;
 
 // EVERY FILE WRITTEN BELOW IS GITIGNORED (see .gitignore "Generated web

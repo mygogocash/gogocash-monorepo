@@ -1,29 +1,52 @@
 <!DOCTYPE html>
-<html lang="%LANG_ISO_CODE%">
+<html lang="th">
   <head>
     <meta charset="utf-8" />
     <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
-    <meta name="description" content="GoGoCash is a cashback platform that rewards users instantly for online shopping. Shop, save, and earn in real-time with seamless integration across top e-commerce and telco providers in Southeast Asia." />
+    <title>GoGoCash — Earn Cashback on Every Spend</title>
+    <meta
+      name="description"
+      content="Cashback on shopping at Shopee, Lazada, Agoda and more. Save and earn rewards in Thailand and SEA. | แพลตฟอร์มแคชแบ็ก ช้อปออนไลน์กับ Shopee Lazada Agoda ได้เงินคืน ประหยัด และสะสมรางวัลในไทยและ SEA"
+    />
+    <meta
+      name="keywords"
+      content="cashback, earn, shopping, saving, credit card rewards, แคชแบ็ก, ได้เงินคืน, ช้อปปิ้ง, ประหยัด, บัตรเครดิต, สะสมแต้ม, GoGoCash"
+    />
+    <link rel="canonical" href="https://gogocash.co/" />
     <meta name="theme-color" content="#00B14F" />
     <meta name="application-name" content="GoGoCash" />
     <meta name="apple-mobile-web-app-title" content="GoGoCash" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="default" />
-    <meta property="og:title" content="GoGoCash - Earn Cash on Every Spend" />
-    <meta property="og:description" content="GoGoCash is a cashback platform that rewards users instantly for online shopping. Shop, save, and earn in real-time with seamless integration across top e-commerce and telco providers in Southeast Asia." />
-    <meta property="og:image" content="/home/banner.webp" />
+
+    <meta property="og:title" content="GoGoCash — Earn Cashback on Every Spend" />
+    <meta
+      property="og:description"
+      content="Cashback on shopping at Shopee, Lazada, Agoda and more. Save and earn rewards in Thailand and SEA."
+    />
+    <meta property="og:url" content="https://gogocash.co/" />
+    <meta property="og:image" content="https://gogocash.co/home/og-overview.webp" />
+    <meta property="og:image:secure_url" content="https://gogocash.co/home/og-overview.webp" />
+    <meta property="og:image:type" content="image/webp" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="GoGoCash — Earn Cashback on Every Spend" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="GoGoCash" />
+    <meta property="og:locale" content="th_TH" />
+    <meta property="og:locale:alternate" content="en_US" />
+
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="GoGoCash - Earn Cash on Every Spend" />
-    <meta name="twitter:description" content="GoGoCash is a cashback platform that rewards users instantly for online shopping. Shop, save, and earn in real-time with seamless integration across top e-commerce and telco providers in Southeast Asia." />
-    <meta name="twitter:image" content="/home/banner.webp" />
+    <meta name="twitter:title" content="GoGoCash — Earn Cashback on Every Spend" />
+    <meta
+      name="twitter:description"
+      content="Cashback on shopping at Shopee, Lazada, Agoda and more. Save and earn rewards in Thailand and SEA."
+    />
+    <meta name="twitter:image" content="https://gogocash.co/home/og-overview.webp" />
     <meta name="twitter:image:alt" content="GoGoCash — Earn Cashback on Every Spend" />
+
     <!-- Canonical browser identity: public/favicon* + apple-touch + PWA chrome icons.
          Covers desktop tabs (ico/png), iOS Add-to-Home-Screen (180), Android Chrome. -->
     <link rel="icon" href="/favicon.ico" sizes="any" />
@@ -32,10 +55,51 @@
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
     <link rel="manifest" href="/site.webmanifest" />
+    <link rel="alternate" hreflang="th" href="https://gogocash.co/" />
+    <link rel="alternate" hreflang="en" href="https://gogocash.co/" />
+    <link rel="alternate" hreflang="x-default" href="https://gogocash.co/" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700&family=DM+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
-    <title>%WEB_TITLE%</title>
+
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@graph": [
+          {
+            "@type": "Organization",
+            "@id": "https://gogocash.co/#organization",
+            "name": "GoGoCash",
+            "url": "https://gogocash.co/",
+            "logo": "https://gogocash.co/android-chrome-512x512.png",
+            "email": "info@gogocash.co",
+            "sameAs": ["https://gogocash.co/learn"]
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://gogocash.co/#website",
+            "url": "https://gogocash.co/",
+            "name": "GoGoCash",
+            "description": "Cashback on shopping at Shopee, Lazada, Agoda and more. Save and earn rewards in Thailand and SEA.",
+            "inLanguage": ["th", "en"],
+            "publisher": { "@id": "https://gogocash.co/#organization" }
+          },
+          {
+            "@type": "SoftwareApplication",
+            "name": "GoGoCash",
+            "applicationCategory": "FinanceApplication",
+            "operatingSystem": "Web, iOS, Android",
+            "url": "https://gogocash.co/",
+            "description": "Cashback platform for online shopping in Thailand and Southeast Asia.",
+            "offers": {
+              "@type": "Offer",
+              "price": "0",
+              "priceCurrency": "THB"
+            }
+          }
+        ]
+      }
+    </script>
     <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
     <style id="expo-reset">
       html,
@@ -83,7 +147,7 @@
 
   <body>
     <noscript>
-      You need to enable JavaScript to run this app.
+      You need to enable JavaScript to run this app. | กรุณาเปิด JavaScript เพื่อใช้งาน GoGoCash
     </noscript>
     <!-- Capture LIFF/OAuth return params before the Expo SPA can strip them,
          and bounce Endpoint-URL returns onto /auth/line-callback. -->

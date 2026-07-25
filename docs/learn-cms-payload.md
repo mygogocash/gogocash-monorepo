@@ -32,6 +32,11 @@ Railway project **GoGoCash** (`9b10473a-2831-4115-a69d-091e41f0511f`). Existing 
      npm run seed:learn-from-gitbook -w @gogocash/cms
    ```
    Without `GITBOOK_API_TOKEN`, falls back to public `llms.txt` and skips `/undefined` stubs.
+5b. **SEO pillars (TH + EN)** — cashback / earn-and-save / online-shopping / credit-card-rewards:
+   ```bash
+   DATABASE_URI=… PAYLOAD_SECRET=… PUBLISH=1 npm run seed:seo-pillars -w @gogocash/cms
+   ```
+   See [`docs/seo-sem-aeo-runbook.md`](seo-sem-aeo-runbook.md) and `apps/cms/src/lib/seoPillars.ts` (FAQ + Article JSON-LD helpers for landing).
 6. **Landing CI** (`mygogocash/gogocash-landing-page` branch `feat/payload-learn-cms`):
    - Repo variable `PAYLOAD_URL` = CMS public URL
    - Optional secret `PAYLOAD_API_TOKEN`

@@ -197,8 +197,9 @@ const mobileExpoConfig = ({ config }) => ({
     // Fallback only: Expo skips generating a favicon when public/favicon.ico
     // exists (that committed file is the canonical tab icon for every device).
     favicon: "./assets/nav/logo.png",
-    lang: "en",
-    name: appIdentity.displayName,
+    // Apex Thai SERP primary; OG titles remain English for global shares.
+    lang: "th",
+    name: "GoGoCash — Earn Cashback on Every Spend",
     shortName: appIdentity.displayName,
   },
   plugins: [

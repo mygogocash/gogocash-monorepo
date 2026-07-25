@@ -20,6 +20,8 @@
     "generate:types": "cross-env NODE_OPTIONS=--no-deprecation payload generate:types",
     "seed:learn-from-gitbook": "cross-env NODE_OPTIONS=--no-deprecation tsx scripts/seed-learn-from-gitbook.ts",
     "seed:learn-from-gitbook:dry": "cross-env NODE_OPTIONS=--no-deprecation DRY_RUN=1 tsx scripts/seed-learn-from-gitbook.ts",
+    "seed:seo-pillars": "cross-env NODE_OPTIONS=--no-deprecation tsx scripts/seed-seo-pillars.ts",
+    "seed:seo-pillars:dry": "cross-env NODE_OPTIONS=--no-deprecation DRY_RUN=1 tsx scripts/seed-seo-pillars.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --config ./vitest.config.mts",
     "lint": "eslint ."

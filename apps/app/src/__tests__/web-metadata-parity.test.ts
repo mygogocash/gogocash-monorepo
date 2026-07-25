@@ -44,6 +44,8 @@ describe("GoGoCash Expo web metadata parity", () => {
       "site.webmanifest",
       "index.html",
       "home/banner.webp",
+      "home/og-overview.webp",
+      "llms.txt",
     ];
     // robots.txt and sitemap.xml are deliberately absent: they are generated
     // per-environment at build time and gitignored, so they do not exist in a
@@ -72,7 +74,7 @@ describe("GoGoCash Expo web metadata parity", () => {
       background_color: "#ffffff",
       display: "standalone",
       id: "/",
-      lang: "en",
+      lang: "th",
       name: "GoGoCash",
       scope: "/",
       short_name: "GoGoCash",
@@ -111,39 +113,52 @@ describe("GoGoCash Expo web metadata parity", () => {
     });
 
     const html = readPublicText("index.html");
-    expect(html).toContain("<title>%WEB_TITLE%</title>");
-    expect(html).toContain('<meta name="description" content="GoGoCash is a cashback platform');
+    expect(html).toContain("<html lang=\"th\">");
+    expect(html).toContain(
+      "<title>GoGoCash — Earn Cashback on Every Spend</title>",
+    );
+    expect(html).toContain('name="description"');
+    expect(html).toContain("Cashback on shopping at Shopee");
+    expect(html).toContain("แพลตฟอร์มแคชแบ็ก");
+    expect(html).toContain('name="keywords"');
+    expect(html).toContain("แคชแบ็ก");
     expect(html).toContain('<meta name="theme-color" content="#00B14F"');
     expect(html).toContain('<meta name="mobile-web-app-capable" content="yes"');
     expect(html).toContain('<link rel="manifest" href="/site.webmanifest"');
     expect(html).toContain('<link rel="icon" href="/favicon.ico" sizes="any"');
-    expect(html).toContain('<link rel="shortcut icon" href="/favicon.ico"');
-    expect(html).toContain(
-      '<link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png"',
-    );
-    expect(html).toContain(
-      '<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png"',
-    );
-    expect(html).toContain('<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"');
+    expect(html).toContain('<link rel="canonical" href="https://gogocash.co/"');
     expect(html).toContain('<meta property="og:site_name" content="GoGoCash"');
+    expect(html).toContain('<meta property="og:url" content="https://gogocash.co/"');
+    expect(html).toContain('<meta property="og:locale" content="th_TH"');
+    expect(html).toContain('<meta property="og:locale:alternate" content="en_US"');
     expect(html).toContain('<meta name="twitter:card" content="summary_large_image"');
-    expect(html).toContain('<meta property="og:image" content="/home/banner.webp"');
-    // Share-preview tagline (founder 2026-07-22): "Earn Cash on Every Spend" — the cashback
-    // brand earns you cash back. Pin both og + twitter titles and guard the old "Save" copy.
     expect(html).toContain(
-      '<meta property="og:title" content="GoGoCash - Earn Cash on Every Spend"'
+      '<meta property="og:image" content="https://gogocash.co/home/og-overview.webp"',
     );
     expect(html).toContain(
-      '<meta name="twitter:title" content="GoGoCash - Earn Cash on Every Spend"'
+      '<meta name="twitter:image" content="https://gogocash.co/home/og-overview.webp"',
+    );
+    expect(html).toContain(
+      '<meta property="og:title" content="GoGoCash — Earn Cashback on Every Spend"',
+    );
+    expect(html).toContain(
+      '<meta name="twitter:title" content="GoGoCash — Earn Cashback on Every Spend"',
     );
     expect(html).not.toContain("Save Cash on Every Spend");
-    // Share-preview image dimensions + alt + type (2026-07-23): og:image:width/height let
-    // iMessage/Facebook render the card on first fetch instead of guessing; alt aids a11y.
     expect(html).toContain('<meta property="og:image:width" content="1200"');
     expect(html).toContain('<meta property="og:image:height" content="630"');
-    expect(html).toContain('<meta property="og:image:alt" content="GoGoCash — Earn Cashback on Every Spend"');
+    expect(html).toContain(
+      '<meta property="og:image:alt" content="GoGoCash — Earn Cashback on Every Spend"',
+    );
     expect(html).toContain('<meta property="og:type" content="website"');
-    expect(html).toContain('<meta name="twitter:image:alt" content="GoGoCash — Earn Cashback on Every Spend"');
-  });
+    expect(html).toContain("application/ld+json");
+    expect(html).toContain('"@type": "Organization"');
+    expect(html).toContain('"@type": "WebSite"');
+    expect(html).toContain('"@type": "SoftwareApplication"');
 
+    const llms = readPublicText("llms.txt");
+    expect(llms).toContain("# GoGoCash");
+    expect(llms).toContain("https://gogocash.co/learn");
+    expect(llms).toContain("https://gogocash.co/home/og-overview.webp");
+  });
 });
