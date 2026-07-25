@@ -1,6 +1,9 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { PostHog } from 'posthog-node';
-import { EVENT_ROUTING_POLICY, type EventName } from '@gogocash/analytics-schema';
+import {
+  EVENT_ROUTING_POLICY,
+  type EventName,
+} from '@gogocash/analytics-schema';
 import { AnalyticsContext, getAnalyticsDistinctId } from './analytics-context';
 import { GA4MeasurementProtocolDestination } from './destinations/ga4-measurement-protocol';
 

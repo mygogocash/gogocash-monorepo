@@ -47,7 +47,9 @@ export class GA4MeasurementProtocolDestination {
       });
 
       if (!response.ok) {
-        this.logger.warn(`GA4 Measurement Protocol error: HTTP ${response.status}`);
+        this.logger.warn(
+          `GA4 Measurement Protocol error: HTTP ${response.status}`,
+        );
       }
     } catch (error) {
       this.logger.warn(
