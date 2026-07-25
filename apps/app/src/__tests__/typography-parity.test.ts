@@ -68,9 +68,8 @@ describe("Expo typography parity", () => {
     // Native runtime registers both families under the names the styles reference.
     expect(appFonts).toContain('"DM Sans": DMSans_400Regular');
     expect(appFonts).toContain("Anuphan: Anuphan_400Regular");
-    // Web locale switching is driven by the html lang attribute (replaces the
-    // retired body.locale-en / body.locale-th globals.css classes).
-    expect(mobileHtml).toContain('<html lang="%LANG_ISO_CODE%">');
+    // Apex document lang is Thai for SERP; in-app locale still switches copy.
+    expect(mobileHtml).toContain('<html lang="th">');
     expect(typography).toMatchObject({
       family: '"DM Sans", Anuphan, system-ui, sans-serif',
       thaiFamily: 'Anuphan, "DM Sans", system-ui, sans-serif',
