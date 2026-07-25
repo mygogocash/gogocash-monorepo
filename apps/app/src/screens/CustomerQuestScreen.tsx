@@ -213,7 +213,7 @@ function QuestTaskPanel() {
   const catalogReady = catalog.status === "ready";
   return (
     <View style={styles.taskPanel}>
-      <Text style={styles.taskTitle}>{tc("Let’s Got the Tasks Done!")}</Text>
+      <Text style={styles.taskTitle}>{tc("Let’s Get the Tasks Done!")}</Text>
 
       <QuestTaskResourceState
         kind="catalog"
@@ -293,22 +293,26 @@ function QuestTaskListRow({ task }: { task: QuestTaskRow }) {
     <>
       <TaskLogo task={task} />
       <View style={styles.taskCopy}>
-        <Text numberOfLines={1} style={styles.taskName}>
+        <Text numberOfLines={2} style={styles.taskName}>
           {tc(task.title)}
         </Text>
-        <Text numberOfLines={1} style={styles.taskProgress}>
-          {task.progressLabel}
-        </Text>
-        <Text
-          numberOfLines={1}
-          style={[
-            styles.taskState,
-            task.state === "completed" ? styles.taskStateCompleted : null,
-            task.state === "compensated" ? styles.taskStateCompensated : null,
-          ]}
-        >
-          {task.stateLabel}
-        </Text>
+        {task.progressLabel ? (
+          <Text numberOfLines={1} style={styles.taskProgress}>
+            {task.progressLabel}
+          </Text>
+        ) : null}
+        {task.stateLabel ? (
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.taskState,
+              task.state === "completed" ? styles.taskStateCompleted : null,
+              task.state === "compensated" ? styles.taskStateCompensated : null,
+            ]}
+          >
+            {task.stateLabel}
+          </Text>
+        ) : null}
         {task.capReached && task.capLabel ? (
           <Text numberOfLines={1} style={styles.taskCapState}>
             {task.capLabel}
@@ -374,7 +378,7 @@ function TaskLogo({ task }: { task: QuestTaskRow }) {
     <View style={styles.taskLogo}>
       <Glyph
         color={colors.primaryDark}
-        size={26}
+        size={18}
         strokeWidth={typography.iconStrokeWidth}
       />
     </View>
@@ -390,8 +394,8 @@ function TaskPointsPill({ points }: { points: string }) {
         {points}
       </Text>
       <CoinIcon
-        color={colors.white}
-        size={18}
+        color={colors.primaryDark}
+        size={14}
         strokeWidth={typography.iconStrokeWidth}
       />
     </View>
@@ -1547,17 +1551,20 @@ function createQuestScreenStyles(colors: ThemeColors) {
       gap: spacing.lg,
       width: "100%",
     },
+    // Compact premium task list — denser rows for desktop/mobile without losing
+    // tap targets on the row itself (pill is a badge, not the primary hit area).
     taskPanel: {
       gap: 0,
-      paddingTop: spacing.lg,
+      paddingTop: spacing.md,
     },
     taskTitle: {
       color: colors.accent,
       fontFamily: typography.family,
-      fontSize: 24,
+      fontSize: 18,
       fontWeight: "600",
-      lineHeight: 32,
-      marginBottom: spacing.md,
+      letterSpacing: -0.2,
+      lineHeight: 24,
+      marginBottom: spacing.sm,
     },
     taskSectionLabel: {
       color: colors.primaryDark,
@@ -1571,45 +1578,45 @@ function createQuestScreenStyles(colors: ThemeColors) {
     taskResourceState: {
       alignItems: "flex-start",
       gap: spacing.sm,
-      paddingVertical: spacing.md,
+      paddingVertical: spacing.sm,
     },
     taskResourceMessage: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 16,
-      lineHeight: 22,
-      paddingVertical: spacing.md,
+      fontSize: typography.label,
+      lineHeight: typography.labelLineHeight,
+      paddingVertical: spacing.sm,
     },
     taskRetryButton: {
       backgroundColor: colors.primary,
       borderRadius: radii.md,
-      minHeight: 44,
-      paddingHorizontal: spacing.lg,
+      minHeight: 40,
+      paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
     },
     taskRetryText: {
       color: colors.white,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: typography.label,
       fontWeight: "600",
     },
     taskRow: {
       alignItems: "center",
       borderBottomColor: colors.border,
-      borderBottomWidth: 1,
+      borderBottomWidth: StyleSheet.hairlineWidth,
       flexDirection: "row",
-      gap: spacing.md,
-      minHeight: 72,
-      paddingVertical: spacing.md,
+      gap: spacing.sm,
+      minHeight: 52,
+      paddingVertical: 10,
     },
     taskLogo: {
       alignItems: "center",
       backgroundColor: pickThemed(colors, "#E8FBF5", colors.primarySoft),
       borderRadius: radii.chip,
-      height: 52,
+      height: 36,
       justifyContent: "center",
       overflow: "hidden",
-      width: 52,
+      width: 36,
     },
     taskLogoImage: {
       height: "100%",
@@ -1617,28 +1624,28 @@ function createQuestScreenStyles(colors: ThemeColors) {
     },
     taskCopy: {
       flex: 1,
-      gap: 3,
+      gap: 2,
       minWidth: 0,
     },
     taskName: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 18,
-      fontWeight: typography.bodyWeight,
-      lineHeight: 24,
+      fontSize: typography.label,
+      fontWeight: typography.labelWeight,
+      lineHeight: typography.labelLineHeight,
     },
     taskProgress: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 14,
-      lineHeight: 19,
+      fontSize: typography.caption,
+      lineHeight: typography.captionLineHeight,
     },
     taskState: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: typography.caption,
       fontWeight: "500",
-      lineHeight: 18,
+      lineHeight: typography.captionLineHeight,
     },
     taskStateCompleted: {
       color: colors.primaryDark,
@@ -1649,26 +1656,30 @@ function createQuestScreenStyles(colors: ThemeColors) {
     taskCapState: {
       color: colors.accentSoft,
       fontFamily: typography.family,
-      fontSize: 13,
+      fontSize: typography.caption,
       fontWeight: "600",
-      lineHeight: 18,
+      lineHeight: typography.captionLineHeight,
     },
     taskPointsPill: {
       alignItems: "center",
-      backgroundColor: colors.primary,
+      backgroundColor: pickThemed(colors, "#E8FBF5", colors.primarySoft),
+      borderColor: pickThemed(colors, "rgba(16, 185, 129, 0.35)", colors.border),
       borderRadius: radii.chip,
+      borderWidth: 1,
       flexDirection: "row",
-      gap: spacing.xs,
+      flexShrink: 0,
+      gap: 4,
       justifyContent: "center",
-      minHeight: 44,
-      paddingHorizontal: spacing.md,
-      paddingVertical: 6,
+      minHeight: 28,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
     },
     taskPointsText: {
-      color: colors.white,
+      color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 18,
-      fontWeight: "500",
+      fontSize: typography.caption,
+      fontWeight: "600",
+      letterSpacing: 0.1,
     },
     leaderboardCard: {
       gap: spacing.sm,

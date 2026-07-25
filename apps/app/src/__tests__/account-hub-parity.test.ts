@@ -140,7 +140,8 @@ describe("Account hub route parity", () => {
     expect(exploreSection).toContain('resourceId: "brandCatalog"');
     expect(exploreSection).toContain("resolveLiveBrandCards");
     expect(exploreSection).not.toContain("cards.slice(0, 4)");
-    expect(questFile).toContain("Let’s Got the Tasks Done!");
+    expect(questFile).toContain("Let’s Get the Tasks Done!");
+    expect(questFile).not.toContain("Let’s Got the Tasks Done!");
     expect(questFile).not.toContain("Earn extra rewards.");
   });
 
