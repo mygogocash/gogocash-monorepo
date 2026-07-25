@@ -17,7 +17,6 @@ import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
 import { getObservabilityConfig, initObservability } from "@mobile/observability/client";
 import { initConsentStoreAsync, useConsentStore } from "@mobile/pdpa/consentStore";
-import { readAnalyticsConsentGrantedSync } from "@mobile/pdpa/cookieConsentStorage";
 import { FavoriteBrandsProvider } from "@mobile/account/FavoriteBrandsProvider";
 import { DeepLinkReplay } from "@mobile/navigation/DeepLinkReplay";
 import { subscribeEarlyDeepLinkCapture } from "@mobile/navigation/pendingDeepLink";

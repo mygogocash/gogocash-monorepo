@@ -7,6 +7,8 @@ import {
   writeGranularConsent,
 } from "./cookieConsentStorage";
 
+export { initConsentStoreAsync };
+
 export function useConsentStore(): {
   consent: GranularConsent;
   updateConsent: (updates: Partial<Omit<GranularConsent, "essential">>) => Promise<GranularConsent>;

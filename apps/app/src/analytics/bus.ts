@@ -1,7 +1,6 @@
 import { Platform } from "react-native";
 import Constants from "expo-constants";
 import {
-  type ConsentPurpose,
   EVENT_ROUTING_POLICY,
   type EventDestination,
   type EventName,

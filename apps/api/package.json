@@ -117,6 +117,7 @@
     "telegraf": "^4.16.3"
   },
   "devDependencies": {
+    "@gogocash/analytics-schema": "0.1.0",
     "@gogocash/contracts": "0.1.0",
     "@gogocash/tsconfig": "0.1.0",
     "@nestjs/config": "^4.0.2",
@@ -171,7 +172,9 @@
             "keepClassNames": true,
             "baseUrl": ".",
             "paths": {
-              "src/*": ["./src/*"]
+              "src/*": [
+                "./src/*"
+              ]
             }
           }
         }
@@ -192,7 +195,9 @@
             "keepClassNames": true,
             "baseUrl": ".",
             "paths": {
-              "src/*": ["./src/*"]
+              "src/*": [
+                "./src/*"
+              ]
             }
           }
         }
