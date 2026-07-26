@@ -13,6 +13,7 @@ import {
   getDesktopShellContentWidth,
   getDesktopShellHorizontalPadding,
   getHomeSearchMatches,
+  learnCenterUrls,
   getScaledCompactBrandCardMetrics,
   getResponsiveHomeLayoutMetrics,
   mobileShellLayout,
@@ -21,6 +22,7 @@ import {
   profileHubGoGoTrackSubNavItems,
   profileHubSections,
   profileHubSubNavItems,
+  resolveLearnCenterHref,
   webBrowseShortcuts,
   webDesktopFooter,
   webDesktopHeaderNavItems,
@@ -642,7 +644,11 @@ describe("GoGoCash web design parity", () => {
           { label: "Privacy Policy", href: "/privacy-policy" },
           { label: "Terms of Use", href: "/term-of-use" },
           { label: "Terms of Service", href: "/terms-of-service" },
-          { label: "Learn", href: "https://learn.gogocash.co", external: true },
+          {
+            label: "Learn Center",
+            href: "https://learn.gogocash.co",
+            external: true,
+          },
           { label: "System Status", href: "https://status.gogocash.co/", external: true },
           {
             label: "Cookie Settings",
@@ -674,6 +680,31 @@ describe("GoGoCash web design parity", () => {
     expect(
       webDesktopFooter.sections.flatMap((section) => section.items.map((item) => item.label)),
     ).not.toContain("How GoGoCash Makes Money");
+  });
+
+  it("Learn Center footer link > resolves preview and production hosts independently of baked config", () => {
+    expect(
+      resolveLearnCenterHref({
+        currentHostname: "preview.gogocash.co",
+        frontendUrl: "https://gogocash.co",
+      }),
+    ).toBe(learnCenterUrls.preview);
+    expect(
+      resolveLearnCenterHref({
+        currentHostname: "gogocash.co",
+        frontendUrl: "https://preview.gogocash.co",
+      }),
+    ).toBe(learnCenterUrls.production);
+    expect(
+      resolveLearnCenterHref({
+        frontendUrl: "https://preview.gogocash.co",
+      }),
+    ).toBe(learnCenterUrls.preview);
+    expect(
+      resolveLearnCenterHref({
+        frontendUrl: "https://app.gogocash.co",
+      }),
+    ).toBe(learnCenterUrls.production);
   });
 
   it("profile hub > given web ProfileMenu > then mobile renders the same real profile sections", () => {

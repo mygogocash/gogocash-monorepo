@@ -65,4 +65,8 @@ Editors save drafts in Payload and use **Publish** when ready. Public reads neve
 
 `apps/app/src/design/webDesignParity.ts`:
 
-`{ label: "Learn", href: "https://learn.gogocash.co", external: true }`
+The footer label is **Learn Center**. Runtime customer hosts resolve its external
+URL by environment:
+
+- preview, staging, development, and local → `https://learn-preview.gogocash.co`
+- `gogocash.co`, `www`, `app`, and `beta` → `https://learn.gogocash.co`

@@ -1308,6 +1308,46 @@ export const webLineOfficialFab = {
   label: "LINE Official Account",
 } as const;
 
+export const learnCenterUrls = {
+  preview: "https://learn-preview.gogocash.co",
+  production: "https://learn.gogocash.co",
+} as const;
+
+const productionCustomerHostnames = new Set([
+  "app.gogocash.co",
+  "beta.gogocash.co",
+  "gogocash.co",
+  "www.gogocash.co",
+]);
+
+function normalizeCustomerHostname(value: string | undefined): string {
+  return value?.trim().toLowerCase().replace(/\.$/, "") ?? "";
+}
+
+function hostnameFromCustomerUrl(value: string): string {
+  try {
+    return normalizeCustomerHostname(new URL(value).hostname);
+  } catch {
+    return "";
+  }
+}
+
+export function resolveLearnCenterHref({
+  currentHostname,
+  frontendUrl,
+}: {
+  currentHostname?: string;
+  frontendUrl: string;
+}): (typeof learnCenterUrls)[keyof typeof learnCenterUrls] {
+  const hostname =
+    normalizeCustomerHostname(currentHostname) ||
+    hostnameFromCustomerUrl(frontendUrl);
+
+  return productionCustomerHostnames.has(hostname)
+    ? learnCenterUrls.production
+    : learnCenterUrls.preview;
+}
+
 export const webDesktopFooter = {
   logoLabel: "GoGoCash",
   copyrightTemplate: "© {year} Copyright - Made with 💚 by GoGoCash",
@@ -1348,7 +1388,11 @@ export const webDesktopFooter = {
         { label: "Privacy Policy", href: "/privacy-policy" },
         { label: "Terms of Use", href: "/term-of-use" },
         { label: "Terms of Service", href: "/terms-of-service" },
-        { label: "Learn", href: "https://learn.gogocash.co", external: true },
+        {
+          label: "Learn Center",
+          href: learnCenterUrls.production,
+          external: true,
+        },
         { label: "System Status", href: "https://status.gogocash.co/", external: true },
         {
           label: "Cookie Settings",
