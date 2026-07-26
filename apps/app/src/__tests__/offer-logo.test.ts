@@ -15,14 +15,14 @@ describe("offerLogo > resolvePublicOfferLogo", () => {
     ).toBe("https://cdn.example/desktop.png");
   });
 
-  it("given distinct https circle + wide desktop > then prefers circle for cards", () => {
+  it("given https desktop square upload + distinct circle > then prefers the desktop square logo for cards", () => {
     expect(
       resolvePublicOfferLogo({
-        logo_desktop: "https://cdn.example/wide.png",
+        logo_desktop: "https://cdn.example/square.png",
         logo_circle: "https://cdn.example/circle.png",
         logo: "https://cdn.example/legacy.png",
       }),
-    ).toBe("https://cdn.example/circle.png");
+    ).toBe("https://cdn.example/square.png");
   });
 
   it("given distinct Drive thumbnail ids on the same path > then preserves the square circle", () => {

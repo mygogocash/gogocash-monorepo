@@ -1,14 +1,14 @@
 import { resolvePublicOfferLogo } from './offer-logo.util';
 
 describe('resolvePublicOfferLogo', () => {
-  it('resolvePublicOfferLogo > given distinct https circle + desktop > then prefers circle for cards', () => {
+  it('resolvePublicOfferLogo > given https desktop square upload + distinct legacy circle > then prefers the desktop square logo for cards', () => {
     expect(
       resolvePublicOfferLogo({
-        logo_desktop: 'https://media/wide-desktop.png',
+        logo_desktop: 'https://media/square-desktop.png',
         logo_circle: 'https://media/circle.png',
         logo: 'https://involve/legacy.png',
       }),
-    ).toBe('https://media/circle.png');
+    ).toBe('https://media/square-desktop.png');
   });
 
   it('resolvePublicOfferLogo > given only legacy involve logo > then falls back to logo', () => {
