@@ -101,8 +101,13 @@ if [ "$ADMIN" = 1 ]; then
   run 'admin · tests'     npm run test:coverage -w gogocash-admin
 fi
 
-# Repo-wide, and cheap. Catches the dead exports that used to fail the
-# `dead-code scan` gate.
+# Repo-wide, and cheap. The dependency contract parses package-lock.json before
+# checking security floors, so unresolved merge markers fail locally instead of
+# reaching every Railway Docker build as npm's misleading "no package-lock"
+# error.
+run 'repo · dependency hygiene' npm run test:dependency-hygiene
+
+# Catches the dead exports that used to fail the `dead-code scan` gate.
 run 'repo · dead code'    npx knip --no-progress
 
 printf "${GREEN}[pre-push] all gates passed${OFF}\n" >&2
