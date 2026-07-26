@@ -26,6 +26,27 @@ const DEFAULT_GRANULAR_CONSENT: GranularConsent = {
   marketing_analytics: false,
 };
 
+/**
+ * Map the single v1 analytics flag onto the granular model.
+ *
+ * The v1 banner only ever asked about product analytics — it records
+ * CASHBACK_TRACKING and ANALYTICS_TRACKING server-side (see
+ * CustomerCookieConsentBanner) and says nothing about session recording or
+ * marketing profiling. Widening that grant to session_replay /
+ * marketing_analytics would make the stored consent contradict the PDPA record
+ * it was created alongside, and would silently pre-consent the entire existing
+ * user base to the PII gate before any UI exists to ask them. Migrate narrowly;
+ * the extra purposes stay denied until a user is actually shown them.
+ */
+function migrateLegacyConsent(legacyGranted: boolean): GranularConsent {
+  return {
+    essential: true,
+    product_analytics: legacyGranted,
+    session_replay: false,
+    marketing_analytics: false,
+  };
+}
+
 // Module-level synchronous cache hydrated during app bootstrap before React render.
 let cachedGranularConsent: GranularConsent | null = null;
 let cachedDismissed: boolean | null = null;
@@ -80,14 +101,9 @@ export async function initConsentStoreAsync(): Promise<GranularConsent> {
           marketing_analytics: Boolean(parsed.marketing_analytics),
         };
       } else {
-        const legacyGranted =
-          globalThis.localStorage?.getItem(ANALYTICS_CONSENT_KEY) === ANALYTICS_CONSENT_GRANTED;
-        cachedGranularConsent = {
-          essential: true,
-          product_analytics: legacyGranted,
-          session_replay: legacyGranted,
-          marketing_analytics: legacyGranted,
-        };
+        cachedGranularConsent = migrateLegacyConsent(
+          globalThis.localStorage?.getItem(ANALYTICS_CONSENT_KEY) === ANALYTICS_CONSENT_GRANTED,
+        );
       }
     } else {
       const secureStore = await import("expo-secure-store");
@@ -105,13 +121,9 @@ export async function initConsentStoreAsync(): Promise<GranularConsent> {
         };
       } else {
         const rawLegacy = (await secureStore.getItemAsync?.(ANALYTICS_CONSENT_KEY)) ?? null;
-        const legacyGranted = rawLegacy === ANALYTICS_CONSENT_GRANTED;
-        cachedGranularConsent = {
-          essential: true,
-          product_analytics: legacyGranted,
-          session_replay: legacyGranted,
-          marketing_analytics: legacyGranted,
-        };
+        cachedGranularConsent = migrateLegacyConsent(
+          rawLegacy === ANALYTICS_CONSENT_GRANTED,
+        );
       }
     }
   } catch {
@@ -208,14 +220,9 @@ export function readGranularConsentSync(): GranularConsent {
           marketing_analytics: Boolean(parsed.marketing_analytics),
         };
       }
-      const legacyGranted =
-        globalThis.localStorage?.getItem(ANALYTICS_CONSENT_KEY) === ANALYTICS_CONSENT_GRANTED;
-      return {
-        essential: true,
-        product_analytics: legacyGranted,
-        session_replay: legacyGranted,
-        marketing_analytics: legacyGranted,
-      };
+      return migrateLegacyConsent(
+        globalThis.localStorage?.getItem(ANALYTICS_CONSENT_KEY) === ANALYTICS_CONSENT_GRANTED,
+      );
     } catch {
       return { ...DEFAULT_GRANULAR_CONSENT };
     }
@@ -257,13 +264,27 @@ export async function writeGranularConsent(
   return next;
 }
 
-/** Legacy wrapper for single granted boolean */
+/**
+ * Single-flag entry point used by the v1 cookie banner.
+ *
+ * Asymmetric by design, and deliberately so:
+ *   accept  -> grants product_analytics ONLY. The banner asks about analytics
+ *              and records exactly that server-side; it never mentions session
+ *              recording or marketing profiling, so it cannot grant them.
+ *              Those stay denied until a granular UI actually asks.
+ *   decline -> revokes every optional purpose. A refusal is broad even though a
+ *              grant is narrow, which is the fail-closed direction.
+ */
 export async function writeAnalyticsConsent(granted: boolean): Promise<void> {
-  await writeGranularConsent({
-    product_analytics: granted,
-    session_replay: granted,
-    marketing_analytics: granted,
-  });
+  await writeGranularConsent(
+    granted
+      ? { product_analytics: true }
+      : {
+          product_analytics: false,
+          session_replay: false,
+          marketing_analytics: false,
+        },
+  );
 }
 
 export function getActiveConsentPurposes(): ConsentPurpose[] {
