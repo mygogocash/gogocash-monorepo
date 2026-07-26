@@ -19,6 +19,8 @@
     "secret-scan": "gitleaks dir . --config .gitleaks.toml --redact --no-banner",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
+    "knowledge:validate": "node scripts/knowledge/validate.mjs",
+    "test:knowledge": "node --test scripts/knowledge/*.test.mjs",
     "knip": "knip --no-progress",
     "validate:eas-workflows": "cd apps/app && npx --yes eas-cli@21.0.1 workflow:validate .eas/workflows/build-preview-android.yml --non-interactive",
     "firebase:staging:auth-setup": "node scripts/firebase-staging-auth-setup.mjs",
