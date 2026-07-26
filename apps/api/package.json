@@ -69,6 +69,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1090.0",
     "@aws-sdk/s3-request-presigner": "^3.1090.0",
+    "@gogocash/analytics-schema": "0.1.0",
     "@nestjs/cache-manager": "^3.0.1",
     "@nestjs/common": "^11.1.28",
     "@nestjs/core": "^11.1.28",
@@ -117,7 +118,6 @@
     "telegraf": "^4.16.3"
   },
   "devDependencies": {
-    "@gogocash/analytics-schema": "0.1.0",
     "@gogocash/contracts": "0.1.0",
     "@gogocash/tsconfig": "0.1.0",
     "@nestjs/config": "^4.0.2",

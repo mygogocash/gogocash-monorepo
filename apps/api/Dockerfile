@@ -55,6 +55,16 @@ COPY apps/api/package.json ./apps/api/package.json
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/apps/api/node_modules ./apps/api/node_modules
 
+# Shared workspace packages. node_modules/@gogocash/* are npm workspace symlinks
+# into packages/, so any package the API imports at RUNTIME (not just as types)
+# needs its real directory present or the symlink dangles and Nest bootstrap
+# dies with MODULE_NOT_FOUND. @gogocash/contracts is types-only and would not
+# need this, but @gogocash/analytics-schema exports EVENT_ROUTING_POLICY as a
+# value. Neither typecheck nor jest can catch a miss here — both resolve the
+# symlink in the dev tree — so the invariant is enforced by
+# src/analytics/workspace-runtime-imports.spec.ts instead.
+COPY --from=build /app/packages ./packages
+
 # Compiled output and the runtime uploads target directory.
 COPY --from=build /app/apps/api/dist ./apps/api/dist
 COPY apps/api/uploads ./apps/api/uploads
