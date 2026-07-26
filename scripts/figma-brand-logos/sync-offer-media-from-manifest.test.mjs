@@ -173,7 +173,9 @@ test("SHEIN and Taobao pairs resolve each offer to its exact normalized slug onc
 
   assert.equal(stats.offersMatched, 2);
   assert.equal(stats.uploadsPlanned, 4);
-  assert.equal(stats.fieldUpdatesPlanned, 6);
+  // 2 offers x (logo_desktop, logo_mobile from logo-circle + banner, banner_mobile
+  // from shop-page-banner) = 8 field writes.
+  assert.equal(stats.fieldUpdatesPlanned, 8);
   assert.equal(h.readPaths.length, 4);
   assert.ok(
     h.readPaths.every(
