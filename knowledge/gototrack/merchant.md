@@ -13,8 +13,9 @@ A brand GoGoTrack can detect and activate cashback for — Shopee, Lazada, and s
 
 ## Naming trap
 
-GoGoSense was renamed GoGoTrack on the `dev` branch. **Routes and code use
-`gototrack`. Mongo collections did not move.**
+GoGoSense was renamed GoGoTrack **on the `dev` branch only — `main` still says
+GoGoSense.** On `dev`, routes and code use `gototrack`. **Mongo collections did
+not move on either branch.**
 
 | Layer | Name |
 | --- | --- |

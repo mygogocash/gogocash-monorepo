@@ -26,7 +26,7 @@ re-broken rule in this repo.
 ## Must keep working
 
 **Telegram Mini App** and **LINE Mini App** on production customer hosts, via
-the `https://app.gogocash.co` entry and the Mini App CSP.
+the `https://app.gogocash.co` **"Path A" entry** and the Mini App CSP.
 
 | Requirement | Value |
 | --- | --- |

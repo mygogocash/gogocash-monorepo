@@ -30,6 +30,7 @@ working-style rules in the same bucket as domain truth.
 - [alternative-mining](./alternative-mining.md) — pitch the better path
 - [session-startup](./session-startup.md) — the opening move
 - [context-headroom](./context-headroom.md) — token and credit discipline
+- [working-with-the-founder](./working-with-the-founder.md) — how feedback arrives, how wide a diff should be
 - [loop-reconciliation](./loop-reconciliation.md) — how this squares with the TDD workrules
 
 ## Policies — the seven pillars' measurable half

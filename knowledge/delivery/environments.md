@@ -39,6 +39,10 @@ Apex `https://gogocash.co` and `www` also serve Railway `@gogocash/mobile`.
 `https://api.dev.gogocash.co`, `https://admin.dev.gogocash.co`.
 Dev Expo web sits at **0 replicas** intentionally.
 
+Dev admin login needs both `NEXTAUTH_SECRET` and
+`NEXTAUTH_URL=https://admin.dev.gogocash.co`. A missing or mismatched
+`NEXTAUTH_URL` fails as a redirect loop, not as a clear error.
+
 ## Local ports
 
 | App | Port |
@@ -47,7 +51,10 @@ Dev Expo web sits at **0 replicas** intentionally.
 | `apps/admin` (Next.js) | 3000 |
 | `apps/app` (Expo web) | 8081 |
 | `apps/cms` (Payload 3) | 3002 |
-| Mongo | 27017 |
+| Mongo (`gogocash-mongo`) | 27017 |
+
+The E2E harness runs a **separate** container, `gogocash-mongo-e2e` — see
+[e2e-harness](../testing/e2e-harness.md). Do not point local dev at it.
 
 ## Replica rules
 

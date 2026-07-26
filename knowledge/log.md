@@ -34,3 +34,13 @@ timestamp: 2026-07-26T00:00:00Z
   contradicts itself about which stack is production
   ([production-cutover-status](./delivery/production-cutover-status.md)).
   The in-process money cron claim was **confirmed**.
+- **2026-07-26** — Loss check before generating `AGENTS.md`. Two agents audited
+  the hand-written file for facts with no concept: **22 missing, 12 partial**.
+  Closed with [ci-workflows](./delivery/ci-workflows.md),
+  [eas-profiles](./delivery/eas-profiles.md),
+  [customer-entry](./gototrack/customer-entry.md), and
+  [working-with-the-founder](./practice/working-with-the-founder.md), plus
+  detail restored across nine existing concepts.
+- **2026-07-26** — Phase 2. `AGENTS.md` and `CLAUDE.md` are now **generated**
+  from this tree by `scripts/knowledge/generate.mjs`. Hand edits to either will
+  be overwritten and are caught by the `pre-push` drift gate.

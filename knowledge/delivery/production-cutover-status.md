@@ -39,6 +39,14 @@ something live. Every operation downstream of it is R0.
 It also changes what the dead offsite backup actually endangers — see the
 standing gap in [deploy-lanes](./deploy-lanes.md).
 
+## Data provenance
+
+`AGENTS.md` records that Atlas `gogocash` was **synced into Railway** before the
+canonical DNS change, and that the cutover Atlas → Railway Mongo `rs0` happens
+*"only when executing the gogocash.co promote plan"*. No document by that name
+exists in `docs/` — the plan appears to live outside the repo, which is part of
+why this is unresolved.
+
 ## To resolve
 
 Check the live `MONGO_URI` on the service actually answering

@@ -30,6 +30,26 @@ gototrack:preflight --merchant-packages com.shopee.th --detect-package com.shope
 Staging requires `POST /gototrack/settings` with `enabled: true` **before**
 detect, or the API returns `400 tracking disabled`.
 
+Railway **dev** `gogocash-api` needs `INVOLVE_SECRET` set for
+`POST /gototrack/activate` to work at all.
+
+### Phase 7 — demo-day Android
+
+Rehearse with:
+
+```
+gototrack:preflight --require-background-prompt --return-to-gototrack
+```
+
+⚠️ **`--require-background-prompt` alone may not emit the check.** Pass both
+flags. Checklist: preview APK containing `GototrackMonitorService`, dev or
+staging API, JWT injected via `staging:inject-auth-wallet` (or
+`GOGOTRACK_AUTH_TOKEN`), tracking enabled, background prompts on, Usage Access
+granted, `com.shopee.th` installed. **No native phone OTP required.**
+
+A **failed OTP-only EAS build does not block GoGoTrack** — what matters is
+whether the monitor service is in the installed APK, not whether OTP shipped.
+
 ## ⚠️ What an agent cannot do
 
 An agent can run preflight and `adb`, but **cannot grant Usage Access

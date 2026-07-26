@@ -18,9 +18,9 @@ EXPO_PUBLIC_API_URL=http://localhost:8080
 npm run seed:local-admin
 ```
 
-Seeded local admin is `admin@gogocash.co` with a throwaway development password
-set by that script. It exists only in a local database — never reuse it
-anywhere real.
+Seeded local admin is `admin@gogocash.co` / `1234`. This is a throwaway value in
+a local database only — it is not a credential, never reuse the pattern, and
+nothing outside a local Docker Mongo should ever accept it.
 
 Ports are listed in [environments](../delivery/environments.md).
 

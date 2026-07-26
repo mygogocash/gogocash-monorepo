@@ -11,7 +11,12 @@ timestamp: 2026-07-26T00:00:00Z
 ## Web (`/login`)
 
 - Firebase **phone OTP** (`EXPO_PUBLIC_FIREBASE_*`, reCAPTCHA, authorized domains)
-- Firebase **social** via `firebaseSocialAuth.ts`
+- Firebase **social** via `firebaseSocialAuth.ts` — Google, Apple, X, Microsoft,
+  LINE, plus Facebook and Telegram (see below)
+
+Provider visibility is computed by `resolveAuthSocialProviders`, which reads the
+hidden set below. The **account-link** screen additionally hides **Apple** and
+**X** whenever those providers are not offered.
 
 ## What backend mode hides
 
@@ -43,7 +48,8 @@ is `@react-native-firebase/auth` plus `google-services.json` plus an EAS rebuild
 Until then, device demos use JWT inject or the auth callback. Web OTP does
 **not** flow into native SecureStore.
 
-Native Google Sign-In is present but **dormant**: empty
+Native Google Sign-In uses `@react-native-google-signin/google-signin` and is
+present but **dormant**: empty
 `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` / `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` produce
 a coming-soon toast. The API's `signInFirebase` already accepts `google.com`
 tokens, so no API change is needed — only founder OAuth setup and a rebuild.

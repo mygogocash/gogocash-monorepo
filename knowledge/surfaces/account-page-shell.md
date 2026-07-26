@@ -27,6 +27,16 @@ Footers share `CustomerDesktopFooter` via `CustomerDesktopFooterSlot` plus
 `getDesktopFooterHorizontalPadding()` for the full-bleed breakout. Do not
 hand-roll a second footer.
 
+## Rendering when the profile API is slow
+
+The signed-in Profile hub renders **from the session** when the profile API is
+slow or failing — gated by `isProfileResourceBlocking`. Do not block the hub on
+that request.
+
+After the profile does load, `syncProfileSessionFields` merges username, wallet,
+`membership_tier`, and `avatar_url` into the session — see
+[wallet-state](../ledger/wallet-state.md).
+
 ## Header search
 
 The desktop header **⌘K search must remain visible on every desktop route**,

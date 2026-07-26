@@ -58,6 +58,25 @@ describe('renderClaudeMd', () => {
     assert.ok(out.indexOf('Preserve 40%') < out.indexOf('Runway is an engineering'));
   });
 
+  it('rewrites relative links to be repo-root relative', () => {
+    const withLinks = [
+      {
+        file: 'knowledge/practice/role.md',
+        data: { type: 'Directive', title: 'Role' },
+        body:
+          '# Role\n\nSee [sibling](./loop-reconciliation.md) and ' +
+          '[cousin](../cashback/offer.md) and [web](https://example.com/a.md).\n',
+      },
+    ];
+    const out = renderClaudeMd(withLinks);
+    assert.match(out, /\(knowledge\/practice\/loop-reconciliation\.md\)/);
+    assert.match(out, /\(knowledge\/cashback\/offer\.md\)/);
+    // Absolute URLs must survive untouched.
+    assert.match(out, /\(https:\/\/example\.com\/a\.md\)/);
+    // No sibling- or parent-relative link may leak into the generated file.
+    assert.doesNotMatch(out, /\]\(\.\.?\//);
+  });
+
   it('is deterministic and order-independent', () => {
     const out = renderClaudeMd(concepts);
     assert.equal(typeof out, 'string');

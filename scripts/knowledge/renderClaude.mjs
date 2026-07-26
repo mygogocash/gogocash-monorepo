@@ -26,6 +26,26 @@ const DIRECTIVE_ORDER = [
 
 const slugOf = (concept) => concept.file.split('/').pop().replace(/\.md$/, '');
 
+// Concept bodies link relative to their own directory. Inlining them into a
+// file at the repo root breaks every one of those links — `./x.md` resolves to
+// a root file that does not exist, and `../domain/x.md` escapes the repo.
+// The knowledge/ validator cannot catch this: the links are correct where they
+// live, and it never sees the generated output.
+const LINK = /\]\((\.\.?\/[^)]+)\)/g;
+
+function rewriteLinks(body, file) {
+  const dir = file.split('/').slice(0, -1);
+  return body.replace(LINK, (_match, target) => {
+    const segments = [...dir];
+    for (const part of target.split('/')) {
+      if (part === '.') continue;
+      else if (part === '..') segments.pop();
+      else segments.push(part);
+    }
+    return `](${segments.join('/')})`;
+  });
+}
+
 function byEditorialOrder(a, b) {
   const ia = DIRECTIVE_ORDER.indexOf(slugOf(a));
   const ib = DIRECTIVE_ORDER.indexOf(slugOf(b));
@@ -42,16 +62,16 @@ export function renderClaudeMd(concepts) {
   const directives = practice.filter((c) => c.data.type === 'Directive').sort(byEditorialOrder);
   const policies = practice.filter((c) => c.data.type === 'Policy').sort(byEditorialOrder);
 
-  const sections = [...directives, ...policies].map((c) => c.body.trim());
+  const inline = (c) => rewriteLinks(c.body, c.file).trim();
+  const sections = [...directives, ...policies].map(inline);
 
-  const head = [
-    BANNER,
-    '# GoGoCash — Agent Operating Mandate',
+  const head =
+    `${BANNER}\n\n` +
+    '# GoGoCash — Agent Operating Mandate\n\n' +
     'Canonical source: [`knowledge/practice/`](knowledge/practice/index.md).\n' +
-      'Factual questions about the codebase are answered by [`AGENTS.md`](AGENTS.md),\n' +
-      'which is generated from the rest of the tree.',
-    index ? index.body.trim() : '',
-  ].filter(Boolean);
+    'Factual questions about the codebase are answered by [`AGENTS.md`](AGENTS.md),\n' +
+    'which is generated from the rest of the tree.';
 
-  return `${[...head, ...sections].join('\n\n---\n\n')}\n`;
+  const blocks = index ? [head, inline(index), ...sections] : [head, ...sections];
+  return `${blocks.join('\n\n---\n\n')}\n`;
 }

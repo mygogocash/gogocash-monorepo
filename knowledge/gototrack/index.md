@@ -24,3 +24,4 @@ activation call takes four correlated ids that only a match response can produce
 - [rate-limit-budget](./rate-limit-budget.md) — the shared budget across both activate routes
 - [platform-support](./platform-support.md) — what Android/iOS/web can actually detect
 - [device-acceptance](./device-acceptance.md) — preflight on a real Android, and its human steps
+- [customer-entry](./customer-entry.md) — how users reach GoGoTrack, and the fixed agentic copy

@@ -19,7 +19,7 @@ API database.** A CMS migration must not be able to touch wallet or point data.
 
 ## Seeding
 
-Seed from the GitBook docs via:
+Seed from `https://gogocash.gitbook.io/doc` via:
 
 ```
 npm run seed:learn-from-gitbook -w @gogocash/cms
