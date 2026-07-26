@@ -1,6 +1,7 @@
 # GoGoTracking — Customer Journey
 
-Formal overview aligned with [GoGoCash Protocol Camp pitch](file:///Users/kunanonjarat/Downloads/Pitch_GoGoCash%20for%20Protocol%20Camp.pdf) and the [Figma brainstorm board](https://www.figma.com/board/hcMbQr0cngF0Kib1eq6QaP/GoGoCash-Brainstorm?node-id=2082-214).
+Formal overview aligned with the **GoGoCash Protocol Camp pitch** (a local PDF, not
+in this repo — ask the founder) and the [Figma brainstorm board](https://www.figma.com/board/hcMbQr0cngF0Kib1eq6QaP/GoGoCash-Brainstorm?node-id=2082-214).
 
 ![GoGoTracking — formal customer journey](./assets/gototrack-user-flow.svg)
 

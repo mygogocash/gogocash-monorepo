@@ -9,7 +9,8 @@
  * The legacy third fallback (committed preflight evidence report token) was removed on
  * purpose: that token is expired, so an unset env silently injected a stale JWT — the
  * `adb am start` reported success while the wallet stayed logged out (a false pass; see
- * docs/android-bug-hunt-audit-2026-07-09.md, finding inject-wallet-silent-stale-token).
+ * finding inject-wallet-silent-stale-token, from the audit removed in 916e72f5 —
+ * git show 916e72f5^:docs/android-bug-hunt-audit-2026-07-09.md).
  * A missing token now fails fast instead.
  */
 import { homedir } from "node:os";

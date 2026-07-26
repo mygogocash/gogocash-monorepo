@@ -36,6 +36,10 @@ A money/auth **security & reliability hardening** pass also landed — see [`SEC
 
 The customer app's **GoGoTrack** Android cashback-detection feature is being built (PR #65) — a real native `UsageStatsManager` detector (replacing a no-op stub) + the interactive permission / timeline / settings UI + the detect→activate→deeplink nudge. The JS layer is TDD-verified; the native module is **device-gated** (EAS dev-client build, owner-`EXPO_TOKEN`). See [`apps/app/README.md`](apps/app/README.md#gototrack--android-cashback-detection) and [`apps/app/modules/gototrack-detector/README.md`](apps/app/modules/gototrack-detector/README.md).
 
-**CI gates** (`.github/workflows/ci.yml`, path-filtered per app): api lint · api unit tests · api build + boot smoke + Mongo integration; admin test + build; app typecheck/unit/render + web export. The per-app jobs are the gates directly — the `ci-gate` aggregator has been **removed** (no branch protection enforces it on this free-plan repo; see [`.github/workflows/README.md`](.github/workflows/README.md)). Admin lint stays informational (#45).
+**CI gates** (`.github/workflows/ci.yml`, path-filtered per app): api lint · api unit tests · api build + boot smoke + Mongo integration; admin test + build; app typecheck/unit/render + web export. The per-app jobs are the gates directly — the `ci-gate` aggregator has been **removed** (no branch protection enforces it on this free-plan repo). Admin lint stays informational (#45).
+
+> ⚠️ **Superseded 2026-07-25.** GitHub Actions was retired for cost — `.github/workflows/`
+> no longer exists. The only automated gates are the git hooks in `.githooks/`.
+> See [`docs/GITHUB-ACTIONS-RETIREMENT.md`](docs/GITHUB-ACTIONS-RETIREMENT.md).
 
 > Staging-only; production cutover requires explicit approval. See [`MONOREPO_EXECUTION_PLAN.md`](MONOREPO_EXECUTION_PLAN.md).

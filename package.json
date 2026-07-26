@@ -37,7 +37,8 @@
     "test:dependency-hygiene": "node --test scripts/dependency-hygiene.test.mjs",
     "test:mongo-compare": "node --test scripts/mongo-compare.test.mjs",
     "knowledge:generate": "node scripts/knowledge/generate.mjs",
-    "knowledge:check": "node scripts/knowledge/generate.mjs --check"
+    "knowledge:check": "node scripts/knowledge/generate.mjs --check",
+    "check:links": "node scripts/check-markdown-links.mjs"
   },
   "devDependencies": {
     "@mui/material": "^9.2.0",

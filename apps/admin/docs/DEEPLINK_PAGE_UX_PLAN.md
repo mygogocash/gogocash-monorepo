@@ -1,12 +1,12 @@
 # Deeplink page — cleaner UI plan
 
-Targets [`src/components/deeplink/DeeplinkTable.tsx`](src/components/deeplink/DeeplinkTable.tsx).
+Targets [`src/components/deeplink/DeeplinkTable.tsx`](../src/components/deeplink/DeeplinkTable.tsx).
 
 > **Current architecture (verified):** there is no standalone Deeplink page anymore.
-> [`src/app/(admin)/(others-pages)/deeplink/page.tsx`](src/app/(admin)/(others-pages)/deeplink/page.tsx)
+> [`src/app/(admin)/(others-pages)/deeplink/page.tsx`](<../src/app/(admin)/(others-pages)/deeplink/page.tsx>)
 > is now a `redirect("/brands?tab=deeplink")`. `DeeplinkTable` renders as the
 > **User tracking link** tab inside Brands Management
-> ([`src/components/offer/OffersManagementPageContent.tsx`](src/components/offer/OffersManagementPageContent.tsx)),
+> ([`src/components/offer/OffersManagementPageContent.tsx`](../src/components/offer/OffersManagementPageContent.tsx)),
 > which already owns the single `PageBreadcrumb`. So the breadcrumb / page-shell
 > items below are owned by that tabbed shell, not by a deeplink page.
 
@@ -79,7 +79,7 @@ What remains live in `DeeplinkTable.tsx`:
 
 If product wants **sorting, column resize, pagination** like Offer/Withdraw:
 
-- Replace or wrap the custom `Table` with **MUI `DataGrid`** (lazy-loaded `dynamic` import) and shared `sx` patterns from [`withdrawDataGridSx`](src/components/withdraw/withdrawDataGridSx.ts) / coupon grid.
+- Replace or wrap the custom `Table` with **MUI `DataGrid`** (lazy-loaded `dynamic` import) and shared `sx` patterns from [`withdrawDataGridSx`](../src/components/withdraw/withdrawDataGridSx.ts) / coupon grid.
 - Pros: built-in sort, page size, column hide. Cons: bundle size; must match dark mode styling.
 
 **Decision:** Only if lists exceed ~50 rows regularly or PM asks for export/sort.

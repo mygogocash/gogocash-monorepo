@@ -18,3 +18,25 @@ describe('findRelativeLinks', () => {
     assert.deepEqual(findRelativeLinks('# Heading\n\nplain prose.\n'), []);
   });
 });
+
+describe('findRelativeLinks — parsing edge cases', () => {
+  it('ignores links inside fenced code blocks', () => {
+    const body = [
+      'real [a](./real.md)',
+      '```md',
+      'example [b](./example.md)',
+      '```',
+      'also real [c](./also.md)',
+    ].join('\n');
+    assert.deepEqual(findRelativeLinks(body), ['./real.md', './also.md']);
+  });
+
+  it('handles angle-bracket targets containing parentheses', () => {
+    const body = '[route](<../src/app/(admin)/(others)/page.tsx>)';
+    assert.deepEqual(findRelativeLinks(body), ['../src/app/(admin)/(others)/page.tsx']);
+  });
+
+  it('ignores file:// links — they are local paths, not repo links', () => {
+    assert.deepEqual(findRelativeLinks('[pitch](file:///Users/someone/x.pdf)'), []);
+  });
+});

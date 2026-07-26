@@ -16,6 +16,16 @@ live here** — every credential is referenced by env-var name or dashboard loca
 DNS is the cutover lever: pointing the `*.gogocash.co` records at the Railway
 services (or back at Cloud Run) is instant at the Cloudflare edge.
 
+> **Status as of 2026-07-26: the cutover has NOT happened.** Real users are on
+> Google Cloud + Atlas. Railway's `production` environment serves the
+> `*-beta.gogocash.co` hosts.
+>
+> The Database section below is written **forward-looking**, for the state after
+> a cutover — which is why it labels Railway "Live" and Atlas the "Rollback
+> copy". Today those roles are reversed. Corroborated by
+> `docs/railway-env-matrix.md` (`b01a8461`): *"The Railway admin does NOT replace
+> `admin.gogocash.co`. It is beta only."*
+
 ## Database
 
 - **Live (beta/Railway):** the API reads `MONGO_URI` (a Railway service-reference

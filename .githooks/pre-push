@@ -140,5 +140,10 @@ run 'repo · dependency hygiene' npm run test:dependency-hygiene
 # Catches the dead exports that used to fail the `dead-code scan` gate.
 run 'repo · dead code'    npx knip --no-progress
 
+# Repo-wide on purpose, not path-filtered: deleting a SOURCE file can break a
+# link in a doc the same commit never touched. That is exactly how 916e72f5 left
+# five files pointing at three deleted docs with nothing complaining.
+run 'repo · md links'     npm run check:links
+
 printf "${GREEN}[pre-push] all gates passed${OFF}\n" >&2
 printf "${YELLOW}[pre-push] reminder: no CI runs after this — this was the only gate.${OFF}\n" >&2

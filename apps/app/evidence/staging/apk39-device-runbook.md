@@ -8,7 +8,7 @@ without edits on the Seeker device.
 - **Device:** Seeker `SM02G4061912033`
 - **API:** `https://api-staging.gogocash.co`
 - **Build:** EAS preview `d263dfc2-9e93-4b72-9cef-34d96dfb43f1` (versionCode **39**)
-- **Handoff:** [`docs/android-bug-hunt-2026-07-09.md`](../../../docs/android-bug-hunt-2026-07-09.md)
+- **Handoff:** removed in `916e72f5` — `git show 916e72f5^:docs/android-bug-hunt-2026-07-09.md`
 
 > Two corrections vs. handoff §4 baked in here:
 > 1. GoGoTrack preflight selects a device with **`--device <udid>`** (handoff §4 omits it — only safe with a single device attached). Always pass it.
@@ -57,7 +57,7 @@ adb -s "$UDID" logcat -d | grep -i 'expo.updates\|explicitly disabled\|UpdatesMo
 
 **GATE:** logcat must **not** contain `The expo-updates system is explicitly disabled`.
 If it does, the APK was built without `EXPO_PUBLIC_EAS_PROJECT_ID` again — see
-[`docs/ota-smoke.md`](../../../docs/ota-smoke.md); do not proceed.
+[`docs/ota-smoke.md`](../../../../docs/ota-smoke.md); do not proceed.
 
 ## 2. Auth token — export a fresh one (script now fails fast)
 
@@ -141,7 +141,8 @@ npm run gototrack:preflight -- \
 - Shop detail: cashback shows real rate or `—` (never a leaked fixture rate); logo falls back to initials, not a 401 blank tile; favorite tap while logged out → login redirect.
 - Nav edge cases: GoGoLink sheet, dual bottom-nav parity, warm `gogocash://wallet` deep link.
 - Local API lane: `adb reverse tcp:8080 tcp:8080` + money/auth recheck.
-- P1 staging smoke: [`bug-hunt-p1-checklist.md`](./bug-hunt-p1-checklist.md) + [`BUG_HUNT_BACKLOG_PHASE2.md`](../../../docs/BUG_HUNT_BACKLOG_PHASE2.md) §1.
+- P1 staging smoke: [`bug-hunt-p1-checklist.md`](./bug-hunt-p1-checklist.md) + `BUG_HUNT_BACKLOG_PHASE2.md` §1
+  (removed in `916e72f5` — `git show 916e72f5^:docs/BUG_HUNT_BACKLOG_PHASE2.md`).
 
 ## Pass/fail log — executed 2026-07-10 (Seeker, APK 39)
 

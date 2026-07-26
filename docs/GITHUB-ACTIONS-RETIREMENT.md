@@ -11,10 +11,24 @@ git show e80ee652:.github/workflows/mongo-r2-backup.yml
 git checkout e80ee652 -- .github/workflows        # restore the whole directory
 ```
 
-## ⚠️ Offsite database backups have STOPPED
+## ⚠️ OFFSITE database backups have STOPPED
 
-This is the one deletion with data-loss consequences and **no replacement in
-place**. It ran daily at 03:00 UTC and last succeeded 2026-07-25 05:45 UTC.
+It ran daily at 03:00 UTC and last succeeded 2026-07-25 05:45 UTC.
+
+> **Scoped 2026-07-26.** This originally read *"no replacement in place"*, which
+> overstated the gap. Two layers do still run:
+>
+> - **Railway native backups** — daily + weekly on the Railway MongoDB service
+>   (verified 2026-07-26, ~1.3 GB per archive)
+> - **Atlas Cloud Backup** — available on the production M10 cluster
+>   *(confirm it is enabled — M10 makes it available, not automatic)*
+>
+> What is genuinely missing is only the **offsite** layer: both of the above live
+> inside the same provider account as the data they protect. Losing an account —
+> to compromise or a billing lapse — takes the backups with it.
+>
+> A ported, ready-to-deploy replacement lives in `scripts/backup/`. Full coverage
+> matrix: `knowledge/platform/backups.md`.
 
 `mongo-r2-backup.yml` streamed a gzip archive of production MongoDB to
 Cloudflare R2. Per its own header it protected against *"a project wipe /

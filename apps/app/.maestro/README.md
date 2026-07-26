@@ -31,5 +31,5 @@ Optional manual workflow: `.github/workflows/maestro-smoke.yml` — not a PR gat
 
 ## Related
 
-- [docs/mobile-expo-delegation-plan.md](../../docs/mobile-expo-delegation-plan.md) Phase 4
+- [docs/mobile-expo-delegation-plan.md](../../../docs/mobile-expo-delegation-plan.md) Phase 4
 - Playwright web E2E: `apps/app/e2e/`

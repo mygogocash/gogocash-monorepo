@@ -2,7 +2,8 @@
 
 Use with **preview APK** + `https://api-staging.gogocash.co` (or dev API for B5).
 
-**2026-07-09 handoff:** [`docs/android-bug-hunt-2026-07-09.md`](../../../docs/android-bug-hunt-2026-07-09.md)  
+**2026-07-09 handoff:** removed in `916e72f5` —
+`git show 916e72f5^:docs/android-bug-hunt-2026-07-09.md`  
 **Do not continue on APK versionCode 38** — OTA disabled; install EAS preview build `d263dfc2-9e93-4b72-9cef-34d96dfb43f1` (v39) first.  
 Code fix on staging: `30630397`. Staging OTA published but only applies once updates are enabled in the APK.
 
