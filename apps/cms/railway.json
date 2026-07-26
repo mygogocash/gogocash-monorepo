@@ -5,6 +5,7 @@
     "dockerfilePath": "apps/cms/Dockerfile",
     "watchPatterns": [
       "apps/cms/**",
+      "packages/brand-shell/**",
       "package.json",
       "package-lock.json",
       "apps/cms/railway.json"

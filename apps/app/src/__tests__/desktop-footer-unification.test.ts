@@ -4,9 +4,15 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 import {
+  brandFooterDefinition,
+  brandHeaderNavItems,
+  brandSocialLinks,
   getDesktopFooterHorizontalPadding,
   getDesktopShellOffset,
+  getWebLearnCenterHref,
+  resolveWebBrandShellEnvironment,
   webDesktopFooter,
+  webDesktopHeaderNavItems,
 } from "../design/webDesignParity";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
@@ -29,7 +35,9 @@ describe("CustomerDesktopFooterSlot default breakout", () => {
     const slot = readMobileFile("src/components/CustomerDesktopFooterSlot.tsx");
 
     expect(slot).toContain("getDesktopFooterHorizontalPadding");
-    expect(slot).toContain("horizontalPadding ?? getDesktopFooterHorizontalPadding");
+    expect(slot).toContain(
+      "horizontalPadding ?? getDesktopFooterHorizontalPadding",
+    );
     expect(slot).toContain("CustomerDesktopFooter");
   });
 });
@@ -56,6 +64,51 @@ describe("webDesktopFooter contract", () => {
     ]);
     expect(webDesktopFooter.cloudflare.label).toBe("Secured by");
     expect(webDesktopFooter.disclaimer.length).toBeGreaterThan(20);
+  });
+
+  it("Learn Center destination > given preview and production builds > then resolves the matching Learn host", () => {
+    expect(resolveWebBrandShellEnvironment({ appEnv: "staging" })).toBe(
+      "preview",
+    );
+    expect(
+      getWebLearnCenterHref({
+        appEnv: "preview",
+        frontendUrl: "https://preview.gogocash.co",
+      }),
+    ).toBe("https://learn-preview.gogocash.co/");
+    expect(
+      getWebLearnCenterHref({
+        appEnv: "production",
+        frontendUrl: "https://gogocash.co",
+      }),
+    ).toBe("https://learn.gogocash.co/");
+    expect(
+      getWebLearnCenterHref({
+        appEnv: "preview",
+        learnOrigin: "https://learn.custom.gogocash.co",
+      }),
+    ).toBe("https://learn.custom.gogocash.co/");
+  });
+
+  it("shared brand shell > given Expo compatibility exports > then header footer and social ordering cannot drift", () => {
+    expect(webDesktopHeaderNavItems.map((item) => item.label)).toEqual(
+      brandHeaderNavItems.map((item) => item.label),
+    );
+    expect(webDesktopFooter.sections.map((section) => section.title)).toEqual(
+      brandFooterDefinition.sections.map((section) => section.title),
+    );
+    expect(webDesktopFooter.socialLinks.map((link) => link.label)).toEqual(
+      brandSocialLinks.map((link) => link.label),
+    );
+    expect(
+      webDesktopFooter.sections.flatMap((section) =>
+        section.items.map((item) => item.label),
+      ),
+    ).toEqual(
+      brandFooterDefinition.sections.flatMap((section) =>
+        section.items.map((item) => item.label),
+      ),
+    );
   });
 });
 

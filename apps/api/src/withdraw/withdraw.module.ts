@@ -98,5 +98,6 @@ import {
     JobService,
     GoogleDriveService,
   ],
+  exports: [WithdrawService],
 })
 export class WithdrawModule {}

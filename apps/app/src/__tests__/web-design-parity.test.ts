@@ -35,7 +35,13 @@ import {
   webMobileBottomNavItems,
   webTopBrandCards,
 } from "@mobile/design/webDesignParity";
-import { colors, radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import {
+  colors,
+  radii,
+  shadows,
+  spacing,
+  typography,
+} from "@mobile/theme/tokens";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -152,17 +158,19 @@ describe("GoGoCash web design parity", () => {
       topBrandColumns: 8,
       topBrandDotCount: 3,
     });
-    expect(getResponsiveHomeLayoutMetrics(390).compactBrandCardWidth).toBeCloseTo(144, 1);
+    expect(
+      getResponsiveHomeLayoutMetrics(390).compactBrandCardWidth,
+    ).toBeCloseTo(144, 1);
   });
 
   it("home responsive layout > given desktop viewport > then brand grid heights reserve two rows", () => {
     const layout = getResponsiveHomeLayoutMetrics(1404);
 
     expect(layout.topBrandGridHeight).toBe(
-      layout.topBrandCardHeight * 2 + layout.topBrandGap
+      layout.topBrandCardHeight * 2 + layout.topBrandGap,
     );
     expect(layout.compactBrandGridHeight).toBe(
-      layout.compactBrandCardHeight * 2 + layout.compactBrandGap
+      layout.compactBrandCardHeight * 2 + layout.compactBrandGap,
     );
     expect(layout.topBrandColumns).toBe(6);
     expect(layout.compactBrandColumns).toBe(7);
@@ -180,7 +188,9 @@ describe("GoGoCash web design parity", () => {
       compactBrandLogoVisualHeight: 117,
       brandSectionFrameWidth: 347,
     });
-    expect(getResponsiveHomeLayoutMetrics(427).compactBrandCardWidth).toBeCloseTo(144, 1);
+    expect(
+      getResponsiveHomeLayoutMetrics(427).compactBrandCardWidth,
+    ).toBeCloseTo(144, 1);
   });
 
   it("home responsive layout > given 455px mobile Trending Brands viewport > then compact promo cards keep fixed width and scroll", () => {
@@ -193,12 +203,16 @@ describe("GoGoCash web design parity", () => {
     expect(layout.compactBrandGap).toBe(16);
     expect(groupWidth).toBeCloseTo(layout.compactBrandGroupWidth, 3);
     // The fixed 8-column group is wider than the mobile section frame, so it scrolls (peek).
-    expect(layout.compactBrandGroupWidth).toBeGreaterThan(layout.brandSectionFrameWidth);
+    expect(layout.compactBrandGroupWidth).toBeGreaterThan(
+      layout.brandSectionFrameWidth,
+    );
   });
 
   it("home responsive layout > given 455px mobile Travel Deals viewport > then compact promo cards keep fixed width and scroll", () => {
     const layout = getResponsiveHomeLayoutMetrics(455);
-    const travel = webHomePromoSections.find((section) => section.id === "travel");
+    const travel = webHomePromoSections.find(
+      (section) => section.id === "travel",
+    );
     const groupWidth =
       layout.compactBrandCardWidth * layout.compactBrandColumns +
       layout.compactBrandGap * (layout.compactBrandColumns - 1);
@@ -212,10 +226,14 @@ describe("GoGoCash web design parity", () => {
     // One 8-column x 2-row group holds all 16 travel cards (a single page).
     expect(layout.compactBrandColumns).toBe(8);
     expect(layout.compactBrandCardsPerPage).toBe(16);
-    expect(travel?.cards.slice(0, layout.compactBrandCardsPerPage)).toHaveLength(16);
+    expect(
+      travel?.cards.slice(0, layout.compactBrandCardsPerPage),
+    ).toHaveLength(16);
     expect(travel?.cards[0]?.brand).toBe("Orbit Airways");
     expect(groupWidth).toBeCloseTo(layout.compactBrandGroupWidth, 3);
-    expect(layout.compactBrandGroupWidth).toBeGreaterThan(layout.brandSectionFrameWidth);
+    expect(layout.compactBrandGroupWidth).toBeGreaterThan(
+      layout.brandSectionFrameWidth,
+    );
   });
 
   it("home responsive layout > given staging mobile Top Brands viewport > then uses the same card grid width", () => {
@@ -226,8 +244,14 @@ describe("GoGoCash web design parity", () => {
       topBrandDotCount: 3,
       topBrandGap: 16,
     });
-    expect(getResponsiveHomeLayoutMetrics(427).topBrandCardWidth).toBeCloseTo(176, 1);
-    expect(getResponsiveHomeLayoutMetrics(427).topBrandCardHeight).toBeCloseTo(228, 1);
+    expect(getResponsiveHomeLayoutMetrics(427).topBrandCardWidth).toBeCloseTo(
+      176,
+      1,
+    );
+    expect(getResponsiveHomeLayoutMetrics(427).topBrandCardHeight).toBeCloseTo(
+      228,
+      1,
+    );
   });
 
   it("home responsive layout > given vertical tablet viewport > then Top Brands uses the tablet frame", () => {
@@ -238,7 +262,10 @@ describe("GoGoCash web design parity", () => {
       topBrandColumns: 8,
     });
     expect(getResponsiveHomeLayoutMetrics(834).topBrandGap).toBeCloseTo(16, 1);
-    expect(getResponsiveHomeLayoutMetrics(834).topBrandCardWidth).toBeCloseTo(176, 1);
+    expect(getResponsiveHomeLayoutMetrics(834).topBrandCardWidth).toBeCloseTo(
+      176,
+      1,
+    );
   });
 
   it("home responsive layout > given desktop viewport > then expands content and removes mobile bottom nav", () => {
@@ -253,10 +280,20 @@ describe("GoGoCash web design parity", () => {
       topBrandColumns: 6,
       topBrandDotCount: 3,
     });
-    expect(getResponsiveHomeLayoutMetrics(1440).compactBrandCardWidth).toBeCloseTo(144, 1);
-    expect(getResponsiveHomeLayoutMetrics(1440).compactBrandCardHeight).toBeCloseTo(176, 1);
-    expect(getResponsiveHomeLayoutMetrics(1440).topBrandCardWidth).toBeCloseTo(176, 1);
-    expect(getResponsiveHomeLayoutMetrics(1440).topBrandCardHeight).toBeCloseTo(228, 1);
+    expect(
+      getResponsiveHomeLayoutMetrics(1440).compactBrandCardWidth,
+    ).toBeCloseTo(144, 1);
+    expect(
+      getResponsiveHomeLayoutMetrics(1440).compactBrandCardHeight,
+    ).toBeCloseTo(176, 1);
+    expect(getResponsiveHomeLayoutMetrics(1440).topBrandCardWidth).toBeCloseTo(
+      176,
+      1,
+    );
+    expect(getResponsiveHomeLayoutMetrics(1440).topBrandCardHeight).toBeCloseTo(
+      228,
+      1,
+    );
     const desktopLayout = getResponsiveHomeLayoutMetrics(1440);
     const compactGroupWidth =
       desktopLayout.compactBrandColumns * desktopLayout.compactBrandCardWidth +
@@ -267,11 +304,19 @@ describe("GoGoCash web design parity", () => {
     expect(desktopLayout.compactBrandColumns).toBe(7);
     expect(desktopLayout.compactBrandGap).toBe(16);
     expect(desktopLayout.compactBrandCardsPerPage).toBe(14);
-    expect(compactGroupWidth).toBeLessThanOrEqual(desktopLayout.compactBrandGroupWidth);
-    expect(desktopLayout.compactBrandGroupWidth).toBe(desktopLayout.brandSectionFrameWidth);
+    expect(compactGroupWidth).toBeLessThanOrEqual(
+      desktopLayout.compactBrandGroupWidth,
+    );
+    expect(desktopLayout.compactBrandGroupWidth).toBe(
+      desktopLayout.brandSectionFrameWidth,
+    );
     expect(desktopLayout.topBrandGap).toBeCloseTo(16, 3);
-    expect(topBrandRowWidth).toBeLessThanOrEqual(desktopLayout.topBrandGroupWidth);
-    expect(desktopLayout.topBrandGroupWidth).toBe(desktopLayout.brandSectionFrameWidth);
+    expect(topBrandRowWidth).toBeLessThanOrEqual(
+      desktopLayout.topBrandGroupWidth,
+    );
+    expect(desktopLayout.topBrandGroupWidth).toBe(
+      desktopLayout.brandSectionFrameWidth,
+    );
   });
 
   it("desktop shell parity > given the Next desktop nav reference > then Expo keeps the same category nav order and cookie copy", () => {
@@ -291,9 +336,9 @@ describe("GoGoCash web design parity", () => {
       active: true,
       icon: "fire",
     });
-    expect(webDesktopHeaderNavItems.every((item) => typeof item.icon === "string")).toBe(
-      true,
-    );
+    expect(
+      webDesktopHeaderNavItems.every((item) => typeof item.icon === "string"),
+    ).toBe(true);
     expect(
       webDesktopHeaderNavItems.every(
         (item) => !("showFire" in item) && !("menuTypography" in item),
@@ -332,33 +377,45 @@ describe("GoGoCash web design parity", () => {
     // (80 at >=1200, 56 at 1024-1199). The account/profile shell must use the SAME
     // pair so the user-section card's left edge meets the logo and its right edge
     // meets the globe.
-    expect(getAccountShellFrameMetrics(1440, { alignToNavbarShell: true })).toEqual({
+    expect(
+      getAccountShellFrameMetrics(1440, { alignToNavbarShell: true }),
+    ).toEqual({
       maxWidth: 1440,
       paddingHorizontal: 120,
     });
-    expect(getAccountShellFrameMetrics(1600, { alignToNavbarShell: true })).toEqual({
+    expect(
+      getAccountShellFrameMetrics(1600, { alignToNavbarShell: true }),
+    ).toEqual({
       maxWidth: 1440,
       paddingHorizontal: 120,
     });
-    expect(getAccountShellFrameMetrics(1100, { alignToNavbarShell: true })).toEqual({
+    expect(
+      getAccountShellFrameMetrics(1100, { alignToNavbarShell: true }),
+    ).toEqual({
       maxWidth: 1440,
       paddingHorizontal: 56,
     });
   });
 
   it("account shell frame > given desktop non-rail page (quest) > then it keeps the legacy account width/padding", () => {
-    expect(getAccountShellFrameMetrics(1440, { alignToNavbarShell: false })).toEqual({
+    expect(
+      getAccountShellFrameMetrics(1440, { alignToNavbarShell: false }),
+    ).toEqual({
       maxWidth: 1180,
       paddingHorizontal: 16,
     });
   });
 
   it("account shell frame > given a phone width (<768) > then it uses the full-bleed mobile content width regardless of alignment", () => {
-    expect(getAccountShellFrameMetrics(500, { alignToNavbarShell: true })).toEqual({
+    expect(
+      getAccountShellFrameMetrics(500, { alignToNavbarShell: true }),
+    ).toEqual({
       maxWidth: 1440,
       paddingHorizontal: 16,
     });
-    expect(getAccountShellFrameMetrics(500, { alignToNavbarShell: false })).toEqual({
+    expect(
+      getAccountShellFrameMetrics(500, { alignToNavbarShell: false }),
+    ).toEqual({
       maxWidth: 1440,
       paddingHorizontal: 16,
     });
@@ -370,7 +427,9 @@ describe("GoGoCash web design parity", () => {
       paddingHorizontal: 32,
     });
     // alignToNavbarShell only governs the desktop branch; tablet still caps.
-    expect(getAccountShellFrameMetrics(800, { alignToNavbarShell: true })).toEqual({
+    expect(
+      getAccountShellFrameMetrics(800, { alignToNavbarShell: true }),
+    ).toEqual({
       maxWidth: 720,
       paddingHorizontal: 32,
     });
@@ -387,33 +446,67 @@ describe("GoGoCash web design parity", () => {
     // footer's centered content up with the page content above it, the slot must offset
     // by frameOffset + framePadding = (viewportWidth - frameMaxWidth)/2 + framePadding.
     // Rail pages mirror the navbar shell (maxWidth 1440, padding 80 at >=1200 / 56 below).
-    expect(getAccountShellFooterHorizontalPadding(1440, { alignToNavbarShell: true })).toBe(120);
-    expect(getAccountShellFooterHorizontalPadding(1600, { alignToNavbarShell: true })).toBe(200);
-    expect(getAccountShellFooterHorizontalPadding(2048, { alignToNavbarShell: true })).toBe(424);
-    expect(getAccountShellFooterHorizontalPadding(1100, { alignToNavbarShell: true })).toBe(56);
+    expect(
+      getAccountShellFooterHorizontalPadding(1440, {
+        alignToNavbarShell: true,
+      }),
+    ).toBe(120);
+    expect(
+      getAccountShellFooterHorizontalPadding(1600, {
+        alignToNavbarShell: true,
+      }),
+    ).toBe(200);
+    expect(
+      getAccountShellFooterHorizontalPadding(2048, {
+        alignToNavbarShell: true,
+      }),
+    ).toBe(424);
+    expect(
+      getAccountShellFooterHorizontalPadding(1100, {
+        alignToNavbarShell: true,
+      }),
+    ).toBe(56);
   });
 
   it("account shell footer offset > given desktop non-rail page (quest) > then the rail-only helper is not applied", () => {
-    expect(getAccountShellFooterHorizontalPadding(1440, { alignToNavbarShell: false })).toBe(0);
-    expect(getAccountShellFooterHorizontalPadding(2048, { alignToNavbarShell: false })).toBe(0);
+    expect(
+      getAccountShellFooterHorizontalPadding(1440, {
+        alignToNavbarShell: false,
+      }),
+    ).toBe(0);
+    expect(
+      getAccountShellFooterHorizontalPadding(2048, {
+        alignToNavbarShell: false,
+      }),
+    ).toBe(0);
   });
 
   it("account shell footer offset > given below the desktop breakpoint > then there is no offset (footer is hidden)", () => {
-    expect(getAccountShellFooterHorizontalPadding(800, { alignToNavbarShell: true })).toBe(0);
-    expect(getAccountShellFooterHorizontalPadding(800, { alignToNavbarShell: false })).toBe(0);
+    expect(
+      getAccountShellFooterHorizontalPadding(800, { alignToNavbarShell: true }),
+    ).toBe(0);
+    expect(
+      getAccountShellFooterHorizontalPadding(800, {
+        alignToNavbarShell: false,
+      }),
+    ).toBe(0);
   });
 
   it("home search > given web mobile header > then mobile uses the same placeholder copy", () => {
-    expect(webHomeSearchPlaceholder).toBe("Search brands, stores, products, or cashback");
+    expect(webHomeSearchPlaceholder).toBe(
+      "Search brands, stores, products, or cashback",
+    );
   });
 
   it("home search > given clicked web mobile header > then mobile uses the same popular popover copy and rows", () => {
     expect(webHomeSearchPopularPanel).toEqual({
       title: "Popular right now",
-      subtitle: "Hand-picked stores with standout cashback—tap a shop to explore.",
+      subtitle:
+        "Hand-picked stores with standout cashback—tap a shop to explore.",
       resultsTitle: "Matching brands & products",
       resultsSubtitle: "From your search",
-      noMatches: "No brands or products match that search—browse popular picks below.",
+      noMatches:
+        "No brands or products match that search—browse popular picks below.",
       actionLabel: "Shop Now",
       items: [
         expect.objectContaining({ brand: "Grocery Galaxy", cashback: "12.5%" }),
@@ -426,8 +519,12 @@ describe("GoGoCash web design parity", () => {
   });
 
   it("home search > given typed search query > then mobile returns matching popular rows", () => {
-    expect(getHomeSearchMatches("grocery").map((item) => item.brand)).toEqual(["Grocery Galaxy"]);
-    expect(getHomeSearchMatches("12.5").map((item) => item.brand)).toEqual(["Grocery Galaxy"]);
+    expect(getHomeSearchMatches("grocery").map((item) => item.brand)).toEqual([
+      "Grocery Galaxy",
+    ]);
+    expect(getHomeSearchMatches("12.5").map((item) => item.brand)).toEqual([
+      "Grocery Galaxy",
+    ]);
   });
 
   it("home search > given unmatched typed search query > then mobile returns no rows for the no-match state", () => {
@@ -440,9 +537,11 @@ describe("GoGoCash web design parity", () => {
       "Travel Deals are Here!",
       "Makeup Must Have!",
     ]);
-    expect(webHomePromoSections.every((section) => section.cardVariant === "brandLogoBadge")).toBe(
-      true
-    );
+    expect(
+      webHomePromoSections.every(
+        (section) => section.cardVariant === "brandLogoBadge",
+      ),
+    ).toBe(true);
   });
 
   it("home top brands > given web Extra section > then mobile uses the same first six brand cards", () => {
@@ -465,39 +564,65 @@ describe("GoGoCash web design parity", () => {
     const mobileLayout = getResponsiveHomeLayoutMetrics(427);
     const desktopLayout = getResponsiveHomeLayoutMetrics(1440);
 
-    expect(getCarouselDotCount(webTopBrandCards.length, mobileLayout.topBrandCardsPerPage)).toBe(2);
-    expect(getCarouselDotCount(webTopBrandCards.length, desktopLayout.topBrandCardsPerPage)).toBe(
-      Math.ceil(webTopBrandCards.length / desktopLayout.topBrandCardsPerPage)
+    expect(
+      getCarouselDotCount(
+        webTopBrandCards.length,
+        mobileLayout.topBrandCardsPerPage,
+      ),
+    ).toBe(2);
+    expect(
+      getCarouselDotCount(
+        webTopBrandCards.length,
+        desktopLayout.topBrandCardsPerPage,
+      ),
+    ).toBe(
+      Math.ceil(webTopBrandCards.length / desktopLayout.topBrandCardsPerPage),
     );
   });
 
   it("home carousel dots > given Travel Deals responsive rail > then mobile and desktop dots map to reachable pages", () => {
     const mobileLayout = getResponsiveHomeLayoutMetrics(455);
     const desktopLayout = getResponsiveHomeLayoutMetrics(1440);
-    const travel = webHomePromoSections.find((section) => section.id === "travel");
+    const travel = webHomePromoSections.find(
+      (section) => section.id === "travel",
+    );
 
     expect(travel?.cards).toHaveLength(16);
     // 16 cards fill exactly one 8x2 group on every tier, so there is a single page / no dots.
     expect(mobileLayout.compactBrandCardsPerPage).toBe(16);
-    expect(getCarouselDotCount(travel?.cards.length ?? 0, mobileLayout.compactBrandCardsPerPage)).toBe(
-      1
-    );
     expect(
-      getCarouselDotCount(travel?.cards.length ?? 0, desktopLayout.compactBrandCardsPerPage)
+      getCarouselDotCount(
+        travel?.cards.length ?? 0,
+        mobileLayout.compactBrandCardsPerPage,
+      ),
+    ).toBe(1);
+    expect(
+      getCarouselDotCount(
+        travel?.cards.length ?? 0,
+        desktopLayout.compactBrandCardsPerPage,
+      ),
     ).toBe(2);
   });
 
   it("home carousel dots > given Makeup Must Have responsive rail > then mobile and desktop dots map to reachable pages", () => {
     const mobileLayout = getResponsiveHomeLayoutMetrics(455);
     const desktopLayout = getResponsiveHomeLayoutMetrics(1440);
-    const makeup = webHomePromoSections.find((section) => section.id === "makeup");
+    const makeup = webHomePromoSections.find(
+      (section) => section.id === "makeup",
+    );
 
     expect(makeup?.cards).toHaveLength(13);
-    expect(getCarouselDotCount(makeup?.cards.length ?? 0, mobileLayout.compactBrandCardsPerPage)).toBe(
-      1
-    );
     expect(
-      getCarouselDotCount(makeup?.cards.length ?? 0, desktopLayout.compactBrandCardsPerPage)
+      getCarouselDotCount(
+        makeup?.cards.length ?? 0,
+        mobileLayout.compactBrandCardsPerPage,
+      ),
+    ).toBe(1);
+    expect(
+      getCarouselDotCount(
+        makeup?.cards.length ?? 0,
+        desktopLayout.compactBrandCardsPerPage,
+      ),
     ).toBe(1);
     expect(makeup?.dotCount).toBe(1);
   });
@@ -506,7 +631,7 @@ describe("GoGoCash web design parity", () => {
     const mobileLayout = getResponsiveHomeLayoutMetrics(427);
     const pageCount = getCarouselDotCount(
       webTopBrandCards.length,
-      mobileLayout.topBrandCardsPerPage
+      mobileLayout.topBrandCardsPerPage,
     );
 
     expect(
@@ -514,21 +639,21 @@ describe("GoGoCash web design parity", () => {
         contentOffsetX: 0,
         pageCount,
         pageWidth: mobileLayout.contentWidth,
-      })
+      }),
     ).toBe(0);
     expect(
       getCarouselActiveIndex({
         contentOffsetX: mobileLayout.contentWidth * 2.02,
         pageCount,
         pageWidth: mobileLayout.contentWidth,
-      })
+      }),
     ).toBe(1);
     expect(
       getCarouselActiveIndex({
         contentOffsetX: mobileLayout.contentWidth * 100,
         pageCount,
         pageWidth: mobileLayout.contentWidth,
-      })
+      }),
     ).toBe(1);
   });
 
@@ -568,15 +693,30 @@ describe("GoGoCash web design parity", () => {
     // Pinned explicitly rather than by re-deriving, so a change to either list is visible here.
     expect(webBrowseShortcuts).toEqual([
       { id: "top-brands", label: "Top Brands", href: "/", icon: "fire" },
-      { id: "all-brands", label: "Explore Brand", href: "/brand", icon: "shop" },
+      {
+        id: "all-brands",
+        label: "Explore Brand",
+        href: "/brand",
+        icon: "shop",
+      },
       {
         id: "digital-services",
         label: "Digital Services",
         href: "/category/Digital%20Services",
         icon: "digital",
       },
-      { id: "fashion", label: "Fashion", href: "/category/Fashion", icon: "fashion" },
-      { id: "travel", label: "Travel", href: "/category/Travel", icon: "travel" },
+      {
+        id: "fashion",
+        label: "Fashion",
+        href: "/category/Fashion",
+        icon: "fashion",
+      },
+      {
+        id: "travel",
+        label: "Travel",
+        href: "/category/Travel",
+        icon: "travel",
+      },
       {
         id: "electronics",
         label: "Electronics",
@@ -619,7 +759,11 @@ describe("GoGoCash web design parity", () => {
         title: "Live on Platform",
         items: [
           { label: "Website", href: "https://app.gogocash.co", external: true },
-          { label: "Telegram Mini App", href: "https://t.me/GoGoCashAppBot", external: true },
+          {
+            label: "Telegram Mini App",
+            href: "https://t.me/GoGoCashAppBot",
+            external: true,
+          },
           {
             label: "Line Mini App",
             href: "https://miniapp.line.me/2008237918-mpplkp5Q",
@@ -630,7 +774,11 @@ describe("GoGoCash web design parity", () => {
       {
         title: "Company",
         items: [
-          { label: "Business Inquiries", href: "mailto:info@gogocash.co", external: true },
+          {
+            label: "Business Inquiries",
+            href: "mailto:info@gogocash.co",
+            external: true,
+          },
           {
             label: "Careers",
             href: "https://www.linkedin.com/company/gogocash",
@@ -660,10 +808,26 @@ describe("GoGoCash web design parity", () => {
       {
         title: "Agents",
         items: [
-          { label: "sitemap.md", href: "https://gogocash.co/sitemap.md", external: true },
-          { label: "llms.txt", href: "https://gogocash.co/llms.txt", external: true },
-          { label: "skills.md", href: "https://gogocash.co/skills.md", external: true },
-          { label: "rss.xml", href: "https://gogocash.co/rss.xml", external: true },
+          {
+            label: "sitemap.md",
+            href: "https://gogocash.co/sitemap.md",
+            external: true,
+          },
+          {
+            label: "llms.txt",
+            href: "https://gogocash.co/llms.txt",
+            external: true,
+          },
+          {
+            label: "skills.md",
+            href: "https://gogocash.co/skills.md",
+            external: true,
+          },
+          {
+            label: "rss.xml",
+            href: "https://gogocash.co/rss.xml",
+            external: true,
+          },
         ],
       },
     ]);
@@ -678,7 +842,9 @@ describe("GoGoCash web design parity", () => {
       "YouTube",
     ]);
     expect(
-      webDesktopFooter.sections.flatMap((section) => section.items.map((item) => item.label)),
+      webDesktopFooter.sections.flatMap((section) =>
+        section.items.map((item) => item.label),
+      ),
     ).not.toContain("How GoGoCash Makes Money");
   });
 
@@ -728,43 +894,97 @@ describe("GoGoCash web design parity", () => {
     ]);
     expect(profileHubMenuItems).toEqual([
       { label: "Profile", href: "/profile", activePrefix: "/profile" },
-      { label: "Invite your Friends", href: "/referral", activePrefix: "/referral" },
+      {
+        label: "Invite your Friends",
+        href: "/referral",
+        activePrefix: "/referral",
+      },
       { label: "My Wallet", href: "/wallet", activePrefix: "/wallet" },
       { label: "GoGoTrack", href: "/gototrack", activePrefix: "/gototrack" },
       { label: "GoGoPass", href: "/membership", activePrefix: "/membership" },
-      { label: "Missing Orders", href: "/missing-orders", activePrefix: "/missing-orders" },
-      { label: "Favorite Brands", href: "/favorite", activePrefix: "/favorite" },
-      { label: "GoGoQuest History", href: "/quest/history", activePrefix: "/quest/history" },
-      { label: "Age Verification", href: "/age-verification", activePrefix: "/age-verification" },
-      { label: "Consent Preferences", href: "/privacy-center", activePrefix: "/privacy-center" },
-      { label: "Privacy Policy", href: "/privacy-policy", activePrefix: "/privacy-policy" },
-      { label: "Terms of Use", href: "/term-of-use", activePrefix: "/term-of-use" },
+      {
+        label: "Missing Orders",
+        href: "/missing-orders",
+        activePrefix: "/missing-orders",
+      },
+      {
+        label: "Favorite Brands",
+        href: "/favorite",
+        activePrefix: "/favorite",
+      },
+      {
+        label: "GoGoQuest History",
+        href: "/quest/history",
+        activePrefix: "/quest/history",
+      },
+      {
+        label: "Age Verification",
+        href: "/age-verification",
+        activePrefix: "/age-verification",
+      },
+      {
+        label: "Consent Preferences",
+        href: "/privacy-center",
+        activePrefix: "/privacy-center",
+      },
+      {
+        label: "Privacy Policy",
+        href: "/privacy-policy",
+        activePrefix: "/privacy-policy",
+      },
+      {
+        label: "Terms of Use",
+        href: "/term-of-use",
+        activePrefix: "/term-of-use",
+      },
       {
         label: "Terms of Service",
         href: "/terms-of-service",
         activePrefix: "/terms-of-service",
       },
       { label: "Help Center", href: "https://lin.ee/7om5sAr", external: true },
-      { label: "Connect with GoGoCash", href: "https://linktr.ee/gogocash", external: true },
+      {
+        label: "Connect with GoGoCash",
+        href: "https://linktr.ee/gogocash",
+        external: true,
+      },
     ]);
   });
 
   it("desktop footer grid > given web Footer breakpoints > then columns and gap collapse responsively", () => {
     // Web Footer.tsx: grid-cols-1 gap-8 sm:grid-cols-2 md:grid-cols-3 lg:gap-16.
     // Columns collapse 3 -> 2 -> 1 and the gap steps 64 (lg) down to 32 on narrow widths.
-    expect(getDesktopFooterGrid(1440)).toEqual({ columns: 3, gap: 64, columnBasis: "auto" });
-    expect(getDesktopFooterGrid(820)).toEqual({ columns: 3, gap: 32, columnBasis: "auto" });
-    expect(getDesktopFooterGrid(700)).toEqual({ columns: 2, gap: 32, columnBasis: "45%" });
-    expect(getDesktopFooterGrid(400)).toEqual({ columns: 1, gap: 32, columnBasis: "100%" });
+    expect(getDesktopFooterGrid(1440)).toEqual({
+      columns: 3,
+      gap: 64,
+      columnBasis: "auto",
+    });
+    expect(getDesktopFooterGrid(820)).toEqual({
+      columns: 3,
+      gap: 32,
+      columnBasis: "auto",
+    });
+    expect(getDesktopFooterGrid(700)).toEqual({
+      columns: 2,
+      gap: 32,
+      columnBasis: "45%",
+    });
+    expect(getDesktopFooterGrid(400)).toEqual({
+      columns: 1,
+      gap: 32,
+      columnBasis: "100%",
+    });
 
     const fs = require("node:fs") as typeof import("node:fs");
     const path = require("node:path") as typeof import("node:path");
     const footerSource = fs.readFileSync(
       path.resolve(__dirname, "../components/CustomerDesktopFooter.tsx"),
-      "utf8"
+      "utf8",
     );
     expect(footerSource).toContain("getDesktopFooterGrid(viewportWidth)");
-    expect(footerSource).toContain("getDesktopShellContentWidth(viewportWidth)");
+    expect(footerSource).toContain(
+      "getDesktopShellContentWidth(viewportWidth)",
+    );
     expect(footerSource).toContain("marginLeft: -horizontalPadding");
     expect(footerSource).toContain("mobileShellLayout.desktopFooterTopMargin");
     expect(footerSource).toContain("mobileShellLayout.desktopFooterTopPadding");
@@ -782,7 +1002,7 @@ describe("GoGoCash web design parity", () => {
   it("fixture brand logos > given simpleicons CDN urls > then they avoid known 404 slugs", () => {
     const paritySource = fs.readFileSync(
       path.join(mobileRoot, "src/design/webDesignParity.ts"),
-      "utf8"
+      "utf8",
     );
 
     // simpleicons CDN returns 404 for some legacy slugs; broken logo requests surface as

@@ -1,0 +1,22 @@
+{
+  "name": "@gogocash/brand-shell",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Framework-neutral GoGoCash brand tokens, navigation contracts, and environment-aware destination resolution shared by Expo and Learn.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.9"
+  }
+}

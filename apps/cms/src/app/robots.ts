@@ -7,7 +7,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: '*',
       allow: '/',
-      disallow: ['/admin/', '/api/', '/graphql-playground/'],
+      disallow: ['/admin/', '/api/', '/auth/', '/graphql-playground/'],
     },
     sitemap: `${learnPublicOrigin()}/sitemap.xml`,
   }

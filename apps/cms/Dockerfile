@@ -9,6 +9,7 @@ WORKDIR /app
 
 COPY package.json package-lock.json .npmrc ./
 COPY apps/cms/package.json ./apps/cms/package.json
+COPY packages/brand-shell/package.json ./packages/brand-shell/package.json
 
 RUN npm install --global npm@10.9.8 \
  && npm ci \
@@ -21,6 +22,7 @@ RUN npm install --global npm@10.9.8 \
  && npm audit --workspace @gogocash/cms --omit=dev --audit-level=moderate
 
 COPY apps/cms ./apps/cms
+COPY packages/brand-shell ./packages/brand-shell
 
 ARG PAYLOAD_PUBLIC_SERVER_URL
 ENV PAYLOAD_PUBLIC_SERVER_URL=$PAYLOAD_PUBLIC_SERVER_URL

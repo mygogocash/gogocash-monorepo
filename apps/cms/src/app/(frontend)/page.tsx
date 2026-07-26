@@ -1,83 +1,126 @@
 import type { Metadata } from 'next'
-import Link from 'next/link'
 
+import { getLearnBrandShell } from '@/lib/learnBrand'
 import {
+  canonicalLearnArticleUrl,
   getPublishedLearnArticles,
-  groupLearnArticles,
   learnArticleCategory,
   learnArticleHref,
+  learnPublicOrigin,
   learnReadingMinutes,
+  normalizeLearnSummary,
 } from '@/lib/learnContent'
 import type { LearnArticle } from '@/payload-types'
+
+import { HubArticleCard, LearnHubExplorer, type HubArticle } from './components/LearnHubExplorer'
 
 export const dynamic = 'force-dynamic'
 
 export const metadata: Metadata = {
   title: 'Cashback guides and answers',
-  description: 'Learn how GoGoCash cashback, rewards, tracking, withdrawals, and Quests work.',
+  description:
+    'Clear GoGoCash guides for earning cashback, tracking rewards, completing Quests, and withdrawing money.',
   alternates: {
     canonical: '/',
   },
+  openGraph: {
+    description:
+      'Clear GoGoCash guides for earning cashback, tracking rewards, completing Quests, and withdrawing money.',
+    title: 'GoGoCash Learn Center',
+    url: '/',
+  },
+}
+function toHubArticle(article: LearnArticle): HubArticle {
+  const category = learnArticleCategory(article)
+  return {
+    category: category?.title || 'More guides',
+    categorySlug: category?.slug || 'more',
+    description:
+      normalizeLearnSummary(article.hubDesc || article.metaDescription) ||
+      'A practical GoGoCash guide.',
+    featured: article.featured === true,
+    href: learnArticleHref(article.slug),
+    locale: article.locale,
+    readingMinutes: learnReadingMinutes(article.content),
+    title: article.title,
+    updatedAt: article.updatedAt,
+  }
 }
 
-function ArticleCard({ article, featured = false }: { article: LearnArticle; featured?: boolean }) {
-  const category = learnArticleCategory(article)
-
-  return (
-    <article className={featured ? 'article-card article-card--featured' : 'article-card'}>
-      <div className="article-card__meta">
-        <span>{article.locale === 'th' ? 'ภาษาไทย' : category?.title || 'Guide'}</span>
-        <span aria-hidden="true">·</span>
-        <span>{learnReadingMinutes(article.content)} min read</span>
-      </div>
-      <h3>
-        <Link href={learnArticleHref(article.slug)}>{article.title}</Link>
-      </h3>
-      <p>{article.hubDesc || article.metaDescription || 'A practical GoGoCash guide.'}</p>
-      <Link className="article-card__link" href={learnArticleHref(article.slug)}>
-        Read guide <span aria-hidden="true">→</span>
-      </Link>
-    </article>
-  )
+function safeJsonLd(value: Record<string, unknown>): string {
+  return JSON.stringify(value).replace(/</gu, '\\u003c')
 }
 
 export default async function LearnHubPage() {
+  const shell = getLearnBrandShell()
   const articles = await getPublishedLearnArticles()
-  const sections = groupLearnArticles(articles)
-  const featured = articles.filter((article) => article.featured).slice(0, 3)
+  const hubArticles = articles.map(toHubArticle)
+  const featured = hubArticles.filter((article) => article.featured).slice(0, 3)
+  const recentlyUpdated = [...hubArticles]
+    .sort((left, right) => Date.parse(right.updatedAt) - Date.parse(left.updatedAt))
+    .slice(0, 4)
+  const categoryCount = new Set(hubArticles.map((article) => article.categorySlug)).size
+  const collectionJsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'CollectionPage',
+    description:
+      'GoGoCash guides for earning cashback, tracking rewards, completing Quests, and withdrawing money.',
+    hasPart: articles.slice(0, 50).map((article) => ({
+      '@type': 'Article',
+      headline: article.title,
+      url: canonicalLearnArticleUrl(article.slug),
+    })),
+    name: 'GoGoCash Learn Center',
+    url: learnPublicOrigin(),
+  }
 
   return (
     <>
-      <section className="hero">
-        <div className="site-shell hero__inner">
-          <p className="eyebrow">GoGoCash knowledge hub</p>
-          <h1>Make every cashback journey count.</h1>
-          <p className="hero__intro">
-            Straightforward guides to earning, tracking, and withdrawing rewards—without the
-            fine-print fog.
-          </p>
-          <div className="hero__actions">
-            <a className="button button--primary" href="#all-guides">
-              Explore guides
-            </a>
-            <a className="button button--secondary" href="https://gogocash.co">
-              Shop with GoGoCash
-            </a>
+      <script
+        dangerouslySetInnerHTML={{ __html: safeJsonLd(collectionJsonLd) }}
+        type="application/ld+json"
+      />
+      <section className="learn-hero">
+        <div className="site-shell learn-hero__inner">
+          <div className="learn-hero__copy">
+            <p className="eyebrow">GoGoCash Learn Center</p>
+            <h1>Turn every shopping trip into smarter cashback.</h1>
+            <p>
+              Practical answers for earning, tracking, and withdrawing rewards—written for real
+              GoGoCash journeys.
+            </p>
+            <div className="hero-actions">
+              <a className="button button--primary" href="#learn-search">
+                Search guides
+              </a>
+              <a className="button button--secondary" href={shell.destinations.home}>
+                Start earning
+              </a>
+            </div>
           </div>
-          <dl className="hero__stats">
-            <div>
-              <dt>{articles.length}</dt>
-              <dd>published guides</dd>
-            </div>
-            <div>
-              <dt>EN + TH</dt>
-              <dd>practical help</dd>
-            </div>
-            <div>
-              <dt>Always live</dt>
-              <dd>when editors publish</dd>
-            </div>
-          </dl>
+          <aside className="hero-panel" aria-label="Learn Center overview">
+            <span className="hero-panel__icon" aria-hidden="true">
+              ✦
+            </span>
+            <strong>Answers that move with you</strong>
+            <p>
+              From your first click to your first withdrawal, there is a guide for the next step.
+            </p>
+            <dl>
+              <div>
+                <dt>{articles.length}</dt>
+                <dd>published guides</dd>
+              </div>
+              <div>
+                <dt>{categoryCount}</dt>
+                <dd>helpful topics</dd>
+              </div>
+              <div>
+                <dt>EN + TH</dt>
+                <dd>local guidance</dd>
+              </div>
+            </dl>
+          </aside>
         </div>
       </section>
 
@@ -86,7 +129,7 @@ export default async function LearnHubPage() {
           <p className="eyebrow">Coming soon</p>
           <h2 id="empty-title">Fresh guides are being prepared.</h2>
           <p>Check back shortly, or start exploring cashback offers on GoGoCash.</p>
-          <a className="button button--primary" href="https://gogocash.co">
+          <a className="button button--primary" href={shell.destinations.home}>
             Visit GoGoCash
           </a>
         </section>
@@ -98,60 +141,33 @@ export default async function LearnHubPage() {
                 <div>
                   <p className="eyebrow">Start here</p>
                   <h2 id="featured-title">Featured guides</h2>
+                  <p>Popular essentials selected by the GoGoCash team.</p>
                 </div>
               </div>
               <div className="featured-grid">
                 {featured.map((article) => (
-                  <ArticleCard article={article} featured key={article.id} />
+                  <HubArticleCard article={article} featured key={article.href} />
                 ))}
               </div>
             </section>
           ) : null}
 
-          <section
-            className="site-shell content-section content-section--all"
-            id="all-guides"
-            aria-labelledby="all-guides-title"
-          >
+          <section className="site-shell content-section" aria-labelledby="recent-title">
             <div className="section-heading">
               <div>
-                <p className="eyebrow">Learn at your pace</p>
-                <h2 id="all-guides-title">All guides</h2>
+                <p className="eyebrow">Fresh from the team</p>
+                <h2 id="recent-title">Recently updated</h2>
+                <p>Current answers, mechanics, and tips for your next earning journey.</p>
               </div>
-              {sections.length > 1 ? (
-                <nav className="category-nav" aria-label="Guide categories">
-                  {sections.map((section) => (
-                    <a
-                      href={`#category-${section.category?.slug || 'more'}`}
-                      key={section.category?.slug || 'more'}
-                    >
-                      {section.category?.title || 'More'}
-                    </a>
-                  ))}
-                </nav>
-              ) : null}
             </div>
-
-            <div className="guide-sections">
-              {sections.map((section) => (
-                <section
-                  className="guide-section"
-                  id={`category-${section.category?.slug || 'more'}`}
-                  key={section.category?.slug || 'more'}
-                >
-                  <div className="guide-section__heading">
-                    <h3>{section.category?.title || 'More guides'}</h3>
-                    {section.category?.description ? <p>{section.category.description}</p> : null}
-                  </div>
-                  <div className="article-grid">
-                    {section.articles.map((article) => (
-                      <ArticleCard article={article} key={article.id} />
-                    ))}
-                  </div>
-                </section>
+            <div className="recent-grid">
+              {recentlyUpdated.map((article) => (
+                <HubArticleCard article={article} key={article.href} />
               ))}
             </div>
           </section>
+
+          <LearnHubExplorer articles={hubArticles} />
         </>
       )}
     </>

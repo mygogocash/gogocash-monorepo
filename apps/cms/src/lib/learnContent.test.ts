@@ -3,7 +3,11 @@ import { describe, expect, it } from 'vitest'
 import type { LearnArticle, LearnCategory } from '../payload-types'
 import {
   canonicalLearnArticleUrl,
+  extractLearnHeadings,
   groupLearnArticles,
+  normalizeLearnMarkdown,
+  normalizeLearnSummary,
+  safeLearnHref,
   stripLeadingMarkdownTitle,
 } from './learnContent'
 
@@ -80,5 +84,73 @@ describe('Learn public content', () => {
     expect(canonicalLearnArticleUrl('cashback thailand')).toBe(
       'https://learn.gogocash.co/cashback%20thailand',
     )
+  })
+
+  it('removes broken GitBook undefined anchors before rendering', () => {
+    expect(
+      normalizeLearnMarkdown(
+        [
+          '## Points <a href="#undefined" id="undefined"></a>',
+          '',
+          'Read [this section](#undefined).',
+          '',
+          '### โบนัส &lt;a href=&quot;#undefined&quot; id=&quot;undefined&quot;&gt;&lt;/a&gt;',
+        ].join('\n'),
+      ),
+    ).toBe('## Points\n\nRead this section.\n\n### โบนัส')
+  })
+
+  it('removes malformed undefined anchors from plain-text summaries', () => {
+    expect(
+      normalizeLearnSummary(
+        'Earn points <a href=" undefined" id="undefined" </a and keep shopping.',
+      ),
+    ).toBe('Earn points')
+    expect(
+      normalizeLearnSummary(
+        'Track rewards &lt;a href=&quot;#undefined&quot; id=&quot;undefined&quot;&gt;&lt;/a&gt;',
+      ),
+    ).toBe('Track rewards')
+  })
+
+  it('extracts stable unique table-of-contents headings', () => {
+    expect(
+      extractLearnHeadings('## Tracking & rewards\n\n### Setup\n\n## Tracking & rewards'),
+    ).toEqual([
+      { depth: 2, id: 'tracking-rewards', label: 'Tracking & rewards' },
+      { depth: 3, id: 'setup', label: 'Setup' },
+      { depth: 2, id: 'tracking-rewards-2', label: 'Tracking & rewards' },
+    ])
+  })
+
+  it('ignores heading-like lines inside fenced code blocks', () => {
+    expect(
+      extractLearnHeadings(
+        [
+          '## Real section',
+          '',
+          '```sh',
+          '## shell comment, not a heading',
+          '```',
+          '',
+          '~~~md',
+          '### Markdown example, not a heading',
+          '~~~~',
+          '',
+          '### Real subsection',
+        ].join('\n'),
+      ),
+    ).toEqual([
+      { depth: 2, id: 'real-section', label: 'Real section' },
+      { depth: 3, id: 'real-subsection', label: 'Real subsection' },
+    ])
+  })
+
+  it('rejects unsafe or malformed article links', () => {
+    expect(safeLearnHref('javascript:alert(1)')).toBeNull()
+    expect(safeLearnHref('#undefined')).toBeNull()
+    expect(safeLearnHref('relative-without-a-leading-slash')).toBeNull()
+    expect(safeLearnHref('/cashback-guide')).toBe('/cashback-guide')
+    expect(safeLearnHref('https://gogocash.co')).toBe('https://gogocash.co')
   })
 })

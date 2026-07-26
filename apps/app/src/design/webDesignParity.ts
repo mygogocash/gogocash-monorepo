@@ -4,6 +4,39 @@ import {
   type BrandCardSize,
 } from "@mobile/components/brandCardMetrics";
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
+import {
+  resolveBrandDestination as resolveSharedBrandDestination,
+  type BrandShellEnvironment as SharedBrandShellEnvironment,
+} from "@gogocash/brand-shell";
+
+// Framework-neutral brand contracts shared with the Next.js Learn Center.
+// Existing Expo exports below remain source-compatible while consumers migrate
+// incrementally; parity tests prevent the two representations from drifting.
+export {
+  brandAssets,
+  brandBreakpoints,
+  brandColors,
+  brandEnvironmentOrigins,
+  brandFooterDefinition,
+  brandHeaderNavItems,
+  brandLocaleRegion,
+  brandRadii,
+  brandShellDefinitions,
+  brandSocialLinks,
+  brandSpacing,
+  brandTokens,
+  brandTypography,
+  createBrandShell,
+  getBrandDestinationDefinition,
+  getCustomerDestinationPath,
+  resolveBrandDestination,
+  resolveBrandSearchHref,
+  resolveBrandShellOrigins,
+  type BrandDestinationId,
+  type BrandShellConfig,
+  type BrandShellEnvironment,
+  type BrandShellOrigins,
+} from "@gogocash/brand-shell";
 
 export const webHomeSectionOrder = [
   "stickySearch",
@@ -120,7 +153,10 @@ export function getCarouselActiveIndex({
     return 0;
   }
 
-  return Math.max(0, Math.min(pageCount - 1, Math.round(contentOffsetX / pageWidth)));
+  return Math.max(
+    0,
+    Math.min(pageCount - 1, Math.round(contentOffsetX / pageWidth)),
+  );
 }
 
 export function getDesktopFooterGrid(viewportWidth: number) {
@@ -146,7 +182,9 @@ export function getDesktopFooterGrid(viewportWidth: number) {
 //   L (Top Brands)     176 x getBrandCardLargeHeight(176) — keep in lockstep with BrandCard
 //   S (compact brand)  144 x 176, logo area 117 (117 + 43 meta + 16 padding = 176)
 const FIXED_TOP_BRAND_CARD_WIDTH = 176;
-const FIXED_TOP_BRAND_CARD_HEIGHT = getBrandCardLargeHeight(FIXED_TOP_BRAND_CARD_WIDTH);
+const FIXED_TOP_BRAND_CARD_HEIGHT = getBrandCardLargeHeight(
+  FIXED_TOP_BRAND_CARD_WIDTH,
+);
 const FIXED_COMPACT_BRAND_CARD_WIDTH = 144;
 const FIXED_COMPACT_BRAND_CARD_HEIGHT = 176;
 const FIXED_COMPACT_BRAND_LOGO_VISUAL_HEIGHT = 117;
@@ -156,14 +194,16 @@ const MOBILE_TABLET_HOME_SECTION_HORIZONTAL_PADDING = 24;
 export function getDesktopBrandColumnsPerRow(
   frameWidth: number,
   cardWidth: number,
-  gap: number
+  gap: number,
 ) {
   return Math.max(1, Math.floor((frameWidth + gap) / (cardWidth + gap)));
 }
 
 export function getScaledCompactBrandCardMetrics(cardWidth: number) {
   const scale = cardWidth / FIXED_COMPACT_BRAND_CARD_WIDTH;
-  const logoVisualHeight = Math.round(FIXED_COMPACT_BRAND_LOGO_VISUAL_HEIGHT * scale);
+  const logoVisualHeight = Math.round(
+    FIXED_COMPACT_BRAND_LOGO_VISUAL_HEIGHT * scale,
+  );
   // Logo area scales with column width, but title + cashback typography stays fixed
   // (14px / 16px). Reserve compactBrandMetaHeight so scaled grid cards never clip text.
   const cardHeight =
@@ -234,16 +274,24 @@ function getHomeDesignVersion(viewportWidth: number): HomeDesignVersion {
   return "mobile";
 }
 
-function getProfileContentFrameWidth(viewportWidth: number, version: HomeDesignVersion) {
+function getProfileContentFrameWidth(
+  viewportWidth: number,
+  version: HomeDesignVersion,
+) {
   // Content fills the device minus a consistent edge gap, capped per tier so it never gets
   // too wide on large screens. Whatever's left becomes flexible side padding that centers
   // the content (see getProfileHorizontalPadding) — so a single frame fits every device.
   const tierMaxWidth = homeDesignVersions[version].contentWidth;
   const minEdgePadding = version === "mobile" ? 16 : 24;
-  return roundLayoutValue(Math.max(0, Math.min(tierMaxWidth, viewportWidth - minEdgePadding * 2)));
+  return roundLayoutValue(
+    Math.max(0, Math.min(tierMaxWidth, viewportWidth - minEdgePadding * 2)),
+  );
 }
 
-function getProfileHorizontalPadding(viewportWidth: number, contentWidth: number) {
+function getProfileHorizontalPadding(
+  viewportWidth: number,
+  contentWidth: number,
+) {
   // Flexible: whatever's left after the capped content frame, split evenly to center it.
   return roundLayoutValue(Math.max(0, (viewportWidth - contentWidth) / 2));
 }
@@ -253,7 +301,10 @@ export function getResponsiveHomeLayoutMetrics(viewportWidth: number) {
   const designVersion = getHomeDesignVersion(viewportWidth);
   const designFrame = homeDesignVersions[designVersion];
   const contentMaxWidth = mobileShellLayout.contentMaxWidth;
-  const contentWidth = getProfileContentFrameWidth(viewportWidth, designVersion);
+  const contentWidth = getProfileContentFrameWidth(
+    viewportWidth,
+    designVersion,
+  );
   // The content sections render inside a `maxWidth: contentMaxWidth` cap that is
   // already centered in the viewport. This padding centers `contentWidth` *within*
   // that cap, so it must be measured against the cap's rendered width — not the raw
@@ -261,12 +312,15 @@ export function getResponsiveHomeLayoutMetrics(viewportWidth: number) {
   // to a thin center strip on wide desktops.
   const contentHorizontalPadding = getProfileHorizontalPadding(
     Math.min(viewportWidth, contentMaxWidth),
-    contentWidth
+    contentWidth,
   );
   const brandSectionFrameWidth = isDesktop
     ? contentWidth
     : roundLayoutValue(
-        Math.max(0, contentWidth - MOBILE_TABLET_HOME_SECTION_HORIZONTAL_PADDING * 2)
+        Math.max(
+          0,
+          contentWidth - MOBILE_TABLET_HOME_SECTION_HORIZONTAL_PADDING * 2,
+        ),
       );
   // Mobile/tablet: fixed 8-column x 2-row groups slide horizontally with a peek card.
   // Desktop: fit the content frame — two rows, as many columns as the frame allows.
@@ -275,13 +329,17 @@ export function getResponsiveHomeLayoutMetrics(viewportWidth: number) {
   const topBrandGap = 16;
   const isMobileTopBrandGrid = false;
   const topBrandColumnsPerRow = isDesktop
-    ? getDesktopBrandColumnsPerRow(brandSectionFrameWidth, topBrandCardWidth, topBrandGap)
+    ? getDesktopBrandColumnsPerRow(
+        brandSectionFrameWidth,
+        topBrandCardWidth,
+        topBrandGap,
+      )
     : mobileGroupBrandColumns;
   const topBrandGroupWidth = isDesktop
     ? brandSectionFrameWidth
     : roundLayoutValue(
         mobileGroupBrandColumns * topBrandCardWidth +
-          (mobileGroupBrandColumns - 1) * topBrandGap
+          (mobileGroupBrandColumns - 1) * topBrandGap,
       );
   const compactBrandCardWidth = designFrame.compactBrandCardWidth;
   const compactBrandGap = 16;
@@ -289,14 +347,14 @@ export function getResponsiveHomeLayoutMetrics(viewportWidth: number) {
     ? getDesktopBrandColumnsPerRow(
         brandSectionFrameWidth,
         compactBrandCardWidth,
-        compactBrandGap
+        compactBrandGap,
       )
     : mobileGroupBrandColumns;
   const compactBrandGroupWidth = isDesktop
     ? brandSectionFrameWidth
     : roundLayoutValue(
         mobileGroupBrandColumns * compactBrandCardWidth +
-          (mobileGroupBrandColumns - 1) * compactBrandGap
+          (mobileGroupBrandColumns - 1) * compactBrandGap,
       );
   const compactBrandLogoVisualHeight = designFrame.compactBrandLogoVisualHeight;
   const compactBrandCardHeight = designFrame.compactBrandCardHeight;
@@ -312,13 +370,16 @@ export function getResponsiveHomeLayoutMetrics(viewportWidth: number) {
   const topBrandCardHeight =
     topBrandCardWidth === designFrame.topBrandCardWidth
       ? designFrame.topBrandCardHeight
-      : roundLayoutValue(topBrandCardWidth + mobileShellLayout.topBrandMetaHeight);
+      : roundLayoutValue(
+          topBrandCardWidth + mobileShellLayout.topBrandMetaHeight,
+        );
   const topBrandGridHeight = roundLayoutValue(
-    topBrandRowsPerPage * topBrandCardHeight + (topBrandRowsPerPage - 1) * topBrandGap
+    topBrandRowsPerPage * topBrandCardHeight +
+      (topBrandRowsPerPage - 1) * topBrandGap,
   );
   const compactBrandGridHeight = roundLayoutValue(
     compactBrandRowsPerPage * compactBrandCardHeight +
-      (compactBrandRowsPerPage - 1) * compactBrandGap
+      (compactBrandRowsPerPage - 1) * compactBrandGap,
   );
 
   return {
@@ -375,24 +436,33 @@ export function getDesktopShellHorizontalPadding(viewportWidth: number) {
     clampLayoutValue(
       viewportWidth * mobileShellLayout.desktopHeaderPaddingRatio,
       mobileShellLayout.contentHorizontalPadding,
-      mobileShellLayout.desktopHeaderPaddingMin
-    )
+      mobileShellLayout.desktopHeaderPaddingMin,
+    ),
   );
 }
 
 export function getDesktopShellOffset(viewportWidth: number) {
-  const shellContentWidth = Math.min(viewportWidth, mobileShellLayout.desktopContentMaxWidth);
+  const shellContentWidth = Math.min(
+    viewportWidth,
+    mobileShellLayout.desktopContentMaxWidth,
+  );
 
   return Math.max(0, (viewportWidth - shellContentWidth) / 2);
 }
 
 /** Full-bleed footer breakout: viewport centering gap plus any inner scroll/frame padding. */
-export function getDesktopFooterHorizontalPadding(viewportWidth: number, innerPadding = 0) {
+export function getDesktopFooterHorizontalPadding(
+  viewportWidth: number,
+  innerPadding = 0,
+) {
   return getDesktopShellOffset(viewportWidth) + innerPadding;
 }
 
 export function getDesktopShellContentWidth(viewportWidth: number) {
-  const shellContentWidth = Math.min(viewportWidth, mobileShellLayout.desktopContentMaxWidth);
+  const shellContentWidth = Math.min(
+    viewportWidth,
+    mobileShellLayout.desktopContentMaxWidth,
+  );
   const shellPadding = getDesktopShellHorizontalPadding(viewportWidth);
 
   return Math.max(0, shellContentWidth - shellPadding * 2);
@@ -435,8 +505,13 @@ export interface TabletContentFrame {
  * Caps the column at `tabletContentMaxWidth` and centers it so portrait-tablet
  * content reads as an intentional centered layout instead of a stretched phone.
  */
-export function getTabletContentFrame(viewportWidth: number): TabletContentFrame {
-  const maxWidth = Math.min(viewportWidth, mobileShellLayout.tabletContentMaxWidth);
+export function getTabletContentFrame(
+  viewportWidth: number,
+): TabletContentFrame {
+  const maxWidth = Math.min(
+    viewportWidth,
+    mobileShellLayout.tabletContentMaxWidth,
+  );
   const horizontalPadding = mobileShellLayout.tabletContentHorizontalPadding;
   const offset = Math.max(0, (viewportWidth - maxWidth) / 2);
   const contentWidth = Math.max(0, maxWidth - horizontalPadding * 2);
@@ -475,7 +550,8 @@ export function getCanvasFrame(viewportWidth: number): CanvasFrame {
   return { width, offset: Math.max(0, (viewportWidth - width) / 2) };
 }
 
-export const webHomeSearchPlaceholder = "Search brands, stores, products, or cashback";
+export const webHomeSearchPlaceholder =
+  "Search brands, stores, products, or cashback";
 
 // First-visit intro modal (web parity: ModalAfterLogin "Every Purchase Pays You Back.").
 export const webIntroModal = {
@@ -491,7 +567,8 @@ export const webHomeSearchPopularPanel = {
   subtitle: "Hand-picked stores with standout cashback—tap a shop to explore.",
   resultsTitle: "Matching brands & products",
   resultsSubtitle: "From your search",
-  noMatches: "No brands or products match that search—browse popular picks below.",
+  noMatches:
+    "No brands or products match that search—browse popular picks below.",
   actionLabel: "Shop Now",
   items: [
     {
@@ -540,7 +617,9 @@ export function getHomeSearchMatches(query: string) {
   }
 
   return webHomeSearchPopularPanel.items.filter((item) =>
-    [item.brand, item.cashback].some((value) => value.toLowerCase().includes(normalizedQuery))
+    [item.brand, item.cashback].some((value) =>
+      value.toLowerCase().includes(normalizedQuery),
+    ),
   );
 }
 
@@ -693,7 +772,8 @@ export const webAccountSetupFlow = {
   steps: {
     otherPhone: {
       title: "Enter the phone number to use",
-      description: "We'll send a one-time code to this number to verify it's yours.",
+      description:
+        "We'll send a one-time code to this number to verify it's yours.",
       placeholder: "e.g. 0812345678",
       ariaLabel: "Phone number",
       invalid: "Please enter a valid 10-digit Thai mobile number.",
@@ -714,7 +794,8 @@ export const webAccountSetupFlow = {
     },
     name: {
       title: "Enter your name to confirm the transfer",
-      description: "This must match the name registered on your PromptPay account.",
+      description:
+        "This must match the name registered on your PromptPay account.",
       firstNamePlaceholder: "First name",
       firstNameAriaLabel: "First name",
       lastNamePlaceholder: "Last name",
@@ -753,7 +834,7 @@ export const webAccountPageSurface = {
  */
 export function getAccountShellFrameMetrics(
   viewportWidth: number,
-  options: { alignToNavbarShell?: boolean; tabletFluid?: boolean } = {}
+  options: { alignToNavbarShell?: boolean; tabletFluid?: boolean } = {},
 ): { maxWidth: number; paddingHorizontal: number } {
   const deviceClass = getDeviceClass(viewportWidth);
 
@@ -813,13 +894,19 @@ export function getAccountShellFrameMetrics(
  */
 export function getAccountShellFooterHorizontalPadding(
   viewportWidth: number,
-  options: { alignToNavbarShell?: boolean } = {}
+  options: { alignToNavbarShell?: boolean } = {},
 ): number {
-  if (viewportWidth < mobileShellLayout.desktopBreakpoint || !options.alignToNavbarShell) {
+  if (
+    viewportWidth < mobileShellLayout.desktopBreakpoint ||
+    !options.alignToNavbarShell
+  ) {
     return 0;
   }
 
-  const { maxWidth, paddingHorizontal } = getAccountShellFrameMetrics(viewportWidth, options);
+  const { maxWidth, paddingHorizontal } = getAccountShellFrameMetrics(
+    viewportWidth,
+    options,
+  );
   const frameOffset = Math.max(0, (viewportWidth - maxWidth) / 2);
 
   return roundLayoutValue(frameOffset + paddingHorizontal);
@@ -993,7 +1080,11 @@ export const webProfileInfoCashbackCard = {
   currency: "THB",
   breakdownTitle: "BALANCE BREAKDOWN",
   rows: [
-    { label: "Linked My Cashback", subtitle: "My Cashback Balance", amount: "675.00" },
+    {
+      label: "Linked My Cashback",
+      subtitle: "My Cashback Balance",
+      amount: "675.00",
+    },
     { label: "GoGoCash balance", subtitle: "GoGoCash", amount: "2,505.24" },
   ],
 } as const;
@@ -1048,11 +1139,14 @@ export const webCreditScorePage = {
       note: "Unlock when you stay Trusted for 3 consecutive months",
     },
   ],
-  comingBenefits: [{ icon: "💳", label: "Micro-credit access", status: "Coming 2027" }],
+  comingBenefits: [
+    { icon: "💳", label: "Micro-credit access", status: "Coming 2027" },
+  ],
   streakTitle: "Free GoGoPass — 12 Months",
   streakSubtitle: "Stay Trusted 3 months in a row",
   boostTitle: "You're 40 points from Trusted!",
-  boostBody: "Spend ฿3,000, complete 10 transactions, and verify your details to level up.",
+  boostBody:
+    "Spend ฿3,000, complete 10 transactions, and verify your details to level up.",
   boostCta: "Start earning →",
 } as const;
 
@@ -1085,7 +1179,14 @@ export const webReferralPage = {
     title: "Invitation",
     tabs: ["All Invitations", "Created Account", "Shopped with Us"],
     columns: ["Date", "User", "Point", "Status"],
-    rows: [{ date: "3/28/2026", user: "FriendInvite", point: "120 pts", status: "Success" }],
+    rows: [
+      {
+        date: "3/28/2026",
+        user: "FriendInvite",
+        point: "120 pts",
+        status: "Success",
+      },
+    ],
   },
   steps: {
     title: "Share with Friends and Get Rewards",
@@ -1163,8 +1264,15 @@ export const webMembershipLanding = {
     heading: "Built for real shopping in Thailand",
     subtitle: "Straightforward pricing and partners you already use.",
     stats: [
-      { value: "220+", caption: "partner brands where your membership and rewards count" },
-      { value: "16%", caption: "typical savings when you pick annual vs twelve monthly payments" },
+      {
+        value: "220+",
+        caption: "partner brands where your membership and rewards count",
+      },
+      {
+        value: "16%",
+        caption:
+          "typical savings when you pick annual vs twelve monthly payments",
+      },
       { value: "฿49", caption: "per month on the flexible monthly plan" },
     ],
   },
@@ -1293,9 +1401,11 @@ export const webLocaleRegionPanel = {
 
 export const webCookieConsentBanner = {
   title: "We use cookies in the delivery of our services.",
-  bodyPart1: "To learn about the cookies we use and your preferences, read our ",
+  bodyPart1:
+    "To learn about the cookies we use and your preferences, read our ",
   privacyPolicyLabel: "Privacy Policy",
-  bodyPart2: ". By using GoGoCash you agree to our use of cookies for cashback and analytics.",
+  bodyPart2:
+    ". By using GoGoCash you agree to our use of cookies for cashback and analytics.",
   decline: "Cookie settings",
   allow: "Accept all cookies",
   dismissedStorageKey: "pdpa_consent_banner_dismissed_v1",
@@ -1309,8 +1419,12 @@ export const webLineOfficialFab = {
 } as const;
 
 export const learnCenterUrls = {
-  preview: "https://learn-preview.gogocash.co",
-  production: "https://learn.gogocash.co",
+  preview: resolveSharedBrandDestination("learn-home", {
+    environment: "preview",
+  }).replace(/\/$/u, ""),
+  production: resolveSharedBrandDestination("learn-home", {
+    environment: "production",
+  }).replace(/\/$/u, ""),
 } as const;
 
 const productionCustomerHostnames = new Set([
@@ -1348,6 +1462,63 @@ export function resolveLearnCenterHref({
     : learnCenterUrls.preview;
 }
 
+export function resolveWebBrandShellEnvironment({
+  appEnv = "",
+  frontendUrl = "",
+}: {
+  appEnv?: string;
+  frontendUrl?: string;
+} = {}): SharedBrandShellEnvironment {
+  const normalizedAppEnv = appEnv.trim().toLowerCase();
+
+  try {
+    const hostname = new URL(frontendUrl).hostname.toLowerCase();
+    if (
+      hostname === "preview.gogocash.co" ||
+      hostname === "app-staging.gogocash.co"
+    ) {
+      return "preview";
+    }
+    if (
+      hostname === "gogocash.co" ||
+      hostname === "www.gogocash.co" ||
+      hostname === "app.gogocash.co" ||
+      hostname === "beta.gogocash.co"
+    ) {
+      return "production";
+    }
+  } catch {
+    // The declared environment below remains the deterministic fallback.
+  }
+
+  if (normalizedAppEnv === "preview" || normalizedAppEnv === "staging") {
+    return "preview";
+  }
+  if (
+    normalizedAppEnv === "local" ||
+    normalizedAppEnv === "dev" ||
+    normalizedAppEnv === "development"
+  ) {
+    return "local";
+  }
+  return "production";
+}
+
+export function getWebLearnCenterHref({
+  appEnv = process.env.EXPO_PUBLIC_APP_ENV,
+  frontendUrl = process.env.EXPO_PUBLIC_FRONTEND_URL,
+  learnOrigin = process.env.EXPO_PUBLIC_LEARN_URL,
+}: {
+  appEnv?: string;
+  frontendUrl?: string;
+  learnOrigin?: string;
+} = {}) {
+  return resolveSharedBrandDestination("learn-home", {
+    environment: resolveWebBrandShellEnvironment({ appEnv, frontendUrl }),
+    ...(learnOrigin?.trim() ? { learnOrigin: learnOrigin.trim() } : {}),
+  });
+}
+
 export const webDesktopFooter = {
   logoLabel: "GoGoCash",
   copyrightTemplate: "© {year} Copyright - Made with 💚 by GoGoCash",
@@ -1363,7 +1534,11 @@ export const webDesktopFooter = {
       title: "Live on Platform",
       items: [
         { label: "Website", href: "https://app.gogocash.co", external: true },
-        { label: "Telegram Mini App", href: "https://t.me/GoGoCashAppBot", external: true },
+        {
+          label: "Telegram Mini App",
+          href: "https://t.me/GoGoCashAppBot",
+          external: true,
+        },
         {
           label: "Line Mini App",
           href: "https://miniapp.line.me/2008237918-mpplkp5Q",
@@ -1374,7 +1549,11 @@ export const webDesktopFooter = {
     {
       title: "Company",
       items: [
-        { label: "Business Inquiries", href: "mailto:info@gogocash.co", external: true },
+        {
+          label: "Business Inquiries",
+          href: "mailto:info@gogocash.co",
+          external: true,
+        },
         {
           label: "Careers",
           href: "https://www.linkedin.com/company/gogocash",
@@ -1404,30 +1583,58 @@ export const webDesktopFooter = {
     {
       title: "Agents",
       items: [
-        { label: "sitemap.md", href: "https://gogocash.co/sitemap.md", external: true },
-        { label: "llms.txt", href: "https://gogocash.co/llms.txt", external: true },
-        { label: "skills.md", href: "https://gogocash.co/skills.md", external: true },
-        { label: "rss.xml", href: "https://gogocash.co/rss.xml", external: true },
+        {
+          label: "sitemap.md",
+          href: "https://gogocash.co/sitemap.md",
+          external: true,
+        },
+        {
+          label: "llms.txt",
+          href: "https://gogocash.co/llms.txt",
+          external: true,
+        },
+        {
+          label: "skills.md",
+          href: "https://gogocash.co/skills.md",
+          external: true,
+        },
+        {
+          label: "rss.xml",
+          href: "https://gogocash.co/rss.xml",
+          external: true,
+        },
       ],
     },
   ],
   socialLinks: [
     { label: "X", href: "https://x.com/mygogocash", icon: "X" },
-    { label: "Discord", href: "https://discord.gg/T9aydr2yFd", icon: "Discord" },
+    {
+      label: "Discord",
+      href: "https://discord.gg/T9aydr2yFd",
+      icon: "Discord",
+    },
     {
       label: "Telegram",
       href: "https://t.me/GoGoCashOfficialChannel",
       icon: "Telegram",
     },
     { label: "Line", href: "https://lin.ee/7om5sAr", icon: "Line" },
-    { label: "Threads", href: "https://www.threads.com/@mygogocash", icon: "Threads" },
+    {
+      label: "Threads",
+      href: "https://www.threads.com/@mygogocash",
+      icon: "Threads",
+    },
     {
       label: "LinkedIn",
       href: "https://www.linkedin.com/company/gogocash",
       icon: "LinkedIn",
     },
     { label: "GitHub", href: "https://github.com/mygogocash", icon: "GitHub" },
-    { label: "YouTube", href: "https://www.youtube.com/@mygogocash", icon: "YouTube" },
+    {
+      label: "YouTube",
+      href: "https://www.youtube.com/@mygogocash",
+      icon: "YouTube",
+    },
   ],
 } as const;
 
@@ -1444,8 +1651,16 @@ export const webCategoryDirectory = {
     pageSize: 16,
   },
   cards: [
-    { title: "Travel", href: "/category/Travel", imageAsset: "quest-banner-en" },
-    { title: "Electronics", href: "/category/Electronics", imageAsset: "popular-electronic" },
+    {
+      title: "Travel",
+      href: "/category/Travel",
+      imageAsset: "quest-banner-en",
+    },
+    {
+      title: "Electronics",
+      href: "/category/Electronics",
+      imageAsset: "popular-electronic",
+    },
     { title: "Beauty", href: "/category/Beauty", imageAsset: "popular-beauty" },
     {
       title: "Health & Beauty",
@@ -1464,7 +1679,7 @@ export function getCategoryDirectoryMatches(query: string) {
   }
 
   return webCategoryDirectory.cards.filter((category) =>
-    category.title.toLowerCase().includes(normalizedQuery)
+    category.title.toLowerCase().includes(normalizedQuery),
   );
 }
 
@@ -1494,9 +1709,17 @@ export function getCategoryDirectoryGridMetrics({
   viewportWidth: number;
 }) {
   const columns =
-    viewportWidth >= 1280 ? 4 : viewportWidth >= 768 ? 4 : viewportWidth >= 640 ? 3 : 2;
+    viewportWidth >= 1280
+      ? 4
+      : viewportWidth >= 768
+        ? 4
+        : viewportWidth >= 640
+          ? 3
+          : 2;
   const gap = 16;
-  const cardWidth = roundLayoutValue((contentWidth - gap * Math.max(0, columns - 1)) / columns);
+  const cardWidth = roundLayoutValue(
+    (contentWidth - gap * Math.max(0, columns - 1)) / columns,
+  );
 
   return {
     cardWidth,
@@ -1860,7 +2083,8 @@ export function getTopBrandHref(brand: string) {
 }
 
 export type WebShopType = "all" | "mall" | "preferred" | "normal";
-export type WebShopDirectorySort = "highest_cashback" | "lowest_cashback" | "popular" | "newest";
+export type WebShopDirectorySort =
+  "highest_cashback" | "lowest_cashback" | "popular" | "newest";
 
 const webShopDirectoryCategories = [
   "All",
@@ -2143,11 +2367,7 @@ export const webShopDirectory = {
 
 export type WebShopDirectoryStore = (typeof webShopDirectory.stores)[number];
 export type WebBrandDirectorySort =
-  | "all"
-  | "highest_cashback"
-  | "lowest_cashback"
-  | "popular"
-  | "newest";
+  "all" | "highest_cashback" | "lowest_cashback" | "popular" | "newest";
 
 export const webBrandDirectory = {
   categoryHeading: "Categories",
@@ -2202,12 +2422,17 @@ export function getShopDirectoryResults({
     .filter((store) => {
       const matchesCategory =
         !activeCategory || store.category.toLowerCase() === normalizedCategory;
-      const matchesShopType = normalizedShopType === "all" || store.shopType === normalizedShopType;
+      const matchesShopType =
+        normalizedShopType === "all" || store.shopType === normalizedShopType;
       const matchesQuery =
         !normalizedQuery ||
-        [store.brand, store.cashback, store.category, store.shopType, store.label].some((value) =>
-          value.toLowerCase().includes(normalizedQuery)
-        );
+        [
+          store.brand,
+          store.cashback,
+          store.category,
+          store.shopType,
+          store.label,
+        ].some((value) => value.toLowerCase().includes(normalizedQuery));
 
       return matchesCategory && matchesShopType && matchesQuery;
     })
@@ -2285,8 +2510,8 @@ export function getBrandDirectoryResults({
         !activeCategory || store.category.toLowerCase() === normalizedCategory;
       const matchesQuery =
         !normalizedQuery ||
-        [store.brand, store.cashback, store.category, store.label].some((value) =>
-          value.toLowerCase().includes(normalizedQuery)
+        [store.brand, store.cashback, store.category, store.label].some(
+          (value) => value.toLowerCase().includes(normalizedQuery),
         );
 
       return matchesCategory && matchesQuery;
@@ -2372,15 +2597,60 @@ export const webHomePromoSections = [
         logoUri: "https://cdn.simpleicons.org/instacart",
         tint: "#0F9F6E",
       },
-      { brand: "Stellar Mart", cashback: "9.0%", logoUri: "https://cdn.simpleicons.org/spotify", tint: "#6366F1" },
-      { brand: "Cloud Pantry", cashback: "7.5%", logoUri: "https://cdn.simpleicons.org/instacart", tint: "#2563EB" },
-      { brand: "Velvet Threads", cashback: "13.0%", logoUri: "https://cdn.simpleicons.org/ebay", tint: "#0EA5E9" },
-      { brand: "Pixel Bazaar", cashback: "6.0%", logoUri: "https://cdn.simpleicons.org/ikea", tint: "#10B981" },
-      { brand: "Lumen Living", cashback: "8.0%", logoUri: "https://cdn.simpleicons.org/instacart", tint: "#F59E0B" },
-      { brand: "Verdant Grocer", cashback: "10.5%", logoUri: "https://cdn.simpleicons.org/nike", tint: "#EF4444" },
-      { brand: "Crimson Couture", cashback: "16.0%", logoUri: "https://cdn.simpleicons.org/target", tint: "#7F1D1D" },
-      { brand: "Harbor Goods", cashback: "5.5%", logoUri: "https://cdn.simpleicons.org/sony", tint: "#0F9F6E" },
-      { brand: "Aurora Beauty", cashback: "17.0%", logoUri: "https://cdn.simpleicons.org/etsy", tint: "#8B5CF6" },
+      {
+        brand: "Stellar Mart",
+        cashback: "9.0%",
+        logoUri: "https://cdn.simpleicons.org/spotify",
+        tint: "#6366F1",
+      },
+      {
+        brand: "Cloud Pantry",
+        cashback: "7.5%",
+        logoUri: "https://cdn.simpleicons.org/instacart",
+        tint: "#2563EB",
+      },
+      {
+        brand: "Velvet Threads",
+        cashback: "13.0%",
+        logoUri: "https://cdn.simpleicons.org/ebay",
+        tint: "#0EA5E9",
+      },
+      {
+        brand: "Pixel Bazaar",
+        cashback: "6.0%",
+        logoUri: "https://cdn.simpleicons.org/ikea",
+        tint: "#10B981",
+      },
+      {
+        brand: "Lumen Living",
+        cashback: "8.0%",
+        logoUri: "https://cdn.simpleicons.org/instacart",
+        tint: "#F59E0B",
+      },
+      {
+        brand: "Verdant Grocer",
+        cashback: "10.5%",
+        logoUri: "https://cdn.simpleicons.org/nike",
+        tint: "#EF4444",
+      },
+      {
+        brand: "Crimson Couture",
+        cashback: "16.0%",
+        logoUri: "https://cdn.simpleicons.org/target",
+        tint: "#7F1D1D",
+      },
+      {
+        brand: "Harbor Goods",
+        cashback: "5.5%",
+        logoUri: "https://cdn.simpleicons.org/sony",
+        tint: "#0F9F6E",
+      },
+      {
+        brand: "Aurora Beauty",
+        cashback: "17.0%",
+        logoUri: "https://cdn.simpleicons.org/etsy",
+        tint: "#8B5CF6",
+      },
     ],
   },
   {
@@ -2687,10 +2957,12 @@ export const webDiscoverProductCards = [
 export type WebProductDiscoverySort = "popular" | "newest" | "highCashback";
 export type WebProductDiscoveryCashbackMin = 0 | 5 | 10 | 15;
 
-const webProductDiscoveryCategoryFilters = webShopDirectory.categories.map((label) => ({
-  label,
-  value: label === "All" ? "" : label,
-}));
+const webProductDiscoveryCategoryFilters = webShopDirectory.categories.map(
+  (label) => ({
+    label,
+    value: label === "All" ? "" : label,
+  }),
+);
 
 const productDiscoveryImageByCategory: Record<string, string> = {
   "Digital Services": "quest-banner-en",
@@ -2710,22 +2982,27 @@ const productDiscoveryImageByCategory: Record<string, string> = {
 
 function getProductDiscoverySeed(
   store: WebShopDirectoryStore,
-  index: number
+  index: number,
 ): {
   discountPercent: number;
   imageAsset: string;
   originalPriceLabel: string;
   priceLabel: string;
 } {
-  const fixture = webDiscoverProductCards.find((card) => card.brand === store.brand);
+  const fixture = webDiscoverProductCards.find(
+    (card) => card.brand === store.brand,
+  );
   const generatedPrice = 1220 + index * 47;
-  const priceLabel = fixture?.priceLabel ?? `${generatedPrice.toLocaleString("en-US")} THB`;
+  const priceLabel =
+    fixture?.priceLabel ?? `${generatedPrice.toLocaleString("en-US")} THB`;
   const originalPriceLabel = `${Math.round(generatedPrice * 1.18).toLocaleString("en-US")} THB`;
 
   return {
     discountPercent: index % 4 === 0 ? 18 : index % 3 === 0 ? 12 : 0,
     imageAsset:
-      fixture?.imageAsset ?? productDiscoveryImageByCategory[store.category] ?? "home-banner",
+      fixture?.imageAsset ??
+      productDiscoveryImageByCategory[store.category] ??
+      "home-banner",
     originalPriceLabel,
     priceLabel,
   };
@@ -2783,7 +3060,8 @@ export const webProductDiscovery = {
   title: "Product Discovery",
 } as const;
 
-export type WebProductDiscoveryProduct = (typeof webProductDiscovery.products)[number];
+export type WebProductDiscoveryProduct =
+  (typeof webProductDiscovery.products)[number];
 
 export function getProductDiscoveryResults({
   category = "",
@@ -2803,13 +3081,18 @@ export function getProductDiscoveryResults({
   return webProductDiscovery.products
     .filter((product) => {
       const matchesCategory =
-        !activeCategory || product.category.toLowerCase() === normalizedCategory;
+        !activeCategory ||
+        product.category.toLowerCase() === normalizedCategory;
       const matchesCashback = getCashbackValue(product.cashback) >= minCashback;
       const matchesQuery =
         !normalizedQuery ||
-        [product.brand, product.title, product.category, product.priceLabel, product.cashback].some(
-          (value) => value.toLowerCase().includes(normalizedQuery)
-        );
+        [
+          product.brand,
+          product.title,
+          product.category,
+          product.priceLabel,
+          product.cashback,
+        ].some((value) => value.toLowerCase().includes(normalizedQuery));
 
       return matchesCategory && matchesCashback && matchesQuery;
     })
@@ -2820,7 +3103,8 @@ export function getProductDiscoveryResults({
 
       if (sortBy === "highCashback") {
         return (
-          getCashbackValue(b.cashback) - getCashbackValue(a.cashback) || a.position - b.position
+          getCashbackValue(b.cashback) - getCashbackValue(a.cashback) ||
+          a.position - b.position
         );
       }
 
@@ -2836,10 +3120,24 @@ export function getProductDiscoveryGridMetrics({
   viewportWidth: number;
 }) {
   const columns =
-    viewportWidth >= 1280 ? 5 : viewportWidth >= 1024 ? 4 : viewportWidth >= 640 ? 3 : 2;
+    viewportWidth >= 1280
+      ? 5
+      : viewportWidth >= 1024
+        ? 4
+        : viewportWidth >= 640
+          ? 3
+          : 2;
   const gap =
-    viewportWidth >= 1280 ? 24 : viewportWidth >= 1024 ? 20 : viewportWidth >= 640 ? 16 : 8;
-  const cardWidth = roundLayoutValue((contentWidth - gap * Math.max(0, columns - 1)) / columns);
+    viewportWidth >= 1280
+      ? 24
+      : viewportWidth >= 1024
+        ? 20
+        : viewportWidth >= 640
+          ? 16
+          : 8;
+  const cardWidth = roundLayoutValue(
+    (contentWidth - gap * Math.max(0, columns - 1)) / columns,
+  );
 
   return {
     cardWidth,
@@ -2849,11 +3147,7 @@ export function getProductDiscoveryGridMetrics({
 }
 
 export type WebCategoryExploreSort =
-  | "all"
-  | "highest_cashback"
-  | "lowest_cashback"
-  | "popular"
-  | "newest";
+  "all" | "highest_cashback" | "lowest_cashback" | "popular" | "newest";
 
 export const webCategoryExploreHealthBeauty = {
   category: "Health & Beauty",
@@ -2982,7 +3276,9 @@ function categoryExploreCashbackValue(store: CategoryExploreStore): number {
   return Number.parseFloat(store.cashback.replace("%", ""));
 }
 
-function getCategoryExploreBaseStores(category: string): CategoryExploreStore[] {
+function getCategoryExploreBaseStores(
+  category: string,
+): CategoryExploreStore[] {
   const normalizedCategory = category.trim().toLowerCase();
 
   if (
@@ -2998,7 +3294,7 @@ function getCategoryExploreBaseStores(category: string): CategoryExploreStore[] 
   }
 
   return webShopDirectory.stores.filter(
-    (store) => store.category.toLowerCase() === normalizedCategory
+    (store) => store.category.toLowerCase() === normalizedCategory,
   );
 }
 
@@ -3014,7 +3310,9 @@ export function getCategoryExploreResults({
   const normalizedQuery = query.trim().toLowerCase();
   const baseStores = getCategoryExploreBaseStores(category);
   const filteredStores = normalizedQuery
-    ? baseStores.filter((store) => store.brand.toLowerCase().includes(normalizedQuery))
+    ? baseStores.filter((store) =>
+        store.brand.toLowerCase().includes(normalizedQuery),
+      )
     : [...baseStores];
 
   switch (sortBy) {
@@ -3023,7 +3321,9 @@ export function getCategoryExploreResults({
       return filteredStores;
     case "lowest_cashback":
       return filteredStores.sort(
-        (left, right) => categoryExploreCashbackValue(left) - categoryExploreCashbackValue(right)
+        (left, right) =>
+          categoryExploreCashbackValue(left) -
+          categoryExploreCashbackValue(right),
       );
     case "newest":
       return filteredStores.sort((left, right) => {
@@ -3043,7 +3343,9 @@ export function getCategoryExploreResults({
       });
     case "highest_cashback":
       return filteredStores.sort(
-        (left, right) => categoryExploreCashbackValue(right) - categoryExploreCashbackValue(left)
+        (left, right) =>
+          categoryExploreCashbackValue(right) -
+          categoryExploreCashbackValue(left),
       );
     default:
       return filteredStores;
@@ -3189,20 +3491,52 @@ export const profileHubGoGoTrackSubNavItems = [
 
 export const profileHubMenuItems = [
   { label: "Profile", href: "/profile", activePrefix: "/profile" },
-  { label: "Invite your Friends", href: "/referral", activePrefix: "/referral" },
+  {
+    label: "Invite your Friends",
+    href: "/referral",
+    activePrefix: "/referral",
+  },
   { label: "My Wallet", href: "/wallet", activePrefix: "/wallet" },
   { label: "GoGoTrack", href: "/gototrack", activePrefix: "/gototrack" },
   { label: "GoGoPass", href: "/membership", activePrefix: "/membership" },
-  { label: "Missing Orders", href: "/missing-orders", activePrefix: "/missing-orders" },
+  {
+    label: "Missing Orders",
+    href: "/missing-orders",
+    activePrefix: "/missing-orders",
+  },
   { label: "Favorite Brands", href: "/favorite", activePrefix: "/favorite" },
-  { label: "GoGoQuest History", href: "/quest/history", activePrefix: "/quest/history" },
-  { label: "Age Verification", href: "/age-verification", activePrefix: "/age-verification" },
-  { label: "Consent Preferences", href: "/privacy-center", activePrefix: "/privacy-center" },
-  { label: "Privacy Policy", href: "/privacy-policy", activePrefix: "/privacy-policy" },
+  {
+    label: "GoGoQuest History",
+    href: "/quest/history",
+    activePrefix: "/quest/history",
+  },
+  {
+    label: "Age Verification",
+    href: "/age-verification",
+    activePrefix: "/age-verification",
+  },
+  {
+    label: "Consent Preferences",
+    href: "/privacy-center",
+    activePrefix: "/privacy-center",
+  },
+  {
+    label: "Privacy Policy",
+    href: "/privacy-policy",
+    activePrefix: "/privacy-policy",
+  },
   { label: "Terms of Use", href: "/term-of-use", activePrefix: "/term-of-use" },
-  { label: "Terms of Service", href: "/terms-of-service", activePrefix: "/terms-of-service" },
+  {
+    label: "Terms of Service",
+    href: "/terms-of-service",
+    activePrefix: "/terms-of-service",
+  },
   { label: "Help Center", href: "https://lin.ee/7om5sAr", external: true },
-  { label: "Connect with GoGoCash", href: "https://linktr.ee/gogocash", external: true },
+  {
+    label: "Connect with GoGoCash",
+    href: "https://linktr.ee/gogocash",
+    external: true,
+  },
 ] as const;
 
 export const webWithdrawMethodPage = {
@@ -3241,7 +3575,8 @@ export const webAccountSettingsPage = {
   },
   subscription: {
     title: "Your Subscription",
-    description: "View and manage your GoGoCash subscription billing on Stripe.",
+    description:
+      "View and manage your GoGoCash subscription billing on Stripe.",
     actionLabel: "Open Stripe Subscription",
     disabledNote: "Subscription billing is not enabled yet.",
   },
@@ -3358,7 +3693,8 @@ export const webMissingOrdersPage = {
         {
           label: "Order ID",
           value: "GC-2026-0001",
-          helper: "Usually in the order confirmation email or under “My orders” in the store app.",
+          helper:
+            "Usually in the order confirmation email or under “My orders” in the store app.",
           icon: "hash",
         },
         {
@@ -3459,12 +3795,14 @@ export const webPrivacyCenterPage = {
     {
       id: "marketing",
       title: "Marketing communications",
-      description: "Email, SMS, LINE, or push about offers and updates you may like.",
+      description:
+        "Email, SMS, LINE, or push about offers and updates you may like.",
     },
     {
       id: "analytics",
       title: "Analytics",
-      description: "Helps us fix bugs, improve flows, and understand feature usage in aggregate.",
+      description:
+        "Helps us fix bugs, improve flows, and understand feature usage in aggregate.",
     },
     {
       id: "b2b",
@@ -3523,7 +3861,8 @@ export const webGoGoTrackPermissionsPage = {
     {
       id: "screenshotRecovery",
       title: "Screenshot recovery",
-      description: "Allow user-submitted screenshots only when automatic tracking fails.",
+      description:
+        "Allow user-submitted screenshots only when automatic tracking fails.",
       kind: "toggle" as const,
       field: "screenshotRecoveryEnabled" as const,
     },
@@ -3545,28 +3884,36 @@ export const webGoGoTrackPermissionsPage = {
 
 export const webQuestHistory = {
   heroKicker: "GoGoQuest",
-  heroTitle: "See your points, rewards, and how you rank—then plan your next shop.",
-  pageIntro: "Earn quest points when you shop through GoGoCash during an active round. Here you can check your score, look back month by month, see bonuses you unlocked, and peek at the leaderboard. Use it to decide when to shop next and which tasks or stores to hit.",
+  heroTitle:
+    "See your points, rewards, and how you rank—then plan your next shop.",
+  pageIntro:
+    "Earn quest points when you shop through GoGoCash during an active round. Here you can check your score, look back month by month, see bonuses you unlocked, and peek at the leaderboard. Use it to decide when to shop next and which tasks or stores to hit.",
   planTitle: "Plan your next round",
   planSteps: [
     "Open Quest to see time-limited tasks and stores that give extra points.",
     "Start from GoGoCash, then complete checkout at the partner store so your order counts.",
-    "Check this page again to watch your points grow and grab bonuses when you qualify."
+    "Check this page again to watch your points grow and grab bonuses when you qualify.",
   ],
   viewQuestHubShort: "Quest",
   planCtaBrowseShort: "Stores",
   currentCampaign: "This quest round",
-  roundShopHint: "These are the dates when eligible shopping and tasks can add to your quest score.",
+  roundShopHint:
+    "These are the dates when eligible shopping and tasks can add to your quest score.",
   periodLabel: "Shop & earn during",
-  periodPending: "The next quest round is not open yet. We will show the dates here when it starts.",
+  periodPending:
+    "The next quest round is not open yet. We will show the dates here when it starts.",
   yourScoreLabel: "Your quest points",
   signInHint: "Sign in to see your quest points and history.",
   scoreFootnote: "From this round only. Older months are listed below.",
   monthlySection: "Your points by month",
-  monthlySectionHint: "Taller bars mean a stronger month—use it to spot when you shopped most.",
-  emptyMonthly: "Once you earn quest points, you will see each month here with a simple bar so you can compare at a glance.",
+  monthlySectionHint:
+    "Taller bars mean a stronger month—use it to spot when you shopped most.",
+  emptyMonthly:
+    "Once you earn quest points, you will see each month here with a simple bar so you can compare at a glance.",
   pointsSuffix: "pts",
   rewardsSection: "Bonuses you earned",
-  rewardsSectionHint: "Extra points or perks unlocked from quests—great to review before the next round.",
-  emptyRewards: "No bonuses yet—complete quest tasks during a round to unlock extra points and perks."
+  rewardsSectionHint:
+    "Extra points or perks unlocked from quests—great to review before the next round.",
+  emptyRewards:
+    "No bonuses yet—complete quest tasks during a round to unlock extra points and perks.",
 } as const;
