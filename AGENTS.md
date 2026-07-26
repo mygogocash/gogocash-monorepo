@@ -25,6 +25,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Postback pipeline** — How an affiliate confirmation becomes spendable wallet balance. `knowledge/ledger/postback-pipeline.md`
 - **Reconciliation runbooks** — Procedures for missing, stuck, or mis-credited conversions. `knowledge/ledger/reconciliation.md`
 - **Wallet state** — Reading withdraw/check without mistaking zero balance for an error. `knowledge/ledger/wallet-state.md`
+- **Backup coverage** — What each backup layer actually protects against, and the one gap that remains. `knowledge/platform/backups.md`
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
 - **Security baseline** — Pillar 1 — zero-trust input, zero secret leaks, auditable money operations. `knowledge/practice/security-baseline.md`
@@ -94,6 +95,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## platform
 
+- **Backup coverage** — What each backup layer actually protects against, and the one gap that remains. `knowledge/platform/backups.md`
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
 - **TypeScript 7** — This repo runs TypeScript 7. Tools built on typescript-estree crash against it. `knowledge/platform/typescript.md`
 - **npm workspaces** — Hoisting is inconsistent. Install at root; resolve failures by changing cwd. `knowledge/platform/workspaces.md`

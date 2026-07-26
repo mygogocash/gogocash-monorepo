@@ -15,4 +15,5 @@ underneath everything.
 
 - [mongo-ops](./mongo-ops.md) — the kernel/glibc trap that crashes Railway Mongo
 - [workspaces](./workspaces.md) — npm hoisting and module-resolution failures
-- [typescript](./typescript.md) — this repo is on TypeScript 7
+- [typescript](./typescript.md) — TypeScript versions differ per workspace
+- [backups](./backups.md) — what each backup layer covers, and the offsite gap
