@@ -1,6 +1,6 @@
 import type { CollectionConfig } from 'payload'
 
-import { anyone, authenticated } from '../access'
+import { authenticated } from '../access'
 
 export const LearnArticles: CollectionConfig = {
   slug: 'learn-articles',
@@ -37,14 +37,14 @@ export const LearnArticles: CollectionConfig = {
       unique: true,
       index: true,
       admin: {
-        description: 'Public path under /learn/{slug}',
+        description: 'Public path on learn.gogocash.co/{slug}',
       },
     },
     {
       name: 'metaTitle',
       type: 'text',
       admin: {
-        description: 'SEO title; defaults to title when empty on the landing site',
+        description: 'SEO title; defaults to title when empty on the public Learn site',
       },
     },
     {
@@ -63,7 +63,7 @@ export const LearnArticles: CollectionConfig = {
       type: 'textarea',
       required: true,
       admin: {
-        description: 'Markdown body (rendered by the landing site)',
+        description: 'Markdown body rendered by the public Learn site',
         rows: 24,
       },
     },

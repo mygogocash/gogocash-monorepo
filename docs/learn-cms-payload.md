@@ -1,58 +1,64 @@
-# Learn CMS (Payload) — cutover runbook
+# Learn CMS (Payload) — direct hosting runbook
 
 ## Goal
 
-Port [GitBook docs](https://gogocash.gitbook.io/doc) into Payload (`apps/cms`) and serve them from `https://gogocash.co/learn` via the landing static build. Customer-app footer stays external: `https://gogocash.co/learn`.
+Serve GoGoCash guides directly from the monorepo Payload service at `https://learn.gogocash.co`. The customer app keeps Learn external; the marketing landing repository is not part of the publishing path.
 
 ## Architecture
 
-1. **`@gogocash/cms`** (this monorepo) — Payload 3 + dedicated Mongo on Railway
-2. **`gogocash-landing-page`** — fetch Payload REST at `next build`; local Markdown fallback
-3. **`apps/app` footer** — no change (external Learn link)
+1. **`@gogocash/cms`** — Payload 3, public React Server Components, admin, and API
+2. **Dedicated Learn Mongo** — content-only database such as `gogocash-learn`
+3. **`apps/app` footer** — external link to `https://learn.gogocash.co`
 
-## Cutover steps
+Published pages:
 
-Railway project **GoGoCash** (`9b10473a-2831-4115-a69d-091e41f0511f`). Existing services: `gogocash-api`, `gogocash-admin`, `@gogocash/mobile`, `MongoDB`, `mongo-staging`. **Do not** reuse the API Mongo database for Learn.
+- Hub: `https://learn.gogocash.co`
+- Article: `https://learn.gogocash.co/{slug}`
+- Sitemap: `https://learn.gogocash.co/sitemap.xml`
+- Admin: `https://learn.gogocash.co/admin`
 
-1. **Create Railway service** `@gogocash/cms` (empty → connect this GitHub repo):
-   - Root directory / watch: monorepo root
-   - Dockerfile path: `apps/cms/Dockerfile` (see `apps/cms/railway.json`)
-   - Environments: start on **staging**, then production
-2. **Mongo** — add a dedicated database (new Mongo service **or** a separate DB name on an existing instance, e.g. `gogocash-learn`). Never the money-path API DB.
-3. **Service variables:**
-   - `DATABASE_URI` → Learn Mongo URI (DB path `/gogocash-learn`)
+The public server queries Payload's Local API with access control enabled and an explicit `_status: published` filter. Publishing content updates the public site immediately; no landing rebuild is required.
+
+## Railway rollout
+
+Railway project **GoGoCash** (`9b10473a-2831-4115-a69d-091e41f0511f`). Do not reuse the API money-path database.
+
+1. Create Railway service `@gogocash/cms` connected to this monorepo:
+   - Root/watch: monorepo root
+   - Dockerfile: `apps/cms/Dockerfile`
+   - Config: `apps/cms/railway.json`
+2. Create or select a dedicated Learn Mongo database with path `/gogocash-learn`.
+3. Configure:
+   - `DATABASE_URI` → dedicated Learn Mongo URI
    - `PAYLOAD_SECRET` → long random secret
-   - `PAYLOAD_PUBLIC_SERVER_URL` → public CMS URL (Railway domain or `cms…gogocash.co`)
-   - Confirm deploy: `sleepApplication=false`, `numReplicas=1`, health `/health`
-4. **First admin user** — open `{CMS_URL}/admin` and create the first user.
-5. **Import GitBook via API** (preferred — recovers Thai `/undefined` pages by page id):
+   - `PAYLOAD_PUBLIC_SERVER_URL=https://learn.gogocash.co`
+   - `sleepApplication=false`
+   - `numReplicas=1`
+4. Deploy and verify `/health`.
+5. Add Railway custom domain `learn.gogocash.co`, then create the required Cloudflare DNS record.
+6. Open `/admin` and create the first editor.
+7. Import GitBook content:
+
    ```bash
-   # Token: GitBook org → API. Space default W1hAeEGPXD0ZWI9rIIBz (see apps/cms/src/lib/gitbookSpace.ts)
    GITBOOK_API_TOKEN=… DATABASE_URI=… PAYLOAD_SECRET=… PUBLISH=1 \
      npm run seed:learn-from-gitbook -w @gogocash/cms
    ```
-   Without `GITBOOK_API_TOKEN`, falls back to public `llms.txt` and skips `/undefined` stubs.
-5b. **SEO pillars (TH + EN)** — cashback / earn-and-save / online-shopping / credit-card-rewards:
+
+8. Seed the bilingual SEO pillars:
+
    ```bash
-   DATABASE_URI=… PAYLOAD_SECRET=… PUBLISH=1 npm run seed:seo-pillars -w @gogocash/cms
+   DATABASE_URI=… PAYLOAD_SECRET=… PUBLISH=1 \
+     npm run seed:seo-pillars -w @gogocash/cms
    ```
-   See [`docs/seo-sem-aeo-runbook.md`](seo-sem-aeo-runbook.md) and `apps/cms/src/lib/seoPillars.ts` (FAQ + Article JSON-LD helpers for landing).
-6. **Landing CI** (`mygogocash/gogocash-landing-page` branch `feat/payload-learn-cms`):
-   - Repo variable `PAYLOAD_URL` = CMS public URL
-   - Optional secret `PAYLOAD_API_TOKEN`
-   - Unset `STRAPI_*` when ready
-7. **Verify** — rebuild landing; check `/learn`, category sections, imported slugs, sitemap, Article JSON-LD.
-8. **Retire Strapi** — archive [`strapi-learn-cms`](https://github.com/mygogocash/strapi-learn-cms).
-9. **Optional** — GitBook banner linking to `gogocash.co/learn`.
 
-**Customer footer:** already points at `https://gogocash.co/learn` — no Expo Learn route in v1.
+9. Verify hub categories, article pages, Thai content, sitemap, metadata, JSON-LD, draft exclusion, and 404 behavior.
 
-## Ops note
+## Publishing
 
-Landing is static export → **publish in Payload → redeploy landing** to refresh public Learn pages.
+Editors save drafts in Payload and use **Publish** when ready. Public reads never use draft mode. Once published, content becomes visible on the next request.
 
-## Footer check
+## Footer contract
 
-[`apps/app/src/design/webDesignParity.ts`](../apps/app/src/design/webDesignParity.ts) Learn item remains:
+`apps/app/src/design/webDesignParity.ts`:
 
-`{ label: "Learn", href: "https://gogocash.co/learn", external: true }`
+`{ label: "Learn", href: "https://learn.gogocash.co", external: true }`

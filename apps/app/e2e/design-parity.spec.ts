@@ -535,13 +535,19 @@ test.describe("mobile design QA parity", () => {
       "Privacy Policy",
       "Terms of Use",
       "Terms of Service",
-      "How GoGoCash Makes Money",
       "Learn",
       "System Status",
       "Cookie Settings",
     ]) {
       await expect(desktopFooter.getByText(footerText, { exact: true })).toBeVisible();
     }
+    await expect(
+      desktopFooter.getByText("How GoGoCash Makes Money", { exact: true })
+    ).toHaveCount(0);
+    await expect(desktopFooter.getByRole("link", { name: "Learn" })).toHaveAttribute(
+      "href",
+      "https://learn.gogocash.co"
+    );
     await expect(desktopFooter.getByRole("link", { name: "Cloudflare" })).toHaveAttribute(
       "href",
       "https://www.cloudflare.com"

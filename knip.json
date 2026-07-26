@@ -52,6 +52,7 @@
     "mongoose",
     "happy-dom",
     "typescript-eslint",
+    "@typescript/native",
     "repomix",
     "@mui/material",
     "@mui/system",

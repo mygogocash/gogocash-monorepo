@@ -14,6 +14,7 @@ const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
 
 export default buildConfig({
+  serverURL: process.env.PAYLOAD_PUBLIC_SERVER_URL || undefined,
   admin: {
     user: Users.slug,
     importMap: {
@@ -34,6 +35,7 @@ export default buildConfig({
   }),
   sharp,
   cors: [
+    'https://learn.gogocash.co',
     'https://gogocash.co',
     'https://www.gogocash.co',
     'https://beta.gogocash.co',
@@ -41,6 +43,7 @@ export default buildConfig({
     'http://localhost:3002',
   ],
   csrf: [
+    'https://learn.gogocash.co',
     'https://gogocash.co',
     'https://www.gogocash.co',
     'https://beta.gogocash.co',

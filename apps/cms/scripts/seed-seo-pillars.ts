@@ -26,7 +26,7 @@ async function main() {
       `DRY_RUN · ${SEO_PILLAR_ARTICLES.length} articles · category ${SEO_PILLAR_CATEGORY.slug}`,
     )
     for (const article of SEO_PILLAR_ARTICLES) {
-      console.log(`  - [${article.locale}] /learn/${article.slug} · ${article.title}`)
+      console.log(`  - [${article.locale}] https://learn.gogocash.co/${article.slug} · ${article.title}`)
     }
     return
   }

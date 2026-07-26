@@ -70,7 +70,7 @@ export function articleJsonLd(article: SeoPillarArticle): Record<string, unknown
     headline: article.title,
     description: article.metaDescription,
     inLanguage: article.locale,
-    mainEntityOfPage: `https://gogocash.co/learn/${article.slug}`,
+    mainEntityOfPage: `https://learn.gogocash.co/${article.slug}`,
     author: {
       '@type': 'Organization',
       name: 'GoGoCash',

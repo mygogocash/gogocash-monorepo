@@ -1,12 +1,16 @@
-# @gogocash/cms — GoGoCash Learn CMS
+# @gogocash/cms — GoGoCash Learn
 
-Payload 3 headless CMS for the marketing Learn hub (`https://gogocash.co/learn`).
+Payload 3 CMS and public guides site for [`https://learn.gogocash.co`](https://learn.gogocash.co).
 
+- **Public hub:** `/`
+- **Public article:** `/{slug}`
+- **Legacy redirects:** `/learn` and `/learn/{slug}`
 - **Admin:** `/admin`
 - **REST:** `/api/learn-articles`, `/api/learn-categories`, `/api/media`
 - **Health:** `/health`
+- **Sitemap:** `/sitemap.xml`
 
-Content is consumed by [`gogocash-landing-page`](https://github.com/mygogocash/gogocash-landing-page) at **static build time**. Publishing in Payload requires a landing redeploy until that site moves off static export.
+Public pages are React Server Components inside this Payload/Next.js service. They read the dedicated Learn Mongo through Payload's Local API, respect collection access control, and explicitly filter `_status: published`. Publishing an article updates the site without rebuilding another repository.
 
 ## Local
 
@@ -17,7 +21,8 @@ cp apps/cms/.env.example apps/cms/.env
 
 npm install
 npm run dev -w @gogocash/cms
-# http://localhost:3002/admin
+# Public: http://localhost:3002
+# Admin:  http://localhost:3002/admin
 ```
 
 ### GitBook import (API-first)
@@ -33,25 +38,27 @@ GITBOOK_API_TOKEN=… PUBLISH=1 npm run seed:learn-from-gitbook -w @gogocash/cms
 DRY_RUN=1 npm run seed:learn-from-gitbook -w @gogocash/cms
 ```
 
-Stable re-import key: `gitbookPageId`. Thai children get `-th` article slug; locale titles like `ภาษาไทย` become `{Parent} (ภาษาไทย)`.
+Stable re-import key: `gitbookPageId`. Thai children get `-th` article slugs; locale titles like `ภาษาไทย` become `{Parent} (ภาษาไทย)`.
 
 ## Railway
 
 - Dockerfile: `apps/cms/Dockerfile` (build context = monorepo root)
 - Config: `apps/cms/railway.json` — sleep off, 1 replica, health `/health`
-- Required vars: `DATABASE_URI`, `PAYLOAD_SECRET`, `PAYLOAD_PUBLIC_SERVER_URL`
+- Required vars: `DATABASE_URI`, `PAYLOAD_SECRET`, `PAYLOAD_PUBLIC_SERVER_URL=https://learn.gogocash.co`
+- Custom domain: `learn.gogocash.co`
 
 Use a **dedicated** Mongo database (e.g. `gogocash-learn`). Never point at the money-path API Mongo.
 
 ## Collections
 
-| Slug | Role |
-|------|------|
-| `learn-categories` | GitBook-style sections |
-| `learn-articles` | Guides (Markdown `content`, drafts) |
-| `media` | Uploads |
-| `users` | Admin auth |
+| Slug               | Role                                               |
+| ------------------ | -------------------------------------------------- |
+| `learn-categories` | Public guide sections                              |
+| `learn-articles`   | Markdown guides with drafts and published versions |
+| `media`            | Uploads                                            |
+| `users`            | Admin authentication                               |
 
 ## Supersedes
 
-[`strapi-learn-cms`](https://github.com/mygogocash/strapi-learn-cms) (GCP Cloud Run + Cloud SQL). Landing env should use `PAYLOAD_URL` / `PAYLOAD_API_TOKEN` instead of `STRAPI_*`.
+- Static Learn rendering in `gogocash-landing-page`
+- [`strapi-learn-cms`](https://github.com/mygogocash/strapi-learn-cms)

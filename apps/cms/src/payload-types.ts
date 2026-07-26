@@ -189,11 +189,11 @@ export interface LearnArticle {
   id: string;
   title: string;
   /**
-   * Public path under /learn/{slug}
+   * Public path on learn.gogocash.co/{slug}
    */
   slug: string;
   /**
-   * SEO title; defaults to title when empty on the landing site
+   * SEO title; defaults to title when empty on the public Learn site
    */
   metaTitle?: string | null;
   metaDescription?: string | null;
@@ -202,7 +202,7 @@ export interface LearnArticle {
    */
   hubDesc?: string | null;
   /**
-   * Markdown body (rendered by the landing site)
+   * Markdown body rendered by the public Learn site
    */
   content: string;
   category: string | LearnCategory;

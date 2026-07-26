@@ -2,7 +2,7 @@
   "name": "@gogocash/cms",
   "version": "1.0.0",
   "private": true,
-  "description": "GoGoCash Learn CMS (Payload 3) — guides hub for gogocash.co/learn",
+  "description": "GoGoCash Learn CMS and public guides hub on learn.gogocash.co",
   "license": "UNLICENSED",
   "type": "module",
   "packageManager": "npm@10.9.8",
@@ -37,6 +37,8 @@
     "payload": "3.86.0",
     "react": "19.2.7",
     "react-dom": "19.2.7",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
     "sharp": "0.35.3"
   },
   "devDependencies": {

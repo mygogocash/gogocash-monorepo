@@ -34,15 +34,15 @@ describe('seoPillars', () => {
     expect((json.mainEntity as unknown[]).length).toBeGreaterThan(0)
   })
 
-  it('builds Article JSON-LD pointing at /learn/{slug}', () => {
+  it('builds Article JSON-LD pointing at the dedicated Learn host', () => {
     const article = SEO_PILLAR_ARTICLES.find((a) => a.slug === 'cashback-th')!
     const json = articleJsonLd(article)
     expect(json['@type']).toBe('Article')
     expect(json.inLanguage).toBe('th')
-    expect(json.mainEntityOfPage).toBe('https://gogocash.co/learn/cashback-th')
+    expect(json.mainEntityOfPage).toBe('https://learn.gogocash.co/cashback-th')
   })
 
-  it('embeds FAQ headings in markdown content for landing render', () => {
+  it('embeds FAQ headings in markdown content for the public Learn renderer', () => {
     for (const article of SEO_PILLAR_ARTICLES) {
       expect(article.content).toContain('## FAQ')
       expect(article.content).toContain(article.faqs[0]!.question)

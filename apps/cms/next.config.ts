@@ -5,8 +5,10 @@ import { fileURLToPath } from 'url'
 
 const __filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(__filename)
+const workspaceRoot = path.resolve(dirname, '../..')
 
 const nextConfig: NextConfig = {
+  allowedDevOrigins: ['127.0.0.1', 'localhost'],
   output: 'standalone',
   images: {
     localPatterns: [
@@ -14,6 +16,12 @@ const nextConfig: NextConfig = {
         pathname: '/api/media/file/**',
       },
     ],
+  },
+  typescript: {
+    // Docker runs `tsc --noEmit` as a separate, lower-memory gate before
+    // building. Keeping the processes separate prevents Next's build worker
+    // from exceeding Railway's 2 GB build ceiling.
+    ignoreBuildErrors: process.env.CMS_DOCKER_SKIP_DUPLICATE_TYPECHECK === '1',
   },
   webpack: (webpackConfig) => {
     webpackConfig.resolve.extensionAlias = {
@@ -25,7 +33,7 @@ const nextConfig: NextConfig = {
     return webpackConfig
   },
   turbopack: {
-    root: path.resolve(dirname),
+    root: workspaceRoot,
   },
 }
 

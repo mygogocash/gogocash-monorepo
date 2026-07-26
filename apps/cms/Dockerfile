@@ -9,11 +9,16 @@ WORKDIR /app
 
 COPY package.json package-lock.json .npmrc ./
 COPY apps/cms/package.json ./apps/cms/package.json
-COPY scripts ./scripts
-COPY packages ./packages
 
 RUN npm install --global npm@10.9.8 \
- && npm ci --legacy-peer-deps --include=dev
+ && npm ci \
+      --workspace @gogocash/cms \
+      --include-workspace-root=false \
+      --legacy-peer-deps \
+      --include=dev \
+      --ignore-scripts \
+ && npm rebuild sharp \
+ && npm audit --workspace @gogocash/cms --omit=dev --audit-level=moderate
 
 COPY apps/cms ./apps/cms
 
@@ -21,11 +26,18 @@ ARG PAYLOAD_PUBLIC_SERVER_URL
 ENV PAYLOAD_PUBLIC_SERVER_URL=$PAYLOAD_PUBLIC_SERVER_URL
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
-# Placeholder secret for next build only — runtime overrides via Railway vars.
-ENV PAYLOAD_SECRET=build-time-placeholder-not-for-production
-ENV DATABASE_URI=mongodb://127.0.0.1:27017/gogocash-learn-build
 
-RUN npm run build -w @gogocash/cms
+# These values only satisfy Payload's build-time config validation. They are not
+# baked into the runner image; Railway supplies the real runtime values.
+WORKDIR /app/apps/cms
+RUN NODE_OPTIONS="--no-deprecation --max-old-space-size=768" \
+    ./node_modules/.bin/tsc --noEmit
+
+RUN NODE_OPTIONS="--no-deprecation --max-old-space-size=1024" \
+    CMS_DOCKER_SKIP_DUPLICATE_TYPECHECK=1 \
+    PAYLOAD_SECRET=build-time-placeholder-not-for-production \
+    DATABASE_URI=mongodb://127.0.0.1:27017/gogocash-learn-build \
+    ../../node_modules/.bin/next build
 
 FROM node:26-slim AS runner
 WORKDIR /app

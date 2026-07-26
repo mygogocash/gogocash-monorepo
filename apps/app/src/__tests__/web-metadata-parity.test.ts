@@ -158,7 +158,7 @@ describe("GoGoCash Expo web metadata parity", () => {
 
     const llms = readPublicText("llms.txt");
     expect(llms).toContain("# GoGoCash");
-    expect(llms).toContain("https://gogocash.co/learn");
+    expect(llms).toContain("https://learn.gogocash.co");
     expect(llms).toContain("https://gogocash.co/home/og-overview.webp");
   });
 });

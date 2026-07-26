@@ -642,12 +642,7 @@ describe("GoGoCash web design parity", () => {
           { label: "Privacy Policy", href: "/privacy-policy" },
           { label: "Terms of Use", href: "/term-of-use" },
           { label: "Terms of Service", href: "/terms-of-service" },
-          {
-            label: "How GoGoCash Makes Money",
-            href: "https://gogocash.co/how-gogocash-makes-money",
-            external: true,
-          },
-          { label: "Learn", href: "https://gogocash.co/learn", external: true },
+          { label: "Learn", href: "https://learn.gogocash.co", external: true },
           { label: "System Status", href: "https://status.gogocash.co/", external: true },
           {
             label: "Cookie Settings",
@@ -676,6 +671,9 @@ describe("GoGoCash web design parity", () => {
       "GitHub",
       "YouTube",
     ]);
+    expect(
+      webDesktopFooter.sections.flatMap((section) => section.items.map((item) => item.label)),
+    ).not.toContain("How GoGoCash Makes Money");
   });
 
   it("profile hub > given web ProfileMenu > then mobile renders the same real profile sections", () => {

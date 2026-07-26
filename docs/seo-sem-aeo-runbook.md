@@ -14,7 +14,7 @@ After `@gogocash/mobile` production deploy:
    - [X Card Validator](https://cards-dev.twitter.com/validator) (or equivalent)
    - Re-share in iMessage / LINE (first fetch caches the image)
 
-## 2. Learn pillars (Payload → landing)
+## 2. Learn pillars (Payload direct hosting)
 
 ```bash
 # Dry-run (no Mongo)
@@ -27,7 +27,7 @@ DATABASE_URI=… PAYLOAD_SECRET=… npm run seed:seo-pillars -w @gogocash/cms
 DATABASE_URI=… PAYLOAD_SECRET=… PUBLISH=1 npm run seed:seo-pillars -w @gogocash/cms
 ```
 
-Pillar slugs (public under `https://gogocash.co/learn/{slug}` after landing rebuild):
+Pillar slugs (public under `https://learn.gogocash.co/{slug}` after publishing):
 
 | Intent | EN | TH |
 |--------|----|----|
@@ -36,18 +36,18 @@ Pillar slugs (public under `https://gogocash.co/learn/{slug}` after landing rebu
 | Shopping | `online-shopping` | `online-shopping-th` |
 | Credit card | `credit-card-rewards` | `credit-card-rewards-th` |
 
-Landing (`gogocash-landing-page`) should emit **Article** + **FAQPage** JSON-LD. Helpers live in [`apps/cms/src/lib/seoPillars.ts`](../apps/cms/src/lib/seoPillars.ts) (`articleJsonLd`, `faqJsonLd`). After publish: redeploy landing so static `/learn` picks up Payload content.
+The public Payload frontend emits **Article** JSON-LD for every article. SEO pillar helpers live in [`apps/cms/src/lib/seoPillars.ts`](../apps/cms/src/lib/seoPillars.ts) (`articleJsonLd`, `faqJsonLd`). Published content is live immediately.
 
 ## 3. Google Search Console / Bing
 
 1. Verify property `https://gogocash.co/` (DNS or HTML file).
-2. Submit sitemap: `https://gogocash.co/sitemap.xml` (Expo) **and** landing Learn sitemap if separate.
-3. Request indexing for each pillar URL after landing deploy.
+2. Submit sitemaps: `https://gogocash.co/sitemap.xml` and `https://learn.gogocash.co/sitemap.xml`.
+3. Request indexing for each pillar URL after the Learn deployment.
 4. Monitor Coverage + Query reports weekly; promote high-impression queries into new Learn articles.
 
 ## 4. SEM (Google Ads)
 
-Launch **after** at least EN+TH cashback + earn-and-save pillars are live on landing.
+Launch **after** at least EN+TH cashback + earn-and-save pillars are published on Learn.
 
 ### Campaign structure
 

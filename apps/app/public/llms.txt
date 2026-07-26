@@ -13,15 +13,15 @@
 
 ## Learn (marketing / SEO content)
 
-- Learn hub: https://gogocash.co/learn
-- Cashback hub (EN): https://gogocash.co/learn/cashback
-- Cashback hub (TH): https://gogocash.co/learn/cashback-th
-- Earn and save (EN): https://gogocash.co/learn/earn-and-save
-- Earn and save (TH): https://gogocash.co/learn/earn-and-save-th
-- Online shopping (EN): https://gogocash.co/learn/online-shopping
-- Online shopping (TH): https://gogocash.co/learn/online-shopping-th
-- Credit card rewards (EN): https://gogocash.co/learn/credit-card-rewards
-- Credit card rewards (TH): https://gogocash.co/learn/credit-card-rewards-th
+- Learn hub: https://learn.gogocash.co
+- Cashback hub (EN): https://learn.gogocash.co/cashback
+- Cashback hub (TH): https://learn.gogocash.co/cashback-th
+- Earn and save (EN): https://learn.gogocash.co/earn-and-save
+- Earn and save (TH): https://learn.gogocash.co/earn-and-save-th
+- Online shopping (EN): https://learn.gogocash.co/online-shopping
+- Online shopping (TH): https://learn.gogocash.co/online-shopping-th
+- Credit card rewards (EN): https://learn.gogocash.co/credit-card-rewards
+- Credit card rewards (TH): https://learn.gogocash.co/credit-card-rewards-th
 
 ## Legal
 

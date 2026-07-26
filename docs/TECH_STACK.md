@@ -66,7 +66,7 @@ flowchart TB
   App --> FB
 ```
 
-**Outside this monorepo:** marketing/landing site (`gogocash-landing-page`). Learn guides are edited in **`apps/cms`** (Payload 3) and baked into the landing `/learn` hub at static build time — see [`docs/learn-cms-payload.md`](./learn-cms-payload.md).
+**Outside this monorepo:** marketing/landing site (`gogocash-landing-page`). Learn is owned end-to-end by **`apps/cms`** (Payload 3), including its public pages at `learn.gogocash.co` — see [`docs/learn-cms-payload.md`](./learn-cms-payload.md).
 
 ---
 
@@ -78,7 +78,7 @@ gogocash-monorepo/
 │   ├── api/          # NestJS backend (contract source of truth)
 │   ├── admin/        # Next.js internal dashboard
 │   ├── app/          # Expo customer app (@gogocash/mobile)
-│   └── cms/          # Payload 3 Learn CMS (@gogocash/cms) → gogocash.co/learn
+│   └── cms/          # Payload 3 CMS + public Learn site → learn.gogocash.co
 ├── packages/         # shared workspaces: contracts, i18n, tsconfig (#19), gototrack-mcp
 ├── cloudbuild/       # GCP Cloud Build CI/CD
 ├── docs/             # runbooks, QA plans, this file
