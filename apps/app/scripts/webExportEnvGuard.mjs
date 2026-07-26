@@ -30,6 +30,11 @@ const STAGING_DEFAULT_FRONTEND_URL = "https://app-staging.gogocash.co";
 const ENVIRONMENT_PAIRS = [
   {
     appEnv: "staging",
+    frontendHost: "preview.gogocash.co",
+    apiHost: "api-preview.gogocash.co",
+  },
+  {
+    appEnv: "staging",
     frontendHost: "app-staging.gogocash.co",
     apiHost: "api-staging.gogocash.co",
   },

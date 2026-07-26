@@ -55,6 +55,24 @@ describe("web export env guard", () => {
     ).toEqual([]);
   });
 
+  it("given a preview build > requires the preview API", () => {
+    expect(
+      findWebExportEnvProblems({
+        EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
+        EXPO_PUBLIC_API_URL: "https://api-preview.gogocash.co",
+        EXPO_PUBLIC_FRONTEND_URL: "https://preview.gogocash.co",
+      }),
+    ).toEqual([]);
+
+    expect(
+      findWebExportEnvProblems({
+        EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
+        EXPO_PUBLIC_API_URL: "https://api-staging.gogocash.co",
+        EXPO_PUBLIC_FRONTEND_URL: "https://preview.gogocash.co",
+      }).join(" "),
+    ).toMatch(/must be https:\/\/api-preview\.gogocash\.co/);
+  });
+
   // The promote-time shape the original guard could not see: the PRODUCTION
   // service carries staging values in BOTH URLs, so "is the frontend non-staging?"
   // is false and the cross-origin rule never fires. The pairing rule catches it.
