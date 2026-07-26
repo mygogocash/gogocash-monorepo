@@ -152,6 +152,59 @@ describe('QuestTaskCatalogService', () => {
     );
   });
 
+  /**
+   * `resolvePublicOfferLogo` rejects a `logo_circle` that duplicates the shop banner,
+   * but it can only do that when the caller projects `banner`/`banner_mobile`. A
+   * projection that omits them makes the guard silently inert and serves the wide
+   * shop hero as the quest task's brand logo.
+   */
+  it('resolves the legacy offer logo without serving a banner-mirrored logo_circle', async () => {
+    const questId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    const hero = 'https://media.gogocash.co/brand-banners/shopee-hero.webp';
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: questId,
+        status: 'scheduled',
+        publication_status: 'published',
+        reward_model: 'legacy_v1',
+        config_revision: 3,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      query([
+        {
+          _id: offerId,
+          offer_name: 'Shopee TH - CPS',
+          offer_name_display: 'Shopee',
+          // Legacy Drive row: the bare id on desktop is what makes execution reach
+          // the banner-duplicate guard instead of returning early.
+          logo_desktop: '1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu',
+          logo_circle: hero,
+          banner: hero,
+          banner_mobile: hero,
+          extra_point: 50,
+          commissions: [{ Commission: '10%' }],
+        },
+      ]),
+    );
+
+    const result = await service.getPublicCatalog();
+
+    const select = offerModel.find.mock.results[0].value.select as jest.Mock;
+    expect(select).toHaveBeenCalledWith(expect.stringContaining('banner'));
+    expect(select).toHaveBeenCalledWith(
+      expect.stringContaining('banner_mobile'),
+    );
+    expect(result.tasks[0]).toMatchObject({
+      offer: { logo_uri: '1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu' },
+    });
+    expect(JSON.stringify(result)).not.toContain(hero);
+  });
+
   it('does not fall back to offers for an empty task-v2 quest', async () => {
     questModel.findOne.mockReturnValue(
       query({

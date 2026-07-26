@@ -2247,7 +2247,7 @@ describe("QuestTable management tabs", () => {
     const preview = await screen.findByAltText("Current Banner EN");
     expect(preview).toHaveAttribute(
       "src",
-      `https://drive.google.com/uc?export=view&id=${driveId}`,
+      `https://drive.google.com/thumbnail?id=${driveId}&sz=w1200`,
     );
     // An empty banner slot must not render a stale preview.
     expect(screen.queryByAltText("Current Banner TH")).not.toBeInTheDocument();

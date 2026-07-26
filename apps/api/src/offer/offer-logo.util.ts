@@ -18,19 +18,54 @@ function isBareDriveFileId(value: string): boolean {
   return /^[A-Za-z0-9_-]{10,}$/.test(value);
 }
 
+/**
+ * Identity of a media ref, ignoring incidental query noise (cache busts, signed
+ * URL params, resize hints). Two refs that point at the same host + path are the
+ * same asset even when their query strings differ.
+ */
+function mediaRefIdentity(value: string): string {
+  if (!/^https?:\/\//i.test(value)) return value;
+  try {
+    const parsed = new URL(value);
+    const path = parsed.pathname.replace(/\/+$/, '');
+    return `${parsed.host.toLowerCase()}${path}`;
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * Admin write paths mirror the uploaded banner into `logo_circle` (offer.service
+ * `bannerAsset`, admin.service `nextLogoCircle`), so a circle that equals the banner
+ * is shop cover art, not a brand logo. Compare on identity rather than raw equality:
+ * a row whose circle drifted from the banner by a query string (cache bust, signed
+ * URL, resize param) must still be rejected, or a wide cover renders in a circle.
+ */
 function isBannerDuplicate(
   value: string,
   banner: string,
   bannerMobile: string,
 ): boolean {
-  return Boolean(value && (value === banner || value === bannerMobile));
+  if (!value) return false;
+  const identity = mediaRefIdentity(value);
+  return (
+    (Boolean(banner) && identity === mediaRefIdentity(banner)) ||
+    (Boolean(bannerMobile) && identity === mediaRefIdentity(bannerMobile))
+  );
 }
 
 /**
- * Public/customer card logo (admin "Logo Square (1:1)"):
- * - New admin uploads: square art on logo_desktop / logo_mobile (https media hosts).
- * - Legacy Drive rows: wide wordmarks on logo_desktop; the 1:1 tile is logo_circle.
- * Never return the shop banner when it was mirrored into logo_circle.
+ * Public/customer card logo (circular BrandCard / Top Brands tiles):
+ * 1. Non-Drive `logo_desktop` / `logo_mobile` — the admin "Logo Square (1:1)" upload.
+ * 2. Legacy Drive rows: the wide wordmark sits on `logo_desktop` and the 1:1 tile on
+ *    `logo_circle`, so a bare Drive id on desktop skips step 1 and the circle wins.
+ * 3. Remaining fallbacks (Drive desktop/mobile, Involve `logo`), still skipping banners.
+ *
+ * Do NOT promote `logo_circle` above step 1. `logo_circle` doubles as the shop
+ * "Brand cover" slot, and the admin logo upload path only writes desktop/mobile/logo
+ * (admin.service.ts `nextLogoDesktop` vs `nextLogoCircle`) — so a circle-first order
+ * makes a fresh square upload invisible to customers while admin still previews it,
+ * and lets a wide cover render inside a circular tile.
  */
 export function resolvePublicOfferLogo(offer: OfferLogoFields): string {
   const desktop = trimRef(offer.logo_desktop);
@@ -40,17 +75,16 @@ export function resolvePublicOfferLogo(offer: OfferLogoFields): string {
   const banner = trimRef(offer.banner);
   const bannerMobile = trimRef(offer.banner_mobile);
 
-  // 1) Prefer non-Drive admin square uploads on desktop/mobile.
   if (desktop && !isBareDriveFileId(desktop)) return desktop;
   if (mobile && !isBareDriveFileId(mobile)) return mobile;
 
-  // 2) Legacy Drive: square lived in logo_circle (skip when it is a banner copy).
   if (circle && !isBannerDuplicate(circle, banner, bannerMobile)) {
     return circle;
   }
 
-  // 3) Remaining fallbacks — still skip banner duplicates.
-  for (const value of [desktop, mobile, circle, legacy]) {
+  // `circle` is deliberately absent: a non-banner circle already returned above,
+  // and a banner-duplicate circle can never satisfy the guard below.
+  for (const value of [desktop, mobile, legacy]) {
     if (value && !isBannerDuplicate(value, banner, bannerMobile)) {
       return value;
     }

@@ -4,7 +4,13 @@ import {
 } from "@mobile/api/optimizedImageUrl";
 
 const LOCAL_MEDIA_PREFIX = "local-media:";
-const REMOTE_URI_PREFIXES = ["https://", "http://", "data:", "blob:", "file:"] as const;
+const REMOTE_URI_PREFIXES = [
+  "https://",
+  "http://",
+  "data:",
+  "blob:",
+  "file:",
+] as const;
 
 /**
  * Width requested from Drive's thumbnail endpoint when a surface does not declare
@@ -14,6 +20,51 @@ const DRIVE_THUMBNAIL_DEFAULT_WIDTH = 640;
 
 function looksLikeGoogleDriveFileId(value: string): boolean {
   return /^[A-Za-z0-9_-]{10,}$/.test(value);
+}
+
+function googleDriveThumbnailUrl(fileId: string, width: number): string {
+  return `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w${width}`;
+}
+
+/**
+ * Extract the Drive file id from any of the share URL shapes an admin may have
+ * pasted into a media field: `/uc?id=`, `/open?id=`, and `/file/d/<id>/view`.
+ * Returns "" for `/thumbnail` (already correct) and anything unrecognised.
+ */
+function driveFileIdFromUrl(parsed: URL): string {
+  const path = parsed.pathname.replace(/\/+$/, "") || "/";
+
+  if (path === "/uc" || path === "/open") {
+    return parsed.searchParams.get("id")?.trim() ?? "";
+  }
+
+  const fileMatch = /^\/file\/d\/([^/]+)/.exec(path);
+  if (fileMatch) {
+    return fileMatch[1].trim();
+  }
+
+  return "";
+}
+
+/**
+ * Rewrite legacy Drive hotlink refs to the thumbnail endpoint. Google no longer
+ * serves image bytes for `uc`/`open`/`file/d` URLs — they return an interstitial,
+ * so every one of those shapes renders as a broken image.
+ */
+function rewriteDeadGoogleDriveViewUrl(url: string, width: number): string {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname !== "drive.google.com") {
+      return url;
+    }
+    const id = driveFileIdFromUrl(parsed);
+    if (!looksLikeGoogleDriveFileId(id)) {
+      return url;
+    }
+    return googleDriveThumbnailUrl(id, width);
+  } catch {
+    return url;
+  }
 }
 
 /** Resolve offer/catalog logo and banner refs to a fetchable absolute URI. */
@@ -66,7 +117,12 @@ export function resolveRemoteImageUri(
   }
 
   if (REMOTE_URI_PREFIXES.some((prefix) => trimmed.startsWith(prefix))) {
-    return optimize(trimmed);
+    // Legacy rows sometimes stored the full dead hotlink URL, not a bare id.
+    const rewritten = rewriteDeadGoogleDriveViewUrl(
+      trimmed,
+      imageOptions?.width ?? DRIVE_THUMBNAIL_DEFAULT_WIDTH,
+    );
+    return optimize(rewritten);
   }
 
   if (looksLikeGoogleDriveFileId(trimmed)) {
@@ -76,9 +132,7 @@ export function resolveRemoteImageUri(
     // and takes a size, so it doubles as a right-sizing step. Verified in a real
     // browser: uc?export=view → error; thumbnail?sz=w320 → a 320px image.
     const width = imageOptions?.width ?? DRIVE_THUMBNAIL_DEFAULT_WIDTH;
-    return `https://drive.google.com/thumbnail?id=${encodeURIComponent(
-      trimmed,
-    )}&sz=w${width}`;
+    return googleDriveThumbnailUrl(trimmed, width);
   }
 
   return undefined;

@@ -40,7 +40,10 @@ import {
   type OfferProductTypeEntry,
 } from "@/types/api";
 import { pathImage } from "@/utils/helper";
-import { resolveAdminOfferLogoPath } from "@/lib/offerDisplay";
+import {
+  resolveAdminPartnerFeedLogoPath,
+  resolveAdminSquareLogoUploadPath,
+} from "@/lib/offerDisplay";
 import { getOfferAvailabilityDisplay } from "@/lib/offerAvailabilityDisplay";
 import { reorder } from "@/lib/reorder";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
@@ -238,7 +241,7 @@ function FormOfferBrandReferenceStrip({
   offer: Offer;
   form: OfferRequestForm;
 }) {
-  const persistedLogo = resolveAdminOfferLogoPath(offer);
+  const persistedLogo = resolveAdminPartnerFeedLogoPath(offer);
   const logoDesktopObjectUrl = useObjectUrl(form.logo_desktop);
   const logoMobileObjectUrl = useObjectUrl(form.logo_mobile);
   const logoSrc =
@@ -4029,11 +4032,14 @@ const FormOffer = ({
                   />
                 </div>
               )}
-              {(form.logo_desktop || resolveAdminOfferLogoPath(openModal as Offer)) && (
+              {(form.logo_desktop ||
+                resolveAdminSquareLogoUploadPath(openModal as Offer)) && (
                 <RemoteOrBlobImage
                   src={
                     logoDesktopUrl ??
-                    pathImage(resolveAdminOfferLogoPath(openModal as Offer))
+                    pathImage(
+                      resolveAdminSquareLogoUploadPath(openModal as Offer),
+                    )
                   }
                   alt="Preview"
                   width={256}
@@ -4073,7 +4079,9 @@ const FormOffer = ({
               )}
               {(form.banner || persistedBannerPath) && (
                 <RemoteOrBlobImage
-                  src={bannerUrl ?? pathImage(persistedBannerPath)}
+                  src={
+                    bannerUrl ?? pathImage(persistedBannerPath, "banner")
+                  }
                   alt="Preview"
                   width={1200}
                   height={410}

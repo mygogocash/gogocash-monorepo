@@ -37,8 +37,12 @@ const ACTIVE_OFFER_FILTER = {
   status: { $nin: ['pending_review', 'rejected'] },
 };
 
+// `banner banner_mobile` are not rendered here — they are required because
+// `resolvePublicOfferLogo` uses them to reject a `logo_circle` that is really shop
+// cover art. Omitting them makes that guard silently inert on this path and lets a
+// wide banner render as a quest task's brand logo.
 const CATALOG_OFFER_SELECT =
-  '_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop disabled status extra_point';
+  '_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop banner banner_mobile disabled status extra_point';
 const LEGACY_CATALOG_TASK_LIMIT = 100;
 
 type QuestRecord = Record<string, any>;
