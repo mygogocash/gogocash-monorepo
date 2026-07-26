@@ -18,6 +18,7 @@ import {
   savePendingLearnSsoRequest,
   takePendingLearnSsoRequest,
 } from "@mobile/auth/learnSso";
+import { translateCopy } from "@mobile/i18n/messages";
 import { sanitizeCallbackPath } from "@mobile/auth/routeGuard";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
@@ -286,6 +287,21 @@ describe("Learn SSO customer handoff", () => {
     const screen = readMobileFile("src/screens/CustomerLearnSsoScreen.tsx");
     expect(screen).toContain("resolveLearnSsoLogoutReturn");
     expect(screen).toContain("captureHandledException");
+    expect(screen).toContain("const tc = useCopy()");
+  });
+
+  it("translates every customer-visible Learn handoff state to Thai", () => {
+    const copy = [
+      "Return to GoGoCash",
+      "We couldn't connect Learn Center. Please return and try again.",
+      "Securely connecting your GoGoCash account to Learn Center.",
+      "Connection failed",
+      "Connecting Learn Center",
+    ];
+
+    expect(copy.filter((value) => translateCopy(value, "th") === value)).toEqual(
+      [],
+    );
   });
 
   it("normalizes browser locales to the supported Learn languages", () => {

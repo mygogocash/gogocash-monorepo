@@ -37,7 +37,7 @@ Railway project **GoGoCash** (`9b10473a-2831-4115-a69d-091e41f0511f`). Do not re
    - `PAYLOAD_SECRET` → long random secret
    - `PAYLOAD_PUBLIC_SERVER_URL=https://learn.gogocash.co`
    - `GOGOCASH_ENV=production`
-   - `GOGOCASH_CUSTOMER_ORIGIN=https://gogocash.co`
+   - `GOGOCASH_CUSTOMER_ORIGIN=https://app.gogocash.co`
    - `GOGOCASH_API_URL=https://api.gogocash.co`
    - `LEARN_SSO_SERVER_SECRET` → 32+ character server-only value shared with
      `gogocash-api`; never use a `NEXT_PUBLIC_` or `EXPO_PUBLIC_` prefix

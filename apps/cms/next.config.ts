@@ -42,7 +42,7 @@ const apiOrigin = resolveOrigin(
 // origin must be named in form-action or the browser blocks every search.
 const customerOrigin = resolveOrigin(
   process.env.GOGOCASH_CUSTOMER_ORIGIN,
-  hosted ? 'https://gogocash.co' : 'http://localhost:8081',
+  hosted ? 'https://app.gogocash.co' : 'http://localhost:8081',
 )
 
 export function buildLearnSecurityHeaders(

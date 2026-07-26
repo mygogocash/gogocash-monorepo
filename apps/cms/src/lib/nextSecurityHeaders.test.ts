@@ -71,7 +71,11 @@ describe('Learn global security headers', () => {
   describe('content security policy directives', () => {
     const csp = directives(
       headerMap(
-        buildLearnSecurityHeaders(true, 'https://api.gogocash.co', 'https://gogocash.co'),
+        buildLearnSecurityHeaders(
+          true,
+          'https://api.gogocash.co',
+          'https://app.gogocash.co',
+        ),
       ).get('content-security-policy')!,
     )
 
@@ -92,7 +96,7 @@ describe('Learn global security headers', () => {
     // form-action must name that origin — but must not become a wildcard.
     it('permits form submission only to self and the customer origin', () => {
       const formAction = csp.get('form-action')
-      expect(formAction).toBe("'self' https://gogocash.co")
+      expect(formAction).toBe("'self' https://app.gogocash.co")
       expect(formAction).not.toContain('*')
     })
   })

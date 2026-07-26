@@ -42,7 +42,10 @@ const HOSTED_ORIGINS = {
   },
   production: {
     api: 'https://api.gogocash.co',
-    customer: 'https://gogocash.co',
+    // The authenticated Expo web session lives in origin-scoped localStorage
+    // on app.gogocash.co. Sending the handoff through the marketing apex would
+    // make an already-signed-in customer appear signed out.
+    customer: 'https://app.gogocash.co',
     learn: 'https://learn.gogocash.co',
   },
 } as const

@@ -22,6 +22,7 @@ import { ApiError } from "@mobile/api/client";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { getMobileEnv } from "@mobile/config/env";
+import { useCopy } from "@mobile/i18n/useCopy";
 import { captureHandledException } from "@mobile/observability/client";
 
 type HandoffState = "pending" | "error";
@@ -36,6 +37,7 @@ export function CustomerLearnSsoScreen() {
     state?: string | string[];
   }>();
   const router = useRouter();
+  const tc = useCopy();
   const [handoffState, setHandoffState] = useState<HandoffState>("pending");
   const input = useMemo(
     () => ({
@@ -167,18 +169,18 @@ export function CustomerLearnSsoScreen() {
     <CustomerRouteState
       action={
         handoffState === "error"
-          ? { href: "/", label: "Return to GoGoCash" }
+          ? { href: "/", label: tc("Return to GoGoCash") }
           : undefined
       }
       body={
         handoffState === "error"
-          ? "We couldn't connect Learn Center. Please return and try again."
-          : "Securely connecting your GoGoCash account to Learn Center."
+          ? tc("We couldn't connect Learn Center. Please return and try again.")
+          : tc("Securely connecting your GoGoCash account to Learn Center.")
       }
       title={
         handoffState === "error"
-          ? "Connection failed"
-          : "Connecting Learn Center"
+          ? tc("Connection failed")
+          : tc("Connecting Learn Center")
       }
       variant={handoffState === "error" ? "error" : "loading"}
     />

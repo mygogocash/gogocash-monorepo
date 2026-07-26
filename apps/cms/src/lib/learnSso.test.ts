@@ -25,7 +25,7 @@ describe('Learn SSO helpers', () => {
   beforeEach(() => {
     process.env.GOGOCASH_ENV = 'production'
     process.env.PAYLOAD_PUBLIC_SERVER_URL = 'https://learn.gogocash.co'
-    process.env.GOGOCASH_CUSTOMER_ORIGIN = 'https://gogocash.co'
+    process.env.GOGOCASH_CUSTOMER_ORIGIN = 'https://app.gogocash.co'
     process.env.GOGOCASH_API_URL = 'https://api.gogocash.co'
     process.env.LEARN_SSO_SERVER_SECRET = 's'.repeat(32)
   })
@@ -68,6 +68,7 @@ describe('Learn SSO helpers', () => {
       }),
     )
     expect(explicit.pathname).toBe('/learn-sso')
+    expect(explicit.origin).toBe('https://app.gogocash.co')
     expect(explicit.searchParams.get('prompt')).toBe('login')
     expect(explicit.searchParams.get('redirectUri')).toBe(
       'https://learn.gogocash.co/auth/learn/callback',
