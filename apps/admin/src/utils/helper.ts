@@ -22,11 +22,52 @@ function storedMediaStreamUrl(ref: string): string {
   return `${STORED_MEDIA_PROXY_PATH}?ref=${encodeURIComponent(ref)}`;
 }
 
+function looksLikeGoogleDriveFileId(value: string): boolean {
+  return /^[A-Za-z0-9_-]{10,}$/.test(value);
+}
+
+/**
+ * Google removed `uc?export=view` hotlinking — browsers get an interstitial and
+ * Next/img shows a broken Preview. The thumbnail endpoint still serves bytes
+ * (same approach as apps/app `resolveRemoteImageUri`).
+ */
+function googleDriveThumbnailUrl(
+  fileId: string,
+  variant: "square" | "banner",
+): string {
+  const width = variant === "banner" ? 1200 : 640;
+  return `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w${width}`;
+}
+
+/** Rewrite legacy stored `uc?export=view` HTTPS refs to a working thumbnail URL. */
+function rewriteDeadGoogleDriveViewUrl(
+  url: string,
+  variant: "square" | "banner",
+): string {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname !== "drive.google.com") {
+      return url;
+    }
+    const path = parsed.pathname.replace(/\/+$/, "") || "/";
+    if (path !== "/uc") {
+      return url;
+    }
+    const id = parsed.searchParams.get("id")?.trim() ?? "";
+    if (!looksLikeGoogleDriveFileId(id)) {
+      return url;
+    }
+    return googleDriveThumbnailUrl(id, variant);
+  } catch {
+    return url;
+  }
+}
+
 /**
  * Resolves image URLs for admin previews.
- * - `http(s)://`, `/public` paths, `blob:`, `data:` — returned as-is.
+ * - `http(s)://`, `/public` paths, `blob:`, `data:` — returned as-is (Drive view URLs rewritten).
  * - Private GCS objects — proxied through the authenticated admin API stream.
- * - Bare legacy Drive ids — mapped to the public Drive view URL.
+ * - Bare legacy Drive ids — mapped to Drive thumbnail (uc?export=view is dead).
  */
 export const pathImage = (
   path?: string | null,
@@ -46,6 +87,9 @@ export const pathImage = (
     if (isPrivateGcsMediaUrl(trimmed)) {
       return storedMediaStreamUrl(trimmed);
     }
+    if (trimmed.startsWith("https://") || trimmed.startsWith("http://")) {
+      return rewriteDeadGoogleDriveViewUrl(trimmed, variant);
+    }
     return trimmed;
   }
 
@@ -53,8 +97,8 @@ export const pathImage = (
     return storedMediaStreamUrl(trimmed);
   }
 
-  if (/^[A-Za-z0-9_-]{10,}$/.test(trimmed)) {
-    return `https://drive.google.com/uc?export=view&id=${encodeURIComponent(trimmed)}`;
+  if (looksLikeGoogleDriveFileId(trimmed)) {
+    return googleDriveThumbnailUrl(trimmed, variant);
   }
 
   if (trimmed.startsWith("uploads/")) {

@@ -47,6 +47,16 @@ describe("resolveRemoteImageUri", () => {
       "https://drive.google.com/thumbnail?id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh&sz=w640",
     );
   });
+
+  it("given a dead Drive uc?export=view HTTPS URL > then rewrites to thumbnail", () => {
+    expect(
+      resolveRemoteImageUri(
+        "https://drive.google.com/uc?export=view&id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh",
+      ),
+    ).toBe(
+      "https://drive.google.com/thumbnail?id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh&sz=w640",
+    );
+  });
 });
 
 describe("resolve media urls > given an image width option", () => {

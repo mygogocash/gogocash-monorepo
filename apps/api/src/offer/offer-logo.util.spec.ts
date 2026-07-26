@@ -1,14 +1,14 @@
 import { resolvePublicOfferLogo } from './offer-logo.util';
 
 describe('resolvePublicOfferLogo', () => {
-  it('resolvePublicOfferLogo > given admin https desktop logo > then prefers it over circle and legacy', () => {
+  it('resolvePublicOfferLogo > given distinct https circle + desktop > then prefers circle for cards', () => {
     expect(
       resolvePublicOfferLogo({
-        logo_desktop: 'https://media/admin-logo.png',
+        logo_desktop: 'https://media/wide-desktop.png',
         logo_circle: 'https://media/circle.png',
         logo: 'https://involve/legacy.png',
       }),
-    ).toBe('https://media/admin-logo.png');
+    ).toBe('https://media/circle.png');
   });
 
   it('resolvePublicOfferLogo > given only legacy involve logo > then falls back to logo', () => {
@@ -19,11 +19,11 @@ describe('resolvePublicOfferLogo', () => {
     ).toBe('https://involve/legacy.png');
   });
 
-  it('resolvePublicOfferLogo > given https mobile only > then uses mobile before circle', () => {
+  it('resolvePublicOfferLogo > given https mobile only > then uses mobile before legacy', () => {
     expect(
       resolvePublicOfferLogo({
         logo_mobile: 'https://media/mobile.png',
-        logo_circle: 'https://media/circle.png',
+        logo: 'https://involve/legacy.png',
       }),
     ).toBe('https://media/mobile.png');
   });
@@ -40,7 +40,7 @@ describe('resolvePublicOfferLogo', () => {
     ).toBe('1-E-4vVMZ4tDP40tALPoT4os05xBkl6Zt');
   });
 
-  it('resolvePublicOfferLogo > given logo_circle mirrored from banner > then skips it for card logo', () => {
+  it('resolvePublicOfferLogo > given logo_circle mirrored from banner > then uses https desktop square upload', () => {
     expect(
       resolvePublicOfferLogo({
         logo_desktop: 'https://media-staging.gogocash.co/brands/square.webp',

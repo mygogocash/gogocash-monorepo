@@ -26,10 +26,10 @@ function isBannerDuplicate(
 }
 
 /**
- * Public/customer card logo (admin "Logo Square (1:1)"):
- * - New admin uploads: square art on logo_desktop / logo_mobile (https media hosts).
- * - Legacy Drive rows: wide wordmarks on logo_desktop; the 1:1 tile is logo_circle.
- * Never return the shop banner when it was mirrored into logo_circle.
+ * Public/customer card logo (circular BrandCard / Top Brands tiles):
+ * 1. Distinct `logo_circle` when it is not a banner copy.
+ * 2. Non-Drive `logo_desktop` / `logo_mobile` (new admin square uploads).
+ * 3. Remaining fallbacks, still skipping banner duplicates.
  */
 export function resolvePublicOfferLogo(offer: OfferLogoFields): string | undefined {
   const desktop = trimRef(offer.logo_desktop);
@@ -39,12 +39,12 @@ export function resolvePublicOfferLogo(offer: OfferLogoFields): string | undefin
   const banner = trimRef(offer.banner);
   const bannerMobile = trimRef(offer.banner_mobile);
 
-  if (desktop && !isBareDriveFileId(desktop)) return desktop;
-  if (mobile && !isBareDriveFileId(mobile)) return mobile;
-
   if (circle && !isBannerDuplicate(circle, banner, bannerMobile)) {
     return circle;
   }
+
+  if (desktop && !isBareDriveFileId(desktop)) return desktop;
+  if (mobile && !isBareDriveFileId(mobile)) return mobile;
 
   for (const value of [desktop, mobile, circle, legacy]) {
     if (value && !isBannerDuplicate(value, banner, bannerMobile)) {

@@ -15,6 +15,16 @@ describe("offerLogo > resolvePublicOfferLogo", () => {
     ).toBe("https://cdn.example/desktop.png");
   });
 
+  it("given distinct https circle + wide desktop > then prefers circle for cards", () => {
+    expect(
+      resolvePublicOfferLogo({
+        logo_desktop: "https://cdn.example/wide.png",
+        logo_circle: "https://cdn.example/circle.png",
+        logo: "https://cdn.example/legacy.png",
+      }),
+    ).toBe("https://cdn.example/circle.png");
+  });
+
   it("given only logo_circle and logo > then uses circle before legacy", () => {
     expect(
       resolvePublicOfferLogo({

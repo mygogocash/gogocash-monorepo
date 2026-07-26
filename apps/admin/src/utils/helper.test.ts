@@ -20,9 +20,25 @@ describe("formatPrice", () => {
 });
 
 describe("pathImage", () => {
-  it("given a Google Drive file id > then returns a viewable URL", () => {
+  it("given a Google Drive file id > then returns the thumbnail endpoint", () => {
     expect(pathImage("1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh")).toBe(
-      "https://drive.google.com/uc?export=view&id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh",
+      "https://drive.google.com/thumbnail?id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh&sz=w640",
+    );
+  });
+
+  it("given a banner Drive file id > then requests a wider thumbnail", () => {
+    expect(pathImage("1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh", "banner")).toBe(
+      "https://drive.google.com/thumbnail?id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh&sz=w1200",
+    );
+  });
+
+  it("given a dead Drive uc?export=view URL > then rewrites to thumbnail", () => {
+    expect(
+      pathImage(
+        "https://drive.google.com/uc?export=view&id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh",
+      ),
+    ).toBe(
+      "https://drive.google.com/thumbnail?id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh&sz=w640",
     );
   });
 

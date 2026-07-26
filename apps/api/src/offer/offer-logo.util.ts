@@ -27,10 +27,12 @@ function isBannerDuplicate(
 }
 
 /**
- * Public/customer card logo (admin "Logo Square (1:1)"):
- * - New admin uploads: square art on logo_desktop / logo_mobile (https media hosts).
- * - Legacy Drive rows: wide wordmarks on logo_desktop; the 1:1 tile is logo_circle.
- * Never return the shop banner when it was mirrored into logo_circle.
+ * Public/customer card logo (circular BrandCard / Top Brands tiles):
+ * 1. Distinct `logo_circle` when it is not a banner copy (legacy 1:1 tile, or
+ *    migrated square art that still lives on circle while desktop holds a wide wordmark).
+ * 2. Non-Drive `logo_desktop` / `logo_mobile` (new admin square uploads — create/update
+ *    mirror the banner into `logo_circle`, so step 1 skips and desktop wins).
+ * 3. Remaining fallbacks (Drive desktop/mobile, Involve `logo`), still skipping banners.
  */
 export function resolvePublicOfferLogo(offer: OfferLogoFields): string {
   const desktop = trimRef(offer.logo_desktop);
@@ -40,16 +42,13 @@ export function resolvePublicOfferLogo(offer: OfferLogoFields): string {
   const banner = trimRef(offer.banner);
   const bannerMobile = trimRef(offer.banner_mobile);
 
-  // 1) Prefer non-Drive admin square uploads on desktop/mobile.
-  if (desktop && !isBareDriveFileId(desktop)) return desktop;
-  if (mobile && !isBareDriveFileId(mobile)) return mobile;
-
-  // 2) Legacy Drive: square lived in logo_circle (skip when it is a banner copy).
   if (circle && !isBannerDuplicate(circle, banner, bannerMobile)) {
     return circle;
   }
 
-  // 3) Remaining fallbacks — still skip banner duplicates.
+  if (desktop && !isBareDriveFileId(desktop)) return desktop;
+  if (mobile && !isBareDriveFileId(mobile)) return mobile;
+
   for (const value of [desktop, mobile, circle, legacy]) {
     if (value && !isBannerDuplicate(value, banner, bannerMobile)) {
       return value;
