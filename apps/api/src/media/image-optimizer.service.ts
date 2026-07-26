@@ -45,6 +45,8 @@ const DEFAULT_MAX_IMAGE_WIDTH = 1920;
 const MAX_IMAGE_WIDTH_BY_FOLDER: Partial<Record<MediaFolder, number>> = {
   [MEDIA_FOLDER.BANNER_HOME]: 1920,
   [MEDIA_FOLDER.BANNER_SPECIFIC_PAGE]: 1920,
+  // Full-bleed modal artwork; same cap as the other banner folders.
+  [MEDIA_FOLDER.APP_OPEN_POPUPS]: 1920,
   // Wide hero art, same cap as the other banner folders. BRANDS stays 1024 because
   // logos render at <=320px and raising it would inflate every card image (#493).
   [MEDIA_FOLDER.BRAND_BANNERS]: 1920,

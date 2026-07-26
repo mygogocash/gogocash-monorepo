@@ -1,5 +1,6 @@
 import { resolveOfferMediaUrl } from "@mobile/api/mediaUrl";
 import { BRAND_LOGO_IMAGE_WIDTH } from "@mobile/api/optimizedImageUrl";
+import { getMobileEnv } from "@mobile/config/env";
 import type { Locale } from "@mobile/i18n/locales";
 
 import type {
@@ -113,8 +114,11 @@ function mapCatalogTask(
     task.task_key;
   const unit = unitForTask(task);
   const target = targetForTask(task);
+  // `logo_uri` is produced by the same API helper that feeds shop cards, so it
+  // must be resolved against the same host — otherwise a server-relative ref
+  // stays host-less here while the identical ref works on a brand card.
   const logoUri = task.offer?.logo_uri
-    ? resolveOfferMediaUrl(task.offer.logo_uri, undefined, {
+    ? resolveOfferMediaUrl(task.offer.logo_uri, getMobileEnv().apiUrl, {
         width: BRAND_LOGO_IMAGE_WIDTH,
       })
     : undefined;

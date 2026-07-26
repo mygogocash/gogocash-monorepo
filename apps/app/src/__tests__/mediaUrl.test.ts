@@ -57,6 +57,41 @@ describe("resolveRemoteImageUri", () => {
       "https://drive.google.com/thumbnail?id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh&sz=w640",
     );
   });
+
+  // `uc` is only one of the shapes an admin could paste into a media field. Google
+  // serves an interstitial for all of them, so each renders as a broken image until
+  // it reaches the thumbnail endpoint. Parity with apps/admin/src/utils/helper.test.ts.
+  it("given a Drive /file/d/<id>/view URL > then rewrites to thumbnail", () => {
+    expect(
+      resolveRemoteImageUri(
+        "https://drive.google.com/file/d/1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh/view?usp=sharing",
+      ),
+    ).toBe(
+      "https://drive.google.com/thumbnail?id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh&sz=w640",
+    );
+  });
+
+  it("given a Drive /open?id= URL > then rewrites to thumbnail", () => {
+    expect(
+      resolveRemoteImageUri(
+        "https://drive.google.com/open?id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh",
+      ),
+    ).toBe(
+      "https://drive.google.com/thumbnail?id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh&sz=w640",
+    );
+  });
+
+  it("given a Drive thumbnail URL already > then leaves it unchanged", () => {
+    const already =
+      "https://drive.google.com/thumbnail?id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh&sz=w640";
+    expect(resolveRemoteImageUri(already)).toBe(already);
+  });
+
+  it("given a non-Drive https URL > then returns it unchanged", () => {
+    expect(resolveRemoteImageUri("https://cdn.example/logo.png")).toBe(
+      "https://cdn.example/logo.png",
+    );
+  });
 });
 
 describe("resolve media urls > given an image width option", () => {

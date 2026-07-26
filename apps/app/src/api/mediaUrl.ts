@@ -20,18 +20,44 @@ function googleDriveThumbnailUrl(fileId: string, width: number): string {
   return `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w${width}`;
 }
 
-/** Rewrite legacy `uc?export=view` HTTPS refs to a working thumbnail URL. */
+/**
+ * Pull the Drive file id out of whichever interstitial-serving shape the ref uses.
+ *
+ * Google serves an HTML interstitial (not image bytes) for every one of these, so
+ * each renders as a broken <Image> until it is routed to `thumbnail`:
+ *   - `/uc?export=view&id=<id>` — the legacy hotlink shape
+ *   - `/open?id=<id>`           — the "open in Drive" shape
+ *   - `/file/d/<id>/view`       — what the Drive "Share" button copies, so it is
+ *                                 the shape an admin is most likely to paste
+ *
+ * Returns "" for anything else (notably `/thumbnail`, which already works and
+ * must be left untouched).
+ */
+function googleDriveFileIdFromUrl(parsed: URL): string {
+  const path = parsed.pathname.replace(/\/+$/, "") || "/";
+
+  // The id is a PATH SEGMENT here, not a query param — stop at the next slash so
+  // the trailing `/view` (or `/preview`, `/edit`) never gets glued onto the id.
+  const shareMatch = /^\/file\/d\/([^/]+)/.exec(path);
+  if (shareMatch) {
+    return decodeURIComponent(shareMatch[1]).trim();
+  }
+
+  if (path === "/uc" || path === "/open") {
+    return parsed.searchParams.get("id")?.trim() ?? "";
+  }
+
+  return "";
+}
+
+/** Rewrite dead Drive interstitial HTTPS refs to a working thumbnail URL. */
 function rewriteDeadGoogleDriveViewUrl(url: string, width: number): string {
   try {
     const parsed = new URL(url);
     if (parsed.hostname !== "drive.google.com") {
       return url;
     }
-    const path = parsed.pathname.replace(/\/+$/, "") || "/";
-    if (path !== "/uc") {
-      return url;
-    }
-    const id = parsed.searchParams.get("id")?.trim() ?? "";
+    const id = googleDriveFileIdFromUrl(parsed);
     if (!looksLikeGoogleDriveFileId(id)) {
       return url;
     }

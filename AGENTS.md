@@ -67,6 +67,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Integration scope** — What is deliberately excluded in backend mode, and what must keep working. `knowledge/delivery/integration-scope.md`
 - **Kill switches and scheduler ownership** — The emergency brakes on gogocash-api, and the rule against running crons on two stacks. `knowledge/delivery/kill-switches.md`
 - **Legacy GCP and Firebase** — Retained for rollback only. Do not decommission without an explicit signal. `knowledge/delivery/legacy-gcp.md`
+- **Media buckets** — Per-environment R2 buckets, and why the staging bucket is load-bearing for production. `knowledge/delivery/media-buckets.md`
 - **OTA versus native rebuild** — What an Expo OTA update can ship, and what forces an EAS rebuild. `knowledge/delivery/ota-vs-native.md`
 - **Production cutover status** — Real production is Google Cloud plus Atlas. Railway production is beta, pending a DNS flip. `knowledge/delivery/production-cutover-status.md`
 
