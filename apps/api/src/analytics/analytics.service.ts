@@ -129,17 +129,21 @@ export class AnalyticsService implements OnModuleDestroy {
       }
     }
 
-    // 2. GA4 Measurement Protocol (server-side money/conversion events)
+    // 2. GA4 Measurement Protocol (server-side money/conversion events).
+    // Deliberately NOT awaited: an outbound POST to Google must not add its latency
+    // to the user request that triggered it. `sendEvent` already handles and logs
+    // every failure internally and never rejects, so `void` cannot orphan a rejection
+    // — the `catch` is belt-and-braces against a future refactor that starts throwing.
     if (destinations.includes('GA') || destinations.includes('Ads')) {
-      try {
-        await this.ga4Destination.sendEvent(distinctId, event, payload);
-      } catch (error) {
-        this.logger.warn(
-          `Failed to send ${event} to GA4 Measurement Protocol: ${
-            error instanceof Error ? error.message : 'Unknown error'
-          }`,
-        );
-      }
+      void this.ga4Destination
+        .sendEvent(distinctId, event, payload)
+        .catch((error: unknown) => {
+          this.logger.warn(
+            `Failed to send ${event} to GA4 Measurement Protocol: ${
+              error instanceof Error ? error.message : 'Unknown error'
+            }`,
+          );
+        });
     }
   }
 

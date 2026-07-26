@@ -38,10 +38,17 @@ describe("Analytics Event Bus (bus.ts)", () => {
   });
 
   it("trackClientEvent > given consent granted > routes event to registered adapters based on policy", async () => {
-    await writeGranularConsent({ product_analytics: true });
+    // GA/Ads sit behind `marketing_analytics` (see DESTINATION_CONSENT_PURPOSE), so
+    // routing to them requires that purpose in addition to product analytics.
+    await writeGranularConsent({
+      product_analytics: true,
+      marketing_analytics: true,
+    });
 
-    const capturedPH: Array<{ event: string; props: Record<string, unknown> }> = [];
-    const capturedGA: Array<{ event: string; props: Record<string, unknown> }> = [];
+    const capturedPH: Array<{ event: string; props: Record<string, unknown> }> =
+      [];
+    const capturedGA: Array<{ event: string; props: Record<string, unknown> }> =
+      [];
 
     registerAnalyticsAdapter({
       name: "PH",
@@ -72,7 +79,8 @@ describe("Analytics Event Bus (bus.ts)", () => {
   it("trackClientEvent > given NO product_analytics consent > drops non-essential events", async () => {
     await writeGranularConsent({ product_analytics: false });
 
-    const capturedPH: Array<{ event: string; props: Record<string, unknown> }> = [];
+    const capturedPH: Array<{ event: string; props: Record<string, unknown> }> =
+      [];
     registerAnalyticsAdapter({
       name: "PH",
       track: (event, props) => {
@@ -85,9 +93,13 @@ describe("Analytics Event Bus (bus.ts)", () => {
   });
 
   it("trackClientEvent > given adapter throws > isolates error and continues other adapters", async () => {
-    await writeGranularConsent({ product_analytics: true });
+    await writeGranularConsent({
+      product_analytics: true,
+      marketing_analytics: true,
+    });
 
-    const capturedGA: Array<{ event: string; props: Record<string, unknown> }> = [];
+    const capturedGA: Array<{ event: string; props: Record<string, unknown> }> =
+      [];
 
     registerAnalyticsAdapter({
       name: "PH",

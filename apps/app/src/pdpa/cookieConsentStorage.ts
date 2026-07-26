@@ -19,6 +19,23 @@ export interface GranularConsent {
   marketing_analytics: boolean;
 }
 
+/**
+ * Bump when the consent copy or the set of purposes changes in a way that makes a
+ * previously recorded decision no longer informed — a stored record below this
+ * version is treated as "not asked yet" so the banner re-prompts.
+ */
+export const CONSENT_POLICY_VERSION = 1;
+
+/**
+ * What actually lands in storage. PDPA expects a demonstrable record of consent, so
+ * the decision is persisted alongside the policy version it was given under and when
+ * it was made.
+ */
+interface StoredConsentRecord extends GranularConsent {
+  policy_version: number;
+  decided_at: string;
+}
+
 const DEFAULT_GRANULAR_CONSENT: GranularConsent = {
   essential: true,
   product_analytics: false,
@@ -70,7 +87,8 @@ export async function initConsentStoreAsync(): Promise<GranularConsent> {
       const rawDismissed = globalThis.localStorage?.getItem(STORAGE_KEY);
       cachedDismissed = rawDismissed === DISMISSED_VALUE;
 
-      const rawGranular = globalThis.localStorage?.getItem(GRANULAR_CONSENT_KEY);
+      const rawGranular =
+        globalThis.localStorage?.getItem(GRANULAR_CONSENT_KEY);
       if (rawGranular) {
         const parsed = JSON.parse(rawGranular);
         cachedGranularConsent = {
@@ -81,20 +99,25 @@ export async function initConsentStoreAsync(): Promise<GranularConsent> {
         };
       } else {
         const legacyGranted =
-          globalThis.localStorage?.getItem(ANALYTICS_CONSENT_KEY) === ANALYTICS_CONSENT_GRANTED;
+          globalThis.localStorage?.getItem(ANALYTICS_CONSENT_KEY) ===
+          ANALYTICS_CONSENT_GRANTED;
         cachedGranularConsent = {
           essential: true,
+          // Legacy key was product analytics only — widening it to session replay
+          // or marketing would be consent the visitor never gave for those purposes.
           product_analytics: legacyGranted,
-          session_replay: legacyGranted,
-          marketing_analytics: legacyGranted,
+          session_replay: false,
+          marketing_analytics: false,
         };
       }
     } else {
       const secureStore = await import("expo-secure-store");
-      const rawDismissed = (await secureStore.getItemAsync?.(STORAGE_KEY)) ?? null;
+      const rawDismissed =
+        (await secureStore.getItemAsync?.(STORAGE_KEY)) ?? null;
       cachedDismissed = rawDismissed === DISMISSED_VALUE;
 
-      const rawGranular = (await secureStore.getItemAsync?.(GRANULAR_CONSENT_KEY)) ?? null;
+      const rawGranular =
+        (await secureStore.getItemAsync?.(GRANULAR_CONSENT_KEY)) ?? null;
       if (rawGranular) {
         const parsed = JSON.parse(rawGranular);
         cachedGranularConsent = {
@@ -104,13 +127,16 @@ export async function initConsentStoreAsync(): Promise<GranularConsent> {
           marketing_analytics: Boolean(parsed.marketing_analytics),
         };
       } else {
-        const rawLegacy = (await secureStore.getItemAsync?.(ANALYTICS_CONSENT_KEY)) ?? null;
+        const rawLegacy =
+          (await secureStore.getItemAsync?.(ANALYTICS_CONSENT_KEY)) ?? null;
         const legacyGranted = rawLegacy === ANALYTICS_CONSENT_GRANTED;
         cachedGranularConsent = {
           essential: true,
+          // Legacy key was product analytics only — widening it to session replay
+          // or marketing would be consent the visitor never gave for those purposes.
           product_analytics: legacyGranted,
-          session_replay: legacyGranted,
-          marketing_analytics: legacyGranted,
+          session_replay: false,
+          marketing_analytics: false,
         };
       }
     }
@@ -176,7 +202,8 @@ export function readAnalyticsConsentGrantedSync(): boolean {
   }
   try {
     if (Platform.OS === "web") {
-      const rawGranular = globalThis.localStorage?.getItem(GRANULAR_CONSENT_KEY);
+      const rawGranular =
+        globalThis.localStorage?.getItem(GRANULAR_CONSENT_KEY);
       if (rawGranular) {
         const parsed = JSON.parse(rawGranular);
         return Boolean(parsed.product_analytics);
@@ -198,7 +225,8 @@ export function readGranularConsentSync(): GranularConsent {
   }
   if (Platform.OS === "web") {
     try {
-      const rawGranular = globalThis.localStorage?.getItem(GRANULAR_CONSENT_KEY);
+      const rawGranular =
+        globalThis.localStorage?.getItem(GRANULAR_CONSENT_KEY);
       if (rawGranular) {
         const parsed = JSON.parse(rawGranular);
         return {
@@ -209,12 +237,14 @@ export function readGranularConsentSync(): GranularConsent {
         };
       }
       const legacyGranted =
-        globalThis.localStorage?.getItem(ANALYTICS_CONSENT_KEY) === ANALYTICS_CONSENT_GRANTED;
+        globalThis.localStorage?.getItem(ANALYTICS_CONSENT_KEY) ===
+        ANALYTICS_CONSENT_GRANTED;
       return {
         essential: true,
+        // Legacy key was product analytics only — see initConsentStoreAsync.
         product_analytics: legacyGranted,
-        session_replay: legacyGranted,
-        marketing_analytics: legacyGranted,
+        session_replay: false,
+        marketing_analytics: false,
       };
     } catch {
       return { ...DEFAULT_GRANULAR_CONSENT };
@@ -226,19 +256,34 @@ export function readGranularConsentSync(): GranularConsent {
 export async function writeGranularConsent(
   updates: Partial<Omit<GranularConsent, "essential">>,
 ): Promise<GranularConsent> {
+  // A partial update merges onto the current decision, so the current decision has to
+  // be real. On native `readGranularConsentSync` returns the deny-all default until
+  // the cache is hydrated — merging onto that would silently erase purposes the
+  // visitor had already granted. Hydrate first when we have not yet.
+  if (!isHydrated) {
+    await initConsentStoreAsync();
+  }
   const current = readGranularConsentSync();
   const next: GranularConsent = {
     essential: true,
     product_analytics: updates.product_analytics ?? current.product_analytics,
     session_replay: updates.session_replay ?? current.session_replay,
-    marketing_analytics: updates.marketing_analytics ?? current.marketing_analytics,
+    marketing_analytics:
+      updates.marketing_analytics ?? current.marketing_analytics,
   };
 
   cachedGranularConsent = next;
   isHydrated = true;
 
-  const legacyValue = next.product_analytics ? ANALYTICS_CONSENT_GRANTED : ANALYTICS_CONSENT_DENIED;
-  const jsonValue = JSON.stringify(next);
+  const legacyValue = next.product_analytics
+    ? ANALYTICS_CONSENT_GRANTED
+    : ANALYTICS_CONSENT_DENIED;
+  const record: StoredConsentRecord = {
+    ...next,
+    policy_version: CONSENT_POLICY_VERSION,
+    decided_at: new Date().toISOString(),
+  };
+  const jsonValue = JSON.stringify(record);
 
   try {
     if (Platform.OS === "web") {

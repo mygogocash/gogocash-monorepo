@@ -15,8 +15,19 @@ import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
-import { getObservabilityConfig, initObservability } from "@mobile/observability/client";
-import { initConsentStoreAsync, useConsentStore } from "@mobile/pdpa/consentStore";
+import {
+  getObservabilityConfig,
+  initObservability,
+} from "@mobile/observability/client";
+import {
+  initConsentStoreAsync,
+  useConsentStore,
+} from "@mobile/pdpa/consentStore";
+import {
+  registerAnalyticsAdapter,
+  unregisterAnalyticsAdapter,
+} from "@mobile/analytics/bus";
+import { createGA4Adapter } from "@mobile/analytics/destinations/ga4";
 import { FavoriteBrandsProvider } from "@mobile/account/FavoriteBrandsProvider";
 import { DeepLinkReplay } from "@mobile/navigation/DeepLinkReplay";
 import { subscribeEarlyDeepLinkCapture } from "@mobile/navigation/pendingDeepLink";
@@ -45,7 +56,7 @@ export function AppProviders({ children }: PropsWithChildren) {
           queries: customerQueryDefaults,
         },
       }),
-    []
+    [],
   );
   const posthogConfig = useMemo(() => getObservabilityConfig(), []);
   // Fenced construction: analytics init failure degrades to the no-op client
@@ -66,10 +77,27 @@ export function AppProviders({ children }: PropsWithChildren) {
     initObservability();
   }, []);
 
+  // GA4 web destination. The adapter no-ops unless window.gtag exists (nothing loads
+  // gtag today), and the bus additionally gates "GA" behind marketing_analytics via
+  // DESTINATION_CONSENT_PURPOSE — so registering it here cannot send anything the
+  // visitor has not allowed. Wired now so the 35 "GA"-routed events in the dictionary
+  // stop being silently dropped by a missing adapter.
+  // TODO(#894-followup): `createGA4Adapter` needs the measurement id for its
+  // identify/reset gtag("config") calls; add it to getObservabilityConfig when the
+  // gtag snippet is actually loaded on web.
+  useEffect(() => {
+    if (!consent.marketing_analytics) {
+      unregisterAnalyticsAdapter("GA");
+      return;
+    }
+    registerAnalyticsAdapter(createGA4Adapter());
+    return () => unregisterAnalyticsAdapter("GA");
+  }, [consent.marketing_analytics]);
+
   // Login/logout must not serve the previous identity's cached resource data.
   useEffect(
     () => createSessionQueryCacheBridge({ queryClient }),
-    [queryClient]
+    [queryClient],
   );
 
   const routedContent = appReady ? (
@@ -118,7 +146,5 @@ export function AppProviders({ children }: PropsWithChildren) {
     );
   }
 
-  return (
-    <PostHogProvider client={posthogClient}>{appTree}</PostHogProvider>
-  );
+  return <PostHogProvider client={posthogClient}>{appTree}</PostHogProvider>;
 }
