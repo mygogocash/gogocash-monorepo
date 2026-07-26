@@ -71,6 +71,14 @@ ROOT_CONFIG='^\(package\.json\|package-lock\.json\|turbo\.json\|knip\.json\|tsco
 MCP=0
 touched '^packages/gototrack-mcp/' && MCP=1
 
+# The promote guard and the Railway secrets guard are the only things standing
+# between a mistyped lane / a stale template and a bad write to a live
+# environment. There is no CI, so if they are not wired here they never run.
+DELIVERY_SCRIPTS=0
+touched '^scripts/promote' && DELIVERY_SCRIPTS=1
+touched '^scripts/railway-apply-secrets' && DELIVERY_SCRIPTS=1
+touched '^\.env\.railway\.production\.example$' && DELIVERY_SCRIPTS=1
+
 KNOWLEDGE=0
 touched '^knowledge/' && KNOWLEDGE=1
 touched '^scripts/knowledge/' && KNOWLEDGE=1
@@ -120,6 +128,10 @@ fi
 
 if [ "$MCP" = 1 ]; then
   run 'mcp  · tests'     npm run test -w @gogocash/gototrack-mcp
+fi
+
+if [ "$DELIVERY_SCRIPTS" = 1 ]; then
+  run 'repo · delivery guards' npm run test:delivery-scripts
 fi
 
 if [ "$KNOWLEDGE" = 1 ]; then

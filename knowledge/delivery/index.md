@@ -21,6 +21,7 @@ automated gates are the git hooks in `.githooks/`. See
 - [production-cutover-status](./production-cutover-status.md) — real prod is Google Cloud + Atlas; Railway is beta
 - [kill-switches](./kill-switches.md) — ⚠️ emergency brakes and the never-two-schedulers rule
 - [environments](./environments.md) — dev, staging, production hosts
+- [media-buckets](./media-buckets.md) — ⚠️ the staging R2 bucket is load-bearing for production
 - [deploy-lanes](./deploy-lanes.md) — what actually deploys what
 - [ota-vs-native](./ota-vs-native.md) — when OTA works and when a rebuild is mandatory
 - [legacy-gcp](./legacy-gcp.md) — retained for rollback, do not decommission

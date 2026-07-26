@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
-import { consumeIntroModalPending } from "@mobile/features/introModal/introModalSession";
+import {
+  consumeIntroModalPending,
+  setIntroModalOnScreen,
+} from "@mobile/features/introModal/introModalSession";
 import { webIntroModal } from "@mobile/design/webDesignParity";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -14,6 +17,14 @@ import { spacing, typography } from "@mobile/theme/tokens";
 export function IntroAfterLoginModal() {
   const styles = useThemedStyles(createIntroAfterLoginModalStyles);
   const [visible, setVisible] = useState(() => consumeIntroModalPending());
+
+  // Publish occupancy so the second launch overlay (AppOpenPopupModal) can wait
+  // its turn instead of stacking on top of this one. The cleanup also covers an
+  // unmount while still visible — otherwise the popup would be blocked forever.
+  useEffect(() => {
+    setIntroModalOnScreen(visible);
+    return () => setIntroModalOnScreen(false);
+  }, [visible]);
 
   useEffect(() => {
     if (!visible) {

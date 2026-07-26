@@ -27,6 +27,7 @@ import { CustomerDesktopHeader } from "@mobile/components/CustomerDesktopHeader"
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerCookieConsentBanner } from "@mobile/components/CustomerCookieConsentBanner";
 import { IntroAfterLoginModal } from "@mobile/components/IntroAfterLoginModal";
+import { AppOpenPopupModal } from "@mobile/components/AppOpenPopupModal";
 import { CustomerLineOfficialFab } from "@mobile/components/CustomerLineOfficialFab";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
@@ -362,6 +363,10 @@ export function CustomerHomeScreen() {
             />
           ) : null}
           <IntroAfterLoginModal />
+          {/* After the intro modal on purpose: mount effects fire in tree
+              order, so the intro publishes its occupancy before the popup
+              reads it and decides to stand down. */}
+          <AppOpenPopupModal />
           <CustomerCookieConsentBanner isDesktop />
           <CustomerLineOfficialFab />
         </View>
@@ -481,6 +486,7 @@ export function CustomerHomeScreen() {
           ) : null}
         </View>
         <IntroAfterLoginModal />
+        <AppOpenPopupModal />
         <CustomerCookieConsentBanner isDesktop={false} />
       </View>
     </HomeScreenThemeProvider>

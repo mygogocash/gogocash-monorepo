@@ -39,7 +39,39 @@ function googleDriveThumbnailUrl(
   return `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w${width}`;
 }
 
-/** Rewrite legacy stored `uc?export=view` HTTPS refs to a working thumbnail URL. */
+/**
+ * Pull the Drive file id out of whichever interstitial-serving shape the ref uses.
+ * Mirror of `googleDriveFileIdFromUrl` in apps/app/src/api/mediaUrl.ts — keep the
+ * two in sync so an admin Preview never shows a broken image where the customer
+ * app shows the logo.
+ *
+ * Google serves an HTML interstitial (not image bytes) for every one of these:
+ *   - `/uc?export=view&id=<id>` — the legacy hotlink shape
+ *   - `/open?id=<id>`           — the "open in Drive" shape
+ *   - `/file/d/<id>/view`       — what the Drive "Share" button copies, so it is
+ *                                 the shape an operator is most likely to paste
+ *
+ * Returns "" for anything else (notably `/thumbnail`, which already works and
+ * must be left untouched).
+ */
+function googleDriveFileIdFromUrl(parsed: URL): string {
+  const path = parsed.pathname.replace(/\/+$/, "") || "/";
+
+  // The id is a PATH SEGMENT here, not a query param — stop at the next slash so
+  // the trailing `/view` (or `/preview`, `/edit`) never gets glued onto the id.
+  const shareMatch = /^\/file\/d\/([^/]+)/.exec(path);
+  if (shareMatch) {
+    return decodeURIComponent(shareMatch[1]).trim();
+  }
+
+  if (path === "/uc" || path === "/open") {
+    return parsed.searchParams.get("id")?.trim() ?? "";
+  }
+
+  return "";
+}
+
+/** Rewrite dead Drive interstitial HTTPS refs to a working thumbnail URL. */
 function rewriteDeadGoogleDriveViewUrl(
   url: string,
   variant: "square" | "banner",
@@ -49,11 +81,7 @@ function rewriteDeadGoogleDriveViewUrl(
     if (parsed.hostname !== "drive.google.com") {
       return url;
     }
-    const path = parsed.pathname.replace(/\/+$/, "") || "/";
-    if (path !== "/uc") {
-      return url;
-    }
-    const id = parsed.searchParams.get("id")?.trim() ?? "";
+    const id = googleDriveFileIdFromUrl(parsed);
     if (!looksLikeGoogleDriveFileId(id)) {
       return url;
     }

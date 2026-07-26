@@ -1,0 +1,235 @@
+// @vitest-environment happy-dom
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import toast from "react-hot-toast";
+
+import type { AppOpenPopup } from "@gogocash/contracts";
+import {
+  fetchAdminAppOpenPopups,
+  saveAdminAppOpenPopups,
+  uploadAppOpenPopupMedia,
+} from "@/lib/appOpenPopupApi";
+import AppOpenPopupSettingsForm from "./AppOpenPopupSettingsForm";
+
+vi.mock("@/lib/appOpenPopupApi", () => ({
+  ADMIN_APP_OPEN_POPUPS_PATH: "/admin/app-open-popups",
+  ADMIN_APP_OPEN_POPUP_MEDIA_PATH: "/admin/app-open-popups/media",
+  APP_OPEN_POPUP_MEDIA_FIELD: "file",
+  fetchAdminAppOpenPopups: vi.fn(),
+  saveAdminAppOpenPopups: vi.fn(),
+  uploadAppOpenPopupMedia: vi.fn(),
+}));
+
+vi.mock("react-hot-toast", () => ({
+  default: { success: vi.fn(), error: vi.fn() },
+}));
+
+const fetchMock = vi.mocked(fetchAdminAppOpenPopups);
+const saveMock = vi.mocked(saveAdminAppOpenPopups);
+const uploadMock = vi.mocked(uploadAppOpenPopupMedia);
+
+function popup(patch: Partial<AppOpenPopup> = {}): AppOpenPopup {
+  return {
+    id: "srv-1",
+    order: 1,
+    imageDesktop: "",
+    imageMobile: "",
+    link: "",
+    duration: "5",
+    startDate: "",
+    endForever: true,
+    endDate: "",
+    enabled: true,
+    ...patch,
+  };
+}
+
+/** Deferred promise so a test can assert the in-flight UI before resolving. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+const desktopInput = () =>
+  document.querySelectorAll<HTMLInputElement>('input[type="file"]')[0];
+
+const saveButton = () =>
+  screen.getByRole("button", { name: /save configuration/i });
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  saveMock.mockReset();
+  uploadMock.mockReset();
+  vi.mocked(toast.success).mockReset();
+  vi.mocked(toast.error).mockReset();
+  fetchMock.mockResolvedValue([]);
+  saveMock.mockResolvedValue([]);
+});
+
+afterEach(cleanup);
+
+describe("AppOpenPopupSettingsForm > load", () => {
+  it("given the admin set endpoint returns popups > then hydrates the form from the server, not localStorage", async () => {
+    fetchMock.mockResolvedValue([
+      popup({ id: "srv-1", order: 1, link: "https://app.gogocash.co/quest" }),
+    ]);
+
+    render(<AppOpenPopupSettingsForm isActive />);
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(
+        (document.querySelector('input[type="url"]') as HTMLInputElement).value,
+      ).toBe("https://app.gogocash.co/quest"),
+    );
+    expect(localStorage.getItem("gogocash_app_open_popup")).toBeNull();
+  });
+
+  it("given the load fails > then shows the server error instead of a blank happy form", async () => {
+    fetchMock.mockRejectedValue({ data: { message: "Session expired." } });
+
+    render(<AppOpenPopupSettingsForm isActive />);
+
+    await waitFor(() =>
+      expect(screen.getByText(/session expired/i)).toBeInTheDocument(),
+    );
+  });
+});
+
+describe("AppOpenPopupSettingsForm > artwork upload", () => {
+  it("given a picked desktop image > then uploads it and sends the returned URL in the PUT payload", async () => {
+    fetchMock.mockResolvedValue([popup()]);
+    uploadMock.mockResolvedValue("https://cdn.example.com/popup/hero.png");
+    saveMock.mockResolvedValue([
+      popup({ imageDesktop: "https://cdn.example.com/popup/hero.png" }),
+    ]);
+    const file = new File(["art"], "hero.png", { type: "image/png" });
+
+    render(<AppOpenPopupSettingsForm isActive />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+
+    fireEvent.change(desktopInput(), { target: { files: [file] } });
+
+    await waitFor(() => expect(uploadMock).toHaveBeenCalledWith(file));
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(saveMock).toHaveBeenCalledTimes(1));
+    const [sent] = saveMock.mock.calls[0] ?? [];
+    expect(sent?.[0]?.imageDesktop).toBe(
+      "https://cdn.example.com/popup/hero.png",
+    );
+    // The File object itself must never reach the payload — that is the bug.
+    expect(sent?.[0]?.imageDesktop).not.toBeInstanceOf(File);
+  });
+
+  it("given an upload in flight > then shows progress and blocks save until it settles", async () => {
+    fetchMock.mockResolvedValue([popup()]);
+    const pending = deferred<string>();
+    uploadMock.mockReturnValue(pending.promise);
+    const file = new File(["art"], "hero.png", { type: "image/png" });
+
+    render(<AppOpenPopupSettingsForm isActive />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+
+    fireEvent.change(desktopInput(), { target: { files: [file] } });
+
+    await waitFor(() =>
+      expect(screen.getByText(/uploading/i)).toBeInTheDocument(),
+    );
+    expect(saveButton()).toBeDisabled();
+
+    pending.resolve("https://cdn.example.com/popup/hero.png");
+
+    await waitFor(() =>
+      expect(screen.queryByText(/uploading/i)).not.toBeInTheDocument(),
+    );
+  });
+
+  it("given the upload fails > then surfaces the server error and stores no image", async () => {
+    fetchMock.mockResolvedValue([popup()]);
+    uploadMock.mockRejectedValue({
+      data: { message: "Unsupported image format" },
+    });
+    const file = new File(["art"], "hero.gif", { type: "image/gif" });
+
+    render(<AppOpenPopupSettingsForm isActive />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+
+    fireEvent.change(desktopInput(), { target: { files: [file] } });
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining("Unsupported image format"),
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+describe("AppOpenPopupSettingsForm > save", () => {
+  it("given the server confirms the write > then toasts success once", async () => {
+    fetchMock.mockResolvedValue([popup()]);
+    saveMock.mockResolvedValue([popup({ link: "https://a.co" })]);
+
+    render(<AppOpenPopupSettingsForm isActive />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+
+    fireEvent.change(document.querySelector('input[type="url"]')!, {
+      target: { value: "https://a.co" },
+    });
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+  });
+
+  it("given the server rejects the write > then shows the real error and NO success toast", async () => {
+    fetchMock.mockResolvedValue([popup()]);
+    saveMock.mockRejectedValue({
+      data: { message: "endDate must not precede startDate" },
+    });
+
+    render(<AppOpenPopupSettingsForm isActive />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+
+    fireEvent.change(document.querySelector('input[type="url"]')!, {
+      target: { value: "https://a.co" },
+    });
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    fireEvent.click(saveButton());
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining("endDate must not precede startDate"),
+      ),
+    );
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("keeps the max-3 cap in the UI", async () => {
+    fetchMock.mockResolvedValue([
+      popup({ id: "a", order: 1 }),
+      popup({ id: "b", order: 2 }),
+      popup({ id: "c", order: 3 }),
+    ]);
+
+    render(<AppOpenPopupSettingsForm isActive />);
+
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /add popup/i })).toBeDisabled(),
+    );
+  });
+});

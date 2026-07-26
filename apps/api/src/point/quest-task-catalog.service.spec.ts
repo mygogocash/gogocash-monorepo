@@ -18,6 +18,34 @@ function query(result: unknown) {
   return value;
 }
 
+/**
+ * Like {@link query}, but honours the inclusion projection handed to `.select()`
+ * the way Mongo does — a field the service forgot to project simply is not on
+ * the returned document. Use this whenever the assertion is about what the
+ * service can still see after its own projection.
+ */
+function projectingQuery(rows: Record<string, unknown>[]) {
+  const value: Record<string, jest.Mock> = {};
+  let projection = '';
+  for (const method of ['sort', 'limit']) {
+    value[method] = jest.fn(() => value);
+  }
+  value.select = jest.fn((fields: string) => {
+    projection = fields;
+    return value;
+  });
+  value.lean = jest.fn(async () => {
+    if (!projection) return rows;
+    const keep = new Set(projection.split(/\s+/).filter(Boolean));
+    return rows.map((row) =>
+      Object.fromEntries(
+        Object.entries(row).filter(([key]) => key === '_id' || keep.has(key)),
+      ),
+    );
+  });
+  return value;
+}
+
 describe('QuestTaskCatalogService', () => {
   let service: QuestTaskCatalogService;
   let questModel: { findOne: jest.Mock; findById: jest.Mock };
@@ -234,6 +262,120 @@ describe('QuestTaskCatalogService', () => {
       expect.arrayContaining([
         expect.objectContaining({ task_kind: 'points_threshold_bonus' }),
       ]),
+    );
+  });
+
+  it('does not render the wide banner in a canonical quest brand tile when logo_circle duplicates it', async () => {
+    const questId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    const banner = 'https://media.gogocash.co/offers/traveloka-banner.jpg';
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: questId,
+        status: 'open',
+        reward_model: 'task_v2',
+        config_revision: 8,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [
+          {
+            task_key: 'task_brand_1',
+            task_type: 'brand_purchase',
+            offer: offerId,
+            offer_id: 1,
+            merchant_id: 10,
+            points: 75,
+            sort_order: 0,
+            enabled: true,
+          },
+        ],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      projectingQuery([
+        {
+          _id: offerId,
+          offer_name_display: 'Traveloka',
+          logo_circle: banner,
+          banner,
+          banner_mobile: banner,
+          extra_point: 75,
+        },
+      ]),
+    );
+
+    const result = await service.getPublicCatalog();
+
+    const [task] = result.tasks as { offer?: { logo_uri?: string } }[];
+    expect(task.offer?.logo_uri).not.toBe(banner);
+  });
+
+  it('does not render the wide banner in a legacy fallback brand tile when logo_circle duplicates it', async () => {
+    const questId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    const banner = 'https://media.gogocash.co/offers/agoda-banner.jpg';
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: questId,
+        status: 'scheduled',
+        publication_status: 'published',
+        reward_model: 'legacy_v1',
+        config_revision: 3,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      projectingQuery([
+        {
+          _id: offerId,
+          offer_name_display: 'Agoda',
+          logo_circle: banner,
+          banner,
+          extra_point: 50,
+        },
+      ]),
+    );
+
+    const result = await service.getPublicCatalog();
+
+    const [task] = result.tasks as { offer?: { logo_uri?: string } }[];
+    expect(task.offer?.logo_uri).not.toBe(banner);
+  });
+
+  it('still resolves a genuine square logo_circle that is not a banner copy', async () => {
+    const questId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    questModel.findOne.mockReturnValue(
+      query({
+        _id: questId,
+        status: 'scheduled',
+        publication_status: 'published',
+        reward_model: 'legacy_v1',
+        config_revision: 3,
+        start_date: new Date('2026-07-01T00:00:00.000Z'),
+        end_date: new Date('2099-07-31T23:59:59.999Z'),
+        tasks: [],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      projectingQuery([
+        {
+          _id: offerId,
+          offer_name_display: 'Agoda',
+          logo_circle: 'https://media.gogocash.co/offers/agoda-circle.png',
+          banner: 'https://media.gogocash.co/offers/agoda-banner.jpg',
+          extra_point: 50,
+        },
+      ]),
+    );
+
+    const result = await service.getPublicCatalog();
+
+    const [task] = result.tasks as { offer?: { logo_uri?: string } }[];
+    expect(task.offer?.logo_uri).toBe(
+      'https://media.gogocash.co/offers/agoda-circle.png',
     );
   });
 

@@ -68,6 +68,13 @@ import {
 } from "@/lib/dashboardInsightsBuilder";
 import { tryMockAdminFeaturesRequest } from "@/lib/mockAdminFeatures";
 import { deriveQuestStatus } from "@/lib/questStatus";
+import {
+  APP_OPEN_POPUP_DURATIONS,
+  MAX_APP_OPEN_POPUPS,
+  type AppOpenPopup,
+  type AppOpenPopupDuration,
+  type AppOpenPopupInput,
+} from "@gogocash/contracts";
 
 export type MockApiInput = {
   method: string;
@@ -487,6 +494,43 @@ const mockQuestStore: MockQuest[] = [
     __v: 0,
   },
 ];
+// App-open modal popup set (in-memory replace-set store, mirroring
+// `/admin/app-open-popups` on the real API). Order is array position, 1-based,
+// exactly as the Nest controller assigns it.
+let appOpenPopupSet: AppOpenPopup[] = [];
+
+function normalizeMockAppOpenPopup(
+  raw: unknown,
+  index: number,
+): AppOpenPopup | null {
+  if (!raw || typeof raw !== "object") return null;
+  const input = raw as Partial<AppOpenPopupInput>;
+  const duration = input.duration;
+  if (!APP_OPEN_POPUP_DURATIONS.includes(duration as AppOpenPopupDuration)) {
+    return null;
+  }
+  const str = (value: unknown): string =>
+    typeof value === "string" ? value.trim() : "";
+  const endForever = input.endForever !== false;
+  return {
+    id: str(input.id) || `popup-mock-${index + 1}-${Date.now()}`,
+    order: index + 1,
+    imageDesktop: str(input.imageDesktop),
+    imageMobile: str(input.imageMobile),
+    link: str(input.link),
+    duration: duration as AppOpenPopupDuration,
+    startDate: str(input.startDate),
+    endForever,
+    endDate: endForever ? "" : str(input.endDate),
+    enabled: input.enabled !== false,
+  };
+}
+
+/** Test hook — reset the in-memory popup set between specs. */
+export function __resetAppOpenPopupsForTest(): void {
+  appOpenPopupSet = [];
+}
+
 // V2 policy store — per category, the saved `banner` and `terms` blocks
 // (parsed JSON, as the real backend stores them). A block is only overwritten
 // when the PUT includes it, so saving one block never clobbers the other.
@@ -1480,6 +1524,11 @@ function handleMockGET(
     return ok(mockBannerHomeSmall);
   }
 
+  // Whole set, including disabled and expired — matches the guarded admin GET.
+  if (joined === "admin/app-open-popups") {
+    return ok({ popups: appOpenPopupSet });
+  }
+
   const specificPageBanner = resolveMockSpecificPageBanner(path, joined);
   if (specificPageBanner) {
     return ok(specificPageBanner);
@@ -2103,6 +2152,17 @@ async function handleMockPOST(
       status: "success",
       message: "ok",
       data: { page: 1, limit: 10, count: 0, nextPage: null, data: [] },
+    });
+  }
+
+  // Artwork upload. The mock has no object store, so it hands back a stable
+  // absolute placeholder URL — enough for the admin form to store a real string
+  // on imageDesktop/imageMobile instead of silently dropping the file.
+  if (joined === "admin/app-open-popups/media") {
+    return ok({
+      url: `https://mock.gogocash.local/app-open-popups/${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2, 9)}.png`,
     });
   }
 
@@ -2888,6 +2948,34 @@ async function handleMockPUT(
       datetime_updated: new Date().toISOString(),
     });
     return ok(mockOffers[idx]);
+  }
+
+  // Replace-set save for app-open modal popups. Mirrors the real endpoint's
+  // cap + duration-enum rejection so the admin form's error path is exercised
+  // in mock mode too. MUST stay above the generic `admin/:id` admin-user
+  // updater below, which would otherwise swallow this path and echo the body.
+  if (joined === "admin/app-open-popups") {
+    const raw = (b as { popups?: unknown }).popups;
+    if (!Array.isArray(raw)) {
+      return jsonErr(400, { message: "popups must be an array" });
+    }
+    if (raw.length > MAX_APP_OPEN_POPUPS) {
+      return jsonErr(400, {
+        message: `At most ${MAX_APP_OPEN_POPUPS} app-open popups may be configured.`,
+      });
+    }
+    const normalized: AppOpenPopup[] = [];
+    for (const [index, entry] of raw.entries()) {
+      const popup = normalizeMockAppOpenPopup(entry, index);
+      if (!popup) {
+        return jsonErr(400, {
+          message: `popups[${index}] is invalid: duration must be one of ${APP_OPEN_POPUP_DURATIONS.join(", ")}.`,
+        });
+      }
+      normalized.push(popup);
+    }
+    appOpenPopupSet = normalized;
+    return ok({ popups: appOpenPopupSet });
   }
 
   if (path[0] === "admin" && path.length === 2) {
@@ -3745,12 +3833,13 @@ function requiredWritePermission(
     return "quest:manage";
   }
 
-  // Banners.
+  // Banners (incl. the app-open modal popup set and its artwork upload).
   if (
     joined === "admin/banner-home" ||
     joined === "admin/banner-home-small" ||
     joined === "admin/banner-all-brand-page" ||
-    (p0 === "admin" && p1 === "banner-specific-page")
+    (p0 === "admin" && p1 === "banner-specific-page") ||
+    (p0 === "admin" && p1 === "app-open-popups")
   ) {
     return "banner:manage";
   }

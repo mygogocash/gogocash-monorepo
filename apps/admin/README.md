@@ -344,8 +344,8 @@ interface Session {
 | `/conversion` | `ConversionTable` | Track affiliate conversions |
 | `/banner` | `BannerTable` ×2 | Main homepage carousel + small-banner strip (separate mock APIs) |
 | `/banner/all-brand-page?target=…` | `SpecificPageBannerManager` + `BannerTable` | Separate three-slide carousels for All Brands, All Shops, and Product Discovery; `target` keeps the selected page shareable |
-| `/banner/modal-popups` | `AppOpenPopupSettingsForm` | App-open modal popups |
-| `/banner/popup-history` | `PopupHistoryTable` | Local snapshots of popup configs |
+| `/banner/modal-popups` | `AppOpenPopupSettingsForm` | App-open modal popups — loads/saves `/admin/app-open-popups`, uploads artwork to `/admin/app-open-popups/media` |
+| `/banner/popup-history` | `AppOpenPopupStatusTable` + `BannerInactiveSlotsSection` | Live popup status (showing now / scheduled / ended / disabled) — the API stores the current set only, so there are no past snapshots |
 | `/category` | Category components | Brand category management |
 | `/coupon` | Coupon components | Coupon code management |
 | `/fee` | `FeeForm` | System fee rate configuration |

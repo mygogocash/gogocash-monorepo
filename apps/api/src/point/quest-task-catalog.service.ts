@@ -37,8 +37,11 @@ const ACTIVE_OFFER_FILTER = {
   status: { $nin: ['pending_review', 'rejected'] },
 };
 
+// `banner`/`banner_mobile` are not rendered by the catalog — they are what
+// `resolvePublicOfferLogo` needs to reject a banner duplicated into
+// `logo_circle`. Drop them and a wide cover renders inside a circular tile.
 const CATALOG_OFFER_SELECT =
-  '_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop disabled status extra_point';
+  '_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop banner banner_mobile disabled status extra_point';
 const LEGACY_CATALOG_TASK_LIMIT = 100;
 
 type QuestRecord = Record<string, any>;

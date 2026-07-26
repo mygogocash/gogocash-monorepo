@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   type BannerHomeDocument,
@@ -242,5 +242,58 @@ describe("resolveHomeHeroBanners", () => {
     };
 
     expect(resolveHomeHeroBanners("backend", doc, FIXTURE_BANNERS)).toEqual([]);
+  });
+});
+
+/**
+ * Home banners came out of resolveRemoteImageUri with a hardcoded `undefined`
+ * API base and an `?? String(slot.image)` fallback. Two consequences:
+ *   - a server-relative `image_N` never got a host, so it was unfetchable natively;
+ *   - a ref the resolver deliberately REJECTS (local-media, which the customer app
+ *     cannot stream — it needs AuthAdminGuard) was handed to <Image> verbatim,
+ *     guaranteeing a broken tile. Backend banners carry no bundled `asset`, and
+ *     resolveHeroBannerImageSource prefers imageUri over asset, so the raw string
+ *     also suppressed any fallback the screen might otherwise have used.
+ */
+describe("mapBackendHomeBanners > image ref resolution", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("given a server-relative image ref > then resolves it against the API host", () => {
+    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api.dev.gogocash.co");
+
+    const doc: BannerHomeDocument = {
+      image_1: "/media/banner-home/hero.png",
+      link_1: "/shop/1",
+    };
+
+    expect(mapBackendHomeBanners(doc)[0]?.imageUri).toBe(
+      "https://api.dev.gogocash.co/media/banner-home/hero.png",
+    );
+  });
+
+  it("given an unresolvable image ref > then drops the slot instead of emitting a broken uri", () => {
+    const doc: BannerHomeDocument = {
+      image_1: "local-media:banner-abc123",
+      link_1: "/shop/1",
+      image_2: "https://cdn/b2.png",
+      link_2: "/shop/2",
+    };
+
+    expect(mapBackendHomeBanners(doc)).toEqual([
+      { id: "home-banner-2", href: "/shop/2", placement: "main", imageUri: "https://cdn/b2.png" },
+    ]);
+  });
+
+  it("given a bare Drive id image ref > then routes it to the thumbnail endpoint at hero width", () => {
+    const doc: BannerHomeDocument = {
+      image_1: "12EGxE4BoGdsrwzToHf4LyCDO91ORqhyc",
+      link_1: "/shop/1",
+    };
+
+    expect(mapBackendHomeBanners(doc)[0]?.imageUri).toBe(
+      "https://drive.google.com/thumbnail?id=12EGxE4BoGdsrwzToHf4LyCDO91ORqhyc&sz=w1600",
+    );
   });
 });

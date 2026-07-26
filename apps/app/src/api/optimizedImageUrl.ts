@@ -25,6 +25,12 @@ export const SIDE_BANNER_IMAGE_WIDTH = 800;
 // high-DPR phones (the reported soft banner). 1600 <= 1920 stored, so no upscale.
 export const SHOP_BANNER_IMAGE_WIDTH = HERO_BANNER_IMAGE_WIDTH;
 export const BRAND_LOGO_IMAGE_WIDTH = 320;
+// The app-open popup is a full-bleed launch modal — it fills the viewport on a
+// phone and a large centered card on desktop, so it sits at the hero tier, not
+// the logo tier. Aliasing HERO_BANNER_IMAGE_WIDTH (rather than repeating 1600)
+// means a popup reusing a hero asset resolves to the SAME CDN variant and the
+// same expo-image cache entry instead of forcing a second transform.
+export const APP_OPEN_POPUP_IMAGE_WIDTH = HERO_BANNER_IMAGE_WIDTH;
 
 const DEFAULT_IMAGE_QUALITY = 78;
 const CDN_IMAGE_SEGMENT = "cdn-cgi/image/";

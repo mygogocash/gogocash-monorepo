@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
@@ -158,5 +158,59 @@ describe("Banner API documentation (issue #313)", () => {
   it("describes both persisted banner endpoints as live API targets", () => {
     expect(formUpdateSource).toContain("Live API POST target");
     expect(formUpdateSource).not.toContain("POST target (mock:");
+  });
+});
+
+const popupFormSource = readFileSync(
+  resolve(process.cwd(), "src/components/banner/AppOpenPopupSettingsForm.tsx"),
+  "utf8",
+);
+const popupHistoryPageSource = readFileSync(
+  resolve(
+    process.cwd(),
+    "src/app/(admin)/(others-pages)/banner/popup-history/page.tsx",
+  ),
+  "utf8",
+);
+const modalPopupsPageSource = readFileSync(
+  resolve(
+    process.cwd(),
+    "src/app/(admin)/(others-pages)/banner/modal-popups/page.tsx",
+  ),
+  "utf8",
+);
+
+describe("App-open modal popups are backed by the API, not the browser", () => {
+  it("the settings form persists through the shared admin API client", () => {
+    expect(popupFormSource).toContain("@/lib/appOpenPopupApi");
+    expect(popupFormSource).toContain("saveAdminAppOpenPopups");
+    expect(popupFormSource).toContain("uploadAppOpenPopupMedia");
+  });
+
+  it("no popup surface reads or writes localStorage, and the local prototype store is gone", () => {
+    for (const source of [
+      popupFormSource,
+      popupHistoryPageSource,
+      modalPopupsPageSource,
+    ]) {
+      expect(source).not.toContain("localStorage");
+      expect(source).not.toContain("appOpenPopupStorage");
+      expect(source).not.toContain("MOCK_POPUP_HISTORY_ENTRIES");
+    }
+    expect(existsSync(resolve(process.cwd(), "src/lib/appOpenPopupStorage.ts"))).toBe(
+      false,
+    );
+    expect(
+      existsSync(
+        resolve(process.cwd(), "src/components/banner/PopupHistoryTable.tsx"),
+      ),
+    ).toBe(false);
+  });
+
+  it("the popup-history route no longer promises browser-only snapshots", () => {
+    expect(popupHistoryPageSource).not.toContain("Stored in this browser");
+    expect(popupHistoryPageSource).toContain("<AppOpenPopupStatusTable />");
+    // The route still earns its place: inactive banner slots live here too.
+    expect(popupHistoryPageSource).toContain("<BannerInactiveSlotsSection />");
   });
 });

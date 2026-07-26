@@ -58,6 +58,69 @@ set -a
 source "$ENV_FILE"
 set +a
 
+# ───────────────────────────────────────────────────────────────────────────
+# Cross-environment media guard.
+#
+# ENVIRONMENT defaults to `production` and the env file is a filled-in copy of
+# .env.railway.production.example. If that copy carries STAGING media values,
+# applying it repoints live production media at the staging bucket — and every
+# existing production offer row then resolves against a bucket production does
+# not write to. That is a silent, data-level regression, so it is a hard stop
+# rather than a warning.
+#
+# Scope is deliberately narrow: only the two keys whose misapplication is
+# silent. A wrong NEXT_PUBLIC_API_URL is loud and immediately visible.
+# Override with ALLOW_CROSS_ENV_MEDIA=1 when you genuinely mean it.
+#
+# See knowledge/delivery/media-buckets.md.
+# ───────────────────────────────────────────────────────────────────────────
+check_media_env_match() {
+  [[ "${ALLOW_CROSS_ENV_MEDIA:-0}" == "1" ]] && return 0
+
+  local want_marker other_env
+  if [[ "$ENVIRONMENT" == "production" ]]; then
+    want_marker="production"
+    other_env="staging/preview"
+  else
+    want_marker="staging"
+    other_env="production"
+  fi
+
+  local mismatched=()
+  local key value
+  for key in R2_BUCKET R2_PUBLIC_BASE_URL; do
+    value="${!key:-}"
+    [[ -z "$value" ]] && continue
+
+    local marker=""
+    case "$value" in
+      *catalog-production* | *//media.gogocash.co*) marker="production" ;;
+      *catalog-staging* | *media-staging.gogocash.co*) marker="staging" ;;
+    esac
+
+    # An unrecognised value is not assumed wrong — only a value that clearly
+    # belongs to the OTHER environment is.
+    if [[ -n "$marker" && "$marker" != "$want_marker" ]]; then
+      mismatched+=("$key")
+    fi
+  done
+
+  if [[ ${#mismatched[@]} -gt 0 ]]; then
+    # Names keys only — never values. This function must not leak config.
+    echo "ERROR: refusing to apply $other_env media settings to '$ENVIRONMENT'." >&2
+    echo "       Mismatched key(s): ${mismatched[*]}" >&2
+    echo >&2
+    echo "       $ENV_FILE carries $other_env media values but ENVIRONMENT=$ENVIRONMENT." >&2
+    echo "       Applying this would repoint '$ENVIRONMENT' media at the wrong bucket," >&2
+    echo "       breaking every already-stored media reference in that environment." >&2
+    echo "       See knowledge/delivery/media-buckets.md." >&2
+    echo >&2
+    echo "       Fix the value(s), or set RAILWAY_ENVIRONMENT to the environment they" >&2
+    echo "       belong to. Deliberate override: ALLOW_CROSS_ENV_MEDIA=1" >&2
+    exit 1
+  fi
+}
+
 set_var() {
   local service="$1" key="$2"
   local value="${!key:-}"
@@ -79,6 +142,10 @@ set_var() {
 echo "== GoGoCash Railway secrets apply =="
 echo "   project=$PROJECT env=$ENVIRONMENT file=$ENV_FILE dry_run=$DRY_RUN"
 echo
+
+# Runs before any write, and in --dry-run too — catching this at apply time
+# would already be too late.
+check_media_env_match
 
 # ───────────────────────────────────────────────────────────────────────────
 # gogocash-api  (NestJS)

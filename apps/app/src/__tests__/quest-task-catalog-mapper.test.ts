@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   mapQuestTaskCatalog,
@@ -168,5 +168,56 @@ describe("mapQuestTaskCatalog", () => {
         tasks: [{ task_key: "missing-required-fields" }],
       }),
     ).toBeNull();
+  });
+});
+
+/**
+ * The quest catalog's `logo_uri` is produced by the SAME API helper that feeds
+ * shop cards (apps/api/src/point/quest-task-catalog.service.ts calls
+ * resolvePublicOfferLogo, exactly like the offer catalog does). Shop cards
+ * resolve that ref against the API host (see resolveLogo in api/catalogMapper),
+ * so a server-relative ref becomes absolute there. The quest mapper passed a
+ * hardcoded `undefined` base, so the identical ref stayed host-less and was
+ * unfetchable on native. Same input shape must resolve the same way.
+ */
+describe("mapQuestTaskCatalog > offer logo host resolution", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("given a server-relative logo_uri > then resolves it against the API host", () => {
+    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api.dev.gogocash.co");
+
+    const catalog = mapQuestTaskCatalog({
+      ...catalogPayload,
+      tasks: [
+        {
+          task_key: "klook",
+          task_kind: "brand_purchase",
+          points: 50,
+          sort_order: 10,
+          wording_en: "Shop with Klook",
+          wording_th: "ช้อปกับ Klook",
+          offer: {
+            id: "offer-klook",
+            name: "Klook Travel",
+            logo_uri: "/media/brands/klook.png",
+          },
+        },
+      ],
+    });
+
+    expect(catalog?.rows[0].logoUri).toBe(
+      "https://api.dev.gogocash.co/media/brands/klook.png",
+    );
+  });
+
+  it("given an absolute logo_uri > then leaves the host alone", () => {
+    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api.dev.gogocash.co");
+
+    const catalog = mapQuestTaskCatalog(catalogPayload);
+    const brandRow = catalog?.rows.find((row) => row.taskKey === "klook");
+
+    expect(brandRow?.logoUri).toBe("https://cdn.example/klook.png");
   });
 });
