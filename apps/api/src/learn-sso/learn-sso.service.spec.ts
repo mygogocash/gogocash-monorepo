@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ForbiddenException,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHash } from 'crypto';
@@ -25,6 +26,7 @@ function makeService() {
   };
   const sessionModel = {
     create: jest.fn(),
+    deleteMany: jest.fn(),
     findOne: jest.fn(),
     findOneAndDelete: jest.fn(),
   };
@@ -54,6 +56,19 @@ function makeService() {
   };
 }
 
+type WalletCacheEntry = { expiresAt: number; value: Promise<unknown> };
+
+function walletCacheOf(service: LearnSsoService) {
+  return Reflect.get(service, 'walletCache') as Map<string, WalletCacheEntry>;
+}
+
+function cachedWalletSummary(service: LearnSsoService, userId: string) {
+  const load = Reflect.get(service, 'getCachedWalletSummary') as (
+    userId: string,
+  ) => Promise<unknown>;
+  return load.call(service, userId);
+}
+
 function issuedCredential(
   service: LearnSsoService,
   scope: 'code' | 'logout' | 'session',
@@ -64,17 +79,36 @@ function issuedCredential(
   return factory.call(service, scope);
 }
 
+async function expectLearnSsoUnavailable(service: LearnSsoService) {
+  await expect(
+    service.authorize(
+      { sub: new Types.ObjectId().toString() },
+      {
+        state: 'state-state-state-state',
+        codeChallenge: CHALLENGE,
+        redirectUri: CALLBACK,
+      },
+    ),
+  ).rejects.toBeInstanceOf(ServiceUnavailableException);
+}
+
 describe('LearnSsoService', () => {
   const priorAllowlist = process.env.LEARN_SSO_REDIRECT_URIS;
   const priorAppEnvironment = process.env.APP_ENV;
   const priorRailwayEnvironment = process.env.RAILWAY_ENVIRONMENT;
   const priorRailwayName = process.env.RAILWAY_ENVIRONMENT_NAME;
   const priorSecret = process.env.LEARN_SSO_SERVER_SECRET;
+  const priorGogocashEnvironment = process.env.GOGOCASH_ENV;
+  const priorNodeEnvironment = process.env.NODE_ENV;
 
+  // Reset every environment variable Learn SSO reads before each test, so a
+  // test that fails mid-way cannot leak a hosted identity into the next one.
   beforeEach(() => {
     jest.clearAllMocks();
     process.env.LEARN_SSO_REDIRECT_URIS = CALLBACK;
+    process.env.NODE_ENV = 'test';
     delete process.env.APP_ENV;
+    delete process.env.GOGOCASH_ENV;
     delete process.env.RAILWAY_ENVIRONMENT;
     delete process.env.RAILWAY_ENVIRONMENT_NAME;
     delete process.env.LEARN_SSO_SERVER_SECRET;
@@ -85,6 +119,8 @@ describe('LearnSsoService', () => {
   afterAll(() => {
     process.env.LEARN_SSO_REDIRECT_URIS = priorAllowlist;
     process.env.APP_ENV = priorAppEnvironment;
+    process.env.GOGOCASH_ENV = priorGogocashEnvironment;
+    process.env.NODE_ENV = priorNodeEnvironment;
     process.env.RAILWAY_ENVIRONMENT = priorRailwayEnvironment;
     process.env.RAILWAY_ENVIRONMENT_NAME = priorRailwayName;
     process.env.LEARN_SSO_SERVER_SECRET = priorSecret;
@@ -151,34 +187,62 @@ describe('LearnSsoService', () => {
     expect(codeModel.create).not.toHaveBeenCalled();
   });
 
-  it('fails startup closed when production has no exact redirect allowlist', () => {
-    const priorNodeEnv = process.env.NODE_ENV;
+  it('disables Learn SSO without crashing when production has no exact redirect allowlist', async () => {
     process.env.NODE_ENV = 'production';
     delete process.env.LEARN_SSO_REDIRECT_URIS;
     const { service } = makeService();
 
-    expect(() => service.onModuleInit()).toThrow(
+    expect(() => service.onModuleInit()).not.toThrow();
+    expect(service.configurationFailure()).toContain(
       'LEARN_SSO_REDIRECT_URIS must contain at least one exact HTTPS callback URL.',
     );
-    process.env.NODE_ENV = priorNodeEnv;
-    process.env.LEARN_SSO_REDIRECT_URIS = CALLBACK;
+    await expectLearnSsoUnavailable(service);
   });
 
-  it('requires the canonical callback and a strong secret in preview', () => {
+  it('disables Learn SSO when preview has a non-canonical callback or a weak secret', async () => {
     process.env.APP_ENV = 'preview';
     process.env.LEARN_SSO_SERVER_SECRET = 's'.repeat(32);
     process.env.LEARN_SSO_REDIRECT_URIS =
       'https://learn.gogocash.co/auth/learn/callback';
-    const { service } = makeService();
-    expect(() => service.onModuleInit()).toThrow(
+    const wrongCallback = makeService().service;
+    expect(() => wrongCallback.onModuleInit()).not.toThrow();
+    expect(wrongCallback.configurationFailure()).toContain(
       'must equal the canonical preview callback',
     );
+    await expectLearnSsoUnavailable(wrongCallback);
 
     process.env.LEARN_SSO_REDIRECT_URIS = CALLBACK;
     delete process.env.LEARN_SSO_SERVER_SECRET;
-    expect(() => service.onModuleInit()).toThrow(
+    const weakSecret = makeService().service;
+    expect(() => weakSecret.onModuleInit()).not.toThrow();
+    expect(weakSecret.configurationFailure()).toContain(
       'LEARN_SSO_SERVER_SECRET must be at least 32 characters',
     );
+    await expectLearnSsoUnavailable(weakSecret);
+  });
+
+  it('boots on an unrecognized Railway environment name instead of killing the API', async () => {
+    process.env.RAILWAY_ENVIRONMENT_NAME = 'dev';
+    delete process.env.LEARN_SSO_REDIRECT_URIS;
+    const { service } = makeService();
+
+    expect(() => service.onModuleInit()).not.toThrow();
+    expect(service.configurationFailure()).toContain(
+      'cannot identify this hosted Railway environment',
+    );
+    await expectLearnSsoUnavailable(service);
+
+    process.env.LEARN_SSO_REDIRECT_URIS = CALLBACK;
+  });
+
+  it('reports no configuration failure once the hosted allowlist and secret are correct', () => {
+    process.env.RAILWAY_ENVIRONMENT_NAME = 'preview';
+    process.env.LEARN_SSO_SERVER_SECRET = 's'.repeat(32);
+    process.env.LEARN_SSO_REDIRECT_URIS = CALLBACK;
+    const { service } = makeService();
+
+    expect(() => service.onModuleInit()).not.toThrow();
+    expect(service.configurationFailure()).toBeNull();
   });
 
   it('atomically consumes a valid code and stores only a session-token hash', async () => {
@@ -349,6 +413,71 @@ describe('LearnSsoService', () => {
     expect(withdrawService.checkWithdraw).toHaveBeenCalledTimes(1);
   });
 
+  it('caches only the withdrawable balance, never the conversion list', async () => {
+    const { service, withdrawService } = makeService();
+    const conversions = Array.from({ length: 1_000 }, (_, index) => ({
+      _id: `conversion-${index}`,
+      offer: { name: 'Shopee' },
+      payout: 12.5,
+    }));
+    withdrawService.checkWithdraw.mockResolvedValue({
+      netAmountTHB: '42.00',
+      totalPayoutTHB: 99,
+      data: conversions,
+      fee: { fee_withdraw_thb: 20 },
+    });
+
+    const summary = await cachedWalletSummary(service, 'member-1');
+    const entry = walletCacheOf(service).get('member-1');
+    const cached = await entry?.value;
+
+    expect(summary).toEqual({ netAmountTHB: '42.00' });
+    expect(cached).toEqual({ netAmountTHB: '42.00' });
+    expect(cached).not.toHaveProperty('data');
+    expect(JSON.stringify(cached)).not.toContain('conversion-0');
+  });
+
+  it('dedupes concurrent wallet lookups for the same member', async () => {
+    const { service, withdrawService } = makeService();
+    let settle: (value: unknown) => void = () => {};
+    withdrawService.checkWithdraw.mockReturnValue(
+      new Promise((resolve) => {
+        settle = resolve;
+      }),
+    );
+
+    const first = cachedWalletSummary(service, 'member-2');
+    const second = cachedWalletSummary(service, 'member-2');
+    settle({ netAmountTHB: '9.00', data: [{ _id: 'conversion-a' }] });
+
+    await expect(first).resolves.toEqual({ netAmountTHB: '9.00' });
+    await expect(second).resolves.toEqual({ netAmountTHB: '9.00' });
+    await expect(cachedWalletSummary(service, 'member-2')).resolves.toEqual({
+      netAmountTHB: '9.00',
+    });
+    expect(withdrawService.checkWithdraw).toHaveBeenCalledTimes(1);
+  });
+
+  it('sweeps expired wallet entries instead of waiting for the size cap', async () => {
+    const { service, withdrawService } = makeService();
+    const walletCache = walletCacheOf(service);
+    walletCache.set('lapsed-member', {
+      expiresAt: Date.now() - 1,
+      value: Promise.resolve({ netAmountTHB: '1.00' }),
+    });
+    walletCache.set('live-member', {
+      expiresAt: Date.now() + 45_000,
+      value: Promise.resolve({ netAmountTHB: '2.00' }),
+    });
+    withdrawService.checkWithdraw.mockResolvedValue({ netAmountTHB: '3.00' });
+
+    await cachedWalletSummary(service, 'arriving-member');
+
+    expect(walletCache.has('lapsed-member')).toBe(false);
+    expect(walletCache.has('live-member')).toBe(true);
+    expect(walletCache.has('arriving-member')).toBe(true);
+  });
+
   it('keeps the wallet cache bounded and evicts its least recently used entry', async () => {
     const { service, withdrawService } = makeService();
     const walletCache = Reflect.get(service, 'walletCache') as Map<
@@ -375,6 +504,45 @@ describe('LearnSsoService', () => {
     expect(walletCache.has('user-0')).toBe(true);
     expect(walletCache.has('user-1')).toBe(false);
     expect(walletCache.has('new-user')).toBe(true);
+  });
+
+  it('revokes every Learn session a user holds so customer-app logout ends them', async () => {
+    const { service, sessionModel } = makeService();
+    const userId = new Types.ObjectId();
+    sessionModel.deleteMany.mockResolvedValue({ deletedCount: 3 });
+
+    await expect(
+      service.revokeAllSessionsForUser(userId.toString()),
+    ).resolves.toBe(3);
+    expect(sessionModel.deleteMany).toHaveBeenCalledWith({ user_id: userId });
+  });
+
+  it('skips the bulk revoke for an unusable id', async () => {
+    const { service, sessionModel } = makeService();
+    await expect(service.revokeAllSessionsForUser('  ')).resolves.toBe(0);
+    await expect(
+      service.revokeAllSessionsForUser('not-an-object-id'),
+    ).resolves.toBe(0);
+    expect(sessionModel.deleteMany).not.toHaveBeenCalled();
+  });
+
+  // Every other entry point fails closed by refusing to GRANT access. Revocation
+  // is the inverse: refusing it would keep live Learn sessions alive precisely
+  // when someone is trying to end them, and they would resume working the moment
+  // the configuration was repaired. Revoking must always be permitted.
+  it('still revokes sessions while Learn SSO is disabled by bad configuration', async () => {
+    process.env.NODE_ENV = 'production';
+    delete process.env.LEARN_SSO_REDIRECT_URIS;
+    const userId = new Types.ObjectId();
+    const { service, sessionModel } = makeService();
+    service.onModuleInit();
+    sessionModel.deleteMany.mockResolvedValue({ deletedCount: 2 });
+
+    expect(service.configurationFailure()).not.toBeNull();
+    await expect(
+      service.revokeAllSessionsForUser(userId.toString()),
+    ).resolves.toBe(2);
+    expect(sessionModel.deleteMany).toHaveBeenCalledWith({ user_id: userId });
   });
 
   it('revokes the exact Learn session before minting a one-time logout grant', async () => {

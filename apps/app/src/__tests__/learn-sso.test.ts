@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 import {
@@ -11,10 +14,16 @@ import {
   normalizeLearnReturnTo,
   parseLearnSsoLogoutRequest,
   parseLearnSsoRequest,
+  resolveLearnSsoLogoutReturn,
   savePendingLearnSsoRequest,
   takePendingLearnSsoRequest,
 } from "@mobile/auth/learnSso";
 import { sanitizeCallbackPath } from "@mobile/auth/routeGuard";
+
+const testDir = path.dirname(fileURLToPath(import.meta.url));
+const mobileRoot = path.resolve(testDir, "../..");
+const readMobileFile = (relativePath: string) =>
+  fs.readFileSync(path.join(mobileRoot, relativePath), "utf8");
 
 const LEARN_ORIGIN = "https://learn-preview.gogocash.co";
 const CALLBACK = `${LEARN_ORIGIN}/auth/learn/callback`;
@@ -199,6 +208,86 @@ describe("Learn SSO customer handoff", () => {
     expect(clearSession).toHaveBeenCalledTimes(1);
   });
 
+  // Learn revokes its own session and deletes both cookies BEFORE redirecting the
+  // browser here, so by the time the app runs, logout has already happened from
+  // the customer's point of view. A failed consume must therefore still land them
+  // back on the validated returnTo instead of the "Connection failed" dead end —
+  // and the failure must be reported, never swallowed.
+  it("returns the customer to the validated Learn target when the grant cannot be consumed", async () => {
+    const request = {
+      state: "l".repeat(43),
+      returnTo: `${LEARN_ORIGIN}/?loggedOut=1`,
+    };
+    const clearSession = vi.fn(async () => {});
+    const onFailure = vi.fn();
+    const failure = new Error("Session store unavailable");
+
+    await expect(
+      resolveLearnSsoLogoutReturn({
+        clearSession,
+        consume: async () => {
+          throw failure;
+        },
+        onFailure,
+        request,
+      }),
+    ).resolves.toBe(request.returnTo);
+    expect(onFailure).toHaveBeenCalledWith(failure);
+    expect(clearSession).not.toHaveBeenCalled();
+  });
+
+  it("falls back to the request's returnTo, never a target named by the response", async () => {
+    const request = {
+      state: "l".repeat(43),
+      returnTo: `${LEARN_ORIGIN}/?loggedOut=1`,
+    };
+    const clearSession = vi.fn(async () => {});
+    const onFailure = vi.fn();
+
+    await expect(
+      resolveLearnSsoLogoutReturn({
+        clearSession,
+        consume: async () => ({
+          approved: true as const,
+          returnTo: "https://attacker.test/steal",
+        }),
+        onFailure,
+        request,
+      }),
+    ).resolves.toBe(request.returnTo);
+    expect(clearSession).not.toHaveBeenCalled();
+    expect(onFailure).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears the session and reports nothing when the grant is consumed", async () => {
+    const request = {
+      state: "l".repeat(43),
+      returnTo: `${LEARN_ORIGIN}/?loggedOut=1`,
+    };
+    const clearSession = vi.fn(async () => {});
+    const onFailure = vi.fn();
+
+    await expect(
+      resolveLearnSsoLogoutReturn({
+        clearSession,
+        consume: async () => ({
+          approved: true as const,
+          returnTo: request.returnTo,
+        }),
+        onFailure,
+        request,
+      }),
+    ).resolves.toBe(request.returnTo);
+    expect(clearSession).toHaveBeenCalledTimes(1);
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+
+  it("wires the handoff screen to the reporting logout fallback", () => {
+    const screen = readMobileFile("src/screens/CustomerLearnSsoScreen.tsx");
+    expect(screen).toContain("resolveLearnSsoLogoutReturn");
+    expect(screen).toContain("captureHandledException");
+  });
+
   it("normalizes browser locales to the supported Learn languages", () => {
     expect(normalizeLearnLocale("th-TH")).toBe("th");
     expect(normalizeLearnLocale("zh-Hant-TW")).toBe("en");
@@ -208,5 +297,25 @@ describe("Learn SSO customer handoff", () => {
   it("allows login to resume only at the internal customer handoff route", () => {
     expect(sanitizeCallbackPath("/learn-sso")).toBe("/learn-sso");
     expect(sanitizeCallbackPath("//evil.test/learn-sso")).toBe("/");
+  });
+});
+
+// Railway injects a service variable into the build only when the Dockerfile
+// declares a matching ARG. Without one, `expo export` inlines `undefined` and
+// the documented EXPO_PUBLIC_LEARN_URL override is silently discarded, leaving
+// getConfiguredLearnOrigin()'s environment guess unoverridable in the hosted
+// web build.
+describe("Learn SSO web deployment wiring", () => {
+  it("passes the Learn origin override into the Railway Expo web export", () => {
+    const dockerfile = readMobileFile("Dockerfile.web.railway");
+
+    expect(dockerfile).toContain("ARG EXPO_PUBLIC_LEARN_URL");
+    expect(dockerfile).toContain(
+      "EXPO_PUBLIC_LEARN_URL=$EXPO_PUBLIC_LEARN_URL",
+    );
+  });
+
+  it("documents the override in the app env example", () => {
+    expect(readMobileFile(".env.example")).toContain("EXPO_PUBLIC_LEARN_URL=");
   });
 });

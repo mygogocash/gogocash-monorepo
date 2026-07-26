@@ -26,6 +26,17 @@ COPY packages/brand-shell ./packages/brand-shell
 
 ARG PAYLOAD_PUBLIC_SERVER_URL
 ENV PAYLOAD_PUBLIC_SERVER_URL=$PAYLOAD_PUBLIC_SERVER_URL
+
+# next.config.ts evaluates the security headers at build time and Next bakes
+# them into routes-manifest.json, so these three cannot be supplied at runtime:
+# without them the image ships hosted=false — no HSTS, and localhost in the CSP.
+ARG GOGOCASH_ENV
+ENV GOGOCASH_ENV=$GOGOCASH_ENV
+ARG GOGOCASH_API_URL
+ENV GOGOCASH_API_URL=$GOGOCASH_API_URL
+ARG GOGOCASH_CUSTOMER_ORIGIN
+ENV GOGOCASH_CUSTOMER_ORIGIN=$GOGOCASH_CUSTOMER_ORIGIN
+
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
 

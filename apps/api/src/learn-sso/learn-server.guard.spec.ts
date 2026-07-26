@@ -1,4 +1,8 @@
-import { ExecutionContext, UnauthorizedException } from '@nestjs/common';
+import {
+  ExecutionContext,
+  ForbiddenException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 
 import {
   configuredLearnServerSecret,
@@ -33,7 +37,7 @@ describe('LearnServerGuard', () => {
     ).toBe(true);
     expect(() =>
       guard.canActivate(context({ [LEARN_SERVER_HEADER]: 'x'.repeat(32) })),
-    ).toThrow(UnauthorizedException);
+    ).toThrow(ForbiddenException);
   });
 
   it('fails closed when a hosted environment has no strong shared secret', () => {
@@ -51,5 +55,26 @@ describe('LearnServerGuard', () => {
     expect(() => configuredLearnServerSecret()).toThrow(
       'LEARN_SSO_SERVER_SECRET must be at least 32 characters',
     );
+  });
+
+  it('reports a misconfigured secret as 503, not as a caller authentication failure', () => {
+    process.env.APP_ENV = 'preview';
+    delete process.env.LEARN_SSO_SERVER_SECRET;
+    const guard = new LearnServerGuard();
+
+    expect(() =>
+      guard.canActivate(context({ [LEARN_SERVER_HEADER]: 's'.repeat(32) })),
+    ).toThrow(ServiceUnavailableException);
+  });
+
+  it('reports an unrecognized hosted environment as 503 instead of a raw 500', () => {
+    delete process.env.APP_ENV;
+    process.env.RAILWAY_ENVIRONMENT_NAME = 'dev';
+    const guard = new LearnServerGuard();
+
+    expect(() =>
+      guard.canActivate(context({ [LEARN_SERVER_HEADER]: 's'.repeat(32) })),
+    ).toThrow(ServiceUnavailableException);
+    delete process.env.RAILWAY_ENVIRONMENT_NAME;
   });
 });

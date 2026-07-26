@@ -3,8 +3,9 @@ import { timingSafeEqual } from 'crypto';
 import {
   CanActivate,
   ExecutionContext,
+  ForbiddenException,
   Injectable,
-  UnauthorizedException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 
 import { resolveHostedLearnEnvironment } from './learn-sso-environment';
@@ -38,9 +39,23 @@ export class LearnServerGuard implements CanActivate {
     }>();
     const raw = request.headers?.[LEARN_SERVER_HEADER];
     const presented = (Array.isArray(raw) ? raw[0] : raw)?.trim() ?? '';
-    const expected = configuredLearnServerSecret();
+    // A missing or unresolvable server secret is our misconfiguration, not the
+    // caller's failure to authenticate. Surfacing it as 401 makes the CMS treat
+    // it as an expired user session and delete valid Learn cookies.
+    let expected: string;
+    try {
+      expected = configuredLearnServerSecret();
+    } catch {
+      throw new ServiceUnavailableException(
+        'Learn Center sign-in is temporarily unavailable.',
+      );
+    }
+    // 403, not 401: this credential identifies the calling *server*, not an end
+    // user. A 401 here is indistinguishable from "this member's session
+    // expired", which makes the CMS delete every reader's session cookie during
+    // a secret rotation. LearnSessionGuard owns 401.
     if (!this.safeEqual(presented, expected)) {
-      throw new UnauthorizedException('Learn server authentication failed.');
+      throw new ForbiddenException('Learn server authentication failed.');
     }
     return true;
   }

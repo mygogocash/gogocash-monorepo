@@ -28,26 +28,39 @@ describe('Learn CMS readiness', () => {
     process.env.LEARN_SSO_SERVER_SECRET = prior.secret
   })
 
-  it('reports ready only when the complete hosted SSO configuration is valid', async () => {
+  it('reports ready when the complete hosted SSO configuration is valid', async () => {
     const response = health()
 
     expect(response.status).toBe(200)
     await expect(response.json()).resolves.toMatchObject({
       ok: true,
       service: '@gogocash/cms',
+      learnSso: 'ready',
     })
   })
 
-  it('fails readiness without exposing the missing secret to the caller', async () => {
+  // Railway gates the deploy on this path. The Learn content site serves fine
+  // without SSO, so a missing SSO variable must not fail the container
+  // healthcheck and roll back the whole site — it is reported, not fatal.
+  it('stays healthy but reports the SSO fault when configuration is incomplete', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     delete process.env.LEARN_SSO_SERVER_SECRET
     const response = health()
 
-    expect(response.status).toBe(503)
+    expect(response.status).toBe(200)
     await expect(response.json()).resolves.toEqual({
-      ok: false,
+      ok: true,
       service: '@gogocash/cms',
-      status: 'configuration-error',
+      learnSso: 'configuration-error',
     })
+  })
+
+  it('never leaks the underlying configuration message to the caller', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    delete process.env.LEARN_SSO_SERVER_SECRET
+    const body = JSON.stringify(await health().json())
+
+    expect(body).not.toContain('LEARN_SSO_SERVER_SECRET')
+    expect(body).not.toContain('32 characters')
   })
 })

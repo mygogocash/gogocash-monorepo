@@ -208,6 +208,7 @@ railway variables --set 'EXPO_PUBLIC_API_URL=https://api-staging.gogocash.co' --
 railway variables --set 'EXPO_PUBLIC_APP_ENV=staging' --service app-web
 railway variables --set 'EXPO_PUBLIC_ACCOUNT_DATA_SOURCE=backend' --service app-web
 railway variables --set 'EXPO_PUBLIC_FRONTEND_URL=https://app-staging.gogocash.co' --service app-web
+railway variables --set 'EXPO_PUBLIC_LEARN_URL=https://learn-preview.gogocash.co' --service app-web
 # LINE Login channel 2008237916 / LIFF 2008237916-KY5oR5mW — if still "Developing",
 # non-Tester users get 400 on access.line.me. Publish channel + LIFF for public QA:
 # docs/line-login-channel.md (#382)

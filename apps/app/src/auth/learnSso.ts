@@ -189,6 +189,39 @@ export async function completeLearnSsoLogout({
   return request.returnTo;
 }
 
+/**
+ * Resolve where to send the browser after a Learn-initiated logout.
+ *
+ * Learn revokes its own session and deletes both cookies BEFORE redirecting to
+ * /learn-sso?action=logout, so by the time this runs the customer is already
+ * logged out of Learn. A failed consume (expired app session -> 401/403, network
+ * blip, unbound grant response) must therefore still land them on the returnTo
+ * that `parseLearnSsoLogoutRequest` already validated against the Learn origin —
+ * stranding them on the handoff error screen would be a dead end with no way
+ * back. The failure is handed to `onFailure` for telemetry, never swallowed.
+ *
+ * Falling back to `request.returnTo` (not `response.returnTo`) is what keeps the
+ * failure path safe: the response is untrusted when it failed validation.
+ */
+export async function resolveLearnSsoLogoutReturn({
+  clearSession,
+  consume,
+  onFailure,
+  request,
+}: {
+  clearSession: () => Promise<void>;
+  consume: (request: LearnSsoLogoutRequest) => Promise<LearnSsoLogoutResponse>;
+  onFailure: (error: unknown) => void;
+  request: LearnSsoLogoutRequest;
+}): Promise<string> {
+  try {
+    return await completeLearnSsoLogout({ clearSession, consume, request });
+  } catch (error) {
+    onFailure(error);
+    return request.returnTo;
+  }
+}
+
 export function normalizeLearnLocale(value: string | undefined): "en" | "th" {
   const language = value?.trim().toLowerCase().split("-")[0];
   return language === "th" ? "th" : "en";

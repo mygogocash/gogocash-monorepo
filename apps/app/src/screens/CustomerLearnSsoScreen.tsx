@@ -7,11 +7,11 @@ import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import {
   buildLearnSsoReturnUrl,
-  completeLearnSsoLogout,
   isValidLearnSsoAuthorizeResponse,
   normalizeLearnLocale,
   parseLearnSsoRequest,
   parseLearnSsoLogoutRequest,
+  resolveLearnSsoLogoutReturn,
   savePendingLearnSsoRequest,
   takePendingLearnSsoRequest,
   type LearnSsoAuthorizeResponse,
@@ -22,6 +22,7 @@ import { ApiError } from "@mobile/api/client";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { getMobileEnv } from "@mobile/config/env";
+import { captureHandledException } from "@mobile/observability/client";
 
 type HandoffState = "pending" | "error";
 
@@ -70,24 +71,30 @@ export function CustomerLearnSsoScreen() {
           setHandoffState("error");
           return;
         }
-        try {
-          const env = getMobileEnv();
-          const client = await getSharedMobileApiClient(env.apiUrl);
-          if (!client) throw new Error("Session store unavailable");
-          const returnTo = await completeLearnSsoLogout({
-            clearSession: clearMobileAppSession,
-            consume: (request) =>
-              client.post<LearnSsoLogoutResponse>(
-                "/auth/learn-sso/logout/consume",
-                request,
-              ),
-            request: logoutRequest,
-          });
-          if (cancelled) return;
-          window.location.replace(returnTo);
-        } catch {
-          if (!cancelled) setHandoffState("error");
-        }
+        // Learn already destroyed its session before redirecting here, so a
+        // failed consume still ends with the customer back on the validated
+        // returnTo rather than the "Connection failed" dead end. The failure is
+        // reported, not swallowed.
+        const returnTo = await resolveLearnSsoLogoutReturn({
+          clearSession: clearMobileAppSession,
+          consume: async (request) => {
+            const env = getMobileEnv();
+            const client = await getSharedMobileApiClient(env.apiUrl);
+            if (!client) throw new Error("Session store unavailable");
+            return client.post<LearnSsoLogoutResponse>(
+              "/auth/learn-sso/logout/consume",
+              request,
+            );
+          },
+          onFailure: (error) =>
+            captureHandledException(error, {
+              feature: "learn-sso",
+              step: "logout-consume",
+            }),
+          request: logoutRequest,
+        });
+        if (cancelled) return;
+        window.location.replace(returnTo);
         return;
       }
 

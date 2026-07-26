@@ -8,6 +8,7 @@ import {
   learnSsoOrigin,
   normalizeLearnReturnTo,
   pkceChallenge,
+  privateCookie,
   safeEquals,
   learnSsoHandoffUrl,
 } from './learnSso'
@@ -97,6 +98,52 @@ describe('Learn SSO helpers', () => {
     expect(learnSsoCookies.session).toBe('__Host-gogocash_learn_session')
   })
 
+  // The state and verifier cookies carry the CSRF and PKCE binding. Without the
+  // __Host- prefix any sibling *.gogocash.co origin can plant them with
+  // Domain=gogocash.co and defeat the callback's binding checks.
+  it('host-locks every SSO handshake cookie in hosted environments', () => {
+    expect(learnSsoCookies.state).toBe('__Host-gogocash_learn_sso_state')
+    expect(learnSsoCookies.verifier).toBe('__Host-gogocash_learn_sso_verifier')
+    expect(learnSsoCookies.returnTo).toBe('__Host-gogocash_learn_sso_return')
+    expect(learnSsoCookies.checked).toBe('__Host-gogocash_learn_sso_checked')
+  })
+
+  it('drops the __Host- prefix locally, where cookies cannot be Secure', () => {
+    process.env.GOGOCASH_ENV = 'local'
+    process.env.PAYLOAD_PUBLIC_SERVER_URL = 'http://localhost:3002'
+    process.env.GOGOCASH_CUSTOMER_ORIGIN = 'http://localhost:8081'
+    process.env.GOGOCASH_API_URL = 'http://localhost:8080'
+
+    expect(learnSsoCookies.session).toBe('gogocash_learn_session')
+    expect(learnSsoCookies.state).toBe('gogocash_learn_sso_state')
+    expect(learnSsoCookies.verifier).toBe('gogocash_learn_sso_verifier')
+  })
+
+  // A __Host- cookie is rejected by the browser unless it is Secure and
+  // Path=/, so these flags are load-bearing, not cosmetic. httpOnly keeps the
+  // session token out of document.cookie under the shipped 'unsafe-inline' CSP.
+  it('marks private cookies httpOnly, Secure, SameSite=lax and Path=/', () => {
+    const cookie = privateCookie(600)
+
+    expect(cookie.httpOnly).toBe(true)
+    expect(cookie.secure).toBe(true)
+    expect(cookie.sameSite).toBe('lax')
+    expect(cookie.path).toBe('/')
+    expect(cookie.maxAge).toBe(600)
+  })
+
+  it('still marks cookies httpOnly and SameSite=lax when running locally', () => {
+    process.env.GOGOCASH_ENV = 'local'
+    process.env.PAYLOAD_PUBLIC_SERVER_URL = 'http://localhost:3002'
+    process.env.GOGOCASH_CUSTOMER_ORIGIN = 'http://localhost:8081'
+    process.env.GOGOCASH_API_URL = 'http://localhost:8080'
+    const cookie = privateCookie(600)
+
+    expect(cookie.httpOnly).toBe(true)
+    expect(cookie.sameSite).toBe('lax')
+    expect(cookie.secure).toBe(false)
+  })
+
   it('preserves the session on rate limits and server errors, but expires it on auth failure', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(null, { status: 429 })))
     await expect(fetchLearnProfile('token')).rejects.toMatchObject({
@@ -105,6 +152,14 @@ describe('Learn SSO helpers', () => {
 
     vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(null, { status: 401 })))
     await expect(fetchLearnProfile('token')).resolves.toBeNull()
+  })
+
+  // 401 means the member's session is gone; 403 means OUR server credential was
+  // rejected. Collapsing them made a mid-rotation secret mismatch look like mass
+  // session expiry, deleting every signed-in reader's cookie.
+  it('treats a rejected server credential as an outage, not as an expired session', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(null, { status: 403 })))
+    await expect(fetchLearnProfile('token')).rejects.toMatchObject({ status: 403 })
   })
 
   it('sends the server credential on profile reads', async () => {

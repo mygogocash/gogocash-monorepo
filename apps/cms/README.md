@@ -47,7 +47,9 @@ Stable re-import key: `gitbookPageId`. Thai children get `-th` article slugs; lo
 - Config: `apps/cms/railway.json` — sleep off, 1 replica, health `/health`
 - Required vars: `DATABASE_URI`, `PAYLOAD_SECRET`, `PAYLOAD_PUBLIC_SERVER_URL=https://learn.gogocash.co`, `GOGOCASH_ENV=production`, `GOGOCASH_CUSTOMER_ORIGIN=https://gogocash.co`, `GOGOCASH_API_URL=https://api.gogocash.co`, and the server-only `LEARN_SSO_SERVER_SECRET` (32+ characters, matching the API service).
 - Preview uses `GOGOCASH_ENV=preview`, `https://learn-preview.gogocash.co`, `https://preview.gogocash.co`, and `https://api-preview.gogocash.co`.
-- The API must allowlist the exact callback in `LEARN_SSO_REDIRECT_URIS` (for example `https://learn-preview.gogocash.co/auth/learn/callback`).
+- **`GOGOCASH_ENV`, `GOGOCASH_API_URL` and `GOGOCASH_CUSTOMER_ORIGIN` must exist at _build_ time**, not only at runtime. `next.config.ts` evaluates the security headers while `next build` runs and Next bakes them into `routes-manifest.json`, so a runtime-only value cannot change them; they are declared as `ARG`s in `apps/cms/Dockerfile`. If they go missing the image still behaves as hosted via `NODE_ENV=production` (HSTS is never silently dropped), but the CSP will name the wrong API and customer origins.
+- `/health` always returns 200 and reports `learnSso: "ready" | "configuration-error"`. Learn SSO misconfiguration disables sign-in but must not fail the container healthcheck and roll back the public content site.
+- The API must allowlist the exact callback in `LEARN_SSO_REDIRECT_URIS` (for example `https://learn-preview.gogocash.co/auth/learn/callback`). Without it the API keeps serving and only Learn SSO returns 503.
 - Custom domain: `learn.gogocash.co`
 
 Use a **dedicated** Mongo database (e.g. `gogocash-learn`). Never point at the money-path API Mongo.

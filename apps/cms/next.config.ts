@@ -6,23 +6,56 @@ import { fileURLToPath } from 'url'
 const __filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(__filename)
 const workspaceRoot = path.resolve(dirname, '../..')
-const hosted =
-  ['preview', 'production'].includes(process.env.GOGOCASH_ENV?.trim().toLowerCase() ?? '') ||
-  Boolean(process.env.RAILWAY_ENVIRONMENT_NAME?.trim())
-const apiOrigin = (() => {
+/**
+ * These headers are evaluated when this config loads during `next build` and
+ * are then baked into .next/routes-manifest.json — runtime variables cannot
+ * change them, so the Dockerfile has to forward every signal below as a build
+ * ARG. NODE_ENV is the backstop: the Dockerfile sets it itself, so a production
+ * image counts as hosted even if an ARG is ever forgotten, rather than silently
+ * shipping without HSTS.
+ */
+export function resolveLearnHostedFlag(
+  env: Record<string, string | undefined> = process.env,
+): boolean {
+  return (
+    ['preview', 'production'].includes(env.GOGOCASH_ENV?.trim().toLowerCase() ?? '') ||
+    Boolean(env.RAILWAY_ENVIRONMENT_NAME?.trim()) ||
+    env.NODE_ENV?.trim().toLowerCase() === 'production'
+  )
+}
+
+const hosted = resolveLearnHostedFlag()
+
+function resolveOrigin(value: string | undefined, fallback: string): string {
   try {
-    return new URL(process.env.GOGOCASH_API_URL?.trim() || 'http://localhost:8080').origin
+    return new URL(value?.trim() || fallback).origin
   } catch {
-    return 'http://localhost:8080'
+    return fallback
   }
-})()
-export function buildLearnSecurityHeaders(isHosted: boolean, publicApiOrigin: string) {
+}
+
+const apiOrigin = resolveOrigin(
+  process.env.GOGOCASH_API_URL,
+  hosted ? 'https://api.gogocash.co' : 'http://localhost:8080',
+)
+// The Learn header search form posts cross-origin to the customer app, so that
+// origin must be named in form-action or the browser blocks every search.
+const customerOrigin = resolveOrigin(
+  process.env.GOGOCASH_CUSTOMER_ORIGIN,
+  hosted ? 'https://gogocash.co' : 'http://localhost:8081',
+)
+
+export function buildLearnSecurityHeaders(
+  isHosted: boolean,
+  publicApiOrigin: string,
+  publicCustomerOrigin: string,
+) {
   const contentSecurityPolicy = [
     "default-src 'self'",
     "base-uri 'self'",
     "object-src 'none'",
     "frame-ancestors 'none'",
-    "form-action 'self'",
+    `form-action 'self' ${publicCustomerOrigin}`,
     "img-src 'self' data: blob: https:",
     "font-src 'self' data: https://fonts.gstatic.com",
     "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
@@ -53,7 +86,7 @@ export function buildLearnSecurityHeaders(isHosted: boolean, publicApiOrigin: st
   ]
 }
 
-export const learnSecurityHeaders = buildLearnSecurityHeaders(hosted, apiOrigin)
+export const learnSecurityHeaders = buildLearnSecurityHeaders(hosted, apiOrigin, customerOrigin)
 
 const nextConfig: NextConfig = {
   allowedDevOrigins: ['127.0.0.1', 'localhost'],

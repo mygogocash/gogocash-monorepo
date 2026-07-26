@@ -1,15 +1,32 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 
+/**
+ * `__Host-` is refused by the browser unless the cookie is Secure, Path=/ and
+ * carries no Domain, which is what stops a sibling *.gogocash.co origin from
+ * planting one. The state and verifier cookies hold the CSRF and PKCE binding,
+ * so they need that protection as much as the session cookie does. The prefix
+ * is dropped locally, where cookies cannot be Secure over http://localhost.
+ */
+function hostLockedCookieName(name: string): string {
+  return isHostedLearnSsoEnvironment() ? `__Host-${name}` : name
+}
+
 export const learnSsoCookies = {
-  checked: 'gogocash_learn_sso_checked',
-  returnTo: 'gogocash_learn_sso_return',
-  get session() {
-    return isHostedLearnSsoEnvironment()
-      ? '__Host-gogocash_learn_session'
-      : 'gogocash_learn_session'
+  get checked() {
+    return hostLockedCookieName('gogocash_learn_sso_checked')
   },
-  state: 'gogocash_learn_sso_state',
-  verifier: 'gogocash_learn_sso_verifier',
+  get returnTo() {
+    return hostLockedCookieName('gogocash_learn_sso_return')
+  },
+  get session() {
+    return hostLockedCookieName('gogocash_learn_session')
+  },
+  get state() {
+    return hostLockedCookieName('gogocash_learn_sso_state')
+  },
+  get verifier() {
+    return hostLockedCookieName('gogocash_learn_sso_verifier')
+  },
 } as const
 
 const WEEK_SECONDS = 7 * 24 * 60 * 60
@@ -215,7 +232,11 @@ export async function fetchLearnProfile(sessionToken: string): Promise<LearnSess
     },
     signal: AbortSignal.timeout(5_000),
   })
-  if (response.status === 401 || response.status === 403) return null
+  // 401 is the member's Learn session being rejected — expire their cookie.
+  // 403 is the API rejecting OUR shared server secret, which says nothing about
+  // the member; treating it as expiry would delete every reader's session
+  // during a secret rotation, so it falls through to the outage path below.
+  if (response.status === 401) return null
   if (!response.ok) throw new LearnSsoUpstreamError(response.status)
 
   const data = (await response.json()) as Partial<LearnSessionProfile>

@@ -71,6 +71,11 @@ export async function GET(request: NextRequest) {
 
   if (!expectedState || !returnedState || !safeEquals(expectedState, returnedState)) {
     const response = NextResponse.redirect(destination(returnTo, 'invalid-state'))
+    // Settle as a guest rather than leaving `checked` unset: the header treats a
+    // missing `checked` cookie as "not yet probed" and restarts the handoff, so
+    // a browser that cannot persist the state cookie would loop between the two
+    // origins indefinitely.
+    response.cookies.set(learnSsoCookies.checked, 'guest', checkedCookie())
     clearTransientCookies(response)
     return protectedResponse(response)
   }

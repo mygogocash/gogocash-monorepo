@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { GET as callback } from '../app/(frontend)/auth/learn/callback/route'
+import { learnSsoCookies } from './learnSso'
 import { POST as logout } from '../app/(frontend)/auth/learn/logout/route'
 import { GET as session } from '../app/(frontend)/auth/learn/session/route'
 
@@ -111,11 +112,79 @@ describe('Learn SSO route security', () => {
     expect(unauthorized.headers.get('set-cookie')).toContain(SESSION_COOKIE)
   })
 
+  // A 403 is the API rejecting OUR shared secret — e.g. mid-rotation skew. The
+  // member's session is untouched, so their cookie must survive.
+  it('keeps the session cookie when the API rejects the server credential', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(null, { status: 403 })))
+    const response = await session(
+      request('/auth/learn/session', {
+        headers: { cookie: `${SESSION_COOKIE}=${'t'.repeat(43)}` },
+      }),
+    )
+
+    expect(response.status).toBe(503)
+    expect(response.headers.get('set-cookie')).toBeNull()
+  })
+
   it('sets no-referrer, no-store, and Pragma on callback failures', async () => {
     const response = await callback(request('/auth/learn/callback?state=attacker-state'))
     expect(response.headers.get('referrer-policy')).toBe('no-referrer')
     expect(response.headers.get('cache-control')).toBe('no-store')
     expect(response.headers.get('pragma')).toBe('no-cache')
+  })
+
+  // Login-CSRF is the whole point of the state cookie: without this check an
+  // attacker who holds a code for their OWN account can land a victim on the
+  // callback and silently sign them into the attacker's account. Deleting the
+  // comparison in callback/route.ts must fail this test.
+  it('refuses a callback whose state does not match the cookie, without exchanging the code', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const response = await callback(
+      request('/auth/learn/callback?state=attacker-state&code=attacker-code', {
+        headers: {
+          cookie: [
+            `${learnSsoCookies.state}=victim-state`,
+            `${learnSsoCookies.verifier}=verifier-value`,
+          ].join('; '),
+        },
+      }),
+    )
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(response.headers.get('location')).toContain('sso=invalid-state')
+    expect(response.headers.get('set-cookie') ?? '').not.toContain(
+      `${SESSION_COOKIE}=${'t'.repeat(10)}`,
+    )
+    expect(response.headers.get('set-cookie') ?? '').not.toMatch(
+      new RegExp(`${SESSION_COOKIE}=[^;\\s]+`),
+    )
+  })
+
+  it('refuses a callback that carries no state cookie at all', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+
+    const response = await callback(
+      request('/auth/learn/callback?state=attacker-state&code=attacker-code'),
+    )
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(response.headers.get('location')).toContain('sso=invalid-state')
+  })
+
+  // Without a `checked` cookie the header immediately re-probes and restarts
+  // the handoff, so a cookie-blocked browser ping-pongs between the two
+  // origins forever instead of settling as a guest.
+  it('marks the sign-in attempt as checked so an invalid state cannot livelock', async () => {
+    vi.stubGlobal('fetch', vi.fn())
+
+    const response = await callback(
+      request('/auth/learn/callback?state=attacker-state&code=attacker-code'),
+    )
+
+    expect(response.headers.get('set-cookie')).toContain(learnSsoCookies.checked)
   })
 
   it('starts a new one-time sign-in request when code exchange is interrupted', async () => {
@@ -125,9 +194,9 @@ describe('Learn SSO route security', () => {
       request(`/auth/learn/callback?state=${state}&code=single-use-code`, {
         headers: {
           cookie: [
-            `gogocash_learn_sso_state=${state}`,
-            'gogocash_learn_sso_verifier=verifier-value',
-            'gogocash_learn_sso_return=%2Fguide',
+            `${learnSsoCookies.state}=${state}`,
+            `${learnSsoCookies.verifier}=verifier-value`,
+            `${learnSsoCookies.returnTo}=%2Fguide`,
           ].join('; '),
         },
       }),

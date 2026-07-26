@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   OnModuleInit,
   ServiceUnavailableException,
   UnauthorizedException,
@@ -46,6 +47,7 @@ const MIN_SESSION_TTL_SECONDS = 5 * 60;
 const MAX_SESSION_TTL_SECONDS = 30 * 24 * 60 * 60;
 const LOGOUT_GRANT_TTL_SECONDS = 90;
 const MAX_WALLET_CACHE_ENTRIES = 5_000;
+const WALLET_CACHE_TTL_MS = 45_000;
 
 type AuthenticatedRequestUser = {
   sub?: unknown;
@@ -53,6 +55,14 @@ type AuthenticatedRequestUser = {
 };
 
 type WalletSummary = Awaited<ReturnType<WithdrawService['checkWithdraw']>>;
+
+/**
+ * The only slice of the withdrawal summary the Learn profile renders. Caching
+ * the whole `checkWithdraw()` payload would pin each member's complete,
+ * offer-joined conversion list (`data`, unprojected and unlimited) in API heap
+ * for the TTL — megabytes per heavy member, populated on every Learn page load.
+ */
+type LearnWalletBalance = Pick<WalletSummary, 'netAmountTHB'>;
 
 export type ResolvedLearnSession = {
   id: string;
@@ -86,10 +96,47 @@ export class LearnSsoService implements OnModuleInit {
   });
   private readonly walletCache = new Map<
     string,
-    { expiresAt: number; value: Promise<WalletSummary> }
+    { expiresAt: number; value: Promise<LearnWalletBalance> }
   >();
+  private lastWalletSweepAt = 0;
 
+  private readonly logger = new Logger(LearnSsoService.name);
+  private configurationError: string | null = null;
+
+  // Learn SSO validates its configuration at boot, but a failure here must not
+  // reach Nest's bootstrap: this module is registered in AppModule, and a throw
+  // from onModuleInit exits the process, taking the money path down with an
+  // optional content feature. Record the failure and refuse Learn SSO requests
+  // instead — still fail-closed, without the API-wide blast radius.
   onModuleInit(): void {
+    try {
+      this.validateConfiguration();
+      this.configurationError = null;
+    } catch (error) {
+      this.configurationError =
+        error instanceof Error
+          ? error.message
+          : 'Learn SSO configuration is invalid.';
+      this.logger.error(
+        `Learn SSO is disabled until configuration is fixed: ${this.configurationError}`,
+      );
+    }
+  }
+
+  /** Null when Learn SSO is serving; the boot failure message otherwise. */
+  configurationFailure(): string | null {
+    return this.configurationError;
+  }
+
+  private assertConfigured(): void {
+    if (this.configurationError) {
+      throw new ServiceUnavailableException(
+        'Learn Center sign-in is temporarily unavailable.',
+      );
+    }
+  }
+
+  private validateConfiguration(): void {
     const allowlist = this.redirectAllowlist();
     const hostedEnvironment = resolveHostedLearnEnvironment();
     if (
@@ -124,6 +171,7 @@ export class LearnSsoService implements OnModuleInit {
   }
 
   async authorize(user: AuthenticatedRequestUser, dto: AuthorizeLearnSsoDto) {
+    this.assertConfigured();
     const userId = this.requireUserId(user);
     const redirectUri = this.requireAllowedRedirectUri(dto.redirectUri);
     const activeUser = await this.userModel
@@ -161,6 +209,7 @@ export class LearnSsoService implements OnModuleInit {
   }
 
   async exchange(dto: ExchangeLearnSsoDto) {
+    this.assertConfigured();
     this.codeLimiter.assertCredentialAllowed(dto.code, 'exchange');
     if (!this.isSignedCredential(dto.code, 'code')) {
       this.codeLimiter.recordCredentialFailure(dto.code, 'exchange');
@@ -210,6 +259,7 @@ export class LearnSsoService implements OnModuleInit {
   }
 
   async resolveSession(token: string): Promise<ResolvedLearnSession | null> {
+    this.assertConfigured();
     if (!this.isIssuedSessionCredential(token)) {
       return null;
     }
@@ -235,6 +285,7 @@ export class LearnSsoService implements OnModuleInit {
   }
 
   async revoke(token: string): Promise<boolean> {
+    this.assertConfigured();
     if (!this.isIssuedSessionCredential(token)) {
       return false;
     }
@@ -245,11 +296,34 @@ export class LearnSsoService implements OnModuleInit {
     return Boolean(revoked);
   }
 
+  /**
+   * Ends every Learn Center session a member holds, without needing any session
+   * token. Learn sessions otherwise outlive a customer-app sign-out by up to
+   * their 7-day TTL, leaving the Learn tab authenticated in the same browser
+   * after the account it was authorized from has logged out. Uses the existing
+   * `user_id` index on LearnSession. Returns how many sessions were ended.
+   */
+  // Deliberately NOT gated on assertConfigured(): revoking never grants access,
+  // and refusing it while misconfigured would strand live sessions that spring
+  // back to life the moment the configuration is repaired.
+  async revokeAllSessionsForUser(userId: string): Promise<number> {
+    const value = String(userId ?? '').trim();
+    if (!Types.ObjectId.isValid(value)) {
+      return 0;
+    }
+
+    const result = await this.sessionModel.deleteMany({
+      user_id: new Types.ObjectId(value),
+    });
+    return result.deletedCount;
+  }
+
   async revokeAndCreateLogoutGrant(
     session: ResolvedLearnSession,
     token: string,
     returnToValue: string,
   ) {
+    this.assertConfigured();
     const returnTo = this.requireAllowedLearnReturnUri(returnToValue);
     if (!this.isIssuedSessionCredential(token)) {
       throw new ServiceUnavailableException(
@@ -293,6 +367,7 @@ export class LearnSsoService implements OnModuleInit {
     user: AuthenticatedRequestUser,
     dto: ConsumeLearnLogoutDto,
   ) {
+    this.assertConfigured();
     const userId = this.requireUserId(user);
     this.codeLimiter.assertCredentialAllowed(dto.state, 'logout-consume');
     if (!this.isSignedCredential(dto.state, 'logout')) {
@@ -323,6 +398,7 @@ export class LearnSsoService implements OnModuleInit {
   }
 
   async getProfile(session: ResolvedLearnSession) {
+    this.assertConfigured();
     const userId = new Types.ObjectId(session.userId);
     const [user, membership, wallet] = await Promise.all([
       this.userModel
@@ -567,8 +643,24 @@ export class LearnSsoService implements OnModuleInit {
     return Number.isFinite(parsed) && parsed > 0 ? parsed.toFixed(2) : '0.00';
   }
 
-  private getCachedWalletSummary(userId: string): Promise<WalletSummary> {
+  /**
+   * Expired entries used to survive until the size cap evicted them, so a quiet
+   * API held stale snapshots indefinitely. A prefix scan cannot be trusted here:
+   * the Map is insertion-ordered, but an LRU refresh re-inserts an entry without
+   * moving its expiry, so insertion order is not expiry order. Full pass, at
+   * most once per TTL window, keeps that bounded.
+   */
+  private sweepExpiredWalletEntries(now: number): void {
+    if (now - this.lastWalletSweepAt < WALLET_CACHE_TTL_MS) return;
+    this.lastWalletSweepAt = now;
+    for (const [key, entry] of this.walletCache) {
+      if (entry.expiresAt <= now) this.walletCache.delete(key);
+    }
+  }
+
+  private getCachedWalletSummary(userId: string): Promise<LearnWalletBalance> {
     const now = Date.now();
+    this.sweepExpiredWalletEntries(now);
     const cached = this.walletCache.get(userId);
     if (cached && cached.expiresAt > now) {
       // Refresh insertion order so this bounded Map behaves as an LRU cache.
@@ -583,12 +675,18 @@ export class LearnSsoService implements OnModuleInit {
       if (oldestKey !== undefined) this.walletCache.delete(oldestKey);
     }
 
-    const value = this.withdrawService.checkWithdraw(userId).catch((error) => {
-      this.walletCache.delete(userId);
-      throw error;
-    });
+    // Project to the scalar inside the cached promise, so the conversion list
+    // is unreachable the moment `checkWithdraw()` settles. Callers still share
+    // one in-flight promise per user, so concurrent page loads issue one query.
+    const value = this.withdrawService
+      .checkWithdraw(userId)
+      .then((summary) => ({ netAmountTHB: summary.netAmountTHB }))
+      .catch((error) => {
+        this.walletCache.delete(userId);
+        throw error;
+      });
     this.walletCache.set(userId, {
-      expiresAt: now + 45_000,
+      expiresAt: now + WALLET_CACHE_TTL_MS,
       value,
     });
     return value;
