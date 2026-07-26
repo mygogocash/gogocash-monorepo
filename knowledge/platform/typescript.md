@@ -8,7 +8,19 @@ timestamp: 2026-07-26T00:00:00Z
 
 # TypeScript 7
 
-The monorepo is on **`typescript@7`**.
+TypeScript versions are **split across the monorepo**:
+
+| Workspace | Version |
+| --- | --- |
+| `apps/api` | `^7.0.2` |
+| `apps/app` | `^7.0.2` |
+| `apps/admin` | `~5.9.3` |
+| `apps/cms` | `^5.8.3` |
+
+Check the workspace before assuming a language feature or tool is available.
+
+> **Correction, 2026-07-26.** This originally said "the monorepo is on
+> typescript@7" — true for two of four apps.
 
 ## Consequence
 

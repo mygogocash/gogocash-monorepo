@@ -1,34 +1,42 @@
 ---
 type: Entity
 title: Offer
-description: A cashback deal on a brand, identified by ids that only the API may issue.
-resource: https://api.gogocash.co/agent/v1/gototrack/merchants/search
-tags: [audience:public, cashback, money-path]
+description: The admin catalog offer, which owns Involve commissions. Not the GoGoTrack merchant.
+tags: [audience:public, cashback]
 timestamp: 2026-07-26T00:00:00Z
 ---
 
 # Offer
 
-A cashback deal attached to a brand. An agent obtains offers by searching, never
-by construction.
+A cashback deal in the **admin catalog**. Its type lives in
+`apps/admin/src/types/api.ts`.
 
-## Identifying fields
+## ⚠️ Two different things are called an "offer"
 
-| Field | Notes |
-| --- | --- |
-| `offerId` | Numeric. Issued by the API. |
-| `networkMerchantId` | Numeric. The affiliate network's id, distinct from `merchantId`. |
-| `commissions` | An object, not a string — see [commission-parsing](./commission-parsing.md). |
+They are separate entities with **no shared fields**. Conflating them is easy
+and produces confident, wrong answers.
 
-`offerId` and `networkMerchantId` are **different id spaces** and are not
-interchangeable. Both are required to activate.
+| | Catalog Offer | GoGoTrack merchant result |
+| --- | --- | --- |
+| Owns `commissions` | ✅ Involve-shaped objects | ❌ has `cashback_rate: string` |
+| Has `offerId` / `networkMerchantId` | ❌ | ❌ — see below |
+| Source | admin `/offer` catalog | `GET /agent/v1/gototrack/merchants/search` |
 
-## Hard rule
+`GET /agent/v1/gototrack/merchants/search` returns only:
 
-An agent MUST NOT invent, guess, increment, or carry these ids across sessions.
-They are only valid as returned by a single match response. See
-[activation-policy](../gototrack/activation-policy.md).
+```
+merchantId · merchantName · brandSlug · cashbackRate · platforms
+```
 
-## Source
+`offerId` and `networkMerchantId` come from
+`POST /agent/v1/gototrack/match-merchant`, not from search, and not from the
+catalog — see [detection-event](../gototrack/detection-event.md).
 
-`GET /agent/v1/gototrack/merchants/search` — `apps/api/src/gototrack/gototrack-agent.controller.ts`
+## Commissions
+
+The catalog Offer's `commissions` field is the Involve-shaped one. Parsing rules
+in [commission-parsing](./commission-parsing.md).
+
+> **Correction, 2026-07-26.** This concept originally attributed `offerId`,
+> `networkMerchantId`, and `commissions` all to the GoGoTrack search route.
+> None of those three appear in that response. Caught by a verification pass.

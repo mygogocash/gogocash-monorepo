@@ -31,10 +31,10 @@ Enforced by `.githooks/pre-commit` running gitleaks. That hook is
 PDPA and GDPR are non-negotiable. Sensitive financial and withdrawal operations
 need **immutable audit trails**.
 
-Known gap: the NestJS `POST /pdpa/consent` audit trail is still pending — the
-consent banner currently calls a web-relative route on native. Data export must
-go through the session-bound `POST /pdpa/data-export`, never a fake success
-toast.
+`POST /pdpa/consent` persists an append-only `PdpaConsent` document, and the
+banner only marks itself dismissed after the server confirms the write. Data
+export goes through the session-bound `POST /pdpa/data-export`, never a fake
+success toast. Details in [data-rights](../compliance/data-rights.md).
 
 ## Related
 

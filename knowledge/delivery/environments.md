@@ -10,7 +10,14 @@ timestamp: 2026-07-26T00:00:00Z
 
 Railway project **GoGoCash** hosts production, staging, and dev.
 
-## Production (canonical, live)
+## ⚠️ Production hosts — contested
+
+`AGENTS.md` says the table below is Railway-served and live.
+[RECOVERY.md](../../docs/RECOVERY.md) puts these same hostnames on **Google
+Cloud Run** and calls Railway production *"beta"*.
+**Read [production-cutover-status](./production-cutover-status.md) first.**
+
+## Production (per AGENTS.md)
 
 | Service | Host |
 | --- | --- |
@@ -47,7 +54,13 @@ Dev Expo web sits at **0 replicas** intentionally.
 `@gogocash/mobile` on staging and production must keep
 `sleepApplication: false` and `numReplicas: 1` in `apps/app/railway.json`.
 API and admin stay at **1 replica for money-cron safety** — the cron runs
-in-process, so a second replica would double-run it.
+in-process (verified: `ScheduleModule.forRoot()` in `app.module.ts`), so a
+second replica would double-run it against the money path.
+
+⚠️ Unlike `apps/app/railway.json`, **`apps/api/railway.json` and
+`apps/admin/railway.json` contain no `numReplicas` key** — that pin lives only
+in the Railway dashboard and is not enforced by anything in this repo. Nothing
+would stop someone scaling the API to 2.
 
 Nginx worker exit `0` is graceful shutdown, not a crash loop.
 

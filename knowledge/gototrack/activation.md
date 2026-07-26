@@ -16,20 +16,29 @@ timestamp: 2026-07-26T00:00:00Z
 3. `activate_cashback` — consumes those ids verbatim
 4. Surface the returned deeplink; the user opens it **before** checkout
 
-## Id provenance
+## Id provenance — and what the server actually trusts
 
-`activate_cashback` requires four values:
+`AgentActivateCashbackDto` requires four values, all from the match response:
 
-| Field | Origin |
+| Field | Used for |
 | --- | --- |
-| `detectionEventId` | match response |
-| `merchantId` | match response |
-| `offerId` | match response |
-| `networkMerchantId` | match response |
+| `detectionEventId` | ✅ forwarded to the mint |
+| `merchantId` | ✅ forwarded to the mint — **the server derives mint identity from this alone** |
+| `offerId` | ⚠️ `@deprecated` — builds the local `gogocash://` link only |
+| `networkMerchantId` | ⚠️ `@deprecated` — builds the local `gogocash://` link only |
 
-**All four come from one match response.** They are not independently
-discoverable and must not be assembled from separate calls. See
-[activation-policy](./activation-policy.md).
+`GototrackService.resolveMintIdentity` **re-derives** `offer_id` and
+`network_merchant_id` from the merchant record, ignoring whatever the caller
+sent. The code comment states the reason: *"The mint identity is OURS, not the
+caller's"* — otherwise any authenticated caller could mint an arbitrary
+offer/merchant pair against the paid provider.
+
+**Still send what match returned** — the DTO requires the fields and the app
+deeplink uses them. Just understand the server is authoritative for money.
+
+> **Correction, 2026-07-26.** This concept originally claimed all four ids feed
+> the activation and that mismatched ids break attribution. False: the server
+> never trusted them. The instruction was right; the rationale was not.
 
 ## Deeplink rule
 

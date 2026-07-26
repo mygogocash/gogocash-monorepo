@@ -11,14 +11,27 @@ timestamp: 2026-07-26T00:00:00Z
 ## Web (`/login`)
 
 - Firebase **phone OTP** (`EXPO_PUBLIC_FIREBASE_*`, reCAPTCHA, authorized domains)
-- Firebase **social**: Google, Apple, X, Microsoft, LINE — via `firebaseSocialAuth.ts`
+- Firebase **social** via `firebaseSocialAuth.ts`
 
-| Provider | Status |
-| --- | --- |
-| Facebook | **Removed** |
-| Telegram | **Hidden** in backend scope (`resolveAuthSocialProviders`) |
+## What backend mode hides
 
-Account-link UI hides **Apple** and **X** when those providers are not offered.
+`BACKEND_HIDDEN_PROVIDER_IDS` in `apps/app/src/api/backendIntegrationScope.ts`:
+
+```
+wallet · apple · x · microsoft
+```
+
+Everything not in that set is shown — **including Facebook and Telegram**.
+
+> **Correction, 2026-07-26.** This concept originally said Facebook was
+> *removed* and Telegram was *hidden* — copied from `AGENTS.md`, which was not
+> updated when both were **re-enabled on 2026-07-22** (`920862e8` / `ba53d57d`,
+> "enable Telegram + Facebook sign-in (second social row)"). The code comment in
+> `backendIntegrationScope.ts` records the re-enable explicitly.
+
+Telegram runs a full Login Widget flow in `CustomerAuthScreen`, backed by
+`log-in/telegram`, `log-in/telegram-miniapp`, and `check-account-telegram/:id`
+on the API.
 
 ## Native
 

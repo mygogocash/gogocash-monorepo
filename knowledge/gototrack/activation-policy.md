@@ -11,10 +11,18 @@ timestamp: 2026-07-26T00:00:00Z
 
 ## Id provenance (settled)
 
-`detectionEventId`, `merchantId`, `offerId`, and `networkMerchantId` MUST all
-originate from a single `match_merchant` response. An agent MUST NOT construct,
-guess, or carry these across sessions. An agent MUST NOT compose a deeplink —
-only surface the one `activate_cashback` returns.
+Send `detectionEventId`, `merchantId`, `offerId`, and `networkMerchantId` from a
+single `match_merchant` response. Do not construct, guess, or carry them across
+sessions.
+
+**`merchantId` is the one that matters.** The server derives mint identity from
+it alone and ignores the caller's `offerId` / `networkMerchantId` — see
+[activation](./activation.md). A wrong `merchantId` mints against the wrong
+brand; wrong values in the two deprecated fields only corrupt the local
+`gogocash://` link.
+
+An agent MUST NOT compose a deeplink — only surface the one `activate_cashback`
+returns.
 
 ## Decision rules
 

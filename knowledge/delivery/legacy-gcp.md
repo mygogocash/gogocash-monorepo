@@ -8,8 +8,13 @@ timestamp: 2026-07-26T00:00:00Z
 
 # Legacy GCP and Firebase
 
-GCP Cloud Run and Firebase App Hosting served staging before the Railway
-migration. They are **rollback-only** now.
+⚠️ **"Legacy" may be wrong.** `AGENTS.md` treats GCP Cloud Run and Firebase App
+Hosting as rollback-only leftovers. [RECOVERY.md](../../docs/RECOVERY.md) calls
+the Google Cloud stack **current real production**, with the Railway cutover
+still pending. See
+[production-cutover-status](./production-cutover-status.md).
+
+Everything below holds under either reading.
 
 ## Standing rules
 

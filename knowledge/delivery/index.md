@@ -18,6 +18,7 @@ automated gates are the git hooks in `.githooks/`. See
 
 ## Concepts
 
+- [production-cutover-status](./production-cutover-status.md) — ⚠️ **unresolved**: Railway or Google Cloud?
 - [environments](./environments.md) — dev, staging, production hosts
 - [deploy-lanes](./deploy-lanes.md) — what actually deploys what
 - [ota-vs-native](./ota-vs-native.md) — when OTA works and when a rebuild is mandatory

@@ -24,4 +24,13 @@ timestamp: 2026-07-26T00:00:00Z
   [integration-scope](./delivery/integration-scope.md), plus
   [device-acceptance](./gototrack/device-acceptance.md) and
   [figma-assets](./content/figma-assets.md) found by a self-audit.
-  All ten known `AGENTS.md` gaps are closed; phase 2 may generate it.
+  All ten known `AGENTS.md` gaps are closed.
+- **2026-07-26** — Verification sweep. Five parallel agents fact-checked every
+  concrete claim against the codebase. **12 false claims found and corrected**,
+  most inherited stale from `AGENTS.md`. Notable: the server does **not** trust
+  caller-supplied `offerId`/`networkMerchantId`
+  ([activation](./gototrack/activation.md)); Facebook and Telegram auth were
+  re-enabled ([auth-providers](./identity/auth-providers.md)); and the repo
+  contradicts itself about which stack is production
+  ([production-cutover-status](./delivery/production-cutover-status.md)).
+  The in-process money cron claim was **confirmed**.

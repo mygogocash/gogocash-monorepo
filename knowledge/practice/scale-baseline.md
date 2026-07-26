@@ -10,9 +10,10 @@ timestamp: 2026-07-26T00:00:00Z
 
 ## Decoupled architecture
 
-Clean domain boundaries so services scale horizontally. The API's 33 modules
-under `apps/api/src` are the unit of that boundary — keep money-path modules
-(`point`, `withdraw`, `involve`) from leaking into presentation concerns.
+Clean domain boundaries so services scale horizontally. The API's **29
+`@Module()` classes** across 30 top-level directories under `apps/api/src` are
+the unit of that boundary — keep money-path modules (`point`, `withdraw`,
+`involve`) from leaking into presentation concerns.
 
 ## Observability
 
