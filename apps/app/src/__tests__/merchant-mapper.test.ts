@@ -526,5 +526,51 @@ describe("mapMerchantOfferToShopDetail", () => {
     );
 
     expect(shop.productRates).toEqual([{ name: "Lazada TH", rate: "2.8%" }]);
+    // Single-rate offers flag allProductTypes so the shop detail hides the
+    // now-redundant per-type breakdown (summary line + rate rows).
+    expect(shop.allProductTypes).toBe(true);
+  });
+
+  it("given all_product_types false with per-type rows > then allProductTypes is false (breakdown shown)", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...liveOffer,
+        all_product_types: false,
+        commission_store: 2.8,
+        product_type: [
+          { name: "Phones", pay_in: "cashback", commission_info: "2.8" },
+          { name: "Accessories", pay_in: "cashback", commission_info: "1.4" },
+        ],
+      },
+      fixtureShop,
+    );
+
+    expect(shop.allProductTypes).toBe(false);
+    expect(shop.productRates).toEqual([
+      { name: "Phones", rate: "2.8%" },
+      { name: "Accessories", rate: "1.4%" },
+    ]);
+  });
+
+  it("given no all_product_types flag (legacy) > then allProductTypes is false (breakdown shown)", () => {
+    const shop = mapMerchantOfferToShopDetail(liveOffer, fixtureShop);
+
+    expect(shop.allProductTypes).toBe(false);
+  });
+
+  it("#471 > given an active all-product upsize > then allProductTypes is true (breakdown hidden)", () => {
+    const shop = mapMerchantOfferToShopDetail(
+      {
+        ...liveOffer,
+        commission_store: 2.8,
+        upsize_all_product_types: true,
+        upsize_special_commission: 4.2,
+        upsize_start_date: "2020-01-01",
+        upsize_end_date: "2099-12-31",
+      },
+      fixtureShop,
+    );
+
+    expect(shop.allProductTypes).toBe(true);
   });
 });

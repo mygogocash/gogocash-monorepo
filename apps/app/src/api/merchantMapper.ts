@@ -109,6 +109,12 @@ export function resolveActiveShopCashback(
 }
 
 type LiveShopDetailFields = {
+  /**
+   * True when a single headline rate applies ("All product types" in admin, or an
+   * active all-product upsize). The shop detail hides the per-type breakdown
+   * (summary line + rate rows) in that case, since it just repeats the headline.
+   */
+  allProductTypes: boolean;
   bannerUri?: string;
   customTerms?: string;
   disclaimer: string;
@@ -267,6 +273,9 @@ export function mapMerchantOfferToShopDetail<
 
   return {
     ...fixtureShop,
+    // The per-type breakdown is redundant when the mapper collapses to a single
+    // headline row (i.e. "All product types"); flag it so the screen hides it.
+    allProductTypes: !preferProductTypeList,
     bannerUri: firstImageUri(apiBaseUrl, SHOP_BANNER_IMAGE_WIDTH, resolveShopPageBannerUri(offer)),
     brand,
     cashback,

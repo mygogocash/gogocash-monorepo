@@ -230,6 +230,41 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(screen.getByText("10% Cashback Bonus")).toBeTruthy();
   });
 
+  it("#465 > keeps the per-type breakdown for a multi-type offer (fixture)", () => {
+    // The Grocery Galaxy fixture carries per-type rows (Groceries / Lifestyle) and
+    // is not "all product types", so the summary + rate rows render as before.
+    renderScreen();
+    expect(screen.getByText("Groceries")).toBeTruthy();
+    expect(screen.getByText("Lifestyle")).toBeTruthy();
+  });
+
+  it("#465 > hides the per-type rate breakdown for an 'all product types' offer", () => {
+    merchantResourceState.data = {
+      _id: "6a49f3e6ce2e0da81d6dc999",
+      offer_name: "Shopee Affiliate Program",
+      offer_name_display: "Shopee",
+      categories: "Marketplace",
+      commissions: [{ Commission: "0.29%" }],
+      all_product_types: true,
+      product_type: [
+        { name: "Phones", pay_in: "cashback", commission_info: "0.29" },
+      ],
+      tracking_link: "https://tracking.example/shopee",
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+
+    // The rail still mounts (headline brand shows)…
+    expect(screen.getAllByText("Shopee").length).toBeGreaterThan(0);
+    // …but the redundant "Cashback starting from … up to …" summary is gone.
+    expect(
+      screen.queryByText((content) =>
+        content.startsWith("Cashback starting from"),
+      ),
+    ).toBeNull();
+  });
+
   it("renders live-mapped brand name in the hero summary card", () => {
     merchantResourceState.data = {
       _id: "6a49f3e6ce2e0da81d6dc375",

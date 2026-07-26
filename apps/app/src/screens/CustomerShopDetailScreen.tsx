@@ -118,6 +118,9 @@ type ShopDetail = Omit<
   typeof webShopDetailGroceryGalaxy,
   "brand" | "cashback" | "category" | "id" | "trackingPeriod"
 > & {
+  /** #465 — single-rate offer ("All product types"); hides the per-type breakdown.
+   *  Undefined for the design-parity fixture (a multi-type brand), which keeps it. */
+  allProductTypes?: boolean;
   bannerUri?: string;
   brand: string;
   cashback: string;
@@ -809,37 +812,41 @@ function ShopCashbackRail({ shop }: { shop: ShopDetail }) {
       <View style={styles.rateDetails}>
         <Text style={styles.disclaimer}>{tc(shop.disclaimer)}</Text>
         <Text style={styles.disclaimer}>{tc(shop.maxPerTransaction)}</Text>
-        <View style={styles.rateSummaryRow}>
-          <Text style={styles.rateSummaryText}>
-            {tc("Cashback starting from")} {shop.rateSummary.from}
-          </Text>
-          <Text style={styles.rateSummaryText}>
-            {tc("up to")} {shop.rateSummary.upTo}
-          </Text>
-        </View>
-        <View style={styles.productRateList}>
-          {visibleRates.map((rate) => (
-            <View key={rate.name} style={styles.productRateRow}>
-              <Text style={styles.productRateName}>{rate.name}</Text>
-              <Text style={styles.productRateValue}>{rate.rate}</Text>
-            </View>
-          ))}
-          {canCollapseRates ? (
-            <MotionPressable
-              accessibilityRole="button"
-              onPress={() => setShowAllRates((prev) => !prev)}
-              pressScale={0.98}
-              style={styles.productRateToggle}
-              testID="shop-detail-product-rate-toggle"
-            >
-              <Text style={styles.productRateToggleText}>
-                {showAllRates
-                  ? tc("View less")
-                  : `${tc("View more")} (${hiddenRateCount})`}
+        {shop.allProductTypes ? null : (
+          <>
+            <View style={styles.rateSummaryRow}>
+              <Text style={styles.rateSummaryText}>
+                {tc("Cashback starting from")} {shop.rateSummary.from}
               </Text>
-            </MotionPressable>
-          ) : null}
-        </View>
+              <Text style={styles.rateSummaryText}>
+                {tc("up to")} {shop.rateSummary.upTo}
+              </Text>
+            </View>
+            <View style={styles.productRateList}>
+              {visibleRates.map((rate) => (
+                <View key={rate.name} style={styles.productRateRow}>
+                  <Text style={styles.productRateName}>{rate.name}</Text>
+                  <Text style={styles.productRateValue}>{rate.rate}</Text>
+                </View>
+              ))}
+              {canCollapseRates ? (
+                <MotionPressable
+                  accessibilityRole="button"
+                  onPress={() => setShowAllRates((prev) => !prev)}
+                  pressScale={0.98}
+                  style={styles.productRateToggle}
+                  testID="shop-detail-product-rate-toggle"
+                >
+                  <Text style={styles.productRateToggleText}>
+                    {showAllRates
+                      ? tc("View less")
+                      : `${tc("View more")} (${hiddenRateCount})`}
+                  </Text>
+                </MotionPressable>
+              ) : null}
+            </View>
+          </>
+        )}
         <View style={styles.noteBox}>
           <Text style={styles.noteTitle}>{tc("NOTE")}</Text>
           <Text style={styles.noteBody}>{tc(shop.note)}</Text>
