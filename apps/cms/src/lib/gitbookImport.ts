@@ -200,6 +200,80 @@ export function parseGitbookLlmsTxt(text: string): ParsedGitbookEntry[] {
   return entries
 }
 
+/**
+ * Promote broken Thai `/undefined` llms.txt entries when the published GitBook
+ * MCP is available. The parent page supplies a descriptive title, while the
+ * existing locale-aware slug helper already gives the article a stable `-th`
+ * suffix.
+ */
+export function recoverGitbookMcpLocaleEntries(
+  entries: ParsedGitbookEntry[],
+): ParsedGitbookEntry[] {
+  const byPath = new Map(entries.map((entry) => [entry.path, entry]))
+
+  return entries.map((entry) => {
+    if (
+      !entry.skip ||
+      entry.locale !== 'th' ||
+      !entry.path.endsWith('/undefined')
+    ) {
+      return entry
+    }
+
+    const parentPath = entry.path.replace(/\/undefined$/, '')
+    const parent = byPath.get(parentPath)
+
+    return {
+      ...entry,
+      title: displayTitleForPage(entry.title, parent?.title, entry.locale),
+      skip: false,
+      skipReason: undefined,
+    }
+  })
+}
+
+/** Extract concatenated text content from a GitBook MCP SSE response. */
+export function markdownFromGitbookMcpResponse(body: string): string {
+  let sawDataEvent = false
+
+  for (const line of body.split('\n')) {
+    if (!line.startsWith('data:')) continue
+    sawDataEvent = true
+
+    const payload = JSON.parse(line.slice('data:'.length).trim()) as {
+      error?: { message?: string }
+      result?: {
+        content?: Array<{ type?: string; text?: string }>
+        isError?: boolean
+      }
+    }
+
+    if (payload.error?.message) {
+      throw new Error(`GitBook MCP error: ${payload.error.message}`)
+    }
+
+    if (!payload.result) continue
+
+    const markdown = payload.result?.content
+      ?.filter((item) => item.type === 'text' && item.text)
+      .map((item) => item.text)
+      .join('\n\n')
+      .trim()
+
+    if (payload.result?.isError || !markdown) {
+      throw new Error('GitBook MCP returned no page content')
+    }
+
+    return markdown
+  }
+
+  throw new Error(
+    sawDataEvent
+      ? 'GitBook MCP returned no page content'
+      : 'GitBook MCP returned no data event',
+  )
+}
+
 /** Strip leading H1 that duplicates the title; keep remaining markdown. */
 export function normalizeGitbookMarkdown(markdown: string, title: string): string {
   const lines = markdown.replace(/\r\n/g, '\n').split('\n')

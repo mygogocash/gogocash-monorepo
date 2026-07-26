@@ -43,6 +43,10 @@ Railway project **GoGoCash** (`9b10473a-2831-4115-a69d-091e41f0511f`). Do not re
    GITBOOK_API_TOKEN=… DATABASE_URI=… PAYLOAD_SECRET=… PUBLISH=1 \
      npm run seed:learn-from-gitbook -w @gogocash/cms
    ```
+   Without `GITBOOK_API_TOKEN`, falls back to public `llms.txt` plus the
+   published GitBook MCP. The MCP recovers published Thai `/undefined` pages
+   with stable `-th` slugs. Set `GITBOOK_MCP_DISABLED=1` only when the public
+   MCP must be bypassed.
 
 8. Seed the bilingual SEO pillars:
 

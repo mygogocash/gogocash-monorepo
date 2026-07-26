@@ -2,8 +2,10 @@
  * Import GoGoCash GitBook space into Payload learn-* collections.
  *
  * Primary source: GitBook API (listPages + getPageById markdown)
- *   Requires GITBOOK_API_TOKEN — recovers Thai pages with path slug `undefined`.
- * Fallback: public llms.txt scrape (skips /undefined stubs).
+ *   Requires GITBOOK_API_TOKEN — preserves stable page ids and can read all
+ *   content available to that GitBook user.
+ * Fallback: public llms.txt index + published GitBook MCP for `/undefined`
+ * Thai pages. Set GITBOOK_MCP_DISABLED=1 to retain the legacy skip behavior.
  *
  * Usage:
  *   GITBOOK_API_TOKEN=… npm run seed:learn-from-gitbook -w @gogocash/cms
@@ -23,13 +25,17 @@ import {
   categoryTitleFromSlug,
   flattenGitbookApiPages,
   hubDescFromMarkdown,
+  markdownFromGitbookMcpResponse,
   normalizeGitbookMarkdown,
   parseGitbookLlmsTxt,
+  recoverGitbookMcpLocaleEntries,
   type ParsedGitbookEntry,
 } from '../src/lib/gitbookImport'
 import { GITBOOK_SITE_URL, resolveGitbookSpaceId } from '../src/lib/gitbookSpace'
 
 const DEFAULT_LLMS = `${GITBOOK_SITE_URL}/llms.txt`
+const DEFAULT_MCP = `${GITBOOK_SITE_URL}/~gitbook/mcp`
+type ImportSource = 'api' | 'llms' | 'llms-mcp'
 
 async function fetchText(url: string): Promise<string> {
   const res = await fetch(url, {
@@ -42,7 +48,7 @@ async function fetchText(url: string): Promise<string> {
 }
 
 async function loadEntries(): Promise<{
-  source: 'api' | 'llms'
+  source: ImportSource
   entries: ParsedGitbookEntry[]
 }> {
   if (process.env.GITBOOK_API_TOKEN?.trim()) {
@@ -55,7 +61,20 @@ async function loadEntries(): Promise<{
   const llmsUrl = process.env.GITBOOK_LLMS_URL || DEFAULT_LLMS
   console.log(`GITBOOK_API_TOKEN unset — falling back to ${llmsUrl}`)
   const llms = await fetchText(llmsUrl)
-  return { source: 'llms', entries: parseGitbookLlmsTxt(llms) }
+  const entries = parseGitbookLlmsTxt(llms)
+
+  if (process.env.GITBOOK_MCP_DISABLED === '1') {
+    return { source: 'llms', entries }
+  }
+
+  const recovered = recoverGitbookMcpLocaleEntries(entries)
+  const recoveredCount = recovered.filter(
+    (entry, index) => entries[index]?.skip && !entry.skip,
+  ).length
+  console.log(
+    `GitBook MCP fallback · ${process.env.GITBOOK_MCP_URL || DEFAULT_MCP} · recover ${recoveredCount}`,
+  )
+  return { source: 'llms-mcp', entries: recovered }
 }
 
 async function upsertCategory(
@@ -169,10 +188,42 @@ async function upsertArticle(
   return 'created' as const
 }
 
-async function resolveMarkdown(entry: ParsedGitbookEntry, source: 'api' | 'llms'): Promise<string> {
+async function fetchGitbookMcpPage(url: string): Promise<string> {
+  const endpoint = process.env.GITBOOK_MCP_URL || DEFAULT_MCP
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Accept: 'application/json, text/event-stream',
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: `import-${Date.now()}`,
+      method: 'tools/call',
+      params: {
+        name: 'getPage',
+        arguments: {
+          url: url.replace(/\.md$/, ''),
+        },
+      },
+    }),
+  })
+  if (!res.ok) {
+    throw new Error(`GitBook MCP failed ${res.status} for ${url}`)
+  }
+  return markdownFromGitbookMcpResponse(await res.text())
+}
+
+async function resolveMarkdown(
+  entry: ParsedGitbookEntry,
+  source: ImportSource,
+): Promise<string> {
   if (source === 'api' && entry.pageId) {
     const page = await fetchGitbookPageMarkdown(entry.pageId)
     return page.markdown
+  }
+  if (source === 'llms-mcp' && entry.path.endsWith('/undefined')) {
+    return fetchGitbookMcpPage(entry.url)
   }
   return fetchText(entry.url.endsWith('.md') ? entry.url : `${entry.url}.md`)
 }

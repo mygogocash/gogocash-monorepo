@@ -7,8 +7,10 @@ import {
   flattenGitbookApiPages,
   hubDescFromMarkdown,
   inferLocale,
+  markdownFromGitbookMcpResponse,
   parseGitbookLlmsTxt,
   pathFromGitbookUrl,
+  recoverGitbookMcpLocaleEntries,
   shouldSkipGitbookPath,
   slugifySegment,
 } from './gitbookImport'
@@ -116,6 +118,39 @@ describe('gitbookImport', () => {
     expect(entries).toHaveLength(4)
     expect(entries.filter((e) => e.skip)).toHaveLength(1)
     expect(entries.find((e) => e.path === 'about-us')?.categorySlug).toBe('about-us')
+  })
+
+  it('recoverGitbookMcpLocaleEntries > given undefined Thai child > then restores it with parent title', () => {
+    const entries = parseGitbookLlmsTxt(`
+- [How to register?](https://gogocash.gitbook.io/doc/learn-center/how-to-register.md)
+- [ภาษาไทย](https://gogocash.gitbook.io/doc/learn-center/how-to-register/undefined.md)
+`)
+    const recovered = recoverGitbookMcpLocaleEntries(entries)
+    const thai = recovered.find((entry) => entry.locale === 'th')
+
+    expect(thai?.skip).toBe(false)
+    expect(thai?.title).toBe('How to register? (ภาษาไทย)')
+    expect(thai?.articleSlug).toBe('learn-center-how-to-register-th')
+  })
+
+  it('markdownFromGitbookMcpResponse > given SSE tool result > then returns markdown', () => {
+    const body = [
+      'event: message',
+      `data: ${JSON.stringify({
+        method: 'notifications/progress',
+        params: { progress: 1 },
+      })}`,
+      'event: message',
+      `data: ${JSON.stringify({
+        result: {
+          content: [{ type: 'text', text: '# ภาษาไทย\n\nเนื้อหา' }],
+        },
+        jsonrpc: '2.0',
+        id: 1,
+      })}`,
+    ].join('\n')
+
+    expect(markdownFromGitbookMcpResponse(body)).toBe('# ภาษาไทย\n\nเนื้อหา')
   })
 
   it('hubDescFromMarkdown > given long body > then truncates', () => {
