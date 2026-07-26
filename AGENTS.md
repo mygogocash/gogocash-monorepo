@@ -15,7 +15,8 @@ Canonical source: [knowledge/index.md](knowledge/index.md).
 Money-path concepts. Getting these wrong costs real money.
 
 - **Commission parsing** — Offer.commissions are Involve-shaped objects, not plain strings. `knowledge/cashback/commission-parsing.md`
-- **Production cutover status — UNRESOLVED** — The repo contradicts itself about whether real users are on Railway or Google Cloud. `knowledge/delivery/production-cutover-status.md`
+- **Kill switches and scheduler ownership** — The emergency brakes on gogocash-api, and the rule against running crons on two stacks. `knowledge/delivery/kill-switches.md`
+- **Production cutover status** — Real production is Google Cloud plus Atlas. Railway production is beta, pending a DNS flip. `knowledge/delivery/production-cutover-status.md`
 - **Activation policy** — When an agent may activate cashback, and when it must refuse. `knowledge/gototrack/activation-policy.md`
 - **Cashback activation** — Turn on affiliate tracking and return a deeplink the user opens before checkout. `knowledge/gototrack/activation.md`
 - **Detection event** — The record produced by a match, whose id must survive into activation. `knowledge/gototrack/detection-event.md`
@@ -63,9 +64,10 @@ Money-path concepts. Getting these wrong costs real money.
 - **EAS build profiles** — Which profile targets which API, the SDK pin on dev, and the iOS credentials blocker. `knowledge/delivery/eas-profiles.md`
 - **Environments and hosts** — Canonical hostnames for dev, staging, and production. Hyphens, not dots. `knowledge/delivery/environments.md`
 - **Integration scope** — What is deliberately excluded in backend mode, and what must keep working. `knowledge/delivery/integration-scope.md`
+- **Kill switches and scheduler ownership** — The emergency brakes on gogocash-api, and the rule against running crons on two stacks. `knowledge/delivery/kill-switches.md`
 - **Legacy GCP and Firebase** — Retained for rollback only. Do not decommission without an explicit signal. `knowledge/delivery/legacy-gcp.md`
 - **OTA versus native rebuild** — What an Expo OTA update can ship, and what forces an EAS rebuild. `knowledge/delivery/ota-vs-native.md`
-- **Production cutover status — UNRESOLVED** — The repo contradicts itself about whether real users are on Railway or Google Cloud. `knowledge/delivery/production-cutover-status.md`
+- **Production cutover status** — Real production is Google Cloud plus Atlas. Railway production is beta, pending a DNS flip. `knowledge/delivery/production-cutover-status.md`
 
 ## gototrack
 

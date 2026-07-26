@@ -1,60 +1,52 @@
 ---
 type: Environment
-title: Production cutover status — UNRESOLVED
-description: The repo contradicts itself about whether real users are on Railway or Google Cloud.
+title: Production cutover status
+description: Real production is Google Cloud plus Atlas. Railway production is beta, pending a DNS flip.
 tags: [audience:internal, delivery, money-path]
 timestamp: 2026-07-26T00:00:00Z
 ---
 
-# Production cutover status — UNRESOLVED
+# Production cutover status
 
-⚠️ **Do not act on either answer below without confirming with the founder.**
+**Real production is Google Cloud Run backed by MongoDB Atlas.**
+**Railway's `production` environment is beta.** The cutover has not happened.
 
-Two authoritative sources in this repo disagree about which stack serves real
-users. This concept exists to make the disagreement visible rather than let a
-reader pick whichever one they found first.
+## Evidence
 
-## The two positions
+| Source | Says |
+| --- | --- |
+| [RECOVERY.md](../../docs/RECOVERY.md) | Table: Google Cloud = *"current real prod"*; Railway `production` env *"= beta"* |
+| `docs/railway-env-matrix.md` (`b01a8461`, 2026-07-25) | *"The Railway admin does **NOT** replace `admin.gogocash.co`. It is beta only."* Column header: **Production (beta)** |
+| [railway-mongo-replica-set.md](../../docs/railway-mongo-replica-set.md) | *"Production / beta API does not use this Railway Mongo service. `api-beta` points at MongoDB Atlas."* |
+| Commit `d699a8ac` (2026-07-22) | *"real users are on a separate Google Cloud stack backed by Atlas."* |
 
-| Source | Last touched | Says |
+## ⚠️ AGENTS.md was wrong
+
+The hand-written `AGENTS.md` claimed Railway served the canonical
+`api` / `admin` / `app.gogocash.co` hosts. Three independent runbooks contradict
+it, including one committed the day before its last edit. It has been corrected.
+
+## Host split
+
+| | Google Cloud — real prod | Railway `production` — beta |
 | --- | --- | --- |
-| `AGENTS.md` | 2026-07-26 | Railway serves canonical `api` / `admin` / `app.gogocash.co`. Atlas is warm standby. |
-| [RECOVERY.md](../../docs/RECOVERY.md) | 2026-07-20 | The **Google Cloud stack backed by Atlas** is *"current real prod"*. Railway's `production` environment **= beta**. |
-| [railway-mongo-replica-set.md](../../docs/railway-mongo-replica-set.md) | 2026-07-20 | *"Production / beta API does not use this Railway Mongo service. `api-beta` points at MongoDB Atlas."* Does not authorize converting the unused Railway production Mongo volume. |
+| Customer web | `app.gogocash.co` | `beta.gogocash.co` |
+| API | `api.gogocash.co` | `api-beta.gogocash.co` |
+| Admin | `admin.gogocash.co` | `admin-beta.gogocash.co` |
+| Database | MongoDB **Atlas** (`gogocash`) | Railway Mongo (`mongodb.railway.internal`) |
 
-Commit `d699a8ac` (2026-07-22) corroborates the second position: *"real users
-are on a separate Google Cloud stack backed by Atlas... beta was seeded from
-Atlas and needs periodic refreshes until cutover."*
+## The cutover lever is DNS
 
-`AGENTS.md` is the **newest** source, which is weak evidence for it — but it is
-also the least rigorous, being an append-only note file, and the two runbooks it
-contradicts are the ones it elsewhere cites as authoritative.
+Pointing the `*.gogocash.co` Cloudflare records at Railway — or back at Cloud
+Run — is **instant at the edge**. That means this concept can go stale without
+any repo change. Re-confirm against Cloudflare before acting on it in an
+incident.
 
-## Why this matters more than a doc nit
+Cloud Run stays scaled to zero, **not deleted**, for ≥7 days after any cutover.
+Atlas is retained as the rollback copy for the same window, and its password
+must be rotated after cutover.
 
-This determines **which database holds real user balances**. Getting it wrong
-means restoring the wrong backup, migrating the wrong cluster, or decommissioning
-something live. Every operation downstream of it is R0.
+## Related
 
-It also changes what the dead offsite backup actually endangers — see the
-standing gap in [deploy-lanes](./deploy-lanes.md).
-
-## Data provenance
-
-`AGENTS.md` records that Atlas `gogocash` was **synced into Railway** before the
-canonical DNS change, and that the cutover Atlas → Railway Mongo `rs0` happens
-*"only when executing the gogocash.co promote plan"*. No document by that name
-exists in `docs/` — the plan appears to live outside the repo, which is part of
-why this is unresolved.
-
-## To resolve
-
-Check the live `MONGO_URI` on the service actually answering
-`https://api.gogocash.co`, and where that hostname's DNS points. Then correct
-whichever source is wrong, and delete this concept.
-
-## Affected concepts
-
-[environments](./environments.md), [legacy-gcp](./legacy-gcp.md),
-[mongo-ops](../platform/mongo-ops.md) — all three inherit the ambiguity and link
-back here.
+[kill-switches](./kill-switches.md) — never run schedulers on both stacks at once.
+[legacy-gcp](./legacy-gcp.md), [environments](./environments.md)

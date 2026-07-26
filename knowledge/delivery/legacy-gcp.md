@@ -8,13 +8,9 @@ timestamp: 2026-07-26T00:00:00Z
 
 # Legacy GCP and Firebase
 
-⚠️ **"Legacy" may be wrong.** `AGENTS.md` treats GCP Cloud Run and Firebase App
-Hosting as rollback-only leftovers. [RECOVERY.md](../../docs/RECOVERY.md) calls
-the Google Cloud stack **current real production**, with the Railway cutover
-still pending. See
-[production-cutover-status](./production-cutover-status.md).
-
-Everything below holds under either reading.
+⚠️ **"Legacy" is a misnomer.** Google Cloud Run backed by Atlas is **current real
+production** — see [production-cutover-status](./production-cutover-status.md).
+The Railway cutover has not happened. Treat this stack as live, not as leftovers.
 
 ## Standing rules
 

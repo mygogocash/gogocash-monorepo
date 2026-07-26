@@ -10,14 +10,18 @@ timestamp: 2026-07-26T00:00:00Z
 
 Railway project **GoGoCash** hosts production, staging, and dev.
 
-## ⚠️ Production hosts — contested
+## Production — Google Cloud, not Railway
 
-`AGENTS.md` says the table below is Railway-served and live.
-[RECOVERY.md](../../docs/RECOVERY.md) puts these same hostnames on **Google
-Cloud Run** and calls Railway production *"beta"*.
-**Read [production-cutover-status](./production-cutover-status.md) first.**
+⚠️ Railway's `production` environment serves **`*-beta.gogocash.co`**, not the
+canonical hosts. See [production-cutover-status](./production-cutover-status.md).
 
-## Production (per AGENTS.md)
+| Canonical (Cloud Run + Atlas) | Railway `production` (beta) |
+| --- | --- |
+| `api.gogocash.co` | `api-beta.gogocash.co` |
+| `admin.gogocash.co` | `admin-beta.gogocash.co` |
+| `app.gogocash.co` | `beta.gogocash.co` |
+
+## Canonical hostnames
 
 | Service | Host |
 | --- | --- |
