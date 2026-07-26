@@ -87,16 +87,24 @@ jobs:
         run: |
           set -euo pipefail
           stamp="$(date -u +%Y-%m-%dT%H%M%SZ)"
-          key="mongo/gogocash-${stamp}.archive.gz"
+          final_key="mongo/gogocash-${stamp}.archive.gz"
+          # Stream to a TEMP prefix first. If mongodump dies mid-stream (e.g. Atlas
+          # connection drop) aws still finalizes a PARTIAL object on EOF — but under
+          # mongo/.incoming/, which the restore drill's `aws s3 ls mongo/` never selects
+          # (a sub-prefix lists as `PRE`, not as a *.archive.gz object). Only a
+          # size-verified, complete dump is promoted to final_key below, so restore can
+          # never pick a corrupt archive.
+          tmp_key="mongo/.incoming/gogocash-${stamp}.archive.gz"
           endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"
           # PIPEFAIL makes a mongodump failure fail the step even though it's
           # upstream of the aws pipe.
           mongodump --uri="$MONGO_BACKUP_URI" --gzip --archive \
-            | aws s3 cp - "s3://${R2_BUCKET}/${key}" --endpoint-url "$endpoint" --no-progress
-          echo "key=$key" >> "$GITHUB_OUTPUT"
+            | aws s3 cp - "s3://${R2_BUCKET}/${tmp_key}" --endpoint-url "$endpoint" --no-progress
+          echo "final_key=$final_key" >> "$GITHUB_OUTPUT"
+          echo "tmp_key=$tmp_key" >> "$GITHUB_OUTPUT"
           echo "endpoint=$endpoint" >> "$GITHUB_OUTPUT"
 
-      - name: Verify the object exists and is non-empty
+      - name: Verify the staged archive is present and non-trivial
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.MONGO_BACKUP_R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.MONGO_BACKUP_R2_SECRET_ACCESS_KEY }}
@@ -104,13 +112,43 @@ jobs:
         run: |
           set -euo pipefail
           size=$(aws s3api head-object \
-            --bucket "$R2_BUCKET" --key "${{ steps.dump.outputs.key }}" \
+            --bucket "$R2_BUCKET" --key "${{ steps.dump.outputs.tmp_key }}" \
             --endpoint-url "${{ steps.dump.outputs.endpoint }}" \
             --query 'ContentLength' --output text)
-          echo "Backup ${{ steps.dump.outputs.key }} = ${size} bytes"
+          echo "Staged ${{ steps.dump.outputs.tmp_key }} = ${size} bytes"
           if [ -z "$size" ] || [ "$size" -lt 1024 ]; then
-            echo "::error::Backup object is missing or suspiciously small (${size} bytes)"; exit 1
+            echo "::error::Staged backup is missing or suspiciously small (${size} bytes)"; exit 1
           fi
+
+      - name: Publish the verified archive to the final key
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.MONGO_BACKUP_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.MONGO_BACKUP_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.MONGO_BACKUP_R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          # Only a size-verified, complete dump reaches the key the restore drill reads.
+          # If any earlier step failed this never runs, and the partial stays quarantined
+          # under .incoming/.
+          aws s3 mv \
+            "s3://${R2_BUCKET}/${{ steps.dump.outputs.tmp_key }}" \
+            "s3://${R2_BUCKET}/${{ steps.dump.outputs.final_key }}" \
+            --endpoint-url "${{ steps.dump.outputs.endpoint }}"
+          echo "Published ${{ steps.dump.outputs.final_key }}"
+
+      - name: Sweep abandoned partial uploads
+        if: ${{ success() }}
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.MONGO_BACKUP_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.MONGO_BACKUP_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.MONGO_BACKUP_R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          # Partials from FAILED past runs linger under .incoming/. No two backups run
+          # concurrently (concurrency group), so clearing them on success is safe.
+          aws s3 rm "s3://${R2_BUCKET}/mongo/.incoming/" --recursive \
+            --endpoint-url "${{ steps.dump.outputs.endpoint }}" || true
+          echo "Swept mongo/.incoming/ leftovers."
 
       - name: Prune old archives (opt-in)
         if: ${{ success() }}

@@ -175,7 +175,7 @@ jobs:
       - run: node --test scripts/ci-workflows.test.mjs
 
   repo-wide:
-    name: repo-wide · knip + hygiene + links + secrets
+    name: repo-wide · knip + hygiene + links
     needs: changes
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -185,6 +185,18 @@ jobs:
       - run: npm run knip
       - run: npm run test:dependency-hygiene
       - run: npm run check:links
+
+  secrets:
+    name: secret scan · gitleaks (clean tree)
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      # NO npm ci on purpose. `npm run secret-scan` is `gitleaks dir .`, which walks
+      # the whole filesystem; over an installed node_modules that trips on dependency
+      # test-fixtures (68 false positives). A clean checkout scans only tracked source
+      # — matching the pre-commit staged scan's intent.
       - name: Install gitleaks
         run: |
           set -euo pipefail
@@ -194,14 +206,14 @@ jobs:
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
           sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
           gitleaks version
-      - name: Secret scan (working tree — same config as the pre-commit hook)
+      - name: Secret scan (clean working tree — same config as the pre-commit hook)
         run: npm run secret-scan
 
   ci-gate:
     name: CI gate
     # Runs even when a dependency failed, so the aggregate status is always reported.
     if: always()
-    needs: [changes, api, app, admin, mcp, knowledge, delivery, workflows, repo-wide]
+    needs: [changes, api, app, admin, mcp, knowledge, delivery, workflows, repo-wide, secrets]
     runs-on: ubuntu-24.04
     steps:
       - name: Require every gate job to have passed (or been skipped)

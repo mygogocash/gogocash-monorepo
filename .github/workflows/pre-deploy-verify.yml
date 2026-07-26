@@ -40,6 +40,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Detect whether this push redeploys the API
+        id: filter
+        uses: dorny/paths-filter@v3
+        with:
+          # Mirror apps/api/railway.json watchPatterns — only these paths make Railway
+          # rebuild the API, so only then does its deployment proof advance to this SHA.
+          filters: |
+            api:
+              - 'apps/api/**'
+              - 'package.json'
+              - 'package-lock.json'
+
       - name: Resolve target environment
         id: env
         env:
@@ -68,8 +80,8 @@ jobs:
             } >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Wait for the deployed build to match this commit (staging only)
-        if: steps.env.outputs.proof == '1'
+      - name: Wait for the deployed build to match this commit (staging, API redeployed)
+        if: steps.env.outputs.proof == '1' && steps.filter.outputs.api == 'true'
         env:
           API_URL: ${{ steps.env.outputs.api_url }}
           EXPECTED_SHA: ${{ github.sha }}
@@ -87,6 +99,26 @@ jobs:
             sleep 15
           done
           echo "::error::Staging never reported commit ${EXPECTED_SHA} within ~15m"
+          exit 1
+
+      - name: Wait for staging /health (staging, API not in this push)
+        if: steps.env.outputs.proof == '1' && steps.filter.outputs.api != 'true'
+        env:
+          API_URL: ${{ steps.env.outputs.api_url }}
+        run: |
+          set -euo pipefail
+          # This push doesn't touch apps/api or root deps, so Railway won't redeploy the
+          # API and deployment-proof stays at the previous SHA. Don't wait ~15m for a
+          # match that will never come — just confirm staging is healthy, then let the
+          # acceptance smoke validate the frontend that actually deployed.
+          echo "API not in this push; confirming $API_URL/health instead of a SHA match."
+          for i in $(seq 1 40); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$API_URL/health" || echo 000)"
+            if [ "$code" = "200" ]; then echo "health 200 after ${i} tries."; exit 0; fi
+            echo "  try ${i}/40: /health=${code} — sleeping 15s"
+            sleep 15
+          done
+          echo "::error::$API_URL/health never returned 200 within ~10m"
           exit 1
 
       - name: Wait for /health (production lane)
