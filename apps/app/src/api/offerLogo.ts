@@ -17,12 +17,44 @@ function isBareDriveFileId(value: string): boolean {
   return /^[A-Za-z0-9_-]{10,}$/.test(value);
 }
 
+/**
+ * Identity of a media ref, ignoring incidental query noise (cache busts, signed
+ * URL params, resize hints). Keep in sync with apps/api/src/offer/offer-logo.util.ts.
+ */
+function mediaRefIdentity(value: string): string {
+  if (!/^https?:\/\//i.test(value)) return value;
+  try {
+    const parsed = new URL(value);
+    const path = parsed.pathname.replace(/\/+$/, "");
+    const driveId =
+      parsed.hostname.toLowerCase() === "drive.google.com"
+        ? parsed.searchParams.get("id")?.trim()
+        : "";
+    if (driveId) {
+      return `${parsed.host.toLowerCase()}${path}?id=${encodeURIComponent(driveId)}`;
+    }
+    return `${parsed.host.toLowerCase()}${path}`;
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * Compare on identity rather than raw equality so a row whose `logo_circle`
+ * drifted from the banner by a query string still falls through to the square
+ * upload — otherwise a wide banner renders inside a circular brand tile.
+ */
 function isBannerDuplicate(
   value: string,
   banner: string,
   bannerMobile: string,
 ): boolean {
-  return Boolean(value && (value === banner || value === bannerMobile));
+  if (!value) return false;
+  const identity = mediaRefIdentity(value);
+  return (
+    (Boolean(banner) && identity === mediaRefIdentity(banner)) ||
+    (Boolean(bannerMobile) && identity === mediaRefIdentity(bannerMobile))
+  );
 }
 
 /**

@@ -1,5 +1,6 @@
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import { shouldAttachFirebasePreferredAuthToken } from "@mobile/api/mobileApiAuthStrategy";
+import { getOrCreateConsentId } from "@mobile/pdpa/cookieConsentStorage";
 import { createMobileApiClient } from "./client";
 
 /**
@@ -19,15 +20,15 @@ type SharedClient = ReturnType<typeof createMobileApiClient>;
 let cached: { baseUrl: string; client: SharedClient } | null = null;
 
 function resolvePreferredAuthTokenGetter():
-  | (() => Promise<string | null>)
-  | undefined {
+  (() => Promise<string | null>) | undefined {
   if (!shouldAttachFirebasePreferredAuthToken()) {
     return undefined;
   }
 
   return async () => {
     try {
-      const { getCachedFirebaseIdToken } = await import("@mobile/auth/firebaseIdTokenCache");
+      const { getCachedFirebaseIdToken } =
+        await import("@mobile/auth/firebaseIdTokenCache");
       return await getCachedFirebaseIdToken();
     } catch {
       return null;
@@ -36,7 +37,7 @@ function resolvePreferredAuthTokenGetter():
 }
 
 export async function getSharedMobileApiClient(
-  baseUrl: string
+  baseUrl: string,
 ): Promise<SharedClient | null> {
   if (cached && cached.baseUrl === baseUrl) {
     return cached.client;
@@ -51,6 +52,7 @@ export async function getSharedMobileApiClient(
     baseUrl,
     client: createMobileApiClient({
       baseUrl,
+      getConsentId: getOrCreateConsentId,
       getPreferredAuthToken: resolvePreferredAuthTokenGetter(),
       sessionStore,
     }),

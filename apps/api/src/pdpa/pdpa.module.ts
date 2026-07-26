@@ -77,5 +77,6 @@ import {
     PdpaConsentService,
     FirebaseAuthGuard,
   ],
+  exports: [PdpaConsentService],
 })
 export class PdpaModule {}

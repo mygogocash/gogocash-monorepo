@@ -25,6 +25,28 @@ describe("offerLogo > resolvePublicOfferLogo", () => {
     ).toBe("https://cdn.example/circle.png");
   });
 
+  it("given distinct Drive thumbnail ids on the same path > then preserves the square circle", () => {
+    expect(
+      resolvePublicOfferLogo({
+        logo_desktop: "1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu",
+        logo_circle:
+          "https://drive.google.com/thumbnail?id=square-file-id&sz=w640",
+        banner: "https://drive.google.com/thumbnail?id=wide-file-id&sz=w1200",
+      }),
+    ).toBe("https://drive.google.com/thumbnail?id=square-file-id&sz=w640");
+  });
+
+  it("given the same Drive thumbnail id with different resize hints > then treats it as a duplicate", () => {
+    expect(
+      resolvePublicOfferLogo({
+        logo_desktop: "1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu",
+        logo_circle:
+          "https://drive.google.com/thumbnail?id=wide-file-id&sz=w640",
+        banner: "https://drive.google.com/thumbnail?id=wide-file-id&sz=w1200",
+      }),
+    ).toBe("1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu");
+  });
+
   it("given only logo_circle and logo > then uses circle before legacy", () => {
     expect(
       resolvePublicOfferLogo({

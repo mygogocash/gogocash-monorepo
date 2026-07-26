@@ -49,4 +49,63 @@ describe('resolvePublicOfferLogo', () => {
       }),
     ).toBe('https://media-staging.gogocash.co/brands/square.webp');
   });
+
+  // The banner-duplicate guard is only reached on legacy Drive rows (a bare Drive id
+  // on desktop skips step 1), so these fixtures use one. Admin mirrors the banner into
+  // logo_circle byte-for-byte today, but any row where the two drifted by a query
+  // string (cache bust, signed URL, resize param) must still be rejected — otherwise
+  // a wide banner renders inside a circular tile.
+  it('resolvePublicOfferLogo > given Drive desktop and a circle that is the banner with a cache-busting query > then skips the circle', () => {
+    expect(
+      resolvePublicOfferLogo({
+        logo_desktop: '1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu',
+        logo_circle: 'https://media-staging.gogocash.co/brands/wide.webp?v=2',
+        banner: 'https://media-staging.gogocash.co/brands/wide.webp',
+      }),
+    ).toBe('1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu');
+  });
+
+  it('resolvePublicOfferLogo > given Drive desktop and a circle mirrored from banner_mobile with a query > then skips the circle', () => {
+    expect(
+      resolvePublicOfferLogo({
+        logo_desktop: '1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu',
+        logo_circle:
+          'https://media-staging.gogocash.co/brands/wide-mobile.webp?w=640',
+        banner_mobile:
+          'https://media-staging.gogocash.co/brands/wide-mobile.webp',
+      }),
+    ).toBe('1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu');
+  });
+
+  it('resolvePublicOfferLogo > given Drive desktop and a circle on a different path than the banner > then prefers the circle', () => {
+    expect(
+      resolvePublicOfferLogo({
+        logo_desktop: '1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu',
+        logo_circle: 'https://media-staging.gogocash.co/brands/circle.webp?v=2',
+        banner: 'https://media-staging.gogocash.co/brands/wide.webp',
+      }),
+    ).toBe('https://media-staging.gogocash.co/brands/circle.webp?v=2');
+  });
+
+  it('resolvePublicOfferLogo > given distinct Drive thumbnail ids on the same path > then preserves the square circle', () => {
+    expect(
+      resolvePublicOfferLogo({
+        logo_desktop: '1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu',
+        logo_circle:
+          'https://drive.google.com/thumbnail?id=square-file-id&sz=w640',
+        banner: 'https://drive.google.com/thumbnail?id=wide-file-id&sz=w1200',
+      }),
+    ).toBe('https://drive.google.com/thumbnail?id=square-file-id&sz=w640');
+  });
+
+  it('resolvePublicOfferLogo > given the same Drive thumbnail id with different resize hints > then treats it as a duplicate', () => {
+    expect(
+      resolvePublicOfferLogo({
+        logo_desktop: '1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu',
+        logo_circle:
+          'https://drive.google.com/thumbnail?id=wide-file-id&sz=w640',
+        banner: 'https://drive.google.com/thumbnail?id=wide-file-id&sz=w1200',
+      }),
+    ).toBe('1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu');
+  });
 });

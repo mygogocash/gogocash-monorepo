@@ -12,6 +12,7 @@ vi.mock("expo-constants", () => ({
 
 import {
   _resetConsentCacheForTesting,
+  getOrCreateConsentId,
   initConsentStoreAsync,
   readGranularConsentSync,
   writeGranularConsent,
@@ -97,6 +98,7 @@ describe("PDPA granular consent", () => {
     installFakeLocalStorage({
       [LEGACY_KEY]: "granted",
       [GRANULAR_KEY]: JSON.stringify({
+        storage_version: 2,
         product_analytics: true,
         session_replay: true,
         marketing_analytics: false,
@@ -108,6 +110,58 @@ describe("PDPA granular consent", () => {
     expect(hydrated.product_analytics).toBe(true);
     expect(hydrated.session_replay).toBe(true);
     expect(hydrated.marketing_analytics).toBe(false);
+  });
+
+  it("banner compatibility wrapper > given one analytics grant > then replay and marketing stay denied", async () => {
+    installFakeLocalStorage();
+
+    const { writeAnalyticsConsent } =
+      await import("@mobile/pdpa/cookieConsentStorage");
+    await writeAnalyticsConsent(true);
+
+    expect(readGranularConsentSync()).toEqual({
+      essential: true,
+      product_analytics: true,
+      session_replay: false,
+      marketing_analytics: false,
+    });
+  });
+
+  it("stored fan-out migration > given an unversioned record > then it is narrowed and rewritten", async () => {
+    const store = installFakeLocalStorage({
+      [GRANULAR_KEY]: JSON.stringify({
+        product_analytics: true,
+        session_replay: true,
+        marketing_analytics: true,
+      }),
+    });
+
+    const hydrated = await initConsentStoreAsync();
+    const rewritten = JSON.parse(store.get(GRANULAR_KEY) ?? "{}");
+
+    expect(hydrated).toEqual({
+      essential: true,
+      product_analytics: true,
+      session_replay: false,
+      marketing_analytics: false,
+    });
+    expect(rewritten.storage_version).toBe(2);
+    expect(rewritten.marketing_analytics).toBe(false);
+    expect(typeof rewritten.migrated_at).toBe("string");
+    expect(rewritten.decided_at).toBeUndefined();
+  });
+
+  it("consent identity > given concurrent callers > then they share one stable id", async () => {
+    const store = installFakeLocalStorage();
+
+    const ids = await Promise.all([
+      getOrCreateConsentId(),
+      getOrCreateConsentId(),
+      getOrCreateConsentId(),
+    ]);
+
+    expect(new Set(ids).size).toBe(1);
+    expect(store.get("pdpa_consent_id_v1")).toBe(ids[0]);
   });
 
   /**
@@ -162,6 +216,7 @@ describe("PDPA granular consent", () => {
     const raw = store.get(GRANULAR_KEY);
     expect(raw).toBeDefined();
     const parsed = JSON.parse(raw as string);
+    expect(parsed.storage_version).toBe(2);
     expect(parsed.policy_version).toBeGreaterThanOrEqual(1);
     expect(typeof parsed.decided_at).toBe("string");
     expect(Number.isNaN(Date.parse(parsed.decided_at))).toBe(false);

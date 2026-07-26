@@ -4,7 +4,7 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
-    public readonly code?: string
+    public readonly code?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -17,6 +17,7 @@ type MobileApiMethod = "GET" | "PATCH" | "POST" | "PUT";
 export type MobileApiClientOptions = {
   baseUrl: string;
   fetchImpl?: typeof fetch;
+  getConsentId?: () => Promise<string | null>;
   getPreferredAuthToken?: () => Promise<string | null>;
   onUnauthorized?: () => void;
   sessionStore: MobileSessionStore;
@@ -30,12 +31,13 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     method: MobileApiMethod,
     path: string,
     body?: unknown,
-    customHeaders: Record<string, string> = {}
+    customHeaders: Record<string, string> = {},
   ): Promise<TResponse> {
-    const session = await options.sessionStore.getSession();
-    const preferredToken = options.getPreferredAuthToken
-      ? await options.getPreferredAuthToken()
-      : null;
+    const [session, preferredToken, consentId] = await Promise.all([
+      options.sessionStore.getSession(),
+      options.getPreferredAuthToken?.() ?? null,
+      options.getConsentId?.() ?? null,
+    ]);
     const preferredUsed =
       typeof preferredToken === "string" && preferredToken.length > 0;
     const sessionToken =
@@ -44,6 +46,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
 
     return executeRequest<TResponse>({
       body,
+      consentId,
       customHeaders,
       isAuthRetry: false,
       method,
@@ -56,6 +59,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
 
   async function executeRequest<TResponse>({
     body,
+    consentId,
     customHeaders,
     isAuthRetry,
     method,
@@ -65,6 +69,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     token,
   }: {
     body?: unknown;
+    consentId: string | null;
     customHeaders: Record<string, string>;
     isAuthRetry: boolean;
     method: MobileApiMethod;
@@ -82,6 +87,9 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     }
+    if (consentId) {
+      headers["X-PDPA-Consent-ID"] = consentId;
+    }
 
     const init: RequestInit = {
       headers,
@@ -98,7 +106,9 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
 
       if (!response.ok) {
         const errorMessage =
-          responseBody && typeof responseBody === "object" && "message" in responseBody
+          responseBody &&
+          typeof responseBody === "object" &&
+          "message" in responseBody
             ? String(responseBody.message)
             : `Request failed with status ${response.status}`;
 
@@ -111,6 +121,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
         ) {
           return executeRequest<TResponse>({
             body,
+            consentId,
             customHeaders,
             isAuthRetry: true,
             method,
@@ -145,13 +156,25 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     get<TResponse = unknown>(path: string) {
       return request<TResponse>("GET", path);
     },
-    post<TResponse = unknown>(path: string, body?: unknown, headers?: Record<string, string>) {
+    post<TResponse = unknown>(
+      path: string,
+      body?: unknown,
+      headers?: Record<string, string>,
+    ) {
       return request<TResponse>("POST", path, body, headers);
     },
-    patch<TResponse = unknown>(path: string, body?: unknown, headers?: Record<string, string>) {
+    patch<TResponse = unknown>(
+      path: string,
+      body?: unknown,
+      headers?: Record<string, string>,
+    ) {
       return request<TResponse>("PATCH", path, body, headers);
     },
-    put<TResponse = unknown>(path: string, body?: unknown, headers?: Record<string, string>) {
+    put<TResponse = unknown>(
+      path: string,
+      body?: unknown,
+      headers?: Record<string, string>,
+    ) {
       return request<TResponse>("PUT", path, body, headers);
     },
     postFormData<TResponse = unknown>(path: string, formData: FormData) {
@@ -165,10 +188,11 @@ async function requestFormData<TResponse>(
   formData: FormData,
   options: MobileApiClientOptions,
 ): Promise<TResponse> {
-  const session = await options.sessionStore.getSession();
-  const preferredToken = options.getPreferredAuthToken
-    ? await options.getPreferredAuthToken()
-    : null;
+  const [session, preferredToken, consentId] = await Promise.all([
+    options.sessionStore.getSession(),
+    options.getPreferredAuthToken?.() ?? null,
+    options.getConsentId?.() ?? null,
+  ]);
   const preferredUsed =
     typeof preferredToken === "string" && preferredToken.length > 0;
   const sessionToken =
@@ -177,6 +201,7 @@ async function requestFormData<TResponse>(
 
   return executeFormDataRequest<TResponse>({
     formData,
+    consentId,
     isAuthRetry: false,
     options,
     path,
@@ -188,6 +213,7 @@ async function requestFormData<TResponse>(
 
 async function executeFormDataRequest<TResponse>({
   formData,
+  consentId,
   isAuthRetry,
   options,
   path,
@@ -196,6 +222,7 @@ async function executeFormDataRequest<TResponse>({
   token,
 }: {
   formData: FormData;
+  consentId: string | null;
   isAuthRetry: boolean;
   options: MobileApiClientOptions;
   path: string;
@@ -212,6 +239,9 @@ async function executeFormDataRequest<TResponse>({
   if (token) {
     headers.Authorization = `Bearer ${token}`;
   }
+  if (consentId) {
+    headers["X-PDPA-Consent-ID"] = consentId;
+  }
 
   try {
     const response = await fetchImpl(buildUrl(baseUrl, path), {
@@ -223,7 +253,9 @@ async function executeFormDataRequest<TResponse>({
 
     if (!response.ok) {
       const errorMessage =
-        responseBody && typeof responseBody === "object" && "message" in responseBody
+        responseBody &&
+        typeof responseBody === "object" &&
+        "message" in responseBody
           ? String(responseBody.message)
           : `Request failed with status ${response.status}`;
 
@@ -238,6 +270,7 @@ async function executeFormDataRequest<TResponse>({
       ) {
         return executeFormDataRequest<TResponse>({
           formData,
+          consentId,
           isAuthRetry: true,
           options,
           path,

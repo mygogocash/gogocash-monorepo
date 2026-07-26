@@ -55,6 +55,11 @@ COPY apps/api/package.json ./apps/api/package.json
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/apps/api/node_modules ./apps/api/node_modules
 
+# npm links workspace dependencies from node_modules/@gogocash/* into packages/.
+# Analytics imports EVENT_ROUTING_POLICY at runtime, so the target directory must
+# exist in the production image or Nest fails before it can bind a port.
+COPY --from=build /app/packages ./packages
+
 # Compiled output and the runtime uploads target directory.
 COPY --from=build /app/apps/api/dist ./apps/api/dist
 COPY apps/api/uploads ./apps/api/uploads

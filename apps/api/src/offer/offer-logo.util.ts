@@ -18,12 +18,47 @@ function isBareDriveFileId(value: string): boolean {
   return /^[A-Za-z0-9_-]{10,}$/.test(value);
 }
 
+/**
+ * Identity of a media ref, ignoring incidental query noise (cache busts, signed
+ * URL params, resize hints). Two refs that point at the same host + path are the
+ * same asset even when their query strings differ.
+ */
+function mediaRefIdentity(value: string): string {
+  if (!/^https?:\/\//i.test(value)) return value;
+  try {
+    const parsed = new URL(value);
+    const path = parsed.pathname.replace(/\/+$/, '');
+    const driveId =
+      parsed.hostname.toLowerCase() === 'drive.google.com'
+        ? parsed.searchParams.get('id')?.trim()
+        : '';
+    if (driveId) {
+      return `${parsed.host.toLowerCase()}${path}?id=${encodeURIComponent(driveId)}`;
+    }
+    return `${parsed.host.toLowerCase()}${path}`;
+  } catch {
+    return value;
+  }
+}
+
+/**
+ * Admin write paths mirror the uploaded banner into `logo_circle` (offer.service
+ * `bannerAsset`, admin.service `nextLogoCircle`), so a circle that equals the banner
+ * is shop cover art, not a brand logo. Compare on identity rather than raw equality:
+ * a row whose circle drifted from the banner by a query string (cache bust, signed
+ * URL, resize param) must still be rejected, or a wide cover renders in a circle.
+ */
 function isBannerDuplicate(
   value: string,
   banner: string,
   bannerMobile: string,
 ): boolean {
-  return Boolean(value && (value === banner || value === bannerMobile));
+  if (!value) return false;
+  const identity = mediaRefIdentity(value);
+  return (
+    (Boolean(banner) && identity === mediaRefIdentity(banner)) ||
+    (Boolean(bannerMobile) && identity === mediaRefIdentity(bannerMobile))
+  );
 }
 
 /**

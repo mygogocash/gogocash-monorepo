@@ -4,6 +4,7 @@ import {
   EVENT_ROUTING_POLICY,
   type EventName,
 } from '@gogocash/analytics-schema';
+import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { AnalyticsContext, getAnalyticsDistinctId } from './analytics-context';
 import { GA4MeasurementProtocolDestination } from './destinations/ga4-measurement-protocol';
 
@@ -82,6 +83,8 @@ export class AnalyticsService implements OnModuleDestroy {
 
   private readonly ga4Destination = new GA4MeasurementProtocolDestination();
 
+  constructor(private readonly consentService: PdpaConsentService) {}
+
   async capture(
     event: string,
     context: AnalyticsContext,
@@ -130,20 +133,54 @@ export class AnalyticsService implements OnModuleDestroy {
     }
 
     // 2. GA4 Measurement Protocol (server-side money/conversion events).
-    // Deliberately NOT awaited: an outbound POST to Google must not add its latency
-    // to the user request that triggered it. `sendEvent` already handles and logs
-    // every failure internally and never rejects, so `void` cannot orphan a rejection
-    // — the `catch` is belt-and-braces against a future refactor that starts throwing.
+    // Deliberately NOT awaited: the durable marketing-consent lookup and outbound
+    // Google request must not add latency to the user flow. The helper owns every
+    // failure and fails closed, so the detached promise cannot widen tracking.
     if (destinations.includes('GA') || destinations.includes('Ads')) {
-      void this.ga4Destination
-        .sendEvent(distinctId, event, payload)
-        .catch((error: unknown) => {
-          this.logger.warn(
-            `Failed to send ${event} to GA4 Measurement Protocol: ${
-              error instanceof Error ? error.message : 'Unknown error'
-            }`,
+      void this.sendMarketingEventIfConsented(
+        distinctId,
+        event,
+        context,
+        payload,
+      );
+    }
+  }
+
+  private async sendMarketingEventIfConsented(
+    distinctId: string,
+    event: string,
+    context: AnalyticsContext,
+    payload: AnalyticsProperties,
+  ): Promise<void> {
+    if (!this.ga4Destination.configured) {
+      return;
+    }
+
+    try {
+      const granted = await this.consentService.hasGrantedPurpose({
+        consentId: context.consentId,
+        purposeCode: 'MARKETING_ANALYTICS',
+        userId: context.userId,
+      });
+
+      if (!granted) {
+        if (this.debug) {
+          this.logger.debug(
+            `skip:${event} destination=GA reason=marketing-consent`,
           );
-        });
+        }
+        return;
+      }
+
+      await this.ga4Destination.sendEvent(distinctId, event, payload);
+    } catch (error) {
+      // Consent lookup and telemetry delivery both fail closed. A database or
+      // Google outage must never widen tracking or fail the user request.
+      this.logger.warn(
+        `Failed to send consented ${event} to GA4 Measurement Protocol: ${
+          error instanceof Error ? error.message : 'Unknown error'
+        }`,
+      );
     }
   }
 

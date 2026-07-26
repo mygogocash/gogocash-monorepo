@@ -38,7 +38,12 @@ describe("Analytics Event Bus (bus.ts)", () => {
   });
 
   it("trackClientEvent > given consent granted > routes event to registered adapters based on policy", async () => {
-    await writeGranularConsent({ product_analytics: true });
+    // GA/Ads require the independent marketing purpose; a product analytics
+    // grant alone must never satisfy this route.
+    await writeGranularConsent({
+      product_analytics: true,
+      marketing_analytics: true,
+    });
 
     const capturedPH: Array<{ event: string; props: Record<string, unknown> }> = [];
     const capturedGA: Array<{ event: string; props: Record<string, unknown> }> = [];
@@ -85,7 +90,10 @@ describe("Analytics Event Bus (bus.ts)", () => {
   });
 
   it("trackClientEvent > given adapter throws > isolates error and continues other adapters", async () => {
-    await writeGranularConsent({ product_analytics: true });
+    await writeGranularConsent({
+      product_analytics: true,
+      marketing_analytics: true,
+    });
 
     const capturedGA: Array<{ event: string; props: Record<string, unknown> }> = [];
 

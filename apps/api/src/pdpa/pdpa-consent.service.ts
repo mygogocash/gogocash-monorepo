@@ -27,4 +27,49 @@ export class PdpaConsentService {
     });
     return { recorded: true, id: created._id.toString() };
   }
+
+  /**
+   * Resolve the latest durable decision for one purpose. The per-install
+   * consent id is the authoritative anonymous key; userId is a fallback for
+   * records captured after authentication.
+   */
+  async hasGrantedPurpose(input: {
+    consentId?: string;
+    purposeCode: string;
+    userId?: string;
+  }): Promise<boolean> {
+    const consentId = input.consentId?.trim();
+    let record: Pick<PdpaConsent, 'purposes'> | null = null;
+
+    if (consentId) {
+      record = await this.findLatest({
+        consentId,
+        'purposes.purposeCode': input.purposeCode,
+      });
+    }
+
+    if (!record && input.userId && Types.ObjectId.isValid(input.userId)) {
+      record = await this.findLatest({
+        'purposes.purposeCode': input.purposeCode,
+        userId: new Types.ObjectId(input.userId),
+      });
+    }
+
+    return Boolean(
+      record?.purposes?.some(
+        (purpose) =>
+          purpose.purposeCode === input.purposeCode && purpose.granted === true,
+      ),
+    );
+  }
+
+  private async findLatest(
+    filter: Record<string, unknown>,
+  ): Promise<Pick<PdpaConsent, 'purposes'> | null> {
+    return this.consentModel
+      .findOne(filter, { purposes: 1 })
+      .sort({ createdAt: -1, _id: -1 })
+      .lean()
+      .exec() as Promise<Pick<PdpaConsent, 'purposes'> | null>;
+  }
 }

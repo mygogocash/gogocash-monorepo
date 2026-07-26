@@ -32,9 +32,13 @@ export const CONSENT_POLICY_VERSION = 1;
  * it was made.
  */
 interface StoredConsentRecord extends GranularConsent {
+  storage_version: number;
   policy_version: number;
-  decided_at: string;
+  decided_at?: string;
+  migrated_at?: string;
 }
+
+const GRANULAR_CONSENT_STORAGE_VERSION = 2;
 
 const DEFAULT_GRANULAR_CONSENT: GranularConsent = {
   essential: true,
@@ -43,14 +47,55 @@ const DEFAULT_GRANULAR_CONSENT: GranularConsent = {
   marketing_analytics: false,
 };
 
+function migrateLegacyConsent(legacyGranted: boolean): GranularConsent {
+  return {
+    essential: true,
+    product_analytics: legacyGranted,
+    session_replay: false,
+    marketing_analytics: false,
+  };
+}
+
+function parseStoredConsent(raw: string): {
+  consent: GranularConsent;
+  needsRewrite: boolean;
+} {
+  const parsed = JSON.parse(raw) as Partial<StoredConsentRecord>;
+  const productAnalytics = Boolean(parsed.product_analytics);
+
+  // The unversioned writer on main copied one product-analytics decision into
+  // replay and marketing. Those fields cannot prove purpose-specific consent,
+  // so old records are narrowed rather than trusted.
+  if (parsed.storage_version !== GRANULAR_CONSENT_STORAGE_VERSION) {
+    return {
+      consent: migrateLegacyConsent(productAnalytics),
+      needsRewrite: true,
+    };
+  }
+
+  return {
+    consent: {
+      essential: true,
+      product_analytics: productAnalytics,
+      session_replay: Boolean(parsed.session_replay),
+      marketing_analytics: Boolean(parsed.marketing_analytics),
+    },
+    needsRewrite: false,
+  };
+}
+
 // Module-level synchronous cache hydrated during app bootstrap before React render.
 let cachedGranularConsent: GranularConsent | null = null;
 let cachedDismissed: boolean | null = null;
+let cachedConsentId: string | null = null;
+let consentIdRequest: Promise<string> | null = null;
 let isHydrated = false;
 
 export function _resetConsentCacheForTesting(): void {
   cachedGranularConsent = null;
   cachedDismissed = null;
+  cachedConsentId = null;
+  consentIdRequest = null;
   isHydrated = false;
 }
 
@@ -82,6 +127,7 @@ export async function initConsentStoreAsync(): Promise<GranularConsent> {
   if (isHydrated && cachedGranularConsent) {
     return cachedGranularConsent;
   }
+  let needsRewrite = false;
   try {
     if (Platform.OS === "web") {
       const rawDismissed = globalThis.localStorage?.getItem(STORAGE_KEY);
@@ -90,25 +136,14 @@ export async function initConsentStoreAsync(): Promise<GranularConsent> {
       const rawGranular =
         globalThis.localStorage?.getItem(GRANULAR_CONSENT_KEY);
       if (rawGranular) {
-        const parsed = JSON.parse(rawGranular);
-        cachedGranularConsent = {
-          essential: true,
-          product_analytics: Boolean(parsed.product_analytics),
-          session_replay: Boolean(parsed.session_replay),
-          marketing_analytics: Boolean(parsed.marketing_analytics),
-        };
+        const stored = parseStoredConsent(rawGranular);
+        cachedGranularConsent = stored.consent;
+        needsRewrite = stored.needsRewrite;
       } else {
         const legacyGranted =
           globalThis.localStorage?.getItem(ANALYTICS_CONSENT_KEY) ===
           ANALYTICS_CONSENT_GRANTED;
-        cachedGranularConsent = {
-          essential: true,
-          // Legacy key was product analytics only — widening it to session replay
-          // or marketing would be consent the visitor never gave for those purposes.
-          product_analytics: legacyGranted,
-          session_replay: false,
-          marketing_analytics: false,
-        };
+        cachedGranularConsent = migrateLegacyConsent(legacyGranted);
       }
     } else {
       const secureStore = await import("expo-secure-store");
@@ -119,31 +154,28 @@ export async function initConsentStoreAsync(): Promise<GranularConsent> {
       const rawGranular =
         (await secureStore.getItemAsync?.(GRANULAR_CONSENT_KEY)) ?? null;
       if (rawGranular) {
-        const parsed = JSON.parse(rawGranular);
-        cachedGranularConsent = {
-          essential: true,
-          product_analytics: Boolean(parsed.product_analytics),
-          session_replay: Boolean(parsed.session_replay),
-          marketing_analytics: Boolean(parsed.marketing_analytics),
-        };
+        const stored = parseStoredConsent(rawGranular);
+        cachedGranularConsent = stored.consent;
+        needsRewrite = stored.needsRewrite;
       } else {
         const rawLegacy =
           (await secureStore.getItemAsync?.(ANALYTICS_CONSENT_KEY)) ?? null;
         const legacyGranted = rawLegacy === ANALYTICS_CONSENT_GRANTED;
-        cachedGranularConsent = {
-          essential: true,
-          // Legacy key was product analytics only — widening it to session replay
-          // or marketing would be consent the visitor never gave for those purposes.
-          product_analytics: legacyGranted,
-          session_replay: false,
-          marketing_analytics: false,
-        };
+        cachedGranularConsent = migrateLegacyConsent(legacyGranted);
       }
     }
   } catch {
     cachedGranularConsent = { ...DEFAULT_GRANULAR_CONSENT };
+    needsRewrite = false;
   }
   isHydrated = true;
+
+  if (needsRewrite) {
+    await persistGranularConsent(cachedGranularConsent, {
+      migrated_at: new Date().toISOString(),
+    });
+  }
+
   return cachedGranularConsent;
 }
 
@@ -228,29 +260,46 @@ export function readGranularConsentSync(): GranularConsent {
       const rawGranular =
         globalThis.localStorage?.getItem(GRANULAR_CONSENT_KEY);
       if (rawGranular) {
-        const parsed = JSON.parse(rawGranular);
-        return {
-          essential: true,
-          product_analytics: Boolean(parsed.product_analytics),
-          session_replay: Boolean(parsed.session_replay),
-          marketing_analytics: Boolean(parsed.marketing_analytics),
-        };
+        return parseStoredConsent(rawGranular).consent;
       }
       const legacyGranted =
         globalThis.localStorage?.getItem(ANALYTICS_CONSENT_KEY) ===
         ANALYTICS_CONSENT_GRANTED;
-      return {
-        essential: true,
-        // Legacy key was product analytics only — see initConsentStoreAsync.
-        product_analytics: legacyGranted,
-        session_replay: false,
-        marketing_analytics: false,
-      };
+      return migrateLegacyConsent(legacyGranted);
     } catch {
       return { ...DEFAULT_GRANULAR_CONSENT };
     }
   }
   return { ...DEFAULT_GRANULAR_CONSENT };
+}
+
+async function persistGranularConsent(
+  next: GranularConsent,
+  metadata: Pick<StoredConsentRecord, "decided_at" | "migrated_at"> = {},
+): Promise<void> {
+  const legacyValue = next.product_analytics
+    ? ANALYTICS_CONSENT_GRANTED
+    : ANALYTICS_CONSENT_DENIED;
+  const record: StoredConsentRecord = {
+    ...next,
+    storage_version: GRANULAR_CONSENT_STORAGE_VERSION,
+    policy_version: CONSENT_POLICY_VERSION,
+    ...metadata,
+  };
+  const jsonValue = JSON.stringify(record);
+
+  try {
+    if (Platform.OS === "web") {
+      globalThis.localStorage?.setItem(ANALYTICS_CONSENT_KEY, legacyValue);
+      globalThis.localStorage?.setItem(GRANULAR_CONSENT_KEY, jsonValue);
+    } else {
+      const secureStore = await import("expo-secure-store");
+      await secureStore.setItemAsync?.(ANALYTICS_CONSENT_KEY, legacyValue);
+      await secureStore.setItemAsync?.(GRANULAR_CONSENT_KEY, jsonValue);
+    }
+  } catch {
+    // Non-fatal: in-memory consent remains fail-closed for this session.
+  }
 }
 
 export async function writeGranularConsent(
@@ -275,40 +324,23 @@ export async function writeGranularConsent(
   cachedGranularConsent = next;
   isHydrated = true;
 
-  const legacyValue = next.product_analytics
-    ? ANALYTICS_CONSENT_GRANTED
-    : ANALYTICS_CONSENT_DENIED;
-  const record: StoredConsentRecord = {
-    ...next,
-    policy_version: CONSENT_POLICY_VERSION,
-    decided_at: new Date().toISOString(),
-  };
-  const jsonValue = JSON.stringify(record);
-
-  try {
-    if (Platform.OS === "web") {
-      globalThis.localStorage?.setItem(ANALYTICS_CONSENT_KEY, legacyValue);
-      globalThis.localStorage?.setItem(GRANULAR_CONSENT_KEY, jsonValue);
-    } else {
-      const secureStore = await import("expo-secure-store");
-      await secureStore.setItemAsync?.(ANALYTICS_CONSENT_KEY, legacyValue);
-      await secureStore.setItemAsync?.(GRANULAR_CONSENT_KEY, jsonValue);
-    }
-  } catch {
-    // Non-fatal
-  }
+  await persistGranularConsent(next, { decided_at: new Date().toISOString() });
 
   notifyConsentListeners(next);
   return next;
 }
 
-/** Legacy wrapper for single granted boolean */
+/** Product-analytics-only compatibility wrapper used by the cookie banner. */
 export async function writeAnalyticsConsent(granted: boolean): Promise<void> {
-  await writeGranularConsent({
-    product_analytics: granted,
-    session_replay: granted,
-    marketing_analytics: granted,
-  });
+  await writeGranularConsent(
+    granted
+      ? { product_analytics: true }
+      : {
+          product_analytics: false,
+          session_replay: false,
+          marketing_analytics: false,
+        },
+  );
 }
 
 export function getActiveConsentPurposes(): ConsentPurpose[] {
@@ -320,26 +352,46 @@ export function getActiveConsentPurposes(): ConsentPurpose[] {
   return purposes;
 }
 
-export async function getOrCreateConsentId(): Promise<string> {
+export function getOrCreateConsentId(): Promise<string> {
+  if (cachedConsentId) {
+    return Promise.resolve(cachedConsentId);
+  }
+  if (consentIdRequest) {
+    return consentIdRequest;
+  }
+
+  consentIdRequest = resolveConsentId()
+    .then((id) => {
+      cachedConsentId = id;
+      return id;
+    })
+    .finally(() => {
+      consentIdRequest = null;
+    });
+  return consentIdRequest;
+}
+
+async function resolveConsentId(): Promise<string> {
   try {
     if (Platform.OS === "web") {
       const existing = globalThis.localStorage?.getItem(CONSENT_ID_KEY) ?? null;
-      if (existing) {
-        return existing;
-      }
+      if (existing) return existing;
+
       const id = generateConsentId();
       globalThis.localStorage?.setItem(CONSENT_ID_KEY, id);
       return id;
     }
+
     const secureStore = await import("expo-secure-store");
     const existing = (await secureStore.getItemAsync?.(CONSENT_ID_KEY)) ?? null;
-    if (existing) {
-      return existing;
-    }
+    if (existing) return existing;
+
     const id = generateConsentId();
     await secureStore.setItemAsync?.(CONSENT_ID_KEY, id);
     return id;
   } catch {
+    // Keep one stable in-memory id for this session even when persistence is
+    // unavailable; rotating an id per request would make consent unresolvable.
     return generateConsentId();
   }
 }
