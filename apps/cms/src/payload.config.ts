@@ -9,9 +9,14 @@ import { LearnArticles } from './collections/LearnArticles'
 import { LearnCategories } from './collections/LearnCategories'
 import { Media } from './collections/Media'
 import { Users } from './collections/Users'
+import { buildAllowedOrigins } from './lib/allowedOrigins'
 
 const filename = fileURLToPath(import.meta.url)
 const dirname = path.dirname(filename)
+
+// Browser origins allowed to call the Payload REST API (Learn hub + landing +
+// customer app), including preview and any extra origins from PAYLOAD_CORS_ORIGINS.
+const allowedOrigins = buildAllowedOrigins(process.env)
 
 export default buildConfig({
   serverURL: process.env.PAYLOAD_PUBLIC_SERVER_URL || undefined,
@@ -34,20 +39,6 @@ export default buildConfig({
     url: process.env.DATABASE_URI || process.env.DATABASE_URL || '',
   }),
   sharp,
-  cors: [
-    'https://learn.gogocash.co',
-    'https://gogocash.co',
-    'https://www.gogocash.co',
-    'https://beta.gogocash.co',
-    'http://localhost:3000',
-    'http://localhost:3002',
-  ],
-  csrf: [
-    'https://learn.gogocash.co',
-    'https://gogocash.co',
-    'https://www.gogocash.co',
-    'https://beta.gogocash.co',
-    'http://localhost:3000',
-    'http://localhost:3002',
-  ],
+  cors: allowedOrigins,
+  csrf: allowedOrigins,
 })

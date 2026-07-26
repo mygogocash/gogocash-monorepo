@@ -18,6 +18,7 @@ const prod = {
   apiUrl: "https://api.gogocash.co",
   appEnv: "production",
   frontendUrl: "https://app.gogocash.co",
+  learnUrl: "https://learn.gogocash.co",
   posthogHost: "",
   posthogKey: "",
   sentryDsn: "",

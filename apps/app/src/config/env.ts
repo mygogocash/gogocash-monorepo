@@ -6,6 +6,7 @@ export type MobileEnv = {
   appEnv: string;
   accountDataSource: AccountDataSource;
   frontendUrl: string;
+  learnUrl: string;
   posthogHost: string;
   posthogKey: string;
   sentryDsn: string;
@@ -24,6 +25,10 @@ export function getMobileEnv(): MobileEnv {
       process.env.EXPO_PUBLIC_FRONTEND_URL?.trim() ||
       expoExtra.frontendUrl ||
       envDefaults.frontendUrl,
+    learnUrl:
+      process.env.EXPO_PUBLIC_LEARN_URL?.trim() ||
+      expoExtra.learnUrl ||
+      envDefaults.learnUrl,
     posthogHost: process.env.EXPO_PUBLIC_POSTHOG_HOST?.trim() || expoExtra.posthogHost || "",
     posthogKey: process.env.EXPO_PUBLIC_POSTHOG_KEY?.trim() || expoExtra.posthogKey || "",
     sentryDsn: process.env.EXPO_PUBLIC_SENTRY_DSN?.trim() || expoExtra.sentryDsn || "",
@@ -114,6 +119,7 @@ function getExpoRuntimeExtra(): Partial<MobileEnv> {
     apiUrl: typeof extra.apiUrl === "string" ? extra.apiUrl.trim() : undefined,
     appEnv: typeof extra.appEnv === "string" ? extra.appEnv.trim() : undefined,
     frontendUrl: typeof extra.frontendUrl === "string" ? extra.frontendUrl.trim() : undefined,
+    learnUrl: typeof extra.learnUrl === "string" ? extra.learnUrl.trim() : undefined,
     posthogHost: typeof extra.posthogHost === "string" ? extra.posthogHost.trim() : undefined,
     posthogKey: typeof extra.posthogKey === "string" ? extra.posthogKey.trim() : undefined,
     sentryDsn: typeof extra.sentryDsn === "string" ? extra.sentryDsn.trim() : undefined,

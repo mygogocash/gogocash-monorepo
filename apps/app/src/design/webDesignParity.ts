@@ -3,6 +3,7 @@ import {
   getBrandCardLargeHeight,
   type BrandCardSize,
 } from "@mobile/components/brandCardMetrics";
+import { LEARN_URL } from "@mobile/config/mobileAppConfig";
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 
 export const webHomeSectionOrder = [
@@ -1348,7 +1349,7 @@ export const webDesktopFooter = {
         { label: "Privacy Policy", href: "/privacy-policy" },
         { label: "Terms of Use", href: "/term-of-use" },
         { label: "Terms of Service", href: "/terms-of-service" },
-        { label: "Learn", href: "https://learn.gogocash.co", external: true },
+        { label: "Learn", href: LEARN_URL, external: true },
         { label: "System Status", href: "https://status.gogocash.co/", external: true },
         {
           label: "Cookie Settings",

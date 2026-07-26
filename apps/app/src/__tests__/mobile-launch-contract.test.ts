@@ -142,6 +142,7 @@ describe("GoGoCash mobile launch contract", () => {
       apiUrl: "https://api-staging.gogocash.co",
       appEnv: "staging",
       frontendUrl: "https://app-staging.gogocash.co",
+      learnUrl: "https://learn.gogocash.co",
     });
   });
 
@@ -224,6 +225,7 @@ describe("GoGoCash mobile launch contract", () => {
         apiUrl: "http://api.gogocash.co",
         appEnv: "production",
         frontendUrl: "https://app.gogocash.co",
+        learnUrl: "https://learn.gogocash.co",
         posthogHost: "",
         posthogKey: "",
         sentryDsn: "",
@@ -236,6 +238,7 @@ describe("GoGoCash mobile launch contract", () => {
         apiUrl: "https://api.gogocash.co",
         appEnv: "production",
         frontendUrl: "https://app.gogocash.co",
+        learnUrl: "https://learn.gogocash.co",
         posthogHost: "",
         posthogKey: "",
         sentryDsn: "",

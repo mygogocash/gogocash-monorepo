@@ -17,6 +17,15 @@ export const deepLinkRoutes = {
   gototrackActivation: "gogocash://gototrack/activate",
 } as const;
 
+/**
+ * Canonical Learn URL. The customer app links out to the Learn hub, which is a
+ * separate deploy (the CMS frontend). Production is https://learn.gogocash.co;
+ * preview builds override this via EXPO_PUBLIC_LEARN_URL (e.g.
+ * https://preview-learn.gogocash.co) so the footer link opens the matching
+ * environment's Learn instead of production.
+ */
+export const LEARN_URL = "https://learn.gogocash.co";
+
 export const envDefaults = {
   // FAIL SAFE, not fail convenient. This used to default to "fixtures", so a
   // deploy that simply forgot EXPO_PUBLIC_ACCOUNT_DATA_SOURCE served hardcoded
@@ -29,6 +38,7 @@ export const envDefaults = {
   apiUrl: "https://api-staging.gogocash.co",
   appEnv: "staging",
   frontendUrl: "https://app-staging.gogocash.co",
+  learnUrl: LEARN_URL,
 } as const;
 
 export const mobileSessionFields = [

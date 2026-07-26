@@ -30,6 +30,7 @@ const BACKEND_ENV = {
   apiUrl: "https://api.test",
   appEnv: "staging",
   frontendUrl: "https://app.test",
+  learnUrl: "https://learn.gogocash.co",
   posthogHost: "",
   posthogKey: "",
   sentryDsn: "",

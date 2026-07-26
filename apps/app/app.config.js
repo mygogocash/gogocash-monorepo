@@ -51,6 +51,7 @@ const envDefaults = {
   apiUrl: "https://api-staging.gogocash.co",
   appEnv: "staging",
   frontendUrl: "https://app-staging.gogocash.co",
+  learnUrl: "https://learn.gogocash.co",
 };
 
 // Resolve font assets via Node module resolution rather than a hardcoded
@@ -293,6 +294,7 @@ const mobileExpoConfig = ({ config }) => ({
     appEnv: process.env.EXPO_PUBLIC_APP_ENV ?? envDefaults.appEnv,
     frontendUrl:
       process.env.EXPO_PUBLIC_FRONTEND_URL ?? envDefaults.frontendUrl,
+    learnUrl: process.env.EXPO_PUBLIC_LEARN_URL ?? envDefaults.learnUrl,
     googleWebClientId,
     googleIosClientId,
     posthogHost: process.env.EXPO_PUBLIC_POSTHOG_HOST ?? "",

@@ -6,6 +6,8 @@ import Svg, { Path } from "react-native-svg";
 import cloudflareLogoImage from "../../assets/branding/cloudflare-logo.png";
 import { CustomerDesktopBrandLink } from "@mobile/components/CustomerDesktopBrandLink";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { LEARN_URL } from "@mobile/config/mobileAppConfig";
+import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
   getDesktopFooterGrid,
@@ -38,6 +40,9 @@ export function CustomerDesktopFooter({
   const footerGrid = getDesktopFooterGrid(viewportWidth);
   const tc = useCopy();
   const styles = useFooterStyles();
+  // The Learn link points at a separate Learn hub deploy; use this build's env
+  // URL so preview opens preview Learn instead of production.
+  const learnUrl = useMemo(() => getMobileEnv().learnUrl, []);
   const copyright = tc(webDesktopFooter.copyrightTemplate).replace(
     "{year}",
     String(new Date().getFullYear())
@@ -77,7 +82,7 @@ export function CustomerDesktopFooter({
                   {section.items.map((item) => (
                     <FooterTextLink
                       external={"external" in item ? item.external : false}
-                      href={item.href}
+                      href={item.href === LEARN_URL ? learnUrl : item.href}
                       key={`${section.title}-${item.label}-${item.href}`}
                       label={item.label}
                     />
