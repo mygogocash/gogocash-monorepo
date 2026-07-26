@@ -68,10 +68,12 @@ API and admin stay at **1 replica for money-cron safety** — the cron runs
 in-process (verified: `ScheduleModule.forRoot()` in `app.module.ts`), so a
 second replica would double-run it against the money path.
 
-⚠️ Unlike `apps/app/railway.json`, **`apps/api/railway.json` and
-`apps/admin/railway.json` contain no `numReplicas` key** — that pin lives only
-in the Railway dashboard and is not enforced by anything in this repo. Nothing
-would stop someone scaling the API to 2.
+As of 2026-07-26 (PR #946), **`apps/api/railway.json` pins `numReplicas: 1`
+in-repo** — the API pin previously lived only in the Railway dashboard. ⚠️
+`apps/admin/railway.json` still has **no `numReplicas` key**, so its pin remains
+dashboard-only and unenforced by the repo. (Deploy overlap itself is money-safe —
+the legacy crons are idempotent — so the pin is about avoiding N× cron load, not
+ledger correctness. See [scale-baseline](../practice/scale-baseline.md).)
 
 Nginx worker exit `0` is graceful shutdown, not a crash loop.
 

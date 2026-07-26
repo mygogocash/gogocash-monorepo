@@ -12,9 +12,11 @@ Where code runs and how it gets there. This is the highest-traffic source of
 wrong answers in this repo — check here before assuming any host, branch, or
 deploy mechanism.
 
-**There is no CI.** GitHub Actions was retired for cost on 2026-07-25. The only
-automated gates are the git hooks in `.githooks/`. See
-[deploy-lanes](./deploy-lanes.md).
+**CI is back — cost-lean and advisory.** GitHub Actions was retired for cost on
+2026-07-25 and reintroduced in a lean form on 2026-07-26 (PR #946): a fast
+PR→`main` gate plus the offsite Mongo backups. It is advisory on the Free plan, so
+the `.githooks/` git hooks stay load-bearing — no longer the only gate. See
+[deploy-lanes](./deploy-lanes.md) and [ci-workflows](./ci-workflows.md).
 
 ## Concepts
 
@@ -27,4 +29,4 @@ automated gates are the git hooks in `.githooks/`. See
 - [legacy-gcp](./legacy-gcp.md) — retained for rollback, do not decommission
 - [integration-scope](./integration-scope.md) — what is excluded in backend mode, what must keep working
 - [eas-profiles](./eas-profiles.md) — build profiles, the SDK pin, the iOS credentials blocker
-- [ci-workflows](./ci-workflows.md) — what the retired Actions lanes did, kept for restore
+- [ci-workflows](./ci-workflows.md) — the reintroduced lean CI + backups, and what the retired lanes did

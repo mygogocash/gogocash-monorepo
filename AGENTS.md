@@ -60,8 +60,8 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## delivery
 
-- **Retired CI workflows** — What the GitHub Actions lanes did, kept so a restore does not have to rediscover it. `knowledge/delivery/ci-workflows.md`
-- **Deploy lanes** — What actually deploys what. There is no CI. `knowledge/delivery/deploy-lanes.md`
+- **CI workflows** — The reintroduced lean CI + offsite backups, and what the retired lanes did. `knowledge/delivery/ci-workflows.md`
+- **Deploy lanes** — What actually deploys what, and the lean CI gate that guards it. `knowledge/delivery/deploy-lanes.md`
 - **EAS build profiles** — Which profile targets which API, the SDK pin on dev, and the iOS credentials blocker. `knowledge/delivery/eas-profiles.md`
 - **Environments and hosts** — Canonical hostnames for dev, staging, and production. Hyphens, not dots. `knowledge/delivery/environments.md`
 - **Integration scope** — What is deliberately excluded in backend mode, and what must keep working. `knowledge/delivery/integration-scope.md`

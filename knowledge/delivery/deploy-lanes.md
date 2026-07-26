@@ -1,28 +1,42 @@
 ---
 type: Policy
 title: Deploy lanes
-description: What actually deploys what. There is no CI.
+description: What actually deploys what, and the lean CI gate that guards it.
 tags: [audience:internal, delivery]
 timestamp: 2026-07-26T00:00:00Z
 ---
 
 # Deploy lanes
 
-## ⚠️ There is no CI
+## CI: lean and advisory (reintroduced 2026-07-26)
 
-GitHub Actions was **retired for cost on 2026-07-25**. Every workflow was
-deleted; only `dependabot.yml` remains. See
-[GITHUB-ACTIONS-RETIREMENT.md](../../docs/GITHUB-ACTIONS-RETIREMENT.md).
+GitHub Actions was **retired for cost on 2026-07-25**, then reintroduced in a
+cost-lean form on **2026-07-26** (PR #946). See
+[GITHUB-ACTIONS-RETIREMENT.md](../../docs/GITHUB-ACTIONS-RETIREMENT.md) for the
+retirement record and [ci-workflows](./ci-workflows.md) for what is back. None of
+the heavy per-PR jobs that got CI deleted returned.
 
-The **only** automated checks are versioned git hooks:
+| Workflow | When | What |
+| --- | --- | --- |
+| `ci.yml` | PR → `main` | Path-filtered fast gate mirroring `pre-push`. One `ci-gate` status check. No Docker/Mongo/build/EAS. |
+| `pre-deploy-verify.yml` | push → `preview` / `production` | Waits for the Railway deploy, then runs the read-only acceptance smoke. |
+| `mongo-r2-backup.yml` | daily | Offsite `mongodump` → Cloudflare R2. |
+| `mongo-restore-drill.yml` | weekly | Proves the backups restore. |
+
+**Advisory only** — branch protection needs GitHub Pro or a public repo, so
+`ci.yml` shows red but cannot block a merge. The versioned git hooks remain
+load-bearing:
 
 | Hook | Runs |
 | --- | --- |
 | `.githooks/pre-commit` | gitleaks secret scan (blocking) |
-| `.githooks/pre-push` | path-filtered typecheck / lint / tests / knip |
+| `.githooks/pre-push` | path-filtered typecheck / lint / tests / knip (+ a `.github/**` workflow-contract guard) |
 
-Both are bypassable with `--no-verify`. Branch protection was never enforcing —
-the repo is private on the GitHub Free plan.
+Both are bypassable with `--no-verify`.
+
+⚠️ **As of 2026-07-26 the Actions are billing-blocked** (a GitHub spending-limit /
+payment issue): no run starts until Actions billing is restored, so until then the
+hooks are still the only gate that actually executes.
 
 ## What deploys
 
