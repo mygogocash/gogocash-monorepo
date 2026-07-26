@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CustomerCookieConsentBanner } from "@mobile/components/CustomerCookieConsentBanner";
 import { webCookieConsentBanner } from "@mobile/design/webDesignParity";
@@ -14,20 +14,34 @@ vi.mock("@mobile/pdpa/api", () => ({
   recordCookieConsent: vi.fn(),
 }));
 
+import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
+
 function renderCookieBanner() {
   return render(
     createElement(
-      ThemeProvider,
+      LocaleProvider,
       {},
-      createElement(CustomerCookieConsentBanner, { isDesktop: false })
+      createElement(
+        ThemeProvider,
+        {},
+        createElement(CustomerCookieConsentBanner, { isDesktop: false })
+      )
     )
   );
 }
 
+import { _resetConsentCacheForTesting } from "@mobile/pdpa/cookieConsentStorage";
+
 describe("CustomerCookieConsentBanner", () => {
   const originalCustomEvent = globalThis.CustomEvent;
 
+  beforeEach(() => {
+    _resetConsentCacheForTesting();
+    window.localStorage.clear();
+  });
+
   afterEach(() => {
+    _resetConsentCacheForTesting();
     window.localStorage.clear();
     vi.mocked(recordCookieConsent).mockReset();
     Object.defineProperty(globalThis, "CustomEvent", {

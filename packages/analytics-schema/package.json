@@ -1,0 +1,22 @@
+{
+  "name": "@gogocash/analytics-schema",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Shared event dictionary, taxonomy definitions, and routing policy for the GoGoCash Customer Intelligence Platform. Source-consumed (JIT) package.",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vitest": "^4.1.9"
+  }
+}

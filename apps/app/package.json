@@ -80,6 +80,7 @@
     "react-native-web": "^0.21.2"
   },
   "devDependencies": {
+    "@gogocash/analytics-schema": "0.1.0",
     "@gogocash/contracts": "0.1.0",
     "@gogocash/tsconfig": "0.1.0",
     "@playwright/test": "^1.55.0",
@@ -87,11 +88,11 @@
     "@testing-library/react-native": "14.0.1",
     "@types/node": "^24.13.3",
     "@types/react": "*",
+    "@vitest/coverage-v8": "^4.1.9",
     "babel-preset-expo": "~57.0.0",
     "happy-dom": "^20.11.0",
     "react-test-renderer": "19.2.7",
     "typescript": "^7.0.2",
-    "@vitest/coverage-v8": "^4.1.9",
     "vitest": "^4.1.9"
   },
   "expo": {

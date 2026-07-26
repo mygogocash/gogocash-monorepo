@@ -1,6 +1,11 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { PostHog } from 'posthog-node';
+import {
+  EVENT_ROUTING_POLICY,
+  type EventName,
+} from '@gogocash/analytics-schema';
 import { AnalyticsContext, getAnalyticsDistinctId } from './analytics-context';
+import { GA4MeasurementProtocolDestination } from './destinations/ga4-measurement-protocol';
 
 type AnalyticsProperties = Record<string, unknown>;
 type AnalyticsFlagProperties = Record<string, string>;
@@ -75,6 +80,8 @@ export class AnalyticsService implements OnModuleDestroy {
       })
     : null;
 
+  private readonly ga4Destination = new GA4MeasurementProtocolDestination();
+
   async capture(
     event: string,
     context: AnalyticsContext,
@@ -82,36 +89,61 @@ export class AnalyticsService implements OnModuleDestroy {
   ) {
     const distinctId = getAnalyticsDistinctId(context);
 
-    if (!this.client || !distinctId) return;
+    if (!distinctId) return;
 
-    try {
-      if (this.debug) {
-        this.logger.debug(`capture:${event} distinct_id=${distinctId}`);
+    const payload = compactValue({
+      ...properties,
+      env:
+        process.env.RAILWAY_ENVIRONMENT_NAME ||
+        process.env.NODE_ENV ||
+        'unknown',
+      locale: context.locale,
+      region: context.region,
+      platform: context.platform,
+      authenticated_user_id: context.userId,
+      request_distinct_id: context.requestDistinctId,
+      anonymous_id: context.anonymousId,
+    }) as AnalyticsProperties;
+
+    // Check destinations from routing policy
+    const destinations = EVENT_ROUTING_POLICY[event as EventName] || ['PH'];
+
+    // 1. PostHog
+    if (this.client && destinations.includes('PH')) {
+      try {
+        if (this.debug) {
+          this.logger.debug(`capture:${event} distinct_id=${distinctId}`);
+        }
+
+        await this.client.capture({
+          distinctId,
+          event,
+          properties: payload,
+        });
+      } catch (error) {
+        this.logger.warn(
+          `Failed to capture ${event} in PostHog: ${
+            error instanceof Error ? error.message : 'Unknown error'
+          }`,
+        );
       }
+    }
 
-      await this.client.capture({
-        distinctId,
-        event,
-        properties: compactValue({
-          ...properties,
-          env:
-            process.env.RAILWAY_ENVIRONMENT_NAME ||
-            process.env.NODE_ENV ||
-            'unknown',
-          locale: context.locale,
-          region: context.region,
-          platform: context.platform,
-          authenticated_user_id: context.userId,
-          request_distinct_id: context.requestDistinctId,
-          anonymous_id: context.anonymousId,
-        }) as AnalyticsProperties,
-      });
-    } catch (error) {
-      this.logger.warn(
-        `Failed to capture ${event}: ${
-          error instanceof Error ? error.message : 'Unknown error'
-        }`,
-      );
+    // 2. GA4 Measurement Protocol (server-side money/conversion events).
+    // Deliberately NOT awaited: an outbound POST to Google must not add its latency
+    // to the user request that triggered it. `sendEvent` already handles and logs
+    // every failure internally and never rejects, so `void` cannot orphan a rejection
+    // — the `catch` is belt-and-braces against a future refactor that starts throwing.
+    if (destinations.includes('GA') || destinations.includes('Ads')) {
+      void this.ga4Destination
+        .sendEvent(distinctId, event, payload)
+        .catch((error: unknown) => {
+          this.logger.warn(
+            `Failed to send ${event} to GA4 Measurement Protocol: ${
+              error instanceof Error ? error.message : 'Unknown error'
+            }`,
+          );
+        });
     }
   }
 
