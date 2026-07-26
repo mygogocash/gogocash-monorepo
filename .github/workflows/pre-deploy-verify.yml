@@ -1,0 +1,120 @@
+name: Pre-deploy verify
+
+# Post-push verification for the promote chain (knowledge/delivery/deploy-lanes.md).
+# Deploys are triggered by Railway's GitHub integration on branch push, NOT by this
+# workflow — this runs ALONGSIDE the Railway deploy, waits for it to go live, then
+# runs the existing read-only acceptance smoke (scripts/railway-acceptance.sh).
+#
+#   push -> preview     : wait until staging's /offer/deployment-proof reports THIS
+#                         commit, then smoke the *-staging hosts. Green = safe to
+#                         promote preview -> production.
+#   push -> production  : deployment-proof is dev/staging-only by design
+#                         (apps/api/src/offer/deployment-proof.ts returns 503 for
+#                         production), so the prod lane waits on /health, lets the
+#                         deploy settle, then smokes the *-beta hosts. This is a
+#                         POST-deploy health check: Railway keeps the old build
+#                         serving if the new one is unhealthy, so read a pass as
+#                         "environment is healthy", not "exact commit is live".
+#
+# No secrets: every probe is an unauthenticated GET. Advisory — it surfaces red but
+# cannot block the human `git push` that drives the promote.
+
+on:
+  push:
+    branches:
+      - preview
+      - production
+
+concurrency:
+  group: pre-deploy-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify deploy is healthy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve target environment
+        id: env
+        env:
+          # Routed through env (not inlined in the script) per the workflow-injection
+          # guidance; the push filter already constrains this to preview|production.
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_NAME" = "preview" ]; then
+            {
+              echo "lane=preview"
+              echo "api_url=https://api-staging.gogocash.co"
+              echo "admin_url=https://admin-staging.gogocash.co"
+              echo "app_web_url=https://app-staging.gogocash.co"
+              echo "foreign_api_hosts=api-beta.gogocash.co"
+              echo "proof=1"
+            } >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "lane=production"
+              echo "api_url=https://api-beta.gogocash.co"
+              echo "admin_url=https://admin-beta.gogocash.co"
+              echo "app_web_url=https://beta.gogocash.co"
+              echo "foreign_api_hosts=api-staging.gogocash.co"
+              echo "proof=0"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Wait for the deployed build to match this commit (staging only)
+        if: steps.env.outputs.proof == '1'
+        env:
+          API_URL: ${{ steps.env.outputs.api_url }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          echo "Waiting for $API_URL/offer/deployment-proof to report $EXPECTED_SHA ..."
+          for i in $(seq 1 60); do
+            body="$(curl -fsS --max-time 15 "$API_URL/offer/deployment-proof" 2>/dev/null || true)"
+            revision="$(printf '%s' "$body" | grep -oE '[0-9a-f]{40}' | head -1 || true)"
+            if [ "$revision" = "$EXPECTED_SHA" ]; then
+              echo "deployment-proof matches $EXPECTED_SHA after ${i} tries."
+              exit 0
+            fi
+            echo "  try ${i}/60: live revision='${revision:-none}' — sleeping 15s"
+            sleep 15
+          done
+          echo "::error::Staging never reported commit ${EXPECTED_SHA} within ~15m"
+          exit 1
+
+      - name: Wait for /health (production lane)
+        if: steps.env.outputs.proof == '0'
+        env:
+          API_URL: ${{ steps.env.outputs.api_url }}
+        run: |
+          set -euo pipefail
+          echo "Waiting for $API_URL/health = 200 (Railway deploy settling) ..."
+          for i in $(seq 1 60); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$API_URL/health" || echo 000)"
+            if [ "$code" = "200" ]; then
+              echo "health 200 after ${i} tries; letting the deploy settle 30s."
+              sleep 30
+              exit 0
+            fi
+            echo "  try ${i}/60: /health=${code} — sleeping 15s"
+            sleep 15
+          done
+          echo "::error::$API_URL/health never returned 200 within ~15m"
+          exit 1
+
+      - name: Acceptance smoke (read-only)
+        env:
+          API_URL: ${{ steps.env.outputs.api_url }}
+          ADMIN_URL: ${{ steps.env.outputs.admin_url }}
+          APP_WEB_URL: ${{ steps.env.outputs.app_web_url }}
+          # Per railway-acceptance.sh: the API host that belongs to the OTHER
+          # environment, so the cross-env build-reuse guard (#646) can fail closed.
+          FOREIGN_API_HOSTS: ${{ steps.env.outputs.foreign_api_hosts }}
+        run: bash scripts/railway-acceptance.sh

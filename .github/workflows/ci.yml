@@ -1,0 +1,215 @@
+name: CI
+
+# Cost-lean server-side gate, reintroduced after GitHub Actions was retired for
+# cost on 2026-07-25 (docs/GITHUB-ACTIONS-RETIREMENT.md).
+#
+# It mirrors the .githooks/pre-push gate — same path filters, same FAST checks
+# (per-workspace typecheck + lint:ci + unit coverage, plus repo-wide knip /
+# dependency-hygiene / check:links / gitleaks) — but runs SERVER-SIDE, so it still
+# fires for web-UI merges and for machines that skipped `npm install`, neither of
+# which the local hook can cover (the cfe33e63 dead-import incident that left main
+# red on tsc is exactly this gap).
+#
+# DELIBERATELY LEAN: no Docker image build, no Mongo e2e, no `next build`, no
+# `expo export`, no EAS, no macOS jobs. Those 20-30 min jobs are the cost that got
+# CI deleted; scripts/ci-workflows.test.mjs fails if any of them reappear here.
+#
+# ENFORCEMENT: advisory on the GitHub Free plan (branch protection needs Pro or a
+# public repo). `ci-gate` is the single status check to require once protection is
+# enabled. Third-party action refs use version tags — SHA-pin them to match the
+# repo convention when convenient (see .github/workflows/README.md).
+
+on:
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-24.04
+    outputs:
+      api: ${{ steps.filter.outputs.api }}
+      app: ${{ steps.filter.outputs.app }}
+      admin: ${{ steps.filter.outputs.admin }}
+      packages: ${{ steps.filter.outputs.packages }}
+      mcp: ${{ steps.filter.outputs.mcp }}
+      knowledge: ${{ steps.filter.outputs.knowledge }}
+      delivery: ${{ steps.filter.outputs.delivery }}
+      workflows: ${{ steps.filter.outputs.workflows }}
+      root: ${{ steps.filter.outputs.root }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dorny/paths-filter@v3
+        id: filter
+        with:
+          # Mirrors .githooks/pre-push: root/build config or cloudbuild/ fans out
+          # to every workspace; packages/ is source-consumed by all three apps.
+          filters: |
+            root:
+              - 'package.json'
+              - 'package-lock.json'
+              - 'turbo.json'
+              - 'knip.json'
+              - 'tsconfig*.json'
+              - 'cloudbuild/**'
+            api:
+              - 'apps/api/**'
+            app:
+              - 'apps/app/**'
+            admin:
+              - 'apps/admin/**'
+            packages:
+              - 'packages/**'
+            mcp:
+              - 'packages/gototrack-mcp/**'
+            knowledge:
+              - 'knowledge/**'
+              - 'scripts/knowledge/**'
+              - 'AGENTS.md'
+              - 'CLAUDE.md'
+            delivery:
+              - 'scripts/promote*'
+              - 'scripts/railway-apply-secrets*'
+              - '.env.railway.production.example'
+            workflows:
+              - '.github/**'
+              - 'scripts/ci-workflows.test.mjs'
+
+  api:
+    name: api · typecheck + lint:ci + tests
+    needs: changes
+    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-node-monorepo
+      # swc build skips typechecking, so tsc must run separately (the cfe33e63 lesson).
+      - run: npx tsc -p apps/api/tsconfig.json --noEmit
+      - run: npm run lint:ci -w gogocash-api
+      - run: npm run test:cov -w gogocash-api
+
+  app:
+    name: app · typecheck + tests
+    needs: changes
+    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-node-monorepo
+      - run: npm run typecheck -w @gogocash/mobile
+      # test:coverage covers the unit AND render projects (plain `test` does not).
+      - run: npm run test:coverage -w @gogocash/mobile
+
+  admin:
+    name: admin · typecheck + lint:ci + tests
+    needs: changes
+    if: needs.changes.outputs.admin == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-node-monorepo
+      - run: npx turbo run typecheck --filter=gogocash-admin
+      - run: npm run lint:ci -w gogocash-admin
+      - run: npm run test:coverage -w gogocash-admin
+
+  mcp:
+    name: gototrack-mcp · tests
+    needs: changes
+    if: needs.changes.outputs.mcp == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-node-monorepo
+      - run: npm run test -w @gogocash/gototrack-mcp
+
+  knowledge:
+    name: knowledge · drift guard
+    needs: changes
+    if: needs.changes.outputs.knowledge == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-node-monorepo
+      - run: npm run test:knowledge
+      - run: npm run knowledge:validate
+      - run: npm run knowledge:check
+
+  delivery:
+    name: delivery scripts · guards
+    needs: changes
+    if: needs.changes.outputs.delivery == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-node-monorepo
+      - run: npm run test:delivery-scripts
+
+  workflows:
+    name: workflow contract · drift guard
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+        with:
+          node-version: "26"
+      # Dependency-free (node:test / node:fs only) — no install needed.
+      - run: node --test scripts/ci-workflows.test.mjs
+
+  repo-wide:
+    name: repo-wide · knip + hygiene + links + secrets
+    needs: changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-node-monorepo
+      - run: npm run knip
+      - run: npm run test:dependency-hygiene
+      - run: npm run check:links
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          # Bumpable; a wrong/missing version 404s here and fails loudly (never silent).
+          VERSION=8.21.2
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+          sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+      - name: Secret scan (working tree — same config as the pre-commit hook)
+        run: npm run secret-scan
+
+  ci-gate:
+    name: CI gate
+    # Runs even when a dependency failed, so the aggregate status is always reported.
+    if: always()
+    needs: [changes, api, app, admin, mcp, knowledge, delivery, workflows, repo-wide]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require every gate job to have passed (or been skipped)
+        run: |
+          set -euo pipefail
+          results="${{ join(needs.*.result, ' ') }}"
+          echo "gate job results: $results"
+          for r in $results; do
+            case "$r" in
+              success|skipped) : ;;
+              *) echo "::error::A required gate job did not pass (saw: $r)"; exit 1 ;;
+            esac
+          done
+          echo "All required gate jobs passed."

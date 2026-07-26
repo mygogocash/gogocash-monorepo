@@ -11,6 +11,7 @@
     ]
   },
   "deploy": {
+    "numReplicas": 1,
     "startCommand": "node /app/apps/api/dist/main",
     "healthcheckPath": "/health",
     "healthcheckTimeout": 120,

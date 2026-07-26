@@ -95,6 +95,12 @@ touched '^scripts/knowledge/' && KNOWLEDGE=1
 touched '^AGENTS\.md$' && KNOWLEDGE=1
 touched '^CLAUDE\.md$' && KNOWLEDGE=1
 
+# The reintroduced GitHub Actions workflows have no CI behind them either — this
+# contract test is their only drift guard (keeps ci.yml lean + secrets by name).
+CI_WORKFLOWS=0
+touched '^\.github/' && CI_WORKFLOWS=1
+touched '^scripts/ci-workflows' && CI_WORKFLOWS=1
+
 if touched "$ROOT_CONFIG" || touched '^cloudbuild/'; then
   say 'root/build config changed — gating every workspace'
   API=1; APP=1; ADMIN=1; KNOWLEDGE=1
@@ -151,6 +157,10 @@ if [ "$KNOWLEDGE" = 1 ]; then
   run 'know · tests'     npm run test:knowledge
   run 'know · validate'  npm run knowledge:validate
   run 'know · drift'     npm run knowledge:check
+fi
+
+if [ "$CI_WORKFLOWS" = 1 ]; then
+  run 'ci   · workflow contract' npm run test:ci-workflows
 fi
 
 # Repo-wide, and cheap. The dependency contract parses package-lock.json before

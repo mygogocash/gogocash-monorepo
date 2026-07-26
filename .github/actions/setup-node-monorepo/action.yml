@@ -1,0 +1,65 @@
+# Composite: setup Node 26 + workspace deps (monorepo root lockfile).
+# Callers MUST run actions/checkout before this action (local actions need files on disk).
+name: Setup Node monorepo
+description: Checkout, setup Node 26, restore node_modules (or npm ci), restore turbo cache
+
+inputs:
+  node-options:
+    description: Optional NODE_OPTIONS (e.g. --max-old-space-size=4096)
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+      with:
+        node-version: "26"
+        # Restores the npm download store (~/.npm) — only used on the
+        # node_modules cache MISS path below to speed the fresh `npm ci`.
+        cache: npm
+
+    # Cache the fully-installed + postinstall-patched workspace node_modules.
+    # `cache: npm` above only restores the tarball store; the extract + symlink +
+    # native rebuild (bcrypt/sharp) AND the admin postinstall patches
+    # (patch-apexcharts / patch-firebase-tools — both write INTO node_modules)
+    # still cost ~1-2 min in every job. Caching node_modules itself skips all of
+    # that on an exact-lockfile hit. Key includes the Node major because native
+    # addons are ABI-locked to the runtime.
+    - name: Restore node_modules
+      id: nm-cache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: |
+          node_modules
+          apps/*/node_modules
+          packages/*/node_modules
+        key: nm-${{ runner.os }}-node26-${{ hashFiles('package-lock.json') }}
+
+    # Only on a cache miss: pin the repo npm, then install. On a hit the restored
+    # node_modules already carries the postinstall patches, so both are skipped.
+    - name: Use repository npm version
+      if: steps.nm-cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: npm install --global npm@10.9.8
+
+    - name: Install (root, workspace-aware)
+      if: steps.nm-cache.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        NODE_OPTIONS: ${{ inputs.node-options }}
+        # Force devDependencies even if a runner/image injects NODE_ENV=production
+        # (same class of bug as Railway Docker builds omitting typescript).
+      run: npm ci --include=dev
+
+    # Persist turbo's local cache (turbo.json cacheDir=.turbo/cache) across runs
+    # and runners so unchanged build/typecheck/test tasks are cache hits. Turbo
+    # self-validates by input hash, so a broad restore-key is safe; the
+    # sha-scoped key forces a fresh save each commit.
+    - name: Turbo cache
+      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      with:
+        path: .turbo
+        key: turbo-${{ runner.os }}-${{ github.sha }}
+        restore-keys: |
+          turbo-${{ runner.os }}-
