@@ -109,6 +109,28 @@ function findWorkspaceImports(): WorkspaceImport[] {
   return found;
 }
 
+interface PackageManifest {
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+}
+
+/**
+ * Workspace packages imported at runtime but not declared under `dependencies`.
+ *
+ * Absence from `dependencies` is the whole test — do NOT additionally require
+ * presence in `devDependencies`. A package declared in neither section is the
+ * worse failure (npm may not link it at all), and gating on the dev entry would
+ * skip exactly that case.
+ */
+export function findMisdeclaredRuntimeDeps(
+  specifiers: readonly string[],
+  pkg: PackageManifest,
+): string[] {
+  return [...new Set(specifiers)].filter(
+    (name) => pkg.dependencies?.[name] === undefined,
+  );
+}
+
 /** The last `FROM` block in the Dockerfile — the stage that actually ships. */
 function readRuntimeStage(): string {
   const dockerfile = readFileSync(DOCKERFILE, 'utf8');
@@ -156,15 +178,40 @@ describe('apps/api workspace imports > given the slim runtime image', () => {
       devDependencies?: Record<string, string>;
     };
 
-    const misdeclared = [
-      ...new Set(runtimeImports.map((i) => i.specifier)),
-    ].filter(
-      (name) =>
-        pkg.devDependencies?.[name] !== undefined &&
-        pkg.dependencies?.[name] === undefined,
-    );
+    expect(
+      findMisdeclaredRuntimeDeps(
+        runtimeImports.map((i) => i.specifier),
+        pkg,
+      ),
+    ).toEqual([]);
+  });
 
-    expect(misdeclared).toEqual([]);
+  it('flags a runtime workspace import declared only under devDependencies', () => {
+    expect(
+      findMisdeclaredRuntimeDeps(['@gogocash/analytics-schema'], {
+        devDependencies: { '@gogocash/analytics-schema': '0.1.0' },
+      }),
+    ).toEqual(['@gogocash/analytics-schema']);
+  });
+
+  // The worse case, and the one an "is it in devDependencies?" guard skips:
+  // npm may not link an undeclared workspace package into node_modules at all.
+  it('flags a runtime workspace import declared in neither section', () => {
+    expect(
+      findMisdeclaredRuntimeDeps(['@gogocash/ghost'], {
+        dependencies: { '@gogocash/contracts': '0.1.0' },
+        devDependencies: { '@gogocash/tsconfig': '0.1.0' },
+      }),
+    ).toEqual(['@gogocash/ghost']);
+  });
+
+  it('accepts a runtime workspace import declared under dependencies', () => {
+    expect(
+      findMisdeclaredRuntimeDeps(['@gogocash/analytics-schema'], {
+        dependencies: { '@gogocash/analytics-schema': '0.1.0' },
+        devDependencies: { '@gogocash/tsconfig': '0.1.0' },
+      }),
+    ).toEqual([]);
   });
 
   it('classifies `import type` from a workspace package as non-runtime', () => {
