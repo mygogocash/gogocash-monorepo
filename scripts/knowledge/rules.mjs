@@ -29,3 +29,26 @@ export function checkConcept(file, data) {
 
   return errors;
 }
+
+// Mirrors packages/gototrack-mcp/src/agentRoutes.ts. Task 7's test asserts the
+// two lists stay identical, so a drift here fails the MCP suite.
+export const AGENT_ROUTES = [
+  '/agent/v1/gototrack/merchants/search',
+  '/agent/v1/gototrack/match-merchant',
+  '/agent/v1/gototrack/activate-cashback',
+  '/agent/v1/gototrack/timeline',
+];
+
+export function checkResource(file, data) {
+  if (!data.resource) return [];
+  let pathname;
+  try {
+    pathname = new URL(data.resource).pathname;
+  } catch {
+    return [`${file}: resource is not a valid URL — "${data.resource}"`];
+  }
+  if (!pathname.startsWith('/agent/v1/')) return [];
+  return AGENT_ROUTES.includes(pathname)
+    ? []
+    : [`${file}: resource points at unknown agent route "${pathname}"`];
+}

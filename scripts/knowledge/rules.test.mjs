@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { checkConcept } from './rules.mjs';
+import { checkConcept, checkResource } from './rules.mjs';
 
 const valid = { type: 'Policy', tags: ['audience:internal', 'cashback'] };
 
@@ -45,5 +45,33 @@ describe('checkConcept', () => {
   it('treats a missing tags field as zero audience tags, not a crash', () => {
     const errors = checkConcept('a.md', { type: 'Policy' });
     assert.match(errors[0], /exactly one audience: tag, found 0/);
+  });
+});
+
+describe('checkResource', () => {
+  it('accepts a concept with no resource at all', () => {
+    assert.deepEqual(checkResource('a.md', { type: 'Policy' }), []);
+  });
+
+  it('accepts a resource that points at a known agent route', () => {
+    const data = { resource: 'https://api.gogocash.co/agent/v1/gototrack/timeline' };
+    assert.deepEqual(checkResource('a.md', data), []);
+  });
+
+  it('rejects a resource under /agent/v1/ that matches no known route', () => {
+    const data = { resource: 'https://api.gogocash.co/agent/v1/gototrack/refund' };
+    const errors = checkResource('a.md', data);
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /unknown agent route "\/agent\/v1\/gototrack\/refund"/);
+  });
+
+  it('ignores a resource outside the agent surface', () => {
+    assert.deepEqual(checkResource('a.md', { resource: 'https://gogocash.co/learn' }), []);
+  });
+
+  it('rejects a resource that is not a parseable URL', () => {
+    const errors = checkResource('a.md', { resource: '/agent/v1/gototrack/timeline' });
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /resource is not a valid URL/);
   });
 });
