@@ -22,3 +22,4 @@ automated gates are the git hooks in `.githooks/`. See
 - [deploy-lanes](./deploy-lanes.md) — what actually deploys what
 - [ota-vs-native](./ota-vs-native.md) — when OTA works and when a rebuild is mandatory
 - [legacy-gcp](./legacy-gcp.md) — retained for rollback, do not decommission
+- [integration-scope](./integration-scope.md) — what is excluded in backend mode, what must keep working

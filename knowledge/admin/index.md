@@ -1,0 +1,22 @@
+---
+type: Index
+title: Admin
+description: Conventions for the Next.js admin app, and the mock-mode trap that hides real bugs.
+tags: [audience:internal, admin]
+timestamp: 2026-07-26T00:00:00Z
+---
+
+# Admin
+
+`apps/admin`, Next.js on port 3000. Operators use it to manage offers, brands,
+banners, and quests.
+
+**Read [mock-mode](./mock-mode.md) first.** It is the single most common reason
+an admin change "works" locally and changes nothing for real users.
+
+## Concepts
+
+- [mock-mode](./mock-mode.md) — when admin is talking to nobody
+- [form-conventions](./form-conventions.md) — time pickers, error surfacing, section saves
+- [navigation](./navigation.md) — what stays one click from the sidebar
+- [uploads](./uploads.md) — multipart and the axios content-type trap

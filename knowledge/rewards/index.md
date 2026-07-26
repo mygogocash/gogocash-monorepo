@@ -1,0 +1,20 @@
+---
+type: Index
+title: Rewards
+description: Quests, the task engine, and membership entitlements.
+tags: [audience:internal, rewards]
+timestamp: 2026-07-26T00:00:00Z
+---
+
+# Rewards
+
+Ways a user earns beyond cashback, plus the paid tiers.
+
+Crediting itself runs through the point pipeline — see
+[postback-pipeline](../ledger/postback-pipeline.md).
+
+## Concepts
+
+- [quest-media](./quest-media.md) — hero and how-to art comes from admin, not the bundle
+- [task-engine](./task-engine.md) — quest task v2 and its reconciliation history
+- [membership](./membership.md) — GoGoPass tiers and badge gating
