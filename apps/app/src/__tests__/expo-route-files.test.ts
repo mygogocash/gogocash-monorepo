@@ -50,6 +50,8 @@ const expoRouteFiles: Record<MobileRouteId, string> = {
   shopDetail: "app/shop/[id].tsx",
   shops: "app/(tabs)/shops.tsx",
   subscription: "app/subscription.tsx",
+  termOfUse: "app/term-of-use.tsx",
+  termsOfService: "app/terms-of-service.tsx",
   wallet: "app/wallet.tsx",
   withdraw: "app/withdraw/index.tsx",
   withdrawMycashback: "app/withdraw/my-cashback.tsx",

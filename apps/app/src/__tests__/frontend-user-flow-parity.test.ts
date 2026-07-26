@@ -113,6 +113,24 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer reads the GoGoCash privacy policy as native text without raw HTML rendering.",
   },
   {
+    appFile: "app/term-of-use.tsx",
+    landmarks: ["termOfUseMarkdown", "parseLegalMarkdown", "term-of-use-article"],
+    routeId: "termOfUse",
+    routeMarkers: ["CustomerTermOfUseScreen"],
+    screenFiles: ["src/screens/CustomerTermOfUseScreen.tsx"],
+    userFlow:
+      "Customer reads the GoGoCash Terms of Use as native text (bilingual English + Thai) without raw HTML rendering.",
+  },
+  {
+    appFile: "app/terms-of-service.tsx",
+    landmarks: ["termOfUseMarkdown", "parseLegalMarkdown", "terms-of-service-article"],
+    routeId: "termsOfService",
+    routeMarkers: ["CustomerTermsOfServiceScreen"],
+    screenFiles: ["src/screens/CustomerTermsOfServiceScreen.tsx"],
+    userFlow:
+      "Customer reads the GoGoCash Terms of Service from the same canonical legal text under its distinct public URL.",
+  },
+  {
     appFile: "app/login.tsx",
     // "Create new account" is disabled for launch — the only mode link left is
     // the register screen's back-link to /login (shared screen source).

@@ -159,12 +159,12 @@ describe("Expo profile dropdown menu navigation", () => {
     expect(menu).not.toMatch(/heroAmount:\s*\{[^}]*color:\s*colors\.ink/);
   });
 
-  it("menu > given external rows > then point at the web's external URLs", () => {
-    // Match the web ProfileHeaderPopperContent external hrefs (GOGOCASH_MARKETING_ORIGIN
-    // = gogocash.co; supportHref = lin.ee LINE; linktree). Locks them against drift.
+  it("menu > given legal + external rows > then Terms are in-app routes and support links stay external", () => {
+    // Terms render inside the Expo app from the canonical landing-page
+    // content. Support destinations remain external.
     const design = readSource("src/design/webDesignParity.ts");
-    expect(design).toContain('href: "https://gogocash.co/term-of-use"');
-    expect(design).toContain('href: "https://gogocash.co/terms-of-service"');
+    expect(design).toContain('href: "/term-of-use"');
+    expect(design).toContain('href: "/terms-of-service"');
     expect(design).toContain('href: "https://lin.ee/7om5sAr"');
     expect(design).toContain('href: "https://linktr.ee/gogocash"');
   });

@@ -640,12 +640,8 @@ describe("GoGoCash web design parity", () => {
         title: "Resources",
         items: [
           { label: "Privacy Policy", href: "/privacy-policy" },
-          { label: "Terms of Use", href: "https://gogocash.co/term-of-use", external: true },
-          {
-            label: "Terms of Service",
-            href: "https://gogocash.co/terms-of-service",
-            external: true,
-          },
+          { label: "Terms of Use", href: "/term-of-use" },
+          { label: "Terms of Service", href: "/terms-of-service" },
           {
             label: "How GoGoCash Makes Money",
             href: "https://gogocash.co/how-gogocash-makes-money",
@@ -713,11 +709,11 @@ describe("GoGoCash web design parity", () => {
       { label: "Age Verification", href: "/age-verification", activePrefix: "/age-verification" },
       { label: "Consent Preferences", href: "/privacy-center", activePrefix: "/privacy-center" },
       { label: "Privacy Policy", href: "/privacy-policy", activePrefix: "/privacy-policy" },
-      { label: "Terms of Use", href: "https://gogocash.co/term-of-use", external: true },
+      { label: "Terms of Use", href: "/term-of-use", activePrefix: "/term-of-use" },
       {
         label: "Terms of Service",
-        href: "https://gogocash.co/terms-of-service",
-        external: true,
+        href: "/terms-of-service",
+        activePrefix: "/terms-of-service",
       },
       { label: "Help Center", href: "https://lin.ee/7om5sAr", external: true },
       { label: "Connect with GoGoCash", href: "https://linktr.ee/gogocash", external: true },

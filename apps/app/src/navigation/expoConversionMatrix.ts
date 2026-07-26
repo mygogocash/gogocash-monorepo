@@ -51,6 +51,8 @@ export const expoConversionRouteOwnership: ExpoConversionRouteOwnership[] = [
   { webPath: "/shop/[id]", expoRouteId: "shopDetail", status: "migrated", owner: "expo_customer" },
   { webPath: "/shops", expoRouteId: "shops", status: "migrated", owner: "expo_customer" },
   { webPath: "/subscription", expoRouteId: "subscription", status: "migrated", owner: "expo_customer" },
+  { webPath: "/term-of-use", expoRouteId: "termOfUse", status: "migrated", owner: "expo_customer" },
+  { webPath: "/terms-of-service", expoRouteId: "termsOfService", status: "migrated", owner: "expo_customer" },
   { webPath: "/wallet", expoRouteId: "wallet", status: "migrated", owner: "expo_customer" },
   { webPath: "/withdraw", expoRouteId: "withdraw", status: "migrated", owner: "expo_customer" },
   { webPath: "/withdraw/my-cashback", expoRouteId: "withdrawMycashback", status: "migrated", owner: "expo_customer" },

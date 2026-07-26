@@ -1181,6 +1181,27 @@ export const webPrivacyPolicyPage = {
   firstSectionTitle: "1. Who We Are",
 } as const;
 
+// Terms of Use + Terms of Service render the same canonical Terms document
+// used by the provided landing-page URLs. Two routes preserve the public
+// naming contract while keeping one legal source of truth.
+export const webTermOfUsePage = {
+  title: "Terms of Use",
+  articleLabel: "Terms of Use",
+  legalArticleMaxWidth: 800,
+  effectiveDate: "Effective Date: 15 July 2026",
+  version: "Version: 2.0",
+  firstSectionTitle: "1. About These Terms",
+} as const;
+
+export const webTermsOfServicePage = {
+  title: "Terms of Service",
+  articleLabel: "Terms of Service",
+  legalArticleMaxWidth: 800,
+  effectiveDate: "Effective Date: 15 July 2026",
+  version: "Version: 2.0",
+  firstSectionTitle: "1. About These Terms",
+} as const;
+
 // #483 — one icon system + one text size for every desktop header nav item.
 export const webDesktopHeaderNavItems = [
   {
@@ -1325,12 +1346,8 @@ export const webDesktopFooter = {
       title: "Resources",
       items: [
         { label: "Privacy Policy", href: "/privacy-policy" },
-        { label: "Terms of Use", href: "https://gogocash.co/term-of-use", external: true },
-        {
-          label: "Terms of Service",
-          href: "https://gogocash.co/terms-of-service",
-          external: true,
-        },
+        { label: "Terms of Use", href: "/term-of-use" },
+        { label: "Terms of Service", href: "/terms-of-service" },
         {
           label: "How GoGoCash Makes Money",
           href: "https://gogocash.co/how-gogocash-makes-money",
@@ -3143,8 +3160,8 @@ export const profileHubMenuItems = [
   { label: "Age Verification", href: "/age-verification", activePrefix: "/age-verification" },
   { label: "Consent Preferences", href: "/privacy-center", activePrefix: "/privacy-center" },
   { label: "Privacy Policy", href: "/privacy-policy", activePrefix: "/privacy-policy" },
-  { label: "Terms of Use", href: "https://gogocash.co/term-of-use", external: true },
-  { label: "Terms of Service", href: "https://gogocash.co/terms-of-service", external: true },
+  { label: "Terms of Use", href: "/term-of-use", activePrefix: "/term-of-use" },
+  { label: "Terms of Service", href: "/terms-of-service", activePrefix: "/terms-of-service" },
   { label: "Help Center", href: "https://lin.ee/7om5sAr", external: true },
   { label: "Connect with GoGoCash", href: "https://linktr.ee/gogocash", external: true },
 ] as const;

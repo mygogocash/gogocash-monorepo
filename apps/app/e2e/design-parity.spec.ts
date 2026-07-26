@@ -683,11 +683,11 @@ test.describe("mobile design QA parity", () => {
 
     await expect(page.getByRole("link", { name: /Terms of Use/ })).toHaveAttribute(
       "href",
-      "https://gogocash.co/term-of-use"
+      "/term-of-use"
     );
     await expect(page.getByRole("link", { name: /Terms of Service/ })).toHaveAttribute(
       "href",
-      "https://gogocash.co/terms-of-service"
+      "/terms-of-service"
     );
     await expect(page.getByRole("link", { name: /Help Center/ })).toHaveAttribute(
       "href",

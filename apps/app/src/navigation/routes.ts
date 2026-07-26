@@ -9,6 +9,8 @@ export type MobileRouteId =
   | "quest"
   | "golink"
   | "privacyPolicy"
+  | "termOfUse"
+  | "termsOfService"
   | "login"
   | "register"
   | "authCallback"
@@ -143,6 +145,22 @@ export const mobileParityRoutes: MobileRoute[] = [
     webPath: "/privacy-policy",
     nativePath: "/privacy-policy",
     title: "Privacy Policy",
+    featureGroup: "legal",
+    requiresAuth: false,
+  },
+  {
+    id: "termOfUse",
+    webPath: "/term-of-use",
+    nativePath: "/term-of-use",
+    title: "Terms of Use",
+    featureGroup: "legal",
+    requiresAuth: false,
+  },
+  {
+    id: "termsOfService",
+    webPath: "/terms-of-service",
+    nativePath: "/terms-of-service",
+    title: "Terms of Service",
     featureGroup: "legal",
     requiresAuth: false,
   },
