@@ -29,6 +29,9 @@ concurrency:
 
 permissions:
   contents: read
+  # dorny/paths-filter reads the PR's changed files via the GitHub API; the explicit
+  # block above sets every unlisted scope to none, so it needs this or it 403s.
+  pull-requests: read
 
 jobs:
   changes:

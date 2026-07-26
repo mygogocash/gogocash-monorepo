@@ -95,11 +95,20 @@ jobs:
           API_URL: ${{ steps.env.outputs.api_url }}
         run: |
           set -euo pipefail
-          echo "Waiting for $API_URL/health = 200 (Railway deploy settling) ..."
+          # Railway builds + swaps the new container asynchronously after this push, and
+          # the OLD build keeps serving 200 the whole time. /health carries no build SHA
+          # (deployment-proof rejects production by design), so we cannot PROVE the new
+          # build is live. Wait out a grace window first so we are far less likely to
+          # smoke the old, already-healthy build. Best-effort — the exact-commit fix is
+          # to extend /offer/deployment-proof to production, or poll the Railway API.
+          GRACE="${DEPLOY_GRACE_SECONDS:-120}"
+          echo "Grace ${GRACE}s for the new production build to start rolling ..."
+          sleep "$GRACE"
+          echo "Waiting for $API_URL/health = 200 ..."
           for i in $(seq 1 60); do
             code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$API_URL/health" || echo 000)"
             if [ "$code" = "200" ]; then
-              echo "health 200 after ${i} tries; letting the deploy settle 30s."
+              echo "health 200 after ${i} tries; settle 30s."
               sleep 30
               exit 0
             fi

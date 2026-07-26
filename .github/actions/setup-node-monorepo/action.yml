@@ -34,7 +34,10 @@ runs:
           node_modules
           apps/*/node_modules
           packages/*/node_modules
-        key: nm-${{ runner.os }}-node26-${{ hashFiles('package-lock.json') }}
+        # Key on the lockfile AND the admin postinstall patch scripts + manifest:
+        # those patches write INTO node_modules, so a patch change without a lockfile
+        # change must invalidate the cache or CI tests a stale, differently-patched tree.
+        key: nm-${{ runner.os }}-node26-${{ hashFiles('package-lock.json', 'apps/admin/scripts/patch-*.mjs', 'apps/admin/package.json') }}
 
     # Only on a cache miss: pin the repo npm, then install. On a hit the restored
     # node_modules already carries the postinstall patches, so both are skipped.

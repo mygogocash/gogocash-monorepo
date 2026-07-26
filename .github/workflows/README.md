@@ -29,13 +29,20 @@ wall later: go GitHub Pro (or make the repo public), then require the **`ci-gate
 Only the backup workflows need secrets. Add these **by name** — never commit the values.
 Every secret is referenced as `${{ secrets.NAME }}`; nothing sensitive lives in the YAML.
 
+> ⚠️ **Use these DEDICATED backup names — NOT the app's `R2_*`.** `R2_BUCKET` /
+> `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` already point at the **public** catalog/media
+> bucket (`media.gogocash.co`, see `apps/api/src/catalog/media.service.ts`). Reusing them would
+> upload the Mongo archive — **user PII — to a public origin.** The backup bucket must be
+> **private**. And `MONGO_BACKUP_URI` must target the **canonical production DB (MongoDB
+> Atlas)** — Railway `production` is beta, so its proxy would back up the wrong data.
+
 | Name | Used by | Notes |
 | --- | --- | --- |
-| `MONGO_BACKUP_URI` | backup | Dedicated **read-only** backup user (`readAnyDatabase`), Railway Mongo TCP proxy host. **Never the root user.** |
-| `R2_ACCOUNT_ID` | backup, drill | Cloudflare account id (the R2 endpoint subdomain). |
-| `R2_ACCESS_KEY_ID` | backup, drill | R2 access key (write for backup; read is enough for the drill). |
-| `R2_SECRET_ACCESS_KEY` | backup, drill | R2 secret. |
-| `R2_BUCKET` | backup, drill | e.g. `gogocash-mongo-backups`. |
+| `MONGO_BACKUP_URI` | backup | Dedicated **read-only** backup user (`readAnyDatabase`) on **MongoDB Atlas** (canonical prod). **Never the root user; never the Railway beta proxy.** |
+| `MONGO_BACKUP_R2_ACCOUNT_ID` | backup, drill | Cloudflare account id (the R2 endpoint subdomain). |
+| `MONGO_BACKUP_R2_ACCESS_KEY_ID` | backup, drill | R2 access key scoped to the **private** backup bucket (write for backup; read for the drill). |
+| `MONGO_BACKUP_R2_SECRET_ACCESS_KEY` | backup, drill | R2 secret for that key. |
+| `MONGO_BACKUP_R2_BUCKET` | backup, drill | A **private** bucket dedicated to backups, e.g. `gogocash-mongo-backups`. Verify it is not public before first use. |
 | `BACKUP_DEADMAN_URL` | backup (optional) | healthchecks.io-style URL pinged on success only — a silent failure trips the dead-man switch. |
 | `BACKUP_RETENTION_DAYS` | backup (optional) | Prune archives older than N days after upload. |
 | `RESTORE_DRILL_DEADMAN_URL` | drill (optional) | Pinged on drill success only. |

@@ -8,14 +8,23 @@ name: Mongo -> R2 Backup
 # secrets below and network access to the DB. After adding the secrets, run it
 # once via workflow_dispatch and confirm a green run + the object in R2.
 #
-# Required repository secrets (Settings -> Secrets and variables -> Actions):
-#   MONGO_BACKUP_URI        mongodb+srv/mongodb URI for a DEDICATED read-only
-#                           backup user (role: readAnyDatabase). Use the Railway
-#                           Mongo public TCP proxy host. NEVER the root user.
-#   R2_ACCOUNT_ID           Cloudflare account id (the R2 endpoint subdomain).
-#   R2_ACCESS_KEY_ID        R2 access key with write access to the bucket.
-#   R2_SECRET_ACCESS_KEY    R2 secret.
-#   R2_BUCKET               Bucket name, e.g. gogocash-mongo-backups.
+# Required repository secrets (Settings -> Secrets and variables -> Actions).
+# DEDICATED names — do NOT reuse the app's R2_BUCKET / R2_ACCESS_KEY_ID /
+# R2_SECRET_ACCESS_KEY: those point at the PUBLIC catalog/media bucket
+# (media.gogocash.co, see apps/api/src/catalog/media.service.ts). A Mongo archive
+# dropped there would expose user PII on a public origin.
+#   MONGO_BACKUP_URI                   mongodb+srv/mongodb URI for a DEDICATED read-only
+#                                      backup user (role: readAnyDatabase). Point it at
+#                                      the CANONICAL PRODUCTION database, MongoDB Atlas.
+#                                      Real balances live in Atlas; Railway `production`
+#                                      is beta (knowledge/delivery/production-cutover-status.md),
+#                                      so the Railway proxy backs up the WRONG data.
+#                                      NEVER the root user.
+#   MONGO_BACKUP_R2_ACCOUNT_ID         Cloudflare account id (the R2 endpoint subdomain).
+#   MONGO_BACKUP_R2_ACCESS_KEY_ID      R2 access key scoped to the PRIVATE backup bucket.
+#   MONGO_BACKUP_R2_SECRET_ACCESS_KEY  R2 secret for that key.
+#   MONGO_BACKUP_R2_BUCKET             A PRIVATE bucket dedicated to backups (e.g.
+#                                      gogocash-mongo-backups) — verify it is NOT public.
 # Optional:
 #   BACKUP_DEADMAN_URL      healthchecks.io (or similar) ping URL — hit on SUCCESS
 #                           only, so a silent failure trips the dead-man's switch.
@@ -46,10 +55,10 @@ jobs:
       - name: Guard required secrets
         env:
           MONGO_BACKUP_URI: ${{ secrets.MONGO_BACKUP_URI }}
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCOUNT_ID: ${{ secrets.MONGO_BACKUP_R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.MONGO_BACKUP_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.MONGO_BACKUP_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.MONGO_BACKUP_R2_BUCKET }}
         run: |
           set -euo pipefail
           missing=0
@@ -71,10 +80,10 @@ jobs:
         id: dump
         env:
           MONGO_BACKUP_URI: ${{ secrets.MONGO_BACKUP_URI }}
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCOUNT_ID: ${{ secrets.MONGO_BACKUP_R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.MONGO_BACKUP_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.MONGO_BACKUP_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.MONGO_BACKUP_R2_BUCKET }}
         run: |
           set -euo pipefail
           stamp="$(date -u +%Y-%m-%dT%H%M%SZ)"
@@ -89,9 +98,9 @@ jobs:
 
       - name: Verify the object exists and is non-empty
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.MONGO_BACKUP_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.MONGO_BACKUP_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.MONGO_BACKUP_R2_BUCKET }}
         run: |
           set -euo pipefail
           size=$(aws s3api head-object \
@@ -106,9 +115,9 @@ jobs:
       - name: Prune old archives (opt-in)
         if: ${{ success() }}
         env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.MONGO_BACKUP_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.MONGO_BACKUP_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.MONGO_BACKUP_R2_BUCKET }}
           RETENTION_DAYS: ${{ secrets.BACKUP_RETENTION_DAYS }}
         run: |
           set -euo pipefail

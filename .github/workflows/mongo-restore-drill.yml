@@ -12,8 +12,10 @@ name: Mongo Restore Drill
 # object present. Run once via workflow_dispatch after the backup workflow has
 # produced an archive.
 #
-# Required repository secrets (read-only R2 access is enough):
-#   R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET
+# Required repository secrets (read-only R2 access is enough) — the SAME dedicated,
+# backup-scoped names the backup workflow uses (never the app's public-media R2_*):
+#   MONGO_BACKUP_R2_ACCOUNT_ID, MONGO_BACKUP_R2_ACCESS_KEY_ID,
+#   MONGO_BACKUP_R2_SECRET_ACCESS_KEY, MONGO_BACKUP_R2_BUCKET
 # Optional:
 #   RESTORE_DRILL_DEADMAN_URL   pinged on SUCCESS only.
 
@@ -50,10 +52,10 @@ jobs:
     steps:
       - name: Guard required secrets
         env:
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCOUNT_ID: ${{ secrets.MONGO_BACKUP_R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.MONGO_BACKUP_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.MONGO_BACKUP_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.MONGO_BACKUP_R2_BUCKET }}
         run: |
           set -euo pipefail
           missing=0
@@ -74,10 +76,10 @@ jobs:
       - name: Download the latest backup archive from R2
         id: fetch
         env:
-          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
-          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
-          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          R2_ACCOUNT_ID: ${{ secrets.MONGO_BACKUP_R2_ACCOUNT_ID }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.MONGO_BACKUP_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.MONGO_BACKUP_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.MONGO_BACKUP_R2_BUCKET }}
         run: |
           set -euo pipefail
           endpoint="https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com"

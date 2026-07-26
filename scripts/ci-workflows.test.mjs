@@ -108,5 +108,25 @@ for (const [name, file] of [
       /mongodb:\/\/[^\s"'/]*@/,
       `${name} must not inline a credentialed Mongo URI`,
     );
+    // Dedicated backup-scoped R2 secrets ONLY — never the app's public catalog/media
+    // bucket names (R2_BUCKET etc.), or the Mongo archive (PII) could be written to a
+    // public origin. Guards the fix from Codex review of #946.
+    assert.match(
+      w,
+      /secrets\.MONGO_BACKUP_R2_/,
+      `${name} must use dedicated MONGO_BACKUP_R2_* secrets`,
+    );
+    for (const publicName of [
+      'R2_BUCKET',
+      'R2_ACCESS_KEY_ID',
+      'R2_SECRET_ACCESS_KEY',
+      'R2_ACCOUNT_ID',
+    ]) {
+      assert.doesNotMatch(
+        w,
+        new RegExp(`secrets\\.${publicName}\\b`),
+        `${name} must not reuse the app's public-media secret secrets.${publicName}`,
+      );
+    }
   });
 }
