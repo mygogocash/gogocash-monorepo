@@ -89,5 +89,7 @@ a CI change — **keep the pin until then.**
   `actions/checkout@v4` and `dorny/paths-filter@v3` by tag for readability; pin them to a
   commit SHA (as `setup-node-monorepo` already does for `actions/setup-node` /
   `actions/cache`) to match repo convention and pre-empt tag-move supply-chain risk.
-- **gitleaks version.** `ci.yml` pins a gitleaks release for the secret scan; bump it as
-  needed. A wrong version 404s the install step and fails loudly (never a silent skip).
+- **gitleaks version.** `ci.yml` pins gitleaks **8.30.x** — the version `.gitleaks.toml`'s
+  allowlist is tuned for (and what the pre-commit hook uses locally). Older engines (e.g.
+  8.21.2) don't suppress the same baseline and flag ~68 false positives, so keep CI in step
+  with the local version. A wrong version 404s the install step and fails loudly.
