@@ -2534,7 +2534,7 @@ describe('OfferService', () => {
       });
     });
 
-    it('getDisplayTopBrands > given distinct circle + desktop > then prefers circle for card tiles', async () => {
+    it('getDisplayTopBrands > given desktop square upload + distinct circle > then prefers the desktop square logo for card tiles', async () => {
       topBrandConfigModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue({
           brands: [{ offerId: 'id1', cashback: '5%' }],
@@ -2548,7 +2548,7 @@ describe('OfferService', () => {
             offer_name: 'Shopee TH - CPS',
             offer_name_display: 'Shopee',
             logo: 'https://involve/legacy.png',
-            logo_desktop: 'https://media-staging.gogocash.co/shopee-wide.png',
+            logo_desktop: 'https://media-staging.gogocash.co/shopee-square.png',
             logo_circle: 'https://media-staging.gogocash.co/shopee-circle.png',
             commission_store: 5,
           },
@@ -2562,7 +2562,7 @@ describe('OfferService', () => {
           _id: 'id1',
           offer_id: 5031,
           brand: 'Shopee',
-          logo: 'https://media-staging.gogocash.co/shopee-circle.png',
+          logo: 'https://media-staging.gogocash.co/shopee-square.png',
           cashback: '5%',
         },
       ]);

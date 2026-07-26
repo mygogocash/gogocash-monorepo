@@ -62,11 +62,15 @@ function isBannerDuplicate(
 }
 
 /**
- * Public/customer card logo (circular BrandCard / Top Brands tiles):
- * 1. Distinct `logo_circle` when it is not a banner copy (legacy 1:1 tile, or
- *    migrated square art that still lives on circle while desktop holds a wide wordmark).
- * 2. Non-Drive `logo_desktop` / `logo_mobile` (new admin square uploads — create/update
- *    mirror the banner into `logo_circle`, so step 1 skips and desktop wins).
+ * Public/customer card logo (BrandCard / Top Brands tiles). The admin "Logo"
+ * upload is a square 1:1 that FormOffer labels "shown on product/brand cards
+ * across the app"; it lands on `logo_desktop`/`logo_mobile`, and saving a banner
+ * nulls `logo_circle`. So the square upload — not the deprecated `logo_circle` —
+ * is the source of truth for the card:
+ * 1. Non-Drive `logo_desktop` / `logo_mobile` (the admin square upload).
+ * 2. Distinct `logo_circle` when it is not a banner copy (legacy 1:1 tiles that
+ *    predate the square upload). A bare Drive id on desktop is legacy Involve
+ *    media, not a new upload, so it stays in step 3 and a real circle wins for it.
  * 3. Remaining fallbacks (Drive desktop/mobile, Involve `logo`), still skipping banners.
  */
 export function resolvePublicOfferLogo(offer: OfferLogoFields): string {
@@ -77,12 +81,12 @@ export function resolvePublicOfferLogo(offer: OfferLogoFields): string {
   const banner = trimRef(offer.banner);
   const bannerMobile = trimRef(offer.banner_mobile);
 
+  if (desktop && !isBareDriveFileId(desktop)) return desktop;
+  if (mobile && !isBareDriveFileId(mobile)) return mobile;
+
   if (circle && !isBannerDuplicate(circle, banner, bannerMobile)) {
     return circle;
   }
-
-  if (desktop && !isBareDriveFileId(desktop)) return desktop;
-  if (mobile && !isBareDriveFileId(mobile)) return mobile;
 
   for (const value of [desktop, mobile, circle, legacy]) {
     if (value && !isBannerDuplicate(value, banner, bannerMobile)) {

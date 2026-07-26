@@ -58,9 +58,14 @@ function isBannerDuplicate(
 }
 
 /**
- * Public/customer card logo (circular BrandCard / Top Brands tiles):
- * 1. Distinct `logo_circle` when it is not a banner copy.
- * 2. Non-Drive `logo_desktop` / `logo_mobile` (new admin square uploads).
+ * Public/customer card logo (BrandCard / Top Brands tiles). Mirror of the API
+ * resolver in apps/api/src/offer/offer-logo.util.ts — keep in sync. The admin
+ * "Logo" square 1:1 upload lands on `logo_desktop`/`logo_mobile` and is the card
+ * source of truth; `logo_circle` is the deprecated legacy field:
+ * 1. Non-Drive `logo_desktop` / `logo_mobile` (the admin square upload).
+ * 2. Distinct `logo_circle` when it is not a banner copy (legacy 1:1 tiles). A
+ *    bare Drive id on desktop is legacy Involve media, not a new upload, so it
+ *    stays in step 3 and a real circle wins for it.
  * 3. Remaining fallbacks, still skipping banner duplicates.
  */
 export function resolvePublicOfferLogo(offer: OfferLogoFields): string | undefined {
@@ -71,12 +76,12 @@ export function resolvePublicOfferLogo(offer: OfferLogoFields): string | undefin
   const banner = trimRef(offer.banner);
   const bannerMobile = trimRef(offer.banner_mobile);
 
+  if (desktop && !isBareDriveFileId(desktop)) return desktop;
+  if (mobile && !isBareDriveFileId(mobile)) return mobile;
+
   if (circle && !isBannerDuplicate(circle, banner, bannerMobile)) {
     return circle;
   }
-
-  if (desktop && !isBareDriveFileId(desktop)) return desktop;
-  if (mobile && !isBareDriveFileId(mobile)) return mobile;
 
   for (const value of [desktop, mobile, circle, legacy]) {
     if (value && !isBannerDuplicate(value, banner, bannerMobile)) {
