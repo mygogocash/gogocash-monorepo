@@ -35,7 +35,9 @@
     "e2e:stack:stop": "bash scripts/e2e-stack.sh stop",
     "e2e": "npm run e2e:up && npm run e2e:seed && npm run e2e:stack && bash scripts/e2e-wait-api.sh && bash scripts/e2e-wait-web.sh && bash scripts/e2e-run-tests.sh",
     "test:dependency-hygiene": "node --test scripts/dependency-hygiene.test.mjs",
-    "test:mongo-compare": "node --test scripts/mongo-compare.test.mjs"
+    "test:mongo-compare": "node --test scripts/mongo-compare.test.mjs",
+    "knowledge:generate": "node scripts/knowledge/generate.mjs",
+    "knowledge:check": "node scripts/knowledge/generate.mjs --check"
   },
   "devDependencies": {
     "@mui/material": "^9.2.0",
