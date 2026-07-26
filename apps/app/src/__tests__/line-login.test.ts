@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -46,6 +48,28 @@ describe("lineLogin", () => {
     ).toBe(false);
   });
 
+  it("hasLineAuthReturnParams > ignores Learn SSO state without an actual LINE return marker", () => {
+    expect(
+      hasLineAuthReturnParams(
+        "https://app.gogocash.co/learn-sso?state=learn-state&codeChallenge=pkce&redirectUri=https%3A%2F%2Flearn.gogocash.co%2Fauth%2Flearn%2Fcallback",
+      ),
+    ).toBe(false);
+  });
+
+  it("public bootstrap > ignores Learn SSO state without an actual LINE return marker", () => {
+    const html = readFileSync(
+      new URL("../../public/index.html", import.meta.url),
+      "utf8",
+    );
+
+    expect(html).toContain(
+      "[?&#](code|liffClientId|liffRedirectUri|liffState|error)=",
+    );
+    expect(html).not.toContain(
+      "[?&#](code|state|liffClientId|liffRedirectUri|liffState|error)=",
+    );
+  });
+
   it("captureLineAuthReturnHref > snapshots the provider return URL before the SPA can strip it", () => {
     const storage = createMemoryStorage();
     const returnHref =
@@ -85,6 +109,14 @@ describe("lineLogin", () => {
     ).toBeNull();
   });
 
+  it("buildLineAuthCallbackHandoffUrl > given Learn SSO state > then preserves the Learn route", () => {
+    expect(
+      buildLineAuthCallbackHandoffUrl(
+        "https://app.gogocash.co/learn-sso?state=learn-state&codeChallenge=pkce&redirectUri=https%3A%2F%2Flearn.gogocash.co%2Fauth%2Flearn%2Fcallback",
+      ),
+    ).toBeNull();
+  });
+
   it("redirectLineAuthReturnToCallbackRoute > web > hard-replaces Endpoint OAuth return onto the callback route", () => {
     const storage = createMemoryStorage();
     const locationReplace = vi.fn();
@@ -101,6 +133,22 @@ describe("lineLogin", () => {
     expect(locationReplace).toHaveBeenCalledWith(
       `https://app-staging.gogocash.co/auth/line-callback?code=abc&state=xyz&callbackUrl=${defaultPostLoginCallback}`,
     );
+  });
+
+  it("redirectLineAuthReturnToCallbackRoute > Learn SSO state > does not capture or redirect as LINE", () => {
+    const storage = createMemoryStorage();
+    const locationReplace = vi.fn();
+    vi.stubGlobal("window", {
+      location: {
+        href: "https://app.gogocash.co/learn-sso?state=learn-state&codeChallenge=pkce",
+        replace: locationReplace,
+      },
+      sessionStorage: storage,
+    });
+
+    expect(redirectLineAuthReturnToCallbackRoute()).toBe(false);
+    expect(storage.getItem("gogocash.line.auth.returnHref.v1")).toBeNull();
+    expect(locationReplace).not.toHaveBeenCalled();
   });
 
   it("restoreLineAuthReturnHrefIfNeeded > restores stripped OAuth params before LIFF init", () => {

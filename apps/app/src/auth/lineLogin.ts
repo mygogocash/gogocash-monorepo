@@ -40,7 +40,6 @@ export const LINE_AUTH_RETURN_HREF_KEY = "gogocash.line.auth.returnHref.v1";
 
 const LINE_AUTH_RETURN_QUERY_KEYS = [
   "code",
-  "state",
   "liffClientId",
   "liffRedirectUri",
   "liff.state",
