@@ -1,101 +1,129 @@
 "use client";
 
 import React, {
+  startTransition,
   useState,
   useEffect,
   useCallback,
-  startTransition,
   useMemo,
 } from "react";
+import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import Button from "@/components/ui/button/Button";
 import toast from "react-hot-toast";
 import { isDirty } from "@/lib/isDirty";
+import { devApiError } from "@/lib/devConsole";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { MAX_ADMIN_UPLOAD_BYTES } from "@/lib/uploadLimits";
 import {
-  loadPopupConfig,
-  savePopupConfig,
-  MAX_MODAL_POPUPS,
-  type PopupDuration,
-  type AppOpenPopupStoredBanner,
-} from "@/lib/appOpenPopupStorage";
+  fetchAdminAppOpenPopups,
+  saveAdminAppOpenPopups,
+  uploadAppOpenPopupMedia,
+} from "@/lib/appOpenPopupApi";
+import {
+  APP_OPEN_POPUP_DURATIONS,
+  MAX_APP_OPEN_POPUPS,
+  type AppOpenPopup,
+  type AppOpenPopupDuration,
+  type AppOpenPopupInput,
+} from "@gogocash/contracts";
 
-export interface AppOpenPopupBannerItem {
-  id: string;
-  imageDesktop: File | null;
-  imageMobile: File | null;
-  duration: PopupDuration;
-  /** Redirect URL when the user taps the popup */
+/** Which artwork slot a file input feeds. */
+type ImageField = "imageDesktop" | "imageMobile";
+
+/**
+ * One popup as the form edits it.
+ *
+ * `key` is local identity for React and for keying in-flight uploads.
+ * `persistedId` is the server id, empty for a row that has never been saved —
+ * it is sent back so the server can keep "seen" state stable across edits.
+ * Both image fields hold the UPLOADED URL, never a `File`: the file is
+ * uploaded the moment it is picked, so nothing can be silently dropped on save.
+ */
+interface AppOpenPopupFormItem {
+  key: string;
+  persistedId: string;
+  imageDesktop: string;
+  imageMobile: string;
+  duration: AppOpenPopupDuration;
   link: string;
-  /** YYYY-MM-DD; empty = no fixed start day */
   startDate: string;
-  /** When true, ignore `endDate` (runs indefinitely). */
   endForever: boolean;
-  /** YYYY-MM-DD inclusive end when `endForever` is false */
   endDate: string;
+  enabled: boolean;
 }
 
-const DURATION_OPTIONS: { value: PopupDuration; label: string }[] = [
-  { value: "3", label: "3 seconds" },
-  { value: "5", label: "5 seconds" },
-  { value: "until_close", label: "Until user closes" },
-];
+const DURATION_LABELS: Record<AppOpenPopupDuration, string> = {
+  "3": "3 seconds",
+  "5": "5 seconds",
+  until_close: "Until user closes",
+};
 
-function makeId() {
-  return `banner-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+function makeKey() {
+  return `popup-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
-function storedToItem(s: AppOpenPopupStoredBanner): AppOpenPopupBannerItem {
-  const endForever = s.endForever ?? true;
+function serverToItem(popup: AppOpenPopup): AppOpenPopupFormItem {
   return {
-    id: s.id,
-    imageDesktop: null,
-    imageMobile: null,
-    duration: s.duration,
-    link: s.link,
-    startDate: typeof s.startDate === "string" ? s.startDate : "",
-    endForever,
-    endDate: endForever ? "" : typeof s.endDate === "string" ? s.endDate : "",
+    key: popup.id || makeKey(),
+    persistedId: popup.id,
+    imageDesktop: popup.imageDesktop,
+    imageMobile: popup.imageMobile,
+    duration: popup.duration,
+    link: popup.link,
+    startDate: popup.startDate,
+    endForever: popup.endForever,
+    endDate: popup.endForever ? "" : popup.endDate,
+    enabled: popup.enabled,
   };
+}
+
+function defaultItem(): AppOpenPopupFormItem {
+  return {
+    key: makeKey(),
+    persistedId: "",
+    imageDesktop: "",
+    imageMobile: "",
+    duration: "5",
+    link: "",
+    startDate: "",
+    endForever: true,
+    endDate: "",
+    enabled: true,
+  };
+}
+
+/**
+ * Payload row. `order` is intentionally absent — the server assigns it from
+ * array position, which is what the add/remove ordering UX already means.
+ */
+function toInput(item: AppOpenPopupFormItem): AppOpenPopupInput {
+  return {
+    ...(item.persistedId ? { id: item.persistedId } : {}),
+    imageDesktop: item.imageDesktop,
+    imageMobile: item.imageMobile,
+    link: item.link.trim(),
+    duration: item.duration,
+    startDate: item.startDate.trim(),
+    endForever: item.endForever,
+    endDate: item.endForever ? "" : item.endDate.trim(),
+    enabled: item.enabled,
+  };
+}
+
+/** Comparable projection of everything that gets persisted — drives "dirty". */
+function snapshot(items: AppOpenPopupFormItem[]) {
+  return items.map(toInput);
 }
 
 function todayIsoDate(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-/**
- * Project banners into a comparable snapshot of the editable fields that are
- * actually persisted (images are admin-preview only and never saved, so they
- * are intentionally excluded). Drives "disable Save until something changed".
- */
-function bannersSnapshot(banners: AppOpenPopupBannerItem[]) {
-  return banners.map((b) => ({
-    id: b.id,
-    duration: b.duration,
-    link: b.link,
-    startDate: b.startDate,
-    endForever: b.endForever,
-    endDate: b.endDate,
-  }));
-}
-
-function defaultBanner(): AppOpenPopupBannerItem {
-  return {
-    id: makeId(),
-    imageDesktop: null,
-    imageMobile: null,
-    duration: "5",
-    link: "",
-    startDate: "",
-    endForever: true,
-    endDate: "",
-  };
-}
-
 type Props = {
   /** Load / reset state when this flips true (e.g. modal opened). */
   isActive?: boolean;
-  /** Called after successful save (e.g. close modal). */
+  /** Called after a server-confirmed save (e.g. close modal). */
   onSaved?: () => void;
-  /** Optional top-right actions area (modal wraps its own). */
   className?: string;
 };
 
@@ -104,84 +132,171 @@ export default function AppOpenPopupSettingsForm({
   onSaved,
   className = "",
 }: Props) {
-  const [banners, setBanners] = useState<AppOpenPopupBannerItem[]>([]);
+  const [items, setItems] = useState<AppOpenPopupFormItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  /** Snapshot of the editable fields as loaded; baseline for unsaved-changes. */
+  /** `${key}:${field}` for every upload currently in flight. */
+  const [uploading, setUploading] = useState<ReadonlySet<string>>(new Set());
   const [initialSnapshot, setInitialSnapshot] = useState<
-    ReturnType<typeof bannersSnapshot>
+    ReturnType<typeof snapshot>
   >([]);
 
-  const hydrate = useCallback(() => {
-    const stored = loadPopupConfig();
-    const initial =
-      stored.length > 0
-        ? stored.map(storedToItem).slice(0, MAX_MODAL_POPUPS)
-        : [defaultBanner()];
-    startTransition(() => {
-      setBanners(initial);
-      setInitialSnapshot(bannersSnapshot(initial));
-    });
+  const applyServerSet = useCallback((popups: AppOpenPopup[]) => {
+    const next = popups.length > 0 ? popups.map(serverToItem) : [defaultItem()];
+    setItems(next);
+    setInitialSnapshot(snapshot(next));
   }, []);
+
+  const hydrate = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      applyServerSet(await fetchAdminAppOpenPopups());
+    } catch (err: unknown) {
+      devApiError("App-open popup load failed:", err, "Load failed");
+      setItems([]);
+      setInitialSnapshot([]);
+      setLoadError(
+        getApiErrorMessage(
+          err,
+          "Couldn't load the modal popup configuration. Refresh to try again, or contact an administrator if it continues.",
+        ),
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [applyServerSet]);
 
   useEffect(() => {
     if (!isActive) return;
-    hydrate();
+    // hydrate() sets loading/loadError synchronously before its first await, so
+    // it has to go through a transition to stay off the urgent render path.
+    startTransition(() => {
+      void hydrate();
+    });
   }, [isActive, hydrate]);
 
-  const updateBanner = useCallback(
-    (id: string, patch: Partial<AppOpenPopupBannerItem>) => {
-      setBanners((prev) =>
-        prev.map((b) => (b.id === id ? { ...b, ...patch } : b)),
+  const updateItem = useCallback(
+    (key: string, patch: Partial<AppOpenPopupFormItem>) => {
+      setItems((prev) =>
+        prev.map((item) => (item.key === key ? { ...item, ...patch } : item)),
       );
     },
     [],
   );
 
-  const addBanner = () => {
-    setBanners((prev) => {
-      if (prev.length >= MAX_MODAL_POPUPS) return prev;
-      return [...prev, defaultBanner()];
+  const setUploadingFlag = useCallback((token: string, active: boolean) => {
+    setUploading((prev) => {
+      const next = new Set(prev);
+      if (active) next.add(token);
+      else next.delete(token);
+      return next;
     });
-  };
+  }, []);
 
-  const removeBanner = (id: string) => {
-    setBanners((prev) =>
-      prev.length <= 1 ? prev : prev.filter((b) => b.id !== id),
+  const handleImagePicked = useCallback(
+    async (
+      key: string,
+      field: ImageField,
+      input: HTMLInputElement,
+    ): Promise<void> => {
+      const file = input.files?.[0];
+      if (!file) return;
+
+      if (file.size > MAX_ADMIN_UPLOAD_BYTES) {
+        toast.error(
+          "That image is too large (over 32 MB). Compress it or export a smaller PNG/JPG/WebP, then try again.",
+        );
+        input.value = "";
+        return;
+      }
+
+      const token = `${key}:${field}`;
+      setUploadingFlag(token, true);
+      try {
+        const url = await uploadAppOpenPopupMedia(file);
+        updateItem(key, { [field]: url });
+        toast.success("Image uploaded. Save the configuration to publish it.");
+      } catch (err: unknown) {
+        devApiError("App-open popup image upload failed:", err, "Upload failed");
+        toast.error(
+          getApiErrorMessage(
+            err,
+            "Couldn't upload that image. Please try again, or contact an administrator if it continues.",
+          ),
+        );
+        input.value = "";
+      } finally {
+        setUploadingFlag(token, false);
+      }
+    },
+    [setUploadingFlag, updateItem],
+  );
+
+  const addItem = () => {
+    setItems((prev) =>
+      prev.length >= MAX_APP_OPEN_POPUPS ? prev : [...prev, defaultItem()],
     );
   };
 
-  const handleSave = () => {
-    const invalid = banners.find((b) => !b.endForever && !b.endDate.trim());
-    if (invalid) {
-      toast.error(
-        "Set an end date or choose “No end date (forever)” for each popup.",
-      );
-      return;
-    }
+  const removeItem = (key: string) => {
+    setItems((prev) =>
+      prev.length <= 1 ? prev : prev.filter((item) => item.key !== key),
+    );
+  };
+
+  const handleSave = async () => {
     setSaving(true);
     try {
-      const toStore: AppOpenPopupStoredBanner[] = banners.map((b) => ({
-        id: b.id,
-        duration: b.duration,
-        link: b.link.trim(),
-        startDate: b.startDate.trim(),
-        endForever: b.endForever,
-        endDate: b.endForever ? "" : b.endDate.trim(),
-      }));
-      savePopupConfig(toStore);
-      setInitialSnapshot(bannersSnapshot(banners));
-      toast.success(`Saved ${toStore.length} modal popup(s). History updated.`);
+      // Server owns the cap, the enum, the date rules and the link rule; we
+      // send what the operator built and report whatever it says back.
+      const confirmed = await saveAdminAppOpenPopups(items.map(toInput));
+      applyServerSet(confirmed);
+      toast.success(
+        `Saved ${confirmed.length} modal popup${confirmed.length === 1 ? "" : "s"}.`,
+      );
       onSaved?.();
+    } catch (err: unknown) {
+      devApiError("App-open popup save failed:", err, "Save failed");
+      toast.error(
+        getApiErrorMessage(
+          err,
+          "Couldn't save the modal popups. Please try again, or contact an administrator if it continues.",
+        ),
+      );
     } finally {
       setSaving(false);
     }
   };
 
-  const canAdd = banners.length < MAX_MODAL_POPUPS;
+  const canAdd = items.length < MAX_APP_OPEN_POPUPS;
+  const uploadsInFlight = uploading.size > 0;
   const dirty = useMemo(
-    () => isDirty(bannersSnapshot(banners), initialSnapshot),
-    [banners, initialSnapshot],
+    () => isDirty(snapshot(items), initialSnapshot),
+    [items, initialSnapshot],
   );
+
+  if (loadError) {
+    return (
+      <div className={className}>
+        <div
+          role="alert"
+          className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
+        >
+          <p className="font-medium">
+            Couldn&rsquo;t load the modal popup configuration
+          </p>
+          <p className="mt-1">{loadError}</p>
+        </div>
+        <div className="mt-4">
+          <Button size="sm" variant="outline" onClick={() => void hydrate()}>
+            Try again
+          </Button>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={className}>
@@ -190,28 +305,35 @@ export default function AppOpenPopupSettingsForm({
           Modal popups on app open
         </h4>
         <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
-          Configure up to <strong>{MAX_MODAL_POPUPS}</strong> full-screen style
-          popups shown when users open the app. Set a{" "}
+          Configure up to <strong>{MAX_APP_OPEN_POPUPS}</strong> full-screen
+          style popups shown when users open the app. Set a{" "}
           <strong>redirect link</strong> for where taps should go (offer, shop,
-          or external URL). Order is 1 → 3; images are for preview in admin only
-          until wired to your API.
+          or external URL). Order follows the list, top to bottom. Images upload
+          as soon as you pick them; the configuration is stored on the server
+          and reaches the customer app on the next cold start.
         </p>
       </div>
 
+      {loading ? (
+        <p className="text-sm text-gray-500 dark:text-gray-400">
+          Loading modal popup configuration…
+        </p>
+      ) : null}
+
       <div className="space-y-4">
-        {banners.map((banner, index) => (
+        {items.map((item, index) => (
           <div
-            key={banner.id}
+            key={item.key}
             className="rounded-xl border border-gray-200 bg-gray-50/80 p-4 sm:p-5 dark:border-gray-600 dark:bg-gray-800/40"
           >
             <div className="mb-3 flex items-center justify-between gap-2">
               <span className="text-sm font-semibold text-gray-800 dark:text-gray-100">
-                Popup {index + 1} of {MAX_MODAL_POPUPS}
+                Popup {index + 1} of {MAX_APP_OPEN_POPUPS}
               </span>
               <button
                 type="button"
-                onClick={() => removeBanner(banner.id)}
-                disabled={banners.length <= 1}
+                onClick={() => removeItem(item.key)}
+                disabled={items.length <= 1}
                 className="rounded-lg p-2 text-gray-400 hover:bg-gray-200 hover:text-red-600 disabled:opacity-40 dark:hover:bg-gray-700 dark:hover:text-red-400"
                 title="Remove this popup"
                 aria-label="Remove popup"
@@ -234,46 +356,61 @@ export default function AppOpenPopupSettingsForm({
 
             <div className="space-y-4">
               <div className="grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
-                    Image (desktop)
-                  </label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) =>
-                      updateBanner(banner.id, {
-                        imageDesktop: e.target.files?.[0] ?? null,
-                      })
-                    }
-                    className="block w-full rounded-lg border border-gray-200 bg-white text-xs text-gray-800 file:mr-2 file:rounded file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 dark:border-gray-600 dark:bg-gray-900 dark:file:bg-gray-800"
-                  />
-                  {banner.imageDesktop && (
-                    <p className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
-                      {banner.imageDesktop.name}
-                    </p>
-                  )}
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400">
-                    Image (mobile)
-                  </label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={(e) =>
-                      updateBanner(banner.id, {
-                        imageMobile: e.target.files?.[0] ?? null,
-                      })
-                    }
-                    className="block w-full rounded-lg border border-gray-200 bg-white text-xs text-gray-800 file:mr-2 file:rounded file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 dark:border-gray-600 dark:bg-gray-900 dark:file:bg-gray-800"
-                  />
-                  {banner.imageMobile && (
-                    <p className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
-                      {banner.imageMobile.name}
-                    </p>
-                  )}
-                </div>
+                {(
+                  [
+                    ["imageDesktop", "Image (desktop)"],
+                    ["imageMobile", "Image (mobile)"],
+                  ] as const
+                ).map(([field, label]) => {
+                  const inputId = `popup-${field}-${item.key}`;
+                  const busy = uploading.has(`${item.key}:${field}`);
+                  const url = item[field];
+                  return (
+                    <div key={field}>
+                      <label
+                        htmlFor={inputId}
+                        className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
+                      >
+                        {label}
+                      </label>
+                      <input
+                        id={inputId}
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        disabled={busy || saving}
+                        onChange={(e) =>
+                          void handleImagePicked(item.key, field, e.target)
+                        }
+                        className="block w-full rounded-lg border border-gray-200 bg-white text-xs text-gray-800 file:mr-2 file:rounded file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-900 dark:file:bg-gray-800"
+                      />
+                      {busy ? (
+                        <p
+                          role="status"
+                          className="text-brand-600 dark:text-brand-400 mt-1 text-xs"
+                        >
+                          Uploading…
+                        </p>
+                      ) : url ? (
+                        <div className="mt-2">
+                          <RemoteOrBlobImage
+                            src={url}
+                            alt={`${label} preview for popup ${index + 1}`}
+                            width={320}
+                            height={180}
+                            className="h-auto w-full max-w-[200px] rounded-lg border border-gray-200 object-cover dark:border-gray-600"
+                          />
+                          <p className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
+                            {url}
+                          </p>
+                        </div>
+                      ) : (
+                        <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                          No image uploaded.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
 
               <div>
@@ -281,23 +418,21 @@ export default function AppOpenPopupSettingsForm({
                   Display duration
                 </label>
                 <div className="flex flex-wrap gap-2">
-                  {DURATION_OPTIONS.map((opt) => (
+                  {APP_OPEN_POPUP_DURATIONS.map((value) => (
                     <label
-                      key={opt.value}
+                      key={value}
                       className="has-[:checked]:border-brand-500 has-[:checked]:ring-brand-500/20 dark:has-[:checked]:border-brand-400 flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs has-[:checked]:ring-2 dark:border-gray-600 dark:bg-gray-900"
                     >
                       <input
                         type="radio"
-                        name={`duration-${banner.id}`}
-                        value={opt.value}
-                        checked={banner.duration === opt.value}
-                        onChange={() =>
-                          updateBanner(banner.id, { duration: opt.value })
-                        }
+                        name={`duration-${item.key}`}
+                        value={value}
+                        checked={item.duration === value}
+                        onChange={() => updateItem(item.key, { duration: value })}
                         className="text-brand-500 h-3.5 w-3.5 border-gray-300 dark:border-gray-600 dark:bg-gray-800"
                       />
                       <span className="text-gray-700 dark:text-gray-200">
-                        {opt.label}
+                        {DURATION_LABELS[value]}
                       </span>
                     </label>
                   ))}
@@ -307,23 +442,23 @@ export default function AppOpenPopupSettingsForm({
               <div className="grid gap-4 sm:grid-cols-2">
                 <div>
                   <label
-                    htmlFor={`popup-start-${banner.id}`}
+                    htmlFor={`popup-start-${item.key}`}
                     className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
                   >
                     Start date
                   </label>
                   <input
-                    id={`popup-start-${banner.id}`}
+                    id={`popup-start-${item.key}`}
                     type="date"
-                    value={banner.startDate}
+                    value={item.startDate}
                     onChange={(e) =>
-                      updateBanner(banner.id, { startDate: e.target.value })
+                      updateItem(item.key, { startDate: e.target.value })
                     }
                     className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                   />
                   <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                    Optional. First day this popup may show (inclusive). Leave
-                    empty for no fixed start.
+                    Optional. First Bangkok day this popup may show (inclusive).
+                    Leave empty for no fixed start.
                   </p>
                 </div>
                 <div>
@@ -333,36 +468,34 @@ export default function AppOpenPopupSettingsForm({
                   <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-gray-200 bg-white px-3 py-2.5 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200">
                     <input
                       type="checkbox"
-                      checked={banner.endForever}
+                      checked={item.endForever}
                       onChange={(e) => {
                         const forever = e.target.checked;
-                        updateBanner(banner.id, {
+                        updateItem(item.key, {
                           endForever: forever,
                           endDate: forever
                             ? ""
-                            : banner.endDate ||
-                              banner.startDate ||
-                              todayIsoDate(),
+                            : item.endDate || item.startDate || todayIsoDate(),
                         });
                       }}
                       className="text-brand-500 h-4 w-4 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-800"
                     />
                     No end date (forever)
                   </label>
-                  {!banner.endForever && (
+                  {!item.endForever && (
                     <>
                       <input
-                        id={`popup-end-${banner.id}`}
+                        id={`popup-end-${item.key}`}
                         type="date"
-                        value={banner.endDate}
-                        min={banner.startDate || undefined}
+                        value={item.endDate}
+                        min={item.startDate || undefined}
                         onChange={(e) =>
-                          updateBanner(banner.id, { endDate: e.target.value })
+                          updateItem(item.key, { endDate: e.target.value })
                         }
                         className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 mt-2 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                       />
                       <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                        Last day this popup may show (inclusive).
+                        Last Bangkok day this popup may show (inclusive).
                       </p>
                     </>
                   )}
@@ -371,25 +504,38 @@ export default function AppOpenPopupSettingsForm({
 
               <div>
                 <label
-                  htmlFor={`popup-link-${banner.id}`}
+                  htmlFor={`popup-link-${item.key}`}
                   className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-400"
                 >
                   Redirect link (tap target)
                 </label>
                 <input
-                  id={`popup-link-${banner.id}`}
+                  id={`popup-link-${item.key}`}
                   type="url"
-                  value={banner.link}
+                  value={item.link}
                   onChange={(e) =>
-                    updateBanner(banner.id, { link: e.target.value })
+                    updateItem(item.key, { link: e.target.value })
                   }
                   placeholder="https://app.gogocash.co/offer/… or https://…"
                   className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 h-10 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-800 placeholder:text-gray-400 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
                 />
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  Tracking link or web URL opened when the user taps this popup.
+                  Absolute URL opened when the user taps this popup. Leave empty
+                  to make the popup non-clickable.
                 </p>
               </div>
+
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-gray-800 dark:text-gray-200">
+                <input
+                  type="checkbox"
+                  checked={item.enabled}
+                  onChange={(e) =>
+                    updateItem(item.key, { enabled: e.target.checked })
+                  }
+                  className="text-brand-500 h-4 w-4 rounded border-gray-300 dark:border-gray-600 dark:bg-gray-800"
+                />
+                Enabled
+              </label>
             </div>
           </div>
         ))}
@@ -398,8 +544,8 @@ export default function AppOpenPopupSettingsForm({
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <button
           type="button"
-          onClick={addBanner}
-          disabled={!canAdd}
+          onClick={addItem}
+          disabled={!canAdd || loading}
           className="hover:border-brand-500 hover:text-brand-600 dark:hover:border-brand-400 dark:hover:text-brand-400 inline-flex items-center justify-center gap-2 rounded-lg border border-dashed border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800"
         >
           <svg
@@ -415,10 +561,19 @@ export default function AppOpenPopupSettingsForm({
               d="M12 4v16m8-8H4"
             />
           </svg>
-          Add popup {!canAdd ? `(max ${MAX_MODAL_POPUPS})` : ""}
+          Add popup {!canAdd ? `(max ${MAX_APP_OPEN_POPUPS})` : ""}
         </button>
-        <div className="flex gap-2 sm:ml-auto">
-          <Button size="sm" onClick={handleSave} disabled={saving || !dirty}>
+        <div className="flex items-center gap-3 sm:ml-auto">
+          {uploadsInFlight ? (
+            <span className="text-xs text-gray-500 dark:text-gray-400">
+              Waiting for image upload…
+            </span>
+          ) : null}
+          <Button
+            size="sm"
+            onClick={() => void handleSave()}
+            disabled={saving || loading || uploadsInFlight || !dirty}
+          >
             {saving ? "Saving…" : "Save configuration"}
           </Button>
         </div>

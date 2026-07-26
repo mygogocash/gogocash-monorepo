@@ -1,0 +1,92 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Post,
+  Put,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiConsumes,
+  ApiOperation,
+  ApiSecurity,
+  ApiTags,
+} from '@nestjs/swagger';
+
+import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { Roles } from 'src/admin/roles.decorator';
+import { RolesGuard } from 'src/admin/roles.guard';
+import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
+
+import { AppOpenPopupService } from './app-open-popup.service';
+import type {
+  AppOpenPopupMediaUploadResponse,
+  AppOpenPopupSetResponse,
+} from './app-open-popup.contract';
+import { ReplaceAppOpenPopupsDto } from './dto/app-open-popup.dto';
+
+/**
+ * Admin surface for the app-open modal popup.
+ *
+ * Replace-set rather than per-item CRUD: the admin form edits the whole
+ * ordered list of <=3 in one screen and saves it as a unit, so a PUT of the
+ * full list is the operation that actually happens. Per-item CRUD would invent
+ * intermediate states (a half-saved set) that the UI never produces.
+ */
+@ApiTags('App Open Popup (admin)')
+@Controller('admin/app-open-popups')
+@UseGuards(AuthAdminGuard, RolesGuard)
+@ApiSecurity('access-token')
+@ApiBearerAuth()
+export class AppOpenPopupAdminController {
+  constructor(private readonly service: AppOpenPopupService) {}
+
+  @Get()
+  @ApiOperation({
+    summary:
+      'The whole popup set, including disabled and expired entries, ordered.',
+  })
+  list(): Promise<AppOpenPopupSetResponse> {
+    return this.service.getAll();
+  }
+
+  @Put()
+  @Roles('support')
+  @ApiOperation({
+    summary:
+      'Replace the whole ordered popup set (<=3). Send { popups: [] } to clear.',
+  })
+  @ApiBody({ type: ReplaceAppOpenPopupsDto })
+  replace(
+    @Body() dto: ReplaceAppOpenPopupsDto,
+  ): Promise<AppOpenPopupSetResponse> {
+    return this.service.replaceAll(dto);
+  }
+
+  @Post('media')
+  @Roles('support')
+  @UseInterceptors(
+    FileInterceptor('file', { limits: { fileSize: resolveMaxUploadBytes() } }),
+  )
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({
+    summary:
+      'Upload one popup image; returns the public URL to put in imageDesktop/imageMobile.',
+  })
+  @ApiBody({
+    schema: {
+      type: 'object',
+      properties: { file: { type: 'string', format: 'binary' } },
+    },
+  })
+  uploadArtwork(
+    @UploadedFile() file: Express.Multer.File,
+  ): Promise<AppOpenPopupMediaUploadResponse> {
+    return this.service.uploadArtwork(file);
+  }
+}
