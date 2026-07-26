@@ -19,7 +19,8 @@ here so the tree is self-describing to a foreign agent.
 | --- | --- |
 | `Index` | Navigation entry point for a directory |
 | `Entity` | A thing with identity and fields (an Offer, a Merchant) |
-| `Policy` | A rule that must be obeyed |
+| `Policy` | A rule the **system** must obey |
+| `Directive` | A rule governing how an **agent** works |
 | `Flow` | An ordered sequence across systems |
 | `Environment` | A deployment target and its addresses |
 | `Surface` | A UI area and who owns it |
@@ -39,6 +40,7 @@ third-party agent may read it. Everything else is `audience:internal`.
 - [delivery](./delivery/index.md) — environments and deploy lanes
 - [surfaces](./surfaces/index.md) — UI ownership
 - [identity](./identity/index.md) — auth and tokens
+- [practice](./practice/index.md) — how agents work here (the CTO mandate)
 
 ## Change history
 

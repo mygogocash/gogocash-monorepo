@@ -15,6 +15,10 @@ describe('checkConcept', () => {
     assert.match(errors[0], /missing required field "type"/);
   });
 
+  it('accepts Directive — a rule about how an agent works', () => {
+    assert.deepEqual(checkConcept('a.md', { ...valid, type: 'Directive' }), []);
+  });
+
   it('rejects a type outside the vocabulary', () => {
     const errors = checkConcept('a.md', { ...valid, type: 'Widget' });
     assert.match(errors[0], /unknown type "Widget"/);

@@ -28,8 +28,9 @@ Hardcoded black disappears against a dark surface.
 
 ## Motion
 
-Customer motion targets **120+ Hz** smoothness on high-refresh displays via
-`apps/app/src/theme/motion.ts`. Respect reduce-motion.
+See [latency-budget](../practice/latency-budget.md) — it owns the 120Hz target
+and the compositor-property rules. Implementation lives in
+`apps/app/src/theme/motion.ts`.
 
 ## Related
 

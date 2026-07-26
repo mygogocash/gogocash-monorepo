@@ -2,6 +2,9 @@
 // here and in knowledge/index.md so the tree stays self-describing.
 export const TYPES = new Set([
   'Index', 'Entity', 'Policy', 'Flow', 'Environment', 'Surface', 'Runbook',
+  // Directive governs how an agent works. Policy governs what the system does.
+  // Keeping them distinct stops working-style rules being mistyped as domain rules.
+  'Directive',
 ]);
 
 // Default-deny: a concept is internal unless it explicitly says otherwise.
