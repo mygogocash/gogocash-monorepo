@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { checkConcept, checkResource } from './rules.mjs';
+import { checkConcept, checkResource, checkPublicTodos } from './rules.mjs';
 
 const valid = { type: 'Policy', tags: ['audience:internal', 'cashback'] };
 
@@ -73,5 +73,28 @@ describe('checkResource', () => {
     const errors = checkResource('a.md', { resource: '/agent/v1/gototrack/timeline' });
     assert.equal(errors.length, 1);
     assert.match(errors[0], /resource is not a valid URL/);
+  });
+});
+
+describe('checkPublicTodos', () => {
+  const pub = { tags: ['audience:public'] };
+  const int = { tags: ['audience:internal'] };
+
+  it('rejects a public concept with an unanswered founder TODO', () => {
+    const errors = checkPublicTodos('a.md', pub, 'text\n<!-- TODO(founder): decide -->\n');
+    assert.equal(errors.length, 1);
+    assert.match(errors[0], /unanswered TODO\(founder\)/);
+  });
+
+  it('allows an internal concept to carry a founder TODO', () => {
+    assert.deepEqual(checkPublicTodos('a.md', int, '<!-- TODO(founder): later -->'), []);
+  });
+
+  it('allows a public concept with no TODO', () => {
+    assert.deepEqual(checkPublicTodos('a.md', pub, 'all settled'), []);
+  });
+
+  it('ignores an ordinary TODO that is not addressed to the founder', () => {
+    assert.deepEqual(checkPublicTodos('a.md', pub, '// TODO tidy this up'), []);
   });
 });

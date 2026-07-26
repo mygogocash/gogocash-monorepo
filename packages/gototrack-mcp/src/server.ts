@@ -10,6 +10,7 @@ import {
   advertisedMatchMerchantSchema,
   advertisedSearchMerchantsSchema,
 } from './advertisedToolSchemas.js';
+import type { PublicConcept } from './resources.js';
 import {
   activateCashbackSchema,
   emptyInputSchema,
@@ -27,6 +28,7 @@ export type GototrackToolClient = {
 type CreateGototrackMcpServerOptions = {
   client: GototrackToolClient;
   authToken?: string;
+  concepts?: PublicConcept[];
 };
 
 function asMcpSchema(schema: unknown): AnySchema {
@@ -58,6 +60,7 @@ function jsonToolResponse(data: unknown) {
 export function createGototrackMcpServer({
   client,
   authToken,
+  concepts,
 }: CreateGototrackMcpServerOptions) {
   async function withAuthTool<T>(toolName: string, run: () => Promise<T>) {
     if (!authToken) {
@@ -132,6 +135,33 @@ export function createGototrackMcpServer({
       return withAuthTool('get_timeline', () => client.getTimeline());
     },
   );
+
+  // Callers pass concepts that already cleared the audience gate in
+  // resources.ts. An empty list registers nothing, so the server never even
+  // advertises a resources capability.
+  for (const concept of concepts ?? []) {
+    server.registerResource(
+      // Name comes from the root-relative URI, never `concept.file`. With an
+      // absolute GOGOCASH_OKF_ROOT, `file` escapes to `../../Users/...` and
+      // would publish host filesystem layout to third-party agents.
+      concept.uri.replace(/^okf:\/\/\//, ''),
+      concept.uri,
+      {
+        title: concept.title,
+        description: concept.description,
+        mimeType: 'text/markdown',
+      },
+      async (uri) => ({
+        contents: [
+          {
+            uri: uri.href,
+            mimeType: 'text/markdown',
+            text: concept.source,
+          },
+        ],
+      }),
+    );
+  }
 
   return server;
 }

@@ -17,6 +17,18 @@ MCP server exposing GoGoTrack agent tools for Cursor, Claude Desktop, and ChatGP
 | --- | --- | --- |
 | `GOGOCASH_API_URL` | No | `https://api.dev.gogocash.co` |
 | `GOGOTRACK_AUTH_TOKEN` | For auth tools | — |
+| `GOGOCASH_OKF_RESOURCES` | No | unset — resources **disabled**. Set to `1` to expose `audience:public` OKF concepts. |
+| `GOGOCASH_OKF_ROOT` | No | `knowledge` |
+
+## Resources
+
+With `GOGOCASH_OKF_RESOURCES=1`, the server also serves OKF concepts from the
+`knowledge/` tree as MCP resources at `okf:///<path>`.
+
+**Only concepts tagged `audience:public` are ever listed.** The filter is
+default-deny: an untagged concept is not exposed. This is enforced by an
+integration test that builds a mixed public/internal/untagged tree and asserts
+`resources/list` returns only the public entry.
 
 Fallbacks: `EXPO_PUBLIC_API_URL`, `GOTOTRACK_AUTH_TOKEN`, `GOGOSENSE_AUTH_TOKEN`.
 

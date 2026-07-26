@@ -52,3 +52,14 @@ export function checkResource(file, data) {
     ? []
     : [`${file}: resource points at unknown agent route "${pathname}"`];
 }
+
+// A public concept may not ship an unanswered founder decision. Phase 3 exposes
+// audience:public concepts to third-party agents, and a TODO in that surface is
+// a gap presented as guidance. Internal concepts may carry them freely.
+export function checkPublicTodos(file, data, body) {
+  const tags = Array.isArray(data.tags) ? data.tags : [];
+  if (!tags.includes('audience:public')) return [];
+  return body.includes('TODO(founder)')
+    ? [`${file}: public concept still contains an unanswered TODO(founder)`]
+    : [];
+}

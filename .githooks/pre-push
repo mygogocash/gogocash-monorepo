@@ -64,6 +64,13 @@ ROOT_CONFIG='^\(package\.json\|package-lock\.json\|turbo\.json\|knip\.json\|tsco
 # either the tree, its tooling, or the generated files themselves must re-run the
 # drift check — otherwise a hand-edit to a generated file survives silently and
 # the tree stops being canonical.
+# The MCP package ships the audience filter that decides what third parties can
+# read. `touched '^packages/'` below fans out to the api/app/admin suites but
+# never runs this package's OWN tests — so without this filter the leak test
+# guarding that surface would never run automatically.
+MCP=0
+touched '^packages/gototrack-mcp/' && MCP=1
+
 KNOWLEDGE=0
 touched '^knowledge/' && KNOWLEDGE=1
 touched '^scripts/knowledge/' && KNOWLEDGE=1
@@ -109,6 +116,10 @@ if [ "$ADMIN" = 1 ]; then
   run 'admin · typecheck' npx turbo run typecheck --filter=gogocash-admin
   run 'admin · lint'      npm run lint:ci -w gogocash-admin
   run 'admin · tests'     npm run test:coverage -w gogocash-admin
+fi
+
+if [ "$MCP" = 1 ]; then
+  run 'mcp  · tests'     npm run test -w @gogocash/gototrack-mcp
 fi
 
 if [ "$KNOWLEDGE" = 1 ]; then

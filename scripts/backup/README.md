@@ -29,14 +29,30 @@ concept before assuming.
 
 ---
 
-## Step 1 — Create the R2 bucket
+## Step 1 — Create a **new, private** R2 bucket
+
+> ### 🚨 Do not reuse the existing R2 setup
+>
+> `gogocash-api` already has `R2_BUCKET`, `R2_ACCESS_KEY_ID`, and
+> `R2_SECRET_ACCESS_KEY` — but those are for **media uploads** (brand logos,
+> avatars). That bucket has an **`R2_PUBLIC_BASE_URL`**: it is **publicly
+> readable**, because browsers fetch from it.
+>
+> Writing a Mongo dump there would publish every user's PII to the internet.
+> The variable names are nearly identical to what this job needs, which is
+> exactly what makes it dangerous.
+>
+> **Backups get their own private bucket and their own token.**
 
 Cloudflare dashboard → R2 → **Create bucket**, e.g. `gogocash-mongo-backups`.
 
-Then **Manage R2 API Tokens** → create a token scoped to **Object Read & Write**
-on that bucket only. Note the Access Key ID, Secret, and your Account ID.
+- **No public access.** Do not attach a public r2.dev URL or custom domain.
+- Verify: the bucket's Settings → Public Access must read *disabled*.
 
-Do not reuse an existing broad-scope Cloudflare token.
+Then **Manage R2 API Tokens** → create a token scoped to **Object Read & Write**
+on **that bucket only**. Note the Access Key ID, Secret, and your Account ID.
+
+Do not reuse the media token, and do not use an account-wide token.
 
 ## Step 2 — Create a read-only Mongo user
 
