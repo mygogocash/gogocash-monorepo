@@ -30,6 +30,42 @@ const rolloutDoc = resolve(
   '../../docs/policy-category-integrity-rollout.md',
 );
 
+/**
+ * process.env with every GIT_* variable removed.
+ *
+ * Git exports GIT_DIR (plus GIT_INDEX_FILE, GIT_WORK_TREE and friends) for the
+ * duration of any hook, so this suite runs with them set whenever the
+ * .githooks/pre-push gate invokes it. The fixtures below build a throwaway repo
+ * under tmpdir and shell out to git with `cwd: repo` — but cwd does NOT override
+ * an inherited GIT_DIR, so those commands silently target the outer repository.
+ *
+ * In a normal clone GIT_DIR is the relative string ".git", which happens to
+ * resolve inside the temp repo, so the leak stays invisible. In a git worktree
+ * it is an absolute path (.git/worktrees/<name>), so `git add .` fails with
+ * "fatal: this operation must be run in a work tree" and the pre-push gate is
+ * unpassable from every worktree.
+ *
+ * The leak is also destructive, not merely noisy: `git init` under a leaked
+ * worktree GIT_DIR rewrites the real repository's shared config and flips
+ * core.bare to true, which breaks the developer's actual checkout until it is
+ * manually reset. Scrub the whole GIT_* namespace rather than a denylist of the
+ * variables that happen to bite today.
+ */
+function gitSafeEnv(): NodeJS.ProcessEnv {
+  return Object.fromEntries(
+    Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')),
+  );
+}
+
+/** Run git against a fixture repo, isolated from any inherited git context. */
+function gitInRepo(repo: string, args: readonly string[]): string {
+  return execFileSync('git', [...args], {
+    cwd: repo,
+    encoding: 'utf8',
+    env: gitSafeEnv(),
+  });
+}
+
 describe('policy category integrity hosted QA gate', () => {
   let sandbox: string;
   let fakeBin: string;
@@ -66,6 +102,81 @@ exit 99
         ...extraEnv,
       },
     });
+
+  // Regression guard. The fixtures below only worked by accident: in a normal
+  // clone the inherited GIT_DIR is the relative ".git", which resolves inside
+  // the temp repo. Under a git worktree it is absolute, so every fixture git
+  // call retargeted the developer's real repository — failing the suite, and
+  // rewriting that repository's shared config (core.bare) on `git init`.
+  //
+  // Asserted explicitly rather than left to ambient environment, because the
+  // leak is invisible unless GIT_DIR happens to be set, and it is only set when
+  // a git hook is driving the run.
+  it('runs fixture git commands against the fixture repo even when GIT_DIR is exported', () => {
+    const repo = join(sandbox, 'env-leak-repo');
+    mkdirSync(repo, { recursive: true });
+    writeFileSync(join(repo, 'file.txt'), 'contents\n');
+
+    const poisonedGitDir = join(sandbox, 'poisoned-worktree-gitdir');
+    const previousGitDir = process.env.GIT_DIR;
+    process.env.GIT_DIR = poisonedGitDir;
+
+    try {
+      gitInRepo(repo, ['init', '-q']);
+      gitInRepo(repo, ['add', '.']);
+      gitInRepo(repo, [
+        '-c',
+        'user.name=Policy QA',
+        '-c',
+        'user.email=policy-qa@example.invalid',
+        'commit',
+        '-qm',
+        'env leak guard',
+      ]);
+
+      // Landed in the fixture repo...
+      expect(gitInRepo(repo, ['rev-parse', 'HEAD']).trim()).toMatch(
+        /^[0-9a-f]{40}$/,
+      );
+      // ...and never touched the directory GIT_DIR pointed at.
+      expect(existsSync(poisonedGitDir)).toBe(false);
+    } finally {
+      if (previousGitDir === undefined) {
+        delete process.env.GIT_DIR;
+      } else {
+        process.env.GIT_DIR = previousGitDir;
+      }
+    }
+  });
+
+  it('strips the whole GIT_* namespace, not just GIT_DIR', () => {
+    const previous = {
+      GIT_DIR: process.env.GIT_DIR,
+      GIT_WORK_TREE: process.env.GIT_WORK_TREE,
+      GIT_INDEX_FILE: process.env.GIT_INDEX_FILE,
+    };
+    process.env.GIT_DIR = '/tmp/nope';
+    process.env.GIT_WORK_TREE = '/tmp/nope';
+    process.env.GIT_INDEX_FILE = '/tmp/nope';
+
+    try {
+      const scrubbed = gitSafeEnv();
+
+      expect(Object.keys(scrubbed).filter((k) => k.startsWith('GIT_'))).toEqual(
+        [],
+      );
+      // Everything else survives — PATH in particular, or git is unrunnable.
+      expect(scrubbed.PATH).toBe(process.env.PATH);
+    } finally {
+      for (const [key, value] of Object.entries(previous)) {
+        if (value === undefined) {
+          delete process.env[key];
+        } else {
+          process.env[key] = value;
+        }
+      }
+    }
+  });
 
   it('is a zero-network, zero-write planner by default', () => {
     const evidenceDir = join(sandbox, 'evidence');
@@ -119,25 +230,18 @@ exit 99
     writeFileSync(removalHook, '#!/bin/sh\nexit 0\n', { mode: 0o700 });
     chmodSync(copiedScript, 0o755);
     chmodSync(copiedFailureQaScript, 0o755);
-    execFileSync('git', ['init', '-q'], { cwd: repo });
-    execFileSync('git', ['add', '.'], { cwd: repo });
-    execFileSync(
-      'git',
-      [
-        '-c',
-        'user.name=Policy QA',
-        '-c',
-        'user.email=policy-qa@example.invalid',
-        'commit',
-        '-qm',
-        'qa fixture',
-      ],
-      { cwd: repo },
-    );
-    const candidateSha = execFileSync('git', ['rev-parse', 'HEAD'], {
-      cwd: repo,
-      encoding: 'utf8',
-    }).trim();
+    gitInRepo(repo, ['init', '-q']);
+    gitInRepo(repo, ['add', '.']);
+    gitInRepo(repo, [
+      '-c',
+      'user.name=Policy QA',
+      '-c',
+      'user.email=policy-qa@example.invalid',
+      'commit',
+      '-qm',
+      'qa fixture',
+    ]);
+    const candidateSha = gitInRepo(repo, ['rev-parse', 'HEAD']).trim();
     const fingerprint = createHash('sha256')
       .update('localhost:27017/gogocash-dev')
       .digest('hex')
@@ -151,7 +255,9 @@ exit 99
     const result = spawnSync('bash', [copiedScript], {
       encoding: 'utf8',
       env: {
-        ...process.env,
+        // Scrubbed: the QA scripts run `git -C "$REPO_ROOT" …`, and an
+        // inherited GIT_DIR overrides -C, redirecting them at the outer repo.
+        ...gitSafeEnv(),
         PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
         NETWORK_LOG: networkLog,
         DEPLOYMENT_PROOF_RESPONSE: JSON.stringify({
@@ -204,25 +310,18 @@ exit 99
     mkdirSync(join(repo, 'scripts'), { recursive: true });
     copyFileSync(failureQaScript, copiedFailureQaScript);
     chmodSync(copiedFailureQaScript, 0o755);
-    execFileSync('git', ['init', '-q'], { cwd: repo });
-    execFileSync('git', ['add', '.'], { cwd: repo });
-    execFileSync(
-      'git',
-      [
-        '-c',
-        'user.name=Policy QA',
-        '-c',
-        'user.email=policy-qa@example.invalid',
-        'commit',
-        '-qm',
-        'failure runner fixture',
-      ],
-      { cwd: repo },
-    );
-    const candidateSha = execFileSync('git', ['rev-parse', 'HEAD'], {
-      cwd: repo,
-      encoding: 'utf8',
-    }).trim();
+    gitInRepo(repo, ['init', '-q']);
+    gitInRepo(repo, ['add', '.']);
+    gitInRepo(repo, [
+      '-c',
+      'user.name=Policy QA',
+      '-c',
+      'user.email=policy-qa@example.invalid',
+      'commit',
+      '-qm',
+      'failure runner fixture',
+    ]);
+    const candidateSha = gitInRepo(repo, ['rev-parse', 'HEAD']).trim();
     const fingerprint = createHash('sha256')
       .update('localhost:27017/gogocash-dev')
       .digest('hex')
@@ -253,7 +352,9 @@ fi
     const result = spawnSync('bash', [copiedFailureQaScript], {
       encoding: 'utf8',
       env: {
-        ...process.env,
+        // Scrubbed: the QA scripts run `git -C "$REPO_ROOT" …`, and an
+        // inherited GIT_DIR overrides -C, redirecting them at the outer repo.
+        ...gitSafeEnv(),
         PATH: `${fakeBin}:${process.env.PATH ?? ''}`,
         NETWORK_LOG: networkLog,
         DEPLOYMENT_PROOF_RESPONSE: JSON.stringify({
