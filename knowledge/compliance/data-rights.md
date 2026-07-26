@@ -16,12 +16,19 @@ Account Settings → **Request data export** must call the session-bound
 **Not a fake "Request submitted" toast.** A UI that claims a statutory request
 was filed when no request was filed is a compliance failure, not a cosmetic one.
 
-## ⚠️ Outstanding gap
+## Consent audit trail — implemented
 
-The NestJS **`POST /pdpa/consent` audit trail is still pending.** Banner accept
-currently calls a web-relative `/api/pdpa/consent` on native, so native consent
-events are **not durably recorded**.
+`POST /pdpa/consent` (`apps/api/src/pdpa/pdpa.controller.ts`) persists an
+**append-only `PdpaConsent` document** via `PdpaConsentService.recordConsent`.
 
-[security-baseline](../practice/security-baseline.md) requires immutable audit
-trails for sensitive operations. This does not meet that bar yet, and it is
-recorded here rather than left implicit.
+The client calls the real API base — `${baseUrl}/pdpa/consent` in
+`apps/app/src/pdpa/api.ts` — not a web-relative path, and
+`CustomerCookieConsentBanner` only marks itself dismissed **after the server
+confirms the write**. Dismissal cannot outrun persistence.
+
+This meets the immutable-audit-trail bar in
+[security-baseline](../practice/security-baseline.md).
+
+> **Correction, 2026-07-26.** This concept originally said the audit trail was
+> "still pending" — copied from `AGENTS.md`, which had not been updated after
+> commit `efe65ed8` (2026-07-24) shipped it.

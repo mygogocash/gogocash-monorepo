@@ -26,12 +26,19 @@ This means `POST /withdraw/check` failed. Usual causes, in order of likelihood:
 2. Missing `feerates` document in the target database
 3. The user does not exist in that Mongo
 
-## Do not trust the profile hero
+## Profile hero — fixture leak is fixed
 
-The profile hero can still render the `webProfileWalletSummary` **fixture
-fallback** (e.g. 3,180.24 THB) while the Wallet tab shows real data. Do not
-treat the hero amount as wallet truth on native backend mode until
-`syncProfileSessionFields` has merged wallet into the session.
+In **backend mode**, `resolveProfileWalletAmount`
+(`apps/app/src/account/resolveProfileWalletAmount.ts`) falls back to the session
+wallet string, then to `PROFILE_WALLET_AMOUNT_PLACEHOLDER` (`—`). It **never**
+falls back to `webProfileWalletSummary`. Only fixtures mode reaches the fixture.
+
+So a hero showing `—` means "wallet not yet in session", not "zero". Wait for
+`syncProfileSessionFields` rather than treating the dash as a balance.
+
+> **Correction, 2026-07-26.** This concept originally warned that the hero could
+> leak the `3,180.24` fixture — copied from `AGENTS.md`, which had not been
+> updated after commit `535f4941` (2026-07-11) fixed it.
 
 ## Pending cashback
 
