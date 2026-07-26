@@ -15,6 +15,22 @@ const STAGING_WEB_HOST_ALIASES = new Set(["staging.gogocash.co"]);
  */
 const APEX_WEB_HOST = "gogocash.co";
 const APEX_WEB_HOST_ALIASES = new Set(["www.gogocash.co"]);
+const PRODUCTION_APP_ORIGIN = "https://app.gogocash.co";
+const PRODUCTION_APP_HOST = "app.gogocash.co";
+const PRODUCTION_AUTH_CANONICAL_HOSTS = new Set([
+  APEX_WEB_HOST,
+  PRODUCTION_APP_HOST,
+]);
+const PRODUCTION_AUTH_ALIAS_HOSTS = new Set([
+  APEX_WEB_HOST,
+  ...APEX_WEB_HOST_ALIASES,
+  "beta.gogocash.co",
+]);
+const PROVIDER_AUTH_PATHS = new Set([
+  "/login",
+  "/register",
+  "/auth/line-callback",
+]);
 
 /**
  * Railway also serves every service on its generated `*.up.railway.app` host, in
@@ -57,9 +73,9 @@ export function getConfiguredFrontendOrigin(
 }
 
 export function resolveLineLoginOrigin(currentHref: string): string {
-  const configured = getConfiguredFrontendOrigin();
-  if (configured) {
-    return configured;
+  const canonicalTarget = shouldRedirectToCanonicalWebOrigin(currentHref);
+  if (canonicalTarget) {
+    return new URL(canonicalTarget).origin;
   }
 
   return new URL(currentHref).origin;
@@ -75,20 +91,28 @@ export function shouldRedirectToCanonicalWebOrigin(
   }
 
   let current: URL;
+  let canonicalHostname: string;
   try {
     current = new URL(currentHref);
+    canonicalHostname = new URL(canonicalOrigin).hostname;
   } catch {
     return null;
+  }
+
+  // Apex and www also serve the customer bundle, but LINE's Endpoint URL and
+  // Telegram's BotFather domain are registered on app.gogocash.co. Redirect
+  // only provider-auth routes; non-auth Path B traffic can remain on apex.
+  const normalizedPathname =
+    current.pathname.replace(/\/+$/, "") || "/";
+  if (
+    PROVIDER_AUTH_PATHS.has(normalizedPathname) &&
+    PRODUCTION_AUTH_ALIAS_HOSTS.has(current.hostname) &&
+    PRODUCTION_AUTH_CANONICAL_HOSTS.has(canonicalHostname)
+  ) {
+    return `${PRODUCTION_APP_ORIGIN}${current.pathname}${current.search}${current.hash}`;
   }
 
   if (current.origin === canonicalOrigin) {
-    return null;
-  }
-
-  let canonicalHostname: string | null = null;
-  try {
-    canonicalHostname = new URL(canonicalOrigin).hostname;
-  } catch {
     return null;
   }
 
@@ -99,8 +123,8 @@ export function shouldRedirectToCanonicalWebOrigin(
   return `${canonicalOrigin}${current.pathname}${current.search}${current.hash}`;
 }
 
-/** Top-level redirect for Expo web when the user opened a known staging alias. */
-export function redirectStagingWebAliasToCanonicalHost(): boolean {
+/** Top-level redirect when Expo web is opened on a known alias/provider host. */
+export function redirectWebAliasToCanonicalHost(): boolean {
   if (Platform.OS !== "web" || typeof window === "undefined") {
     return false;
   }

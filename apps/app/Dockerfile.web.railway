@@ -65,6 +65,7 @@ ARG EXPO_PUBLIC_ENABLE_CREDIT_SCORE=0
 # opt-in because its collections are empty until the sync has real credentials.)
 ARG EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS=0
 ARG EXPO_PUBLIC_TELEGRAM_BOT_USERNAME
+ARG EXPO_PUBLIC_TELEGRAM_BOT_ID
 # Not an EXPO_PUBLIC_* value and never inlined into the bundle: it is recorded in
 # the build's env manifest (#646, scripts/webEnvManifest.mjs) so an operator can
 # confirm two environments really did build the same source SHA. Railway supplies
@@ -92,7 +93,8 @@ ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL \
     EXPO_PUBLIC_GOLINK_COMING_SOON=$EXPO_PUBLIC_GOLINK_COMING_SOON \
     EXPO_PUBLIC_ENABLE_CREDIT_SCORE=$EXPO_PUBLIC_ENABLE_CREDIT_SCORE \
     EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS=$EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS \
-    EXPO_PUBLIC_TELEGRAM_BOT_USERNAME=$EXPO_PUBLIC_TELEGRAM_BOT_USERNAME
+    EXPO_PUBLIC_TELEGRAM_BOT_USERNAME=$EXPO_PUBLIC_TELEGRAM_BOT_USERNAME \
+    EXPO_PUBLIC_TELEGRAM_BOT_ID=$EXPO_PUBLIC_TELEGRAM_BOT_ID
 
 # Install from the single root lockfile that pins the whole workspace.
 # --ignore-scripts skips the root postinstall (patches admin assets not copied

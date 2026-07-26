@@ -43,6 +43,12 @@ import {
   canAttemptPhoneOtpSend,
   nextOtpSendCooldownSeconds,
 } from "@mobile/auth/otpSendCooldown";
+import {
+  exchangeTelegramAuth,
+  getTelegramBotId,
+  isTelegramLoginConfigured,
+  requestTelegramLogin,
+} from "@mobile/auth/telegramLogin";
 import { useFirebasePhoneRecaptcha } from "@mobile/auth/useFirebasePhoneRecaptcha";
 import { buildDemoMobileSession, persistMobileSession, type MobileSession } from "@mobile/auth/session";
 import { sanitizeCallbackPath } from "@mobile/auth/routeGuard";
@@ -51,7 +57,6 @@ import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottom
 import { getMobileEnv } from "@mobile/config/env";
 import type { PhoneOtpConfirmation } from "@mobile/auth/firebasePhoneAuth";
 import {
-  getDesktopFooterHorizontalPadding,
   getDesktopShellHorizontalPadding,
   getDeviceClass,
   getTabletContentFrame,
@@ -862,7 +867,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     }
 
     if (provider.id === "telegram") {
-      // Telegram Login Widget is web-only (no native SDK path); mirror the LINE flow.
+      // Telegram browser login is web-only (no native SDK path); mirror the LINE flow.
       if (Platform.OS !== "web") {
         toastCtx?.show(tc(authSendErrorMessages.webOnly));
         return;
@@ -871,18 +876,12 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       setSocialBusyProviderId(provider.id);
       void (async () => {
         try {
-          const {
-            exchangeTelegramAuth,
-            getTelegramBotUsername,
-            isTelegramLoginConfigured,
-            requestTelegramLogin,
-          } = await import("@mobile/auth/telegramLogin");
           if (!isTelegramLoginConfigured()) {
-            // No EXPO_PUBLIC_TELEGRAM_BOT_USERNAME baked into the build yet.
+            // No public Telegram bot id (or known GoGoCash bot mapping) is available.
             toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
             return;
           }
-          const payload = await requestTelegramLogin(getTelegramBotUsername());
+          const payload = await requestTelegramLogin(getTelegramBotId());
           const session = await exchangeTelegramAuth({
             apiUrl: env.apiUrl,
             payload,
@@ -1583,10 +1582,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             {isDesktopShell ? (
               <View style={styles.desktopFooter}>
                 <CustomerDesktopFooter
-                  horizontalPadding={getDesktopFooterHorizontalPadding(
-                    width,
-                    authDesktopPageHorizontalPadding,
-                  )}
+                  horizontalPadding={authDesktopPageHorizontalPadding}
                   viewportWidth={width}
                 />
               </View>

@@ -2,71 +2,145 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { requestTelegramLogin } from "@mobile/auth/telegramLogin";
 
-/**
- * The Telegram Login Widget is configured entirely through `data-*` attributes on
- * the script tag it injects, so the only way to pin the scope we ask users for is
- * to inject it and read the tag back. Needs a real DOM, hence the render harness
- * rather than the node-env unit suite.
- *
- * The element is captured at `createElement` time: happy-dom refuses to load the
- * remote widget script and fires `error` the moment it is connected, which makes
- * the overlay tear itself down again before a DOM query could reach it. The
- * attributes are all set before that, and they are what this asserts.
- */
-function captureWidgetScript(): () => HTMLScriptElement {
-  const scripts: HTMLScriptElement[] = [];
-  const createElement = document.createElement.bind(document);
-  vi.spyOn(document, "createElement").mockImplementation(((
-    tagName: string,
-    options?: ElementCreationOptions,
-  ) => {
-    const element = createElement(tagName, options);
-    if (tagName === "script") scripts.push(element as HTMLScriptElement);
-    return element;
-  }) as typeof document.createElement);
+const telegramPayload = {
+  auth_date: 1_700_000_000,
+  first_name: "GoGo",
+  hash: "abc123",
+  id: 12345,
+  username: "gogo_user",
+};
 
-  // The widget script never loads under happy-dom, so the promise always
-  // rejects; the rejection is not what is under test here.
-  void requestTelegramLogin("gogocash_login_bot").catch(() => undefined);
-
-  return () => {
-    const script = scripts.at(-1);
-    if (!script) throw new Error("Telegram widget script was never created");
-    return script;
-  };
+function createPopup(): Window {
+  return {
+    closed: false,
+    focus: vi.fn(),
+  } as unknown as Window;
 }
 
-describe("telegram login widget > injected script attributes", () => {
+function dispatchTelegramResult({
+  origin = "https://oauth.telegram.org",
+  popup,
+  result = telegramPayload,
+}: {
+  origin?: string;
+  popup: Window;
+  result?: typeof telegramPayload | false;
+}) {
+  window.dispatchEvent(
+    new MessageEvent("message", {
+      data: JSON.stringify({ event: "auth_result", result }),
+      origin,
+      source: popup,
+    }),
+  );
+}
+
+describe("telegram login > direct popup", () => {
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
-    document.getElementById("gogocash-telegram-login-overlay")?.remove();
-    delete window.onGoGoCashTelegramAuth;
   });
 
-  it("does not request write access (#620B)", () => {
-    // `data-request-access="write"` asks the user to let the bot MESSAGE them.
-    // Sign-in needs none of it — the signed callback we consume is byte-identical
-    // either way — and it is the scariest line in the Telegram consent dialog.
-    // Least privilege on a login button: ask for nothing beyond identity.
-    const script = captureWidgetScript()();
+  it("requestTelegramLogin > opens Telegram synchronously from the original click", async () => {
+    const popup = createPopup();
+    const open = vi.spyOn(window, "open").mockReturnValue(popup);
 
-    expect(script.getAttribute("data-request-access")).toBeNull();
-    expect(script.outerHTML).not.toContain("request-access");
+    const login = requestTelegramLogin("8471948428");
+    expect(open).toHaveBeenCalledOnce();
+    expect(open.mock.calls[0]?.[0]).toContain(
+      "https://oauth.telegram.org/auth?bot_id=8471948428",
+    );
+    expect(open.mock.calls[0]?.[0]).toContain(
+      `origin=${encodeURIComponent(window.location.origin)}`,
+    );
+    dispatchTelegramResult({ popup });
+
+    await expect(login).resolves.toEqual(telegramPayload);
+    expect(
+      document.getElementById("gogocash-telegram-login-overlay"),
+    ).toBeNull();
+    expect(
+      document.querySelector('script[src*="telegram-widget.js"]'),
+    ).toBeNull();
   });
 
-  it("still configures the bot and callback the flow depends on", () => {
-    // Guards the negative assertion above from passing because the widget
-    // silently stopped being configured at all.
-    const script = captureWidgetScript()();
+  it("requestTelegramLogin > ignores forged cross-origin popup messages", async () => {
+    const popup = createPopup();
+    vi.spyOn(window, "open").mockReturnValue(popup);
+    const login = requestTelegramLogin("8471948428");
+    let settled = false;
+    void login.finally(() => {
+      settled = true;
+    });
 
-    expect(script.getAttribute("data-telegram-login")).toBe(
-      "gogocash_login_bot",
+    dispatchTelegramResult({
+      origin: "https://evil.example",
+      popup,
+    });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+
+    dispatchTelegramResult({ popup });
+    await expect(login).resolves.toEqual(telegramPayload);
+  });
+
+  it("requestTelegramLogin > blocked popup > rejects instead of leaving auth busy", async () => {
+    vi.spyOn(window, "open").mockReturnValue(null);
+
+    await expect(requestTelegramLogin("8471948428")).rejects.toMatchObject({
+      code: "auth/popup-blocked",
+    });
+  });
+
+  it("requestTelegramLogin > provider cancellation > preserves silent-cancel semantics", async () => {
+    const popup = createPopup();
+    vi.spyOn(window, "open").mockReturnValue(popup);
+    const login = requestTelegramLogin("8471948428");
+
+    dispatchTelegramResult({ popup, result: false });
+
+    await expect(login).rejects.toMatchObject({
+      code: "auth/popup-closed-by-user",
+    });
+  });
+
+  it("requestTelegramLogin > popup closes after auth > reads the credentialed fallback result", async () => {
+    vi.useFakeTimers();
+    const popup = createPopup();
+    vi.spyOn(window, "open").mockReturnValue(popup);
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: () => Promise.resolve({ user: telegramPayload }),
+      ok: true,
+    }) as unknown as typeof fetch;
+    const login = requestTelegramLogin("8471948428", fetchImpl);
+
+    Object.defineProperty(popup, "closed", {
+      configurable: true,
+      value: true,
+    });
+    await vi.advanceTimersByTimeAsync(100);
+
+    await expect(login).resolves.toEqual(telegramPayload);
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://oauth.telegram.org/auth/get",
+      expect.objectContaining({
+        credentials: "include",
+        method: "POST",
+      }),
     );
-    expect(script.getAttribute("data-onauth")).toBe(
-      "onGoGoCashTelegramAuth(user)",
-    );
-    expect(script.getAttribute("src")).toContain(
-      "telegram.org/js/telegram-widget.js",
-    );
+  });
+
+  it("requestTelegramLogin > provider never responds > settles with a timeout", async () => {
+    vi.useFakeTimers();
+    const popup = createPopup();
+    vi.spyOn(window, "open").mockReturnValue(popup);
+    const login = requestTelegramLogin("8471948428");
+    const rejection = expect(login).rejects.toMatchObject({
+      code: "auth/popup-timeout",
+    });
+
+    await vi.advanceTimersByTimeAsync(5 * 60 * 1000);
+
+    await rejection;
   });
 });

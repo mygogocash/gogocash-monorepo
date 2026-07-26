@@ -1,6 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { exchangeTelegramAuth } from "@mobile/auth/telegramLogin";
+import {
+  exchangeTelegramAuth,
+  getTelegramBotId,
+  isTelegramLoginConfigured,
+} from "@mobile/auth/telegramLogin";
 import { mapLoginResponseToMobileSession } from "@mobile/auth/firebaseLogin";
 
 describe("telegram login > exchangeTelegramAuth", () => {
@@ -16,6 +20,26 @@ describe("telegram login > exchangeTelegramAuth", () => {
     token: "backend-jwt",
     user: { _id: "user-1", provider: "telegram", username: "gogo_user" },
   };
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("uses the public bot-id override when configured", () => {
+    vi.stubEnv("EXPO_PUBLIC_TELEGRAM_BOT_ID", "8471948428");
+    vi.stubEnv("EXPO_PUBLIC_TELEGRAM_BOT_USERNAME", "DifferentBot");
+
+    expect(getTelegramBotId()).toBe("8471948428");
+    expect(isTelegramLoginConfigured()).toBe(true);
+  });
+
+  it("maps the production GoGoCash bot username to its public bot id", () => {
+    vi.stubEnv("EXPO_PUBLIC_TELEGRAM_BOT_ID", "");
+    vi.stubEnv("EXPO_PUBLIC_TELEGRAM_BOT_USERNAME", "GoGoCashAppBot");
+
+    expect(getTelegramBotId()).toBe("8471948428");
+    expect(isTelegramLoginConfigured()).toBe(true);
+  });
 
   it("posts only the exact Telegram-signed payload to /auth/log-in/telegram", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({

@@ -125,9 +125,8 @@ export function buildLineLoginCallbackUrl(currentHref: string): string {
     currentUrl.searchParams.get("callbackUrl"),
     LINE_AUTH_DEFAULT_POST_LOGIN_PATH,
   );
-  // Prefer the configured customer-web origin (LIFF Endpoint URL) over the
-  // current window origin so alias hosts like staging.gogocash.co still return
-  // to app-staging where the GoGoCash session is stored.
+  // Resolve to the registered LIFF Endpoint origin. This canonicalizes known
+  // staging aliases and production apex/www auth routes to their app host.
   const callbackUrl = new URL(
     LINE_AUTH_CALLBACK_PATH,
     resolveLineLoginOrigin(currentHref),

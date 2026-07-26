@@ -14,115 +14,230 @@ export type TelegramAuthPayload = {
   hash: string;
 };
 
-declare global {
-  interface Window {
-    onGoGoCashTelegramAuth?: (user: TelegramAuthPayload) => void;
-  }
-}
-
-const TELEGRAM_WIDGET_SCRIPT = "https://telegram.org/js/telegram-widget.js?22";
-const TELEGRAM_LOGIN_CONTAINER_ID = "gogocash-telegram-login-overlay";
+const TELEGRAM_OAUTH_ORIGIN = "https://oauth.telegram.org";
+const TELEGRAM_AUTH_PATH = "/auth";
+const TELEGRAM_AUTH_RESULT_PATH = "/auth/get";
+const TELEGRAM_POPUP_POLL_MS = 100;
+const TELEGRAM_POPUP_TIMEOUT_MS = 5 * 60 * 1000;
+const GOGOCASH_TELEGRAM_BOT_IDS: Record<string, string> = {
+  gogocashappbot: "8471948428",
+};
 
 export function getTelegramBotUsername(): string {
   return process.env.EXPO_PUBLIC_TELEGRAM_BOT_USERNAME?.trim() || "";
 }
 
-export function isTelegramLoginConfigured(): boolean {
-  return getTelegramBotUsername().length > 0;
+export function getTelegramBotId(): string {
+  const configured = process.env.EXPO_PUBLIC_TELEGRAM_BOT_ID?.trim() || "";
+  if (configured) {
+    return /^\d+$/.test(configured) ? configured : "";
+  }
+
+  return GOGOCASH_TELEGRAM_BOT_IDS[getTelegramBotUsername().toLowerCase()] ?? "";
 }
 
-/** Opens the official Telegram Login Widget overlay — web only. */
-export function requestTelegramLogin(botUsername: string): Promise<TelegramAuthPayload> {
-  if (Platform.OS !== "web" || typeof document === "undefined") {
-    return Promise.reject(new Error("Telegram login currently supports Expo web only."));
+export function isTelegramLoginConfigured(): boolean {
+  return getTelegramBotId().length > 0;
+}
+
+function createTelegramPopupError(message: string, code: string): Error {
+  return Object.assign(new Error(message), { code });
+}
+
+function isTelegramAuthPayload(value: unknown): value is TelegramAuthPayload {
+  if (!value || typeof value !== "object") {
+    return false;
+  }
+
+  const payload = value as Partial<TelegramAuthPayload>;
+  return (
+    typeof payload.id === "number" &&
+    typeof payload.first_name === "string" &&
+    typeof payload.auth_date === "number" &&
+    typeof payload.hash === "string"
+  );
+}
+
+async function readTelegramAuthResult(
+  botId: string,
+  fetchImpl: typeof fetch,
+): Promise<TelegramAuthPayload | false> {
+  const response = await fetchImpl(
+    `${TELEGRAM_OAUTH_ORIGIN}${TELEGRAM_AUTH_RESULT_PATH}`,
+    {
+      body: new URLSearchParams({ bot_id: botId }).toString(),
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+        "X-Requested-With": "XMLHttpRequest",
+      },
+      method: "POST",
+    },
+  );
+  if (!response.ok) {
+    throw new Error("Telegram login status unavailable");
+  }
+
+  const body = (await response.json()) as { user?: unknown };
+  return isTelegramAuthPayload(body.user) ? body.user : false;
+}
+
+/**
+ * Opens Telegram authorization synchronously from the original GoGoCash click.
+ * This mirrors Telegram's small popup handshake without eagerly executing its
+ * remote widget script on every login-page visit.
+ */
+export function requestTelegramLogin(
+  botId = getTelegramBotId(),
+  fetchImpl: typeof fetch = fetch,
+): Promise<TelegramAuthPayload> {
+  if (Platform.OS !== "web" || typeof window === "undefined") {
+    return Promise.reject(
+      new Error("Telegram login currently supports Expo web only."),
+    );
+  }
+  if (!/^\d+$/.test(botId)) {
+    return Promise.reject(new Error("Telegram login is not configured"));
+  }
+
+  const authUrl = new URL(TELEGRAM_AUTH_PATH, TELEGRAM_OAUTH_ORIGIN);
+  authUrl.searchParams.set("bot_id", botId);
+  authUrl.searchParams.set("origin", window.location.origin);
+  authUrl.searchParams.set("return_to", window.location.href);
+
+  const width = 550;
+  const height = 470;
+  const popupScreen = window.screen as Screen & {
+    availLeft?: number;
+    availTop?: number;
+  };
+  const left =
+    Math.max(0, (popupScreen.width - width) / 2) +
+    (popupScreen.availLeft || 0);
+  const top =
+    Math.max(0, (popupScreen.height - height) / 2) +
+    (popupScreen.availTop || 0);
+  let popup: Window | null = null;
+  try {
+    popup = window.open(
+      authUrl.toString(),
+      `telegram_oauth_bot${botId}`,
+      `width=${width},height=${height},left=${left},top=${top},status=0,location=0,menubar=0,toolbar=0`,
+    );
+  } catch {
+    // Some privacy extensions throw instead of returning null.
+  }
+  if (!popup) {
+    return Promise.reject(
+      createTelegramPopupError(
+        "Telegram login popup was blocked",
+        "auth/popup-blocked",
+      ),
+    );
+  }
+
+  try {
+    popup.focus();
+  } catch {
+    // Focus is progressive enhancement; the popup handshake still works.
   }
 
   return new Promise((resolve, reject) => {
-    const existing = document.getElementById(TELEGRAM_LOGIN_CONTAINER_ID);
-    existing?.remove();
-
-    const overlay = document.createElement("div");
-    overlay.id = TELEGRAM_LOGIN_CONTAINER_ID;
-    overlay.setAttribute("role", "dialog");
-    overlay.setAttribute("aria-label", "Telegram sign in");
-    Object.assign(overlay.style, {
-      position: "fixed",
-      inset: "0",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: "rgba(0, 0, 0, 0.55)",
-      zIndex: "9999",
-    });
-
-    const panel = document.createElement("div");
-    Object.assign(panel.style, {
-      position: "relative",
-      padding: "24px",
-      borderRadius: "16px",
-      backgroundColor: "#ffffff",
-      boxShadow: "0 16px 40px rgba(16, 24, 40, 0.18)",
-    });
-
-    const closeButton = document.createElement("button");
-    closeButton.type = "button";
-    closeButton.setAttribute("aria-label", "Close Telegram sign in");
-    closeButton.textContent = "×";
-    Object.assign(closeButton.style, {
-      position: "absolute",
-      top: "8px",
-      right: "12px",
-      border: "none",
-      background: "transparent",
-      fontSize: "24px",
-      cursor: "pointer",
-      lineHeight: "1",
-    });
-
-    const widgetHost = document.createElement("div");
+    let settled = false;
+    let closePoll: number | null = null;
+    let timeout: number | null = null;
 
     const cleanup = () => {
-      delete window.onGoGoCashTelegramAuth;
-      overlay.remove();
-    };
-
-    const cancel = () => {
-      cleanup();
-      reject(Object.assign(new Error("Popup closed"), { code: "auth/popup-closed-by-user" }));
-    };
-
-    closeButton.addEventListener("click", cancel);
-    overlay.addEventListener("click", (event) => {
-      if (event.target === overlay) {
-        cancel();
+      window.removeEventListener("message", onMessage);
+      if (closePoll !== null) {
+        window.clearInterval(closePoll);
       }
-    });
-
-    window.onGoGoCashTelegramAuth = (user) => {
+      if (timeout !== null) {
+        window.clearTimeout(timeout);
+      }
+    };
+    const finish = (user: TelegramAuthPayload | false) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
       cleanup();
+      if (!user) {
+        reject(
+          createTelegramPopupError(
+            "Popup closed",
+            "auth/popup-closed-by-user",
+          ),
+        );
+        return;
+      }
       resolve(user);
     };
-
-    const script = document.createElement("script");
-    script.src = TELEGRAM_WIDGET_SCRIPT;
-    script.async = true;
-    script.setAttribute("data-telegram-login", botUsername);
-    script.setAttribute("data-size", "large");
-    script.setAttribute("data-onauth", "onGoGoCashTelegramAuth(user)");
-    // Deliberately NO `data-request-access="write"` (#620B). That attribute asks
-    // the user to let the bot send them messages; sign-in needs none of it, and
-    // the extra consent line is the single scariest thing in the Telegram
-    // dialog. The signed callback we actually consume is identical either way.
-    script.onerror = () => {
+    const fail = (error: unknown) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
       cleanup();
-      reject(new Error("Telegram login widget failed to load"));
+      reject(
+        error instanceof Error
+          ? error
+          : new Error("Telegram login failed"),
+      );
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (
+        event.origin !== TELEGRAM_OAUTH_ORIGIN ||
+        event.source !== popup
+      ) {
+        return;
+      }
+
+      let data: unknown = event.data;
+      if (typeof data === "string") {
+        try {
+          data = JSON.parse(data);
+        } catch {
+          return;
+        }
+      }
+      const result = data as { event?: unknown; result?: unknown };
+      if (result?.event !== "auth_result") {
+        return;
+      }
+      if (result.result === false) {
+        finish(false);
+        return;
+      }
+      if (!isTelegramAuthPayload(result.result)) {
+        fail(new Error("Telegram returned an invalid auth payload"));
+        return;
+      }
+      finish(result.result);
     };
 
-    panel.appendChild(closeButton);
-    panel.appendChild(widgetHost);
-    widgetHost.appendChild(script);
-    overlay.appendChild(panel);
-    document.body.appendChild(overlay);
+    window.addEventListener("message", onMessage);
+    closePoll = window.setInterval(() => {
+      if (!popup.closed || settled) {
+        return;
+      }
+      window.clearInterval(closePoll ?? undefined);
+      closePoll = null;
+      void readTelegramAuthResult(botId, fetchImpl).then(finish, fail);
+    }, TELEGRAM_POPUP_POLL_MS);
+    timeout = window.setTimeout(() => {
+      try {
+        popup.close();
+      } catch {
+        // The timeout still settles the local auth operation.
+      }
+      fail(
+        createTelegramPopupError(
+          "Telegram login timed out",
+          "auth/popup-timeout",
+        ),
+      );
+    }, TELEGRAM_POPUP_TIMEOUT_MS);
   });
 }
 

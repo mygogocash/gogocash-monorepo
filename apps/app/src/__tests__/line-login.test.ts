@@ -213,6 +213,37 @@ describe("lineLogin", () => {
     );
   });
 
+  it("buildLineLoginCallbackUrl > production app host > does not replace the LIFF Endpoint URL with the configured apex", () => {
+    vi.stubEnv("EXPO_PUBLIC_FRONTEND_URL", "https://gogocash.co");
+
+    expect(
+      buildLineLoginCallbackUrl(
+        "https://app.gogocash.co/login?callbackUrl=%2Fprofile",
+      ),
+    ).toBe(
+      "https://app.gogocash.co/auth/line-callback?callbackUrl=%2Fprofile",
+    );
+  });
+
+  it.each([
+    "https://gogocash.co",
+    "https://www.gogocash.co",
+    "https://beta.gogocash.co",
+  ])(
+    "buildLineLoginCallbackUrl > production alias %s > returns to registered app endpoint",
+    (origin) => {
+      vi.stubEnv("EXPO_PUBLIC_FRONTEND_URL", "https://gogocash.co");
+
+      expect(
+        buildLineLoginCallbackUrl(
+          `${origin}/login?callbackUrl=%2Fprofile`,
+        ),
+      ).toBe(
+        "https://app.gogocash.co/auth/line-callback?callbackUrl=%2Fprofile",
+      );
+    },
+  );
+
   it.each([
     "https://evil.example/steal",
     "//evil.example/steal",

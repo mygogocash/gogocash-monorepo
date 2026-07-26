@@ -57,8 +57,10 @@ describe("Expo auth design parity", () => {
     expect(authFile).toContain("CustomerDesktopHeader");
     expect(authFile).toContain("CustomerCookieConsentBanner");
     expect(authFile).toContain("const authDesktopPageHorizontalPadding = 56;");
-    expect(authFile).toContain("getDesktopFooterHorizontalPadding(");
-    expect(authFile).toContain("authDesktopPageHorizontalPadding");
+    expect(authFile).toContain(
+      "horizontalPadding={authDesktopPageHorizontalPadding}"
+    );
+    expect(authFile).not.toContain("getDesktopFooterHorizontalPadding(");
     expect(authFile).toContain("authHeroImage");
     expect(authFile).toContain("resolveAuthSocialProviders");
     expect(authFile).toContain("styles.socialStackDesktop");
@@ -67,6 +69,10 @@ describe("Expo auth design parity", () => {
     expect(authFile).toContain("LineBrandIcon");
     expect(authFile).toContain("requestLineLogin");
     expect(authFile).toContain("exchangeLineAuth");
+    expect(authFile).toContain('from "@mobile/auth/telegramLogin"');
+    expect(authFile).not.toContain(
+      'await import("@mobile/auth/telegramLogin")',
+    );
     expect(authFile).toContain("canAttemptPhoneOtpSend");
     expect(authFile).not.toContain('placeholder="Email"');
     expect(authFile).not.toContain('placeholder="Password"');

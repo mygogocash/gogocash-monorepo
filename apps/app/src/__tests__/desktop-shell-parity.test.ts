@@ -154,6 +154,15 @@ describe("desktop route shell parity", () => {
     );
   });
 
+  it("auth desktop footer > given a viewport wider than the content cap > then it breaks out by the page gutter only", () => {
+    const authScreen = readMobileFile("src/screens/CustomerAuthScreen.tsx");
+
+    expect(authScreen).toContain(
+      "horizontalPadding={authDesktopPageHorizontalPadding}"
+    );
+    expect(authScreen).not.toContain("getDesktopFooterHorizontalPadding");
+  });
+
   // Regression guard: every directory sub-screen inside CustomerDiscoveryScreen
   // must render the mobile bottom nav at mobile width, matching the sibling
   // CategoryDetail/ShopDetail routes. Previously /brand, /discover, /shops

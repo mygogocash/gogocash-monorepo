@@ -24,6 +24,29 @@ describe("canonicalWebOrigin", () => {
     );
   });
 
+  it("resolveLineLoginOrigin > keeps the registered app host when configured frontend is stale", () => {
+    vi.stubEnv("EXPO_PUBLIC_FRONTEND_URL", "https://gogocash.co");
+
+    expect(resolveLineLoginOrigin("https://app.gogocash.co/login")).toBe(
+      "https://app.gogocash.co",
+    );
+  });
+
+  it.each([
+    "https://gogocash.co/login",
+    "https://www.gogocash.co/register",
+    "https://beta.gogocash.co/login",
+  ])(
+    "resolveLineLoginOrigin > production auth alias %s > uses the registered app host",
+    (currentHref) => {
+      vi.stubEnv("EXPO_PUBLIC_FRONTEND_URL", "https://gogocash.co");
+
+      expect(resolveLineLoginOrigin(currentHref)).toBe(
+        "https://app.gogocash.co",
+      );
+    },
+  );
+
   it("shouldRedirectToCanonicalWebOrigin > redirects staging.gogocash.co alias to app-staging", () => {
     expect(
       shouldRedirectToCanonicalWebOrigin(
@@ -51,28 +74,47 @@ describe("canonicalWebOrigin", () => {
     ).toBeNull();
   });
 
-  it("shouldRedirectToCanonicalWebOrigin > redirects www to apex when Path B canonical is gogocash.co", () => {
+  it("shouldRedirectToCanonicalWebOrigin > redirects www non-auth routes to apex when Path B canonical is gogocash.co", () => {
     expect(
       shouldRedirectToCanonicalWebOrigin(
-        "https://www.gogocash.co/login?callbackUrl=%2Fwallet",
+        "https://www.gogocash.co/shop?category=fashion",
         "https://gogocash.co",
       ),
-    ).toBe("https://gogocash.co/login?callbackUrl=%2Fwallet");
+    ).toBe("https://gogocash.co/shop?category=fashion");
   });
 
-  it("shouldRedirectToCanonicalWebOrigin > does not treat www as alias of app.gogocash.co (Path A)", () => {
+  it.each([
+    "https://gogocash.co/login?callbackUrl=%2Fwallet",
+    "https://www.gogocash.co/register",
+    "https://beta.gogocash.co/login",
+  ])(
+    "shouldRedirectToCanonicalWebOrigin > production auth route %s > redirects to provider-approved app host",
+    (currentHref) => {
+      const current = new URL(currentHref);
+      expect(
+        shouldRedirectToCanonicalWebOrigin(
+          currentHref,
+          "https://gogocash.co",
+        ),
+      ).toBe(
+        `https://app.gogocash.co${current.pathname}${current.search}${current.hash}`,
+      );
+    },
+  );
+
+  it("shouldRedirectToCanonicalWebOrigin > genuinely beta-configured artifact > keeps beta auth isolated", () => {
     expect(
       shouldRedirectToCanonicalWebOrigin(
-        "https://www.gogocash.co/login",
-        "https://app.gogocash.co",
+        "https://beta.gogocash.co/login",
+        "https://beta.gogocash.co",
       ),
     ).toBeNull();
   });
 
-  it("shouldRedirectToCanonicalWebOrigin > leaves apex alone when already on gogocash.co", () => {
+  it("shouldRedirectToCanonicalWebOrigin > leaves apex non-auth routes alone when already canonical", () => {
     expect(
       shouldRedirectToCanonicalWebOrigin(
-        "https://gogocash.co/login",
+        "https://gogocash.co/shop",
         "https://gogocash.co",
       ),
     ).toBeNull();
