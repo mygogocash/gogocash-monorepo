@@ -26,7 +26,7 @@ import {
 } from './schemas/referral-payout.schema';
 import { MediaModule } from 'src/media/media.module';
 import { NotificationModule } from 'src/notification/notification.module';
-import { AnalyticsService } from 'src/analytics/analytics.service';
+import { AnalyticsModule } from 'src/analytics/analytics.module';
 import {
   QuestMediaWriteCommand,
   QuestMediaWriteCommandSchema,
@@ -52,6 +52,7 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 @Module({
   imports: [
     CacheModule.register(),
+    AnalyticsModule,
     MediaModule,
     QuestTaskEngineModule,
     // The point TasksService cron dispatches cashback/referral notifications;
@@ -85,7 +86,6 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
     PointService,
     TasksService,
     JwtService,
-    AnalyticsService,
     QuestMediaWriteService,
     QuestMediaCleanupService,
     QuestMediaQaService,

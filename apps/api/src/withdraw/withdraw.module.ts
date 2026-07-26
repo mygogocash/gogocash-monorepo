@@ -47,7 +47,7 @@ import {
   WithdrawFeeCouponRedemptionSchema,
 } from './schemas/withdraw-fee-coupon-redemption.schema';
 import { GoogleDriveService } from 'src/google-drive/google-drive.service';
-import { AnalyticsService } from 'src/analytics/analytics.service';
+import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { PointModule } from 'src/point/point.module';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import {
@@ -58,6 +58,7 @@ import {
 @Module({
   imports: [
     CacheModule.register(),
+    AnalyticsModule,
     PointModule,
     InvolveModule,
     OptimiseModule,
@@ -96,7 +97,6 @@ import {
     TasksService,
     JobService,
     GoogleDriveService,
-    AnalyticsService,
   ],
 })
 export class WithdrawModule {}
