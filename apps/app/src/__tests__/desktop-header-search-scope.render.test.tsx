@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { shouldHideDesktopHeaderSearch } from "@mobile/components/CustomerDesktopRouteChrome";
+import {
+  isDesktopSelfChromePathname,
+  shouldHideDesktopHeaderSearch,
+} from "@mobile/components/CustomerDesktopRouteChrome";
 
 /**
  * Founder request (2026-07-22, reaffirmed 2026-07-25): the global ⌘K header search
@@ -33,6 +36,20 @@ describe("desktop header search scope", () => {
   for (const pathname of ALWAYS_SHOWS_HEADER_SEARCH) {
     it(`${pathname} > given any desktop route > keeps the header search`, () => {
       expect(shouldHideDesktopHeaderSearch(pathname)).toBe(false);
+    });
+  }
+});
+
+describe("desktop self-owned route chrome", () => {
+  for (const pathname of [
+    "/privacy-policy",
+    "/term-of-use",
+    "/terms-of-service",
+    "/term-of-use/",
+    "/terms-of-service/",
+  ]) {
+    it(`${pathname} > given a legal screen that owns its header > avoids a second route header`, () => {
+      expect(isDesktopSelfChromePathname(pathname)).toBe(true);
     });
   }
 });

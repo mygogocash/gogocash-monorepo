@@ -1,5 +1,6 @@
 import {
   API_CORS_ALLOWED_HEADERS,
+  API_PREVIEW_CORS_ORIGINS,
   parseExtraOrigins,
   buildCorsAllowSet,
   isCorsOriginAllowed,
@@ -7,6 +8,17 @@ import {
 
 it('allows the bank-withdraw idempotency header through browser preflight', () => {
   expect(API_CORS_ALLOWED_HEADERS).toContain('Idempotency-Key');
+});
+
+it('allows the stable preview customer and admin origins without deploy-time configuration', () => {
+  const allowSet = buildCorsAllowSet(API_PREVIEW_CORS_ORIGINS, '');
+
+  expect(isCorsOriginAllowed(allowSet, 'https://preview.gogocash.co')).toBe(
+    true,
+  );
+  expect(
+    isCorsOriginAllowed(allowSet, 'https://admin-preview.gogocash.co'),
+  ).toBe(true);
 });
 
 describe('cors-origins', () => {

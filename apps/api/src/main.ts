@@ -11,6 +11,7 @@ import { SanitisedExceptionFilter } from './common/sanitised-exception.filter';
 import { sanitiseLogUrl } from './common/sanitise-log-url';
 import {
   API_CORS_ALLOWED_HEADERS,
+  API_PREVIEW_CORS_ORIGINS,
   buildCorsAllowSet,
   isCorsOriginAllowed,
 } from './common/cors-origins';
@@ -92,6 +93,8 @@ async function bootstrap() {
     'https://admin-ai-test.gogocash.co',
     'https://gogocash-admin-ai-test.web.app',
     'https://gogocash-web-ai-test--gogocash-app-staging.us-central1.hosted.app',
+    // Railway preview custom domains
+    ...API_PREVIEW_CORS_ORIGINS,
     // Local dev
     'http://localhost:3000',
     'http://localhost:3001',

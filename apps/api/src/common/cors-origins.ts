@@ -18,6 +18,12 @@ export const API_CORS_ALLOWED_HEADERS = [
   'X-App-Locale',
 ] as const;
 
+/** Stable Railway preview browser origins; these must not depend on optional env wiring. */
+export const API_PREVIEW_CORS_ORIGINS = [
+  'https://preview.gogocash.co',
+  'https://admin-preview.gogocash.co',
+] as const;
+
 /** Parse a comma-separated origins env value into trimmed, non-empty exact origins. */
 export function parseExtraOrigins(raw: string | undefined | null): string[] {
   return (raw ?? '')
