@@ -1,0 +1,26 @@
+---
+type: Runbook
+title: Reconciliation runbooks
+description: Procedures for missing, stuck, or mis-credited conversions.
+tags: [audience:internal, ledger, money-path]
+timestamp: 2026-07-26T00:00:00Z
+---
+
+# Reconciliation runbooks
+
+When [postback-pipeline](./postback-pipeline.md) does not end in a credited
+wallet, the procedure lives in `docs/`. These are runbooks, not rules — follow
+them, do not summarise them from memory.
+
+| Situation | Runbook |
+| --- | --- |
+| Affiliate mint did not credit | [affiliate-mint-reconciliation.md](../../docs/affiliate-mint-reconciliation.md) |
+| Conversions missing after migration | [missing-conversions-migration-runbook.md](../../docs/missing-conversions-migration-runbook.md) |
+| Legacy quest rewards mismatched | [legacy-quest-reward-reconciliation.md](../../docs/legacy-quest-reward-reconciliation.md) |
+| Quest task v2 mismatched | [quest-task-v2-reconciliation.md](../../docs/quest-task-v2-reconciliation.md) |
+
+## Rule
+
+Money-path corrections are **R0** — irreversible. Read the runbook, confirm the
+scope with the founder, and never bulk-write to production collections from an
+ad-hoc script.

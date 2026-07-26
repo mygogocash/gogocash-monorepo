@@ -1,0 +1,24 @@
+---
+type: Index
+title: Delivery
+description: Environments, hosts, deploy lanes, and what can ship over the air.
+tags: [audience:internal, delivery]
+timestamp: 2026-07-26T00:00:00Z
+---
+
+# Delivery
+
+Where code runs and how it gets there. This is the highest-traffic source of
+wrong answers in this repo — check here before assuming any host, branch, or
+deploy mechanism.
+
+**There is no CI.** GitHub Actions was retired for cost on 2026-07-25. The only
+automated gates are the git hooks in `.githooks/`. See
+[deploy-lanes](./deploy-lanes.md).
+
+## Concepts
+
+- [environments](./environments.md) — dev, staging, production hosts
+- [deploy-lanes](./deploy-lanes.md) — what actually deploys what
+- [ota-vs-native](./ota-vs-native.md) — when OTA works and when a rebuild is mandatory
+- [legacy-gcp](./legacy-gcp.md) — retained for rollback, do not decommission
