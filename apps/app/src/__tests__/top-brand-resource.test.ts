@@ -44,7 +44,7 @@ describe("mapBackendTopBrands", () => {
     ).toEqual(["DesktopOnly"]);
   });
 
-  it("given admin logo_desktop without resolved logo field > then maps logoUri through the image transform", () => {
+  it("given admin logo_desktop without resolved logo field > then maps logoUri to the raw media URL", () => {
     const payload: TopBrandsPayload = {
       data: [
         {
@@ -60,8 +60,8 @@ describe("mapBackendTopBrands", () => {
     expect(mapBackendTopBrands(payload)).toEqual([
       expect.objectContaining({
         brand: "Shopee",
-        logoUri:
-          "https://media-staging.gogocash.co/cdn-cgi/image/width=320,quality=78,fit=scale-down,format=auto,onerror=redirect/brands/1783241514085-logo.png",
+        // CF Image Resizing is opt-in; default serves the raw R2 WebP/PNG.
+        logoUri: "https://media-staging.gogocash.co/brands/1783241514085-logo.png",
       }),
     ]);
   });

@@ -3,7 +3,7 @@ type: Environment
 title: Media buckets
 description: Per-environment R2 buckets, and why the staging bucket is load-bearing for production.
 tags: [audience:internal, delivery, content]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Media buckets
@@ -54,6 +54,19 @@ are migrated and re-verified against the live catalog.
 Removing `media-staging.gogocash.co` from the client allowlist has the same
 effect and is the easier mistake to make, since it looks like tidying up a
 non-production host.
+
+## Cloudflare Image Resizing (opt-in)
+
+Customer app `optimizedImageUrl` **defaults to passthrough**. On 2026-07-27,
+`/cdn-cgi/image/...` on both media hosts often hung 6–12s with 0 bytes while the
+same raw R2 WebP logos/covers returned in <50ms — so every brand tile looked
+stuck. Catalog uploads are already WebP, so raw is the fast path.
+
+Re-enable only after CF resizing is healthy:
+
+```bash
+EXPO_PUBLIC_CF_IMAGE_RESIZING=1
+```
 
 ## Related
 

@@ -42,19 +42,16 @@ describe("APP_OPEN_POPUP_IMAGE_WIDTH", () => {
 });
 
 describe("resolveAppOpenPopupImageUri", () => {
-  it("given a phone viewport > then picks the mobile artwork through the Cloudflare transform", () => {
+  it("given a phone viewport > then picks the mobile artwork URL", () => {
     const uri = resolveAppOpenPopupImageUri(popup(), PHONE_WIDTH);
 
-    expect(uri).toBe(
-      "https://media.gogocash.co/cdn-cgi/image/width=1600,quality=78,fit=scale-down,format=auto,onerror=redirect/popups/tall.png",
-    );
+    expect(uri).toBe("https://media.gogocash.co/popups/tall.png");
   });
 
-  it("given a desktop viewport > then picks the desktop artwork through the Cloudflare transform", () => {
+  it("given a desktop viewport > then picks the desktop artwork URL", () => {
     const uri = resolveAppOpenPopupImageUri(popup(), DESKTOP_WIDTH);
 
-    expect(uri).toContain("/cdn-cgi/image/width=1600,");
-    expect(uri).toContain("/popups/wide.png");
+    expect(uri).toBe("https://media.gogocash.co/popups/wide.png");
   });
 
   it("given a phone viewport and no mobile artwork > then falls back to the desktop artwork", () => {

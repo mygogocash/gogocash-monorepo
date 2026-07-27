@@ -188,7 +188,7 @@ describe("catalog mapper > mapOffersToCatalogBrands", () => {
     });
 
     expect(brand.logo).toBe(
-      "https://media-staging.gogocash.co/cdn-cgi/image/width=320,quality=78,fit=scale-down,format=auto,onerror=redirect/brands/media-logo.png",
+      "https://media-staging.gogocash.co/brands/media-logo.png",
     );
   });
 

@@ -95,14 +95,12 @@ describe("resolveRemoteImageUri", () => {
 });
 
 describe("resolve media urls > given an image width option", () => {
-  it("staging media URL > then routes through the Cloudflare image transform", () => {
+  it("staging media URL > then passes through by default (CF resizing opt-in)", () => {
     expect(
       resolveOfferMediaUrl("https://media-staging.gogocash.co/brands/logo.png", undefined, {
         width: 320,
       }),
-    ).toBe(
-      "https://media-staging.gogocash.co/cdn-cgi/image/width=320,quality=78,fit=scale-down,format=auto,onerror=redirect/brands/logo.png",
-    );
+    ).toBe("https://media-staging.gogocash.co/brands/logo.png");
   });
 
   it("root-relative API path > then stays on the api host untransformed", () => {

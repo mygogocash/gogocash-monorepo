@@ -40,7 +40,7 @@ describe("mapBackendHomeBanners", () => {
     ]);
   });
 
-  it("given staging media slots > then main banners transform at 1600 and side banners at 800", () => {
+  it("given staging media slots > then main/side banners keep raw media URLs", () => {
     const doc: BannerHomeDocument = {
       image_1: "https://media-staging.gogocash.co/banner-home/main.png",
       image_4: "https://media-staging.gogocash.co/banner-home/side.png",
@@ -53,15 +53,13 @@ describe("mapBackendHomeBanners", () => {
         id: "home-banner-1",
         href: "/shop/1",
         placement: "main",
-        imageUri:
-          "https://media-staging.gogocash.co/cdn-cgi/image/width=1600,quality=78,fit=scale-down,format=auto,onerror=redirect/banner-home/main.png",
+        imageUri: "https://media-staging.gogocash.co/banner-home/main.png",
       },
       {
         id: "home-banner-4",
         href: "/shop/4",
         placement: "side",
-        imageUri:
-          "https://media-staging.gogocash.co/cdn-cgi/image/width=800,quality=78,fit=scale-down,format=auto,onerror=redirect/banner-home/side.png",
+        imageUri: "https://media-staging.gogocash.co/banner-home/side.png",
       },
     ]);
   });

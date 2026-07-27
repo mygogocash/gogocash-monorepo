@@ -9,7 +9,23 @@ import {
 } from "@mobile/api/optimizedImageUrl";
 
 describe("optimizedImageUrl", () => {
-  it("given a staging media URL > then rewrites through the Cloudflare image transform", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("given CF image resizing is off (default) > then media hosts pass through unchanged", () => {
+    // Live probe 2026-07-27: /cdn-cgi/image/ on media.gogocash.co and
+    // media-staging hung for 6–12s with 0 bytes for many logo/cover URLs, while
+    // the same raw R2 WebPs returned in <50ms. Catalog uploads are already
+    // WebP, so the transform is a latency footgun until CF resizing is healthy.
+    const staging = "https://media-staging.gogocash.co/banner-home/big.png";
+    const production = "https://media.gogocash.co/brands/logo.webp";
+    expect(optimizedImageUrl(staging, { width: 1600 })).toBe(staging);
+    expect(optimizedImageUrl(production, { width: 320 })).toBe(production);
+  });
+
+  it("given EXPO_PUBLIC_CF_IMAGE_RESIZING=1 > then rewrites through the Cloudflare image transform", () => {
+    vi.stubEnv("EXPO_PUBLIC_CF_IMAGE_RESIZING", "1");
     expect(
       optimizedImageUrl("https://media-staging.gogocash.co/banner-home/big.png", {
         width: 1600,
@@ -17,9 +33,6 @@ describe("optimizedImageUrl", () => {
     ).toBe(
       "https://media-staging.gogocash.co/cdn-cgi/image/width=1600,quality=78,fit=scale-down,format=auto,onerror=redirect/banner-home/big.png",
     );
-  });
-
-  it("given an explicit quality > then uses it instead of the default", () => {
     expect(
       optimizedImageUrl("https://media-staging.gogocash.co/brands/logo.png", {
         quality: 60,
@@ -30,7 +43,8 @@ describe("optimizedImageUrl", () => {
     );
   });
 
-  it("given a URL with a query string > then keeps the query on the transformed URL", () => {
+  it("given resizing enabled and a URL with a query string > then keeps the query on the transformed URL", () => {
+    vi.stubEnv("EXPO_PUBLIC_CF_IMAGE_RESIZING", "1");
     expect(
       optimizedImageUrl("https://media-staging.gogocash.co/brands/logo.png?v=2", {
         width: 320,
@@ -41,17 +55,14 @@ describe("optimizedImageUrl", () => {
   });
 
   it("given an already-transformed URL > then returns it unchanged (idempotent)", () => {
+    vi.stubEnv("EXPO_PUBLIC_CF_IMAGE_RESIZING", "1");
     const transformed =
       "https://media-staging.gogocash.co/cdn-cgi/image/width=320,quality=78,fit=scale-down,format=auto,onerror=redirect/brands/logo.png";
     expect(optimizedImageUrl(transformed, { width: 1600 })).toBe(transformed);
   });
 
-  it("given a production media URL > then rewrites it through the same transform", () => {
-    // media.gogocash.co and media-staging.gogocash.co are subdomains of the SAME
-    // Cloudflare zone, and Image Resizing is a zone-level feature — verified live
-    // against media-staging, where /cdn-cgi/image/ returns AVIF (9 KB at w=320 and
-    // 29 KB at w=1600, from a 33 KB original). The earlier "prod zone unverified"
-    // caveat no longer holds, so prod media must not be left un-optimized.
+  it("given resizing enabled and a production media URL > then rewrites it through the same transform", () => {
+    vi.stubEnv("EXPO_PUBLIC_CF_IMAGE_RESIZING", "1");
     expect(
       optimizedImageUrl("https://media.gogocash.co/banner-home/big.png", {
         width: 1600,
@@ -61,20 +72,13 @@ describe("optimizedImageUrl", () => {
     );
   });
 
-  it("given an already-transformed production URL > then returns it unchanged", () => {
-    const transformed =
-      "https://media.gogocash.co/cdn-cgi/image/width=320,quality=78,fit=scale-down,format=auto,onerror=redirect/brands/logo.png";
-    expect(optimizedImageUrl(transformed, { width: 1600 })).toBe(transformed);
-  });
-
   it("given non-gogocash-media hosts > then returns them unchanged", () => {
+    vi.stubEnv("EXPO_PUBLIC_CF_IMAGE_RESIZING", "1");
     const untouched = [
       "https://img.involve.asia/ia_logo/803_unjtmslX.png",
       "https://cdn.simpleicons.org/shopee",
       "https://drive.google.com/uc?export=view&id=abc123def456",
       "https://api-staging.gogocash.co/admin/stored-media/stream?ref=x",
-      // api hosts stay untouched even though they share the gogocash.co zone —
-      // only the media hosts are allowlisted.
       "https://api-beta.gogocash.co/admin/stored-media/stream?ref=x",
     ];
     for (const url of untouched) {
@@ -94,10 +98,6 @@ describe("optimizedImageUrl", () => {
   it("shared width constants > pin the per-surface transform sizes", () => {
     expect(HERO_BANNER_IMAGE_WIDTH).toBe(1600);
     expect(SIDE_BANNER_IMAGE_WIDTH).toBe(800);
-    // #493 — the shop-detail hero fills full device width like the home hero, so it must
-    // request the same 1600px CDN variant. At 1080 a 1920px stored banner is undersampled
-    // and upscaled on high-DPR phones (soft banner). Sharing the width also means one CDN
-    // variant / one expo-image cache entry across both hero surfaces.
     expect(SHOP_BANNER_IMAGE_WIDTH).toBe(1600);
     expect(SHOP_BANNER_IMAGE_WIDTH).toBe(HERO_BANNER_IMAGE_WIDTH);
     expect(BRAND_LOGO_IMAGE_WIDTH).toBe(320);
@@ -109,10 +109,8 @@ describe("optimizedImageUrl > media host drift guard", () => {
     vi.unstubAllEnvs();
   });
 
-  it("given EXPO_PUBLIC_MEDIA_HOST is set > then that host is also optimized", () => {
-    // If R2_PUBLIC_BASE_URL on the API is repointed to a new media host, setting
-    // the matching EXPO_PUBLIC_MEDIA_HOST keeps Image Resizing working instead of
-    // silently serving raw. Accepts a bare host or a full origin.
+  it("given resizing enabled and EXPO_PUBLIC_MEDIA_HOST is set > then that host is also optimized", () => {
+    vi.stubEnv("EXPO_PUBLIC_CF_IMAGE_RESIZING", "1");
     vi.stubEnv("EXPO_PUBLIC_MEDIA_HOST", "cdn.gogocash.co");
     expect(
       optimizedImageUrl("https://cdn.gogocash.co/brands/logo.png", { width: 320 }),
@@ -121,11 +119,8 @@ describe("optimizedImageUrl > media host drift guard", () => {
     );
   });
 
-  it("given no EXPO_PUBLIC_MEDIA_HOST > then the built-in hosts still optimize and others pass through", () => {
-    vi.stubEnv("EXPO_PUBLIC_MEDIA_HOST", "");
-    expect(
-      optimizedImageUrl("https://media.gogocash.co/brands/logo.png", { width: 320 }),
-    ).toContain("/cdn-cgi/image/");
+  it("given resizing off > then EXPO_PUBLIC_MEDIA_HOST also passes through", () => {
+    vi.stubEnv("EXPO_PUBLIC_MEDIA_HOST", "cdn.gogocash.co");
     expect(
       optimizedImageUrl("https://cdn.gogocash.co/brands/logo.png", { width: 320 }),
     ).toBe("https://cdn.gogocash.co/brands/logo.png");

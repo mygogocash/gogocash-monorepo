@@ -37,9 +37,6 @@ import {
 // Explicit so the chain never depends on ambient EXPO_PUBLIC_API_URL.
 const API_BASE_URL = "https://api.gogocash.co";
 
-const cdnTransform = (width: number) =>
-  `cdn-cgi/image/width=${width},quality=78,fit=scale-down,format=auto,onerror=redirect`;
-
 type MediaRefShape =
   | "bare-drive-id"
   | "img.involve.asia"
@@ -103,12 +100,9 @@ const ROWS: CatalogRow[] = [
       banner: "https://media-staging.gogocash.co/brands/lazada-cover.png",
     },
     logoShape: "gogocash-media",
-    expectedLogo: `https://media-staging.gogocash.co/${cdnTransform(
-      BRAND_LOGO_IMAGE_WIDTH,
-    )}/brands/lazada-square.png`,
-    expectedBanner: `https://media-staging.gogocash.co/${cdnTransform(
-      SHOP_BANNER_IMAGE_WIDTH,
-    )}/brands/lazada-cover.png`,
+    // CF Image Resizing is opt-in; default serves raw R2 URLs (2026-07-27 hang fix).
+    expectedLogo: "https://media-staging.gogocash.co/brands/lazada-square.png",
+    expectedBanner: "https://media-staging.gogocash.co/brands/lazada-cover.png",
   },
   {
     name: "media.gogocash.co R2 upload (the production bucket host)",
@@ -117,12 +111,8 @@ const ROWS: CatalogRow[] = [
       banner: "https://media.gogocash.co/brands/shopee-cover.png",
     },
     logoShape: "gogocash-media",
-    expectedLogo: `https://media.gogocash.co/${cdnTransform(
-      BRAND_LOGO_IMAGE_WIDTH,
-    )}/brands/shopee-square.png`,
-    expectedBanner: `https://media.gogocash.co/${cdnTransform(
-      SHOP_BANNER_IMAGE_WIDTH,
-    )}/brands/shopee-cover.png`,
+    expectedLogo: "https://media.gogocash.co/brands/shopee-square.png",
+    expectedBanner: "https://media.gogocash.co/brands/shopee-cover.png",
   },
   {
     name: "no logo and no cover at all (initials tile is the correct outcome)",
@@ -187,13 +177,16 @@ describe("production media ref shapes > per-host transform policy", () => {
     );
   });
 
-  it("given gogocash media hosts > then the Cloudflare image transform is applied", () => {
+  it("given gogocash media hosts > then raw R2 URLs are served (CF resizing opt-in)", () => {
     for (const row of ROWS.filter((r) => r.logoShape === "gogocash-media")) {
-      expect(resolveBrandLogoUri(row.offer), row.name).toContain(
+      expect(resolveBrandLogoUri(row.offer), row.name).not.toContain(
         "/cdn-cgi/image/",
       );
-      expect(resolveShopBannerUri(row.offer), row.name).toContain(
+      expect(resolveShopBannerUri(row.offer), row.name).not.toContain(
         "/cdn-cgi/image/",
+      );
+      expect(resolveBrandLogoUri(row.offer), row.name).toMatch(
+        /^https:\/\/media(?:-staging)?\.gogocash\.co\//,
       );
     }
   });

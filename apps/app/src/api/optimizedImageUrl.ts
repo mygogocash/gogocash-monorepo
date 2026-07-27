@@ -1,23 +1,24 @@
 /**
  * Cloudflare Image Resizing rewrite for gogocash-hosted media.
  *
- * The media zones serve original admin uploads (banner PNGs run 2.7–9.1 MB
- * each) but have Image Resizing enabled, so prefixing the path with
- * `/cdn-cgi/image/<options>/` returns a right-sized AVIF/WebP/JPEG at ~1–2% of
- * the bytes. This helper rewrites ONLY allowlisted gogocash media hosts —
- * external CDNs (img.involve.asia, cdn.simpleicons.org, drive.google.com) and
- * api hosts pass through untouched. `onerror=redirect` makes Cloudflare fall
- * back to the original asset on any processing error.
+ * Historically we prefixed allowlisted media hosts with
+ * `/cdn-cgi/image/<options>/` so large admin PNG banners shrank to ~1–2% of
+ * bytes. Catalog uploads are now WebP at upload time, and as of 2026-07-27 the
+ * same `/cdn-cgi/image/` path on `media.gogocash.co` / `media-staging` often
+ * hangs for 6–12s with 0 bytes while the raw object returns in <50ms — which
+ * made every brand logo and cover look "stuck loading".
+ *
+ * Resizing is therefore **opt-in** via `EXPO_PUBLIC_CF_IMAGE_RESIZING=1`.
+ * Default is passthrough. When re-enabled, `onerror=redirect` still falls back
+ * to the original asset on processing errors (not on hangs).
  *
  * media.gogocash.co is allowlisted alongside media-staging: both are subdomains
- * of the SAME gogocash.co zone and Image Resizing is a zone-level feature.
- * Measured on the production host against a 9,584,617 B PNG — w=1600 returns
- * 99,747 B AVIF and w=320 returns 12,300 B. Leaving it un-allowlisted would
- * ship the 9.1 MB original to every visitor.
+ * of the SAME gogocash.co zone.
  */
 
 // Per-surface transform widths. Shared constants so the same asset resolves to
-// the same URL everywhere (one CDN variant, one expo-image cache entry).
+// the same URL everywhere (one CDN variant, one expo-image cache entry) when
+// resizing is enabled.
 export const HERO_BANNER_IMAGE_WIDTH = 1600;
 export const SIDE_BANNER_IMAGE_WIDTH = 800;
 // #493 — the shop-detail hero fills full device width, so it shares the home hero's
@@ -38,6 +39,10 @@ const OPTIMIZED_IMAGE_URL_PREFIXES = [
   "https://media-staging.gogocash.co/",
   "https://media.gogocash.co/",
 ] as const;
+
+function isCloudflareImageResizingEnabled(): boolean {
+  return process.env.EXPO_PUBLIC_CF_IMAGE_RESIZING === "1";
+}
 
 /**
  * The set of hosts routed through Cloudflare Image Resizing. The built-in media
@@ -71,6 +76,10 @@ export function optimizedImageUrl(
   options: OptimizedImageOptions,
 ): string | undefined {
   if (!url) {
+    return url;
+  }
+
+  if (!isCloudflareImageResizingEnabled()) {
     return url;
   }
 
