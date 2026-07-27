@@ -20,7 +20,6 @@ import {
   trackXtraShopClick,
   trackXtraShopView,
 } from "@mobile/analytics/events";
-import { useAnalytics } from "@mobile/analytics/useAnalytics";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import {
   filterShopDirectoryStores,
@@ -127,18 +126,17 @@ export function CustomerShopDirectoryScreen() {
         : [],
     [xtraShopsEnabled, xtraResource.data, sessionUserId],
   );
-  const analytics = useAnalytics();
   // #586 REQ-OBS-1 — one shop_view impression when the Xtra set renders (again
   // only when its size changes). Coarse props (count + region), no PII.
   useEffect(() => {
     if (xtraStores.length > 0) {
-      trackXtraShopView(analytics, {
+      trackXtraShopView(null, {
         count: xtraStores.length,
         source: "shop_directory",
         country: region,
       });
     }
-  }, [analytics, region, xtraStores.length]);
+  }, [region, xtraStores.length]);
   // prettier-ignore -- single-line call pinned by specific-page-banner-screen.source.test
   const specificPageBanner = useSpecificPageBanner("shops", webShopDirectory.promo);
   const directoryCategories = resolveCategoryList(
@@ -260,11 +258,12 @@ export function CustomerShopDirectoryScreen() {
           onPress={
             store.isXtra
               ? () =>
-                  trackXtraShopClick(analytics, {
+                  trackXtraShopClick(null, {
                     shopId: store.id,
                     cashback: store.cashback,
                     position: store.position,
                     source: "shop_directory",
+                    isXtra: true,
                   })
               : undefined
           }
@@ -292,7 +291,7 @@ export function CustomerShopDirectoryScreen() {
         </View>
       );
     },
-    [analytics, gridMetrics.cardWidth, shopDirectoryRowHeight, styles],
+    [gridMetrics.cardWidth, shopDirectoryRowHeight, styles],
   );
 
   // Desktop search lives in the header (CustomerDesktopHeader); only mobile needs the sticky search.

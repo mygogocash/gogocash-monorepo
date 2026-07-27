@@ -2,6 +2,7 @@ import { useRouter } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
+import { trackLogout } from "@mobile/analytics/events";
 import { clearMobileAppSession } from "@mobile/auth/session";
 import { haptics } from "@mobile/lib/haptics";
 import { resetObservabilityIdentity } from "@mobile/observability/client";
@@ -19,6 +20,8 @@ export function useMobileLogout(): { logout: () => Promise<void>; pending: boole
   const logout = async () => {
     setPending(true);
     try {
+      // Emit before teardown so the event still carries identity when adapters flush.
+      trackLogout(null, { trigger: "user" });
       // Success haptic acknowledges the destructive action before the session is
       // torn down (fire-and-forget; no-op on web).
       void haptics.success();

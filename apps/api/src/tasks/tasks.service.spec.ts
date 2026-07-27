@@ -11,6 +11,7 @@ import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
 import { InvolveService } from 'src/involve/involve.service';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { NotificationService } from 'src/notification/notification.service';
+import { AnalyticsService } from 'src/analytics/analytics.service';
 import { PointService } from 'src/point/point.service';
 import {
   legacyQuestPayoutConfigChecksum,
@@ -152,6 +153,9 @@ async function buildService(): Promise<{
   const notifications = {
     dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
   };
+  const analytics = {
+    capture: jest.fn().mockResolvedValue(undefined),
+  };
 
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
@@ -176,6 +180,7 @@ async function buildService(): Promise<{
       { provide: ConversionIngestService, useValue: conversionIngestService },
       { provide: PointService, useValue: pointService },
       { provide: NotificationService, useValue: notifications },
+      { provide: AnalyticsService, useValue: analytics },
     ],
   }).compile();
 

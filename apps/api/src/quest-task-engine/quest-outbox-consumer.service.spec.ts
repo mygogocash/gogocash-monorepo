@@ -31,6 +31,11 @@ describe('QuestOutboxConsumerService', () => {
       applyOutboxInSession: progressError
         ? jest.fn().mockRejectedValue(progressError)
         : jest.fn().mockResolvedValue({ effect_count: 1 }),
+      questCompletionSnapshot: jest.fn().mockResolvedValue({
+        complete: false,
+        tasks_completed: 0,
+        points_awarded: 0,
+      }),
     };
     const transactions = {
       enabled: true,
@@ -39,6 +44,9 @@ describe('QuestOutboxConsumerService', () => {
     const notifications = {
       dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
     };
+    const analytics = {
+      capture: jest.fn().mockResolvedValue(undefined),
+    };
     return {
       consumer: new QuestOutboxConsumerService(
         connection as never,
@@ -46,6 +54,7 @@ describe('QuestOutboxConsumerService', () => {
         ingestionModel as never,
         progress as never,
         transactions as never,
+        analytics as never,
         notifications as never,
       ),
       session,
@@ -54,6 +63,7 @@ describe('QuestOutboxConsumerService', () => {
       progress,
       transactions,
       notifications,
+      analytics,
     };
   }
 
@@ -249,6 +259,106 @@ describe('QuestOutboxConsumerService', () => {
           $set: expect.objectContaining({ status: 'retryable' }),
         }),
       );
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Quest analytics — post-commit only, never from applyEffect.
+  // ---------------------------------------------------------------------------
+  describe('quest analytics', () => {
+    const awardedEffect = (overrides: Record<string, unknown> = {}) => ({
+      quest_id: 'quest-1',
+      task_key: 'spend-500',
+      scope_key: 'user:68bf99fed9667685c1637607',
+      completed: true,
+      ledger_type: 'add',
+      ledger_key: 'quest:quest-1:task:spend-500:user:68bf99fed9667685c1637607',
+      beneficiary_user_id: '68bf99fed9667685c1637607',
+      points_awarded: 500,
+      ...overrides,
+    });
+
+    it('given a committed task completion > then emits quest_task_completed after commit', async () => {
+      const mocks = service();
+      mocks.progress.applyOutboxInSession.mockResolvedValue({
+        effect_count: 1,
+        effects: [awardedEffect()],
+      });
+      mocks.progress.questCompletionSnapshot = jest.fn().mockResolvedValue({
+        complete: false,
+        tasks_completed: 1,
+        points_awarded: 500,
+      });
+
+      await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+
+      expect(mocks.analytics.capture).toHaveBeenCalledWith(
+        'quest_task_completed',
+        expect.objectContaining({
+          userId: '68bf99fed9667685c1637607',
+          distinctId: '68bf99fed9667685c1637607',
+        }),
+        { quest_id: 'quest-1', task_id: 'spend-500' },
+      );
+      expect(mocks.analytics.capture).not.toHaveBeenCalledWith(
+        'quest_completed',
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
+    it('given the quest is fully complete > then also emits quest_completed', async () => {
+      const mocks = service();
+      mocks.progress.applyOutboxInSession.mockResolvedValue({
+        effect_count: 1,
+        effects: [awardedEffect()],
+      });
+      mocks.progress.questCompletionSnapshot = jest.fn().mockResolvedValue({
+        complete: true,
+        tasks_completed: 2,
+        points_awarded: 750,
+      });
+
+      await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+
+      expect(mocks.analytics.capture).toHaveBeenCalledWith(
+        'quest_completed',
+        expect.objectContaining({
+          userId: '68bf99fed9667685c1637607',
+        }),
+        {
+          quest_id: 'quest-1',
+          tasks_completed: 2,
+          points_awarded: 750,
+        },
+      );
+    });
+
+    it('given the transaction was rolled back > then no quest analytics are emitted', async () => {
+      const mocks = service(new Error('FX unavailable'));
+
+      await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+
+      expect(mocks.analytics.capture).not.toHaveBeenCalled();
+    });
+
+    it('given progress advanced without completing a task > then no quest analytics', async () => {
+      const mocks = service();
+      mocks.progress.applyOutboxInSession.mockResolvedValue({
+        effect_count: 1,
+        effects: [
+          {
+            quest_id: 'quest-1',
+            task_key: 'spend-500',
+            beneficiary_user_id: '68bf99fed9667685c1637607',
+            completed: false,
+          },
+        ],
+      });
+
+      await expect(mocks.consumer.drainOne()).resolves.toBe(true);
+
+      expect(mocks.analytics.capture).not.toHaveBeenCalled();
     });
   });
 });

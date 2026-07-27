@@ -5,6 +5,7 @@ import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
 import { Connection, Model } from 'mongoose';
 
+import { AnalyticsService } from 'src/analytics/analytics.service';
 import { NotificationService } from 'src/notification/notification.service';
 
 import {
@@ -32,6 +33,7 @@ export class QuestOutboxConsumerService {
     private readonly ingestionModel: Model<QuestEventIngestionDocument>,
     private readonly progress: QuestTaskProgressService,
     private readonly transactions: QuestTaskTransactionService,
+    private readonly analytics: AnalyticsService,
     @Optional()
     private readonly notifications?: NotificationService,
   ) {}
@@ -149,8 +151,10 @@ export class QuestOutboxConsumerService {
     // Success path only — the catch above returns. Deliberately outside the try:
     // the points are already durably credited, so a mail failure must not reach
     // the retryable handler and re-run the effects. Reached only after commit, so
-    // a rolled-back award is never emailed about.
+    // a rolled-back award is never emailed about. Analytics follows the same
+    // rule: never emit from applyEffect inside the retryable transaction.
     await this.notifyQuestAwards(outcome);
+    await this.captureQuestAnalytics(outcome);
     return true;
   }
 
@@ -197,6 +201,67 @@ export class QuestOutboxConsumerService {
       } catch {
         // One member's mail failure must not stop the remaining awards in this
         // event from being notified.
+      }
+    }
+  }
+
+  /**
+   * Post-commit quest funnel events. Iterates realized effects only — never
+   * called from applyEffect inside the retryable transaction.
+   */
+  private async captureQuestAnalytics(
+    outcome: Record<string, unknown> | undefined,
+  ): Promise<void> {
+    if (!outcome) return;
+    const effects = Array.isArray(outcome.effects) ? outcome.effects : [];
+    const questCompletenessChecked = new Set<string>();
+
+    for (const effect of effects) {
+      const realized = (effect ?? {}) as {
+        completed?: boolean;
+        quest_id?: string;
+        task_key?: string;
+        beneficiary_user_id?: string;
+        points_awarded?: number;
+      };
+      if (realized.completed !== true) continue;
+
+      const questId = String(realized.quest_id ?? '');
+      const taskId = String(realized.task_key ?? '');
+      const userId = String(realized.beneficiary_user_id ?? '');
+      if (!questId || !taskId || !userId) continue;
+
+      try {
+        void this.analytics.capture(
+          'quest_task_completed',
+          { userId, distinctId: userId, platform: 'api' },
+          { quest_id: questId, task_id: taskId },
+        );
+      } catch {
+        // Analytics must not fail the outbox success path.
+      }
+
+      const completenessKey = `${questId}:${userId}`;
+      if (questCompletenessChecked.has(completenessKey)) continue;
+      questCompletenessChecked.add(completenessKey);
+
+      try {
+        const snapshot = await this.progress.questCompletionSnapshot(
+          questId,
+          userId,
+        );
+        if (!snapshot?.complete) continue;
+        void this.analytics.capture(
+          'quest_completed',
+          { userId, distinctId: userId, platform: 'api' },
+          {
+            quest_id: questId,
+            tasks_completed: snapshot.tasks_completed,
+            points_awarded: snapshot.points_awarded,
+          },
+        );
+      } catch {
+        // Analytics must not fail the outbox success path.
       }
     }
   }

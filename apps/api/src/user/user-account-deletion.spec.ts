@@ -1,9 +1,12 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
 import { Types } from 'mongoose';
+import { actorKeyForUserId } from 'src/analytics/actor-key';
+import { AnalyticsService } from 'src/analytics/analytics.service';
 import { UserService } from './user.service';
 import { User } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
+import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 
 jest.mock('src/auth/firebase-admin.provider', () => ({
@@ -28,7 +31,9 @@ describe('UserService account deletion', () => {
   let findOneAndUpdate: jest.Mock;
   let find: jest.Mock;
   let updateOne: jest.Mock;
+  let deleteManyQuestActivities: jest.Mock;
   let deleteFirebaseUser: jest.Mock;
+  let analytics: { capture: jest.Mock };
 
   const userId = new Types.ObjectId().toHexString();
 
@@ -36,7 +41,11 @@ describe('UserService account deletion', () => {
     findOneAndUpdate = jest.fn();
     updateOne = jest.fn().mockResolvedValue({ modifiedCount: 1 });
     find = jest.fn();
+    deleteManyQuestActivities = jest
+      .fn()
+      .mockResolvedValue({ deletedCount: 0 });
     deleteFirebaseUser = jest.fn().mockResolvedValue(undefined);
+    analytics = { capture: jest.fn() };
     (getAdminAuth as jest.Mock).mockReturnValue({
       deleteUser: deleteFirebaseUser,
     });
@@ -50,9 +59,14 @@ describe('UserService account deletion', () => {
         },
         { provide: getModelToken(UserMyCashback.name), useValue: {} },
         {
+          provide: getModelToken(QuestTaskActivity.name),
+          useValue: { deleteMany: deleteManyQuestActivities },
+        },
+        {
           provide: StoredMediaService,
           useValue: { replace: jest.fn(), getReadableStream: jest.fn() },
         },
+        { provide: AnalyticsService, useValue: analytics },
       ],
     }).compile();
 
@@ -62,6 +76,7 @@ describe('UserService account deletion', () => {
   it('requestAccountDeletion > given a first request > then schedules the anonymizing purge 30 days out', async () => {
     const now = new Date('2026-07-11T00:00:00Z');
     findOneAndUpdate.mockResolvedValue({
+      _id: new Types.ObjectId(userId),
       deletion_requested_at: now,
       deletion_scheduled_for: new Date(now.getTime() + 30 * DAY_MS),
     });
@@ -79,6 +94,18 @@ describe('UserService account deletion', () => {
     );
     expect(result.deletionScheduledFor).toEqual(
       new Date('2026-08-10T00:00:00Z'),
+    );
+    expect(analytics.capture).toHaveBeenCalledWith(
+      'data_deletion_requested',
+      expect.objectContaining({
+        userId,
+        distinctId: userId,
+        platform: 'api',
+      }),
+      expect.objectContaining({
+        request_id: userId,
+        scope: 'account',
+      }),
     );
   });
 
@@ -102,6 +129,7 @@ describe('UserService account deletion', () => {
     );
 
     expect(result.deletionScheduledFor).toEqual(originalSchedule);
+    expect(analytics.capture).not.toHaveBeenCalled();
   });
 
   it('cancelAccountDeletion > given the grace window > then clears the scheduled purge', async () => {
@@ -132,6 +160,9 @@ describe('UserService account deletion', () => {
     );
 
     expect(deleteFirebaseUser).toHaveBeenCalledWith('firebase-uid-1');
+    expect(deleteManyQuestActivities).toHaveBeenCalledWith({
+      actor_key: actorKeyForUserId(dueUser._id.toHexString()),
+    });
     expect(updateOne).toHaveBeenCalledWith(
       { _id: dueUser._id },
       expect.objectContaining({
@@ -149,6 +180,21 @@ describe('UserService account deletion', () => {
       }),
     );
     expect(purged).toBe(1);
+  });
+
+  it('purgeDueAccountDeletions > given quest activity wipe failure > then skips anonymize so the next run retries', async () => {
+    const dueUser = {
+      _id: new Types.ObjectId(),
+      id_firebase: 'firebase-uid-wipe-fail',
+    };
+    find.mockReturnValue({ exec: jest.fn().mockResolvedValue([dueUser]) });
+    deleteManyQuestActivities.mockRejectedValueOnce(new Error('mongo down'));
+
+    const purged = await service.purgeDueAccountDeletions(new Date());
+
+    expect(deleteFirebaseUser).toHaveBeenCalledWith('firebase-uid-wipe-fail');
+    expect(updateOne).not.toHaveBeenCalled();
+    expect(purged).toBe(0);
   });
 
   /**

@@ -33,6 +33,10 @@ import {
   TelegramAuthReplay,
   TelegramAuthReplayDocument,
 } from './schemas/telegram-auth-replay.schema';
+import {
+  MobileAuthHandoff,
+  MobileAuthHandoffDocument,
+} from './schemas/mobile-auth-handoff.schema';
 import { UserDocument } from 'src/user/schemas/user.schema';
 import { toIso2Server } from 'src/utils/country';
 import { AccountRegistrationService } from 'src/quest-task-engine/account-registration.service';
@@ -88,6 +92,8 @@ export class AuthService {
     private siweNonceModel: Model<SiweNonceDocument>,
     @InjectModel(TelegramAuthReplay.name)
     private telegramAuthReplayModel: Model<TelegramAuthReplayDocument>,
+    @InjectModel(MobileAuthHandoff.name)
+    private mobileAuthHandoffModel: Model<MobileAuthHandoffDocument>,
     private readonly accountRegistration: AccountRegistrationService,
   ) {}
 
@@ -1119,6 +1125,110 @@ export class AuthService {
     const nonce = crypto.randomBytes(16).toString('hex');
     await this.siweNonceModel.create({ nonce });
     return { nonce };
+  }
+
+  /**
+   * Mint a one-time native handoff code after web social login.
+   * The browser deep-links `code` + `state` into the app; the app exchanges
+   * them via {@link exchangeMobileAuthHandoff}.
+   */
+  async issueMobileAuthHandoff(input: {
+    userId: string;
+    accessToken: string;
+  }): Promise<{ code: string; state: string }> {
+    const userId = String(input.userId ?? '').trim();
+    const accessToken = String(input.accessToken ?? '').trim();
+    if (!userId || !accessToken) {
+      throw new UnauthorizedException(
+        'Your session is missing. Please sign in again.',
+      );
+    }
+
+    const user = await this.userService.findOne({
+      _id: new Types.ObjectId(userId),
+    });
+    if (!user || user.disabled) {
+      throw new UnauthorizedException(
+        'Your session is missing. Please sign in again.',
+      );
+    }
+
+    const code = crypto.randomBytes(32).toString('hex');
+    const state = crypto.randomBytes(16).toString('hex');
+    const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+
+    const userRecord = user as UserDocument & {
+      wallet?: string;
+      membership_tier?: string;
+    };
+    const session: Record<string, string | boolean | null> = {
+      _id: userId,
+      provider:
+        typeof userRecord.provider === 'string' && userRecord.provider.trim()
+          ? userRecord.provider
+          : 'firebase',
+    };
+    if (userRecord.email) session.email = String(userRecord.email);
+    if (userRecord.username) session.username = String(userRecord.username);
+    if (userRecord.country) session.region = String(userRecord.country);
+    if (userRecord.mobile) session.mobile = String(userRecord.mobile);
+    const wallet = userRecord.wallet ?? userRecord.address;
+    if (wallet) session.wallet = String(wallet);
+    if (userRecord.birthdate) session.birthdate = String(userRecord.birthdate);
+    if (userRecord.gender) session.gender = String(userRecord.gender);
+    if (userRecord.id_telegram) {
+      session.id_telegram = String(userRecord.id_telegram);
+    }
+    if (userRecord.avatar_url) {
+      session.avatar_url = String(userRecord.avatar_url);
+    }
+    if (userRecord.membership_tier) {
+      session.membership_tier = String(userRecord.membership_tier);
+    }
+
+    await this.mobileAuthHandoffModel.create({
+      code_hash: codeHash,
+      state,
+      user_id: userId,
+      access_token: accessToken,
+      session,
+    });
+
+    return { code, state };
+  }
+
+  /**
+   * Atomically consume a handoff code and return the MobileSession payload
+   * the native callback screen persists.
+   */
+  async exchangeMobileAuthHandoff(input: {
+    code: string;
+    state: string;
+  }): Promise<Record<string, string | boolean | null>> {
+    const code = String(input.code ?? '').trim();
+    const state = String(input.state ?? '').trim();
+    if (!/^[0-9a-f]{64}$/i.test(code) || !/^[0-9a-f]{32}$/i.test(state)) {
+      throw new UnauthorizedException(
+        'This sign-in link is invalid or has expired. Please try again.',
+      );
+    }
+
+    const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+    const consumed = await this.mobileAuthHandoffModel.findOneAndDelete({
+      code_hash: codeHash,
+      state,
+    });
+
+    if (!consumed) {
+      throw new UnauthorizedException(
+        'This sign-in link is invalid or has expired. Please try again.',
+      );
+    }
+
+    return {
+      ...(consumed.session ?? {}),
+      access_token: consumed.access_token,
+    };
   }
 
   /**

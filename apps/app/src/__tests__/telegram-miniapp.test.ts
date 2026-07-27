@@ -28,6 +28,45 @@ describe("telegram mini app launch detection", () => {
     expect(isTelegramMiniAppLaunch("not-a-url")).toBe(false);
   });
 
+  // React Native defines `window` but not `window.location`. Default-param
+  // evaluation of `window.location.href` crashes native boot (_layout.tsx).
+  it("isTelegramMiniAppLaunch > given window without location > then it does not throw", () => {
+    const previous = globalThis.window;
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {},
+      writable: true,
+    });
+    try {
+      expect(() => isTelegramMiniAppLaunch()).not.toThrow();
+      expect(isTelegramMiniAppLaunch()).toBe(false);
+    } finally {
+      Object.defineProperty(globalThis, "window", {
+        configurable: true,
+        value: previous,
+        writable: true,
+      });
+    }
+  });
+
+  it("startTelegramMiniAppAutoLogin > given window without location > then it resolves false", async () => {
+    const previous = globalThis.window;
+    Object.defineProperty(globalThis, "window", {
+      configurable: true,
+      value: {},
+      writable: true,
+    });
+    try {
+      await expect(startTelegramMiniAppAutoLogin()).resolves.toBe(false);
+    } finally {
+      Object.defineProperty(globalThis, "window", {
+        configurable: true,
+        value: previous,
+        writable: true,
+      });
+    }
+  });
+
   it("readTelegramMiniAppInitData > given a launch fragment > then it returns the raw initData verbatim", () => {
     expect(readTelegramMiniAppInitData(LAUNCH_HREF)).toBe(RAW_INIT_DATA);
   });

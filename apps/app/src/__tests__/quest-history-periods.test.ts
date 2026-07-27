@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   QUEST_HISTORY_MONTH_COUNT,
   QUEST_HISTORY_ROUND_PERIOD_ID,
+  formatQuestDaysLeft,
   formatQuestPeriodRange,
   questHistoryPeriodOptions,
   questMonthWindow,
@@ -25,6 +26,24 @@ describe("questMonthWindow", () => {
       startPath: "2026-02-01",
       endPath: "2026-02-28",
     });
+  });
+});
+
+describe("formatQuestDaysLeft", () => {
+  it("formatQuestDaysLeft > given days remaining in the round > then it names the count", () => {
+    expect(
+      formatQuestDaysLeft("2026-03-31", new Date("2026-03-27T12:00:00.000Z")),
+    ).toBe("4 days left in this round");
+    expect(
+      formatQuestDaysLeft("2026-03-28", new Date("2026-03-27T12:00:00.000Z")),
+    ).toBe("1 day left in this round");
+  });
+
+  it("formatQuestDaysLeft > given an ended or unknown window > then it stays honest", () => {
+    expect(
+      formatQuestDaysLeft("2026-03-01", new Date("2026-03-27T12:00:00.000Z")),
+    ).toBe("This round has ended");
+    expect(formatQuestDaysLeft("nope", new Date())).toBeNull();
   });
 });
 

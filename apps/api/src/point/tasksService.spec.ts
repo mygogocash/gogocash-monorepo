@@ -54,6 +54,9 @@ describe('Point TasksService legacy purchase writer', () => {
     notifications = {
       dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
     };
+    const analytics = {
+      capture: jest.fn().mockResolvedValue(undefined),
+    };
     service = new TasksService(
       pointService as never,
       conversionModel as never,
@@ -61,6 +64,7 @@ describe('Point TasksService legacy purchase writer', () => {
       feeRateModel as never,
       referralPayoutModel as never,
       notifications as never,
+      analytics as never,
     );
   });
 
@@ -220,6 +224,7 @@ describe('Point TasksService legacy purchase writer', () => {
         feeRateModel as never,
         referralPayoutModel as never,
         notifications as never,
+        { capture: jest.fn().mockResolvedValue(undefined) } as never,
       );
       conversionModel.find.mockReturnValue({
         lean: jest.fn().mockResolvedValue([conversion]),

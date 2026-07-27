@@ -97,6 +97,32 @@ export interface QuestTaskDeeplinkSummaryResponse {
   data: QuestTaskDeeplinkSummary[];
 }
 
+/** Per-task first-party click/view insights from GET /point/quest-tasks/:id/insights */
+export interface QuestTaskInsightRow {
+  taskKey: string;
+  taskType: string | null;
+  clicks: number;
+  clickPeople: number;
+  clickPeopleAuthed: number;
+  views: number;
+  viewPeople: number;
+  clickThroughRatePct: number | null;
+}
+
+export interface QuestTaskInsightsTotals {
+  clicks: number;
+  clickPeople: number;
+  clickPeopleAuthed: number;
+  views: number;
+  viewPeople: number;
+  clickThroughRatePct: number | null;
+}
+
+export interface QuestTaskInsightsResponse {
+  tasks: QuestTaskInsightRow[];
+  totals: QuestTaskInsightsTotals;
+}
+
 export type QuestEffectiveTaskCatalogSource =
   "canonical" | "legacy_compatibility" | "none";
 

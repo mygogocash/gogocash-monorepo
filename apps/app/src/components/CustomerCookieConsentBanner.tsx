@@ -7,14 +7,12 @@ import { webCookieConsentBanner } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
-  getOrCreateConsentId,
   readCookieConsentDismissed,
   readCookieConsentDismissedSync,
+  recordConsentDecision,
   writeAnalyticsConsent,
   writeCookieConsentDismissed,
 } from "@mobile/pdpa/cookieConsentStorage";
-import { recordCookieConsent } from "@mobile/pdpa/api";
-import { getMobileEnv } from "@mobile/config/env";
 import { motion } from "@mobile/theme/motion";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -79,9 +77,7 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
     void (async () => {
       let recorded = false;
       try {
-        const consentId = await getOrCreateConsentId();
-        recorded = await recordCookieConsent(getMobileEnv().apiUrl, {
-          consentId,
+        recorded = await recordConsentDecision({
           method: "IN_APP_ONBOARDING",
           purposes: [
             {
@@ -102,18 +98,44 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
       if (recorded) {
         // PDPA: persist the analytics grant so PostHog may initialize on the
         // next app load (see createPostHogClient's fail-closed gate).
-        await writeAnalyticsConsent(true);
+        // skipRemote: the audit row was just written above.
+        await writeAnalyticsConsent(true, { skipRemote: true });
         dismissCookieBanner();
       }
     })();
   }, [dismissCookieBanner]);
 
   const openCookieSettings = useCallback(() => {
-    // PDPA: "Cookie settings" is the decline path — it must actually opt the
-    // visitor OUT of analytics, not merely dismiss the banner and navigate.
-    void writeAnalyticsConsent(false);
-    dismissCookieBanner();
-    router.push("/privacy-center");
+    // PDPA: "Cookie settings" is the decline path — it must POST a deny
+    // decision (not accept-only), opt the visitor OUT of analytics, then
+    // navigate. Dismissal stays server-gated, matching the accept path.
+    void (async () => {
+      let recorded = false;
+      try {
+        recorded = await recordConsentDecision({
+          method: "IN_APP_ONBOARDING",
+          purposes: [
+            {
+              consentText: "Essential cashback & contract — banner decline",
+              granted: true,
+              purposeCode: "CASHBACK_TRACKING",
+            },
+            {
+              consentText: "Product analytics — banner decline",
+              granted: false,
+              purposeCode: "ANALYTICS_TRACKING",
+            },
+          ],
+        });
+      } catch {
+        recorded = false;
+      }
+      if (recorded) {
+        await writeAnalyticsConsent(false, { skipRemote: true });
+        dismissCookieBanner();
+        router.push("/privacy-center");
+      }
+    })();
   }, [dismissCookieBanner, router]);
 
   const openPrivacyPolicy = useCallback(() => {

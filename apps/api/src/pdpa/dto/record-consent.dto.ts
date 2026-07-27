@@ -1,5 +1,9 @@
 import { Type } from 'class-transformer';
 import {
+  CONSENT_PURPOSES,
+  LEGACY_PURPOSE_CODE_MAP,
+} from '@gogocash/analytics-schema';
+import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
@@ -11,9 +15,16 @@ import {
   ValidateNested,
 } from 'class-validator';
 
+/** Canonical ConsentPurpose values plus legacy banner/API codes. */
+const ACCEPTED_PURPOSE_CODES = [
+  ...CONSENT_PURPOSES,
+  ...Object.keys(LEGACY_PURPOSE_CODE_MAP),
+];
+
 export class ConsentPurposeDto {
   @IsString()
   @MaxLength(120)
+  @IsIn(ACCEPTED_PURPOSE_CODES)
   purposeCode: string;
 
   @IsBoolean()

@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
+import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { NotificationModule } from 'src/notification/notification.module';
 import { QUEST_TASK_STATE_INSPECTOR } from 'src/point/quest-task.contract';
@@ -70,6 +71,7 @@ import {
     // quest.points_earned email. Optional means a missing import fails SILENTLY
     // (no emails, no error), so notification.module.spec asserts it is here.
     NotificationModule,
+    AnalyticsModule,
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },

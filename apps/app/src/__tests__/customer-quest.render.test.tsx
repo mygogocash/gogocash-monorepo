@@ -17,6 +17,21 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+// bus.ts reads expo-constants for super-properties when quest telemetry mounts.
+vi.mock("expo-constants", () => ({
+  default: {
+    expoConfig: {
+      version: "1.0.0",
+      ios: { buildNumber: "1" },
+      android: { versionCode: 1 },
+    },
+  },
+}));
+
+vi.mock("@mobile/api/questTaskAnalytics", () => ({
+  recordQuestTaskActivity: vi.fn().mockResolvedValue(true),
+}));
+
 // Quest definitions come from the public catalog; authenticated progress is merged into those
 // definitions by quest_id + task_key rather than rendered as a second list.
 type QuestRowLike = Record<string, unknown> & { key: string };
@@ -25,6 +40,12 @@ type HookResultLike = {
   retry: () => void;
   rows: QuestRowLike[];
   status: "error" | "loading" | "ready";
+};
+
+type CatalogHookResultLike = HookResultLike & {
+  catalogSource: "canonical";
+  configRevision: number;
+  questId: string | null;
 };
 
 const PERSONAL_ROWS: QuestRowLike[] = [
@@ -167,8 +188,16 @@ const ready = (rows: QuestRowLike[]): HookResultLike => ({
   status: "ready",
 });
 
+const readyCatalog = (rows: QuestRowLike[]): CatalogHookResultLike => ({
+  ...ready(rows),
+  catalogSource: "canonical",
+  configRevision: 0,
+  questId:
+    typeof rows[0]?.questId === "string" ? String(rows[0].questId) : "quest",
+});
+
 let progressState: HookResultLike;
-let catalogState: HookResultLike;
+let catalogState: CatalogHookResultLike;
 
 vi.mock("@mobile/quest/questTaskResource", () => ({
   mergeQuestTaskCatalogProgress: (
@@ -232,7 +261,7 @@ function renderQuest(props?: { history?: boolean }) {
 }
 
 beforeEach(() => {
-  catalogState = ready(CATALOG_ROWS);
+  catalogState = readyCatalog(CATALOG_ROWS);
   progressState = ready(PERSONAL_ROWS);
 });
 
@@ -295,7 +324,8 @@ describe("CustomerQuestScreen (render)", () => {
   });
 
   it("shows an explicit empty state when the catalog has no active tasks", () => {
-    catalogState = ready([]);
+    catalogState = readyCatalog([]);
+    catalogState.questId = null;
     progressState = ready([]);
     renderQuest();
     fireEvent.click(screen.getByText("Task"));
@@ -307,16 +337,18 @@ describe("CustomerQuestScreen (render)", () => {
     expect(() => renderQuest({ history: true })).not.toThrow();
   });
 
-  it("renders the quest history leaderboard + month-over-month insight sections", () => {
+  it("renders the quest history leaderboard + honest empty rewards (no fabricated insight)", () => {
     renderQuest({ history: true });
     expect(screen.getByText("How shoppers rank")).toBeTruthy();
-    expect(screen.getByText("A quick read on your months")).toBeTruthy();
+    expect(screen.queryByText("A quick read on your months")).toBeNull();
     expect(screen.getByText("Which period do you want to see?")).toBeTruthy();
-    // Populated mock data (web parity mock mode): a reward row renders.
-    expect(screen.getByText("March top-10 bonus")).toBeTruthy();
-    // Leaderboard mock: the current user row + per-row View buttons render.
-    expect(screen.getByText("Demo S...hopper")).toBeTruthy();
-    expect(screen.getAllByText("View").length).toBeGreaterThan(0);
+    // Closed-quest rewards API is not wired — show the real empty-rewards copy.
+    expect(
+      screen.getByText(
+        "No bonuses yet—complete quest tasks during a round to unlock extra points and perks.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("March top-10 bonus")).toBeNull();
   });
 });
 

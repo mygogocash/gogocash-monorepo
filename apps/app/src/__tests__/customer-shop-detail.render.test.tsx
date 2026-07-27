@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Linking } from "react-native";
 
 const couponRedirectMocks = vi.hoisted(() => ({
@@ -139,6 +139,11 @@ vi.mock("@mobile/account/customerAccountResource", async (importOriginal) => {
   };
 });
 
+import {
+  _resetAnalyticsAmbientForTesting,
+  registerAnalyticsAdapter,
+  unregisterAnalyticsAdapter,
+} from "@mobile/analytics/bus";
 import { ToastProvider } from "@mobile/components/Toast";
 import { ShopCouponDeals } from "@mobile/components/shop/ShopCouponDeals";
 import {
@@ -146,6 +151,10 @@ import {
   resetPendingShopNowIntentForTests,
 } from "@mobile/auth/shopNowIntent";
 import { getMobileEnv } from "@mobile/config/env";
+import {
+  writeGranularConsent,
+  _resetConsentCacheForTesting,
+} from "@mobile/pdpa/cookieConsentStorage";
 import { CustomerShopDetailScreen } from "@mobile/screens/CustomerShopDetailScreen";
 
 // Wave B (B4 — discovery cluster) per-screen UX adoption for the merchant/SHOP DETAIL
@@ -749,6 +758,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         ToastProvider,
         {},
         createElement(ShopCouponDeals, {
+          brandId: "shop-1",
           coupons: [coupon],
           emptySubtitle: "No coupons",
           emptyTitle: "No coupons",
@@ -799,6 +809,7 @@ describe("CustomerShopDetailScreen (render)", () => {
         ToastProvider,
         {},
         createElement(ShopCouponDeals, {
+          brandId: "shop-1",
           coupons: [coupon],
           emptySubtitle: "No coupons",
           emptyTitle: "No coupons",
@@ -1108,5 +1119,171 @@ describe("CustomerShopDetailScreen — Wave B foundations adopted (source signal
     // Caption/ink treatment now comes from the shared compact BrandCard.
     expect(shopSource).toContain("<BrandCard");
     expect(shopSource).not.toContain("relatedCashbackCaption");
+  });
+});
+
+describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
+  const capture = vi.fn();
+
+  beforeEach(async () => {
+    vi.restoreAllMocks();
+    capture.mockReset();
+    _resetConsentCacheForTesting();
+    _resetAnalyticsAmbientForTesting();
+    unregisterAnalyticsAdapter("PH");
+    registerAnalyticsAdapter({
+      name: "PH",
+      track: (event, props) => {
+        capture(event, props);
+      },
+    });
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      new Response(JSON.stringify({ recorded: true }), { status: 200 }),
+    );
+    await writeGranularConsent({ product_analytics: true });
+
+    couponRedirectMocks.auth.isAuthed = true;
+    couponRedirectMocks.auth.ready = true;
+    couponRedirectMocks.session.current = { access_token: "backend-jwt" };
+    couponRedirectMocks.mintUserTrackingLink.mockReset();
+    couponRedirectMocks.registerXtraClick.mockReset();
+    couponRedirectMocks.registerXtraClick.mockResolvedValue(true);
+    couponRedirectMocks.mintUserTrackingLink.mockResolvedValue(
+      "https://attributed.example/user-shop-link",
+    );
+    couponRedirectMocks.routerPush.mockReset();
+    resetPendingShopNowIntentForTests();
+    merchantResourceState.data = null;
+    merchantResourceState.status = "ready";
+    merchantResourceState.source = "fixtures";
+    couponResourceState.data = null;
+    couponResourceState.status = "empty";
+    couponResourceState.source = "fixtures";
+  });
+
+  afterEach(() => {
+    unregisterAnalyticsAdapter("PH");
+  });
+
+  it("Shop Now > authed mint success > started + deeplink_generated + opened", async () => {
+    merchantResourceState.data = {
+      _id: "merchant-analytics-ok",
+      merchant_id: 7339,
+      offer_name: "Analytics Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Analytics Merchant" }),
+    );
+
+    await waitFor(() => {
+      expect(
+        capture.mock.calls.some(
+          (call) => call[0] === "cashback_activation_started",
+        ),
+      ).toBe(true);
+      expect(
+        capture.mock.calls.some(
+          (call) => call[0] === "affiliate_deeplink_generated",
+        ),
+      ).toBe(true);
+      expect(
+        capture.mock.calls.some((call) => call[0] === "affiliate_link_opened"),
+      ).toBe(true);
+    });
+
+    const started = capture.mock.calls.find(
+      (call) => call[0] === "cashback_activation_started",
+    );
+    expect(started?.[1]).toMatchObject({
+      brand_id: "merchant-analytics-ok",
+      offer_id: "339",
+      source_section: "shop_detail",
+    });
+    const generated = capture.mock.calls.find(
+      (call) => call[0] === "affiliate_deeplink_generated",
+    );
+    expect(generated?.[1]).toMatchObject({
+      brand_id: "merchant-analytics-ok",
+      source_flow: "shop_detail",
+      link_type: "minted",
+    });
+    expect(typeof generated?.[1].generation_ms).toBe("number");
+  });
+
+  it("Shop Now > guest login detour > started + abandoned, no open", async () => {
+    couponRedirectMocks.auth.isAuthed = false;
+    couponRedirectMocks.session.current = null;
+    merchantResourceState.data = {
+      _id: "merchant-analytics-guest",
+      merchant_id: 7339,
+      offer_name: "Guest Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Guest Merchant" }),
+    );
+
+    expect(
+      capture.mock.calls.some(
+        (call) => call[0] === "cashback_activation_started",
+      ),
+    ).toBe(true);
+    expect(
+      capture.mock.calls.some(
+        (call) =>
+          call[0] === "cashback_activation_abandoned" &&
+          call[1].last_stage === "login_required",
+      ),
+    ).toBe(true);
+    expect(couponRedirectMocks.routerPush).toHaveBeenCalled();
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(
+      capture.mock.calls.some((call) => call[0] === "affiliate_link_opened"),
+    ).toBe(false);
+  });
+
+  it("Shop Now > mint fallback > affiliate_link_failed with mint stage", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      async ({ onFallback }: { onFallback?: (reason: string) => void }) => {
+        onFallback?.("timeout");
+        return null;
+      },
+    );
+    merchantResourceState.data = {
+      _id: "merchant-analytics-fail",
+      merchant_id: 7339,
+      offer_name: "Fallback Analytics",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Fallback Analytics" }),
+    );
+
+    await waitFor(() => {
+      expect(
+        capture.mock.calls.some(
+          (call) =>
+            call[0] === "affiliate_link_failed" &&
+            call[1].failure_stage === "mint" &&
+            call[1].failure_reason === "timeout",
+        ),
+      ).toBe(true);
+    });
   });
 });

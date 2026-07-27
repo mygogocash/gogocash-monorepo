@@ -2,29 +2,50 @@ import { createElement } from "react";
 import { render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { MobileSession } from "@mobile/auth/session";
+vi.mock("expo-constants", () => ({
+  default: {
+    expoConfig: {
+      version: "1.0.0",
+      ios: { buildNumber: "1" },
+      android: { versionCode: 1 },
+    },
+  },
+}));
 
-// Behavioral render coverage for the client identity bridge (Phase B). The bridge
-// must call posthog.identify(user._id, safeProps) once a session becomes
+import {
+  _resetAnalyticsAmbientForTesting,
+  registerAnalyticsAdapter,
+  unregisterAnalyticsAdapter,
+} from "@mobile/analytics/bus";
+import type { MobileSession } from "@mobile/auth/session";
+import type { GranularConsent } from "@mobile/pdpa/cookieConsentStorage";
+
+// Behavioral render coverage for the client identity bridge. The bridge must
+// call adapter.identify(user._id, safeProps) once a session becomes
 // authenticated (so client + server events stitch onto the same person) and
-// posthog.reset() on sign-out. Nothing calls identify today, so this is RED first.
-//
-// We inject a spy analytics client via useAnalytics, and drive the session via a
-// mutable snapshot the mocked useMobileSessionSnapshot reads. useLocale resolves
-// through the LocaleProvider the render harness always mounts (locale "en").
+// adapter.reset() on sign-out. D2: identify/reset go through the bus.
 
 const identify = vi.fn();
 const reset = vi.fn();
 const capture = vi.fn();
 
 let currentSession: MobileSession | null = null;
-
-vi.mock("@mobile/analytics/useAnalytics", () => ({
-  useAnalytics: () => ({ capture, identify, reset }),
-}));
+let mockConsent: GranularConsent = {
+  essential: true,
+  product_analytics: true,
+  session_replay: false,
+  marketing_analytics: false,
+};
 
 vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
   useMobileSessionSnapshot: () => currentSession,
+}));
+
+vi.mock("@mobile/pdpa/consentStore", () => ({
+  useConsentStore: () => ({
+    consent: mockConsent,
+    updateConsent: vi.fn(),
+  }),
 }));
 
 async function loadBridge() {
@@ -45,10 +66,31 @@ describe("AnalyticsIdentityBridge (render)", () => {
     identify.mockClear();
     reset.mockClear();
     capture.mockClear();
+    _resetAnalyticsAmbientForTesting();
+    unregisterAnalyticsAdapter("PH");
+    registerAnalyticsAdapter({
+      name: "PH",
+      track: (event, props) => {
+        capture(event, props);
+      },
+      identify: (id, traits) => {
+        identify(id, traits);
+      },
+      reset: () => {
+        reset();
+      },
+    });
     currentSession = null;
+    mockConsent = {
+      essential: true,
+      product_analytics: true,
+      session_replay: false,
+      marketing_analytics: false,
+    };
   });
 
   afterEach(() => {
+    unregisterAnalyticsAdapter("PH");
     currentSession = null;
   });
 
@@ -100,6 +142,41 @@ describe("AnalyticsIdentityBridge (render)", () => {
     rerender(createElement(AnalyticsIdentityBridge));
 
     expect(reset).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it("clears the identify latch on product_analytics false→true and re-identifies", async () => {
+    mockConsent = {
+      essential: true,
+      product_analytics: false,
+      session_replay: false,
+      marketing_analytics: false,
+    };
+    currentSession = authedSession;
+    const AnalyticsIdentityBridge = await loadBridge();
+    const { rerender, unmount } = render(createElement(AnalyticsIdentityBridge));
+    expect(identify).toHaveBeenCalledTimes(1);
+
+    // Same session, still no consent — latch holds; no second identify.
+    rerender(createElement(AnalyticsIdentityBridge));
+    expect(identify).toHaveBeenCalledTimes(1);
+
+    // Granting consent while sitting still must re-identify (A2 / D3).
+    mockConsent = {
+      essential: true,
+      product_analytics: true,
+      session_replay: false,
+      marketing_analytics: false,
+    };
+    rerender(createElement(AnalyticsIdentityBridge));
+    expect(identify).toHaveBeenCalledTimes(2);
+    expect(identify).toHaveBeenLastCalledWith("65f0c0ffee1234567890abcd", {
+      region: "TH",
+      locale: "en",
+      login_state: "authenticated",
+      platform: "mobile",
+      auth_flow: "login",
+    });
     unmount();
   });
 });

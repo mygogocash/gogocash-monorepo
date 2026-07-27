@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { Linking } from "react-native";
 
+import {
+  trackAffiliateDeeplinkGenerated,
+  trackAffiliateLinkFailed,
+  trackAffiliateLinkOpened,
+} from "@mobile/analytics/events";
 import { mintUserTrackingLink } from "@mobile/api/affiliateDeeplink";
 import {
   fetchGoLinkPreview,
@@ -14,6 +19,13 @@ import {
   type GoLinkOfferLike,
 } from "@mobile/features/golinkResolve";
 import { useRegion } from "@mobile/i18n/LocaleProvider";
+
+function goLinkBrandId(offer: GoLinkOfferLike): string {
+  if (typeof offer._id === "string" && offer._id) return offer._id;
+  if (offer.offer_id != null) return String(offer.offer_id);
+  if (offer.merchant_id != null) return String(offer.merchant_id);
+  return "unknown";
+}
 
 export type GoLinkResolutionState = {
   offer: GoLinkOfferLike | null;
@@ -111,7 +123,10 @@ export async function openGoLinkTracked(
   pastedUrl: string,
   { accessToken, apiUrl }: { accessToken: string | undefined; apiUrl: string },
 ): Promise<void> {
+  const brandId = goLinkBrandId(offer);
+  const openStartedAt = Date.now();
   const fallback = buildGoLinkTrackingUrl(offer.tracking_link ?? "", pastedUrl);
+  const mintStartedAt = Date.now();
   const minted = await mintUserTrackingLink({
     accessToken,
     apiUrl,
@@ -124,6 +139,11 @@ export async function openGoLinkTracked(
     // @sentry/react-native the way vitest.render.config.ts does. A static
     // import here would crash that test outside a render harness.
     onFallback: (reason) => {
+      trackAffiliateLinkFailed(null, {
+        brandId,
+        failureStage: "mint",
+        failureReason: reason,
+      });
       void import("@mobile/observability/client")
         .then(({ captureHandledException }) =>
           captureHandledException(
@@ -137,8 +157,38 @@ export async function openGoLinkTracked(
         .catch(() => undefined);
     },
   });
+  if (minted) {
+    trackAffiliateDeeplinkGenerated(null, {
+      brandId,
+      offerId: offer.offer_id,
+      merchantId: offer.merchant_id,
+      linkType: "minted",
+      generationMs: Date.now() - mintStartedAt,
+      sourceFlow: "golink",
+    });
+  }
   const target = minted ? buildGoLinkTrackingUrl(minted, pastedUrl) : fallback;
   const safeTarget = safeHttpUrl(target);
-  if (!safeTarget) return;
-  await Linking.openURL(safeTarget).catch(() => undefined);
+  if (!safeTarget) {
+    trackAffiliateLinkFailed(null, {
+      brandId,
+      failureStage: "open",
+      failureReason: "invalid_url",
+    });
+    return;
+  }
+  try {
+    await Linking.openURL(safeTarget);
+    trackAffiliateLinkOpened(null, {
+      brandId,
+      openMethod: "external",
+      timeToOpenMs: Date.now() - openStartedAt,
+    });
+  } catch {
+    trackAffiliateLinkFailed(null, {
+      brandId,
+      failureStage: "open",
+      failureReason: "open_url_failed",
+    });
+  }
 }

@@ -56,6 +56,29 @@ server {
         try_files  $uri =404;
     }
 
+    # PostHog first-party reverse proxy (same-origin /ingest).
+    # Trailing slash on proxy_pass strips the matched /ingest… prefix.
+    # Host + SNI must match the upstream — PostHog returns 401 otherwise.
+    # Not on the NestJS API: that would turn an authenticated business API into
+    # an open relay and make every PostHog outage look like an API outage.
+    location ^~ /ingest/static/ {
+        proxy_pass https://us-assets.i.posthog.com/static/;
+        proxy_set_header Host us-assets.i.posthog.com;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_ssl_server_name on;
+        proxy_ssl_name us-assets.i.posthog.com;
+        client_max_body_size 64m;
+    }
+
+    location ^~ /ingest/ {
+        proxy_pass https://us.i.posthog.com/;
+        proxy_set_header Host us.i.posthog.com;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_ssl_server_name on;
+        proxy_ssl_name us.i.posthog.com;
+        client_max_body_size 64m;
+    }
+
     # expo-router web export emits per-route index.html files (e.g. /home/index.html)
     # plus a root index.html. Serve the file, then the directory's index.html, then
     # fall back to the SPA shell so client-side routes resolve on hard refresh.

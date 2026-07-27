@@ -10,6 +10,7 @@ import {
 import { Platform } from "react-native";
 import { IntlProvider } from "react-intl";
 
+import { setAnalyticsLocale } from "@mobile/analytics/analyticsAmbient";
 import { detectDeviceRegion } from "@mobile/i18n/detectDeviceRegion";
 import { DEFAULT_LOCALE, isSupportedLocale, type Locale, resolveLocale } from "@mobile/i18n/locales";
 import { readStoredLocale, readStoredLocaleSync, writeStoredLocale } from "@mobile/i18n/localeStorage";
@@ -143,6 +144,10 @@ export function LocaleProvider({ children }: PropsWithChildren) {
   if (value === null) {
     return null;
   }
+
+  // Sync bus ambient locale before children mount/effects so page_view super
+  // properties never ship the hardcoded "en" default (D1).
+  setAnalyticsLocale(value.locale);
 
   return (
     <LocaleContext.Provider value={value}>

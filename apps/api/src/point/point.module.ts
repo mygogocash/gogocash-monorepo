@@ -48,6 +48,15 @@ import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.se
 import { QuestRevisionService } from './quest-revision.service';
 import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard';
+import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import {
+  QuestTaskActivity,
+  QuestTaskActivitySchema,
+} from './schemas/quest-task-activity.schema';
+import { QuestTaskInsightsService } from './quest-task-insights.service';
+import { QuestTaskInsightsController } from './quest-task-insights.controller';
 
 @Module({
   imports: [
@@ -68,6 +77,7 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
       { name: Conversion.name, schema: ConversionSchema },
       { name: FeeRate.name, schema: FeeRateSchema },
       { name: Quest.name, schema: QuestSchema },
+      { name: QuestTaskActivity.name, schema: QuestTaskActivitySchema },
       { name: MembershipTier.name, schema: MembershipTierSchema },
       { name: SocialReward.name, schema: SocialRewardSchema },
       { name: ReferralPayout.name, schema: ReferralPayoutSchema },
@@ -78,7 +88,7 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
       { name: QuestMediaCleanup.name, schema: QuestMediaCleanupSchema },
     ]),
   ],
-  controllers: [PointController],
+  controllers: [PointController, QuestTaskInsightsController],
   // InvolveService removed: the point cron's only reference to it was
   // fully commented-out dead code, so the provider (and its injection into
   // TasksService) was vestigial.
@@ -93,7 +103,13 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
     QuestEconomicMutationPolicy,
     QuestRevisionPreflightService,
     QuestRevisionService,
+    QuestTaskInsightsService,
     RateLimitGuard,
+    // FirebaseAuthGuard is required so OptionalFirebaseAuthGuard can compose it;
+    // User + JwtService deps are already registered above.
+    FirebaseAuthGuard,
+    OptionalFirebaseAuthGuard,
+    AuthAdminGuard,
   ],
   exports: [PointService],
 })

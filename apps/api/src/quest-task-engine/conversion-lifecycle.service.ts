@@ -1,9 +1,14 @@
 import { createHash } from 'node:crypto';
 
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model } from 'mongoose';
-import { enrichConversionWithUserId } from 'src/withdraw/conversion-user-id.util';
+import { amountBand } from '@gogocash/analytics-schema';
+import { AnalyticsService } from 'src/analytics/analytics.service';
+import {
+  enrichConversionWithUserId,
+  parseUserIdFromAffSub1,
+} from 'src/withdraw/conversion-user-id.util';
 import {
   Conversion,
   ConversionDocument,
@@ -52,10 +57,19 @@ export type ConversionLifecycleOutcome = {
     | 'quarantined'
     | 'excluded_synthetic';
   event_type?: string;
+  from_status?: string;
+  to_status?: string;
   transition_version?: number;
   source_event_id?: string;
   high_water_version?: number;
 };
+
+const REJECTED_STATUSES = new Set([
+  'rejected',
+  'reversed',
+  'cancelled',
+  'declined',
+]);
 
 type Address = CanonicalConversionAddress;
 
@@ -109,6 +123,7 @@ export class QuestConversionLifecycleService {
     private readonly outboxModel: Model<QuestOutboxDocument>,
     private readonly transactions: QuestTaskTransactionService,
     private readonly revisionFence: QuestRevisionFenceService,
+    @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
   payloadHash(conversion: Record<string, unknown>): string {
@@ -182,7 +197,61 @@ export class QuestConversionLifecycleService {
       await session.endSession();
     }
     if (!outcome) throw new Error('Conversion lifecycle produced no outcome.');
+    // Emit AFTER commit — never inside withTransaction (retries double-fire).
+    this.captureLifecycleAnalytics(conversion, outcome);
     return outcome;
+  }
+
+  private captureLifecycleAnalytics(
+    conversion: Record<string, unknown>,
+    outcome: ConversionLifecycleOutcome,
+  ): void {
+    if (!this.analytics || outcome.outcome !== 'applied') return;
+    const fromStatus = outcome.from_status;
+    const toStatus = outcome.to_status;
+    if (!toStatus) return;
+
+    const affSub =
+      typeof conversion.aff_sub1 === 'string' ? conversion.aff_sub1 : undefined;
+    const userId =
+      conversion.user_id != null
+        ? String(conversion.user_id)
+        : (parseUserIdFromAffSub1(affSub) ?? undefined);
+    if (!userId) return;
+
+    const brandId = String(
+      conversion.merchant_id ?? conversion.offer_id ?? 'unknown',
+    );
+    const network = String(conversion.source ?? 'involve');
+
+    if (fromStatus && fromStatus !== toStatus) {
+      void this.analytics.capture(
+        'conversion_status_changed',
+        { userId, platform: 'api' },
+        {
+          from_status: fromStatus,
+          to_status: toStatus,
+          reason: outcome.event_type,
+        },
+      );
+    }
+
+    if (REJECTED_STATUSES.has(toStatus)) {
+      void this.analytics.capture(
+        'conversion_rejected',
+        { userId, platform: 'api' },
+        {
+          brand_id: brandId,
+          network,
+          rejection_reason: outcome.event_type ?? toStatus,
+          amount_band: amountBand(
+            typeof conversion.payout === 'number'
+              ? conversion.payout
+              : undefined,
+          ),
+        },
+      );
+    }
   }
 
   private snapshot(
@@ -515,6 +584,11 @@ export class QuestConversionLifecycleService {
     return {
       outcome: 'applied',
       event_type: eventType,
+      from_status:
+        lifecycleInitialized && existing
+          ? status(existing.conversion_status)
+          : undefined,
+      to_status: status(current.conversion_status),
       transition_version: version,
       source_event_id: sourceEventId,
       high_water_version: version,

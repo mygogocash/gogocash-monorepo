@@ -125,6 +125,14 @@ export class PointController {
   // Public quest leaderboard. SECURITY (prod-readiness F1): served via the
   // PII-stripped projection so this unauthenticated route cannot leak user
   // email or per-user merchant purchase history.
+  // Rate budget is conservative (120/min) because when CF_EDGE_SECRET is unset
+  // the guard keys on client IP / unknown (spoofable).
+  @UseGuards(RateLimitGuard)
+  @RateLimit({
+    windowMs: 60_000,
+    max: 120,
+    key: 'quest-leaderboard-public',
+  })
   @Get('check-points/:startDate/:endDate')
   addPoint(
     @Param('startDate') startDate: string,
@@ -366,7 +374,8 @@ export class PointController {
     return this.pointService.getQuestEndTRound(startDate, endDate);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 20, key: 'quest-social-claim' })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Patch('quest-social/:type/:action')
@@ -380,7 +389,8 @@ export class PointController {
     return this.pointService.questSocial(id, type, action);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 20, key: 'quest-social-claim' })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Patch('update-quest-social/:id')

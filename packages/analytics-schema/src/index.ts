@@ -2,11 +2,24 @@
  * Customer Intelligence Platform — Unified Event Schema & Taxonomy Definitions
  *
  * Source-consumed (JIT) package shared by apps/app, apps/api, and apps/admin.
- * Erasable TypeScript types and pure constants only (no enums/classes).
+ * Prefer erasable TypeScript types and pure constants (no enums/classes).
+ * Runtime helpers are intentional exceptions: consent purpose normalize and
+ * PDPA-safe amount bands (`consent.ts`, `bands.ts`).
  */
 
-export type ConsentPurpose =
-  "essential" | "product_analytics" | "session_replay" | "marketing_analytics";
+export type {
+  ConsentPurpose,
+} from "./consent.ts";
+export {
+  CONSENT_PURPOSES,
+  LEGACY_PURPOSE_CODE_MAP,
+  LEGITIMATE_INTEREST_EVENTS,
+  normalizeConsentPurpose,
+  purposeCodeAliases,
+} from "./consent.ts";
+export { amountBand, ltvBand, pointsBand, referrerCohortBand } from "./bands.ts";
+
+import type { ConsentPurpose } from "./consent.ts";
 
 export type PlatformType = "web" | "ios" | "android" | "api" | "admin" | "cms";
 
@@ -61,13 +74,8 @@ export interface PersonProperties {
   gototrack_activation_count?: number;
   referral_count?: number;
   referred_by_cohort?: string;
-  // PII (Gated on marketing_analytics purpose, written server-side only)
-  email?: string;
-  phone_e164?: string;
-  full_name?: string;
-  // Pseudonymous
-  email_sha256?: string;
-  phone_sha256?: string;
+  // Intentionally unpopulated (Workstream E / PDPA): never write email,
+  // phone_e164, full_name, username, or their hashes to PostHog person profiles.
 }
 
 /** Group analytics targets */
@@ -239,6 +247,7 @@ export interface ShopClickProps {
   cashback?: string;
   shop_position?: number;
   source_section?: string;
+  is_xtra?: boolean;
 }
 
 export interface SearchOpenProps {
@@ -300,11 +309,14 @@ export interface CashbackActivationStartedProps {
 }
 
 export interface AffiliateDeeplinkGeneratedProps {
-  brand_id: string;
+  brand_id?: string;
+  offer_id?: string | number;
+  merchant_id?: string | number;
   network?: string;
   aff_sub?: string;
   link_type?: string;
   generation_ms?: number;
+  source_flow?: string;
 }
 
 export interface AffiliateLinkOpenedProps {
@@ -343,12 +355,15 @@ export interface StoreReturnDetectedProps {
 
 // Attribution & Earning
 export interface ConversionRecordedProps {
-  brand_id: string;
+  brand_id?: string;
+  offer_id?: string | number;
   network?: string;
   amount_band: string;
   commission_band?: string;
   currency?: string;
   status: string;
+  source?: string;
+  has_user?: boolean;
   days_click_to_conversion?: number;
 }
 
@@ -384,10 +399,19 @@ export interface PointsGrantedProps {
   balance_band_after?: string;
 }
 
+export interface PointsClawedBackProps {
+  points: number;
+  reason?: string;
+  source?: string;
+}
+
 export interface InvolveXtraSyncProps {
-  shops_synced: number;
-  duration_ms: number;
-  error_count: number;
+  source: string;
+  pages: number;
+  fetched: number;
+  upserted: number;
+  skipped: number;
+  soft_deleted: number;
 }
 
 // Quests
@@ -403,6 +427,17 @@ export interface QuestTaskViewedProps {
   task_id: string;
   task_index: number;
   task_type?: string;
+}
+
+export interface QuestTaskClickedProps {
+  quest_id: string;
+  task_id: string;
+  task_index: number;
+  task_type?: string;
+  task_state?: "not_started" | "in_progress" | "completed" | "compensated";
+  has_destination?: boolean;
+  source_section?: string;
+  config_revision?: number;
 }
 
 export interface QuestTaskCompletedProps {
@@ -522,11 +557,18 @@ export interface GoGoTrackMerchantDetectedProps {
 export interface GoGoTrackActivationCompletedProps {
   merchant_id: string;
   elapsed_ms?: number;
+  offer_id?: string | number;
+  network_merchant_id?: string | number;
+  source?: string;
+  activation_event_id?: string;
+  conversation_id?: string;
 }
 
 export interface GoGoTrackAgentMerchantMatchedProps {
-  merchant_id: string;
+  merchant_id?: string;
   match_confidence?: number;
+  matched?: boolean;
+  conversation_id?: string;
 }
 
 export interface GoGoTrackDisabledProps {
@@ -640,7 +682,7 @@ export interface ErrorScreenShownProps {
 export interface RetryAttemptedProps {
   action_type: string;
   attempt_number: number;
-  succeeded: boolean;
+  succeeded?: boolean;
 }
 
 export interface StuckStateDetectedProps {
@@ -754,11 +796,13 @@ export interface EventPayloadMap {
   conversion_orphaned: ConversionOrphanedProps;
   missing_conversion_reported: MissingConversionReportedProps;
   points_granted: PointsGrantedProps;
+  points_clawed_back: PointsClawedBackProps;
   involve_xtra_sync: InvolveXtraSyncProps;
 
   // Quests
   quest_started: QuestStartedProps;
   quest_task_viewed: QuestTaskViewedProps;
+  quest_task_clicked: QuestTaskClickedProps;
   quest_task_completed: QuestTaskCompletedProps;
   quest_task_failed: QuestTaskFailedProps;
   quest_completed: QuestCompletedProps;
@@ -917,10 +961,12 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   conversion_orphaned: ["PH"],
   missing_conversion_reported: ["PH"],
   points_granted: ["PH"],
+  points_clawed_back: ["PH"],
   involve_xtra_sync: ["PH"],
 
   quest_started: ["PH", "GA"],
   quest_task_viewed: ["PH"],
+  quest_task_clicked: ["PH"],
   quest_task_completed: ["PH"],
   quest_task_failed: ["PH"],
   quest_completed: ["PH", "GA"],
@@ -1342,6 +1388,13 @@ export const EVENT_METADATA: Record<EventName, EventMetadata> = {
     owner: "gamification",
     description: "Points added to account",
   },
+  points_clawed_back: {
+    source: "server",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "gamification",
+    description: "Points removed from account (compensating ledger)",
+  },
   involve_xtra_sync: {
     source: "server",
     destinations: ["PH"],
@@ -1363,6 +1416,13 @@ export const EVENT_METADATA: Record<EventName, EventMetadata> = {
     pii: "none",
     owner: "gamification",
     description: "Quest step details opened",
+  },
+  quest_task_clicked: {
+    source: "client",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "gamification",
+    description: "Quest task row tapped",
   },
   quest_task_completed: {
     source: "server",

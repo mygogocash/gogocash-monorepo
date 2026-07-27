@@ -11,6 +11,7 @@ import type {
   QuestRewardSavePayload,
   QuestTaskConfigSavePayload,
   QuestTaskDeeplinkSummaryResponse,
+  QuestTaskInsightsResponse,
   ResponseQuestDate,
 } from "@/types/quest";
 
@@ -21,6 +22,8 @@ export const questManagementCapabilitiesQueryKey = [
 ] as const;
 export const questTaskDeeplinkSummaryQueryKey = (questId: string) =>
   ["quest", questId, "task-deeplinks"] as const;
+export const questTaskInsightsQueryKey = (questId: string) =>
+  ["quest", questId, "task-insights"] as const;
 export const questLeaderboardQueryKey = (questId: string) =>
   ["quest", questId, "leaderboard"] as const;
 export const questEffectiveTasksQueryKey = (questId: string) =>
@@ -108,6 +111,22 @@ export async function fetchQuestTaskDeeplinkSummary(
 ): Promise<QuestTaskDeeplinkSummaryResponse> {
   const { data } = await client.get<QuestTaskDeeplinkSummaryResponse>(
     `/point/admin-quest/${questId}/task-deeplinks`,
+  );
+  return data;
+}
+
+export async function fetchQuestTaskInsights(
+  questId: string,
+  range?: { from?: string; to?: string },
+): Promise<QuestTaskInsightsResponse> {
+  const { data } = await client.get<QuestTaskInsightsResponse>(
+    `/point/quest-tasks/${encodeURIComponent(questId)}/insights`,
+    {
+      params: {
+        ...(range?.from ? { from: range.from } : {}),
+        ...(range?.to ? { to: range.to } : {}),
+      },
+    },
   );
   return data;
 }

@@ -1,0 +1,292 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("expo-constants", () => ({
+  default: {
+    expoConfig: {
+      version: "1.0.0",
+      ios: { buildNumber: "1" },
+      android: { versionCode: 1 },
+    },
+  },
+}));
+
+const { openURL } = vi.hoisted(() => ({
+  openURL: vi.fn(async () => undefined),
+}));
+
+vi.mock("react-native", () => ({
+  Linking: { openURL },
+  Platform: { OS: "web", select: (spec: { web?: unknown; default?: unknown }) =>
+    spec.web ?? spec.default,
+  },
+}));
+
+const { mintUserTrackingLink } = vi.hoisted(() => ({
+  mintUserTrackingLink: vi.fn(),
+}));
+
+vi.mock("@mobile/api/affiliateDeeplink", () => ({
+  mintUserTrackingLink,
+}));
+
+import {
+  ANALYTICS_EVENTS,
+  trackAffiliateDeeplinkGenerated,
+  trackAffiliateLinkFailed,
+  trackAffiliateLinkOpened,
+  trackCashbackActivationAbandoned,
+  trackCashbackActivationStarted,
+  trackXtraShopClick,
+} from "@mobile/analytics/events";
+import {
+  _resetAnalyticsAmbientForTesting,
+  registerAnalyticsAdapter,
+  unregisterAnalyticsAdapter,
+} from "@mobile/analytics/bus";
+import { openGoLinkTracked } from "@mobile/features/useGoLinkResolution";
+import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
+import {
+  writeGranularConsent,
+  _resetConsentCacheForTesting,
+} from "@mobile/pdpa/cookieConsentStorage";
+
+function makeAdapter() {
+  const capture = vi.fn();
+  registerAnalyticsAdapter({
+    name: "PH",
+    track: (event, props) => {
+      capture(event, props);
+    },
+  });
+  return { capture };
+}
+
+describe("D9 affiliate click-out helpers", () => {
+  beforeEach(async () => {
+    _resetConsentCacheForTesting();
+    _resetAnalyticsAmbientForTesting();
+    unregisterAnalyticsAdapter("PH");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ recorded: true }), { status: 200 })),
+    );
+    await writeGranularConsent({ product_analytics: true });
+  });
+
+  afterEach(() => {
+    unregisterAnalyticsAdapter("PH");
+    vi.unstubAllGlobals();
+  });
+
+  it("declares affiliate click-out schema event names", () => {
+    expect(ANALYTICS_EVENTS.cashbackActivationStarted).toBe(
+      "cashback_activation_started",
+    );
+    expect(ANALYTICS_EVENTS.cashbackActivationAbandoned).toBe(
+      "cashback_activation_abandoned",
+    );
+    expect(ANALYTICS_EVENTS.affiliateDeeplinkGenerated).toBe(
+      "affiliate_deeplink_generated",
+    );
+    expect(ANALYTICS_EVENTS.affiliateLinkOpened).toBe("affiliate_link_opened");
+    expect(ANALYTICS_EVENTS.affiliateLinkFailed).toBe("affiliate_link_failed");
+  });
+
+  it("trackCashbackActivationStarted > emits brand/offer/rate props", () => {
+    const { capture } = makeAdapter();
+    trackCashbackActivationStarted(null, {
+      brandId: "shop-1",
+      offerId: 42,
+      cashbackRate: "5%",
+      source: "shop_detail",
+    });
+    expect(capture.mock.calls[0][0]).toBe("cashback_activation_started");
+    expect(capture.mock.calls[0][1]).toMatchObject({
+      brand_id: "shop-1",
+      offer_id: "42",
+      cashback_rate: "5%",
+      source_section: "shop_detail",
+    });
+  });
+
+  it("trackCashbackActivationAbandoned > emits last_stage", () => {
+    const { capture } = makeAdapter();
+    trackCashbackActivationAbandoned(null, {
+      brandId: "shop-1",
+      lastStage: "login_required",
+      elapsedMs: 12,
+    });
+    expect(capture.mock.calls[0][0]).toBe("cashback_activation_abandoned");
+    expect(capture.mock.calls[0][1]).toMatchObject({
+      brand_id: "shop-1",
+      last_stage: "login_required",
+      elapsed_ms: 12,
+    });
+  });
+
+  it("trackAffiliateDeeplinkGenerated > includes generation_ms", () => {
+    const { capture } = makeAdapter();
+    trackAffiliateDeeplinkGenerated(null, {
+      brandId: "shop-1",
+      offerId: 9,
+      merchantId: 3,
+      generationMs: 240,
+      sourceFlow: "shop_detail",
+      linkType: "minted",
+    });
+    expect(capture.mock.calls[0][0]).toBe("affiliate_deeplink_generated");
+    expect(capture.mock.calls[0][1]).toMatchObject({
+      brand_id: "shop-1",
+      offer_id: 9,
+      merchant_id: 3,
+      generation_ms: 240,
+      source_flow: "shop_detail",
+      link_type: "minted",
+    });
+  });
+
+  it("trackAffiliateLinkOpened / Failed > emit open_method and failure fields", () => {
+    const { capture } = makeAdapter();
+    trackAffiliateLinkOpened(null, {
+      brandId: "shop-1",
+      openMethod: "external",
+      timeToOpenMs: 300,
+    });
+    trackAffiliateLinkFailed(null, {
+      brandId: "shop-1",
+      failureStage: "mint",
+      failureReason: "timeout",
+    });
+    expect(capture.mock.calls[0][0]).toBe("affiliate_link_opened");
+    expect(capture.mock.calls[0][1]).toMatchObject({
+      brand_id: "shop-1",
+      open_method: "external",
+      time_to_open_ms: 300,
+    });
+    expect(capture.mock.calls[1][0]).toBe("affiliate_link_failed");
+    expect(capture.mock.calls[1][1]).toMatchObject({
+      brand_id: "shop-1",
+      failure_stage: "mint",
+      failure_reason: "timeout",
+    });
+  });
+
+  it("trackXtraShopClick > includes is_xtra when supplied", () => {
+    const { capture } = makeAdapter();
+    trackXtraShopClick(null, {
+      shopId: "xtra-1",
+      source: "shop_directory",
+      isXtra: true,
+    });
+    expect(capture.mock.calls[0][1]).toMatchObject({
+      shop_id: "xtra-1",
+      is_xtra: true,
+    });
+  });
+});
+
+describe("openGoLinkTracked > D9 affiliate telemetry", () => {
+  const PASTED_URL = "https://shopee.co.th/product/1";
+  const CALL_ARGS = { accessToken: "token-123", apiUrl: "https://api.example" };
+  const offer: GoLinkOfferLike = {
+    _id: "offer-mongo-1",
+    tracking_link: "https://invl.me/aff_m?offer_id=1",
+    merchant_id: 11,
+    offer_id: 22,
+  };
+
+  beforeEach(async () => {
+    _resetConsentCacheForTesting();
+    _resetAnalyticsAmbientForTesting();
+    unregisterAnalyticsAdapter("PH");
+    openURL.mockReset();
+    openURL.mockResolvedValue(undefined);
+    mintUserTrackingLink.mockReset();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ recorded: true }), { status: 200 })),
+    );
+    await writeGranularConsent({ product_analytics: true });
+  });
+
+  afterEach(() => {
+    unregisterAnalyticsAdapter("PH");
+    vi.unstubAllGlobals();
+  });
+
+  it("given mint success > emits deeplink_generated then link_opened", async () => {
+    const { capture } = makeAdapter();
+    mintUserTrackingLink.mockImplementation(async () => "https://invl.me/minted");
+
+    await openGoLinkTracked(offer, PASTED_URL, CALL_ARGS);
+
+    const events = capture.mock.calls.map((call) => call[0]);
+    expect(events).toContain("affiliate_deeplink_generated");
+    expect(events).toContain("affiliate_link_opened");
+    const generated = capture.mock.calls.find(
+      (call) => call[0] === "affiliate_deeplink_generated",
+    );
+    expect(generated?.[1]).toMatchObject({
+      brand_id: "offer-mongo-1",
+      offer_id: 22,
+      merchant_id: 11,
+      source_flow: "golink",
+      link_type: "minted",
+    });
+    expect(typeof generated?.[1].generation_ms).toBe("number");
+    const opened = capture.mock.calls.find(
+      (call) => call[0] === "affiliate_link_opened",
+    );
+    expect(opened?.[1]).toMatchObject({
+      brand_id: "offer-mongo-1",
+      open_method: "external",
+    });
+  });
+
+  it("given mint fallback > emits affiliate_link_failed with mint stage", async () => {
+    const { capture } = makeAdapter();
+    mintUserTrackingLink.mockImplementation(
+      async ({ onFallback }: { onFallback?: (reason: string) => void }) => {
+        onFallback?.("timeout");
+        return null;
+      },
+    );
+
+    await openGoLinkTracked(offer, PASTED_URL, CALL_ARGS);
+
+    const failed = capture.mock.calls.find(
+      (call) => call[0] === "affiliate_link_failed",
+    );
+    expect(failed?.[1]).toMatchObject({
+      brand_id: "offer-mongo-1",
+      failure_stage: "mint",
+      failure_reason: "timeout",
+    });
+    // Fallback open still succeeds with a valid https tracking_link.
+    expect(
+      capture.mock.calls.some((call) => call[0] === "affiliate_link_opened"),
+    ).toBe(true);
+  });
+
+  it("given invalid open target > emits affiliate_link_failed open/invalid_url", async () => {
+    const { capture } = makeAdapter();
+    mintUserTrackingLink.mockResolvedValueOnce(null);
+    const badOffer: GoLinkOfferLike = {
+      tracking_link: "javascript:alert(1)",
+      merchant_id: 1,
+      offer_id: 2,
+    };
+
+    await openGoLinkTracked(badOffer, PASTED_URL, CALL_ARGS);
+
+    expect(openURL).not.toHaveBeenCalled();
+    expect(
+      capture.mock.calls.some(
+        (call) =>
+          call[0] === "affiliate_link_failed" &&
+          call[1].failure_stage === "open" &&
+          call[1].failure_reason === "invalid_url",
+      ),
+    ).toBe(true);
+  });
+});

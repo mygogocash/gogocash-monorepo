@@ -763,8 +763,10 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("Optional data uses");
     expect(designFile).toContain("Marketing communications");
     expect(designFile).toContain("Analytics");
+    expect(designFile).toContain("Session replay");
     expect(designFile).toContain("B2B aggregated insights");
     expect(designFile).toContain("AI credit scoring");
+    expect(designFile).toContain("unavailablePurposes");
     expect(designFile).toContain("Cashback tracking (required for service)");
     expect(routeFile).toContain("CustomerPrivacyCenterScreen");
     expect(routeFile).not.toContain("CustomerProfileDetailScreen");
@@ -775,6 +777,7 @@ describe("Account hub route parity", () => {
     expect(privacyCenterFile).toContain("PrivacyCenterTopBar");
     expect(privacyCenterFile).toContain("ConsentHeroCard");
     expect(privacyCenterFile).toContain("OptionalConsentCard");
+    expect(privacyCenterFile).toContain("UnavailableConsentCard");
     expect(privacyCenterFile).toContain("RequiredConsentCard");
     expect(privacyCenterFile).not.toContain("CheckCircle2");
     expect(privacyCenterFile).not.toContain("CheckIcon");

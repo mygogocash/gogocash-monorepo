@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/react-native";
 
+import { trackException } from "@mobile/analytics/events";
 import { getMobileEnv } from "@mobile/config/env";
 
 let sentryStarted = false;
@@ -50,11 +51,42 @@ export function captureHandledException(
   context?: Record<string, unknown>,
 ): void {
   if (error instanceof Error) {
-    Sentry.captureException(error, { extra: context });
+    const sentryEventId = Sentry.captureException(error, { extra: context });
+    emitExceptionTelemetry(error.name || "Error", sentryEventId, context);
     return;
   }
 
-  Sentry.captureMessage(String(error), { extra: context, level: "error" });
+  const sentryEventId = Sentry.captureMessage(String(error), {
+    extra: context,
+    level: "error",
+  });
+  emitExceptionTelemetry("Unknown", sentryEventId, context);
+}
+
+function emitExceptionTelemetry(
+  exceptionType: string,
+  sentryEventId: string | undefined,
+  context?: Record<string, unknown>,
+): void {
+  try {
+    const pageType =
+      typeof context?.page_type === "string"
+        ? context.page_type
+        : typeof context?.pageType === "string"
+          ? context.pageType
+          : undefined;
+    trackException({
+      exceptionType,
+      sentryEventId:
+        typeof sentryEventId === "string" && sentryEventId.length > 0
+          ? sentryEventId
+          : undefined,
+      pageType,
+      isFatal: false,
+    });
+  } catch {
+    // Telemetry must never break the Sentry path.
+  }
 }
 
 export function redactTelemetryEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent {

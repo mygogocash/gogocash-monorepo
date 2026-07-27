@@ -8,6 +8,10 @@ import {
   recordCouponEngagement,
 } from "@mobile/api/couponAnalytics";
 import type { ShopCoupon } from "@mobile/api/shopCouponTypes";
+import {
+  trackCouponCopied,
+  trackCouponViewed,
+} from "@mobile/analytics/events";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { Skeleton, SkeletonText } from "@mobile/components/Skeleton";
 import { useToast } from "@mobile/hooks/useToast";
@@ -23,6 +27,7 @@ import { motion } from "@mobile/theme/motion";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
 type ShopCouponDealsProps = {
+  brandId: string;
   coupons: readonly ShopCoupon[];
   emptySubtitle: string;
   emptyTitle: string;
@@ -44,6 +49,7 @@ function formatDiscount(coupon: ShopCoupon): string | null {
 }
 
 export function ShopCouponDeals({
+  brandId,
   coupons,
   emptySubtitle,
   emptyTitle,
@@ -72,6 +78,7 @@ export function ShopCouponDeals({
         <View accessibilityRole="list" style={styles.couponList}>
           {coupons.map((coupon) => (
             <ShopCouponCard
+              brandId={brandId}
               coupon={coupon}
               key={coupon.id}
               onUseCoupon={onUseCoupon}
@@ -139,9 +146,11 @@ function DealsEmptyState({
 }
 
 function ShopCouponCard({
+  brandId,
   coupon,
   onUseCoupon,
 }: {
+  brandId: string;
   coupon: ShopCoupon;
   onUseCoupon: (coupon: ShopCoupon) => void;
 }) {
@@ -154,6 +163,7 @@ function ShopCouponCard({
   const viewEventId = useRef(createCouponEventId("view"));
   const [termsExpanded, setTermsExpanded] = useState(false);
   const hasVisibleCode = coupon.codeEnabled && Boolean(coupon.code);
+  const discountType = coupon.discountType ?? undefined;
 
   useEffect(() => {
     void recordCouponEngagement({
@@ -162,7 +172,13 @@ function ShopCouponCard({
       eventId: viewEventId.current,
       eventType: "view",
     });
-  }, [apiUrl, coupon.id]);
+    trackCouponViewed(null, {
+      couponId: coupon.id,
+      brandId,
+      discountType,
+      sourceSection: "shop_detail",
+    });
+  }, [apiUrl, brandId, coupon.id, discountType]);
 
   const handleCopyCode = () => {
     if (!coupon.code) return;
@@ -176,7 +192,23 @@ function ShopCouponCard({
         eventId: createCouponEventId("copy"),
         eventType: "copy",
       });
+      trackCouponCopied(null, {
+        couponId: coupon.id,
+        brandId,
+        discountType,
+        sourceSection: "shop_detail",
+      });
     });
+  };
+
+  const handleUseCoupon = () => {
+    trackCouponCopied(null, {
+      couponId: coupon.id,
+      brandId,
+      discountType,
+      sourceSection: "shop_detail",
+    });
+    onUseCoupon(coupon);
   };
 
   return (
@@ -256,7 +288,7 @@ function ShopCouponCard({
         <MotionPressable
           accessibilityLabel={`${tc("Use coupon")} ${coupon.name}`}
           accessibilityRole="button"
-          onPress={() => onUseCoupon(coupon)}
+          onPress={handleUseCoupon}
           pressScale={motion.scale.subtlePress}
           style={styles.useButton}
         >

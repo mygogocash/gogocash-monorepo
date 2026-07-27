@@ -83,6 +83,7 @@ function makeExportService(
     }),
   });
   const requestModel = { create, findOne };
+  const analytics = { capture: jest.fn() };
 
   const gatherForUser = jest.fn().mockResolvedValue({
     ...minimalBundle(),
@@ -119,6 +120,7 @@ function makeExportService(
     { sendEmail } as never,
     { uploadBuffer, getSignedDownloadUrl } as never,
     branded,
+    analytics as never,
   );
 
   if (zipBytes !== 1024) {
@@ -138,13 +140,20 @@ function makeExportService(
     sendEmail,
     uploadBuffer,
     getSignedDownloadUrl,
+    analytics,
   };
 }
 
 describe('PdpaExportService', () => {
   it('requestDataExport > given small zip > emails as attachment and audits sent', async () => {
-    const { service, sendEmail, uploadBuffer, create, gatherForUser } =
-      makeExportService({ zipBytes: 2048 });
+    const {
+      service,
+      sendEmail,
+      uploadBuffer,
+      create,
+      gatherForUser,
+      analytics,
+    } = makeExportService({ zipBytes: 2048 });
 
     const result = await service.requestDataExport(USER_ID, 'en');
 
@@ -170,6 +179,15 @@ describe('PdpaExportService', () => {
     expect(result.status).toBe('sent');
     expect(result.delivery).toBe('attachment');
     expect(result.requestId).toBeTruthy();
+    expect(analytics.capture).toHaveBeenCalledWith(
+      'data_export_requested',
+      expect.objectContaining({
+        userId: USER_ID,
+        distinctId: USER_ID,
+        platform: 'api',
+      }),
+      { request_id: result.requestId },
+    );
   });
 
   it('requestDataExport > given zip over 25MB > uploads to R2 and emails signed link', async () => {

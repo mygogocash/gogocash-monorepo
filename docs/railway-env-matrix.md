@@ -44,6 +44,12 @@ railway variables --set 'ADMIN_APP_URL=https://admin-staging.gogocash.co' --serv
 railway variables --set 'LINE_CHANNEL_ID=2008237916' --service gogocash-api # must match the staging LIFF channel
 railway variables --set 'POSTHOG_HOST=https://us.i.posthog.com' --service gogocash-api
 railway variables --set 'POSTHOG_ENABLED=true' --service gogocash-api
+# Optional verbose server capture logs (RUNTIME-LAZY; default false)
+# railway variables --set 'POSTHOG_DEBUG=true' --service gogocash-api
+# GA4 Measurement Protocol (server-side). Off unless ENABLED=true AND both IDs set.
+# railway variables --set 'GA4_MEASUREMENT_PROTOCOL_ENABLED=false' --service gogocash-api
+# railway variables --set 'GA4_MEASUREMENT_ID=<SET_ME>' --service gogocash-api
+# railway variables --set 'GA4_API_SECRET=<SET_ME: secret — never commit>' --service gogocash-api
 railway variables --set 'R2_BUCKET=gogocash-catalog-staging' --service gogocash-api
 railway variables --set 'R2_ENDPOINT=https://187ab61ed9dbc6e616cb23e6b95aa8f1.r2.cloudflarestorage.com' --service gogocash-api
 railway variables --set 'R2_PUBLIC_BASE_URL=https://media-staging.gogocash.co' --service gogocash-api
@@ -218,10 +224,23 @@ railway variables --set 'EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=<SET_ME>' --service ap
 railway variables --set 'EXPO_PUBLIC_FIREBASE_PROJECT_ID=<SET_ME>' --service app-web
 railway variables --set 'EXPO_PUBLIC_FIREBASE_APP_ID=<SET_ME>' --service app-web
 # optional: EXPO_PUBLIC_POSTHOG_KEY/HOST, EXPO_PUBLIC_SENTRY_DSN, EXPO_PUBLIC_EAS_PROJECT_ID
+# Web PostHog uses same-origin /ingest (nginx → us.i.posthog.com); EXPO_PUBLIC_POSTHOG_HOST
+# still matters for native / local Expo web without the nginx proxy.
 railway variables --set 'EXPO_PUBLIC_EAS_PROJECT_ID=0039c25f-f88e-491d-8da9-85b8d6e66558' --service app-web
 ```
 
 The nginx runtime reads no env except `$PORT`; all `EXPO_PUBLIC_*` must be present when the build runs the export.
+
+### PostHog first-party `/ingest` proxy (app-web only)
+
+`apps/app/nginx.conf.template` reverse-proxies:
+
+| Path | Upstream |
+| --- | --- |
+| `/ingest/static/` | `https://us-assets.i.posthog.com/static/` |
+| `/ingest/` | `https://us.i.posthog.com/` |
+
+Web `posthog-js` sets `api_host: "/ingest"`. **Do not** add an equivalent proxy on `gogocash-api` — that would turn the authenticated Nest API into an open relay.
 
 ## Special notes
 

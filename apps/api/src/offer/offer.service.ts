@@ -16,6 +16,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Model, Types } from 'mongoose';
 import { createHash, randomUUID } from 'node:crypto';
+import { AnalyticsService } from 'src/analytics/analytics.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
 import { User } from 'src/user/schemas/user.schema';
@@ -667,6 +668,7 @@ export class OfferService implements OnApplicationBootstrap {
     @Optional()
     @InjectModel(SPECIFIC_PAGE_BANNER_MODEL)
     private specificPageBannerModel?: Model<Banner>,
+    @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
   /**
@@ -2125,6 +2127,20 @@ export class OfferService implements OnApplicationBootstrap {
       ),
     });
     const saved = await missingOrder.save();
+    if (this.analytics) {
+      const daysSincePurchase = Math.floor(
+        (Date.now() - purchaseDate.getTime()) / (24 * 60 * 60 * 1000),
+      );
+      void this.analytics.capture(
+        'missing_conversion_reported',
+        { userId: user_id, distinctId: user_id, platform: 'api' },
+        {
+          brand_id: payload.offer_id,
+          days_since_purchase: daysSincePurchase,
+          has_receipt: Boolean(files && files.length > 0),
+        },
+      );
+    }
     const savedRow =
       typeof (saved as any).toObject === 'function'
         ? (saved as any).toObject()

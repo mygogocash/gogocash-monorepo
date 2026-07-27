@@ -21,13 +21,19 @@ import {
   TelegramAuthReplay,
   TelegramAuthReplaySchema,
 } from './schemas/telegram-auth-replay.schema';
+import {
+  MobileAuthHandoff,
+  MobileAuthHandoffSchema,
+} from './schemas/mobile-auth-handoff.schema';
 import { RateLimitGuard } from './rate-limit.guard';
 import {
   EmailOtpVerification,
   EmailOtpVerificationSchema,
 } from './schemas/email-otp.schema';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
+import { PdpaModule } from 'src/pdpa/pdpa.module';
 import { CrossmintAuthGuard } from './jwt-auth.guard';
+import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { NotificationModule } from 'src/notification/notification.module';
 import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
 
@@ -40,6 +46,7 @@ import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.m
     }),
     EmailModule, // Provides EmailService (Resend) — used by both OTP subsystems
     AnalyticsModule, // Provides AnalyticsService
+    PdpaModule, // PdpaConsentService for ACCOUNT_LINK after login/register
     // AuthController injects NotificationService for the security.new_sign_in
     // alert. Asserted by notification.module.spec so a dropped import cannot
     // silently disable sign-in alerts.
@@ -54,6 +61,7 @@ import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.m
       { name: SiweNonce.name, schema: SiweNonceSchema },
       // Single-use ledger for verified Telegram callbacks (#620B).
       { name: TelegramAuthReplay.name, schema: TelegramAuthReplaySchema },
+      { name: MobileAuthHandoff.name, schema: MobileAuthHandoffSchema },
       { name: EmailOtpVerification.name, schema: EmailOtpVerificationSchema }, // email-OTP subsystem
     ]),
     JwtModule.register({
@@ -71,6 +79,7 @@ import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.m
     OtpService,
     RateLimitGuard,
     CrossmintAuthGuard,
+    FirebaseAuthGuard,
   ],
 })
 export class AuthModule {}

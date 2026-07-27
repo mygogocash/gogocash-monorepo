@@ -1,11 +1,24 @@
 import { describe, expect, it, vi } from "vitest";
 
+vi.mock("expo-constants", () => ({
+  default: {
+    expoConfig: {
+      version: "1.0.0",
+      ios: { buildNumber: "1" },
+      android: { versionCode: 1 },
+    },
+  },
+}));
+
 const { openURL } = vi.hoisted(() => ({
   openURL: vi.fn(async () => undefined),
 }));
 
 vi.mock("react-native", () => ({
   Linking: { openURL },
+  Platform: { OS: "web", select: (spec: { web?: unknown; default?: unknown }) =>
+    spec.web ?? spec.default,
+  },
 }));
 
 const { mintUserTrackingLink } = vi.hoisted(() => ({

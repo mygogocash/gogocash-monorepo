@@ -12,10 +12,15 @@ eas secret:create --name EXPO_PUBLIC_POSTHOG_HOST --value https://us.i.posthog.c
 
 `eas.json` profiles do **not** embed PostHog keys.
 
-For **OTA updates**, GitHub Actions inlines PostHog from the `staging`
-environment in `.github/workflows/deploy-app-native-eas.yml`. A changed app on
-`staging` reaches that workflow through the gated reusable call in
-`.github/workflows/ci-staging.yml`.
+For **OTA updates**, PostHog keys are inlined by `eas update` from the EAS
+environment / secrets on expo.dev (same names as above). The old GitHub Actions
+lanes that did this (`deploy-app-native-eas.yml`, `ci-staging.yml`) were
+retired — see [GITHUB-ACTIONS-RETIREMENT.md](./GITHUB-ACTIONS-RETIREMENT.md).
+Load-bearing gates today are `.githooks/` plus manual / Railway deploy.
+
+**Web (app-web):** browser traffic uses same-origin `/ingest`, reverse-proxied
+by `apps/app/nginx.conf.template` to PostHog US. Native still talks to
+`EXPO_PUBLIC_POSTHOG_HOST` directly.
 
 ## Verification
 

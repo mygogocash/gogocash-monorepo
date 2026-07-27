@@ -68,6 +68,7 @@ import {
   QuestTaskStateInspector,
 } from './quest-task.contract';
 import { assertSamePointLedgerEffect } from './point-ledger-idempotency';
+import { buildTaskV2QuestRankPipeline } from './quest-task-v2-leaderboard';
 import {
   legacyQuestPayoutConfigChecksum,
   legacySocialRewardAllowlist,
@@ -276,6 +277,23 @@ export class PointService {
     action?: string,
     idempotencyKey?: string,
   ): Promise<Point> {
+    const resolvedAction = action || 'purchase';
+    const emitPointsGranted = async () => {
+      await this.analytics.capture(
+        'points_granted',
+        {
+          userId,
+          distinctId: userId,
+          platform: 'api',
+        },
+        {
+          points,
+          reason: resolvedAction,
+          source: 'conversion_approval',
+        },
+      );
+    };
+
     if (idempotencyKey !== undefined) {
       const key = idempotencyKey.trim();
       if (!key || key.length > 512) {
@@ -288,20 +306,42 @@ export class PointService {
         point: points,
         conversion_id,
         type: 'add',
-        action: action || 'purchase',
+        action: resolvedAction,
         idempotency_key: key,
       };
       try {
-        const durable = await this.pointModel
+        // includeResultMetadata so we can tell a fresh upsert insert from an
+        // idempotent replay — points_granted must fire only on insert.
+        const rawResult = (await this.pointModel
           .findOneAndUpdate(
             { idempotency_key: key },
             { $setOnInsert: pointEntry },
-            { upsert: true, new: true, setDefaultsOnInsert: true },
+            {
+              upsert: true,
+              new: true,
+              setDefaultsOnInsert: true,
+              includeResultMetadata: true,
+            },
           )
-          .exec();
-        return assertSamePointLedgerEffect(durable, pointEntry);
+          .exec()) as {
+          value: Point | null;
+          upsertedId?: unknown;
+          lastErrorObject?: { upserted?: unknown };
+        };
+        const durable = assertSamePointLedgerEffect(
+          rawResult.value,
+          pointEntry,
+        );
+        const upsertedId =
+          rawResult.upsertedId ?? rawResult.lastErrorObject?.upserted;
+        if (upsertedId != null) {
+          await emitPointsGranted();
+        }
+        return durable;
       } catch (error) {
         if ((error as { code?: number })?.code !== 11000) throw error;
+        // Unique-key race: another writer already inserted. Treat as replay —
+        // the winner emits; we must not double-fire analytics.
         const winner = await this.pointModel
           .findOne({ idempotency_key: key })
           .exec();
@@ -315,7 +355,7 @@ export class PointService {
         user_id: new Types.ObjectId(userId),
         conversion_id,
         type: 'add',
-        action: action || 'purchase',
+        action: resolvedAction,
       })
       .exec();
     // console.log('pointDup', pointDup);
@@ -326,25 +366,10 @@ export class PointService {
         point: points,
         conversion_id,
         type: 'add',
-        action: action || 'purchase',
+        action: resolvedAction,
       });
       const savedPoint = await pointEntry.save();
-
-      await this.analytics.capture(
-        'points_granted',
-        {
-          userId,
-          distinctId: userId,
-          platform: 'api',
-        },
-        {
-          points,
-          conversion_id,
-          action: 'purchase',
-          source_flow: 'conversion_approval',
-        },
-      );
-
+      await emitPointsGranted();
       return savedPoint;
     }
 
@@ -377,25 +402,57 @@ export class PointService {
     if (!Number.isSafeInteger(points) || points < 0) {
       throw new BadRequestException('points must be a non-negative integer');
     }
+    const resolvedAction = action || 'purchase_reversal';
     const pointEntry = {
       user_id: new Types.ObjectId(userId),
       point: points,
       conversion_id,
       type: 'remove',
-      action: action || 'purchase_reversal',
+      action: resolvedAction,
       idempotency_key: key,
     };
     try {
-      const durable = await this.pointModel
+      // includeResultMetadata so we can tell a fresh upsert insert from an
+      // idempotent replay — points_clawed_back must fire only on insert.
+      const rawResult = (await this.pointModel
         .findOneAndUpdate(
           { idempotency_key: key },
           { $setOnInsert: pointEntry },
-          { upsert: true, new: true, setDefaultsOnInsert: true },
+          {
+            upsert: true,
+            new: true,
+            setDefaultsOnInsert: true,
+            includeResultMetadata: true,
+          },
         )
-        .exec();
-      return assertSamePointLedgerEffect(durable, pointEntry);
+        .exec()) as {
+        value: Point | null;
+        upsertedId?: unknown;
+        lastErrorObject?: { upserted?: unknown };
+      };
+      const durable = assertSamePointLedgerEffect(rawResult.value, pointEntry);
+      const upsertedId =
+        rawResult.upsertedId ?? rawResult.lastErrorObject?.upserted;
+      if (upsertedId != null) {
+        await this.analytics.capture(
+          'points_clawed_back',
+          {
+            userId,
+            distinctId: userId,
+            platform: 'api',
+          },
+          {
+            points,
+            reason: resolvedAction,
+            source: 'conversion_reversal',
+          },
+        );
+      }
+      return durable;
     } catch (error) {
       if ((error as { code?: number })?.code !== 11000) throw error;
+      // Unique-key race: another writer already inserted. Treat as replay —
+      // the winner emits; we must not double-fire analytics.
       const winner = await this.pointModel
         .findOne({ idempotency_key: key })
         .exec();
@@ -631,6 +688,24 @@ export class PointService {
     endDate: string,
     userId?: string,
   ) {
+    // Reward-model branch (L1): task_v2 awards use conversion_id: 0 and are
+    // dropped by the legacy $lookup/$unwind. Route them through the ledger
+    // prefix path. legacy_v1 stays on the APPEND-ONLY aggregation below —
+    // do not refactor that body; it feeds frozen payout manifests.
+    const coveringQuest = (await this.findPublishedQuestCoveringRange(
+      startDate,
+      endDate,
+    )) as { _id?: unknown; reward_model?: string } | null;
+    if (
+      coveringQuest &&
+      effectiveQuestRewardModel(coveringQuest.reward_model) === 'task_v2'
+    ) {
+      return this.getTaskV2QuestRankListOfPoint(
+        String(coveringQuest._id),
+        userId,
+      );
+    }
+
     let filter = {};
     if (userId) {
       filter = {
@@ -893,6 +968,7 @@ export class PointService {
   // returned — the exact set the customer quest mappers read. Admin analytics
   // (getSpacialPointNextRound, get-quest-all) keep the full shape via
   // getQuestRankListOfPoint directly.
+  // Reward-model awareness is inherited from getQuestRankListOfPoint (L1).
   async getPublicQuestLeaderboard(startDate: string, endDate: string) {
     const rows = await this.getQuestRankListOfPoint(startDate, endDate);
     return rows.map((row) => ({
@@ -907,6 +983,7 @@ export class PointService {
     }));
   }
 
+  // Reward-model awareness is inherited from getQuestRankListOfPoint (L1).
   async getMyQuestRankListOfPoint(
     userId: string,
     startDate: string,
@@ -932,6 +1009,31 @@ export class PointService {
       ...myConversion,
       rank,
     };
+  }
+
+  private async findPublishedQuestCoveringRange(
+    startDate: string,
+    endDate: string,
+  ) {
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+    return this.questModel
+      .findOne({
+        publication_status: { $ne: 'draft' },
+        start_date: { $lte: start },
+        end_date: { $gte: end },
+      })
+      .sort({ start_date: -1, _id: -1 })
+      .lean();
+  }
+
+  private async getTaskV2QuestRankListOfPoint(
+    questId: string,
+    userId?: string,
+  ) {
+    return this.pointModel.aggregate(
+      buildTaskV2QuestRankPipeline(questId, userId) as any[],
+    );
   }
 
   private questTaskOfferObjectId(
@@ -1594,16 +1696,10 @@ export class PointService {
     startDate: string,
     endDate: string,
   ): Promise<Array<{ merchant_id: number; extra_point: number }>> {
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    const quest = await this.questModel
-      .findOne({
-        publication_status: { $ne: 'draft' },
-        start_date: { $lte: start },
-        end_date: { $gte: end },
-      })
-      .sort({ start_date: -1, _id: -1 })
-      .lean();
+    const quest = await this.findPublishedQuestCoveringRange(
+      startDate,
+      endDate,
+    );
 
     const questTasks = ((quest as any)?.tasks ?? [])
       .filter(
@@ -1984,9 +2080,16 @@ export class PointService {
     let sourceStartDate = startDate;
     let sourceEndDate = endDate;
     let dataSource: 'quest_range' | 'latest_available' = 'quest_range';
-    let leaderboard = await this.getQuestRankListOfPoint(startDate, endDate);
+    const rewardModel = effectiveQuestRewardModel((quest as any).reward_model);
+    // task_v2: rank from this quest's ledger prefix only. Never fall back to
+    // a conversion-month range from another (likely legacy) quest.
+    let leaderboard =
+      rewardModel === 'task_v2'
+        ? await this.getTaskV2QuestRankListOfPoint(String((quest as any)._id))
+        : await this.getQuestRankListOfPoint(startDate, endDate);
 
     if (
+      rewardModel !== 'task_v2' &&
       leaderboard.length === 0 &&
       this.shouldUseLatestAvailableLeaderboardFallback()
     ) {

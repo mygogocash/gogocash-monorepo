@@ -1,0 +1,319 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Cron, CronExpression } from '@nestjs/schedule';
+import {
+  amountBand,
+  ltvBand,
+  pointsBand,
+  purposeCodeAliases,
+  type PersonProperties,
+} from '@gogocash/analytics-schema';
+import { Model, Types, type PipelineStage } from 'mongoose';
+import { PostHog } from 'posthog-node';
+
+import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { createPostHogClient } from './create-posthog-client';
+
+const ACTIVE_WINDOW_DAYS = 90;
+const PRODUCT_ANALYTICS_ALIASES = purposeCodeAliases('product_analytics');
+
+/** Keys that must never appear on a person-profile $set payload. */
+const FORBIDDEN_PERSON_KEYS = [
+  'email',
+  'phone_e164',
+  'full_name',
+  'username',
+  'email_sha256',
+  'phone_sha256',
+] as const;
+
+export type AggregatedProfileRow = {
+  _id: Types.ObjectId;
+  total_conversions: number;
+  lifetime_cashback: number;
+  last_conversion_at: Date | string | null;
+  lifetime_points: number;
+  region?: string;
+  locale?: string;
+};
+
+export function isPersonProfileSyncEnabled(
+  env: NodeJS.ProcessEnv = process.env,
+): boolean {
+  return env.PERSON_PROFILE_SYNC_ENABLED?.trim().toLowerCase() === 'true';
+}
+
+export function rfmRecencyScore(daysSinceLast: number): number {
+  if (!Number.isFinite(daysSinceLast) || daysSinceLast < 0) return 1;
+  if (daysSinceLast <= 7) return 5;
+  if (daysSinceLast <= 30) return 4;
+  if (daysSinceLast <= 60) return 3;
+  if (daysSinceLast <= 90) return 2;
+  return 1;
+}
+
+export function rfmFrequencyScore(count: number): number {
+  if (!Number.isFinite(count) || count <= 0) return 1;
+  if (count >= 11) return 5;
+  if (count >= 7) return 4;
+  if (count >= 4) return 3;
+  if (count >= 2) return 2;
+  return 1;
+}
+
+export function rfmMonetaryScore(amount: number): number {
+  if (!Number.isFinite(amount) || amount < 0) return 1;
+  if (amount >= 5000) return 5;
+  if (amount >= 1000) return 4;
+  if (amount >= 500) return 3;
+  if (amount >= 100) return 2;
+  return 1;
+}
+
+/** 0–100; higher means more likely to churn (stale last conversion). */
+export function churnRiskScore(daysSinceLast: number): number {
+  if (!Number.isFinite(daysSinceLast) || daysSinceLast < 0) return 100;
+  return Math.min(100, Math.round((daysSinceLast / ACTIVE_WINDOW_DAYS) * 100));
+}
+
+export function buildPersonProfileProperties(
+  row: AggregatedProfileRow,
+  now: Date = new Date(),
+): PersonProperties {
+  const lastAt = row.last_conversion_at
+    ? new Date(row.last_conversion_at)
+    : null;
+  const daysSinceLast =
+    lastAt && !Number.isNaN(lastAt.getTime())
+      ? Math.max(0, Math.floor((now.getTime() - lastAt.getTime()) / 86_400_000))
+      : ACTIVE_WINDOW_DAYS + 1;
+
+  const r = rfmRecencyScore(daysSinceLast);
+  const f = rfmFrequencyScore(row.total_conversions);
+  const m = rfmMonetaryScore(row.lifetime_cashback);
+
+  const props: PersonProperties = {
+    region: row.region,
+    locale: row.locale === 'th' ? 'th' : row.locale === 'en' ? 'en' : undefined,
+    lifetime_cashback_band: amountBand(row.lifetime_cashback),
+    lifetime_points_band: pointsBand(row.lifetime_points),
+    total_conversions: row.total_conversions,
+    days_since_last_conversion: daysSinceLast,
+    rfm_recency: r,
+    rfm_frequency: f,
+    rfm_monetary: m,
+    rfm_segment: `${r}${f}${m}`,
+    churn_risk_score: churnRiskScore(daysSinceLast),
+    predicted_ltv_band: ltvBand(row.lifetime_cashback),
+  };
+
+  for (const key of FORBIDDEN_PERSON_KEYS) {
+    delete (props as Record<string, unknown>)[key];
+  }
+
+  return props;
+}
+
+@Injectable()
+export class PersonProfileSyncService {
+  private readonly logger = new Logger(PersonProfileSyncService.name);
+
+  constructor(
+    @InjectModel(Conversion.name)
+    private readonly conversionModel: Model<Conversion>,
+  ) {}
+
+  @Cron(CronExpression.EVERY_DAY_AT_5AM)
+  async nightlyPersonProfileSync(): Promise<void> {
+    if (!isLegacyCronEnabled()) return;
+    if (!isPersonProfileSyncEnabled()) return;
+
+    try {
+      await this.runSync();
+    } catch (error) {
+      this.logger.error(
+        `nightly person-profile sync failed: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
+  }
+
+  /**
+   * Aggregate RFM/LTV/churn for users with conversion activity in the last
+   * 90 days who have granted product_analytics, then identify into PostHog.
+   */
+  async runSync(now: Date = new Date()): Promise<{ synced: number }> {
+    const client = createPostHogClient({
+      flushAt: 100,
+      onError: (error) => {
+        this.logger.warn(
+          `PostHog person-profile client error: ${
+            error instanceof Error ? error.message : 'Unknown error'
+          }`,
+        );
+      },
+    });
+
+    if (!client) {
+      this.logger.warn(
+        'person-profile sync skipped: PostHog client unavailable',
+      );
+      return { synced: 0 };
+    }
+
+    try {
+      const rows = await this.aggregateActiveProfiles(now);
+      let synced = 0;
+
+      for (const row of rows) {
+        const distinctId = row._id?.toString?.();
+        if (!distinctId) continue;
+
+        const properties = buildPersonProfileProperties(row, now);
+        this.assertNoForbiddenKeys(properties);
+        this.identifyPerson(client, distinctId, properties);
+        synced += 1;
+      }
+
+      await client.flush();
+      this.logger.log(`person-profile sync completed synced=${synced}`);
+      return { synced };
+    } finally {
+      try {
+        await client.shutdown(3_000);
+      } catch {
+        // shutdown rejection must not fail the cron
+      }
+    }
+  }
+
+  /** Exposed for tests — one $group pipeline with allowDiskUse. */
+  async aggregateActiveProfiles(
+    now: Date = new Date(),
+  ): Promise<AggregatedProfileRow[]> {
+    const since = new Date(now.getTime() - ACTIVE_WINDOW_DAYS * 86_400_000);
+
+    const pipeline: PipelineStage[] = [
+      {
+        $match: {
+          user_id: { $type: 'objectId' },
+          datetime_conversion: { $gte: since },
+        },
+      },
+      {
+        $group: {
+          _id: '$user_id',
+          total_conversions: { $sum: 1 },
+          lifetime_cashback: { $sum: { $ifNull: ['$payout', 0] } },
+          last_conversion_at: { $max: '$datetime_conversion' },
+        },
+      },
+      {
+        $lookup: {
+          from: 'points',
+          let: { uid: '$_id' },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $and: [
+                    { $eq: ['$user_id', '$$uid'] },
+                    { $eq: ['$type', 'add'] },
+                  ],
+                },
+              },
+            },
+            { $group: { _id: null, total: { $sum: '$point' } } },
+          ],
+          as: 'point_rows',
+        },
+      },
+      {
+        $lookup: {
+          from: 'users',
+          localField: '_id',
+          foreignField: '_id',
+          as: 'user_rows',
+        },
+      },
+      {
+        $lookup: {
+          from: 'pdpa-consent',
+          let: { uid: '$_id' },
+          pipeline: [
+            {
+              $match: {
+                $expr: { $eq: ['$userId', '$$uid'] },
+                method: { $ne: 'ACCOUNT_LINK' },
+              },
+            },
+            { $sort: { createdAt: -1, _id: -1 } },
+            { $limit: 1 },
+          ],
+          as: 'consent_rows',
+        },
+      },
+      {
+        $addFields: {
+          lifetime_points: {
+            $ifNull: [{ $arrayElemAt: ['$point_rows.total', 0] }, 0],
+          },
+          region: { $arrayElemAt: ['$user_rows.country', 0] },
+          locale: { $arrayElemAt: ['$user_rows.locale', 0] },
+          consent: { $arrayElemAt: ['$consent_rows', 0] },
+        },
+      },
+      {
+        $match: {
+          'consent.purposes': {
+            $elemMatch: {
+              purposeCode: { $in: PRODUCT_ANALYTICS_ALIASES },
+              granted: true,
+            },
+          },
+        },
+      },
+      {
+        $project: {
+          _id: 1,
+          total_conversions: 1,
+          lifetime_cashback: 1,
+          last_conversion_at: 1,
+          lifetime_points: 1,
+          region: 1,
+          locale: 1,
+        },
+      },
+    ];
+
+    return this.conversionModel
+      .aggregate<AggregatedProfileRow>(pipeline)
+      .allowDiskUse(true)
+      .exec();
+  }
+
+  private identifyPerson(
+    client: PostHog,
+    distinctId: string,
+    properties: PersonProperties,
+  ): void {
+    client.identify({
+      distinctId,
+      properties: {
+        $set: properties,
+      },
+    });
+  }
+
+  private assertNoForbiddenKeys(properties: PersonProperties): void {
+    for (const key of FORBIDDEN_PERSON_KEYS) {
+      if (Object.prototype.hasOwnProperty.call(properties, key)) {
+        throw new Error(
+          `person-profile sync refused forbidden person key: ${key}`,
+        );
+      }
+    }
+  }
+}

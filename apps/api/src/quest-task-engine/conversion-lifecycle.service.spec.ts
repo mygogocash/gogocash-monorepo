@@ -72,6 +72,7 @@ describe('QuestConversionLifecycleService', () => {
     const revisionFence = {
       freezeMatchingInSession: jest.fn().mockResolvedValue(1),
     };
+    const analytics = { capture: jest.fn().mockResolvedValue(undefined) };
     const service = new QuestConversionLifecycleService(
       connection as never,
       conversionModel as never,
@@ -80,9 +81,11 @@ describe('QuestConversionLifecycleService', () => {
       outboxModel as never,
       transactions as never,
       revisionFence as never,
+      analytics as never,
     );
     return {
       service,
+      analytics,
       session,
       connection,
       conversionModel,
@@ -172,6 +175,24 @@ describe('QuestConversionLifecycleService', () => {
       ],
       { session: mocks.session },
     );
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_status_changed',
+      expect.objectContaining({ userId: '68bf99fed9667685c1637607' }),
+      expect.objectContaining({
+        from_status: 'approved',
+        to_status: 'rejected',
+        reason: 'reversed',
+      }),
+    );
+    expect(mocks.analytics.capture).toHaveBeenCalledWith(
+      'conversion_rejected',
+      expect.objectContaining({ userId: '68bf99fed9667685c1637607' }),
+      expect.objectContaining({
+        brand_id: '20',
+        rejection_reason: 'reversed',
+        amount_band: '0-100',
+      }),
+    );
   });
 
   it('keeps a disabled-period journal retry exact-once', async () => {
@@ -202,6 +223,7 @@ describe('QuestConversionLifecycleService', () => {
     expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
     expect(mocks.transitionModel.create).not.toHaveBeenCalled();
     expect(mocks.outboxModel.create).not.toHaveBeenCalled();
+    expect(mocks.analytics.capture).not.toHaveBeenCalled();
   });
 
   it('commits initial projection, immutable pending transition, and outbox together', async () => {

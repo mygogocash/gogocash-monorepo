@@ -1,34 +1,23 @@
-import { Platform } from "react-native";
 import type { AnalyticsDestinationAdapter } from "../adapters";
 
-declare global {
-  interface Window {
-    gtag?: (...args: unknown[]) => void;
-    dataLayer?: unknown[];
-  }
-}
-
-export function createGA4Adapter(gaMeasurementId?: string): AnalyticsDestinationAdapter {
+/**
+ * Client GA4 adapter — hollowed (Q6). Do not expand GA/Ads routing in this PR.
+ * Server GA Measurement Protocol remains for a later delete. EVENT_ROUTING_POLICY
+ * still lists GA destinations; the bus will not deliver them without an adapter.
+ */
+export function createGA4Adapter(
+  _gaMeasurementId?: string,
+): AnalyticsDestinationAdapter {
   return {
     name: "GA",
-    track: (event: string, properties: Record<string, unknown>) => {
-      if (Platform.OS === "web" && typeof window !== "undefined" && typeof window.gtag === "function") {
-        window.gtag("event", event, properties);
-      }
+    track: () => {
+      // no-op — client GA destination retired pending marketing_analytics decision
     },
-    identify: (distinctId: string) => {
-      if (Platform.OS === "web" && typeof window !== "undefined" && typeof window.gtag === "function") {
-        window.gtag("config", gaMeasurementId || "", {
-          user_id: distinctId,
-        });
-      }
+    identify: () => {
+      // no-op
     },
     reset: () => {
-      if (Platform.OS === "web" && typeof window !== "undefined" && typeof window.gtag === "function") {
-        window.gtag("config", gaMeasurementId || "", {
-          user_id: null,
-        });
-      }
+      // no-op
     },
   };
 }

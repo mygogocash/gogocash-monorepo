@@ -74,6 +74,16 @@ export type ReferralBonusNotifyHook = (input: {
 }) => Promise<unknown>;
 
 /**
+ * Optional analytics callback for a freshly paid referral bonus. Injected so
+ * this module stays free of AnalyticsService — compose at the Nest call site.
+ */
+export type ReferralBonusAnalyticsHook = (input: {
+  referrerId: string;
+  bonus: number;
+  idempotencyKey: string;
+}) => Promise<unknown> | void;
+
+/**
  * Compose the injected models into the `referralBonus` hook consumed by
  * `awardReconciledPurchaseConversion`. Reading the kill-switch per-invocation
  * lets the flag flip without a redeploy.
@@ -84,6 +94,7 @@ export function buildReferralBonusHook(deps: {
   referralPayoutModel: Pick<Model<ReferralPayout>, 'updateOne'>;
   pointService: PointWriter;
   notify?: ReferralBonusNotifyHook;
+  onAttributed?: ReferralBonusAnalyticsHook;
 }): (input: ReferralBonusInput) => Promise<ReferralBonusResult> {
   return async (input: ReferralBonusInput) => {
     const result = await awardReferralBonusForConversion(input, {
@@ -107,6 +118,20 @@ export function buildReferralBonusHook(deps: {
         });
       } catch {
         // Intentionally silent — see above.
+      }
+    }
+
+    // Analytics only on a fresh audit insert — idempotent replay must not
+    // double-fire PostHog (unlike notify, which has its own occurrence fence).
+    if (deps.onAttributed && result.status === 'paid' && result.fresh) {
+      try {
+        await deps.onAttributed({
+          referrerId: result.referrerId,
+          bonus: result.bonus,
+          idempotencyKey: result.idempotency_key,
+        });
+      } catch {
+        // Intentionally silent — analytics must not fail a paid bonus.
       }
     }
 

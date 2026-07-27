@@ -10,7 +10,6 @@ import { rankPopularLiveBrandTerms } from "@mobile/account/searchSuggestionResou
 import { useFeaturedSearchTerms } from "@mobile/account/useFeaturedSearch";
 import { useOfferSearch } from "@mobile/account/useOfferSearch";
 import { trackSearchOpen, trackSearchSubmit } from "@mobile/analytics/events";
-import { useAnalytics } from "@mobile/analytics/useAnalytics";
 import { getResponsiveHomeLayoutMetrics, webHomePromoSections } from "@mobile/design/webDesignParity";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import {
@@ -40,7 +39,6 @@ export function CustomerSearchScreen() {
   const styles = useThemedStyles(createSearchScreenStyles);
   const { colors } = useTheme();
   const { region } = useLocale();
-  const analytics = useAnalytics();
   const router = useRouter();
   const searchOpenTrackedRef = useRef(false);
   const insets = useSafeAreaInsets();
@@ -105,8 +103,8 @@ export function CustomerSearchScreen() {
       return;
     }
     searchOpenTrackedRef.current = true;
-    trackSearchOpen(analytics, { source: "mobile_search" });
-  }, [analytics, homeLayout.isDesktop]);
+    trackSearchOpen(null, { source: "mobile_search" });
+  }, [homeLayout.isDesktop]);
 
   const handleBack = useCallback(() => {
     if (router.canGoBack()) {
@@ -129,12 +127,12 @@ export function CustomerSearchScreen() {
   const handleSubmit = useCallback(() => {
     // Mobile parity for DesktopHeaderSearch's search_submit. search_term is the
     // user's own query (existing property policy — unchanged here).
-    trackSearchSubmit(analytics, {
+    trackSearchSubmit(null, {
       query: normalizeSearchQuery(query),
       source: "mobile_search",
     });
     void commitSearch(query);
-  }, [analytics, commitSearch, query]);
+  }, [commitSearch, query]);
 
   const handleSelectRecent = useCallback(
     (term: string) => {

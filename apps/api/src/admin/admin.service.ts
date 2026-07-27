@@ -7,10 +7,14 @@ import {
   InternalServerErrorException,
   Logger,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { amountBand } from '@gogocash/analytics-schema';
+import { AnalyticsService } from 'src/analytics/analytics.service';
+import { WITHDRAW_FAILURE_REASON } from 'src/withdraw/withdraw-analytics';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import {
   ProductTypeDto,
@@ -265,6 +269,7 @@ export class AdminService {
     private readonly policyMediaRegistry: PolicyMediaAssetRegistryService,
     private readonly adminActivity: AdminActivityService,
     @InjectConnection() private readonly connection: Connection,
+    @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
   private async surfaceMediaCleanup<T>(
@@ -732,6 +737,38 @@ export class AdminService {
       }
     } finally {
       await session?.endSession();
+    }
+
+    // Analytics AFTER commit. Skip approveWithdrawRequest's on-chain path —
+    // bank-transfer admin "approved" is the payout-confirmed success state.
+    if (
+      this.analytics &&
+      statusChanged &&
+      updated &&
+      previousStatus === 'pending'
+    ) {
+      const userId = String(updated.user_id ?? '');
+      const amount = Number(updated.amount_net ?? 0);
+      const withdrawMethod = String(updated.method || 'bank_transfer');
+      if (nextStatus === 'approved' || nextStatus === 'paid') {
+        void this.analytics.capture(
+          'cashback_withdraw_success',
+          { userId, platform: 'api' },
+          {
+            withdraw_method: withdrawMethod,
+            amount_band: amountBand(amount),
+          },
+        );
+      } else if (nextStatus === 'rejected') {
+        void this.analytics.capture(
+          'withdraw_failed',
+          { userId, platform: 'api' },
+          {
+            failure_reason: WITHDRAW_FAILURE_REASON.ADMIN_REJECTED,
+            amount_band: amountBand(amount),
+          },
+        );
+      }
     }
 
     return updated;

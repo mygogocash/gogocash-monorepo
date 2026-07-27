@@ -3,10 +3,12 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { PassThrough } from 'stream';
+import { AnalyticsService } from 'src/analytics/analytics.service';
 import { EmailService } from 'src/email/email.service';
 import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { R2ObjectStorageService } from 'src/media/r2-object-storage.service';
@@ -35,6 +37,7 @@ export class PdpaExportService {
     private readonly emailService: EmailService,
     private readonly r2: R2ObjectStorageService,
     private readonly branded: BrandedEmailRenderer,
+    @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
   async requestDataExport(
@@ -115,6 +118,15 @@ export class PdpaExportService {
       status: 'sent',
       sizeBytes,
     });
+
+    // After durable audit row (status sent) — never on the failed path.
+    if (this.analytics) {
+      void this.analytics.capture(
+        'data_export_requested',
+        { userId, distinctId: userId, platform: 'api' },
+        { request_id: String(audit._id) },
+      );
+    }
 
     return {
       requestId: String(audit._id),

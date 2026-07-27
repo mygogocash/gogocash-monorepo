@@ -6,14 +6,18 @@ import {
   type SendErrorKind,
 } from "@mobile/auth/authSendErrorKind";
 import { emailAuthErrorCopy, type EmailAuthErrorKind } from "@mobile/auth/emailAuthErrorKind";
-import { trackCompleteRegistration } from "@mobile/analytics/events";
-import { useAnalytics } from "@mobile/analytics/useAnalytics";
+import {
+  trackCompleteRegistration,
+  trackLoginFailed,
+  trackSignupStarted,
+} from "@mobile/analytics/events";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Check, ChevronDown as ChevronDownIcon } from "@mobile/theme/icons";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   Image,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -52,6 +56,12 @@ import {
 import { useFirebasePhoneRecaptcha } from "@mobile/auth/useFirebasePhoneRecaptcha";
 import { buildDemoMobileSession, persistMobileSession, type MobileSession } from "@mobile/auth/session";
 import { sanitizeCallbackPath } from "@mobile/auth/routeGuard";
+import {
+  buildNativeAuthCallbackDeepLink,
+  buildNativeSocialBrowserLoginUrl,
+  isBrowserSocialProviderId,
+  mintMobileAuthHandoff,
+} from "@mobile/auth/nativeSocialBrowserHandoff";
 import { resolveAuthSocialProviders } from "@mobile/api/backendIntegrationScope";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { resolveDefaultPostLoginPath } from "@mobile/account/myCashbackSurfaces";
@@ -179,9 +189,37 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const analytics = useAnalytics();
-  const { callbackUrl: callbackUrlParam } = useLocalSearchParams<{ callbackUrl?: string | string[] }>();
-  const postLoginPath = useMemo(() => resolvePostLoginPath(callbackUrlParam), [callbackUrlParam]);
+  const signupStartedAtRef = useRef<number | null>(null);
+  const signupStartedKeyRef = useRef<string | null>(null);
+  const loginAttemptRef = useRef(0);
+  const {
+    callbackUrl: callbackUrlParam,
+    nativeReturn: nativeReturnParam,
+    provider: providerParam,
+  } = useLocalSearchParams<{
+    callbackUrl?: string | string[];
+    nativeReturn?: string | string[];
+    provider?: string | string[];
+  }>();
+  const postLoginPathForSession = (session: MobileSession) =>
+    resolvePostLoginPath(callbackUrlParam, session.is_new_user === true);
+  // Pre-session navigations (native→browser handoff URL) must not expand `/`
+  // into the new-user funnel — the web login resolves that after exchange.
+  const callbackPathOnly = useMemo(
+    () => sanitizeCallbackPath(
+      Array.isArray(callbackUrlParam) ? callbackUrlParam[0] : callbackUrlParam,
+    ),
+    [callbackUrlParam],
+  );
+  const nativeReturnRequested = useMemo(
+    () => normalizeSearchParam(nativeReturnParam) === "1",
+    [nativeReturnParam],
+  );
+  const requestedSocialProviderId = useMemo(
+    () => normalizeSearchParam(providerParam),
+    [providerParam],
+  );
+  const nativeReturnAutoStartedRef = useRef(false);
   const toastCtx = useContext(ToastContext);
   const { width } = useWindowDimensions();
   // A1 — when reduce-motion is on, the screen-local Animated timelines (consent
@@ -218,12 +256,43 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const activePhoneOtpAttemptRef = useRef<PhoneOtpAttempt | null>(null);
   const authOperationInFlightRef = useRef(false);
   const otpSendInFlightRef = useRef(false);
+
   const otpSubmitInFlightRef = useRef(false);
   // Once Firebase accepts the OTP, downstream retries must resume at the
   // exchange/persist step instead of consuming another SMS + reCAPTCHA check.
   // These credentials stay in memory only and are cleared for every fresh SMS.
   const verifiedIdTokenRef = useRef<string | null>(null);
   const pendingSessionRef = useRef<MobileSession | null>(null);
+
+  const emitSignupStarted = (authProvider: string, source: string) => {
+    const key = `${authProvider}:${source}`;
+    if (signupStartedKeyRef.current === key) {
+      return;
+    }
+    signupStartedKeyRef.current = key;
+    if (signupStartedAtRef.current === null) {
+      signupStartedAtRef.current = Date.now();
+    }
+    trackSignupStarted(null, { authProvider, source });
+  };
+
+  const emitLoginFailed = (authProvider: string, failureReason: string) => {
+    loginAttemptRef.current += 1;
+    trackLoginFailed(null, {
+      authProvider,
+      failureReason,
+      attemptNumber: loginAttemptRef.current,
+    });
+  };
+
+  // Register route entry — phone is the default start provider.
+  useEffect(() => {
+    if (mode === "register") {
+      emitSignupStarted("phone", "register");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per register mount
+  }, [mode]);
+
   const consentCheckProgress = useMemo(() => new Animated.Value(0), []);
   useEffect(() => {
     Animated.timing(consentCheckProgress, {
@@ -384,6 +453,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     }
     setEmailError(null);
     setAuthPhase("email");
+    if (mode === "register" || emailMode === "signup") {
+      emitSignupStarted("email", "email_phase");
+    }
   };
 
   const handleOpenPhoneAuth = () => {
@@ -412,7 +484,13 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     if (isAuthOperationInFlight()) {
       return;
     }
-    setEmailMode((current) => (current === "signin" ? "signup" : "signin"));
+    setEmailMode((current) => {
+      const next = current === "signin" ? "signup" : "signin";
+      if (next === "signup") {
+        emitSignupStarted("email", "email_toggle");
+      }
+      return next;
+    });
     setEmailError(null);
   };
 
@@ -448,6 +526,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             });
             if (!eligible) {
               setSendError("unlinked-phone");
+              emitLoginFailed("phone", "unlinked-phone");
               haptics.error();
               return;
             }
@@ -469,6 +548,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           // Never include the phone number or provider internals in the notice.
           const kind = toSendErrorKind(error);
           setSendError(kind);
+          emitLoginFailed("phone", kind);
           setSendCooldownSeconds((current) => nextOtpSendCooldownSeconds(kind, current));
           const { captureHandledException } = await import("@mobile/observability/client");
           captureHandledException(error, { feature: "phone-otp-login", step });
@@ -609,7 +689,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           clearVerifiedPhoneAttempt();
           haptics.success();
           markIntroModalPending();
-          router.replace(postLoginPath as never);
+          router.replace(postLoginPathForSession(session) as never);
         } catch (error) {
           // No session is written, no navigation happens. Record the failing
           // step (token/phone fields are redacted by the telemetry client) and
@@ -629,6 +709,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                 : (exchangeFailure ?? "system");
           }
           setOtpFailure(failure);
+          emitLoginFailed("phone", failure);
           haptics.error();
         } finally {
           authOperationInFlightRef.current = false;
@@ -644,15 +725,17 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     if (isValid) {
       // Success haptic on a verified sign-in, then mirror the web post-login flow:
       // queue the first-visit intro modal (shown when home mounts), persist the session
-      // so the auth guard flips to signed-in, then land on the MyCashback linking step.
+      // so the auth guard flips to signed-in. Demo sessions are returning users
+      // (is_new_user: false) so they land on home, not the link/payment funnel.
       haptics.success();
       markIntroModalPending();
       void (async () => {
         try {
-          await persistMobileSession(
-            buildDemoMobileSession({ mobile: `${selectedCountry.dialCode}${phoneDigits}` })
-          );
-          router.replace(postLoginPath as never);
+          const session = buildDemoMobileSession({
+            mobile: `${selectedCountry.dialCode}${phoneDigits}`,
+          });
+          await persistMobileSession(session);
+          router.replace(postLoginPathForSession(session) as never);
         } catch {
           // A failed session write must not silently land the user on a "signed-in"
           // destination — surface the error and keep them on the OTP step.
@@ -720,22 +803,53 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   // new account (is_new_user), so ordinary sign-ins never inflate the registration
   // conversion. Provider/flow only — never email/phone/name. Fires at the auth
   // moment (fresh response), not from persisted state, so a cold start can't re-fire.
+  // Do NOT emit client user_login — EVENT_METADATA.user_login.source === "server".
   const trackRegistrationIfNewUser = (session: MobileSession) => {
     if (session.is_new_user !== true) {
       return;
     }
-    trackCompleteRegistration(analytics, {
-      authProvider: typeof session.provider === "string" ? session.provider : undefined,
-      source: typeof session.auth_flow === "string" ? session.auth_flow : undefined,
+    const startedAt = signupStartedAtRef.current;
+    trackCompleteRegistration(null, {
+      authProvider:
+        typeof session.provider === "string" ? session.provider : "unknown",
+      source:
+        typeof session.auth_flow === "string" ? session.auth_flow : undefined,
+      timeToSignupS:
+        startedAt === null
+          ? undefined
+          : Math.max(0, Math.round((Date.now() - startedAt) / 1000)),
     });
   };
 
   const completeSocialSession = async (session: MobileSession) => {
     haptics.success();
     markIntroModalPending();
+
+    // Native app opened this web login with ?nativeReturn=1 — mint a one-time
+    // code and bounce back via the app deep link instead of staying in-browser.
+    if (Platform.OS === "web" && nativeReturnRequested) {
+      const accessToken =
+        typeof session.access_token === "string" ? session.access_token.trim() : "";
+      if (!accessToken) {
+        throw new Error("Social session is missing the access token.");
+      }
+      const { code, state } = await mintMobileAuthHandoff({
+        accessToken,
+        apiUrl: env.apiUrl,
+      });
+      if (typeof window !== "undefined") {
+        window.location.href = buildNativeAuthCallbackDeepLink({
+          callbackUrl: postLoginPathForSession(session),
+          code,
+          state,
+        });
+      }
+      return;
+    }
+
     await persistMobileSession(session);
     trackRegistrationIfNewUser(session);
-    router.replace(postLoginPath as never);
+    router.replace(postLoginPathForSession(session) as never);
   };
 
   const canSubmitEmail =
@@ -777,7 +891,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       } catch (error) {
         // Never include the email or provider internals in the notice.
         const { toEmailAuthErrorKind } = await import("@mobile/auth/emailAuthErrorKind");
-        setEmailError(toEmailAuthErrorKind(error));
+        const kind = toEmailAuthErrorKind(error);
+        setEmailError(kind);
+        emitLoginFailed("email", kind);
         haptics.error();
       } finally {
         authOperationInFlightRef.current = false;
@@ -793,6 +909,21 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
     if (!liveAuth) {
       toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
+      return;
+    }
+
+    // Native: open Expo-web login for these four providers (browser handoff).
+    // Avoids dormant Google/Facebook native SDK gates and web-only LINE/Telegram.
+    if (Platform.OS !== "web" && isBrowserSocialProviderId(provider.id)) {
+      const url = buildNativeSocialBrowserLoginUrl({
+        callbackUrl: callbackPathOnly,
+        frontendUrl: env.frontendUrl,
+        provider: provider.id,
+      });
+      void Linking.openURL(url).catch(() => {
+        toastCtx?.show(tc(sendErrorCopy.generic));
+        haptics.error();
+      });
       return;
     }
 
@@ -858,6 +989,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                 sendErrorCopy[toSendErrorKind(error)],
             ),
           );
+          emitLoginFailed("line", toSendErrorKind(error));
           haptics.error();
         } finally {
           authOperationInFlightRef.current = false;
@@ -897,7 +1029,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             // User closed the Telegram widget — silent cancel, same as LINE.
             return;
           }
-          toastCtx?.show(tc(sendErrorCopy[toSendErrorKind(error)]));
+          const kind = toSendErrorKind(error);
+          toastCtx?.show(tc(sendErrorCopy[kind]));
+          emitLoginFailed("telegram", kind);
           haptics.error();
         } finally {
           authOperationInFlightRef.current = false;
@@ -987,7 +1121,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         ) {
           return;
         }
-        toastCtx?.show(tc(sendErrorCopy[toSendErrorKind(error)]));
+        const kind = toSendErrorKind(error);
+        toastCtx?.show(tc(sendErrorCopy[kind]));
+        emitLoginFailed(provider.id, kind);
         haptics.error();
       } finally {
         authOperationInFlightRef.current = false;
@@ -997,6 +1133,36 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   };
 
   const socialSignInDisabled = authOperationBusy;
+
+  // Deep-link entry from the native app: /login?provider=google&nativeReturn=1
+  // auto-starts the matching social flow once the screen mounts.
+  useEffect(() => {
+    if (Platform.OS !== "web" || !nativeReturnRequested || !liveAuth) {
+      return;
+    }
+    if (nativeReturnAutoStartedRef.current) {
+      return;
+    }
+    if (!isBrowserSocialProviderId(requestedSocialProviderId)) {
+      return;
+    }
+    const provider = authSocialProviders.find(
+      (entry) => entry.id === requestedSocialProviderId,
+    );
+    if (!provider) {
+      return;
+    }
+    nativeReturnAutoStartedRef.current = true;
+    handleSocialSignIn(provider);
+    // Intentionally once-on-mount for the deep-link entry; handleSocialSignIn
+    // closes over the latest callback / country for this render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- nativeReturn auto-start
+  }, [
+    authSocialProviders,
+    liveAuth,
+    nativeReturnRequested,
+    requestedSocialProviderId,
+  ]);
 
   // Shared by the phone and email forms — consent is one screen-level state.
   const privacyConsentRow = (
@@ -2558,13 +2724,27 @@ function createAuthScreenStyles(colors: ThemeColors) {
 });
 }
 
-function resolvePostLoginPath(callbackUrlParam: string | string[] | undefined): string {
+function resolvePostLoginPath(
+  callbackUrlParam: string | string[] | undefined,
+  isNewUser: boolean,
+): string {
   const raw = Array.isArray(callbackUrlParam) ? callbackUrlParam[0] : callbackUrlParam;
   const sanitized = sanitizeCallbackPath(raw);
 
-  // #957 — only funnel into MyCashback link when the wizard can actually run
-  // (fixtures demo, or backend + EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=true).
+  // Returning users → home (intro modal + popup + browse). New users → funnel
+  // (#957: claim-dark builds skip the dead-end link intro).
   return sanitized === "/"
-    ? resolveDefaultPostLoginPath(getMobileEnv().accountDataSource)
+    ? resolveDefaultPostLoginPath(
+        getMobileEnv().accountDataSource,
+        undefined,
+        isNewUser,
+      )
     : sanitized;
+}
+
+function normalizeSearchParam(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) {
+    return value[0]?.trim() ?? "";
+  }
+  return value?.trim() ?? "";
 }

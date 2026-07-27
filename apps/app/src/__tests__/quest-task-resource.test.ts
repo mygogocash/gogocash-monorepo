@@ -90,7 +90,7 @@ const progressPayload = [
 ];
 
 describe("quest task resource", () => {
-  it("maps all canonical task types and progress states without shop links on non-brand tasks", () => {
+  it("maps all canonical task types with whitelisted destinations per task type", () => {
     expect(mapBackendQuestTasks(progressPayload)).toEqual([
       {
         current: 1,
@@ -114,6 +114,7 @@ describe("quest task resource", () => {
         capReached: true,
         capReason: "max_referrals_per_user",
         current: 2,
+        href: "/referral",
         icon: "glow",
         key: "quest-1:task-referral",
         points: "+75 Points",
@@ -129,6 +130,7 @@ describe("quest task resource", () => {
       },
       {
         current: 125000,
+        href: "/shops",
         icon: "orbit",
         key: "quest-1:task-spend",
         points: "+100 Points",

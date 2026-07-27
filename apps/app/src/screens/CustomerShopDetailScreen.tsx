@@ -61,6 +61,13 @@ import {
   type TrackingPeriodStep,
 } from "@mobile/api/merchantMapper";
 import { getMobileEnv } from "@mobile/config/env";
+import {
+  trackAffiliateDeeplinkGenerated,
+  trackAffiliateLinkFailed,
+  trackAffiliateLinkOpened,
+  trackCashbackActivationAbandoned,
+  trackCashbackActivationStarted,
+} from "@mobile/analytics/events";
 import { captureHandledException } from "@mobile/observability/client";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { isMerchantOfferResponse } from "@mobile/api/merchantTypes";
@@ -233,6 +240,8 @@ export function CustomerShopDetailScreen({
   // Guards a double-open when the awaited mint and a manual "Tap here" race.
   // Reset at the start of every redirect.
   const redirectOpenedRef = useRef(false);
+  // Activation funnel timing for D9 affiliate click-out telemetry.
+  const activationStartedAtRef = useRef<number | null>(null);
 
   // Open the merchant exactly once + hide the overlay. `minted` is the per-user
   // tracked link when ready; null falls back to the raw tracking link (or a
@@ -248,7 +257,25 @@ export function CustomerShopDetailScreen({
         ? `https://www.google.com/search?q=${encodeURIComponent(shop.brand)}`
         : null);
     if (!destination) return;
-    void Linking.openURL(destination).catch(() => undefined);
+    const timeToOpenMs =
+      activationStartedAtRef.current == null
+        ? undefined
+        : Date.now() - activationStartedAtRef.current;
+    void Linking.openURL(destination)
+      .then(() => {
+        trackAffiliateLinkOpened(null, {
+          brandId: shop.id,
+          openMethod: "external",
+          timeToOpenMs,
+        });
+      })
+      .catch(() => {
+        trackAffiliateLinkFailed(null, {
+          brandId: shop.id,
+          failureStage: "open",
+          failureReason: "open_url_failed",
+        });
+      });
   };
 
   // Redirect the MOMENT the mint resolves — a ready link opens instantly; a slow
@@ -259,6 +286,18 @@ export function CustomerShopDetailScreen({
     openDestination(minted);
   };
 
+  const reportMintFallback = (reason: string) => {
+    trackAffiliateLinkFailed(null, {
+      brandId: shop.id,
+      failureStage: "mint",
+      failureReason: reason,
+    });
+    captureHandledException(new Error(`affiliate_mint_fallback:${reason}`), {
+      offerId: shop.offerId,
+      merchantId: shop.merchantId,
+    });
+  };
+
   const beginShopNowRedirect = () => {
     redirectOpenedRef.current = false;
     allowSearchFallbackRef.current = true;
@@ -267,8 +306,17 @@ export function CustomerShopDetailScreen({
     // 1,000-unique/30-day /deeplink/generate cap is never touched. Falls through to
     // the mint path only when the pre-minted link is missing.
     if (isXtra && shop.trackingUrl) {
+      const mintStartedAt = Date.now();
       const userId = typeof session?._id === "string" ? session._id : undefined;
       const attributed = appendUserAffSub(shop.trackingUrl, userId);
+      trackAffiliateDeeplinkGenerated(null, {
+        brandId: shop.id,
+        offerId: shop.offerId,
+        merchantId: shop.merchantId,
+        linkType: "xtra_aff_sub",
+        generationMs: Date.now() - mintStartedAt,
+        sourceFlow: "shop_detail",
+      });
       // Because this path never mints, the API has no record of the click, and
       // its postback attribution gate quarantines the resulting conversion as
       // unattributable — the member silently loses the cashback. Register the
@@ -298,6 +346,7 @@ export function CustomerShopDetailScreen({
       return;
     }
     redirectFallbackRef.current = shop.trackingUrl;
+    const mintStartedAt = Date.now();
     mintedLinkRef.current = mintUserTrackingLink({
       accessToken:
         typeof session?.access_token === "string"
@@ -307,11 +356,19 @@ export function CustomerShopDetailScreen({
       deeplink: "",
       merchantId: shop.merchantId,
       offerId: shop.offerId,
-      onFallback: (reason) =>
-        captureHandledException(new Error(`affiliate_mint_fallback:${reason}`), {
+      onFallback: reportMintFallback,
+    }).then((minted) => {
+      if (minted) {
+        trackAffiliateDeeplinkGenerated(null, {
+          brandId: shop.id,
           offerId: shop.offerId,
           merchantId: shop.merchantId,
-        }),
+          linkType: "minted",
+          generationMs: Date.now() - mintStartedAt,
+          sourceFlow: "shop_detail",
+        });
+      }
+      return minted;
     });
     setRedirecting(true);
     void openMerchantUrl();
@@ -322,6 +379,7 @@ export function CustomerShopDetailScreen({
     redirectOpenedRef.current = false;
     redirectFallbackRef.current = coupon.destinationUrl;
     allowSearchFallbackRef.current = false;
+    const mintStartedAt = Date.now();
     mintedLinkRef.current = mintUserTrackingLink({
       accessToken:
         typeof session?.access_token === "string"
@@ -331,11 +389,19 @@ export function CustomerShopDetailScreen({
       deeplink: coupon.destinationUrl,
       merchantId: shop.merchantId,
       offerId: shop.offerId,
-      onFallback: (reason) =>
-        captureHandledException(new Error(`affiliate_mint_fallback:${reason}`), {
+      onFallback: reportMintFallback,
+    }).then((minted) => {
+      if (minted) {
+        trackAffiliateDeeplinkGenerated(null, {
+          brandId: shop.id,
           offerId: shop.offerId,
           merchantId: shop.merchantId,
-        }),
+          linkType: "minted",
+          generationMs: Date.now() - mintStartedAt,
+          sourceFlow: "shop_detail_coupon",
+        });
+      }
+      return minted;
     });
     setRedirecting(true);
     void openMerchantUrl();
@@ -346,7 +412,23 @@ export function CustomerShopDetailScreen({
       return;
     }
 
+    activationStartedAtRef.current = Date.now();
+    trackCashbackActivationStarted(null, {
+      brandId: shop.id,
+      offerId: shop.offerId,
+      cashbackRate: shop.cashback,
+      source: isXtra ? "shop_detail_xtra" : "shop_detail",
+    });
+
     if (!isAuthed) {
+      trackCashbackActivationAbandoned(null, {
+        brandId: shop.id,
+        lastStage: "login_required",
+        elapsedMs:
+          activationStartedAtRef.current == null
+            ? undefined
+            : Date.now() - activationStartedAtRef.current,
+      });
       setPendingShopNowIntent(shop.id);
       // Preserve the Xtra marker so the post-login redirect still takes the
       // pre-minted trackingLink + aff_sub path rather than minting (#711).
@@ -460,6 +542,7 @@ export function CustomerShopDetailScreen({
         >
           <ShopQuestBanner shop={shop} />
           <ShopCouponDeals
+            brandId={shop.id}
             coupons={coupons}
             emptySubtitle={shop.deals.emptySubtitle}
             emptyTitle={shop.deals.emptyTitle}
@@ -674,7 +757,7 @@ function ShopHeroSummaryCard({
     if (!showFavorite) {
       return;
     }
-    toggleFavorite(shop.id);
+    toggleFavorite(shop.id, { sourceSection: "shop_detail" });
   };
   // #427 — banner already represents the brand on this page; do not show the
   // 1:1 logo chip before the name (cards still use the square logo).

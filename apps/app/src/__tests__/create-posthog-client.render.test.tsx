@@ -1,23 +1,47 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// Crash-resilience contract for analytics client construction. On web,
-// posthog-react-native's constructor throws synchronously when no storage
-// module is installed ("PostHog: No storage available...") — which unmounted
-// the entire React root on beta.gogocash.co (blank screen, 2026-07-19).
-// Analytics init failure must degrade to the no-op client, never crash boot.
+// Crash-resilience + teardown contract for the NATIVE analytics client.
+// On web, posthog-react-native's constructor threw synchronously when no
+// storage module was installed — which unmounted the entire React root on
+// beta.gogocash.co (blank screen, 2026-07-19). The dual-SDK split keeps that
+// constructor out of the web bundle; these tests exercise the native path
+// explicitly via createPostHogClient.native.
+//
+// Under vitest.render.config.ts, posthog-react-native is the spy-able stub
+// (PostHog class records calls; usePostHog() still returns undefined).
+
+type StubPostHog = {
+  apiKey: string;
+  calls: Array<{ method: string; args: unknown[] }>;
+  resetInstances: () => void;
+  instances: StubPostHog[];
+  lastInstance: StubPostHog | null;
+};
+
+async function loadNativeFactory() {
+  const stub = await import("posthog-react-native");
+  const PostHog = stub.PostHog as unknown as {
+    new (apiKey: string, options?: unknown): StubPostHog;
+    resetInstances: () => void;
+    instances: StubPostHog[];
+    lastInstance: StubPostHog | null;
+  };
+  PostHog.resetInstances();
+  const mod = await import("@mobile/analytics/createPostHogClient.native");
+  return { PostHog, ...mod };
+}
 
 afterEach(() => {
   vi.resetModules();
   vi.restoreAllMocks();
   vi.doUnmock("posthog-react-native");
+  vi.doUnmock("posthog-js");
 });
 
-describe("createPostHogClient", () => {
-  it("given the real library on a web-like environment > then never throws (worst case: no-op fallback)", async () => {
-    vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    const { createPostHogClient } = await import(
-      "@mobile/analytics/createPostHogClient"
-    );
+describe("createPostHogClient (native)", () => {
+  it("given the stub library with consent > then constructs a live stub client (never throws)", async () => {
+    const { createPostHogClient, noOpPostHogClient, PostHog } =
+      await loadNativeFactory();
 
     let client: unknown;
     expect(() => {
@@ -37,6 +61,9 @@ describe("createPostHogClient", () => {
     expect(typeof c.capture).toBe("function");
     expect(typeof c.identify).toBe("function");
     expect(typeof c.reset).toBe("function");
+    expect(client).not.toBe(noOpPostHogClient);
+    expect(PostHog.instances).toHaveLength(1);
+    expect(PostHog.lastInstance?.apiKey).toBe("phc_test_key");
   });
 
   it("given the PostHog constructor throws > then falls back to the no-op client and warns", async () => {
@@ -49,11 +76,12 @@ describe("createPostHogClient", () => {
         }
       },
       PostHogProvider: ({ children }: { children?: unknown }) => children,
+      usePostHog: () => undefined,
     }));
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     vi.resetModules();
     const { createPostHogClient, noOpPostHogClient } = await import(
-      "@mobile/analytics/createPostHogClient"
+      "@mobile/analytics/createPostHogClient.native"
     );
 
     const client = createPostHogClient(
@@ -71,9 +99,8 @@ describe("createPostHogClient", () => {
   // PDPA: a configured key must NOT be enough to start tracking — analytics may
   // only initialize after the visitor has explicitly consented. Fail closed.
   it("given a key but NO analytics consent > then returns the no-op client without touching the library", async () => {
-    const { createPostHogClient, noOpPostHogClient } = await import(
-      "@mobile/analytics/createPostHogClient"
-    );
+    const { createPostHogClient, noOpPostHogClient, PostHog } =
+      await loadNativeFactory();
 
     // Omitted flag (the pre-consent default) and an explicit denial both no-op.
     expect(createPostHogClient({ posthogKey: "phc_test_key" })).toBe(
@@ -85,21 +112,18 @@ describe("createPostHogClient", () => {
         { analyticsConsentGranted: false },
       ),
     ).toBe(noOpPostHogClient);
+    expect(PostHog.instances).toHaveLength(0);
   });
 
   it("given no key configured > then returns the shared no-op client", async () => {
-    const { createPostHogClient, noOpPostHogClient } = await import(
-      "@mobile/analytics/createPostHogClient"
-    );
+    const { createPostHogClient, noOpPostHogClient } = await loadNativeFactory();
 
     expect(createPostHogClient(null)).toBe(noOpPostHogClient);
     expect(createPostHogClient({ posthogKey: "" })).toBe(noOpPostHogClient);
   });
 
   it("no-op client methods are safe to call", async () => {
-    const { noOpPostHogClient } = await import(
-      "@mobile/analytics/createPostHogClient"
-    );
+    const { noOpPostHogClient } = await loadNativeFactory();
     const c = noOpPostHogClient as unknown as {
       capture: (e: string) => void;
       identify: (id: string) => void;
@@ -110,5 +134,137 @@ describe("createPostHogClient", () => {
       c.identify("user");
       c.reset();
     }).not.toThrow();
+  });
+
+  it("given consent is withdrawn > then tears down with reset→optOut→shutdown and never flush", async () => {
+    const { createPostHogClient, noOpPostHogClient, PostHog } =
+      await loadNativeFactory();
+    const { getRegisteredAnalyticsAdapter } = await import(
+      "@mobile/analytics/adapters"
+    );
+
+    const live = createPostHogClient(
+      { posthogKey: "phc_stub", posthogHost: "https://ph.example" },
+      { analyticsConsentGranted: true },
+    );
+    expect(live).toBe(PostHog.lastInstance);
+    expect(getRegisteredAnalyticsAdapter("PH")).toBeDefined();
+
+    const instance = PostHog.lastInstance!;
+    const withdrawn = createPostHogClient(
+      { posthogKey: "phc_stub", posthogHost: "https://ph.example" },
+      { analyticsConsentGranted: false },
+    );
+
+    expect(withdrawn).toBe(noOpPostHogClient);
+    expect(getRegisteredAnalyticsAdapter("PH")).toBeUndefined();
+
+    const methods = instance.calls.map((c) => c.method);
+    expect(methods).not.toContain("flush");
+    expect(methods).toContain("reset");
+    expect(methods).toContain("optOut");
+    expect(methods).toContain("shutdown");
+    expect(methods.indexOf("reset")).toBeLessThan(methods.indexOf("optOut"));
+    expect(methods.indexOf("optOut")).toBeLessThan(methods.indexOf("shutdown"));
+    expect(instance.calls).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          method: "setPersistedProperty",
+          args: ["queue", null],
+        }),
+        expect.objectContaining({
+          method: "shutdown",
+          args: [30_000],
+        }),
+      ]),
+    );
+  });
+});
+
+describe("createPostHogClient (web / posthog-js)", () => {
+  async function loadWebFactory() {
+    vi.resetModules();
+    const stub = await import("posthog-js");
+    const posthog = (
+      stub as unknown as {
+        default: {
+          __reset: () => void;
+          __getState: () => {
+            initialized: boolean;
+            optedOut: boolean;
+            calls: Array<{ method: string; args: unknown[] }>;
+            options: unknown;
+          };
+          init: (...args: unknown[]) => void;
+        };
+      }
+    ).default;
+    posthog.__reset();
+    const mod = await import("@mobile/analytics/createPostHogClient.web");
+    return { posthog, ...mod };
+  }
+
+  it("given consent + key > then inits posthog-js with privacy-first defaults", async () => {
+    const { createPostHogClient, noOpPostHogClient, posthog } =
+      await loadWebFactory();
+
+    const client = createPostHogClient(
+      { posthogKey: "phc_web", posthogHost: "https://us.i.posthog.com" },
+      { analyticsConsentGranted: true },
+    );
+
+    expect(client).not.toBe(noOpPostHogClient);
+    const state = posthog.__getState();
+    expect(state.initialized).toBe(true);
+    expect(state.options).toEqual(
+      expect.objectContaining({
+        api_host: "/ingest",
+        ui_host: "https://us.posthog.com",
+        autocapture: false,
+        capture_pageview: false,
+        rageclick: true,
+        opt_out_capturing_by_default: true,
+        person_profiles: "identified_only",
+        disable_session_recording: true,
+        session_recording: expect.objectContaining({
+          maskAllInputs: true,
+          maskTextSelector: "*",
+          blockSelector: '[data-ph-block="true"]',
+          collectFonts: false,
+          recordHeaders: false,
+          recordBody: false,
+        }),
+      }),
+    );
+    expect(state.calls.map((c) => c.method)).toContain("opt_in_capturing");
+  });
+
+  it("given consent withdrawn > then opts out without flush", async () => {
+    const { createPostHogClient, noOpPostHogClient, posthog } =
+      await loadWebFactory();
+    const { getRegisteredAnalyticsAdapter } = await import(
+      "@mobile/analytics/adapters"
+    );
+
+    createPostHogClient(
+      { posthogKey: "phc_web" },
+      { analyticsConsentGranted: true },
+    );
+    expect(getRegisteredAnalyticsAdapter("PH")).toBeDefined();
+
+    const withdrawn = createPostHogClient(
+      { posthogKey: "phc_web" },
+      { analyticsConsentGranted: false },
+    );
+
+    expect(withdrawn).toBe(noOpPostHogClient);
+    expect(getRegisteredAnalyticsAdapter("PH")).toBeUndefined();
+    const methods = posthog.__getState().calls.map((c) => c.method);
+    expect(methods).not.toContain("flush");
+    expect(methods).toContain("reset");
+    expect(methods).toContain("opt_out_capturing");
+    expect(methods.indexOf("reset")).toBeLessThan(
+      methods.indexOf("opt_out_capturing"),
+    );
   });
 });

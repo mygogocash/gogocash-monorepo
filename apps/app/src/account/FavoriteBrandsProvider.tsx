@@ -10,6 +10,10 @@ import {
 } from "react";
 
 import { fetchFavoriteOfferIds, toggleFavoriteOffer } from "@mobile/account/favoriteResource";
+import {
+  trackFavoriteAdded,
+  trackFavoriteRemoved,
+} from "@mobile/analytics/events";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
@@ -22,7 +26,7 @@ export const INITIAL_FAVORITE_OFFER_IDS = [
 type FavoriteBrandsContextValue = {
   readonly favoriteIds: readonly string[];
   isFavorite: (id: string) => boolean;
-  toggleFavorite: (id: string) => void;
+  toggleFavorite: (id: string, options?: { sourceSection?: string }) => void;
 };
 
 const FavoriteBrandsContext = createContext<FavoriteBrandsContextValue | null>(null);
@@ -114,8 +118,17 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
   );
 
   const toggleFavorite = useCallback(
-    (id: string) => {
+    (id: string, options?: { sourceSection?: string }) => {
+      // Race-free intent: read the mirrored ref BEFORE setState so concurrent taps
+      // and the backend rollback path share one source of truth.
       const willFavorite = !favoriteIdsRef.current.includes(id);
+      const sourceSection = options?.sourceSection;
+
+      if (willFavorite) {
+        trackFavoriteAdded(null, { brandId: id, sourceSection });
+      } else {
+        trackFavoriteRemoved(null, { brandId: id, sourceSection });
+      }
 
       setFavoriteIds((previous) => {
         const has = previous.includes(id);
@@ -145,6 +158,12 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
               ? previous.filter((entry) => entry !== id)
               : [...previous, id],
           );
+          // Correct the optimistic analytics emit — emit the opposite event.
+          if (willFavorite) {
+            trackFavoriteRemoved(null, { brandId: id, sourceSection });
+          } else {
+            trackFavoriteAdded(null, { brandId: id, sourceSection });
+          }
         });
       }
     },

@@ -13,6 +13,8 @@ import {
 import { Point } from './schemas/point.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { ReferralPayout } from './schemas/referral-payout.schema';
+import { AnalyticsService } from 'src/analytics/analytics.service';
+import { buildReferralSignupAttributedHook } from 'src/analytics/referral-analytics.hooks';
 import { buildReferralBonusHook } from './referral-bonus-hook';
 import { NotificationService } from 'src/notification/notification.service';
 import {
@@ -30,6 +32,7 @@ export class TasksService {
     @InjectModel(ReferralPayout.name)
     private referralPayoutModel: Model<ReferralPayout>,
     private readonly notifications: NotificationService,
+    private readonly analytics: AnalyticsService,
   ) {}
   // @Cron('45 * * * * *')
   // @Cron(CronExpression.EVERY_MINUTE)
@@ -69,6 +72,7 @@ export class TasksService {
       referralPayoutModel: this.referralPayoutModel,
       pointService: this.pointService,
       notify: buildReferralBonusNotifyHook(this.notifications),
+      onAttributed: buildReferralSignupAttributedHook(this.analytics),
     });
     const notify = buildCashbackConfirmedNotifyHook(this.notifications);
 

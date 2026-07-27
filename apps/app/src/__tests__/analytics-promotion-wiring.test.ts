@@ -16,11 +16,10 @@ const mobileRoot = path.resolve(testDir, "../..");
 describe("home banner select_promotion wiring", () => {
   const home = readHomeSources(mobileRoot);
 
-  it("imports the analytics hook and the promotion event helper", () => {
-    expect(home).toContain("useAnalytics");
+  it("imports the promotion event helper (bus path, no useAnalytics)", () => {
     expect(home).toContain("trackPromotionSelect");
-    expect(home).toContain('from "@mobile/analytics/useAnalytics"');
     expect(home).toContain('from "@mobile/analytics/events"');
+    expect(home).not.toContain("useAnalytics");
   });
 
   it("HeroBannerLink fires trackPromotionSelect on banner press via Link onPress", () => {
@@ -35,9 +34,7 @@ describe("home banner select_promotion wiring", () => {
     expect(home).toContain("destination: banner.href");
   });
 
-  it("passes the analytics client from useAnalytics into the tracker", () => {
-    // HeroBannerLink must receive an analytics client (from the hook in the
-    // parent) and use it — not call a bare module singleton.
-    expect(home).toMatch(/trackPromotionSelect\(\s*analytics/);
+  it("passes null client into the tracker (D2 stage 3 bus path)", () => {
+    expect(home).toMatch(/trackPromotionSelect\(\s*null/);
   });
 });

@@ -56,6 +56,23 @@ export function initializeTelegramWebAppViewport(): void {
   }
 }
 
+/**
+ * Safe browser href. React Native defines `window` without `location`, so
+ * default-param `window.location.href` crashes native boot.
+ */
+function readBrowserHref(): string {
+  if (typeof window === "undefined") {
+    return "";
+  }
+
+  try {
+    const href = window.location?.href;
+    return typeof href === "string" ? href : "";
+  } catch {
+    return "";
+  }
+}
+
 /** Raw `tgWebAppData` value from the launch fragment (or query, older clients). */
 function readLaunchParamInitData(href: string): string {
   let url: URL;
@@ -81,9 +98,7 @@ function readLaunchParamInitData(href: string): string {
  * True when this page is being rendered inside Telegram. Checks the SDK first,
  * then the launch fragment so detection also works before the SDK has loaded.
  */
-export function isTelegramMiniAppLaunch(
-  href = typeof window === "undefined" ? "" : window.location.href,
-): boolean {
+export function isTelegramMiniAppLaunch(href?: string): boolean {
   if (Platform.OS !== "web") {
     return false;
   }
@@ -92,22 +107,24 @@ export function isTelegramMiniAppLaunch(
     return true;
   }
 
-  return readLaunchParamInitData(href).length > 0;
+  return readLaunchParamInitData(href ?? readBrowserHref()).length > 0;
 }
 
 /**
  * The signed `initData` query string for this launch, or "" when absent. Prefers
  * the SDK's value (already decoded by Telegram) and falls back to the fragment.
  */
-export function readTelegramMiniAppInitData(
-  href = typeof window === "undefined" ? "" : window.location.href,
-): string {
+export function readTelegramMiniAppInitData(href?: string): string {
+  if (Platform.OS !== "web") {
+    return "";
+  }
+
   const fromSdk = getTelegramWebApp()?.initData ?? "";
   if (fromSdk.length > 0) {
     return fromSdk;
   }
 
-  return readLaunchParamInitData(href);
+  return readLaunchParamInitData(href ?? readBrowserHref());
 }
 
 /** Inject telegram-web-app.js once; resolves false when it cannot be loaded. */
@@ -200,9 +217,11 @@ export function startTelegramMiniAppAutoLogin(options?: {
   fetchImpl?: typeof fetch;
   href?: string;
 }): Promise<boolean> {
-  const href =
-    options?.href ??
-    (typeof window === "undefined" ? "" : window.location.href);
+  if (Platform.OS !== "web") {
+    return Promise.resolve(false);
+  }
+
+  const href = options?.href ?? readBrowserHref();
 
   if (!isTelegramMiniAppLaunch(href)) {
     return Promise.resolve(false);

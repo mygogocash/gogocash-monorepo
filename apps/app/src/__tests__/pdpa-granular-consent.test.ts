@@ -12,8 +12,10 @@ vi.mock("expo-constants", () => ({
 
 import {
   _resetConsentCacheForTesting,
+  CONSENT_POLICY_VERSION,
   getOrCreateConsentId,
   initConsentStoreAsync,
+  readCookieConsentDismissedSync,
   readGranularConsentSync,
   writeGranularConsent,
 } from "@mobile/pdpa/cookieConsentStorage";
@@ -21,6 +23,7 @@ import {
   registerAnalyticsAdapter,
   trackClientEvent,
   unregisterAnalyticsAdapter,
+  wireConsentAnalyticsSink,
 } from "@mobile/analytics/bus";
 
 const LEGACY_KEY = "pdpa_analytics_consent_v1";
@@ -52,10 +55,17 @@ describe("PDPA granular consent", () => {
     unregisterAnalyticsAdapter("PH");
     unregisterAnalyticsAdapter("GA");
     unregisterAnalyticsAdapter("Ads");
+    // writeGranularConsent POSTs to /pdpa/consent — keep unit tests offline.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ recorded: true }), { status: 200 })),
+    );
   });
 
   afterEach(() => {
     Reflect.deleteProperty(globalThis, "localStorage");
+    vi.unstubAllGlobals();
+    wireConsentAnalyticsSink();
   });
 
   /**
@@ -221,25 +231,233 @@ describe("PDPA granular consent", () => {
     expect(typeof parsed.decided_at).toBe("string");
     expect(Number.isNaN(Date.parse(parsed.decided_at))).toBe(false);
   });
+
+  it("writeGranularConsent > given a purpose update > then POSTs the decision to /pdpa/consent", async () => {
+    installFakeLocalStorage();
+    const fetchMock = vi.mocked(globalThis.fetch);
+
+    await writeGranularConsent({
+      product_analytics: true,
+      marketing_analytics: false,
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringMatching(/\/pdpa\/consent$/),
+      expect.objectContaining({
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    const [, init] = fetchMock.mock.calls[0] ?? [];
+    const body = JSON.parse(String((init as RequestInit | undefined)?.body));
+    expect(body.method).toBe("PRIVACY_CENTER");
+    expect(body.consentId).toEqual(expect.any(String));
+    expect(body.purposes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          purposeCode: "product_analytics",
+          granted: true,
+        }),
+        expect.objectContaining({
+          purposeCode: "marketing_analytics",
+          granted: false,
+        }),
+      ]),
+    );
+  });
+
+  it("writeGranularConsent > given skipRemote > then persists locally without POSTing", async () => {
+    installFakeLocalStorage();
+    const fetchMock = vi.mocked(globalThis.fetch);
+
+    await writeGranularConsent(
+      { product_analytics: true },
+      { skipRemote: true },
+    );
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(readGranularConsentSync().product_analytics).toBe(true);
+  });
+
+  it("policy version re-prompt > given stored policy below CONSENT_POLICY_VERSION > then clears banner dismissal", async () => {
+    const DISMISSED_KEY = "pdpa_consent_banner_dismissed_v1";
+    const store = installFakeLocalStorage({
+      [DISMISSED_KEY]: "1",
+      [GRANULAR_KEY]: JSON.stringify({
+        storage_version: 2,
+        policy_version: 0,
+        product_analytics: true,
+        session_replay: false,
+        marketing_analytics: false,
+      }),
+    });
+
+    expect(CONSENT_POLICY_VERSION).toBeGreaterThan(0);
+    await initConsentStoreAsync();
+
+    expect(readCookieConsentDismissedSync()).toBe(false);
+    expect(store.get(DISMISSED_KEY)).toBeUndefined();
+  });
+
+  it("policy version re-prompt > given current policy_version > then keeps banner dismissal", async () => {
+    const DISMISSED_KEY = "pdpa_consent_banner_dismissed_v1";
+    installFakeLocalStorage({
+      [DISMISSED_KEY]: "1",
+      [GRANULAR_KEY]: JSON.stringify({
+        storage_version: 2,
+        policy_version: CONSENT_POLICY_VERSION,
+        product_analytics: true,
+        session_replay: false,
+        marketing_analytics: false,
+      }),
+    });
+
+    await initConsentStoreAsync();
+    expect(readCookieConsentDismissedSync()).toBe(true);
+  });
+
+  it("consent events > given purpose grant > then emits consent_granted via sink before listeners", async () => {
+    installFakeLocalStorage();
+    const {
+      setConsentAnalyticsSink,
+      _resetConsentAnalyticsSinkForTesting,
+    } = await import("@mobile/pdpa/consentAnalytics");
+
+    const events: Array<{ name: string; props: Record<string, unknown> }> = [];
+    let listenersNotified = false;
+    setConsentAnalyticsSink((name, props) => {
+      expect(listenersNotified).toBe(false);
+      events.push({ name, props });
+    });
+
+    const { subscribeConsentChange, writeGranularConsent, getOrCreateConsentId } =
+      await import("@mobile/pdpa/cookieConsentStorage");
+    const unsub = subscribeConsentChange(() => {
+      listenersNotified = true;
+    });
+
+    await writeGranularConsent({ product_analytics: true });
+    const consentId = await getOrCreateConsentId();
+
+    expect(events).toEqual([
+      {
+        name: "consent_granted",
+        props: {
+          purposes: ["product_analytics"],
+          method: "PRIVACY_CENTER",
+          consent_id: consentId,
+          cross_border_ack: false,
+        },
+      },
+    ]);
+    expect(listenersNotified).toBe(true);
+
+    unsub();
+    _resetConsentAnalyticsSinkForTesting();
+  });
+
+  it("consent events > given purpose revoke > then emits consent_revoked via sink before listeners", async () => {
+    installFakeLocalStorage();
+    await writeGranularConsent(
+      { product_analytics: true, session_replay: true },
+      { skipRemote: true },
+    );
+
+    const {
+      setConsentAnalyticsSink,
+      _resetConsentAnalyticsSinkForTesting,
+    } = await import("@mobile/pdpa/consentAnalytics");
+
+    const events: Array<{ name: string; props: Record<string, unknown> }> = [];
+    let listenersNotified = false;
+    setConsentAnalyticsSink((name, props) => {
+      expect(listenersNotified).toBe(false);
+      events.push({ name, props });
+    });
+
+    const { subscribeConsentChange } = await import(
+      "@mobile/pdpa/cookieConsentStorage"
+    );
+    const unsub = subscribeConsentChange(() => {
+      listenersNotified = true;
+    });
+
+    await writeGranularConsent({ session_replay: false });
+
+    expect(events).toEqual([
+      {
+        name: "consent_revoked",
+        props: { purposes_revoked: ["session_replay"] },
+      },
+    ]);
+    expect(listenersNotified).toBe(true);
+
+    unsub();
+    _resetConsentAnalyticsSinkForTesting();
+  });
+
+  it("consent events > given skipRemote banner path > then does not client-emit granted/revoked", async () => {
+    installFakeLocalStorage();
+    const {
+      setConsentAnalyticsSink,
+      _resetConsentAnalyticsSinkForTesting,
+    } = await import("@mobile/pdpa/consentAnalytics");
+
+    const events: string[] = [];
+    setConsentAnalyticsSink((name) => {
+      events.push(name);
+    });
+
+    await writeGranularConsent(
+      { product_analytics: true },
+      { skipRemote: true, method: "IN_APP_ONBOARDING" },
+    );
+
+    // Banner accept/deny already POSTed — server owns banner_shown / denied /
+    // granted for that path. Client must not double-emit.
+    expect(events).toEqual([]);
+    _resetConsentAnalyticsSinkForTesting();
+  });
 });
 
 describe("PDPA consent withdrawal tears down the live PostHog client", () => {
   /**
-   * posthog-react-native keeps a background flush timer and a queue of already
-   * captured events. Dropping the reference on withdrawal is not enough — the
-   * orphaned instance keeps shipping (and leaks the timer), so withdrawal must
-   * actively opt the client out.
+   * Native: posthog-react-native keeps a background flush timer and a queue of
+   * already-captured events. Dropping the reference on withdrawal is not enough
+   * — the orphaned instance keeps shipping (and leaks the timer), so withdrawal
+   * must actively opt the client out. Order: null queues → reset → optOut
+   * (reset wipes OptedOut) → shutdown. Never flush — pending events must not ship.
+   *
+   * Tests import createPostHogClient.native explicitly — the default
+   * createPostHogClient.ts re-exports the web (posthog-js) path.
    */
-  it("createPostHogClient > given consent is withdrawn > then the previous client is opted out", async () => {
-    const optOut = vi.fn();
-    const reset = vi.fn();
-    const shutdown = vi.fn();
+  it("createPostHogClient.native > given consent is withdrawn > then the previous client is opted out without flush", async () => {
+    const callOrder: string[] = [];
+    const optOut = vi.fn(() => {
+      callOrder.push("optOut");
+      return Promise.resolve();
+    });
+    const reset = vi.fn(() => {
+      callOrder.push("reset");
+    });
+    const shutdown = vi.fn(() => {
+      callOrder.push("shutdown");
+      return Promise.resolve();
+    });
+    const flush = vi.fn(() => {
+      callOrder.push("flush");
+    });
+    const setPersistedProperty = vi.fn((key: string, value: unknown) => {
+      callOrder.push(`setPersistedProperty:${key}:${String(value)}`);
+    });
 
     vi.doMock("posthog-react-native", () => ({
       PostHog: class {
         optOut = optOut;
         reset = reset;
         shutdown = shutdown;
+        flush = flush;
+        setPersistedProperty = setPersistedProperty;
         capture = vi.fn();
         identify = vi.fn();
       },
@@ -247,14 +465,17 @@ describe("PDPA consent withdrawal tears down the live PostHog client", () => {
     vi.resetModules();
 
     const { createPostHogClient } =
-      await import("@mobile/analytics/createPostHogClient");
+      await import("@mobile/analytics/createPostHogClient.native");
+    const { getRegisteredAnalyticsAdapter } =
+      await import("@mobile/analytics/adapters");
 
-    // Consent granted → a real client is constructed.
+    // Consent granted → a real client is constructed and the PH adapter is live.
     createPostHogClient(
       { posthogKey: "phc_test", posthogHost: "https://ph.example" },
       { analyticsConsentGranted: true },
     );
     expect(optOut).not.toHaveBeenCalled();
+    expect(getRegisteredAnalyticsAdapter("PH")).toBeDefined();
 
     // Consent withdrawn → the live client must be silenced, not just dropped.
     createPostHogClient(
@@ -262,10 +483,128 @@ describe("PDPA consent withdrawal tears down the live PostHog client", () => {
       { analyticsConsentGranted: false },
     );
 
+    expect(flush).not.toHaveBeenCalled();
     expect(optOut).toHaveBeenCalledTimes(1);
+    expect(reset).toHaveBeenCalledTimes(1);
     expect(shutdown).toHaveBeenCalledTimes(1);
+    expect(shutdown).toHaveBeenCalledWith(30_000);
+    expect(setPersistedProperty).toHaveBeenCalledWith("queue", null);
+    // reset() wipes OptedOut — optOut must land after reset so it sticks.
+    expect(callOrder.indexOf("reset")).toBeLessThan(callOrder.indexOf("optOut"));
+    expect(callOrder.indexOf("optOut")).toBeLessThan(
+      callOrder.indexOf("shutdown"),
+    );
+    // Adapter unregistered before/during teardown so withdrawn events cannot ship.
+    expect(getRegisteredAnalyticsAdapter("PH")).toBeUndefined();
 
     vi.doUnmock("posthog-react-native");
+    vi.resetModules();
+  });
+
+  it("createPostHogClient.native > given shutdown rejects > then the rejection is swallowed (no unhandled rejection)", async () => {
+    const shutdown = vi.fn(() => Promise.reject(new Error("shutdown boom")));
+
+    vi.doMock("posthog-react-native", () => ({
+      PostHog: class {
+        optOut = vi.fn(() => Promise.resolve());
+        reset = vi.fn();
+        shutdown = shutdown;
+        setPersistedProperty = vi.fn();
+        capture = vi.fn();
+        identify = vi.fn();
+      },
+    }));
+    vi.resetModules();
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const { createPostHogClient } =
+      await import("@mobile/analytics/createPostHogClient.native");
+
+    createPostHogClient(
+      { posthogKey: "phc_test" },
+      { analyticsConsentGranted: true },
+    );
+
+    expect(() =>
+      createPostHogClient(
+        { posthogKey: "phc_test" },
+        { analyticsConsentGranted: false },
+      ),
+    ).not.toThrow();
+
+    // Let the microtask from Promise.resolve(shutdown).catch run.
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(shutdown).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("shutdown"),
+      expect.anything(),
+    );
+
+    warn.mockRestore();
+    vi.doUnmock("posthog-react-native");
+    vi.resetModules();
+  });
+
+  it("createPostHogClient.web > given consent withdrawn > then opts out without flush", async () => {
+    const callOrder: string[] = [];
+    const posthogMock = {
+      init: vi.fn(() => {
+        callOrder.push("init");
+      }),
+      opt_in_capturing: vi.fn(() => {
+        callOrder.push("opt_in_capturing");
+      }),
+      opt_out_capturing: vi.fn(() => {
+        callOrder.push("opt_out_capturing");
+      }),
+      reset: vi.fn(() => {
+        callOrder.push("reset");
+      }),
+      capture: vi.fn(),
+      identify: vi.fn(),
+    };
+
+    vi.doMock("posthog-js", () => ({
+      default: posthogMock,
+    }));
+    vi.resetModules();
+
+    const { createPostHogClient } =
+      await import("@mobile/analytics/createPostHogClient.web");
+    const { getRegisteredAnalyticsAdapter } =
+      await import("@mobile/analytics/adapters");
+
+    createPostHogClient(
+      { posthogKey: "phc_web", posthogHost: "https://ph.example" },
+      { analyticsConsentGranted: true },
+    );
+    expect(getRegisteredAnalyticsAdapter("PH")).toBeDefined();
+    expect(posthogMock.init).toHaveBeenCalledWith(
+      "phc_web",
+      expect.objectContaining({
+        autocapture: false,
+        capture_pageview: false,
+        rageclick: true,
+        opt_out_capturing_by_default: true,
+        person_profiles: "identified_only",
+      }),
+    );
+
+    createPostHogClient(
+      { posthogKey: "phc_web", posthogHost: "https://ph.example" },
+      { analyticsConsentGranted: false },
+    );
+
+    expect(getRegisteredAnalyticsAdapter("PH")).toBeUndefined();
+    expect(callOrder).toContain("reset");
+    expect(callOrder).toContain("opt_out_capturing");
+    expect(callOrder.indexOf("reset")).toBeLessThan(
+      callOrder.indexOf("opt_out_capturing"),
+    );
+
+    vi.doUnmock("posthog-js");
     vi.resetModules();
   });
 });

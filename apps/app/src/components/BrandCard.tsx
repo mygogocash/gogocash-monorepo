@@ -55,6 +55,8 @@ export type BrandCardProps =
       readonly accessibilityLabel?: string;
       readonly onPress?: () => void;
       readonly testID?: string;
+      /** Analytics source_section for favorite_added / favorite_removed. */
+      readonly sourceSection?: string;
     })
   | (CompactBrandCardContent & {
       readonly size: "S";
@@ -74,6 +76,8 @@ export type BrandCardProps =
       readonly showGrabCoupon?: boolean;
       readonly expireInDays?: number | null;
       readonly testID?: string;
+      /** Analytics source_section for favorite_added / favorite_removed. */
+      readonly sourceSection?: string;
     });
 
 function brandHref(brand: string) {
@@ -119,7 +123,7 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
     event.stopPropagation?.();
     event.preventDefault?.();
     if (wantsFavoriteHeart) {
-      toggleFavorite(favoriteOfferId);
+      toggleFavorite(favoriteOfferId, { sourceSection: props.sourceSection });
     }
   };
   const compactLogoSource =

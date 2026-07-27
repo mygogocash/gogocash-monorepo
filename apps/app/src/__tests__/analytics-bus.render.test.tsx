@@ -11,6 +11,7 @@ vi.mock("expo-constants", () => ({
 }));
 
 import {
+  _resetAnalyticsAmbientForTesting,
   getGlobalSuperProperties,
   registerAnalyticsAdapter,
   trackClientEvent,
@@ -24,8 +25,14 @@ import {
 describe("Analytics Event Bus (bus.ts)", () => {
   beforeEach(() => {
     _resetConsentCacheForTesting();
+    _resetAnalyticsAmbientForTesting();
     unregisterAnalyticsAdapter("PH");
     unregisterAnalyticsAdapter("GA");
+    // writeGranularConsent POSTs; render harness already stubs fetch, but keep
+    // an explicit ok response so consent writes do not flake on status.
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      new Response(JSON.stringify({ recorded: true }), { status: 200 }),
+    );
   });
 
   it("getGlobalSuperProperties > includes essential super properties", () => {

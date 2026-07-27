@@ -9,6 +9,13 @@ export type BrandShellConfig = {
   readonly environment: BrandShellEnvironment;
   readonly customerOrigin?: string;
   readonly learnOrigin?: string;
+  /**
+   * When set, destinations whose resolved origin matches this origin are
+   * returned as root-relative paths (same-origin navigation). Cross-origin
+   * destinations stay absolute. Lets the customer app keep `/privacy-policy`
+   * while Learn gets `https://gogocash.co/privacy-policy` from one definition.
+   */
+  readonly currentOrigin?: string;
 };
 
 const defaultOrigins: Record<BrandShellEnvironment, BrandShellOrigins> = {
@@ -21,7 +28,9 @@ const defaultOrigins: Record<BrandShellEnvironment, BrandShellOrigins> = {
     learn: "https://learn-preview.gogocash.co",
   },
   production: {
-    customer: "https://gogocash.co",
+    // Session-bearing Expo web host. Apex gogocash.co also serves the app but
+    // origin-scoped localStorage means Learn SSO handoff must use app.*.
+    customer: "https://app.gogocash.co",
     learn: "https://learn.gogocash.co",
   },
 };
@@ -151,6 +160,24 @@ export function getBrandDestinationDefinition(
   };
 }
 
+function relativizeIfSameOrigin(
+  absoluteHref: string,
+  currentOrigin: string | undefined,
+): string {
+  if (!currentOrigin) {
+    return absoluteHref;
+  }
+
+  const current = normalizeOrigin(currentOrigin, "currentOrigin");
+  const resolved = new URL(absoluteHref);
+
+  if (resolved.origin !== current) {
+    return absoluteHref;
+  }
+
+  return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+}
+
 export function resolveBrandDestination(
   id: BrandDestinationId,
   config: BrandShellConfig,
@@ -162,21 +189,23 @@ export function resolveBrandDestination(
   }
 
   const origins = resolveBrandShellOrigins(config);
-  return `${origins[definition.origin]}${definition.path}`;
+  const absoluteHref = `${origins[definition.origin]}${definition.path}`;
+  return relativizeIfSameOrigin(absoluteHref, config.currentOrigin);
 }
 
 export function resolveBrandSearchHref(
   query: string,
   config: BrandShellConfig,
 ): string {
-  const href = new URL(resolveBrandDestination("customer-search", config));
+  const origins = resolveBrandShellOrigins(config);
+  const href = new URL(`${origins.customer}/search`);
   const normalizedQuery = query.trim();
 
   if (normalizedQuery) {
     href.searchParams.set("q", normalizedQuery);
   }
 
-  return href.toString();
+  return relativizeIfSameOrigin(href.toString(), config.currentOrigin);
 }
 
 export function getCustomerDestinationPath(

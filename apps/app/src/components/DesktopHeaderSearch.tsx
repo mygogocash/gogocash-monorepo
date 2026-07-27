@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, TextInput, View, type ViewStyle } from "react-native";
 
 import { trackSearchOpen, trackSearchSubmit } from "@mobile/analytics/events";
-import { useAnalytics } from "@mobile/analytics/useAnalytics";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { normalizeSearchQuery, recordSearchQuery } from "@mobile/search/searchHistory";
 import { webHomeSearchPlaceholder } from "@mobile/design/webDesignParity";
@@ -45,7 +44,6 @@ export function DesktopHeaderSearch({
   viewportWidth?: number;
 } = {}) {
   const router = useRouter();
-  const analytics = useAnalytics();
   const tc = useCopy();
   const { colors } = useTheme();
   const styles = useThemedStyles(createDesktopHeaderSearchStyles);
@@ -85,22 +83,22 @@ export function DesktopHeaderSearch({
     setFocused(true);
     const source = pendingFocusSourceRef.current ?? "desktop_header";
     pendingFocusSourceRef.current = null;
-    trackSearchOpen(analytics, { source });
+    trackSearchOpen(null, { source });
     if (onSearchFocus) {
       onSearchFocus();
       return;
     }
     navigateToSearch(query);
-  }, [analytics, navigateToSearch, onSearchFocus, query]);
+  }, [navigateToSearch, onSearchFocus, query]);
 
   const handleSubmit = useCallback(() => {
     const normalizedQuery = normalizeSearchQuery(query);
-    trackSearchSubmit(analytics, { query: normalizedQuery, source: "desktop_header" });
+    trackSearchSubmit(null, { query: normalizedQuery, source: "desktop_header" });
     if (normalizedQuery) {
       void recordSearchQuery(normalizedQuery);
     }
     navigateToSearch(query);
-  }, [analytics, navigateToSearch, query]);
+  }, [navigateToSearch, query]);
 
   // Window coordinates, because the home search popover renders on a
   // viewport-absolute layer outside the header's coordinate space.

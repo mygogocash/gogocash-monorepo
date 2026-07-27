@@ -76,7 +76,7 @@ describe('ConversionIngestService', () => {
       ...overrides,
     });
 
-    it('captures conversion_recorded with source/status/offer/payout_band/has_user on a new postback', async () => {
+    it('captures conversion_recorded with source/status/offer/amount_band/has_user on a new postback', async () => {
       await service.upsertFromPostback(postback());
 
       expect(analytics.capture).toHaveBeenCalledWith(
@@ -86,19 +86,27 @@ describe('ConversionIngestService', () => {
           source: 'involve',
           status: 'pending',
           offer_id: 100,
-          payout_band: '0-100',
+          amount_band: '0-100',
           has_user: true,
         }),
       );
     });
 
-    it('marks has_user false when aff_sub carries no resolvable user id', async () => {
+    it('emits conversion_orphaned under the system distinct id when aff_sub is unresolvable', async () => {
       await service.upsertFromPostback(postback({ aff_sub: 'no-user-here' }));
 
       expect(analytics.capture).toHaveBeenCalledWith(
+        'conversion_orphaned',
+        expect.objectContaining({ requestDistinctId: 'system' }),
+        expect.objectContaining({
+          network: 'involve',
+          reason: 'unattributed_manual_link',
+        }),
+      );
+      expect(analytics.capture).not.toHaveBeenCalledWith(
         'conversion_recorded',
         expect.anything(),
-        expect.objectContaining({ has_user: false }),
+        expect.anything(),
       );
     });
 
@@ -108,6 +116,66 @@ describe('ConversionIngestService', () => {
       );
 
       expect(result).toBe('skipped');
+      expect(analytics.capture).not.toHaveBeenCalled();
+    });
+
+    it('captures conversion_recorded on authoritative-pull when lifecycle applies', async () => {
+      const lifecycle = {
+        ingest: jest.fn().mockResolvedValue({ outcome: 'applied' }),
+      };
+      const pullService = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        lifecycle as never,
+        analytics as never,
+        notifications as never,
+      );
+
+      await pullService.upsertConversion({
+        conversion_id: 9100,
+        conversion_status: 'pending',
+        offer_id: 100,
+        payout: 42,
+        aff_sub1: `user_id:${HEX24}`,
+        source: 'involve',
+      });
+
+      expect(lifecycle.ingest).toHaveBeenCalled();
+      expect(analytics.capture).toHaveBeenCalledWith(
+        'conversion_recorded',
+        expect.objectContaining({ userId: HEX24 }),
+        expect.objectContaining({
+          source: 'involve',
+          status: 'pending',
+          offer_id: 100,
+          amount_band: '0-100',
+          has_user: true,
+        }),
+      );
+    });
+
+    it('does NOT capture conversion_recorded on authoritative-pull duplicate', async () => {
+      const lifecycle = {
+        ingest: jest.fn().mockResolvedValue({ outcome: 'duplicate' }),
+      };
+      const pullService = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        lifecycle as never,
+        analytics as never,
+        notifications as never,
+      );
+
+      await pullService.upsertConversion({
+        conversion_id: 9101,
+        conversion_status: 'pending',
+        offer_id: 100,
+        payout: 42,
+        aff_sub1: `user_id:${HEX24}`,
+      });
+
       expect(analytics.capture).not.toHaveBeenCalled();
     });
 

@@ -18,12 +18,13 @@ describe("posthog native config > env and dependencies", () => {
     expect(envExample).toContain("EXPO_PUBLIC_POSTHOG_HOST=");
   });
 
-  it("includes posthog-react-native in package.json dependencies", () => {
+  it("includes posthog-react-native and posthog-js in package.json dependencies", () => {
     const packageJson = JSON.parse(readMobileFile("package.json")) as {
       dependencies?: Record<string, string>;
     };
 
     expect(packageJson.dependencies?.["posthog-react-native"]).toBeTruthy();
+    expect(packageJson.dependencies?.["posthog-js"]).toBeTruthy();
   });
 
   // PostHog SDK Health: keep RN client on a current minor (dashboard flags 4.57+ as outdated).
@@ -35,26 +36,104 @@ describe("posthog native config > env and dependencies", () => {
     expect(version).toMatch(/^4\.60(\.|$)/);
   });
 
-  it("wires PostHogProvider through the crash-fenced client factory", () => {
+  // D8: pin posthog-js so session_recording config keys stay verifiable against a major.
+  it("pins posthog-js to an exact 1.407.x release (no caret)", () => {
+    const packageJson = JSON.parse(readMobileFile("package.json")) as {
+      dependencies?: Record<string, string>;
+    };
+    const version = packageJson.dependencies?.["posthog-js"] ?? "";
+    expect(version).toMatch(/^1\.407\.\d+$/);
+    expect(version.startsWith("^")).toBe(false);
+    expect(version.startsWith("~")).toBe(false);
+  });
+
+  it("includes expo-application so native SDK can populate $app_version", () => {
+    const packageJson = JSON.parse(readMobileFile("package.json")) as {
+      dependencies?: Record<string, string>;
+    };
+    expect(packageJson.dependencies?.["expo-application"]).toBeTruthy();
+
+    const bus = readMobileFile("src/analytics/bus.ts");
+    expect(bus).toContain('from "expo-application"');
+    expect(bus).toContain("nativeApplicationVersion");
+  });
+
+  it("dual-SDK split keeps posthog-react-native out of the web client module", () => {
+    const webClient = readMobileFile("src/analytics/createPostHogClient.web.ts");
+    const nativeClient = readMobileFile(
+      "src/analytics/createPostHogClient.native.ts",
+    );
+    const contract = readMobileFile("src/analytics/posthogContract.ts");
+    const bus = readMobileFile("src/analytics/bus.ts");
+
+    expect(webClient).toMatch(/from ["']posthog-js["']/);
+    expect(webClient).not.toMatch(/from ["']posthog-react-native["']/);
+    expect(webClient).toContain("disable_session_recording: true");
+    expect(webClient).toContain("maskAllInputs: true");
+    expect(webClient).toContain('blockSelector: \'[data-ph-block="true"]\'');
+    expect(nativeClient).toMatch(/from ["']posthog-react-native["']/);
+    expect(nativeClient).not.toMatch(/from ["']posthog-js["']/);
+    // D8: native must never enable session replay.
+    expect(nativeClient).not.toMatch(/enableSessionReplay/);
+    expect(contract).toContain("PostHogAnalyticsContract");
+    expect(contract).toContain("setRoute");
+    expect(contract).toContain("setConsent");
+    // bus must stay vendor-free (contract claim + blanked-beta guard).
+    expect(bus).not.toMatch(/from ["']posthog-(js|react-native)["']/);
+  });
+
+  it("wires SessionReplayGate and DOM ph-block backstops for money fields", () => {
     const appProviders = readMobileFile("src/providers/AppProviders.tsx");
+    const gateWeb = readMobileFile("src/analytics/SessionReplayGate.web.tsx");
+    const gateNative = readMobileFile(
+      "src/analytics/SessionReplayGate.native.tsx",
+    );
+    const moneyScreen = readMobileFile(
+      "src/screens/CustomerMoneyActionScreen.tsx",
+    );
+
+    expect(appProviders).toContain("SessionReplayGate");
+    expect(gateWeb).toContain("usePathname");
+    expect(gateWeb).toContain("startSessionRecording");
+    expect(gateWeb).toContain("stopSessionRecording");
+    expect(gateWeb).toContain("consent.session_replay");
+    expect(gateWeb).not.toMatch(/location\.pathname/);
+    expect(gateNative).not.toMatch(/startSessionRecording/);
+    expect(gateNative).not.toMatch(/from ["']posthog-/);
+    expect(moneyScreen).toContain('dataSet={{ phBlock: "true" }}');
+  });
+
+  it("wires PostHogRoot through the crash-fenced client factory (no provider on web)", () => {
+    const appProviders = readMobileFile("src/providers/AppProviders.tsx");
+    const postHogRootWeb = readMobileFile("src/analytics/PostHogRoot.web.tsx");
+    const postHogRootNative = readMobileFile(
+      "src/analytics/PostHogRoot.native.tsx",
+    );
     const observability = readMobileFile("src/observability/client.ts");
 
-    expect(appProviders).toContain("PostHogProvider");
-    // The client must come from createPostHogClient (init failure degrades to
-    // the no-op client) — never from a raw apiKey prop, whose internal
-    // construction crash blanked beta web on 2026-07-19.
+    expect(appProviders).toContain("PostHogRoot");
     expect(appProviders).toContain("createPostHogClient(posthogConfig");
     expect(appProviders).not.toContain("apiKey={");
-    // PDPA: construction is additionally gated on explicit analytics consent, so
-    // a configured key alone can never start tracking.
+    // AppProviders itself must not import the RN provider (web lifecycle spam).
+    expect(appProviders).not.toMatch(
+      /import\s*\{[^}]*PostHogProvider[^}]*\}\s*from\s*["']posthog-react-native["']/,
+    );
+    expect(appProviders).not.toMatch(/from ["']posthog-react-native["']/);
+    // PDPA: construction is additionally gated on explicit analytics consent.
     expect(appProviders).toContain("analyticsConsentGranted");
     expect(appProviders).toContain("consent.product_analytics");
     expect(appProviders).toContain("useConsentStore");
+
+    expect(postHogRootWeb).not.toMatch(/from ["']posthog-react-native["']/);
+    expect(postHogRootWeb).not.toMatch(/<\s*PostHogProvider\b/);
+    expect(postHogRootNative).toMatch(/from ["']posthog-react-native["']/);
+    expect(postHogRootNative).toContain("autocapture={false}");
+
     expect(observability).toContain("posthogKey");
     expect(observability).toContain("posthogHost");
   });
 
-  it("includes a posthog storage module so the real client can initialize on web", () => {
+  it("includes a posthog storage module so the real native client can initialize", () => {
     const packageJson = JSON.parse(readMobileFile("package.json")) as {
       dependencies?: Record<string, string>;
     };
@@ -62,5 +141,19 @@ describe("posthog native config > env and dependencies", () => {
     expect(
       packageJson.dependencies?.["@react-native-async-storage/async-storage"],
     ).toBeTruthy();
+  });
+
+  it("proxies first-party /ingest through app-web nginx (not the Nest API)", () => {
+    const nginx = readMobileFile("nginx.conf.template");
+    const webClient = readMobileFile("src/analytics/createPostHogClient.web.ts");
+
+    expect(nginx).toMatch(/location\s+\^~\s+\/ingest\/static\//);
+    expect(nginx).toContain("us-assets.i.posthog.com");
+    expect(nginx).toMatch(/location\s+\^~\s+\/ingest\//);
+    expect(nginx).toContain("us.i.posthog.com");
+    expect(nginx).toContain("proxy_ssl_server_name on");
+    expect(nginx).toMatch(/proxy_set_header\s+Host\s+us(-assets)?\.i\.posthog\.com/);
+
+    expect(webClient).toMatch(/api_host:\s*["']\/ingest["']/);
   });
 });

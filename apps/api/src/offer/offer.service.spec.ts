@@ -6,6 +6,7 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import { AnalyticsService } from 'src/analytics/analytics.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Types } from 'mongoose';
 import { OfferService } from './offer.service';
@@ -91,8 +92,10 @@ describe('OfferService', () => {
     withIntegrityMutation: jest.Mock;
     policyCategoryAssignmentInSession: jest.Mock;
   };
+  let analytics: { capture: jest.Mock };
 
   beforeEach(async () => {
+    analytics = { capture: jest.fn() };
     offerModel = {
       find: jest.fn().mockReturnValue(makeQuery([])),
       findById: jest.fn(),
@@ -306,6 +309,7 @@ describe('OfferService', () => {
         { provide: PolicyMediaCleanupService, useValue: policyMediaCleanup },
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
         { provide: CACHE_MANAGER, useValue: cacheManager },
+        { provide: AnalyticsService, useValue: analytics },
       ],
     }).compile();
 
@@ -3070,6 +3074,19 @@ describe('OfferService', () => {
       });
       expect(JSON.stringify(doc)).not.toMatch(
         /wallet|cashback_credited|point/i,
+      );
+      expect(analytics.capture).toHaveBeenCalledWith(
+        'missing_conversion_reported',
+        expect.objectContaining({
+          userId,
+          distinctId: userId,
+          platform: 'api',
+        }),
+        expect.objectContaining({
+          brand_id: offerId,
+          has_receipt: false,
+          days_since_purchase: expect.any(Number),
+        }),
       );
     });
 

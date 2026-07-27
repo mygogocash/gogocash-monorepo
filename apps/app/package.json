@@ -43,6 +43,7 @@
     "@expo-google-fonts/anuphan": "^0.4.1",
     "@expo-google-fonts/dm-sans": "^0.4.2",
     "@expo/metro-runtime": "~57.0.6",
+    "@gogocash/analytics-schema": "0.1.0",
     "@gogocash/brand-shell": "0.1.0",
     "@gogocash/i18n": "0.1.0",
     "@react-native-async-storage/async-storage": "2.2.0",
@@ -54,6 +55,7 @@
     "@shopify/flash-list": "2.3.2",
     "@tanstack/react-query": "5.101.2",
     "expo": "^57.0.7",
+    "expo-application": "~57.0.2",
     "expo-build-properties": "~57.0.6",
     "expo-clipboard": "~57.0.1",
     "expo-constants": "~57.0.2",
@@ -70,6 +72,7 @@
     "expo-updates": "~57.0.8",
     "firebase": "^12.16.0",
     "phosphor-react-native": "^3.0.6",
+    "posthog-js": "1.407.2",
     "posthog-react-native": "4.60.0",
     "react": "19.2.7",
     "react-dom": "19.2.7",
@@ -81,7 +84,6 @@
     "react-native-web": "^0.21.2"
   },
   "devDependencies": {
-    "@gogocash/analytics-schema": "0.1.0",
     "@gogocash/contracts": "0.1.0",
     "@gogocash/tsconfig": "0.1.0",
     "@playwright/test": "^1.55.0",

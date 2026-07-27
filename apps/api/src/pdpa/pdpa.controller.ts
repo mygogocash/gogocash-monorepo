@@ -2,6 +2,7 @@ import { Body, Controller, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RequestDataExportDto } from './dto/request-data-export.dto';
@@ -20,13 +21,13 @@ export class PdpaController {
   /**
    * PDPA consent capture (prod-readiness F13). Public: cookie/tracking consent
    * is recorded for anonymous visitors too, keyed by the client's per-install
-   * consentId. Rate-limited to stop anonymous consent-record flooding. userId
-   * is only populated if an optional-auth layer sets req.user (none today), so
-   * the record is anonymous-by-consentId for now — linking a signed-in user is
-   * a follow-up (needs optional auth on this public route).
+   * consentId. OptionalFirebaseAuthGuard attaches userId when a valid Bearer
+   * is present; invalid tokens are rejected (401). Rate-limited to stop
+   * anonymous consent-record flooding.
    */
-  @UseGuards(RateLimitGuard)
+  @UseGuards(OptionalFirebaseAuthGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 20 })
+  @ApiBearerAuth()
   @Post('consent')
   recordConsent(@Req() req: Request, @Body() body: RecordConsentDto) {
     const user = req['user'] as { sub?: string } | undefined;

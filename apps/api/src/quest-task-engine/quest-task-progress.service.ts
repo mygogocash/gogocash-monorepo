@@ -1054,6 +1054,60 @@ export class QuestTaskProgressService {
     };
   }
 
+  /**
+   * Post-commit quest completion snapshot for analytics.
+   *
+   * Called only after the outbox transaction commits — never inside
+   * `applyEffect` / `withTransaction`. Returns null when the quest or user
+   * cannot be resolved.
+   */
+  async questCompletionSnapshot(
+    questId: string,
+    beneficiaryUserId: string,
+  ): Promise<{
+    complete: boolean;
+    tasks_completed: number;
+    points_awarded: number;
+  } | null> {
+    const questObjectId = objectId(questId);
+    const beneficiaryId = objectId(beneficiaryUserId);
+    if (!questObjectId || !beneficiaryId) return null;
+    const quest = await this.questModel.findById(questObjectId).lean();
+    if (!quest) return null;
+    const enabledTasks = ((quest as Quest).tasks ?? [])
+      .map((raw) =>
+        canonicalTaskForQuest(quest as Quest & { _id: Types.ObjectId }, raw),
+      )
+      .filter((task) => task.enabled);
+    if (enabledTasks.length === 0) {
+      return { complete: false, tasks_completed: 0, points_awarded: 0 };
+    }
+    const rows = await this.progressModel
+      .find({
+        quest_id: questObjectId,
+        beneficiary_user_id: beneficiaryId,
+      })
+      .lean();
+    let tasksCompleted = 0;
+    let pointsAwarded = 0;
+    for (const task of enabledTasks) {
+      const matching = rows.filter(
+        (row) => String(row.task_key) === task.task_key,
+      );
+      const done = matching.some(
+        (row) => Boolean(row.completed) || Boolean(row.active_award),
+      );
+      if (!done) continue;
+      tasksCompleted += 1;
+      pointsAwarded += Number(task.points ?? 0);
+    }
+    return {
+      complete: tasksCompleted >= enabledTasks.length,
+      tasks_completed: tasksCompleted,
+      points_awarded: pointsAwarded,
+    };
+  }
+
   async getCustomerProgress(
     userId: string,
     at = new Date(),

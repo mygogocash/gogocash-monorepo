@@ -4,8 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // The withdraw mode now renders inside AccountPageShell, whose chrome reaches
 // expo-localization (the native `expo` global is absent under happy-dom). Device locale is
@@ -14,6 +14,15 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+import {
+  _resetAnalyticsAmbientForTesting,
+  registerAnalyticsAdapter,
+  unregisterAnalyticsAdapter,
+} from "@mobile/analytics/bus";
+import {
+  writeGranularConsent,
+  _resetConsentCacheForTesting,
+} from "@mobile/pdpa/cookieConsentStorage";
 import {
   CustomerMoneyActionScreen,
   evaluateWithdraw,
@@ -183,6 +192,94 @@ describe("CustomerMoneyActionScreen (render)", () => {
 
     expect(screen.getByText(/Minimum withdrawal is 300\.00 THB\./)).toBeTruthy();
     expect(screen.queryByText(/\{min\}/)).toBeNull();
+  });
+});
+
+describe("CustomerMoneyActionScreen D9 withdraw analytics", () => {
+  const capture = vi.fn();
+
+  beforeEach(async () => {
+    capture.mockReset();
+    _resetConsentCacheForTesting();
+    _resetAnalyticsAmbientForTesting();
+    unregisterAnalyticsAdapter("PH");
+    registerAnalyticsAdapter({
+      name: "PH",
+      track: (event, props) => {
+        capture(event, props);
+      },
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ recorded: true }), { status: 200 }),
+      ),
+    );
+    await writeGranularConsent({ product_analytics: true });
+  });
+
+  afterEach(() => {
+    unregisterAnalyticsAdapter("PH");
+    vi.unstubAllGlobals();
+  });
+
+  it("mount > emits withdraw_started with balance_band (no raw amount)", async () => {
+    renderWithdrawScreen();
+    await waitFor(() => {
+      expect(
+        capture.mock.calls.some((call) => call[0] === "withdraw_started"),
+      ).toBe(true);
+    });
+    const started = capture.mock.calls.find(
+      (call) => call[0] === "withdraw_started",
+    );
+    expect(started?.[1]).toMatchObject({
+      balance_band: expect.any(String),
+      entry_point: "withdraw",
+    });
+    expect(started?.[1]).not.toHaveProperty("balance");
+    expect(JSON.stringify(started?.[1])).not.toContain("3180");
+  });
+
+  it("min-amount reject > withdraw_form_error + withdraw_blocked, no account PII", async () => {
+    renderWithdrawScreen();
+    await waitFor(() => {
+      expect(
+        capture.mock.calls.some((call) => call[0] === "withdraw_started"),
+      ).toBe(true);
+    });
+    capture.mockClear();
+
+    const amountInput = screen.getAllByPlaceholderText("0.00")[0];
+    fireEvent.change(amountInput, { target: { value: "100" } });
+    fireEvent.click(screen.getByRole("button", { name: "Withdraw" }));
+
+    await waitFor(() => {
+      expect(
+        capture.mock.calls.some((call) => call[0] === "withdraw_form_error"),
+      ).toBe(true);
+      expect(
+        capture.mock.calls.some((call) => call[0] === "withdraw_blocked"),
+      ).toBe(true);
+    });
+
+    const formError = capture.mock.calls.find(
+      (call) => call[0] === "withdraw_form_error",
+    );
+    const blocked = capture.mock.calls.find(
+      (call) => call[0] === "withdraw_blocked",
+    );
+    expect(formError?.[1]).toMatchObject({
+      field_name: "amount",
+      error_type: "min_amount",
+    });
+    expect(blocked?.[1]).toMatchObject({
+      block_reason: "min_amount",
+      amount_band: "100-500",
+    });
+    expect(formError?.[1]).not.toHaveProperty("amount");
+    expect(JSON.stringify(capture.mock.calls)).not.toMatch(/account/i);
   });
 });
 

@@ -122,7 +122,7 @@ function mapCatalogTask(
         width: BRAND_LOGO_IMAGE_WIDTH,
       })
     : undefined;
-  const href = safeShopHref(task.offer);
+  const href = resolveTaskHref(task.task_kind, task.offer);
 
   return {
     current: 0,
@@ -160,6 +160,32 @@ function targetForTask(task: QuestTaskCatalogTask): number | null {
     return task.target.threshold_points;
   }
   return null;
+}
+
+/** Whitelisted internal destinations for non-shop task types. Never from server. */
+const QUEST_TASK_DESTINATION = {
+  friend_referral: "/referral",
+  spend_target: "/shops",
+} as const;
+
+function resolveTaskHref(
+  taskKind: QuestTaskType,
+  offer: QuestTaskCatalogOffer | undefined,
+): string | undefined {
+  switch (taskKind) {
+    case "brand_purchase":
+      return safeShopHref(offer);
+    case "friend_referral":
+      return QUEST_TASK_DESTINATION.friend_referral;
+    case "spend_target":
+      return QUEST_TASK_DESTINATION.spend_target;
+    case "points_threshold_bonus":
+      return undefined;
+    default: {
+      const _exhaustive: never = taskKind;
+      return _exhaustive;
+    }
+  }
 }
 
 function safeShopHref(offer: QuestTaskCatalogOffer | undefined) {

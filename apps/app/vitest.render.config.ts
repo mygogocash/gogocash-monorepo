@@ -45,6 +45,38 @@ export default defineConfig({
       // rolldown/oxc transform rejects ("Unexpected token 'typeof'"); stub it.
       // usePostHog()->undefined exercises the production "no key" branch.
       { find: "posthog-react-native", replacement: stub("posthogReactNativeStub.tsx") },
+      // posthog-js is the web analytics SDK (D3); stub for render mounts that
+      // pull createPostHogClient.web via AppProviders / default re-export.
+      { find: "posthog-js", replacement: stub("posthogJsStub.ts") },
+      // Analytics bus (D2 stage 1) imports expo-constants for app_version; the
+      // real package pulls expo-modules-core EventEmitter which needs ExpoGlobal.
+      { find: "expo-constants", replacement: stub("expoConstantsStub.ts") },
+      // expo-application feeds $app_version on native; same ExpoGlobal trap.
+      { find: "expo-application", replacement: stub("expoApplicationStub.ts") },
+      // Dual-SDK platform files (firebase phone recaptcha precedent): force web
+      // roots in the happy-dom harness so posthog-react-native stays out of the
+      // default AppProviders graph. Native-client tests import `.native` explicitly.
+      {
+        find: "@mobile/analytics/createPostHogClient",
+        replacement: path.resolve(
+          __dirname,
+          "./src/analytics/createPostHogClient.web.ts",
+        ),
+      },
+      {
+        find: "@mobile/analytics/PostHogRoot",
+        replacement: path.resolve(
+          __dirname,
+          "./src/analytics/PostHogRoot.web.tsx",
+        ),
+      },
+      {
+        find: "@mobile/analytics/SessionReplayGate",
+        replacement: path.resolve(
+          __dirname,
+          "./src/analytics/SessionReplayGate.web.tsx",
+        ),
+      },
       // @sentry/react-native statically imports the real Flow-typed react-native.
       // As an externalized dep it is resolved by Node, NOT Vite, so the
       // react-native -> react-native-web alias below never applies to it; the real

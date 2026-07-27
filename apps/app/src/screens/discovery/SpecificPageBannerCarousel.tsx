@@ -14,7 +14,6 @@ import { Link } from "expo-router";
 import shopPromoGogoQuestImage from "../../../assets/shop-promo-gogoquest.png";
 import type { SpecificPageBannerTarget } from "@mobile/account/specificPageBannerResource";
 import { trackPromotionSelect } from "@mobile/analytics/events";
-import { useAnalytics } from "@mobile/analytics/useAnalytics";
 import { CarouselDots, getCarouselPageMotionStyle } from "@mobile/components/CarouselDots";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
@@ -65,8 +64,6 @@ function SpecificPageBannerSlideAction({
   slot: number;
   style: StyleProp<ViewStyle>;
 }) {
-  const analytics = useAnalytics();
-
   if (!href) {
     return (
       <View style={style} testID={`specific-page-banner-slide-${slideId}`}>
@@ -80,7 +77,7 @@ function SpecificPageBannerSlideAction({
       asChild
       href={href as never}
       onPress={() =>
-        trackPromotionSelect(analytics, {
+        trackPromotionSelect(null, {
           creativeSlot: `${pageTarget}:${slot}`,
           destination: href,
           promotionId: slideId,

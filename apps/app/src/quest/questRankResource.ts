@@ -12,24 +12,33 @@ import {
 
 import {
   QUEST_LEADERBOARD_TOP_N,
+  mapMyQuestPointSumMonths,
   mapMyQuestRank,
   mapQuestLeaderboardRows,
   mapQuestWindow,
   questLeaderboardEndpoint,
+  questMyPointSumEndpoint,
   questMyRankEndpoint,
   questWindowEndpoint,
   type QuestLeaderboardRow,
   type QuestMyRankValues,
+  type QuestPointSumMonth,
   type QuestWindow,
 } from "./questRankMapper";
 
 export {
   QUEST_LEADERBOARD_TOP_N,
   questLeaderboardEndpoint,
+  questMyPointSumEndpoint,
   questMyRankEndpoint,
   questWindowEndpoint,
 };
-export type { QuestLeaderboardRow, QuestMyRankValues, QuestWindow };
+export type {
+  QuestLeaderboardRow,
+  QuestMyRankValues,
+  QuestPointSumMonth,
+  QuestWindow,
+};
 
 type QuestBaseClient = {
   get(path: string): Promise<unknown>;
@@ -99,6 +108,16 @@ export async function fetchMyQuestRankPayload(
   window: QuestWindow,
 ): Promise<unknown> {
   return client.get(questMyRankPath(window));
+}
+
+export function questMyPointSumPath(): string {
+  return questMyPointSumEndpoint;
+}
+
+export async function fetchMyQuestPointSumPayload(
+  client: QuestBaseClient,
+): Promise<unknown> {
+  return client.get(questMyPointSumPath());
 }
 
 export type QuestWindowResult = {
@@ -215,6 +234,49 @@ export function useMyQuestRank(window: QuestWindow | null): MyQuestRankResult {
   if (query.isError) return { data: signedOutMyQuestRank, status: "error" };
   return {
     data: mapMyQuestRank(query.data) ?? signedOutMyQuestRank,
+    status: "ready",
+  };
+}
+
+export type MyQuestPointSumResult = {
+  rows: QuestPointSumMonth[];
+  status: QuestResourceStatus;
+};
+
+/**
+ * Per-quest-window point totals for the signed-in user. Never fabricates bars —
+ * fixtures / signed-out / error return an empty list so history can show an
+ * honest empty state instead of another shopper's numbers.
+ */
+export function useMyQuestPointSumMonths(): MyQuestPointSumResult {
+  const env = useMemo(() => getMobileEnv(), []);
+  const backend = env.accountDataSource === "backend";
+  const auth = useAuthGuardSession();
+  const session = useMobileSessionSnapshot();
+  const sessionScope =
+    typeof session?._id === "string" && session._id
+      ? session._id
+      : typeof session?.access_token === "string" && session.access_token
+        ? `token:${session.access_token}`
+        : "anon";
+  const query = useQuery<unknown, Error>({
+    enabled: backend && auth.ready && auth.isAuthed,
+    queryFn: async () => {
+      const client = await getSharedMobileApiClient(env.apiUrl);
+      if (!client) throw new Error("Quest session store is unavailable.");
+      return fetchMyQuestPointSumPayload(client);
+    },
+    queryKey: ["quest-my-point-sum", env.apiUrl, sessionScope],
+    retry: false,
+  });
+
+  if (!backend) return { rows: [], status: "fixtures" };
+  if (!auth.ready) return { rows: [], status: "loading" };
+  if (!auth.isAuthed) return { rows: [], status: "signed-out" };
+  if (query.isPending) return { rows: [], status: "loading" };
+  if (query.isError) return { rows: [], status: "error" };
+  return {
+    rows: mapMyQuestPointSumMonths(query.data),
     status: "ready",
   };
 }

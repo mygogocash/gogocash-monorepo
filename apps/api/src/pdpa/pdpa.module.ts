@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard';
 import { EmailModule } from 'src/email/email.module';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { MediaModule } from 'src/media/media.module';
@@ -32,6 +33,7 @@ import {
   WithdrawMethod,
   WithdrawMethodSchema,
 } from 'src/withdraw/schemas/withdrawMethod.schema';
+import { ConsentDecisionCacheService } from './consent-decision-cache.service';
 import { PdpaController } from './pdpa.controller';
 import { PdpaExportService } from './pdpa-export.service';
 import { PdpaGatherService } from './pdpa-gather.service';
@@ -74,8 +76,10 @@ import {
   providers: [
     PdpaGatherService,
     PdpaExportService,
+    ConsentDecisionCacheService,
     PdpaConsentService,
     FirebaseAuthGuard,
+    OptionalFirebaseAuthGuard,
   ],
   exports: [PdpaConsentService],
 })

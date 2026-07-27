@@ -9,6 +9,21 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+// bus.ts reads expo-constants for super-properties when quest telemetry mounts.
+vi.mock("expo-constants", () => ({
+  default: {
+    expoConfig: {
+      version: "1.0.0-test",
+      ios: { buildNumber: "1" },
+      android: { versionCode: 1 },
+    },
+  },
+}));
+
+vi.mock("@mobile/api/questTaskAnalytics", () => ({
+  recordQuestTaskActivity: vi.fn(async () => false),
+}));
+
 // Both CustomerQuestScreen AND AccountPageShell read useWindowDimensions to decide the
 // mobile/desktop branch (isDesktop = width >= 1024). Mock that ONE react-native export
 // (keep everything else -> react-native-web) and mutate `viewport.width` per test.
@@ -24,6 +39,7 @@ vi.mock("@mobile/quest/questTaskResource", () => ({
   mergeQuestTaskCatalogProgress: (rows: unknown[]) => rows,
   useQuestTaskCatalog: () => ({
     error: null,
+    questId: "507f1f77bcf86cd799439011",
     retry: vi.fn(),
     rows: [],
     status: "ready",

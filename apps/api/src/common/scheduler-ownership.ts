@@ -22,9 +22,14 @@ export function describeSchedulerOwnership(
     env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_BOT_TOKEN !== 'PLACEHOLDER',
   );
   const withdrawals = isWithdrawalsEnabled(env.WITHDRAWALS_ENABLED);
+  // Opt-in RFM/LTV person-profile job (Workstream E). Fail-closed: only
+  // literal `true` enables it, and the cron itself still requires legacy crons.
+  const personProfileSync =
+    env.PERSON_PROFILE_SYNC_ENABLED?.trim().toLowerCase() === 'true';
   return (
     `scheduler-ownership legacy_crons=${onOff(legacyCrons)} ` +
     `quest_v2=${onOff(questV2)} telegram=${onOff(telegram)} ` +
-    `withdrawals=${onOff(withdrawals)}`
+    `withdrawals=${onOff(withdrawals)} ` +
+    `person_profile_sync=${onOff(personProfileSync)}`
   );
 }

@@ -4,7 +4,6 @@ import { StyleSheet, type StyleProp, type ViewStyle } from "react-native";
 import { type HomeHeroBanner } from "@mobile/account/homeBannerResource";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { trackPromotionSelect } from "@mobile/analytics/events";
-import { useAnalytics } from "@mobile/analytics/useAnalytics";
 import { motion } from "@mobile/theme/motion";
 
 export function HeroBannerLink({
@@ -16,14 +15,12 @@ export function HeroBannerLink({
   children: ReactNode;
   style: StyleProp<ViewStyle>;
 }) {
-  const analytics = useAnalytics();
-
   return (
     <Link
       asChild
       href={banner.href as never}
       onPress={() =>
-        trackPromotionSelect(analytics, {
+        trackPromotionSelect(null, {
           promotionId: banner.id,
           promotionName: banner.id,
           creativeSlot: banner.placement,

@@ -269,7 +269,9 @@ describe("desktop route shell parity", () => {
     expect(search).toContain("trackSearchSubmit");
     expect(search).toContain('"desktop_header"');
     expect(search).toContain("recordSearchQuery");
-    expect(search).toContain("useAnalytics");
+    expect(search).not.toContain("useAnalytics");
+    expect(search).toMatch(/trackSearchOpen\(\s*null/);
+    expect(search).toMatch(/trackSearchSubmit\(\s*null/);
   });
 
   it("desktop header search > given shellFocused dark mode > then focus shadow uses pickThemed", () => {

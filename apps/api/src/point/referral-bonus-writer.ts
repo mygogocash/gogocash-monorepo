@@ -46,7 +46,7 @@ interface ReferralPayoutAuditModel {
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
     options?: Record<string, unknown>,
-  ): Promise<unknown>;
+  ): Promise<{ upsertedCount?: number } | unknown>;
 }
 
 export interface ReferralBonusDeps {
@@ -72,6 +72,8 @@ export type ReferralBonusResult =
       bonus: number;
       percent: number;
       idempotency_key: string;
+      /** True only when the audit row was freshly inserted (not an idempotent replay). */
+      fresh: boolean;
     };
 
 export async function awardReferralBonusForConversion(
@@ -110,7 +112,7 @@ export async function awardReferralBonusForConversion(
   // 2) Append the immutable audit row (idempotent upsert on the same key).
   const createdAt = deps.now ?? new Date();
   const clampedPercent = Math.min(100, Math.max(0, percent));
-  await deps.referralPayoutModel.updateOne(
+  const auditWrite = await deps.referralPayoutModel.updateOne(
     { idempotency_key: key },
     {
       $setOnInsert: {
@@ -127,6 +129,11 @@ export async function awardReferralBonusForConversion(
     },
     { upsert: true },
   );
+  const fresh =
+    typeof auditWrite === 'object' &&
+    auditWrite !== null &&
+    'upsertedCount' in auditWrite &&
+    Number((auditWrite as { upsertedCount?: number }).upsertedCount ?? 0) > 0;
 
   return {
     status: 'paid',
@@ -134,5 +141,6 @@ export async function awardReferralBonusForConversion(
     bonus,
     percent: clampedPercent,
     idempotency_key: key,
+    fresh,
   };
 }

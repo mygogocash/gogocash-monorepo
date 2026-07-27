@@ -32,3 +32,14 @@ This meets the immutable-audit-trail bar in
 > **Correction, 2026-07-26.** This concept originally said the audit trail was
 > "still pending" — copied from `AGENTS.md`, which had not been updated after
 > commit `efe65ed8` (2026-07-24) shipped it.
+
+## Quest task activity purge (account deletion)
+
+`quest_task_activities` stores only HMAC `actor_key` values — never raw user
+ids. On the 30-day anonymizing purge in `UserService.purgeDueAccountDeletions`,
+the API recomputes `actorKeyForUserId(userId)` and
+`deleteMany({ actor_key })` before blanking PII. Wipe failure skips anonymize
+so the next cron retries (same pattern as Firebase delete failure).
+
+Anonymous `c:` consent-keyed rows are not joinable to an account and are out of
+scope for this purge path.

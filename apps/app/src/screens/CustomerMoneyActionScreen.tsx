@@ -28,8 +28,19 @@ import {
   type PayoutMethodTab,
 } from "@mobile/api/backendIntegrationScope";
 import { isCheckWithdrawResponse } from "@mobile/api/walletTypes";
-import { trackCashbackWithdrawSuccess } from "@mobile/analytics/events";
-import { useAnalytics } from "@mobile/analytics/useAnalytics";
+import {
+  trackCashbackWithdrawSuccess,
+  trackWithdrawBlocked,
+  trackWithdrawFailed,
+  trackWithdrawFormError,
+  trackWithdrawMethodSelected,
+  trackWithdrawRequested,
+  trackWithdrawStarted,
+} from "@mobile/analytics/events";
+import {
+  mapWithdrawClientFailure,
+  mapWithdrawFormError,
+} from "@mobile/analytics/withdrawTelemetry";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { invalidateCustomerWalletQueries } from "@mobile/account/invalidateCustomerWalletQueries";
 import { shouldRenderMyCashbackFixtureSummary } from "@mobile/account/myCashbackSurfaces";
@@ -297,7 +308,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const env = getMobileEnv();
   const queryClient = useQueryClient();
-  const analytics = useAnalytics();
+  const withdrawFormAttemptRef = useRef(0);
+  const withdrawStartedRef = useRef(false);
   const payoutMethodTabs = useMemo(
     () => resolvePayoutMethodTabs(env.accountDataSource),
     [env.accountDataSource],
@@ -419,6 +431,18 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     setBankAccountNo(editMethod.maskedAccount ?? editMethod.accountNo);
     setBankIsDefault(editMethod.isDefault);
   }, [editMethod]);
+
+  // D9 — withdraw funnel start (once per mount of the withdraw surface).
+  useEffect(() => {
+    if (mode !== "withdraw" || withdrawStartedRef.current) {
+      return;
+    }
+    withdrawStartedRef.current = true;
+    trackWithdrawStarted(null, {
+      balance: displayBalance,
+      entryPoint: "withdraw",
+    });
+  }, [mode, displayBalance]);
 
   const handleSaveMethod = () => {
     const errs: string[] = [];
@@ -675,6 +699,22 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       if (decision.error) {
         // Error buzz on a rejected attempt (invalid amount / insufficient / no method).
         haptics.error();
+        withdrawFormAttemptRef.current += 1;
+        const telemetry = mapWithdrawFormError(decision.error);
+        if (telemetry) {
+          trackWithdrawFormError(null, {
+            fieldName: telemetry.field_name,
+            errorType: telemetry.error_type,
+            attemptNumber: withdrawFormAttemptRef.current,
+          });
+          if (telemetry.block_reason) {
+            const parsed = parseWithdrawAmount(withdrawAmount);
+            trackWithdrawBlocked(null, {
+              blockReason: telemetry.block_reason,
+              amount: Number.isNaN(parsed) ? undefined : parsed,
+            });
+          }
+        }
         // Interpolate the {min} placeholder AFTER translation so the localized copy shows the real
         // floor; a no-op for errors without the placeholder.
         setErrors([
@@ -769,9 +809,15 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           haptics.success();
           setErrors([]);
           await invalidateCustomerWalletQueries(queryClient);
-          // A confirmed cashback withdrawal is a key conversion. value/currency/
-          // method only — never the account number (PII).
-          trackCashbackWithdrawSuccess(analytics, {
+          // Request confirmation — amount_band only, never account number (PII).
+          trackWithdrawRequested(null, {
+            amount: decision.amount,
+            method: withdrawMethod,
+            currency: "THB",
+            balanceAfter: Math.max(0, displayBalance - decision.amount),
+          });
+          // Legacy Ads conversion path (backend-confirmed only).
+          trackCashbackWithdrawSuccess(null, {
             amount: decision.amount,
             currency: "THB",
             method: withdrawMethod,
@@ -782,6 +828,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           );
         } catch (error) {
           haptics.error();
+          trackWithdrawFailed(null, {
+            failureReason: mapWithdrawClientFailure(error),
+            amount: decision.amount,
+            retryEligible: true,
+          });
           captureHandledException(error, {
             surface: "CustomerMoneyActionScreen.withdraw",
           });
@@ -801,15 +852,12 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     }
 
     // Success haptic on a confirmed withdrawal, then commit the deduction + receipt.
+    // Fixtures mode must NOT emit cashback_withdraw_success — only the
+    // backend-confirmed path above may fire Ads conversion events.
+    // Client withdraw_requested is also backend-only (honest request funnel).
     haptics.success();
     setErrors([]);
     setFixturesWithdrawn((current) => current + decision.amount);
-    trackCashbackWithdrawSuccess(analytics, {
-      amount: decision.amount,
-      currency: "THB",
-      method: withdrawMethod,
-      source: "withdraw",
-    });
     setSuccessMsg(
       `Cashback withdrawal of ${decision.amount.toFixed(2)} THB to ${selectedMethod.bankName} submitted successfully!`,
     );
@@ -866,6 +914,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                 </Text>
                 <View style={styles.amountInputWrap}>
                   <TextInput
+                    // @ts-expect-error RN Web dataSet → data-ph-block (D8 DOM backstop)
+                    dataSet={{ phBlock: "true" }}
                     inputMode="decimal"
                     keyboardType="decimal-pad"
                     onChangeText={setWithdrawAmount}
@@ -891,6 +941,10 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                 <MoneyActionSelect
                   accessibilityLabel={tc(withdrawCopy.methodLabel)}
                   onSelect={(method) => {
+                    trackWithdrawMethodSelected(null, {
+                      method,
+                      isFirstTime: methods.length === 0,
+                    });
                     if (method === withdrawMethod) return;
                     couponApplyGenerationRef.current =
                       nextCouponApplyGeneration(
@@ -1316,6 +1370,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                     ]}
                   >
                     <TextInput
+                      // @ts-expect-error RN Web dataSet → data-ph-block (D8 DOM backstop)
+                      dataSet={{ phBlock: "true" }}
                       keyboardType="numeric"
                       onBlur={() => setFocusedField(null)}
                       onChangeText={setBankAccountNo}
@@ -1340,6 +1396,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                     ]}
                   >
                     <TextInput
+                      // @ts-expect-error RN Web dataSet → data-ph-block (D8 DOM backstop)
+                      dataSet={{ phBlock: "true" }}
                       onBlur={() => setFocusedField(null)}
                       onChangeText={setBankAccountName}
                       onFocus={() => setFocusedField("bankAccountName")}

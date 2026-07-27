@@ -34,6 +34,7 @@ import { PolicyMediaCleanupService } from 'src/policy/policy-media-cleanup.servi
 import { PolicyMediaWriteService } from 'src/policy/policy-media-write.service';
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
 import { AdminActivityService } from './activity/admin-activity.service';
+import { AnalyticsService } from 'src/analytics/analytics.service';
 
 /** A chainable Mongoose query stub whose terminal `.exec()` resolves to `value`. */
 function makeQuery<T>(value: T) {
@@ -115,6 +116,7 @@ describe('AdminService', () => {
   let policyMediaWrite: { execute: jest.Mock };
   let policyMediaRegistry: { touchAttachInSession: jest.Mock };
   let adminActivity: { append: jest.Mock; appendRequired: jest.Mock };
+  let analytics: { capture: jest.Mock };
   let connection: {
     startSession: jest.Mock;
     collection: jest.Mock;
@@ -167,6 +169,9 @@ describe('AdminService', () => {
     adminActivity = {
       append: jest.fn().mockResolvedValue(undefined),
       appendRequired: jest.fn().mockResolvedValue(undefined),
+    };
+    analytics = {
+      capture: jest.fn().mockResolvedValue(undefined),
     };
     session = {
       withTransaction: jest.fn(async (work: () => Promise<void>) => work()),
@@ -388,6 +393,7 @@ describe('AdminService', () => {
           useValue: policyMediaRegistry,
         },
         { provide: AdminActivityService, useValue: adminActivity },
+        { provide: AnalyticsService, useValue: analytics },
         { provide: getConnectionToken(), useValue: connection },
       ],
     }).compile();
@@ -906,9 +912,18 @@ describe('AdminService', () => {
 
     it('updateRequestWithdraw > given reject without coupon > then does not touch redemptions', async () => {
       const id = new Types.ObjectId().toString();
-      withdrawModel.findById.mockReturnValue(makeQuery(bankWithdraw()));
+      const ownerId = new Types.ObjectId();
+      withdrawModel.findById.mockReturnValue(
+        makeQuery(bankWithdraw({ user_id: ownerId, amount_net: 250 })),
+      );
       withdrawModel.findOneAndUpdate.mockReturnValue(
-        makeQuery({ _id: id, status: 'rejected' }),
+        makeQuery({
+          _id: id,
+          status: 'rejected',
+          user_id: ownerId,
+          amount_net: 250,
+          method: 'bank_transfer',
+        }),
       );
 
       await service.updateRequestWithdraw(
@@ -925,6 +940,29 @@ describe('AdminService', () => {
         expect.objectContaining({ action: 'withdraw.status_changed' }),
         session,
       );
+      expect(analytics.capture).toHaveBeenCalledWith(
+        'withdraw_failed',
+        expect.objectContaining({ userId: String(ownerId) }),
+        expect.objectContaining({
+          failure_reason: 'admin_rejected',
+          amount_band: '100-500',
+        }),
+      );
+    });
+
+    it('updateRequestWithdraw > given already-rejected status replay > then does not emit withdraw_failed', async () => {
+      const id = new Types.ObjectId().toString();
+      withdrawModel.findById.mockReturnValue(
+        makeQuery(bankWithdraw({ status: 'rejected' })),
+      );
+
+      await service.updateRequestWithdraw(
+        { id, status: 'rejected' },
+        undefined as never,
+        { id: 'admin-1', label: 'Approver' },
+      );
+
+      expect(analytics.capture).not.toHaveBeenCalled();
     });
 
     it('updateRequestWithdraw > given already-rejected coupon withdraw > then does not double-restore', async () => {

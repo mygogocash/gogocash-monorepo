@@ -28,6 +28,7 @@ import {
   resolveReferralInviteLink,
 } from "@mobile/auth/referralInviteUrl";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { trackReferralLinkShared } from "@mobile/analytics/events";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { haptics } from "@mobile/lib/haptics";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
@@ -146,10 +147,16 @@ export function CustomerReferralScreen() {
 // up to the walletTransactionsCopied catalog key → Thai "คัดลอกแล้ว"), so no new copy
 // is added. Returns a stable callback shared by the copy button and the Instagram
 // social action (which copies the link rather than opening a share sheet).
-function useCopyReferralLink(inviteUrl: string): () => void {
+function useCopyReferralLink(
+  inviteUrl: string,
+): (options?: { shareChannel?: string }) => void {
   const tc = useCopy();
   const toast = useToast();
-  return () => {
+  return (options?: { shareChannel?: string }) => {
+    trackReferralLinkShared(null, {
+      shareChannel: options?.shareChannel ?? "copy",
+      sourceSection: "referral",
+    });
     void copyToClipboard(inviteUrl).then((copied) => {
       if (!copied) {
         return;
@@ -194,7 +201,7 @@ function ReferralEarnCard({
   displayLink: string;
   inviteUrl: string;
   isDesktop: boolean;
-  onCopyLink: () => void;
+  onCopyLink: (options?: { shareChannel?: string }) => void;
   referralCode: string;
 }) {
   const styles = useThemedStyles(createReferralScreenStyles);
@@ -304,6 +311,10 @@ function shareUrlEncoded(url: string): string {
 }
 
 function openReferralShare(kind: Exclude<SocialLinkId, "instagram">, inviteUrl: string) {
+  trackReferralLinkShared(null, {
+    shareChannel: kind,
+    sourceSection: "referral",
+  });
   const encodedUrl = shareUrlEncoded(inviteUrl);
   const urls = {
     facebook: `https://www.facebook.com/sharer/sharer.php?u=${encodedUrl}`,
@@ -320,9 +331,14 @@ function openReferralShare(kind: Exclude<SocialLinkId, "instagram">, inviteUrl: 
   void Linking.openURL(url);
 }
 
-function handleSocialPress(id: SocialLinkId, inviteUrl: string, onCopyLink: () => void) {
+function handleSocialPress(
+  id: SocialLinkId,
+  inviteUrl: string,
+  onCopyLink: (options?: { shareChannel?: string }) => void,
+) {
   if (id === "instagram") {
-    onCopyLink();
+    // Instagram has no share URL — copy the link and tag the channel once.
+    onCopyLink({ shareChannel: "instagram" });
     return;
   }
 
@@ -336,7 +352,7 @@ function SocialIconButton({
 }: {
   inviteUrl: string;
   link: SocialLink;
-  onCopyLink: () => void;
+  onCopyLink: (options?: { shareChannel?: string }) => void;
 }) {
   const styles = useThemedStyles(createReferralScreenStyles);
   const { colors } = useTheme();

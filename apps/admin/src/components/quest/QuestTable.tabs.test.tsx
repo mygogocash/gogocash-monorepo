@@ -22,6 +22,7 @@ const questQueries = vi.hoisted(() => ({
   fetchQuestLeaderboard: vi.fn(),
   fetchQuestManagementCapabilities: vi.fn(),
   fetchQuestTaskDeeplinkSummary: vi.fn(),
+  fetchQuestTaskInsights: vi.fn(),
   publishQuestRevision: vi.fn(),
   saveQuestCampaign: vi.fn(),
   saveQuestRewards: vi.fn(),
@@ -186,6 +187,7 @@ vi.mock("@/lib/query/questQueries", () => ({
   fetchQuestManagementCapabilities:
     questQueries.fetchQuestManagementCapabilities,
   fetchQuestTaskDeeplinkSummary: questQueries.fetchQuestTaskDeeplinkSummary,
+  fetchQuestTaskInsights: questQueries.fetchQuestTaskInsights,
   questLeaderboardQueryKey: (questId: string) => [
     "quest",
     questId,
@@ -202,6 +204,11 @@ vi.mock("@/lib/query/questQueries", () => ({
     "quest",
     questId,
     "task-deeplinks",
+  ],
+  questTaskInsightsQueryKey: (questId: string) => [
+    "quest",
+    questId,
+    "task-insights",
   ],
   publishQuestRevision: questQueries.publishQuestRevision,
   saveQuestCampaign: questQueries.saveQuestCampaign,
@@ -464,6 +471,28 @@ describe("QuestTable management tabs", () => {
           wording: "Make an order on Klook Travel",
         },
       ],
+    });
+    questQueries.fetchQuestTaskInsights.mockResolvedValue({
+      tasks: [
+        {
+          taskKey: "task_brand_existing_1234",
+          taskType: "brand_purchase",
+          clicks: 3,
+          clickPeople: 2,
+          clickPeopleAuthed: 1,
+          views: 10,
+          viewPeople: 5,
+          clickThroughRatePct: 30,
+        },
+      ],
+      totals: {
+        clicks: 3,
+        clickPeople: 2,
+        clickPeopleAuthed: 1,
+        views: 10,
+        viewPeople: 5,
+        clickThroughRatePct: 30,
+      },
     });
     questQueries.fetchQuestLeaderboard.mockResolvedValue({
       data_source: "quest_range",

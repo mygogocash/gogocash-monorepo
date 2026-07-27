@@ -125,6 +125,107 @@ describe("mapQuestTaskCatalog", () => {
     expect(catalog?.rows[0].href).toBe("/shop/offer-safe");
   });
 
+  it("maps friend_referral and spend_target to whitelisted internal destinations", () => {
+    const catalog = mapQuestTaskCatalog({
+      ...catalogPayload,
+      tasks: [
+        {
+          task_key: "invite",
+          task_kind: "friend_referral",
+          points: 75,
+          sort_order: 1,
+          wording_en: "Invite friends",
+          wording_th: "ชวนเพื่อน",
+          target: {
+            kind: "referral",
+            completion_rule: "account_created",
+          },
+        },
+        {
+          task_key: "spend",
+          task_kind: "spend_target",
+          points: 100,
+          sort_order: 2,
+          wording_en: "Spend THB 1,500",
+          wording_th: "ใช้จ่าย 1,500 บาท",
+          target: {
+            kind: "spend_thb_minor",
+            spend_scope: "any_shop_via_ggc",
+            target_thb_minor: 150000,
+          },
+        },
+      ],
+    });
+
+    expect(catalog?.rows).toEqual([
+      expect.objectContaining({
+        href: "/referral",
+        taskKey: "invite",
+        taskType: "friend_referral",
+      }),
+      expect.objectContaining({
+        href: "/shops",
+        taskKey: "spend",
+        taskType: "spend_target",
+      }),
+    ]);
+  });
+
+  it("keeps points_threshold_bonus without an href even when an offer is present", () => {
+    const catalog = mapQuestTaskCatalog({
+      ...catalogPayload,
+      tasks: [
+        {
+          ...catalogPayload.tasks[0],
+          offer: {
+            id: "should-not-link",
+            name: "Bonus decoy",
+            href: "/shop/should-not-link",
+          },
+        },
+      ],
+    });
+
+    expect(catalog?.rows).toHaveLength(1);
+    expect(catalog?.rows[0]).toMatchObject({
+      taskType: "points_threshold_bonus",
+      taskKey: "legacy-system",
+    });
+    expect(catalog?.rows[0]).not.toHaveProperty("href");
+  });
+
+  it("rejects hostile brand_purchase offer.href payloads without yielding an open redirect", () => {
+    const hostileHrefs = [
+      "//evil.com",
+      "https://evil.com",
+      "javascript:alert(1)",
+      "/shop/../admin",
+    ] as const;
+
+    for (const href of hostileHrefs) {
+      const catalog = mapQuestTaskCatalog({
+        ...catalogPayload,
+        tasks: [
+          {
+            ...catalogPayload.tasks[1],
+            offer: {
+              id: "offer-safe",
+              name: "Safe",
+              href,
+            },
+          },
+        ],
+      });
+
+      const mappedHref = catalog?.rows[0]?.href;
+      expect(mappedHref).toBe("/shop/offer-safe");
+      expect(mappedHref).not.toMatch(/evil\.com/i);
+      expect(mappedHref).not.toMatch(/^javascript:/i);
+      expect(mappedHref).not.toContain("..");
+      expect(mappedHref).not.toMatch(/^\/\//);
+    }
+  });
+
   it("accepts an explicit no-active-quest response", () => {
     expect(
       mapQuestTaskCatalog({

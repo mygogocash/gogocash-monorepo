@@ -47,11 +47,13 @@ import {
   fetchQuestLeaderboard,
   fetchQuestManagementCapabilities,
   fetchQuestTaskDeeplinkSummary,
+  fetchQuestTaskInsights,
   questEffectiveTasksQueryKey,
   questLeaderboardQueryKey,
   questListQueryKey,
   questManagementCapabilitiesQueryKey,
   questTaskDeeplinkSummaryQueryKey,
+  questTaskInsightsQueryKey,
   publishQuestRevision,
   saveQuestCampaign,
   saveQuestRewards,
@@ -70,9 +72,14 @@ import type {
   QuestTask,
   QuestTaskConfigSavePayload,
   QuestTaskDeeplinkSummary,
+  QuestTaskInsightRow,
   QuestTaskType,
   ResponseQuestDate,
 } from "@/types/quest";
+import {
+  insightsForTask,
+  QuestTaskInsightsStrip,
+} from "@/components/quest/QuestTaskInsightsStrip";
 import {
   buildQuestRewardSavePayload,
   type RewardDistributionDraft,
@@ -816,6 +823,16 @@ export default function QuestTable({
     enabled: view !== "list" && Boolean(selectedQuest?._id),
   });
   const deeplinkSummaries = deeplinkSummaryQuery.data?.data ?? [];
+
+  const taskInsightsQuery = useQuery({
+    queryKey: questTaskInsightsQueryKey(selectedQuest?._id ?? ""),
+    queryFn: () => fetchQuestTaskInsights(selectedQuest?._id ?? ""),
+    enabled:
+      view !== "list" && !creatingNew && Boolean(selectedQuest?._id),
+  });
+  const taskInsights: QuestTaskInsightRow[] =
+    taskInsightsQuery.data?.tasks ?? [];
+  const taskInsightsUnavailable = taskInsightsQuery.isError;
 
   const effectiveTasksQuery = useQuery({
     queryKey: questEffectiveTasksQueryKey(selectedQuest?._id ?? ""),
@@ -2486,6 +2503,7 @@ export default function QuestTable({
                       !task.task_key ||
                       serverTask?.editable_fields.includes("notes") === true);
                   const summary = summaryForTask(deeplinkSummaries, task);
+                  const insight = insightsForTask(taskInsights, task.task_key);
                   const taskFieldPrefix = `quest-task-${index}`;
                   const typeFieldId = `${taskFieldPrefix}-type`;
                   const brandFieldId = `${taskFieldPrefix}-brand`;
@@ -2776,6 +2794,10 @@ export default function QuestTable({
                                   ? formatDate(summary.latest_click)
                                   : "—"}
                               </div>
+                              <QuestTaskInsightsStrip
+                                insight={insight}
+                                unavailable={taskInsightsUnavailable}
+                              />
                               {task.task_type === "brand_purchase" &&
                                 task.offer && (
                                   <a

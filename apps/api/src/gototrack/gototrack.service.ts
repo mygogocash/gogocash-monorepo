@@ -458,9 +458,9 @@ export class GototrackService {
         'gototrack_merchant_detected',
         { platform: 'api', userId },
         {
-          merchant_id: match.merchantId,
-          method: request.method,
-          confidence_score: match.confidenceScore,
+          merchant_id: match.merchantId ?? 'unknown',
+          detection_method: request.method,
+          confidence: match.confidenceScore,
         },
       );
     }

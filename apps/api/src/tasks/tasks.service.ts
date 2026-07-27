@@ -28,6 +28,8 @@ import {
 import { Point } from 'src/point/schemas/point.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { ReferralPayout } from 'src/point/schemas/referral-payout.schema';
+import { AnalyticsService } from 'src/analytics/analytics.service';
+import { buildReferralSignupAttributedHook } from 'src/analytics/referral-analytics.hooks';
 import { buildReferralBonusHook } from 'src/point/referral-bonus-hook';
 import { NotificationService } from 'src/notification/notification.service';
 import {
@@ -49,6 +51,7 @@ export class TasksService {
     private readonly conversionIngestService: ConversionIngestService,
     private readonly pointService: PointService,
     private readonly notifications: NotificationService,
+    private readonly analytics: AnalyticsService,
   ) {}
 
   private buildReferralBonusHook() {
@@ -58,6 +61,7 @@ export class TasksService {
       referralPayoutModel: this.referralPayoutModel,
       pointService: this.pointService,
       notify: buildReferralBonusNotifyHook(this.notifications),
+      onAttributed: buildReferralSignupAttributedHook(this.analytics),
     });
   }
 

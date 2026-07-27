@@ -150,3 +150,115 @@ describe('buildReferralBonusHook notify', () => {
     ).resolves.toMatchObject({ status: 'paid', bonus: 20 });
   });
 });
+
+describe('buildReferralBonusHook onAttributed', () => {
+  const REFERRER = new Types.ObjectId();
+  const REFEREE = new Types.ObjectId().toHexString();
+  const originalFlag = process.env.REFERRAL_BONUS_ENABLED;
+
+  beforeEach(() => {
+    process.env.REFERRAL_BONUS_ENABLED = 'true';
+  });
+
+  afterEach(() => {
+    if (originalFlag === undefined) delete process.env.REFERRAL_BONUS_ENABLED;
+    else process.env.REFERRAL_BONUS_ENABLED = originalFlag;
+  });
+
+  it('given a fresh paid bonus > then it attributes to the referrer only', async () => {
+    const onAttributed = jest.fn(
+      async (_input: {
+        referrerId: string;
+        bonus: number;
+        idempotencyKey: string;
+      }) => undefined,
+    );
+    const auditRows: unknown[] = [];
+    const hook = buildReferralBonusHook({
+      pointModel: {
+        findOne: jest.fn(() => ({ lean: async () => ({ user_id: REFERRER }) })),
+      } as never,
+      feeRateModel: {
+        findOne: jest.fn(() => ({
+          lean: async () => ({ referral_bonus_percent: 10 }),
+        })),
+      } as never,
+      referralPayoutModel: {
+        updateOne: jest.fn(async (filter: { idempotency_key: string }) => {
+          if (
+            auditRows.some(
+              (row) =>
+                (row as { idempotency_key?: string }).idempotency_key ===
+                filter.idempotency_key,
+            )
+          ) {
+            return { upsertedCount: 0, matchedCount: 1 };
+          }
+          auditRows.push({ idempotency_key: filter.idempotency_key });
+          return { upsertedCount: 1, matchedCount: 0 };
+        }),
+      } as never,
+      pointService: { addPointsToUser: jest.fn(async () => ({})) },
+      onAttributed,
+    });
+
+    await hook({
+      refereeUserId: REFEREE,
+      sourceCashbackAmount: 200,
+      sourceConversionId: 42,
+      sourcePayoutKey: 'legacy:purchase:conversion:42',
+    });
+
+    expect(onAttributed).toHaveBeenCalledTimes(1);
+    expect(onAttributed).toHaveBeenCalledWith({
+      referrerId: REFERRER.toHexString(),
+      bonus: 20,
+      idempotencyKey: expect.stringContaining('legacy:purchase:conversion:42'),
+    });
+    const payload = onAttributed.mock.calls[0]?.[0];
+    expect(JSON.stringify(payload)).not.toContain(REFEREE);
+  });
+
+  it('given an idempotent replay > then it does not re-attribute', async () => {
+    const onAttributed = jest.fn(async () => undefined);
+    const auditRows: unknown[] = [];
+    const hook = buildReferralBonusHook({
+      pointModel: {
+        findOne: jest.fn(() => ({ lean: async () => ({ user_id: REFERRER }) })),
+      } as never,
+      feeRateModel: {
+        findOne: jest.fn(() => ({
+          lean: async () => ({ referral_bonus_percent: 10 }),
+        })),
+      } as never,
+      referralPayoutModel: {
+        updateOne: jest.fn(async (filter: { idempotency_key: string }) => {
+          if (
+            auditRows.some(
+              (row) =>
+                (row as { idempotency_key?: string }).idempotency_key ===
+                filter.idempotency_key,
+            )
+          ) {
+            return { upsertedCount: 0, matchedCount: 1 };
+          }
+          auditRows.push({ idempotency_key: filter.idempotency_key });
+          return { upsertedCount: 1, matchedCount: 0 };
+        }),
+      } as never,
+      pointService: { addPointsToUser: jest.fn(async () => ({})) },
+      onAttributed,
+    });
+
+    const input = {
+      refereeUserId: REFEREE,
+      sourceCashbackAmount: 200,
+      sourceConversionId: 42,
+      sourcePayoutKey: 'legacy:purchase:conversion:42',
+    };
+    await hook(input);
+    await hook(input);
+
+    expect(onAttributed).toHaveBeenCalledTimes(1);
+  });
+});

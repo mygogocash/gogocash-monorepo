@@ -9,7 +9,7 @@ import {
   parseUserIdFromAffSub1,
 } from 'src/withdraw/conversion-user-id.util';
 import { AnalyticsService } from 'src/analytics/analytics.service';
-import { amountBand } from 'src/analytics/amount-band';
+import { amountBand } from '@gogocash/analytics-schema';
 import { NotificationService } from 'src/notification/notification.service';
 import {
   firstQueryValue,
@@ -34,6 +34,7 @@ import {
   GototrackActivationEvent,
   GototrackActivationEventDocument,
 } from 'src/gototrack/schemas/gototrack-activation-event.schema';
+import { ANALYTICS_SYSTEM_DISTINCT_ID } from 'src/withdraw/withdraw-analytics';
 
 /**
  * Phase D — Involve echoes back the aff_sub2 we stamp on the click as the
@@ -232,9 +233,10 @@ export class ConversionIngestService {
   /**
    * PDPA-safe conversion event. Emitted when a postback is accepted (mapped and
    * upserted). Carries only source/status/offer + a coarse payout band and a
-   * has_user boolean — never the raw aff_sub, sale amount, or payout value. The
-   * distinct_id is the resolved Mongo user id when aff_sub encodes one, so the
-   * conversion stitches to the same person as the user's client/server events.
+   * has_user boolean — never the raw aff_sub, sale amount, or payout value.
+   *
+   * When aff_sub is unresolvable, emit `conversion_orphaned` under the shared
+   * system distinct id instead — never mint a synthetic per-conversion person.
    */
   private captureConversionRecorded(
     sanitized: InvolvePostbackQuery,
@@ -243,17 +245,90 @@ export class ConversionIngestService {
     if (!this.analytics) return;
     const affSub = firstQueryValue(sanitized, 'aff_sub', 'aff_sub1');
     const userId = parseUserIdFromAffSub1(affSub);
+    if (userId === null) {
+      const reason =
+        typeof payload.flag_reason === 'string' && payload.flag_reason
+          ? payload.flag_reason
+          : isGuestAffSub(affSub)
+            ? UNATTRIBUTED_GUEST_REASON
+            : UNATTRIBUTED_LINK_REASON;
+      void this.analytics.capture(
+        'conversion_orphaned',
+        {
+          requestDistinctId: ANALYTICS_SYSTEM_DISTINCT_ID,
+          platform: 'api',
+        },
+        {
+          network: 'involve',
+          reason,
+        },
+      );
+      return;
+    }
     void this.analytics.capture(
       'conversion_recorded',
-      { userId: userId ?? undefined, platform: 'api' },
+      { userId, platform: 'api' },
       {
         source: 'involve',
-        status: payload.conversion_status,
-        offer_id: payload.offer_id,
-        payout_band: amountBand(
+        status: String(payload.conversion_status ?? 'unknown'),
+        offer_id:
+          typeof payload.offer_id === 'string' ||
+          typeof payload.offer_id === 'number'
+            ? payload.offer_id
+            : undefined,
+        amount_band: amountBand(
           typeof payload.payout === 'number' ? payload.payout : undefined,
         ),
-        has_user: userId !== null,
+        has_user: true,
+      },
+    );
+  }
+
+  /**
+   * Authoritative-pull / cron path. Emits `conversion_recorded` only when the
+   * lifecycle actually applied a write (not duplicate/stale/quarantine abort).
+   */
+  private captureAuthoritativeConversionRecorded(
+    payload: Record<string, unknown>,
+    applied: boolean,
+  ): void {
+    if (!this.analytics || !applied) return;
+    const affSub =
+      typeof payload.aff_sub1 === 'string' ? payload.aff_sub1 : undefined;
+    const userId = parseUserIdFromAffSub1(affSub);
+    if (userId === null) {
+      const reason =
+        typeof payload.flag_reason === 'string' && payload.flag_reason
+          ? payload.flag_reason
+          : 'unresolvable_aff_sub';
+      void this.analytics.capture(
+        'conversion_orphaned',
+        {
+          requestDistinctId: ANALYTICS_SYSTEM_DISTINCT_ID,
+          platform: 'api',
+        },
+        {
+          network: String(payload.source ?? 'involve'),
+          reason,
+        },
+      );
+      return;
+    }
+    void this.analytics.capture(
+      'conversion_recorded',
+      { userId, platform: 'api' },
+      {
+        source: String(payload.source ?? 'involve'),
+        status: String(payload.conversion_status ?? 'unknown'),
+        offer_id:
+          typeof payload.offer_id === 'string' ||
+          typeof payload.offer_id === 'number'
+            ? payload.offer_id
+            : undefined,
+        amount_band: amountBand(
+          typeof payload.payout === 'number' ? payload.payout : undefined,
+        ),
+        has_user: true,
       },
     );
   }
@@ -286,20 +361,35 @@ export class ConversionIngestService {
     };
 
     const linked = await this.applyActivationLinkage(payload);
+    const enriched = enrichConversionWithUserId(linked);
+    const isAuthoritativePull =
+      lifecycleOptions.adapter === 'authoritative_pull';
 
     if (this.lifecycleService) {
-      await this.lifecycleService.ingest(
-        enrichConversionWithUserId(linked),
+      const outcome = await this.lifecycleService.ingest(
+        enriched,
         lifecycleOptions,
       );
+      if (isAuthoritativePull) {
+        this.captureAuthoritativeConversionRecorded(
+          enriched as Record<string, unknown>,
+          outcome.outcome === 'applied' || outcome.outcome === 'legacy_applied',
+        );
+      }
       return;
     }
 
     await this.conversionModel.findOneAndUpdate(
       { conversion_id: conversionId },
-      enrichConversionWithUserId(linked),
+      enriched,
       { upsert: true, new: true },
     );
+    if (isAuthoritativePull) {
+      this.captureAuthoritativeConversionRecorded(
+        enriched as Record<string, unknown>,
+        true,
+      );
+    }
   }
 
   /**

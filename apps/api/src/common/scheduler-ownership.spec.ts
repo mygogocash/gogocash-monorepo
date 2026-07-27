@@ -1,10 +1,19 @@
 import { describeSchedulerOwnership } from './scheduler-ownership';
 
 describe('describeSchedulerOwnership', () => {
-  it('given an empty env > then reports the fail-open defaults (legacy crons + withdrawals on, quest-v2 + telegram off)', () => {
+  it('given an empty env > then reports the fail-open defaults (legacy crons + withdrawals on, quest-v2 + telegram + person_profile_sync off)', () => {
     expect(describeSchedulerOwnership({})).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=off telegram=off withdrawals=on',
+      'scheduler-ownership legacy_crons=on quest_v2=off telegram=off withdrawals=on person_profile_sync=off',
     );
+  });
+
+  it('given PERSON_PROFILE_SYNC_ENABLED=true > then person_profile_sync reports on', () => {
+    expect(
+      describeSchedulerOwnership({ PERSON_PROFILE_SYNC_ENABLED: 'true' }),
+    ).toContain('person_profile_sync=on');
+    expect(
+      describeSchedulerOwnership({ PERSON_PROFILE_SYNC_ENABLED: ' TRUE ' }),
+    ).toContain('person_profile_sync=on');
   });
 
   it('given CRON_ENABLED=false > then legacy crons report off', () => {

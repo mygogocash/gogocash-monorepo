@@ -1,16 +1,7 @@
 import { createBrandShell, type BrandShellEnvironment } from '@gogocash/brand-shell'
 
 import { learnPublicOrigin } from './learnContent'
-
-function configuredOrigin(value: string | undefined): string | undefined {
-  const candidate = value?.trim()
-  if (!candidate) return undefined
-  try {
-    return new URL(candidate).origin
-  } catch {
-    return undefined
-  }
-}
+import { customerOrigin } from './learnSso'
 
 function learnBrandEnvironment(): BrandShellEnvironment {
   const configured = process.env.GOGOCASH_ENV?.trim().toLowerCase()
@@ -24,11 +15,20 @@ function learnBrandEnvironment(): BrandShellEnvironment {
   return 'production'
 }
 
+/**
+ * Learn chrome shell. Hosted environments require GOGOCASH_CUSTOMER_ORIGIN
+ * (same fail-loud contract as Learn SSO) so customer links never silently
+ * fall back to a mismatched apex default.
+ */
 export function getLearnBrandShell() {
+  const environment = learnBrandEnvironment()
+  const learnOrigin = learnPublicOrigin()
+
   return createBrandShell({
-    environment: learnBrandEnvironment(),
-    customerOrigin: configuredOrigin(process.env.GOGOCASH_CUSTOMER_ORIGIN),
-    learnOrigin: learnPublicOrigin(),
+    environment,
+    customerOrigin: customerOrigin(),
+    learnOrigin,
+    currentOrigin: learnOrigin,
   })
 }
 

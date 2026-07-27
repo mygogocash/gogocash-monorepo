@@ -9,6 +9,7 @@ import { ConflictException, UnauthorizedException } from '@nestjs/common';
 import { UserService } from './user.service';
 import { User } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
+import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 
@@ -58,6 +59,12 @@ describe('UserService', () => {
         UserService,
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(UserMyCashback.name), useValue: {} },
+        {
+          provide: getModelToken(QuestTaskActivity.name),
+          useValue: {
+            deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
+          },
+        },
         { provide: StoredMediaService, useValue: storedMediaService },
       ],
     }).compile();
@@ -400,6 +407,12 @@ describe('UserService', () => {
           {
             provide: getModelToken(UserMyCashback.name),
             useValue: myCashbackModel,
+          },
+          {
+            provide: getModelToken(QuestTaskActivity.name),
+            useValue: {
+              deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
+            },
           },
           { provide: StoredMediaService, useValue: storedMediaService },
         ],

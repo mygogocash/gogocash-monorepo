@@ -21,9 +21,9 @@ function makeDeps(overrides: Record<string, any> = {}) {
         const key = filter.idempotency_key;
         if (!auditRows.find((r) => r.idempotency_key === key)) {
           auditRows.push({ ...(update.$setOnInsert ?? {}) });
-          return { upsertedCount: 1, matchedCount: 0 };
+          return { upsertedCount: 1, matchedCount: 0, modifiedCount: 0 };
         }
-        return { upsertedCount: 0, matchedCount: 1 };
+        return { upsertedCount: 0, matchedCount: 1, modifiedCount: 0 };
       }),
     },
     ...overrides,
@@ -48,6 +48,7 @@ describe('awardReferralBonusForConversion', () => {
     if (result.status !== 'paid') throw new Error('expected paid');
     expect(result.bonus).toBe(26); // floor(265 * 10%)
     expect(result.percent).toBe(10);
+    expect(result.fresh).toBe(true);
     // credited to the referrer via the idempotent Point path
     expect(pointCalls).toHaveLength(1);
     const [userId, points, conversionId, action, key] = pointCalls[0];
@@ -83,12 +84,14 @@ describe('awardReferralBonusForConversion', () => {
       return stored;
     });
 
-    await awardReferralBonusForConversion(baseInput, deps);
-    await awardReferralBonusForConversion(baseInput, deps);
+    const first = await awardReferralBonusForConversion(baseInput, deps);
+    const second = await awardReferralBonusForConversion(baseInput, deps);
 
     // addPointsToUser may be invoked twice but the ledger key guarantees a
     // single credit; the audit collection upserts on the same key -> 1 row.
     expect(auditRows).toHaveLength(1);
+    expect(first).toMatchObject({ status: 'paid', fresh: true });
+    expect(second).toMatchObject({ status: 'paid', fresh: false });
   });
 
   it('does not pay when the feature flag is OFF', async () => {

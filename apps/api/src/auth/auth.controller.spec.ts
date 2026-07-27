@@ -7,6 +7,7 @@ import { OtpService } from './otp.service';
 import { EmailService } from '../email/email.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { NotificationService } from 'src/notification/notification.service';
+import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { RateLimitGuard } from './rate-limit.guard';
 import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
@@ -36,6 +37,11 @@ const analytics = { capture: jest.fn() };
 const notifications = {
   dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
 };
+const consentService = {
+  linkConsentToUser: jest
+    .fn()
+    .mockResolvedValue({ linked: true, id: 'link-1' }),
+};
 const allow = { canActivate: () => true };
 
 describe('AuthController', () => {
@@ -52,6 +58,7 @@ describe('AuthController', () => {
         { provide: EmailService, useValue: emailService },
         { provide: AnalyticsService, useValue: analytics },
         { provide: NotificationService, useValue: notifications },
+        { provide: PdpaConsentService, useValue: consentService },
       ],
     })
       .overrideGuard(RateLimitGuard)
@@ -150,33 +157,81 @@ describe('AuthController', () => {
       expect(analytics.capture).toHaveBeenCalledWith(
         'user_login',
         expect.any(Object),
-        expect.objectContaining({ provider: 'phone' }),
+        expect.objectContaining({ auth_provider: 'phone' }),
       );
       expect(analytics.capture).not.toHaveBeenCalledWith(
-        'user_registered',
+        'complete_registration',
         expect.anything(),
         expect.anything(),
       );
     });
+
+    it('POST /auth/log-in > given X-PDPA-Consent-ID > then links consent to the user', async () => {
+      authService.signInFirebase.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'user-1', provider: 'phone' },
+      });
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/log-in')
+        .set('Authorization', 'Bearer firebase-token')
+        .set('X-PDPA-Consent-ID', 'install-abc')
+        .send({ country: 'TH' });
+
+      expect(res.status).toBe(201);
+      expect(consentService.linkConsentToUser).toHaveBeenCalledWith(
+        'install-abc',
+        'user-1',
+      );
+    });
+
+    it('POST /auth/register > given X-PDPA-Consent-ID > then links consent to the user', async () => {
+      authService.signInFirebase.mockResolvedValue({
+        auth_flow: 'register',
+        is_new_user: true,
+        token: 'jwt',
+        user: { _id: 'user-2', provider: 'phone' },
+      });
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/register')
+        .set('Authorization', 'Bearer firebase-token')
+        .set('X-PDPA-Consent-ID', 'install-xyz')
+        .send({ country: 'TH' });
+
+      expect(res.status).toBe(201);
+      expect(consentService.linkConsentToUser).toHaveBeenCalledWith(
+        'install-xyz',
+        'user-2',
+      );
+    });
+
+    it('POST /auth/log-in > given no consent header > then does not link consent', async () => {
+      authService.signInFirebase.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'user-1', provider: 'phone' },
+      });
+
+      await request(app.getHttpServer())
+        .post('/auth/log-in')
+        .set('Authorization', 'Bearer firebase-token')
+        .send({ country: 'TH' });
+
+      expect(consentService.linkConsentToUser).not.toHaveBeenCalled();
+    });
   });
 
   describe('analytics person properties > PDPA-safe $set allowlist', () => {
-    const capturedSetFor = (eventName: string) => {
-      const call = analytics.capture.mock.calls.find(
-        ([event]) => event === eventName,
-      );
-      expect(call).toBeDefined();
-      return call![2].$set;
-    };
-
-    it('POST /auth/log-in > $set drops email, keeps username, adds allowlisted person props', async () => {
+    it('POST /auth/log-in > $set allowlist + signup_date via $set_once', async () => {
       authService.signInFirebase.mockResolvedValue({
+        auth_flow: 'login',
         token: 'jwt',
         user: {
           _id: 'user-1',
           email: 'member@gogocash.co',
           provider: 'google',
           username: 'member',
+          createdAt: new Date('2026-01-15T12:00:00.000Z'),
         },
       });
 
@@ -184,21 +239,34 @@ describe('AuthController', () => {
         .post('/auth/log-in')
         .set('Authorization', 'Bearer firebase-token')
         .set('x-app-locale', 'th')
-        .send({ country: 'TH' });
+        .send({ country: 'TH', pathname: '/login' });
 
-      const set = capturedSetFor('user_login');
+      const loginCall = analytics.capture.mock.calls.find(
+        ([event]) => event === 'user_login',
+      );
+      expect(loginCall).toBeDefined();
+      const props = loginCall![2];
+      const set = props.$set;
+
       expect(set).not.toHaveProperty('email');
-      expect(set).toHaveProperty('username', 'member');
+      expect(set).not.toHaveProperty('username');
+      expect(set).not.toHaveProperty('name');
+      expect(set).not.toHaveProperty('phone_e164');
+      expect(set).not.toHaveProperty('full_name');
+      expect(set).not.toHaveProperty('signup_date');
+      expect(props).not.toHaveProperty('pathname');
       expect(set).toEqual({
-        username: 'member',
-        signup_method: 'google',
         locale: 'th',
         region: 'TH',
         platform: 'api',
+        login_state: 'authenticated',
+        auth_flow: 'login',
+        signup_source: 'google',
       });
+      expect(props.$set_once).toEqual({ signup_date: '2026-01-15' });
     });
 
-    it('POST /auth/register > $set drops email, keeps username, adds allowlisted person props', async () => {
+    it('POST /auth/register > $set allowlist + signup_date via $set_once', async () => {
       authService.signInFirebase.mockResolvedValue({
         auth_flow: 'register',
         is_new_user: true,
@@ -208,24 +276,38 @@ describe('AuthController', () => {
           email: 'newbie@gogocash.co',
           provider: 'phone',
           username: 'newbie',
+          createdAt: new Date('2026-07-27T08:00:00.000Z'),
         },
       });
 
       await request(app.getHttpServer())
         .post('/auth/register')
         .set('Authorization', 'Bearer firebase-token')
-        .send({ country: 'TH' });
+        .send({ country: 'TH', pathname: '/register' });
 
-      const set = capturedSetFor('user_registered');
+      const registerCall = analytics.capture.mock.calls.find(
+        ([event]) => event === 'complete_registration',
+      );
+      expect(registerCall).toBeDefined();
+      const props = registerCall![2];
+      const set = props.$set;
+
       expect(set).not.toHaveProperty('email');
-      expect(set).toHaveProperty('username', 'newbie');
+      expect(set).not.toHaveProperty('username');
+      expect(set).not.toHaveProperty('name');
+      expect(set).not.toHaveProperty('phone_e164');
+      expect(set).not.toHaveProperty('full_name');
+      expect(set).not.toHaveProperty('signup_date');
+      expect(props).not.toHaveProperty('pathname');
       expect(set).toEqual({
-        username: 'newbie',
-        signup_method: 'phone',
         locale: 'en',
         region: 'TH',
         platform: 'api',
+        login_state: 'authenticated',
+        auth_flow: 'register',
+        signup_source: 'phone',
       });
+      expect(props.$set_once).toEqual({ signup_date: '2026-07-27' });
     });
   });
 
@@ -310,6 +392,7 @@ describe('AuthController', () => {
           { provide: EmailService, useValue: emailService },
           { provide: AnalyticsService, useValue: analytics },
           { provide: NotificationService, useValue: notifications },
+          { provide: PdpaConsentService, useValue: consentService },
         ],
       })
         .overrideGuard(RateLimitGuard)

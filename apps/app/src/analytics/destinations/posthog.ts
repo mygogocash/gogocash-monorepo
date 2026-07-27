@@ -1,12 +1,17 @@
-import type { PostHog } from "posthog-react-native";
 import type { AnalyticsDestinationAdapter } from "../adapters";
+import type { PostHogClientSurface } from "../posthogContract";
 
-export function createPostHogAdapter(client: PostHog): AnalyticsDestinationAdapter {
+export function createPostHogAdapter(
+  client: PostHogClientSurface,
+): AnalyticsDestinationAdapter {
   return {
     name: "PH",
     track: (event: string, properties: Record<string, unknown>) => {
       if (typeof client.capture === "function") {
-        client.capture(event, properties as Record<string, string | number | boolean | null>);
+        client.capture(
+          event,
+          properties as Record<string, string | number | boolean | null>,
+        );
       }
     },
     identify: (distinctId: string, traits?: Record<string, unknown>) => {

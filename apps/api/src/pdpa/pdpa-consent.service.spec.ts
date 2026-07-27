@@ -1,5 +1,6 @@
 import { Types } from 'mongoose';
 
+import { ConsentDecisionCacheService } from './consent-decision-cache.service';
 import { PdpaConsentService } from './pdpa-consent.service';
 import type { RecordConsentDto } from './dto/record-consent.dto';
 
@@ -16,7 +17,7 @@ describe('PdpaConsentService.recordConsent', () => {
     locale: 'en',
   };
 
-  const build = () => {
+  const build = (analytics?: { capture: jest.Mock }) => {
     const created = { _id: new Types.ObjectId() };
     const exec = jest.fn();
     const lean = jest.fn(() => ({ exec }));
@@ -25,12 +26,25 @@ describe('PdpaConsentService.recordConsent', () => {
       create: jest.fn().mockResolvedValue(created),
       findOne: jest.fn(() => ({ sort })),
     };
-    const service = new PdpaConsentService(consentModel as never);
-    return { service, consentModel, created, exec, sort };
+    const decisionCache = {
+      getOrCompute: jest.fn(
+        async (
+          _key: unknown,
+          compute: () => Promise<boolean>,
+        ): Promise<boolean> => compute(),
+      ),
+      invalidate: jest.fn(),
+    };
+    const service = new PdpaConsentService(
+      consentModel as never,
+      decisionCache as unknown as ConsentDecisionCacheService,
+      analytics as never,
+    );
+    return { service, consentModel, created, exec, sort, decisionCache };
   };
 
   it('persists an anonymous consent record keyed by consentId', async () => {
-    const { service, consentModel, created } = build();
+    const { service, consentModel, created, decisionCache } = build();
 
     const result = await service.recordConsent(dto);
 
@@ -43,7 +57,22 @@ describe('PdpaConsentService.recordConsent', () => {
         userId: undefined,
       }),
     );
+    expect(decisionCache.invalidate).toHaveBeenCalledWith({
+      consentId: 'install-abc',
+      userId: undefined,
+    });
     expect(result).toEqual({ recorded: true, id: created._id.toString() });
+  });
+
+  it('stores legacy purposeCode strings verbatim (never rewrites append-only rows)', async () => {
+    const { service, consentModel } = build();
+
+    await service.recordConsent(dto);
+
+    expect(consentModel.create.mock.calls[0][0].purposes).toEqual([
+      { purposeCode: 'CASHBACK_TRACKING', granted: true, consentText: 'x' },
+      { purposeCode: 'ANALYTICS_TRACKING', granted: false, consentText: 'y' },
+    ]);
   });
 
   it('links a userId when a valid one is supplied', async () => {
@@ -65,7 +94,37 @@ describe('PdpaConsentService.recordConsent', () => {
     expect(consentModel.create.mock.calls[0][0].userId).toBeUndefined();
   });
 
-  it('returns true only when the latest install record grants the requested purpose', async () => {
+  it('recordConsent > given deny-ish IN_APP_ONBOARDING dto > then emits banner_shown + consent_denied after commit', async () => {
+    const analytics = { capture: jest.fn() };
+    const { service, consentModel } = build(analytics);
+
+    await service.recordConsent(dto);
+
+    expect(consentModel.create).toHaveBeenCalled();
+    expect(analytics.capture).toHaveBeenCalledWith(
+      'consent_banner_shown',
+      expect.objectContaining({
+        distinctId: 'install-abc',
+        anonymousId: 'install-abc',
+        platform: 'api',
+      }),
+      { platform: 'api' },
+    );
+    expect(analytics.capture).toHaveBeenCalledWith(
+      'consent_denied',
+      expect.objectContaining({
+        distinctId: 'install-abc',
+        anonymousId: 'install-abc',
+        platform: 'api',
+      }),
+      {
+        purposes_denied: ['product_analytics'],
+        method: 'IN_APP_ONBOARDING',
+      },
+    );
+  });
+
+  it('returns true when the latest install record grants the canonical purpose', async () => {
     const { service, consentModel, exec, sort } = build();
     exec.mockResolvedValue({
       purposes: [
@@ -77,18 +136,48 @@ describe('PdpaConsentService.recordConsent', () => {
     await expect(
       service.hasGrantedPurpose({
         consentId: 'install-abc',
-        purposeCode: 'MARKETING_ANALYTICS',
+        purposeCode: 'marketing_analytics',
       }),
     ).resolves.toBe(true);
 
     expect(consentModel.findOne).toHaveBeenCalledWith(
       {
         consentId: 'install-abc',
-        'purposes.purposeCode': 'MARKETING_ANALYTICS',
+        'purposes.purposeCode': {
+          $in: ['marketing_analytics', 'MARKETING_ANALYTICS'],
+        },
       },
       { purposes: 1 },
     );
     expect(sort).toHaveBeenCalledWith({ createdAt: -1, _id: -1 });
+  });
+
+  it('matches legacy ANALYTICS_TRACKING when asked for product_analytics', async () => {
+    const { service, exec } = build();
+    exec.mockResolvedValue({
+      purposes: [{ purposeCode: 'ANALYTICS_TRACKING', granted: true }],
+    });
+
+    await expect(
+      service.hasGrantedPurpose({
+        consentId: 'install-abc',
+        purposeCode: 'product_analytics',
+      }),
+    ).resolves.toBe(true);
+  });
+
+  it('matches legacy CASHBACK_TRACKING when asked for essential', async () => {
+    const { service, exec } = build();
+    exec.mockResolvedValue({
+      purposes: [{ purposeCode: 'CASHBACK_TRACKING', granted: true }],
+    });
+
+    await expect(
+      service.hasGrantedPurpose({
+        consentId: 'install-abc',
+        purposeCode: 'essential',
+      }),
+    ).resolves.toBe(true);
   });
 
   it('returns false when the purpose is absent or denied', async () => {
@@ -100,9 +189,22 @@ describe('PdpaConsentService.recordConsent', () => {
     await expect(
       service.hasGrantedPurpose({
         consentId: 'install-abc',
-        purposeCode: 'MARKETING_ANALYTICS',
+        purposeCode: 'marketing_analytics',
       }),
     ).resolves.toBe(false);
+  });
+
+  it('returns false for an unknown purpose code', async () => {
+    const { service, consentModel } = build();
+
+    await expect(
+      service.hasGrantedPurpose({
+        consentId: 'install-abc',
+        purposeCode: 'TRACKING_EVERYTHING',
+      }),
+    ).resolves.toBe(false);
+
+    expect(consentModel.findOne).not.toHaveBeenCalled();
   });
 
   it('falls back to a valid user id when no install record exists', async () => {
@@ -115,7 +217,7 @@ describe('PdpaConsentService.recordConsent', () => {
     await expect(
       service.hasGrantedPurpose({
         consentId: 'unknown-install',
-        purposeCode: 'MARKETING_ANALYTICS',
+        purposeCode: 'marketing_analytics',
         userId,
       }),
     ).resolves.toBe(true);
@@ -124,10 +226,191 @@ describe('PdpaConsentService.recordConsent', () => {
     expect(consentModel.findOne).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
-        'purposes.purposeCode': 'MARKETING_ANALYTICS',
+        'purposes.purposeCode': {
+          $in: ['marketing_analytics', 'MARKETING_ANALYTICS'],
+        },
         userId: expect.any(Types.ObjectId),
       }),
       { purposes: 1 },
     );
+  });
+});
+
+describe('PdpaConsentService.getGrantedPurposes', () => {
+  const build = () => {
+    const exec = jest.fn();
+    const lean = jest.fn(() => ({ exec }));
+    const sort = jest.fn(() => ({ lean }));
+    const consentModel = {
+      create: jest.fn(),
+      findOne: jest.fn(() => ({ sort })),
+    };
+    const decisionCache = {
+      getOrCompute: jest.fn(
+        async (
+          _key: unknown,
+          compute: () => Promise<boolean>,
+        ): Promise<boolean> => compute(),
+      ),
+      invalidate: jest.fn(),
+    };
+    const service = new PdpaConsentService(
+      consentModel as never,
+      decisionCache as unknown as ConsentDecisionCacheService,
+      undefined,
+    );
+    return { service, consentModel, exec, sort };
+  };
+
+  it('given no consentId and no userId > then fails closed with missing_consent_id', async () => {
+    const { service, consentModel } = build();
+
+    await expect(service.getGrantedPurposes({})).resolves.toEqual({
+      ok: false,
+      deny_reason: 'missing_consent_id',
+    });
+    expect(consentModel.findOne).not.toHaveBeenCalled();
+  });
+
+  it('given identifiers but no durable row > then fails closed with missing_row', async () => {
+    const { service, exec } = build();
+    exec.mockResolvedValue(null);
+
+    await expect(
+      service.getGrantedPurposes({ consentId: 'install-missing' }),
+    ).resolves.toEqual({
+      ok: false,
+      deny_reason: 'missing_row',
+    });
+  });
+
+  it('given a lookup error > then fails closed with lookup_error', async () => {
+    const { service, exec } = build();
+    exec.mockRejectedValue(new Error('mongo unavailable'));
+
+    await expect(
+      service.getGrantedPurposes({ consentId: 'install-abc' }),
+    ).resolves.toEqual({
+      ok: false,
+      deny_reason: 'lookup_error',
+    });
+  });
+
+  it('given a consent row > then returns canonical granted purposes only', async () => {
+    const { service, consentModel, exec, sort } = build();
+    exec.mockResolvedValue({
+      purposes: [
+        { purposeCode: 'ANALYTICS_TRACKING', granted: true },
+        { purposeCode: 'MARKETING_ANALYTICS', granted: false },
+        { purposeCode: 'CASHBACK_TRACKING', granted: true },
+      ],
+    });
+
+    const result = await service.getGrantedPurposes({
+      consentId: 'install-abc',
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      purposes: new Set(['product_analytics', 'essential']),
+    });
+    expect(consentModel.findOne).toHaveBeenCalledWith(
+      {
+        consentId: 'install-abc',
+        method: { $ne: 'ACCOUNT_LINK' },
+      },
+      { purposes: 1 },
+    );
+    expect(sort).toHaveBeenCalledWith({ createdAt: -1, _id: -1 });
+  });
+
+  it('skips ACCOUNT_LINK rows when resolving the latest grant set', async () => {
+    const { service, consentModel, exec } = build();
+    const userId = new Types.ObjectId().toHexString();
+    exec.mockResolvedValueOnce(null).mockResolvedValueOnce({
+      purposes: [{ purposeCode: 'product_analytics', granted: true }],
+    });
+
+    const result = await service.getGrantedPurposes({
+      consentId: 'install-abc',
+      userId,
+    });
+
+    expect(result).toEqual({
+      ok: true,
+      purposes: new Set(['product_analytics']),
+    });
+    expect(consentModel.findOne).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        userId: expect.any(Types.ObjectId),
+        method: { $ne: 'ACCOUNT_LINK' },
+      }),
+      { purposes: 1 },
+    );
+  });
+});
+
+describe('PdpaConsentService.linkConsentToUser', () => {
+  const build = () => {
+    const created = { _id: new Types.ObjectId() };
+    const consentModel = {
+      create: jest.fn().mockResolvedValue(created),
+    };
+    const decisionCache = {
+      getOrCompute: jest.fn(
+        async (
+          _key: unknown,
+          compute: () => Promise<boolean>,
+        ): Promise<boolean> => compute(),
+      ),
+      invalidate: jest.fn(),
+    };
+    const service = new PdpaConsentService(
+      consentModel as never,
+      decisionCache as unknown as ConsentDecisionCacheService,
+      undefined,
+    );
+    return { service, consentModel, created, decisionCache };
+  };
+
+  it('appends an ACCOUNT_LINK row with consentId and userId (never mutates history)', async () => {
+    const { service, consentModel, created, decisionCache } = build();
+    const userId = new Types.ObjectId().toHexString();
+
+    const result = await service.linkConsentToUser('install-abc', userId);
+
+    expect(consentModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        consentId: 'install-abc',
+        method: 'ACCOUNT_LINK',
+        userId: expect.any(Types.ObjectId),
+      }),
+    );
+    expect(String(consentModel.create.mock.calls[0][0].userId)).toBe(userId);
+    expect(decisionCache.invalidate).toHaveBeenCalledWith({
+      consentId: 'install-abc',
+      userId,
+    });
+    expect(result).toEqual({ linked: true, id: created._id.toString() });
+  });
+
+  it('skips when consentId is blank', async () => {
+    const { service, consentModel } = build();
+    const userId = new Types.ObjectId().toHexString();
+
+    await expect(service.linkConsentToUser('  ', userId)).resolves.toEqual({
+      linked: false,
+    });
+    expect(consentModel.create).not.toHaveBeenCalled();
+  });
+
+  it('skips when userId is not a valid ObjectId', async () => {
+    const { service, consentModel } = build();
+
+    await expect(
+      service.linkConsentToUser('install-abc', 'not-an-objectid'),
+    ).resolves.toEqual({ linked: false });
+    expect(consentModel.create).not.toHaveBeenCalled();
   });
 });

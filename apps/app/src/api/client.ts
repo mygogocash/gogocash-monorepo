@@ -1,3 +1,11 @@
+import {
+  API_SLOW_THRESHOLD_MS,
+  toEndpointGroup,
+} from "@mobile/analytics/endpointGroup";
+import {
+  trackApiRequestFailed,
+  trackApiSlowResponse,
+} from "@mobile/analytics/events";
 import type { MobileSessionStore } from "@mobile/auth/session";
 
 export class ApiError extends Error {
@@ -100,9 +108,13 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       init.body = JSON.stringify(body);
     }
 
+    const endpointGroup = toEndpointGroup(path);
+    const startedAt = Date.now();
+
     try {
       const response = await fetchImpl(buildUrl(baseUrl, path), init);
       const responseBody = await parseResponseBody(response);
+      const latencyMs = Date.now() - startedAt;
 
       if (!response.ok) {
         const errorMessage =
@@ -139,15 +151,28 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
           options.onUnauthorized?.();
         }
 
+        emitApiRequestFailed({
+          endpointGroup,
+          latencyMs,
+          retryCount: isAuthRetry ? 1 : 0,
+          statusCode: response.status,
+        });
         throw new ApiError(errorMessage, response.status);
       }
 
+      emitApiSlowResponseIfNeeded(endpointGroup, latencyMs);
       return responseBody as TResponse;
     } catch (error) {
       if (error instanceof ApiError) {
         throw error;
       }
 
+      emitApiRequestFailed({
+        endpointGroup,
+        latencyMs: Date.now() - startedAt,
+        retryCount: isAuthRetry ? 1 : 0,
+        statusCode: 0,
+      });
       throw new ApiError("Network request failed", 0, "NETWORK_ERROR");
     }
   }
@@ -243,6 +268,9 @@ async function executeFormDataRequest<TResponse>({
     headers["X-PDPA-Consent-ID"] = consentId;
   }
 
+  const endpointGroup = toEndpointGroup(path);
+  const startedAt = Date.now();
+
   try {
     const response = await fetchImpl(buildUrl(baseUrl, path), {
       body: formData,
@@ -250,6 +278,7 @@ async function executeFormDataRequest<TResponse>({
       method: "POST",
     });
     const responseBody = await parseResponseBody(response);
+    const latencyMs = Date.now() - startedAt;
 
     if (!response.ok) {
       const errorMessage =
@@ -285,16 +314,65 @@ async function executeFormDataRequest<TResponse>({
         options.onUnauthorized?.();
       }
 
+      emitApiRequestFailed({
+        endpointGroup,
+        latencyMs,
+        retryCount: isAuthRetry ? 1 : 0,
+        statusCode: response.status,
+      });
       throw new ApiError(errorMessage, response.status);
     }
 
+    emitApiSlowResponseIfNeeded(endpointGroup, latencyMs);
     return responseBody as TResponse;
   } catch (error) {
     if (error instanceof ApiError) {
       throw error;
     }
 
+    emitApiRequestFailed({
+      endpointGroup,
+      latencyMs: Date.now() - startedAt,
+      retryCount: isAuthRetry ? 1 : 0,
+      statusCode: 0,
+    });
     throw new ApiError("Network request failed", 0, "NETWORK_ERROR");
+  }
+}
+
+function emitApiRequestFailed(args: {
+  endpointGroup: string;
+  statusCode: number;
+  latencyMs: number;
+  retryCount: number;
+}): void {
+  try {
+    trackApiRequestFailed({
+      endpointGroup: args.endpointGroup,
+      statusCode: args.statusCode,
+      latencyMs: args.latencyMs,
+      retryCount: args.retryCount,
+    });
+  } catch {
+    // Telemetry must never break API calls.
+  }
+}
+
+function emitApiSlowResponseIfNeeded(
+  endpointGroup: string,
+  latencyMs: number,
+): void {
+  if (latencyMs < API_SLOW_THRESHOLD_MS) {
+    return;
+  }
+  try {
+    trackApiSlowResponse({
+      endpointGroup,
+      latencyMs,
+      thresholdMs: API_SLOW_THRESHOLD_MS,
+    });
+  } catch {
+    // Telemetry must never break API calls.
   }
 }
 

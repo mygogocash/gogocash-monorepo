@@ -92,6 +92,11 @@ function makeService(
     ...overrides.config,
   };
 
+  const mobileAuthHandoffModel = {
+    create: jest.fn(),
+    findOneAndDelete: jest.fn(),
+  };
+
   const service = new AuthService(
     { get: jest.fn((key: string) => configStore[key]) } as any,
     userService as any,
@@ -99,6 +104,7 @@ function makeService(
     pointModel as any,
     siweNonceModel as any,
     telegramAuthReplayModel as any,
+    mobileAuthHandoffModel as any,
     { registerVerified: jest.fn() } as any,
   );
 

@@ -152,7 +152,10 @@ export function CookiePreferences() {
             <div className="preference-row">
               <div>
                 <strong>Essential cookies</strong>
-                <p>Required for secure sign-in, language choices, and core site features.</p>
+                <p>
+                  Required for secure sign-in, language choices, color theme preference
+                  (gogocash_theme), and core site features.
+                </p>
               </div>
               <span>Always on</span>
             </div>

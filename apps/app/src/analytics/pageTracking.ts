@@ -43,13 +43,19 @@ export type PageViewArgs = {
   pageType: string;
   pagePath: string;
   loginState: LoginState;
+  referrerPageType?: string;
 };
 
 /** Build the trackPageView args from a pathname + whether a session exists. */
-export function buildPageViewArgs(pathname: string, isAuthenticated: boolean): PageViewArgs {
+export function buildPageViewArgs(
+  pathname: string,
+  isAuthenticated: boolean,
+  referrerPageType?: string,
+): PageViewArgs {
   return {
     pageType: getMobilePageType(pathname),
     pagePath: pathname,
     loginState: isAuthenticated ? "authenticated" : "guest",
+    ...(referrerPageType ? { referrerPageType } : {}),
   };
 }

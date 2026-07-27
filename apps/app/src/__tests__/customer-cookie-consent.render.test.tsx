@@ -1,20 +1,13 @@
 import { createElement } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { router } from "expo-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CustomerCookieConsentBanner } from "@mobile/components/CustomerCookieConsentBanner";
 import { webCookieConsentBanner } from "@mobile/design/webDesignParity";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
-import { recordCookieConsent } from "@mobile/pdpa/api";
-
-// prod-readiness F13: consent must be persisted server-side and the banner may
-// only be dismissed once the write succeeds. Mock the network call so the tests
-// control success/failure deterministically.
-vi.mock("@mobile/pdpa/api", () => ({
-  recordCookieConsent: vi.fn(),
-}));
-
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
+import { _resetConsentCacheForTesting } from "@mobile/pdpa/cookieConsentStorage";
 
 function renderCookieBanner() {
   return render(
@@ -24,13 +17,17 @@ function renderCookieBanner() {
       createElement(
         ThemeProvider,
         {},
-        createElement(CustomerCookieConsentBanner, { isDesktop: false })
-      )
-    )
+        createElement(CustomerCookieConsentBanner, { isDesktop: false }),
+      ),
+    ),
   );
 }
 
-import { _resetConsentCacheForTesting } from "@mobile/pdpa/cookieConsentStorage";
+function consentFetchCalls() {
+  return vi
+    .mocked(globalThis.fetch)
+    .mock.calls.filter(([url]) => String(url).includes("/pdpa/consent"));
+}
 
 describe("CustomerCookieConsentBanner", () => {
   const originalCustomEvent = globalThis.CustomEvent;
@@ -38,12 +35,15 @@ describe("CustomerCookieConsentBanner", () => {
   beforeEach(() => {
     _resetConsentCacheForTesting();
     window.localStorage.clear();
+    vi.mocked(globalThis.fetch).mockReset();
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      new Response(JSON.stringify({ recorded: true }), { status: 200 }),
+    );
   });
 
   afterEach(() => {
     _resetConsentCacheForTesting();
     window.localStorage.clear();
-    vi.mocked(recordCookieConsent).mockReset();
     Object.defineProperty(globalThis, "CustomEvent", {
       configurable: true,
       value: originalCustomEvent,
@@ -52,7 +52,6 @@ describe("CustomerCookieConsentBanner", () => {
   });
 
   it("web accept > given the consent write succeeds > then records consent and persists dismissal", async () => {
-    vi.mocked(recordCookieConsent).mockResolvedValue(true);
     renderCookieBanner();
 
     fireEvent.click(screen.getByRole("button", { name: "Accept all cookies" }));
@@ -62,13 +61,18 @@ describe("CustomerCookieConsentBanner", () => {
         window.localStorage.getItem(webCookieConsentBanner.dismissedStorageKey),
       ).toBe("1");
     });
-    // Consent was actually sent (not the old swallowed 404).
-    expect(recordCookieConsent).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.objectContaining({
-        method: "IN_APP_ONBOARDING",
-        consentId: expect.any(String),
-      }),
+    const calls = consentFetchCalls();
+    expect(calls).toHaveLength(1);
+    const body = JSON.parse(String((calls[0]?.[1] as RequestInit | undefined)?.body));
+    expect(body.method).toBe("IN_APP_ONBOARDING");
+    expect(body.consentId).toEqual(expect.any(String));
+    expect(body.purposes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          purposeCode: "ANALYTICS_TRACKING",
+          granted: true,
+        }),
+      ]),
     );
     expect(
       screen.queryByText("We use cookies in the delivery of our services."),
@@ -76,15 +80,16 @@ describe("CustomerCookieConsentBanner", () => {
   });
 
   it("web accept > given the consent write fails > then does NOT dismiss (consent not silently lost)", async () => {
-    vi.mocked(recordCookieConsent).mockResolvedValue(false);
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      new Response(null, { status: 500 }),
+    );
     renderCookieBanner();
 
     fireEvent.click(screen.getByRole("button", { name: "Accept all cookies" }));
 
     await waitFor(() => {
-      expect(recordCookieConsent).toHaveBeenCalledTimes(1);
+      expect(consentFetchCalls()).toHaveLength(1);
     });
-    // Banner stays; dismissal not persisted, so consent is re-prompted.
     expect(
       window.localStorage.getItem(webCookieConsentBanner.dismissedStorageKey),
     ).toBeNull();
@@ -93,8 +98,63 @@ describe("CustomerCookieConsentBanner", () => {
     ).toBeTruthy();
   });
 
+  it("web decline > given the consent write succeeds > then POSTs deny, opts out, and navigates", async () => {
+    const push = vi.spyOn(router, "push");
+    renderCookieBanner();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cookie settings" }));
+
+    await waitFor(() => {
+      expect(consentFetchCalls()).toHaveLength(1);
+    });
+    const body = JSON.parse(
+      String((consentFetchCalls()[0]?.[1] as RequestInit | undefined)?.body),
+    );
+    expect(body.method).toBe("IN_APP_ONBOARDING");
+    expect(body.purposes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          purposeCode: "ANALYTICS_TRACKING",
+          granted: false,
+        }),
+      ]),
+    );
+    expect(
+      window.localStorage.getItem(webCookieConsentBanner.dismissedStorageKey),
+    ).toBe("1");
+    expect(window.localStorage.getItem("pdpa_analytics_consent_v1")).toBe(
+      "denied",
+    );
+    expect(push).toHaveBeenCalledWith("/privacy-center");
+    expect(
+      screen.queryByText("We use cookies in the delivery of our services."),
+    ).toBeNull();
+    push.mockRestore();
+  });
+
+  it("web decline > given the consent write fails > then does NOT dismiss or navigate", async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      new Response(null, { status: 500 }),
+    );
+    const push = vi.spyOn(router, "push");
+    renderCookieBanner();
+
+    fireEvent.click(screen.getByRole("button", { name: "Cookie settings" }));
+
+    await waitFor(() => {
+      expect(consentFetchCalls()).toHaveLength(1);
+    });
+    expect(
+      window.localStorage.getItem(webCookieConsentBanner.dismissedStorageKey),
+    ).toBeNull();
+    expect(push).not.toHaveBeenCalled();
+    expect(
+      screen.getByText("We use cookies in the delivery of our services."),
+    ).toBeTruthy();
+    push.mockRestore();
+  });
+
   it("native runtime > given CustomEvent is unavailable > accepts cookies without crashing", async () => {
-    vi.mocked(recordCookieConsent).mockResolvedValue(true);
     Object.defineProperty(globalThis, "CustomEvent", {
       configurable: true,
       value: undefined,

@@ -120,6 +120,7 @@ export const brandAssets = {
     alt: "Quest",
     sourceHints: {
       expo: "assets/nav/quest-header.png",
+      web: "/brand/quest-header.png",
     },
   },
   cloudflareLogo: {
@@ -127,6 +128,7 @@ export const brandAssets = {
     alt: "Cloudflare",
     sourceHints: {
       expo: "assets/branding/cloudflare-logo.png",
+      web: "/brand/cloudflare-logo.png",
     },
   },
   lineOfficial: {

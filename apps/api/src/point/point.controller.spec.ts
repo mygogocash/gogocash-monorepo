@@ -12,7 +12,7 @@ import { QuestTaskCatalogService } from './quest-task-catalog.service';
 import { QuestRevisionService } from './quest-revision.service';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
-import { RATE_LIMIT_KEY } from 'src/auth/rate-limit.guard';
+import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 
 /**
  * PointController is a thin HTTP delegator: it forwards each route to the right
@@ -290,6 +290,21 @@ describe('PointController', () => {
       expect(tasksService.handleCron).not.toHaveBeenCalled();
       expect(result).toBe(RESULT);
     });
+
+    // Unauthenticated public leaderboard — conservative 120/min because when
+    // CF_EDGE_SECRET is unset the rate-limit key falls back to client IP /
+    // unknown (spoofable). Explicit key so this route shares one bucket.
+    it('addPoint > rate-limits the public check-points leaderboard', () => {
+      const method = PointController.prototype.addPoint;
+      expect(Reflect.getMetadata(GUARDS_METADATA, method)).toEqual([
+        RateLimitGuard,
+      ]);
+      expect(Reflect.getMetadata(RATE_LIMIT_KEY, method)).toEqual({
+        windowMs: 60_000,
+        max: 120,
+        key: 'quest-leaderboard-public',
+      });
+    });
   });
 
   describe('savePoint', () => {
@@ -446,6 +461,19 @@ describe('PointController', () => {
         'follow',
       );
     });
+
+    it('questSocial > authenticates before charging the claim rate budget', () => {
+      const method = PointController.prototype.questSocial;
+      expect(Reflect.getMetadata(GUARDS_METADATA, method)).toEqual([
+        FirebaseAuthGuard,
+        RateLimitGuard,
+      ]);
+      expect(Reflect.getMetadata(RATE_LIMIT_KEY, method)).toEqual({
+        windowMs: 60_000,
+        max: 20,
+        key: 'quest-social-claim',
+      });
+    });
   });
 
   describe('updateQuestSocial', () => {
@@ -458,6 +486,19 @@ describe('PointController', () => {
         'actor-1',
         'quest-42',
       );
+    });
+
+    it('updateQuestSocial > shares the quest-social-claim rate budget after auth', () => {
+      const method = PointController.prototype.updateQuestSocial;
+      expect(Reflect.getMetadata(GUARDS_METADATA, method)).toEqual([
+        FirebaseAuthGuard,
+        RateLimitGuard,
+      ]);
+      expect(Reflect.getMetadata(RATE_LIMIT_KEY, method)).toEqual({
+        windowMs: 60_000,
+        max: 20,
+        key: 'quest-social-claim',
+      });
     });
   });
 

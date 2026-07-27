@@ -68,6 +68,28 @@ export function formatQuestPeriodRange(window: QuestWindow): string {
 }
 
 /**
+ * Inclusive calendar-day countdown to the quest end date. Returns null when the
+ * end path is unparseable — callers must not invent a "days left" string.
+ */
+export function formatQuestDaysLeft(
+  endPath: string,
+  now: Date,
+): string | null {
+  const end = parseDatePath(endPath);
+  if (!end) return null;
+  const todayUtc = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate(),
+  );
+  const days = Math.round((end.getTime() - todayUtc) / 86_400_000);
+  if (days < 0) return "This round has ended";
+  if (days === 0) return "Last day of this round";
+  if (days === 1) return "1 day left in this round";
+  return `${days} days left in this round`;
+}
+
+/**
  * The picker options: the live quest round first, then the calendar months immediately before it.
  * The reference month is taken from the round window (so the list is stable for a given round)
  * and falls back to `now` only while that window is still unknown.

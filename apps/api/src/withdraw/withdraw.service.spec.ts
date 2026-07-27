@@ -26,6 +26,7 @@ import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.sc
 import { InvolveService } from 'src/involve/involve.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { PointService } from 'src/point/point.service';
+import { AnalyticsService } from 'src/analytics/analytics.service';
 import { thaiBanks } from 'src/utils/helper';
 import {
   legacyQuestPayoutConfigChecksum,
@@ -88,6 +89,7 @@ interface Mocks {
   involveService: { getConversionAll: jest.Mock };
   pointService: { getQuestRankListOfPoint: jest.Mock };
   notifications: { dispatch: jest.Mock };
+  analytics: { capture: jest.Mock };
   legacyManifestCollection: { findOne: jest.Mock; updateOne: jest.Mock };
 }
 
@@ -124,6 +126,9 @@ async function buildService(): Promise<Mocks> {
   };
   const notifications = {
     dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+  };
+  const analytics = {
+    capture: jest.fn().mockResolvedValue(undefined),
   };
   // Fake mongoose connection: withTransaction just runs the callback (the real
   // concurrency/serialization is proven in the replica-set integration test).
@@ -174,6 +179,7 @@ async function buildService(): Promise<Mocks> {
         useValue: adminActivity,
       },
       { provide: NotificationService, useValue: notifications },
+      { provide: AnalyticsService, useValue: analytics },
     ],
   }).compile();
 
@@ -195,6 +201,7 @@ async function buildService(): Promise<Mocks> {
     involveService,
     pointService,
     notifications,
+    analytics,
     legacyManifestCollection,
   };
 }
@@ -716,9 +723,14 @@ describe('WithdrawService', () => {
 
       await expect(
         mocks.service.createManualWithdrawRequest(dto, VALID_USER_ID),
-      ).rejects.toBeInstanceOf(ForbiddenException);
+      ).rejects.toMatchObject({ status: 403 });
 
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      expect(mocks.analytics.capture).toHaveBeenCalledWith(
+        'withdraw_blocked',
+        expect.objectContaining({ userId: VALID_USER_ID }),
+        expect.objectContaining({ block_reason: 'risk' }),
+      );
     });
 
     it('createManualWithdrawRequest > given an unknown user id > then throws UnauthorizedException and never writes a record', async () => {
@@ -943,6 +955,19 @@ describe('WithdrawService', () => {
         ),
       ).rejects.toMatchObject({ status: 400 });
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+      expect(mocks.analytics.capture).toHaveBeenCalledWith(
+        'withdraw_blocked',
+        expect.objectContaining({ userId: VALID_USER_ID }),
+        expect.objectContaining({
+          block_reason: 'risk',
+          amount_band: '100-500',
+        }),
+      );
+      expect(mocks.analytics.capture).not.toHaveBeenCalledWith(
+        'withdraw_requested',
+        expect.anything(),
+        expect.anything(),
+      );
     });
 
     it('createBankTransfer > given client amount_total is zero > then reserves the validated amount_net server-side', async () => {
@@ -991,6 +1016,24 @@ describe('WithdrawService', () => {
       const persisted = mocks.withdrawModel.create.mock.calls[0][0][0];
       expect(persisted.amount_net).toBe(500);
       expect(persisted.amount_total).toBe(500);
+      expect(mocks.analytics.capture).toHaveBeenCalledWith(
+        'withdraw_requested',
+        expect.objectContaining({ userId: VALID_USER_ID }),
+        expect.objectContaining({
+          withdraw_method: 'bank_transfer',
+          amount_band: '500-1000',
+          currency: 'USD',
+        }),
+      );
+      const props = mocks.analytics.capture.mock.calls[0]?.[2] ?? {};
+      for (const banned of [
+        'account_name',
+        'account_number',
+        'bank_name',
+        'address',
+      ]) {
+        expect(props).not.toHaveProperty(banned);
+      }
       expect(mocks.adminActivity.appendRequired).toHaveBeenCalledWith(
         expect.objectContaining({
           action: 'withdraw.created',
@@ -1097,6 +1140,8 @@ describe('WithdrawService', () => {
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
       expect(mocks.adminActivity.appendRequired).not.toHaveBeenCalled();
       expect(mocks.adminActivity.append).not.toHaveBeenCalled();
+      // Idempotent replay must not re-emit the funnel event.
+      expect(mocks.analytics.capture).not.toHaveBeenCalled();
     });
 
     it('createBankTransfer > given a reused key with a different effect > then rejects without a write', async () => {

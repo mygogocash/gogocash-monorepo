@@ -3,6 +3,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
+import { createBrandShell } from "@gogocash/brand-shell";
+
 import {
   brandFooterDefinition,
   brandHeaderNavItems,
@@ -109,6 +111,32 @@ describe("webDesktopFooter contract", () => {
         section.items.map((item) => item.label),
       ),
     );
+  });
+
+  it("shared brand shell > given production currentOrigin on app host > then Expo footer hrefs match createBrandShell", () => {
+    const shell = createBrandShell({
+      environment: "production",
+      currentOrigin: "https://app.gogocash.co",
+    });
+
+    const expoItems = webDesktopFooter.sections.flatMap((section) =>
+      section.items.map((item) => ({
+        label: item.label,
+        href: item.href,
+        external: "external" in item ? Boolean(item.external) : false,
+      })),
+    );
+    const shellItems = shell.footer.sections.flatMap((section) =>
+      section.items.map((item) => ({
+        label: item.label,
+        href: item.href,
+        external: Boolean(item.external),
+      })),
+    );
+
+    expect(expoItems).toEqual(shellItems);
+    expect(shell.footer.cloudflare.asset).toBe(webDesktopFooter.cloudflare.asset);
+    expect(shell.footer.cloudflare.href).toBe(webDesktopFooter.cloudflare.href);
   });
 });
 

@@ -1,9 +1,18 @@
 import { createElement } from "react";
 import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import {
+  _resetAnalyticsAmbientForTesting,
+  registerAnalyticsAdapter,
+  unregisterAnalyticsAdapter,
+} from "@mobile/analytics/bus";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import type { CustomerRouteStateVariant } from "@mobile/components/CustomerRouteState";
+import {
+  writeGranularConsent,
+  _resetConsentCacheForTesting,
+} from "@mobile/pdpa/cookieConsentStorage";
 
 // Render coverage (audit #2): unlike the source-string *.test.ts suite, this
 // actually mounts the component (react-native -> react-native-web, happy-dom) and
@@ -75,5 +84,64 @@ describe("CustomerRouteState (render)", () => {
     const root = screen.getByTestId("state");
     // the bare empty state shows only its title + body, no extra button labels
     expect(within(root).queryByText("Try again")).toBeNull();
+  });
+});
+
+describe("CustomerRouteState friction telemetry (D9)", () => {
+  const capture = vi.fn();
+
+  beforeEach(async () => {
+    capture.mockClear();
+    _resetConsentCacheForTesting();
+    _resetAnalyticsAmbientForTesting();
+    unregisterAnalyticsAdapter("PH");
+    registerAnalyticsAdapter({
+      name: "PH",
+      track: (event, props) => {
+        capture(event, props);
+      },
+    });
+    await writeGranularConsent({ product_analytics: true });
+  });
+
+  afterEach(() => {
+    unregisterAnalyticsAdapter("PH");
+  });
+
+  it("empty variant > emits empty_state_shown", () => {
+    render(createElement(CustomerRouteState, { variant: "empty" }));
+    expect(capture).toHaveBeenCalledWith(
+      "empty_state_shown",
+      expect.objectContaining({ page_type: "home" }),
+    );
+  });
+
+  it("error variant > emits error_screen_shown", () => {
+    render(
+      createElement(CustomerRouteState, {
+        variant: "error",
+        action: { label: "Try again", onPress: () => undefined },
+      }),
+    );
+    expect(capture).toHaveBeenCalledWith(
+      "error_screen_shown",
+      expect.objectContaining({
+        page_type: "home",
+        error_type: "error",
+        is_retryable: true,
+      }),
+    );
+  });
+
+  it("loading variant > emits neither empty nor error friction events", () => {
+    render(createElement(CustomerRouteState, { variant: "loading" }));
+    expect(capture).not.toHaveBeenCalledWith(
+      "empty_state_shown",
+      expect.anything(),
+    );
+    expect(capture).not.toHaveBeenCalledWith(
+      "error_screen_shown",
+      expect.anything(),
+    );
   });
 });

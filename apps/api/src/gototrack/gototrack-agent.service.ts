@@ -98,12 +98,13 @@ export class GototrackAgentService {
     });
 
     await this.analytics.capture(
-      'gototrack_agent_activation_completed',
+      'gototrack_activation_completed',
       { platform: 'api', userId },
       {
         merchant_id: request.merchantId,
         activation_event_id: activation.activationEventId,
         conversation_id: request.conversationId,
+        source: 'gototrack_agent',
       },
     );
 

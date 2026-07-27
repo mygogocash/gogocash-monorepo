@@ -1,13 +1,14 @@
 import { Link } from "expo-router";
 import { ChevronLeft as ChevronLeftIcon, Lock as LockIcon } from "@mobile/theme/icons";
 import type { ReactNode } from "react";
-import { useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { mobileShellLayout, webPrivacyCenterPage } from "@mobile/design/webDesignParity";
+import { useConsentStore } from "@mobile/pdpa/consentStore";
+import type { GranularConsent } from "@mobile/pdpa/cookieConsentStorage";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import {
   premiumOutlineButtonDisabledStyle,
@@ -23,27 +24,37 @@ import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 
 type OptionalPurpose = (typeof webPrivacyCenterPage.optionalPurposes)[number];
 type OptionalPurposeId = OptionalPurpose["id"];
+type UnavailablePurpose = (typeof webPrivacyCenterPage.unavailablePurposes)[number];
 
-const initialOptionalConsentState: Record<OptionalPurposeId, boolean> = {
-  ai: false,
-  analytics: false,
-  b2b: false,
-  marketing: false,
-};
+function purposeCodeToConsentKey(
+  purposeCode: OptionalPurpose["purposeCode"],
+): Exclude<keyof GranularConsent, "essential"> {
+  return purposeCode;
+}
 
 export function CustomerPrivacyCenterScreen() {
   const styles = useThemedStyles(createPrivacyCenterScreenStyles);
   const tc = useCopy();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  const [optionalConsents, setOptionalConsents] = useState(initialOptionalConsentState);
+  const { consent, updateConsent } = useConsentStore();
 
-  const setOptionalConsent = (id: OptionalPurposeId, enabled: boolean) => {
-    setOptionalConsents((current) => ({ ...current, [id]: enabled }));
+  const optionalEnabled = (id: OptionalPurposeId): boolean => {
+    const purpose = webPrivacyCenterPage.optionalPurposes.find((p) => p.id === id);
+    if (!purpose) return false;
+    return consent[purposeCodeToConsentKey(purpose.purposeCode)];
   };
 
-  const allOptionalEnabled = webPrivacyCenterPage.optionalPurposes.every(
-    (purpose) => optionalConsents[purpose.id]
+  const setOptionalConsent = (id: OptionalPurposeId, enabled: boolean) => {
+    const purpose = webPrivacyCenterPage.optionalPurposes.find((p) => p.id === id);
+    if (!purpose) return;
+    void updateConsent({
+      [purposeCodeToConsentKey(purpose.purposeCode)]: enabled,
+    });
+  };
+
+  const allOptionalEnabled = webPrivacyCenterPage.optionalPurposes.every((purpose) =>
+    optionalEnabled(purpose.id),
   );
 
   return (
@@ -60,11 +71,11 @@ export function CustomerPrivacyCenterScreen() {
           <ConsentHeroCard
             allOptionalEnabled={allOptionalEnabled}
             onAcceptAll={() => {
-              const nextState = webPrivacyCenterPage.optionalPurposes.reduce(
-                (state, purpose) => ({ ...state, [purpose.id]: true }),
-                {} as Record<OptionalPurposeId, boolean>
-              );
-              setOptionalConsents(nextState);
+              void updateConsent({
+                product_analytics: true,
+                marketing_analytics: true,
+                session_replay: true,
+              });
             }}
           />
           <View style={styles.optionalSection}>
@@ -72,11 +83,16 @@ export function CustomerPrivacyCenterScreen() {
             <View style={styles.optionalStack}>
               {webPrivacyCenterPage.optionalPurposes.map((purpose) => (
                 <OptionalConsentCard
-                  enabled={optionalConsents[purpose.id]}
+                  enabled={optionalEnabled(purpose.id)}
                   key={purpose.id}
-                  onToggle={() => setOptionalConsent(purpose.id, !optionalConsents[purpose.id])}
+                  onToggle={() =>
+                    setOptionalConsent(purpose.id, !optionalEnabled(purpose.id))
+                  }
                   purpose={purpose}
                 />
+              ))}
+              {webPrivacyCenterPage.unavailablePurposes.map((purpose) => (
+                <UnavailableConsentCard key={purpose.id} purpose={purpose} />
               ))}
             </View>
           </View>
@@ -181,6 +197,31 @@ function OptionalConsentCard({
           <View style={[styles.toggleThumb, enabled ? styles.toggleThumbOn : null]} />
         </View>
       </Pressable>
+    </View>
+  );
+}
+
+function UnavailableConsentCard({ purpose }: { purpose: UnavailablePurpose }) {
+  const styles = useThemedStyles(createPrivacyCenterScreenStyles);
+  const tc = useCopy();
+  return (
+    <View style={[styles.optionalCard, styles.unavailableCard]}>
+      <View style={styles.optionalCopy}>
+        <Text style={styles.optionalCardTitle}>{tc(purpose.title)}</Text>
+        <Text style={styles.optionalCardDescription}>{tc(purpose.description)}</Text>
+        <Text style={styles.unavailableNote}>{tc(purpose.note)}</Text>
+      </View>
+      <View
+        accessibilityLabel={tc(purpose.title)}
+        accessibilityRole="text"
+        accessibilityState={{ disabled: true }}
+        style={styles.toggleRow}
+      >
+        <Text style={styles.toggleLabel}>{tc(webPrivacyCenterPage.offLabel)}</Text>
+        <View style={[styles.toggleTrack, styles.toggleTrackDisabled]}>
+          <View style={styles.toggleThumb} />
+        </View>
+      </View>
     </View>
   );
 }
@@ -311,6 +352,9 @@ function createPrivacyCenterScreenStyles(colors: ThemeColors) {
     minHeight: 150,
     padding: spacing.lg,
   }),
+  unavailableCard: {
+    opacity: 0.72,
+  },
   optionalCopy: {
     gap: spacing.sm,
   },
@@ -326,6 +370,13 @@ function createPrivacyCenterScreenStyles(colors: ThemeColors) {
     fontFamily: typography.family,
     fontSize: 16,
     lineHeight: 25,
+  },
+  unavailableNote: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: 14,
+    fontStyle: "italic",
+    lineHeight: 21,
   },
   toggleRow: {
     alignItems: "center",
@@ -349,6 +400,9 @@ function createPrivacyCenterScreenStyles(colors: ThemeColors) {
   },
   toggleTrackOn: {
     backgroundColor: colors.primaryDark,
+  },
+  toggleTrackDisabled: {
+    opacity: 0.55,
   },
   toggleThumb: {
     // White in BOTH themes — the knob must contrast with the track, not
@@ -401,4 +455,3 @@ function createPrivacyCenterScreenStyles(colors: ThemeColors) {
   },
 });
 }
-

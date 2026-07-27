@@ -96,15 +96,23 @@ export function isMyCashbackLinkFlowAvailable(
 /**
  * Default post-login landing when the callback is `/` (or missing).
  *
- * #957: do not send live users into `/link-mycashback` while claim is dark —
- * that is the "fill form → no OTP → unavailable" dead end. Send them into the
- * normal post-auth onboarding instead (`/method/create`, same as Skip on the
- * intro). When claim is live, keep the product funnel to the link intro.
+ * Returning users go home so IntroAfterLogin + app-open popup + browse can
+ * mount immediately. Only newly created accounts (`is_new_user`) enter the
+ * MyCashback link → payment-setup funnel.
+ *
+ * #957: do not send live new users into `/link-mycashback` while claim is dark —
+ * that is the "fill form → no OTP → unavailable" dead end. Send them into
+ * `/method/create` instead (same as Skip on the link intro). When claim is
+ * live, keep the product funnel to the link intro.
  */
 export function resolveDefaultPostLoginPath(
   accountDataSource: AccountDataSource,
   claimClientEnabled: boolean = isMyCashbackClaimClientEnabled(),
-): "/link-mycashback" | "/method/create" {
+  isNewUser: boolean = false,
+): "/" | "/link-mycashback" | "/method/create" {
+  if (!isNewUser) {
+    return "/";
+  }
   return isMyCashbackLinkFlowAvailable(accountDataSource, claimClientEnabled)
     ? "/link-mycashback"
     : "/method/create";

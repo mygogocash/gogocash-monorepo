@@ -136,6 +136,7 @@ function mapQuestTask(
           width: BRAND_LOGO_IMAGE_WIDTH,
         })
       : undefined;
+  const href = resolveProgressTaskHref(taskType, offerId);
 
   return {
     ...(capReached
@@ -147,7 +148,7 @@ function mapQuestTask(
         }
       : {}),
     current,
-    ...(offerId ? { href: `/shop/${encodeURIComponent(offerId)}` } : {}),
+    ...(href ? { href } : {}),
     icon: taskIconByType[taskType],
     key: `${questId}:${taskKey}`,
     ...(logoUri ? { logoUri } : {}),
@@ -162,6 +163,30 @@ function mapQuestTask(
     title,
     unit,
   };
+}
+
+/** Whitelisted internal destinations — never interpolate server strings. */
+const PROGRESS_TASK_DESTINATION = {
+  friend_referral: "/referral",
+  spend_target: "/shops",
+} as const;
+
+function resolveProgressTaskHref(
+  taskType: CanonicalQuestTaskType,
+  offerId: string | undefined,
+): string | undefined {
+  switch (taskType) {
+    case "brand_purchase":
+      return offerId ? `/shop/${encodeURIComponent(offerId)}` : undefined;
+    case "friend_referral":
+      return PROGRESS_TASK_DESTINATION.friend_referral;
+    case "spend_target":
+      return PROGRESS_TASK_DESTINATION.spend_target;
+    default: {
+      const _exhaustive: never = taskType;
+      return _exhaustive;
+    }
+  }
 }
 
 function parseCapReason(

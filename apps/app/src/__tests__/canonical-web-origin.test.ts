@@ -1,7 +1,10 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   getConfiguredFrontendOrigin,
+  redirectWebAliasToCanonicalHost,
   resolveLineLoginOrigin,
   shouldRedirectToCanonicalWebOrigin,
 } from "@mobile/auth/canonicalWebOrigin";
@@ -119,4 +122,37 @@ describe("canonicalWebOrigin", () => {
       ),
     ).toBeNull();
   });
+
+  it("redirectWebAliasToCanonicalHost > apex /login > replaces to the Firebase-authorized app host", () => {
+    const replace = vi.fn();
+    vi.stubEnv("EXPO_PUBLIC_FRONTEND_URL", "https://gogocash.co");
+    vi.stubGlobal("window", {
+      location: {
+        href: "https://gogocash.co/login",
+        replace,
+      },
+    });
+
+    expect(redirectWebAliasToCanonicalHost()).toBe(true);
+    expect(replace).toHaveBeenCalledWith("https://app.gogocash.co/login");
+  });
+
+  it("root layout > remounts canonical redirect on expo-router pathname changes", () => {
+    const layout = readFileSync(
+      path.resolve(__dirname, "../../app/_layout.tsx"),
+      "utf8",
+    );
+    const redirect = readFileSync(
+      path.resolve(
+        __dirname,
+        "../auth/CanonicalWebHostRedirect.tsx",
+      ),
+      "utf8",
+    );
+
+    expect(layout).toContain("CanonicalWebHostRedirect");
+    expect(redirect).toContain("usePathname");
+    expect(redirect).toContain("redirectWebAliasToCanonicalHost");
+  });
 });
+

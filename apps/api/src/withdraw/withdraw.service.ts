@@ -6,9 +6,11 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
+import { amountBand } from '@gogocash/analytics-schema';
 import {
   buildMyCashbackLinkOwnerFilter,
   resolveLinkedMyCashbackIds,
@@ -97,6 +99,14 @@ import {
   requireSuccessfulExactChainReceipt,
   resolveWithdrawChainConfig,
 } from './withdraw-chain';
+import { AnalyticsService } from 'src/analytics/analytics.service';
+import {
+  mapWithdrawBlockReason,
+  WITHDRAW_FAILURE_REASON,
+  WithdrawBlockedError,
+  type WithdrawBlockReason,
+  type WithdrawFailureReason,
+} from './withdraw-analytics';
 
 const MAX_UINT256 = (1n << 256n) - 1n;
 const CHAIN_RECORD_LEASE_MS = 10 * 60 * 1000;
@@ -158,7 +168,91 @@ export class WithdrawService {
     @InjectConnection() private readonly connection: Connection,
     private readonly adminActivity: AdminActivityService,
     private readonly notifications: NotificationService,
+    @Optional() private readonly analytics?: AnalyticsService,
   ) {}
+
+  /**
+   * PDPA-safe withdraw funnel emit. Always called AFTER the durable write that
+   * justifies the event — never inside `session.withTransaction` (Mongo may
+   * retry the callback). Fire-and-forget: analytics must not fail a payout.
+   */
+  private captureWithdrawRequested(input: {
+    userId: string;
+    withdrawMethod: string;
+    amount: number | undefined;
+    currency?: string;
+  }): void {
+    if (!this.analytics) return;
+    void this.analytics.capture(
+      'withdraw_requested',
+      { userId: input.userId, platform: 'api' },
+      {
+        withdraw_method: input.withdrawMethod,
+        amount_band: amountBand(input.amount),
+        currency: input.currency,
+      },
+    );
+  }
+
+  private captureWithdrawBlocked(input: {
+    userId: string;
+    blockReason: WithdrawBlockReason;
+    amount?: number;
+  }): void {
+    if (!this.analytics) return;
+    void this.analytics.capture(
+      'withdraw_blocked',
+      { userId: input.userId, platform: 'api' },
+      {
+        block_reason: input.blockReason,
+        amount_band: amountBand(input.amount),
+      },
+    );
+  }
+
+  private captureCashbackWithdrawSuccess(input: {
+    userId: string;
+    withdrawMethod: string;
+    amount: number | undefined;
+    createdAt?: Date | string | null;
+  }): void {
+    if (!this.analytics) return;
+    let processing_duration_h: number | undefined;
+    if (input.createdAt) {
+      const createdMs = new Date(input.createdAt).getTime();
+      if (Number.isFinite(createdMs)) {
+        processing_duration_h =
+          Math.round(((Date.now() - createdMs) / 3_600_000) * 100) / 100;
+      }
+    }
+    void this.analytics.capture(
+      'cashback_withdraw_success',
+      { userId: input.userId, platform: 'api' },
+      {
+        withdraw_method: input.withdrawMethod,
+        amount_band: amountBand(input.amount),
+        ...(processing_duration_h !== undefined
+          ? { processing_duration_h }
+          : {}),
+      },
+    );
+  }
+
+  private captureWithdrawFailed(input: {
+    userId: string;
+    failureReason: WithdrawFailureReason;
+    amount?: number;
+  }): void {
+    if (!this.analytics) return;
+    void this.analytics.capture(
+      'withdraw_failed',
+      { userId: input.userId, platform: 'api' },
+      {
+        failure_reason: input.failureReason,
+        amount_band: amountBand(input.amount),
+      },
+    );
+  }
 
   /**
    * Fire-and-forget notification for a withdrawal lifecycle transition.
@@ -2600,14 +2694,25 @@ export class WithdrawService {
       requested <= 0 ||
       requested > available + 1e-6
     ) {
-      throw new HttpException(
-        {
-          message: `Requested amount exceeds available balance (${available.toFixed(2)} ${currency === 'THB' ? 'THB' : 'USD'})`,
-        },
-        400,
+      throw new WithdrawBlockedError(
+        'insufficient_balance',
+        requested,
+        `Requested amount exceeds available balance (${available.toFixed(2)} ${currency === 'THB' ? 'THB' : 'USD'})`,
       );
     }
     return balance;
+  }
+
+  /** Re-emit `withdraw_blocked` only after a transaction has aborted. */
+  private rethrowAfterWithdrawBlock(userId: string, err: unknown): never {
+    if (err instanceof WithdrawBlockedError) {
+      this.captureWithdrawBlocked({
+        userId,
+        blockReason: mapWithdrawBlockReason(err.blockCause),
+        amount: err.amount,
+      });
+    }
+    throw err;
   }
 
   async create(
@@ -2689,9 +2794,13 @@ export class WithdrawService {
     // withdraw_lock_seq; the loser retries and re-evaluates balance against the
     // now-committed pending record from the winner — closing the TOCTOU where
     // both pass assertWithinBalance then both call createRecordOnChain.
-    const reservation = await this.runSerializedWithdraw(
-      id,
-      async (session) => {
+    let reservation: {
+      record: WithdrawDocument;
+      autoRecordId: Types.ObjectId | undefined;
+      replayed: boolean;
+    };
+    try {
+      reservation = await this.runSerializedWithdraw(id, async (session) => {
         const existingCommand = await this.withdrawModel
           .findOne({
             user_id: new Types.ObjectId(user._id),
@@ -2950,8 +3059,20 @@ export class WithdrawService {
           ? await this.withdrawModel.create([autoFields], { session })
           : [undefined];
         return { record, autoRecordId: autoRecord?._id, replayed: false };
-      },
-    );
+      });
+    } catch (err: unknown) {
+      this.rethrowAfterWithdrawBlock(id, err);
+    }
+    // Emit only after the reservation transaction committed, and never on
+    // idempotent replay — a lost-response retry must not double-count funnel.
+    if (!reservation.replayed) {
+      this.captureWithdrawRequested({
+        userId: id,
+        withdrawMethod: method,
+        amount: amountNet,
+        currency: createWithdrawDto.currency,
+      });
+    }
     const dt = reservation.record;
 
     const completedResponse = (record: WithdrawDocument, reused: boolean) => ({
@@ -3099,6 +3220,11 @@ export class WithdrawService {
       // transaction but deliberately do NOT get their own email — one request,
       // one notification.
       if (rejectedRecord) {
+        this.captureWithdrawFailed({
+          userId: String(rejectedRecord.user_id),
+          failureReason: WITHDRAW_FAILURE_REASON.ON_CHAIN_RECORD_FAILED,
+          amount: Number(rejectedRecord.amount_net ?? 0),
+        });
         await this.notifyWithdrawTransition(
           'withdrawal.rejected',
           rejectedRecord,
@@ -3369,11 +3495,10 @@ export class WithdrawService {
             !Number.isFinite(availableUsd) ||
             dto.amount > availableUsd + 1e-6
           ) {
-            throw new HttpException(
-              {
-                message: `Requested amount exceeds available balance (${availableUsd.toFixed(2)} USD)`,
-              },
-              400,
+            throw new WithdrawBlockedError(
+              'insufficient_balance',
+              dto.amount,
+              `Requested amount exceeds available balance (${availableUsd.toFixed(2)} USD)`,
             );
           }
 
@@ -3405,6 +3530,14 @@ export class WithdrawService {
           return created;
         },
       );
+      // After commit — unique index makes a second pending insert impossible,
+      // so this path is never an idempotent replay of the same request.
+      this.captureWithdrawRequested({
+        userId,
+        withdrawMethod: 'minipay_manual',
+        amount: dto.amount,
+        currency: dto.currency,
+      });
       await this.notifyWithdrawTransition('withdrawal.requested', {
         _id: record._id,
         user_id: user._id,
@@ -3414,6 +3547,14 @@ export class WithdrawService {
       });
       return { success: true, data: record };
     } catch (err: unknown) {
+      if (err instanceof WithdrawBlockedError) {
+        this.captureWithdrawBlocked({
+          userId,
+          blockReason: mapWithdrawBlockReason(err.blockCause),
+          amount: err.amount,
+        });
+        throw err;
+      }
       // Duplicate-key error from the partial unique index on
       // (user_id, withdraw_mode: "manual", status: "pending") means another
       // request for this user slipped through concurrently.
@@ -3678,8 +3819,14 @@ export class WithdrawService {
     }
 
     if (updated) {
-      // Only the CAS winner notifies; the already-paid early return above does
-      // not, so a replayed mark-paid sends one email.
+      // Only the CAS winner notifies / emits; the already-paid early return
+      // above does not, so a replayed mark-paid sends one email and one event.
+      this.captureCashbackWithdrawSuccess({
+        userId: String(updated.user_id),
+        withdrawMethod: String(updated.method || 'minipay_manual'),
+        amount: Number(updated.amount_net ?? 0),
+        createdAt: (updated as { createdAt?: Date }).createdAt,
+      });
       await this.notifyWithdrawTransition('withdrawal.paid', {
         _id: updated._id,
         user_id: updated.user_id,
@@ -3876,10 +4023,12 @@ export class WithdrawService {
             { session },
           );
           if (existing) {
-            throw new ForbiddenException({
-              message:
-                'Your wallet is frozen. Contact support before withdrawing.',
-            });
+            throw new WithdrawBlockedError(
+              'wallet_frozen',
+              undefined,
+              'Your wallet is frozen. Contact support before withdrawing.',
+              403,
+            );
           }
           throw new UnauthorizedException({ message: 'User not found' });
         }
@@ -3959,237 +4108,266 @@ export class WithdrawService {
     // V-2 + P1-TX: balance gate, coupon eligibility, inventory, and writes all
     // run inside the per-user serialized transaction so concurrent redeems cannot
     // bypass usage_per_user / quantity checks with a stale pre-txn count.
-    const command = await this.runSerializedWithdraw(id, async (session) => {
-      const existingCommand = await this.withdrawModel
-        .findOne(
-          suppliedIdempotencyKey
-            ? {
-                user_id: new Types.ObjectId(user._id),
-                idempotency_key: suppliedIdempotencyKey,
-              }
-            : {
-                user_id: new Types.ObjectId(user._id),
-                idempotency_key: /^legacy:/,
-                idempotency_effect_hash: idempotencyEffectHash,
-                status: { $ne: 'rejected' },
-                createdAt: {
-                  $gte: new Date(Date.now() - 24 * 60 * 60 * 1000),
+    let command: { record: WithdrawDocument; replayed: boolean };
+    try {
+      command = await this.runSerializedWithdraw(id, async (session) => {
+        const existingCommand = await this.withdrawModel
+          .findOne(
+            suppliedIdempotencyKey
+              ? {
+                  user_id: new Types.ObjectId(user._id),
+                  idempotency_key: suppliedIdempotencyKey,
+                }
+              : {
+                  user_id: new Types.ObjectId(user._id),
+                  idempotency_key: /^legacy:/,
+                  idempotency_effect_hash: idempotencyEffectHash,
+                  status: { $ne: 'rejected' },
+                  createdAt: {
+                    $gte: new Date(Date.now() - 24 * 60 * 60 * 1000),
+                  },
                 },
-              },
-        )
-        .session(session)
-        .exec();
-      if (existingCommand) {
-        if (existingCommand.idempotency_effect_hash !== idempotencyEffectHash) {
-          throw new ConflictException(
-            'This Idempotency-Key is already bound to a different withdrawal.',
-          );
-        }
-        return { record: existingCommand, replayed: true };
-      }
-
-      const fee = await this.feeRateModel.findOne().exec();
-      if (!fee) {
-        this.logger.error(
-          'Withdrawal blocked: no FeeRate document configured.',
-        );
-        throw new HttpException(
-          {
-            message:
-              'Withdrawals are temporarily unavailable. Please try again later or contact support.',
-          },
-          400,
-        );
-      }
-
-      await this.assertWithinBalance(id, amountNet, currency);
-
-      const balance = await this.checkWithdraw(id);
-      const availableBalance =
-        currency === 'THB'
-          ? Number(balance.netAmountTHB || 0)
-          : Number(balance.netAmount || 0);
-
-      let couponDoc: WithdrawFeeCouponDocument | null = null;
-      let userRedemptionCount = 0;
-      if (couponCodeRaw) {
-        couponDoc = await this.withdrawFeeCouponModel
-          .findOne({ code: couponCode })
-          .session(session)
-          .exec();
-        if (!couponDoc) {
-          throw new HttpException({ message: 'Coupon code not found.' }, 400);
-        }
-        userRedemptionCount = await this.withdrawFeeCouponRedemptionModel
-          .countDocuments({
-            coupon_id: couponDoc._id,
-            user_id: new Types.ObjectId(id),
-          })
-          .session(session)
-          .exec();
-      }
-
-      const preview = resolveWithdrawFeePreview({
-        feeRate: fee,
-        amount: amountNet,
-        availableBalance,
-        currency,
-        method: 'bank_transfer',
-        coupon: couponDoc ? this.toCouponLike(couponDoc) : null,
-        userRedemptionCount,
-      });
-      if (preview.ok === false) {
-        throw new HttpException(
-          { message: this.previewFailureMessage(preview.reason) },
-          400,
-        );
-      }
-
-      if (couponDoc && !couponDoc.unlimited_quantity) {
-        const fresh = await this.withdrawFeeCouponModel
-          .findOneAndUpdate(
-            {
-              _id: couponDoc._id,
-              disabled: { $ne: true },
-              $expr: {
-                $lt: ['$quantity_used', { $ifNull: ['$quantity', 0] }],
-              },
-            },
-            { $inc: { quantity_used: 1 } },
-            { new: true, session },
           )
+          .session(session)
           .exec();
-        if (!fresh) {
+        if (existingCommand) {
+          if (
+            existingCommand.idempotency_effect_hash !== idempotencyEffectHash
+          ) {
+            throw new ConflictException(
+              'This Idempotency-Key is already bound to a different withdrawal.',
+            );
+          }
+          return { record: existingCommand, replayed: true };
+        }
+
+        const fee = await this.feeRateModel.findOne().exec();
+        if (!fee) {
+          this.logger.error(
+            'Withdrawal blocked: no FeeRate document configured.',
+          );
           throw new HttpException(
-            { message: 'This coupon has no remaining uses.' },
+            {
+              message:
+                'Withdrawals are temporarily unavailable. Please try again later or contact support.',
+            },
             400,
           );
         }
-      } else if (couponDoc) {
-        const freshUnlimited = await this.withdrawFeeCouponModel
-          .findOneAndUpdate(
-            { _id: couponDoc._id, disabled: { $ne: true } },
-            { $inc: { quantity_used: 1 } },
-            { new: true, session },
-          )
-          .exec();
-        if (!freshUnlimited) {
-          throw new HttpException({ message: 'This coupon is disabled.' }, 400);
+
+        await this.assertWithinBalance(id, amountNet, currency);
+
+        const balance = await this.checkWithdraw(id);
+        const availableBalance =
+          currency === 'THB'
+            ? Number(balance.netAmountTHB || 0)
+            : Number(balance.netAmount || 0);
+
+        let couponDoc: WithdrawFeeCouponDocument | null = null;
+        let userRedemptionCount = 0;
+        if (couponCodeRaw) {
+          couponDoc = await this.withdrawFeeCouponModel
+            .findOne({ code: couponCode })
+            .session(session)
+            .exec();
+          if (!couponDoc) {
+            throw new HttpException({ message: 'Coupon code not found.' }, 400);
+          }
+          userRedemptionCount = await this.withdrawFeeCouponRedemptionModel
+            .countDocuments({
+              coupon_id: couponDoc._id,
+              user_id: new Types.ObjectId(id),
+            })
+            .session(session)
+            .exec();
         }
-      }
 
-      const [record] = await this.withdrawModel.create(
-        [
-          {
-            user_id: new Types.ObjectId(user._id),
-            status: 'pending',
-            address: '',
-            account_name: accountName,
-            bank_name: bankName,
-            account_number: accountNumber,
-            tx_hash: '',
-            tx_hash_record: '',
-            percent_fee: 0,
-            // amount_total reserves balance in checkWithdraw(), so it must be
-            // derived from the amount the server just validated. Trusting the
-            // body here lets amount_net=500 + amount_total=0 reserve nothing.
-            amount_total: amountNet,
-            amount_net: amountNet,
-            method: 'bank_transfer',
-            currency,
-            conversion_id: createWithdrawDto.conversion_ids || [],
-            mycashback_id: [],
-            idempotency_key: idempotencyKey,
-            idempotency_effect_hash: idempotencyEffectHash,
-            withdraw_fee_base: preview.base_fee,
-            withdraw_fee_discount: preview.discount,
-            withdraw_fee_final: preview.final_fee,
-            ...(couponDoc
-              ? {
-                  coupon_id: couponDoc._id,
-                  coupon_code: normalizeWithdrawFeeCouponCode(couponDoc.code),
-                }
-              : {}),
-          },
-        ],
-        { session },
-      );
+        const preview = resolveWithdrawFeePreview({
+          feeRate: fee,
+          amount: amountNet,
+          availableBalance,
+          currency,
+          method: 'bank_transfer',
+          coupon: couponDoc ? this.toCouponLike(couponDoc) : null,
+          userRedemptionCount,
+        });
+        if (preview.ok === false) {
+          if (
+            preview.reason === 'below_minimum' ||
+            preview.reason === 'insufficient_balance' ||
+            preview.reason === 'negative_receive'
+          ) {
+            throw new WithdrawBlockedError(
+              preview.reason,
+              amountNet,
+              this.previewFailureMessage(preview.reason),
+            );
+          }
+          throw new HttpException(
+            { message: this.previewFailureMessage(preview.reason) },
+            400,
+          );
+        }
 
-      if (couponDoc) {
-        await this.withdrawFeeCouponRedemptionModel.create(
+        if (couponDoc && !couponDoc.unlimited_quantity) {
+          const fresh = await this.withdrawFeeCouponModel
+            .findOneAndUpdate(
+              {
+                _id: couponDoc._id,
+                disabled: { $ne: true },
+                $expr: {
+                  $lt: ['$quantity_used', { $ifNull: ['$quantity', 0] }],
+                },
+              },
+              { $inc: { quantity_used: 1 } },
+              { new: true, session },
+            )
+            .exec();
+          if (!fresh) {
+            throw new HttpException(
+              { message: 'This coupon has no remaining uses.' },
+              400,
+            );
+          }
+        } else if (couponDoc) {
+          const freshUnlimited = await this.withdrawFeeCouponModel
+            .findOneAndUpdate(
+              { _id: couponDoc._id, disabled: { $ne: true } },
+              { $inc: { quantity_used: 1 } },
+              { new: true, session },
+            )
+            .exec();
+          if (!freshUnlimited) {
+            throw new HttpException(
+              { message: 'This coupon is disabled.' },
+              400,
+            );
+          }
+        }
+
+        const [record] = await this.withdrawModel.create(
           [
             {
-              coupon_id: couponDoc._id,
               user_id: new Types.ObjectId(user._id),
-              withdraw_id: record._id,
-              code_snapshot: normalizeWithdrawFeeCouponCode(couponDoc.code),
-              base_fee: preview.base_fee,
-              discount_amount: preview.discount,
-              final_fee: preview.final_fee,
+              status: 'pending',
+              address: '',
+              account_name: accountName,
+              bank_name: bankName,
+              account_number: accountNumber,
+              tx_hash: '',
+              tx_hash_record: '',
+              percent_fee: 0,
+              // amount_total reserves balance in checkWithdraw(), so it must be
+              // derived from the amount the server just validated. Trusting the
+              // body here lets amount_net=500 + amount_total=0 reserve nothing.
+              amount_total: amountNet,
+              amount_net: amountNet,
+              method: 'bank_transfer',
+              currency,
+              conversion_id: createWithdrawDto.conversion_ids || [],
+              mycashback_id: [],
+              idempotency_key: idempotencyKey,
+              idempotency_effect_hash: idempotencyEffectHash,
+              withdraw_fee_base: preview.base_fee,
+              withdraw_fee_discount: preview.discount,
+              withdraw_fee_final: preview.final_fee,
+              ...(couponDoc
+                ? {
+                    coupon_id: couponDoc._id,
+                    coupon_code: normalizeWithdrawFeeCouponCode(couponDoc.code),
+                  }
+                : {}),
             },
           ],
           { session },
         );
-      }
-      const myCashback = await this.checkWithdrawMyCashback(id);
-      const autoFields = buildAutoMyCashbackWithdrawFields(
-        {
-          ...createWithdrawDto,
-          amount_total: amountNet,
-          method: 'bank_transfer',
-        },
-        new Types.ObjectId(user._id),
-        myCashback,
-        record._id,
-      );
-      if (autoFields) {
-        await this.withdrawModel.create([autoFields], { session });
-      }
 
-      const actorLabel = user.username || user.email || String(user._id);
-      await this.adminActivity.appendRequired(
-        {
-          actor_type: 'customer',
-          actor_id: String(user._id),
-          actor_label: actorLabel,
-          action: 'withdraw.created',
-          entity_type: 'withdraw',
-          entity_id: String(record._id),
-          summary: `Bank transfer withdraw ${amountNet} ${currency}`,
-          metadata: {
-            amount_net: amountNet,
-            currency,
+        if (couponDoc) {
+          await this.withdrawFeeCouponRedemptionModel.create(
+            [
+              {
+                coupon_id: couponDoc._id,
+                user_id: new Types.ObjectId(user._id),
+                withdraw_id: record._id,
+                code_snapshot: normalizeWithdrawFeeCouponCode(couponDoc.code),
+                base_fee: preview.base_fee,
+                discount_amount: preview.discount,
+                final_fee: preview.final_fee,
+              },
+            ],
+            { session },
+          );
+        }
+        const myCashback = await this.checkWithdrawMyCashback(id);
+        const autoFields = buildAutoMyCashbackWithdrawFields(
+          {
+            ...createWithdrawDto,
+            amount_total: amountNet,
             method: 'bank_transfer',
-            coupon_code: couponCodeRaw
-              ? normalizeWithdrawFeeCouponCode(couponCodeRaw)
-              : undefined,
-            withdraw_fee_final: record.withdraw_fee_final,
           },
-        },
-        session,
-      );
-      if (couponDoc) {
+          new Types.ObjectId(user._id),
+          myCashback,
+          record._id,
+        );
+        if (autoFields) {
+          await this.withdrawModel.create([autoFields], { session });
+        }
+
+        const actorLabel = user.username || user.email || String(user._id);
         await this.adminActivity.appendRequired(
           {
             actor_type: 'customer',
             actor_id: String(user._id),
             actor_label: actorLabel,
-            action: 'withdraw.fee_coupon.redeemed',
-            entity_type: 'withdraw_fee_coupon',
-            entity_id: String(couponDoc._id),
-            summary: `Redeemed fee coupon ${normalizeWithdrawFeeCouponCode(couponDoc.code)}`,
+            action: 'withdraw.created',
+            entity_type: 'withdraw',
+            entity_id: String(record._id),
+            summary: `Bank transfer withdraw ${amountNet} ${currency}`,
             metadata: {
-              withdraw_id: String(record._id),
-              discount: record.withdraw_fee_discount,
-              final_fee: record.withdraw_fee_final,
+              amount_net: amountNet,
+              currency,
+              method: 'bank_transfer',
+              coupon_code: couponCodeRaw
+                ? normalizeWithdrawFeeCouponCode(couponCodeRaw)
+                : undefined,
+              withdraw_fee_final: record.withdraw_fee_final,
             },
           },
           session,
         );
-      }
+        if (couponDoc) {
+          await this.adminActivity.appendRequired(
+            {
+              actor_type: 'customer',
+              actor_id: String(user._id),
+              actor_label: actorLabel,
+              action: 'withdraw.fee_coupon.redeemed',
+              entity_type: 'withdraw_fee_coupon',
+              entity_id: String(couponDoc._id),
+              summary: `Redeemed fee coupon ${normalizeWithdrawFeeCouponCode(couponDoc.code)}`,
+              metadata: {
+                withdraw_id: String(record._id),
+                discount: record.withdraw_fee_discount,
+                final_fee: record.withdraw_fee_final,
+              },
+            },
+            session,
+          );
+        }
 
-      return { record, replayed: false };
-    });
+        return { record, replayed: false };
+      });
+    } catch (err: unknown) {
+      this.rethrowAfterWithdrawBlock(id, err);
+    }
+    if (!command.replayed) {
+      this.captureWithdrawRequested({
+        userId: id,
+        withdrawMethod: 'bank_transfer',
+        amount: amountNet,
+        currency,
+      });
+    }
     const dt = command.record;
 
     return {
