@@ -40,15 +40,13 @@ export function getMobileEnv(): MobileEnv {
  * by omitting a variable.
  */
 const PRODUCTION_HOSTS = [
-  // Post-cutover hosts.
+  // Canonical production (Railway post-cutover).
   "api.gogocash.co",
   "app.gogocash.co",
-  // The hosts production ACTUALLY serves today. Omitting these defeated the
-  // whole point of this fallback: the live production build runs on
-  // beta.gogocash.co + api-beta.gogocash.co with EXPO_PUBLIC_APP_ENV left at
-  // "staging", so isProductionMobileEnv() returned false and every guard keyed
-  // off it stayed inert — including shouldBlockProductionFixtureData, which is
-  // the protection against production silently serving mock data.
+  // Former beta aliases — same Railway production services. Keep matching them
+  // so builds that still point at *-beta (or leave EXPO_PUBLIC_APP_ENV at
+  // "staging") still trip production guards, including
+  // shouldBlockProductionFixtureData.
   "beta.gogocash.co",
   "api-beta.gogocash.co",
 ] as const;

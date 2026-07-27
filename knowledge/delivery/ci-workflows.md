@@ -3,7 +3,7 @@ type: Runbook
 title: CI workflows
 description: The reintroduced lean CI + offsite backups, and what the retired lanes did.
 tags: [audience:internal, delivery, testing]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # CI workflows
@@ -30,10 +30,11 @@ contract test (`scripts/ci-workflows.test.mjs`, wired into `pre-push`) keeps
 
 ⚠️ **Backup secret hygiene (money-path PII).** The Mongo backup + restore-drill
 require **dedicated** `MONGO_BACKUP_R2_*` secrets pointed at a **private** bucket,
-and `MONGO_BACKUP_URI` must target the **canonical production DB (MongoDB Atlas)**,
-not the Railway beta proxy. Never reuse the app's `R2_BUCKET` / `R2_ACCESS_KEY_ID`
-/ `R2_SECRET_ACCESS_KEY` — those name the **public** catalog/media bucket, so an
-archive written there would leak user PII.
+and `MONGO_BACKUP_URI` must target the **canonical production DB (Railway Mongo
+`rs0`)**, not a staging/dev URI and not the parked Atlas rollback copy unless you
+are intentionally drilling rollback. Never reuse the app's `R2_BUCKET` /
+`R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` — those name the **public**
+catalog/media bucket, so an archive written there would leak user PII.
 
 ⚠️ **As of 2026-07-26 these Actions are billing-blocked** (GitHub spending-limit /
 payment) and do not run until Actions billing is restored.

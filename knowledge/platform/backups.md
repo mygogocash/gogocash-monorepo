@@ -3,7 +3,7 @@ type: Policy
 title: Backup coverage
 description: What each backup layer actually protects against, and the one gap that remains.
 tags: [audience:internal, platform, money-path]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Backup coverage
@@ -34,14 +34,13 @@ accounting for Railway's native backups, which do cover the more common failures
 
 ## Which database is actually protected
 
-⚠️ Railway's `production` Mongo is the **beta** database — see
-[production-cutover-status](../delivery/production-cutover-status.md). Real user
-balances live in **Atlas** behind Cloud Run.
+**Canonical production Mongo is Railway `rs0`** — see
+[production-cutover-status](../delivery/production-cutover-status.md). Railway
+native backups protect the live money path.
 
-So Railway's backups protect beta. **Before treating production as covered,
-confirm Atlas's own backup schedule** — Atlas snapshots are a separate
-configuration in a separate dashboard, and nothing in this repo records their
-state.
+Atlas is the **rollback copy** only (Cloud Run parked). Keep Atlas snapshots
+configured for the rollback window; they are not the primary production backup
+lane after cutover.
 
 ## If the offsite layer is restored
 

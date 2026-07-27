@@ -31,6 +31,15 @@ DNS cutover is done. Cloud Run is parked for rollback.
 | Admin | `admin.gogocash.co` (+ `admin-beta.gogocash.co`) | parked (`admin`) |
 | Database | Railway Mongo `rs0` (`MongoDB-ET0m`) | Atlas retained as rollback copy |
 
+## Issue #974 resolution
+
+[#974](https://github.com/mygogocash/gogocash-monorepo/issues/974) asked for a
+canonical production API deploy lane after Actions/GCP deploy deletion. Option
+**B (Railway cutover) already shipped** — `git push origin production` is that
+lane. Options A (restore Cloud Run Actions) and C (document a freeze) are not
+the path. Remaining work is doc honesty + founder rollback hygiene below, not a
+new deploy mechanism.
+
 ## Remaining founder close-out
 
 1. Confirm Cloud Run stays at scale-to-zero (min 0 / max 1) and is not deleted for ≥7 days.

@@ -3,7 +3,7 @@ type: Policy
 title: Deploy lanes
 description: What actually deploys what, and the lean CI gate that guards it.
 tags: [audience:internal, delivery]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Deploy lanes
@@ -42,9 +42,19 @@ hooks are still the only gate that actually executes.
 
 | Trigger | Effect |
 | --- | --- |
-| Push to `preview` | Railway `preview` env — auto-deploys api, admin, mobile |
-| Push to `production` | Railway production stack |
+| Push to `preview` | Railway `preview` / staging hosts — auto-deploys api, admin, mobile |
+| Push to `production` | Railway **canonical production** (`api` / `app` / `admin.gogocash.co`) |
 | EAS Build | Native iOS / Android binaries |
+
+⚠️ **This promote chain is the only API deploy lane for real users.** Cloud Run
+is parked rollback — there is no separate GCP Actions lane to restore for
+day-to-day ships. See [production-cutover-status](./production-cutover-status.md)
+and #974.
+
+**Verify a production API deploy reached the live host** with response headers
+(`x-railway-edge`, `x-railway-request-id` on `https://api.gogocash.co`).
+`GET /offer/deployment-proof` is **intentionally unavailable** on production
+(returns 503) — do not treat that 503 as "deploy failed."
 
 ⚠️ **There is no `staging` branch.** `staging` names a hostname family
 (`api-staging.gogocash.co` and friends) and a Railway *environment*, not a git
@@ -64,11 +74,9 @@ fast-forward fail and breaks the promote. Always branch.
 no merge, no push. Neither promote script ever pushes: they fast-forward the
 local branch and print the `git push` for you to run deliberately.
 
-⚠️ **The `preview` → `production` lane is broken right now.** `production`
-carries commits that never went through `main`, so it is not an ancestor of
-`preview` and the fast-forward is refused. Run `npm run promote:check` for the
-current counts. Fixing it means landing those commits back through `main` —
-not overwriting `production`.
+If `promote:check` reports NOT PROMOTABLE, someone committed directly onto
+`preview` or `production`. Reconcile by landing those commits through `main` —
+never force-overwrite a money-path branch.
 
 ## Runbooks
 
