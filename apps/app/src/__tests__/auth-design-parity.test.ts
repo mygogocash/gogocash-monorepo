@@ -83,11 +83,13 @@ describe("Expo auth design parity", () => {
 
     expect(authFile).toContain("canAttemptPhoneOtpSend");
     expect(authFile).toContain("privacyAccepted");
+    expect(authFile).toContain("ageAttested");
+    expect(authFile).toContain("webAuthPage.ageAttestationLabel");
     expect(authFile).toContain("phoneDigits.length");
     expect(authFile).toContain('setAuthPhase("otp")');
     expect(authFile).toContain('setAuthPhase("phone")');
     expect(authFile).toContain('setOtpInput("")');
-    expect(authFile).toContain("webAuthPage.privacyPolicyLabel");
+    expect(authFile).toContain("webAuthPage.privacyNoticeLabel");
     expect(authFile).toContain("webAuthPage.otp.changeNumber");
     expect(authFile).toContain("webAuthPage.otp.resend");
     expect(authFile).toContain("accessibilityLabel={label}");

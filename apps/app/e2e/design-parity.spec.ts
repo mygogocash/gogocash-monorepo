@@ -116,14 +116,14 @@ const p0Routes = [
     ],
   },
   {
-    path: "/privacy-policy",
+    path: "/privacy-notice",
     requiredText: [
-      "Privacy Policy",
-      "Effective Date: 1 April 2026",
-      "Last Updated: 1 April 2026",
-      "GOGO HOLDING (THAILAND) Company Limited",
-      "This Privacy Policy is intended to help you understand:",
-      "1. Who We Are",
+      "Privacy Notice",
+      "Effective Date: 1 August 2026",
+      "Last Updated: 1 August 2026",
+      "GOGO HOLDING Thailand Limited Partnership",
+      "This Privacy Notice",
+      "1. Introduction",
     ],
   },
   {
@@ -540,7 +540,7 @@ test.describe("mobile design QA parity", () => {
       "Careers",
       "Secured by",
       "Resources",
-      "Privacy Policy",
+      "Privacy Notice",
       "Terms of Use",
       "Terms of Service",
       "Learn Center",
@@ -624,7 +624,7 @@ test.describe("mobile design QA parity", () => {
     await expect(authCard.getByText("+66", { exact: true })).toBeVisible();
     await expect(authCard.getByPlaceholder("Phone Number")).toBeVisible();
     await expect(authCard.getByText("I have read and understand", { exact: true })).toBeVisible();
-    await expect(authCard.getByText("Privacy Policy", { exact: true })).toBeVisible();
+    await expect(authCard.getByText("Privacy Notice", { exact: true })).toBeVisible();
     await expect(authCard.getByText("or sign in with", { exact: true })).toBeVisible();
     for (const providerLabel of [
       "Continue with Facebook",
@@ -870,19 +870,19 @@ test.describe("mobile design QA parity", () => {
     expect(actionable, actionable.join("\n")).toEqual([]);
   });
 
-  test("/privacy-policy > given legal article renders > then mobile and desktop keep readable legal layout without overflow", async ({
+  test("/privacy-notice > given legal article renders > then mobile and desktop keep readable legal layout without overflow", async ({
     page,
   }) => {
     const { messages } = attachPageErrorCollector(page, { consoleWarnings: true });
 
-    await page.goto("/privacy-policy", { waitUntil: "networkidle" });
-    await expect(page.getByText("Effective Date: 1 April 2026")).toBeVisible();
-    await expect(page.getByText("1. Who We Are")).toBeVisible();
+    await page.goto("/privacy-notice", { waitUntil: "networkidle" });
+    await expect(page.getByText("Effective Date: 1 August 2026")).toBeVisible();
+    await expect(page.getByText("1. Introduction")).toBeVisible();
 
     const legalMetrics = await page.evaluate(() => {
-      const articleBlock = document.querySelector('[data-testid="privacy-policy-article"]');
+      const articleBlock = document.querySelector('[data-testid="privacy-notice-article"]');
       const titleBlock = Array.from(document.querySelectorAll("div, h1")).find(
-        (element) => element.textContent?.trim() === "Privacy Policy"
+        (element) => element.textContent?.trim() === "Privacy Notice"
       );
       const articleRect = articleBlock?.getBoundingClientRect();
       const titleRect = titleBlock?.getBoundingClientRect();
@@ -896,7 +896,7 @@ test.describe("mobile design QA parity", () => {
         viewportWidth: window.innerWidth,
       };
     });
-    const whoWeAreBox = await page.getByText("1. Who We Are").boundingBox();
+    const introductionBox = await page.getByText("1. Introduction").boundingBox();
 
     expect(legalMetrics.documentWidth).toBeLessThanOrEqual(legalMetrics.viewportWidth + 1);
     expect(legalMetrics.articleWidth).toBeGreaterThan(280);
@@ -904,7 +904,7 @@ test.describe("mobile design QA parity", () => {
     expect(legalMetrics.titleFontSize).toBeGreaterThanOrEqual(24);
     expect(legalMetrics.titleFontSize).toBeLessThanOrEqual(32);
     expect(legalMetrics.titleY).toBeGreaterThanOrEqual(24);
-    expect(whoWeAreBox?.y).toBeLessThan(840);
+    expect(introductionBox?.y).toBeLessThan(840);
 
     const actionable = actionableMessages(messages);
     expect(actionable, actionable.join("\n")).toEqual([]);

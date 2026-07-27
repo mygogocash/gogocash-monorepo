@@ -1,5 +1,6 @@
-import { CustomerPrivacyPolicyScreen } from "@mobile/screens/CustomerPrivacyPolicyScreen";
+import { Redirect } from "expo-router";
 
-export default function PrivacyPolicyRoute() {
-  return <CustomerPrivacyPolicyScreen />;
+/** Soft redirect for inbound links; nginx also 301s on web. */
+export default function PrivacyPolicyRedirect() {
+  return <Redirect href="/privacy-notice" />;
 }

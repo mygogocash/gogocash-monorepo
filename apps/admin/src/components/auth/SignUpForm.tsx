@@ -159,7 +159,7 @@ export default function SignUpForm() {
                     </span>{" "}
                     and our{" "}
                     <span className="text-gray-800 dark:text-white">
-                      Privacy Policy
+                      Privacy Notice
                     </span>
                   </p>
                 </div>

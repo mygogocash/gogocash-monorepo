@@ -87,10 +87,15 @@ describe("resolveStoredAgeVerification", () => {
     expect(resolveStoredAgeVerification("2010-07-25", NOW)).toEqual({ status: "unverified" });
   });
 
-  it("given the exact 20th birthday > then unverified (screen copy is 'over 20 years old')", () => {
-    // Boundary is inherited from the shipped gate (isOver20 = age > 20), unchanged by this fix:
-    // someone turning 20 today is not yet "over 20".
-    expect(resolveStoredAgeVerification("2006-07-25", NOW)).toEqual({ status: "unverified" });
+  it("given the exact 20th birthday > then verified (Thai majority is age >= 20)", () => {
+    expect(resolveStoredAgeVerification("2006-07-25", NOW)).toEqual({
+      birthdate: "25-07-2006",
+      status: "verified",
+    });
+  });
+
+  it("given the day before the 20th birthday > then unverified", () => {
+    expect(resolveStoredAgeVerification("2006-07-26", NOW)).toEqual({ status: "unverified" });
   });
 
   it("given the exact 21st birthday > then verified", () => {
@@ -99,20 +104,18 @@ describe("resolveStoredAgeVerification", () => {
       status: "verified",
     });
   });
-
-  it("given the day before the 21st birthday > then unverified", () => {
-    expect(resolveStoredAgeVerification("2005-07-26", NOW)).toEqual({ status: "unverified" });
-  });
 });
 
-describe("isOver20 (unchanged gate, re-exported from the pure module)", () => {
+describe("isOver20 (Thai majority gate, age >= 20)", () => {
   it("rejects empty and malformed input", () => {
     expect(isOver20("", NOW)).toBe(false);
     expect(isOver20("not-a-date", NOW)).toBe(false);
   });
 
-  it("accepts a clearly over-20 birth date and rejects an under-20 one", () => {
+  it("accepts age >= 20 and rejects under-20", () => {
     expect(isOver20("01-01-1990", NOW)).toBe(true);
+    expect(isOver20("25-07-2006", NOW)).toBe(true);
+    expect(isOver20("26-07-2006", NOW)).toBe(false);
     expect(isOver20("01-01-2010", NOW)).toBe(false);
   });
 });

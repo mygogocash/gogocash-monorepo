@@ -791,7 +791,7 @@ function ProfilePersonalInformationPanel({
 
         <Text style={styles.privacyDisclaimer}>
           {tc(
-            "We use this information only to verify your identity and process withdrawals, as described in our Privacy Policy.",
+            "We use this information only to verify your identity and process withdrawals, as described in our Privacy Notice.",
           )}
         </Text>
       </View>

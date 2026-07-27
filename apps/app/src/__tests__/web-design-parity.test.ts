@@ -347,10 +347,11 @@ describe("GoGoCash web design parity", () => {
     expect(webCookieConsentBanner).toMatchObject({
       allow: "Accept all cookies",
       decline: "Cookie settings",
+      rejectNonEssential: "Reject non-essential",
       dismissedEventName: "gc:consent-banner-dismissed",
       dismissedStorageKey: "pdpa_consent_banner_dismissed_v1",
       openEventName: "gc:open-consent-banner",
-      privacyPolicyLabel: "Privacy Policy",
+      privacyNoticeLabel: "Privacy Notice",
       title: "We use cookies in the delivery of our services.",
     });
     expect(getDesktopShellHorizontalPadding(1024)).toBe(56);
@@ -791,7 +792,7 @@ describe("GoGoCash web design parity", () => {
       {
         title: "Resources",
         items: [
-          { label: "Privacy Policy", href: "/privacy-policy" },
+          { label: "Privacy Notice", href: "/privacy-notice" },
           { label: "Terms of Use", href: "/term-of-use" },
           { label: "Terms of Service", href: "/terms-of-service" },
           {
@@ -929,9 +930,9 @@ describe("GoGoCash web design parity", () => {
         activePrefix: "/privacy-center",
       },
       {
-        label: "Privacy Policy",
-        href: "/privacy-policy",
-        activePrefix: "/privacy-policy",
+        label: "Privacy Notice",
+        href: "/privacy-notice",
+        activePrefix: "/privacy-notice",
       },
       {
         label: "Terms of Use",

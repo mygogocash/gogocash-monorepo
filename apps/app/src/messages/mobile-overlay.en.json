@@ -525,5 +525,6 @@
   "mobileLineLinkFailedBody": "We couldn't link your LINE account. Please try again from your profile.",
   "mobileLineLinkErrorBody": "Something went wrong. Please try again from your profile.",
   "mobileLineLinkExpiredTitle": "LINE linking expired",
-  "mobileLineLinkExpiredBody": "Your LINE session expired. Start linking again from your profile."
+  "mobileLineLinkExpiredBody": "Your LINE session expired. Start linking again from your profile.",
+  "authAgeAttestationLabel": "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law."
 }

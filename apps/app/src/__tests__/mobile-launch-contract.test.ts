@@ -28,7 +28,7 @@ const expectedRouteIds = [
   "shopDetail",
   "quest",
   "golink",
-  "privacyPolicy",
+  "privacyNotice",
   "termOfUse",
   "termsOfService",
   "login",

@@ -30,14 +30,14 @@ import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 
 const pdpaAgeVerifyTitle = "Age verification";
 const pdpaAgeVerifyBody =
-  "To meet PDPA requirements and unlock the full service, enter your birth date below. You must be over 20 years old to continue.";
+  "To meet PDPA requirements and unlock the full service, enter your birth date below. You must be at least 20 years old to continue.";
 const pdpaAgeVerifyPlaceholder = "Birth date";
 const pdpaAgeVerifySubmit = "Verify";
 const pdpaAgeVerifyHint =
-  "Use your real birth date. Access is available only for users over 20 years old.";
+  "Use your real birth date. Access is available only for users who are at least 20 years old.";
 const pdpaAgeVerifySuccess = "Verification complete";
 const pdpaAgeVerifyIncompleteCode = "Please enter your birth date, then tap Verify.";
-const pdpaAgeVerifyUnder20 = "You must be over 20 years old to continue.";
+const pdpaAgeVerifyUnder20 = "You must be at least 20 years old to continue.";
 const pdpaAgeVerifyChecking = "Checking your age verification…";
 const pdpaAgeVerifyAlreadyVerified = "Your age is already verified. You will not be asked again.";
 const pdpaAgeVerifySaving = "Saving your verification…";

@@ -205,6 +205,20 @@ export class User {
   @Prop()
   consent?: ConsentData;
 
+  /**
+   * When the member attested Thai majority (age ≥ 20) at registration
+   * (Terms §3.1). Optional / additive — legacy accounts omit it.
+   */
+  @Prop({ type: Date, required: false })
+  age_attested_at?: Date;
+
+  /**
+   * Terms of Use version accepted alongside the age attestation
+   * (e.g. "2.1"). Optional / additive — no destructive migration.
+   */
+  @Prop({ type: String, required: false })
+  terms_version_accepted?: string;
+
   // ── Account deletion (Google Play policy, 2026-07-11) ──
   // 30-day soft delete: request schedules an anonymizing purge, cancellable
   // during the grace window. Financial records survive anonymization — that

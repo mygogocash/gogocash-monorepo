@@ -82,7 +82,11 @@ server {
     # expo-router web export emits per-route index.html files (e.g. /home/index.html)
     # plus a root index.html. Serve the file, then the directory's index.html, then
     # fall back to the SPA shell so client-side routes resolve on hard refresh.
-    location / {
+    location = /privacy-policy {
+    return 301 /privacy-notice;
+  }
+
+  location / {
         add_header Cache-Control "no-cache";
 
         # --- Security headers for the HTML document ---

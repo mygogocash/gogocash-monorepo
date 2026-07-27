@@ -64,8 +64,8 @@ describe("@gogocash/brand-shell", () => {
     expect(resolveBrandDestination("system-status", previewConfig)).toBe(
       "https://status.gogocash.co/",
     );
-    expect(getCustomerDestinationPath("customer-privacy-policy")).toBe(
-      "/privacy-policy",
+    expect(getCustomerDestinationPath("customer-privacy-notice")).toBe(
+      "/privacy-notice",
     );
   });
 
@@ -111,8 +111,8 @@ describe("@gogocash/brand-shell", () => {
       currentOrigin: "https://app.gogocash.co",
     };
 
-    expect(resolveBrandDestination("customer-privacy-policy", customerConfig)).toBe(
-      "/privacy-policy",
+    expect(resolveBrandDestination("customer-privacy-notice", customerConfig)).toBe(
+      "/privacy-notice",
     );
     expect(resolveBrandDestination("customer-home", customerConfig)).toBe("/");
     expect(resolveBrandDestination("learn-home", customerConfig)).toBe(
@@ -129,8 +129,8 @@ describe("@gogocash/brand-shell", () => {
     expect(resolveBrandDestination("learn-cookie-settings", learnConfig)).toBe(
       "/#cookie-settings",
     );
-    expect(resolveBrandDestination("customer-privacy-policy", learnConfig)).toBe(
-      "https://app.gogocash.co/privacy-policy",
+    expect(resolveBrandDestination("customer-privacy-notice", learnConfig)).toBe(
+      "https://app.gogocash.co/privacy-notice",
     );
   });
 

@@ -42,7 +42,7 @@ describe("desktop header search scope", () => {
 
 describe("desktop self-owned route chrome", () => {
   for (const pathname of [
-    "/privacy-policy",
+    "/privacy-notice",
     "/term-of-use",
     "/terms-of-service",
     "/term-of-use/",

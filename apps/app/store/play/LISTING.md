@@ -71,4 +71,4 @@ GoGoCash คืนเงินให้คุณจากการช้อป�
 - Category: **Shopping** · Free · Contains no ads
 - Tags: cashback, rewards, shopping
 - Contact email: support@gogocash.co (confirm), website: https://gogocash.co
-- Privacy policy: https://gogocash.co/privacy-policy (verify it resolves!)
+- Privacy policy: https://gogocash.co/privacy-notice (verify it resolves!)

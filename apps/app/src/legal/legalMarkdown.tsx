@@ -5,7 +5,7 @@ import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { spacing, typography } from "@mobile/theme/tokens";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
-// Extended sibling of the parser inside CustomerPrivacyPolicyScreen.
+// Shared legal markdown parser used by Privacy Notice / Terms screens.
 // Adds ordered lists (`1. `), inline links (`[text](url)`), and inline code
 // (`` `code` ``) — the extra markdown features the landing-page's
 // content/legal/term-of-use.md relies on but the privacy-policy markdown does

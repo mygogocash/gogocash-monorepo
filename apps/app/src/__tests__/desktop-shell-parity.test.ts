@@ -18,7 +18,7 @@ const selfChromeRoutes = [
   "/login",
   "/register",
   "/account-setup",
-  "/privacy-policy",
+  "/privacy-notice",
   "/term-of-use",
   "/terms-of-service",
   "/link-mycashback",
@@ -28,7 +28,7 @@ const selfChromeRoutes = [
 const selfChromeScreens = [
   "src/screens/CustomerAuthScreen.tsx",
   "src/screens/CustomerAccountSetupScreen.tsx",
-  "src/screens/CustomerPrivacyPolicyScreen.tsx",
+  "src/screens/CustomerPrivacyNoticeScreen.tsx",
   "src/screens/CustomerTermOfUseScreen.tsx",
   "src/screens/CustomerTermsOfServiceScreen.tsx",
   "src/screens/CustomerLinkCashbackScreen.tsx",
@@ -198,7 +198,7 @@ describe("desktop route shell parity", () => {
   it("desktop footer trailing gap > given footer inside page scroll > then must not force minHeight fill or extra bottom clearance", () => {
     const shell = readMobileFile("src/components/AccountPageShell.tsx");
     const parity = readMobileFile("src/design/webDesignParity.ts");
-    const privacy = readMobileFile("src/screens/CustomerPrivacyPolicyScreen.tsx");
+    const privacy = readMobileFile("src/screens/CustomerPrivacyNoticeScreen.tsx");
 
     expect(shell).toContain("pageMinFill");
     expect(shell).toContain("isDesktop ? null : styles.pageMinFill");

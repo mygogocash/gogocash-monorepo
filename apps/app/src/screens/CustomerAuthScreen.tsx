@@ -251,6 +251,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const [phoneLocal, setPhoneLocal] = useState("");
   const [phoneFocused, setPhoneFocused] = useState(false);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [ageAttested, setAgeAttested] = useState(false);
   const [selectedCountry, setSelectedCountry] = useState<AuthCountry>(webAuthPage.countries[0]);
   const [countryMenuOpen, setCountryMenuOpen] = useState(false);
   const [socialBusyProviderId, setSocialBusyProviderId] = useState<string | null>(null);
@@ -302,6 +303,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   }, [mode]);
 
   const consentCheckProgress = useMemo(() => new Animated.Value(0), []);
+  const ageCheckProgress = useMemo(() => new Animated.Value(0), []);
   useEffect(() => {
     Animated.timing(consentCheckProgress, {
       duration: reducedMotion
@@ -314,10 +316,28 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       useNativeDriver: motion.useNativeDriver,
     }).start();
   }, [consentCheckProgress, privacyAccepted, reducedMotion]);
+  useEffect(() => {
+    Animated.timing(ageCheckProgress, {
+      duration: reducedMotion
+        ? 0
+        : ageAttested
+          ? motion.duration.base
+          : motion.duration.fast,
+      easing: ageAttested ? motion.easing.spring : motion.easing.in,
+      toValue: ageAttested ? 1 : 0,
+      useNativeDriver: motion.useNativeDriver,
+    }).start();
+  }, [ageAttested, ageCheckProgress, reducedMotion]);
   const consentCheckmarkMotion = {
     opacity: consentCheckProgress,
     transform: [
       { scale: consentCheckProgress.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) },
+    ],
+  };
+  const ageCheckmarkMotion = {
+    opacity: ageCheckProgress,
+    transform: [
+      { scale: ageCheckProgress.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) },
     ],
   };
   // Premium country dropdown: one progress value rotates the caret AND fades/slides/settles the
@@ -397,9 +417,13 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const phoneOtpOperationBusy = otpSendBusy || otpSubmitBusy;
   const authOperationBusy =
     phoneOtpOperationBusy || emailBusy || socialBusyProviderId !== null;
+  // Terms §3.1 — Thai majority attestation for new accounts only.
+  const requiresAgeAttestation = mode === "register" || emailMode === "signup";
+  const ageGateSatisfied = !requiresAgeAttestation || ageAttested;
   const canSubmitPhone =
     !authOperationBusy &&
     canAttemptPhoneOtpSend({
+      ageAttested: mode === "register" ? ageAttested : true,
       cooldownSecondsRemaining: sendCooldownSeconds,
       privacyAccepted,
       phoneDigitCount: phoneDigits.length,
@@ -683,6 +707,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             step = "exchange";
             const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
             session = await exchangeFirebaseIdToken({
+              ...(mode === "register" && ageAttested ? { ageAttested: true } : {}),
               apiUrl: getMobileEnv().apiUrl,
               country: attempt.countryCode,
               idToken,
@@ -867,6 +892,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     emailInput.trim().length > 0 &&
     passwordInput.length > 0 &&
     privacyAccepted &&
+    ageGateSatisfied &&
     !authOperationBusy;
 
   const handleEmailSubmit = () => {
@@ -891,12 +917,14 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           emailMode === "signup"
             ? await registerWithEmail(emailInput.trim(), passwordInput)
             : await signInWithEmail(emailInput.trim(), passwordInput);
+        const emailRegisterIntent = emailMode === "signup";
         const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
         const session = await exchangeFirebaseIdToken({
+          ...(emailRegisterIntent && ageAttested ? { ageAttested: true } : {}),
           apiUrl: env.apiUrl,
           country: selectedCountry.code,
           idToken,
-          intent: emailMode === "signup" ? "register" : "login",
+          intent: emailRegisterIntent ? "register" : "login",
         });
         await completeSocialSession(session);
       } catch (error) {
@@ -915,6 +943,10 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
   const handleSocialSignIn = (provider: SocialProvider) => {
     if (socialBusyProviderId || isAuthOperationInFlight()) {
+      return;
+    }
+
+    if (mode === "register" && !ageAttested) {
       return;
     }
 
@@ -1113,6 +1145,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
         const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
         const session = await exchangeFirebaseIdToken({
+          ...(mode === "register" && ageAttested ? { ageAttested: true } : {}),
           apiUrl: env.apiUrl,
           country: selectedCountry.code,
           idToken,
@@ -1144,7 +1177,8 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     })();
   };
 
-  const socialSignInDisabled = authOperationBusy;
+  const socialSignInDisabled =
+    authOperationBusy || (mode === "register" && !ageAttested);
 
   // #990 + nativeReturn handoff — MUST be one ordered effect.
   // Returning from Google to `/login?provider=google&nativeReturn=1` used to
@@ -1191,8 +1225,26 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         if (!nativeReturnRequested || nativeReturnAutoStartedRef.current) {
           return;
         }
+<<<<<<< HEAD
         if (!isBrowserSocialProviderId(requestedSocialProviderId)) {
           return;
+=======
+        authOperationInFlightRef.current = true;
+        setSocialBusyProviderId("google");
+        try {
+          const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
+          const session = await exchangeFirebaseIdToken({
+            ...(mode === "register" && ageAttested ? { ageAttested: true } : {}),
+            apiUrl: env.apiUrl,
+            country: selectedCountry.code,
+            idToken: pending.idToken,
+            intent: mode,
+          });
+          await completeSocialSession(session);
+        } finally {
+          authOperationInFlightRef.current = false;
+          setSocialBusyProviderId(null);
+>>>>>>> a316d830 (feat(legal): complete Thai alignment — Notice, Terms 2.1, age-20, cookies)
         }
         // Prior auto-start in this tab already left for Google — do not loop.
         if (readNativeReturnAutoStarted(requestedSocialProviderId)) {
@@ -1255,16 +1307,57 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         ]}
                       >
                         <Text style={styles.privacyText}>{tc(webAuthPage.privacyLead)} </Text>
-                        <Link asChild href="/privacy-policy">
+                        <Link asChild href="/privacy-notice">
                           <Pressable onPress={(event) => event.stopPropagation()}>
                             <Text style={styles.privacyLink}>
-                              {tc(webAuthPage.privacyPolicyLabel)}
+                              {tc(webAuthPage.privacyNoticeLabel)}
                             </Text>
                           </Pressable>
                         </Link>
                       </View>
                     </MotionPressable>
   );
+
+  // Terms §3.1 Thai majority — register / email-signup only. No link required.
+  const ageAttestationRow = requiresAgeAttestation ? (
+                    <MotionPressable
+                      accessibilityLabel={webAuthPage.ageAttestationLabel}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: ageAttested }}
+                      hoverLift={false}
+                      onPress={() => setAgeAttested((attested) => !attested)}
+                      pressScale={motion.scale.subtlePress}
+                      style={[
+                        styles.privacyWrap,
+                        usesMobileFormLayout ? styles.privacyWrapMobile : null,
+                      ]}
+                    >
+                      <View style={styles.checkboxHitArea}>
+                        <View
+                          style={[
+                            styles.checkbox,
+                            webConsentCheckboxMotionStyle,
+                            ageAttested ? styles.checkboxChecked : null,
+                            ageAttested ? webConsentCheckboxGlowStyle : null,
+                          ]}
+                        >
+                          <Animated.View style={ageCheckmarkMotion}>
+                            <Check color={colors.white} size={14} weight="bold" />
+                          </Animated.View>
+                        </View>
+                      </View>
+                      <View
+                        style={[
+                          styles.privacyCopy,
+                          usesMobileFormLayout ? styles.privacyCopyMobile : null,
+                        ]}
+                      >
+                        <Text style={styles.privacyText}>
+                          {tc(webAuthPage.ageAttestationLabel)}
+                        </Text>
+                      </View>
+                    </MotionPressable>
+  ) : null;
 
   // Send failures can happen both before the OTP screen and during resend.
   // Keep the same actionable notice beside the control that can recover.
@@ -1504,6 +1597,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                     </View>
 
                     {privacyConsentRow}
+                    {ageAttestationRow}
 
                     <MotionPressable
                       accessibilityRole="button"
@@ -1599,6 +1693,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                     </View>
 
                     {privacyConsentRow}
+                    {ageAttestationRow}
 
                     <MotionPressable
                       accessibilityRole="button"
