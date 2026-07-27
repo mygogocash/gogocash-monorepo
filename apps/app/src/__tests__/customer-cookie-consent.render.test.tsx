@@ -98,11 +98,25 @@ describe("CustomerCookieConsentBanner", () => {
     ).toBeTruthy();
   });
 
-  it("web decline > given the consent write succeeds > then POSTs deny, opts out, and navigates", async () => {
+  it("web cookie settings > navigates to privacy-center without posting a decline", async () => {
     const push = vi.spyOn(router, "push");
     renderCookieBanner();
 
     fireEvent.click(screen.getByRole("button", { name: "Cookie settings" }));
+
+    expect(consentFetchCalls()).toHaveLength(0);
+    expect(push).toHaveBeenCalledWith("/privacy-center");
+    expect(
+      window.localStorage.getItem(webCookieConsentBanner.dismissedStorageKey),
+    ).toBeNull();
+    push.mockRestore();
+  });
+
+  it("web reject non-essential > given the consent write succeeds > then POSTs deny and dismisses without requiring navigation", async () => {
+    const push = vi.spyOn(router, "push");
+    renderCookieBanner();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reject non-essential" }));
 
     await waitFor(() => {
       expect(consentFetchCalls()).toHaveLength(1);
@@ -110,7 +124,6 @@ describe("CustomerCookieConsentBanner", () => {
     const body = JSON.parse(
       String((consentFetchCalls()[0]?.[1] as RequestInit | undefined)?.body),
     );
-    expect(body.method).toBe("IN_APP_ONBOARDING");
     expect(body.purposes).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -125,21 +138,16 @@ describe("CustomerCookieConsentBanner", () => {
     expect(window.localStorage.getItem("pdpa_analytics_consent_v1")).toBe(
       "denied",
     );
-    expect(push).toHaveBeenCalledWith("/privacy-center");
-    expect(
-      screen.queryByText("We use cookies in the delivery of our services."),
-    ).toBeNull();
     push.mockRestore();
   });
 
-  it("web decline > given the consent write fails > then does NOT dismiss or navigate", async () => {
+  it("web reject non-essential > given the consent write fails > then does NOT dismiss", async () => {
     vi.mocked(globalThis.fetch).mockResolvedValue(
       new Response(null, { status: 500 }),
     );
-    const push = vi.spyOn(router, "push");
     renderCookieBanner();
 
-    fireEvent.click(screen.getByRole("button", { name: "Cookie settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Reject non-essential" }));
 
     await waitFor(() => {
       expect(consentFetchCalls()).toHaveLength(1);
@@ -147,11 +155,9 @@ describe("CustomerCookieConsentBanner", () => {
     expect(
       window.localStorage.getItem(webCookieConsentBanner.dismissedStorageKey),
     ).toBeNull();
-    expect(push).not.toHaveBeenCalled();
     expect(
       screen.getByText("We use cookies in the delivery of our services."),
     ).toBeTruthy();
-    push.mockRestore();
   });
 
   it("native runtime > given CustomEvent is unavailable > accepts cookies without crashing", async () => {

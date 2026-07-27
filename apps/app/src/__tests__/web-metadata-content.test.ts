@@ -37,7 +37,7 @@ describe("web metadata content generation", () => {
     );
     expect(locs).toEqual(expected);
     expect(locs).toContain("https://app-staging.gogocash.co/");
-    expect(locs).toContain("https://app-staging.gogocash.co/privacy-policy");
+    expect(locs).toContain("https://app-staging.gogocash.co/privacy-notice");
     expect(locs.some((loc) => loc.includes("/en/") || /\/en$/.test(loc))).toBe(
       false,
     );

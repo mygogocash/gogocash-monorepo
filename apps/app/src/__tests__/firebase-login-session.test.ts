@@ -125,6 +125,7 @@ describe("firebase login > exchangeFirebaseIdToken", () => {
     });
 
     await exchangeFirebaseIdToken({
+      ageAttested: true,
       apiUrl: "https://api-staging.gogocash.co",
       fetchImpl,
       idToken: "firebase-id-token",
@@ -134,6 +135,10 @@ describe("firebase login > exchangeFirebaseIdToken", () => {
     expect(fetchImpl.mock.calls[0]?.[0]).toBe(
       "https://api-staging.gogocash.co/auth/register",
     );
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toMatchObject({
+      age_attested: true,
+      token: "firebase-id-token",
+    });
   });
 
   it("returns the mapped session on success", async () => {

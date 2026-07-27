@@ -216,13 +216,13 @@ describe("i18n screen copy coverage — CustomerAgeVerificationScreen", () => {
     // All copy lives in local PDPA consts in the screen; values reused from the web catalog's pdpa* keys.
     expectAllTranslatedToThai([
       "Age verification",
-      "To meet PDPA requirements and unlock the full service, enter your birth date below. You must be over 20 years old to continue.",
+      "To meet PDPA requirements and unlock the full service, enter your birth date below. You must be at least 20 years old to continue.",
       "Birth date",
       "Verify",
-      "Use your real birth date. Access is available only for users over 20 years old.",
+      "Use your real birth date. Access is available only for users who are at least 20 years old.",
       "Verification complete",
       "Please enter your birth date, then tap Verify.",
-      "You must be over 20 years old to continue.",
+      "You must be at least 20 years old to continue.",
       // Persisted-verification states (the answer is stored on the user doc, so the screen can
       // report "already verified", the read/write in flight, and a failed save).
       "Checking your age verification…",
@@ -358,7 +358,7 @@ describe("i18n screen copy coverage — CustomerProfileScreen", () => {
       "GoGoQuest History",
       "Age Verification",
       "Consent Preferences",
-      "Privacy Policy",
+      "Privacy Notice",
       "Terms of Use",
       "Terms of Service",
       "Help Center",
@@ -450,7 +450,7 @@ describe("i18n screen copy coverage — CustomerPrivacyCenterScreen", () => {
     expectAllTranslatedToThai([
       "Privacy center",
       "Consent preferences",
-      "We collect this information for the stated purpose under PDPA. See Privacy Policy for details.",
+      "We collect this information for the stated purpose under PDPA. See Privacy Notice for details.",
       "Get the full GoGoCash experience",
       "Optional consents let us personalize offers, measure what works, and improve session quality—so cashback and rewards work smoothly for you.",
       "Accept all optional consents",
@@ -475,9 +475,9 @@ describe("i18n screen copy coverage — CustomerPrivacyCenterScreen", () => {
   });
 });
 
-describe("i18n screen copy coverage — CustomerPrivacyPolicyScreen", () => {
+describe("i18n screen copy coverage — CustomerPrivacyNoticeScreen", () => {
   it("translates the privacy-policy article label to Thai", () => {
     // Body is rendered from a bulk markdown document (data) parsed at runtime — out of tc() scope.
-    expectAllTranslatedToThai(["Privacy Policy"]);
+    expectAllTranslatedToThai(["Privacy Notice"]);
   });
 });

@@ -12,8 +12,8 @@ export type BrandShellConfig = {
   /**
    * When set, destinations whose resolved origin matches this origin are
    * returned as root-relative paths (same-origin navigation). Cross-origin
-   * destinations stay absolute. Lets the customer app keep `/privacy-policy`
-   * while Learn gets `https://gogocash.co/privacy-policy` from one definition.
+   * destinations stay absolute. Lets the customer app keep `/privacy-notice`
+   * while Learn gets `https://gogocash.co/privacy-notice` from one definition.
    */
   readonly currentOrigin?: string;
 };
@@ -48,7 +48,7 @@ const customerDestinationPaths = {
   "customer-sign-in": "/login",
   "customer-profile": "/profile",
   "customer-wallet": "/wallet",
-  "customer-privacy-policy": "/privacy-policy",
+  "customer-privacy-notice": "/privacy-notice",
   "customer-terms-of-use": "/term-of-use",
   "customer-terms-of-service": "/terms-of-service",
   "customer-sitemap": "/sitemap.md",

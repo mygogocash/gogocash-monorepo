@@ -143,7 +143,7 @@ export const brandFooterDefinition = {
     {
       title: "Resources",
       items: [
-        { label: "Privacy Policy", destinationId: "customer-privacy-policy" },
+        { label: "Privacy Notice", destinationId: "customer-privacy-notice" },
         { label: "Terms of Use", destinationId: "customer-terms-of-use" },
         {
           label: "Terms of Service",

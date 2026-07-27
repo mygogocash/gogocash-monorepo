@@ -104,13 +104,20 @@ function readStoredSession(): Record<string, unknown> | null {
   return raw ? (JSON.parse(raw) as Record<string, unknown>) : null;
 }
 
-function enterPhoneAndConsent() {
+function enterPhoneAndConsent(options?: { attestAge?: boolean }) {
   fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
     target: { value: "0812346789" },
   });
   fireEvent.click(
     screen.getByRole("checkbox", { name: "I have read and understand" }),
   );
+  if (options?.attestAge) {
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.",
+      }),
+    );
+  }
 }
 
 function submitPhone() {
@@ -276,7 +283,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     });
 
     render(createElement(CustomerAuthScreen, { mode: "register" }));
-    enterPhoneAndConsent();
+    enterPhoneAndConsent({ attestAge: true });
     fireEvent.click(screen.getByRole("button", { name: "Sign up" }));
 
     await waitFor(() => {
@@ -292,12 +299,22 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
 
     await waitFor(() => {
       expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
+        ageAttested: true,
         apiUrl: "https://api-staging.gogocash.co",
         country: "TH",
         idToken: "new-phone-id-token",
         intent: "register",
       });
     });
+  });
+
+  it("register mode > without age attestation > Sign up stays disabled", () => {
+    render(createElement(CustomerAuthScreen, { mode: "register" }));
+    enterPhoneAndConsent();
+    const submitButton = screen.getByRole("button", { name: "Sign up" });
+    expectButtonDisabled(submitButton, true);
+    fireEvent.click(submitButton);
+    expect(sendPhoneOtp).not.toHaveBeenCalled();
   });
 
   it("backend mode > while the initial send is in flight > ignores a second submit", async () => {

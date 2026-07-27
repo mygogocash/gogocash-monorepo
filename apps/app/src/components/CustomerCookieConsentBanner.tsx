@@ -106,9 +106,11 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
   }, [dismissCookieBanner]);
 
   const openCookieSettings = useCallback(() => {
-    // PDPA: "Cookie settings" is the decline path — it must POST a deny
-    // decision (not accept-only), opt the visitor OUT of analytics, then
-    // navigate. Dismissal stays server-gated, matching the accept path.
+    // Granular settings live on /privacy-center — do not silently decline.
+    router.push("/privacy-center");
+  }, [router]);
+
+  const rejectNonEssential = useCallback(() => {
     void (async () => {
       let recorded = false;
       try {
@@ -116,12 +118,12 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
           method: "IN_APP_ONBOARDING",
           purposes: [
             {
-              consentText: "Essential cashback & contract — banner decline",
+              consentText: "Essential cashback & contract — reject non-essential",
               granted: true,
               purposeCode: "CASHBACK_TRACKING",
             },
             {
-              consentText: "Product analytics — banner decline",
+              consentText: "Product analytics — reject non-essential",
               granted: false,
               purposeCode: "ANALYTICS_TRACKING",
             },
@@ -133,13 +135,12 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
       if (recorded) {
         await writeAnalyticsConsent(false, { skipRemote: true });
         dismissCookieBanner();
-        router.push("/privacy-center");
       }
     })();
-  }, [dismissCookieBanner, router]);
+  }, [dismissCookieBanner]);
 
-  const openPrivacyPolicy = useCallback(() => {
-    router.push("/privacy-policy");
+  const openPrivacyNotice = useCallback(() => {
+    router.push("/privacy-notice");
   }, [router]);
 
   if (!hydrated || !visible) {
@@ -173,8 +174,8 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
             </Text>
             <Text style={[styles.cookieBody, isDesktop ? null : styles.cookieBodyMobile]}>
               {tc(webCookieConsentBanner.bodyPart1)}
-              <Text onPress={openPrivacyPolicy} style={styles.cookiePrivacyLink}>
-                {tc(webCookieConsentBanner.privacyPolicyLabel)}
+              <Text onPress={openPrivacyNotice} style={styles.cookiePrivacyLink}>
+                {tc(webCookieConsentBanner.privacyNoticeLabel)}
               </Text>
               {tc(webCookieConsentBanner.bodyPart2)}
             </Text>
@@ -188,6 +189,16 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
             style={styles.cookieSettingsButton}
           >
             <Text style={styles.cookieSettingsText}>{tc(webCookieConsentBanner.decline)}</Text>
+          </MotionPressable>
+          <MotionPressable
+            accessibilityRole="button"
+            onPress={rejectNonEssential}
+            pressScale={motion.scale.subtlePress}
+            style={styles.cookieSettingsButton}
+          >
+            <Text style={styles.cookieSettingsText}>
+              {tc(webCookieConsentBanner.rejectNonEssential)}
+            </Text>
           </MotionPressable>
           <MotionPressable
             accessibilityRole="button"

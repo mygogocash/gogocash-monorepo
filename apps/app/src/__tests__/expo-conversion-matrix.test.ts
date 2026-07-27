@@ -44,9 +44,9 @@ const publicDetailBatchRoutes = [
     routeId: "categoryDetail",
   },
   {
-    component: "CustomerPrivacyPolicyScreen",
-    file: "apps/app/app/privacy-policy.tsx",
-    routeId: "privacyPolicy",
+    component: "CustomerPrivacyNoticeScreen",
+    file: "apps/app/app/privacy-notice.tsx",
+    routeId: "privacyNotice",
   },
 ] as const;
 

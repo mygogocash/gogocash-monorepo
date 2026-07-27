@@ -34,7 +34,7 @@ describe("Terms of Use page parity (/term-of-use)", () => {
   it("keeps the Terms of Use metadata in webDesignParity", () => {
     expect(designSource).toContain('title: "Terms of Use"');
     expect(designSource).toContain('articleLabel: "Terms of Use"');
-    expect(designSource).toContain('effectiveDate: "Effective Date: 15 July 2026"');
+    expect(designSource).toContain('effectiveDate: "Effective Date: 1 August 2026"');
   });
 
   it("mounts the screen through the Expo Router entry", () => {
