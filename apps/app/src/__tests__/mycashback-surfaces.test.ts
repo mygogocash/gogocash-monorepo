@@ -170,4 +170,19 @@ describe("MyCashback claim flag wiring (#957)", () => {
       "true",
     );
   });
+
+  // Staging API has MYCASHBACK_CLAIM_ENABLED=true (#957). Preview/closedtest
+  // binaries must mirror that or native internal builds stay fail-closed while
+  // web/staging already link.
+  it('eas.json preview and closedtest profiles pin the claim flag to "true"', () => {
+    const eas = JSON.parse(readMobileFile("eas.json")) as {
+      build: Record<string, { env?: Record<string, string> }>;
+    };
+    expect(eas.build.preview.env?.EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED).toBe(
+      "true",
+    );
+    expect(eas.build.closedtest.env?.EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED).toBe(
+      "true",
+    );
+  });
 });
