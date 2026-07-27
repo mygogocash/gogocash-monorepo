@@ -431,7 +431,10 @@ describe('AuthController', () => {
       expect(res.status).toBe(201);
       // The raw query string is passed through untouched — its exact bytes are
       // part of the signature the service verifies.
-      expect(authService.signInTelegramMiniApp).toHaveBeenCalledWith(initData);
+      expect(authService.signInTelegramMiniApp).toHaveBeenCalledWith(
+        initData,
+        undefined,
+      );
       expect(res.body).toMatchObject({
         message: 'Login successful!',
         token: 'jwt',
