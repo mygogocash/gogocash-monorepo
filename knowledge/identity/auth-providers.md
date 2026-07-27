@@ -40,13 +40,12 @@ on the API.
 
 ## Native
 
-**Real phone OTP is not shippable yet.** `expo-firebase-recaptcha` pulls
-`expo-firebase-core`, which **breaks Gradle on Expo SDK 57**. The migration path
-is `@react-native-firebase/auth` plus `google-services.json` plus an EAS rebuild
-— OTA cannot add native modules.
-
-Until then, device demos use JWT inject or the auth callback. Web OTP does
-**not** flow into native SecureStore.
+Phone OTP ships via `@react-native-firebase/auth` + committed
+`google-services.json` (requires an EAS native rebuild — OTA cannot add the
+module). Play Integrity is the default app verification; when it fails
+(sideloaded preview APKs, or devices with broken DICE attestation such as
+Solana Seeker), `sendNativePhoneOtp` retries once with the browser reCAPTCHA
+flow. Web OTP does **not** flow into native SecureStore.
 
 Native Google Sign-In uses `@react-native-google-signin/google-signin` and is
 present but **dormant**: empty

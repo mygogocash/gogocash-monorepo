@@ -27,6 +27,9 @@ const SECURITY_CHECK_CODES = new Set([
   "auth/captcha-check-failed",
   "auth/missing-recaptcha-token",
   "auth/unauthorized-domain",
+  // Play Integrity / app attestation (sideload + Seeker DICE failures).
+  "auth/app-not-authorized",
+  "auth/missing-client-identifier",
 ]);
 
 export function toSendErrorKind(error: unknown): SendErrorKind {
@@ -54,6 +57,13 @@ export function toSendErrorKind(error: unknown): SendErrorKind {
     message.includes("storage-partitioned")
   ) {
     return "redirect-state";
+  }
+  // Play Integrity token rejected with a vague code (logcat 17028).
+  if (
+    message.toLowerCase().includes("play_integrity") ||
+    message.toLowerCase().includes("not authorized to use firebase authentication")
+  ) {
+    return "security-check";
   }
 
   return "generic";

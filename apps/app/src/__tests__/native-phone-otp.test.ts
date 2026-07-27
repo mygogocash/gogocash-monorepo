@@ -3,7 +3,8 @@
 import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const getAuth = vi.fn(() => ({ kind: "rnfb-auth" }));
+const authSettings = vi.hoisted(() => ({ forceRecaptchaFlowForTesting: false }));
+const getAuth = vi.fn(() => ({ kind: "rnfb-auth", settings: authSettings }));
 const signInWithPhoneNumber = vi.fn();
 const rnfbModuleState = vi.hoisted(() => ({ available: true }));
 
@@ -19,10 +20,20 @@ vi.mock("@react-native-firebase/auth", () => ({
   signInWithPhoneNumber: (...args: unknown[]) => signInWithPhoneNumber(...args),
 }));
 
+function integrityFailure(code = "auth/app-not-authorized") {
+  return Object.assign(
+    new Error(
+      "This app is not authorized to use Firebase Authentication. [ Invalid app info in play_integrity_token ]"
+    ),
+    { code }
+  );
+}
+
 describe("nativePhoneAuth > sendNativePhoneOtp", () => {
   beforeEach(() => {
     vi.resetModules();
     rnfbModuleState.available = true;
+    authSettings.forceRecaptchaFlowForTesting = false;
     getAuth.mockClear();
     signInWithPhoneNumber.mockReset();
   });
@@ -35,9 +46,10 @@ describe("nativePhoneAuth > sendNativePhoneOtp", () => {
 
     await expect(sendNativePhoneOtp("+66999999999")).resolves.toBe(confirmation);
     expect(signInWithPhoneNumber).toHaveBeenCalledWith(
-      { kind: "rnfb-auth" },
+      { kind: "rnfb-auth", settings: authSettings },
       "+66999999999"
     );
+    expect(authSettings.forceRecaptchaFlowForTesting).toBe(false);
   });
 
   it("given the RNFB native module is missing > then throws the clear unavailable message", async () => {
@@ -54,12 +66,62 @@ describe("nativePhoneAuth > sendNativePhoneOtp", () => {
       "Native phone sign-in is unavailable in this build."
     );
   });
+
+  it("given Play Integrity fails (Seeker / sideload) > then retries once with forceRecaptcha", async () => {
+    const confirmation = { confirm: vi.fn() };
+    signInWithPhoneNumber
+      .mockRejectedValueOnce(integrityFailure())
+      .mockImplementationOnce(async () => {
+        expect(authSettings.forceRecaptchaFlowForTesting).toBe(true);
+        return confirmation;
+      });
+
+    const { sendNativePhoneOtp } = await import("@mobile/auth/nativePhoneAuth");
+
+    await expect(sendNativePhoneOtp("+66634129852")).resolves.toBe(confirmation);
+    expect(signInWithPhoneNumber).toHaveBeenCalledTimes(2);
+    // Flag cleared after the retry so Play Integrity stays default for other flows.
+    expect(authSettings.forceRecaptchaFlowForTesting).toBe(false);
+  });
+
+  it("given a non-integrity send failure > then does not force reCAPTCHA or retry", async () => {
+    const rateLimited = Object.assign(new Error("blocked"), {
+      code: "auth/too-many-requests",
+    });
+    signInWithPhoneNumber.mockRejectedValueOnce(rateLimited);
+
+    const { sendNativePhoneOtp } = await import("@mobile/auth/nativePhoneAuth");
+
+    await expect(sendNativePhoneOtp("+66634129852")).rejects.toMatchObject({
+      code: "auth/too-many-requests",
+    });
+    expect(signInWithPhoneNumber).toHaveBeenCalledTimes(1);
+    expect(authSettings.forceRecaptchaFlowForTesting).toBe(false);
+  });
+
+  it("given integrity failure and reCAPTCHA retry also fails > then rethrows the retry error", async () => {
+    const retryError = Object.assign(new Error("captcha failed"), {
+      code: "auth/captcha-check-failed",
+    });
+    signInWithPhoneNumber
+      .mockRejectedValueOnce(integrityFailure("auth/missing-client-identifier"))
+      .mockRejectedValueOnce(retryError);
+
+    const { sendNativePhoneOtp } = await import("@mobile/auth/nativePhoneAuth");
+
+    await expect(sendNativePhoneOtp("+66634129852")).rejects.toMatchObject({
+      code: "auth/captcha-check-failed",
+    });
+    expect(signInWithPhoneNumber).toHaveBeenCalledTimes(2);
+    expect(authSettings.forceRecaptchaFlowForTesting).toBe(false);
+  });
 });
 
 describe("useFirebasePhoneRecaptcha (native)", () => {
   beforeEach(() => {
     vi.resetModules();
     rnfbModuleState.available = true;
+    authSettings.forceRecaptchaFlowForTesting = false;
     signInWithPhoneNumber.mockReset();
   });
 

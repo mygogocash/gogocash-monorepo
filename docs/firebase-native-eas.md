@@ -60,15 +60,20 @@ Railway `app-web` uses the same `EXPO_PUBLIC_FIREBASE_*` build args — see `doc
 ## Native phone OTP (@react-native-firebase/auth)
 
 Since app version **0.2.0**, native builds sign in with phone OTP through
-`@react-native-firebase/auth` (Play Integrity handles app verification — no
-reCAPTCHA). Web keeps the Firebase JS SDK + invisible reCAPTCHA; both feed the
-same `POST /auth/log-in` exchange.
+`@react-native-firebase/auth`. Play Integrity is the default app verification;
+when it fails (sideloaded preview APKs, or devices with broken DICE attestation
+such as Solana Seeker — Firebase status **17028**), `sendNativePhoneOtp`
+retries once with `forceRecaptchaFlowForTesting` so the browser reCAPTCHA flow
+can still deliver SMS. Web keeps the Firebase JS SDK + invisible reCAPTCHA;
+both feed the same `POST /auth/log-in` exchange.
 
 **Owner setup (one-time, Firebase console → gogocash-staging):**
 
 1. Add an **Android app** with package `co.gogocash.app` (Project settings →
-   Your apps). Add the app's SHA-256 fingerprint (EAS: `eas credentials` →
-   Android → keystore fingerprints) so Play Integrity verification works.
+   Your apps). Add the app's **SHA-1 and SHA-256** fingerprints (EAS:
+   `eas credentials` → Android → keystore fingerprints) so Play Integrity
+   verification works. Preview APK SHA-256 example:
+   `5593c241081cefb1ba92195ebd05790f1f039349e0bf638d16663453e15493c4`.
 2. Download `google-services.json` and provide it to builds either as an EAS
    file secret — `eas secret:create --name GOOGLE_SERVICES_JSON --type file
 --value ./google-services.json` (the config reads the env path) — or commit

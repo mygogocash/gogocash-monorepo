@@ -3,22 +3,68 @@ import type { PhoneOtpConfirmation } from "@mobile/auth/firebasePhoneAuth";
 export const NATIVE_PHONE_AUTH_UNAVAILABLE_MESSAGE =
   "Native phone sign-in is unavailable in this build.";
 
+const PLAY_INTEGRITY_PHONE_AUTH_CODES = new Set([
+  "auth/app-not-authorized",
+  "auth/missing-client-identifier",
+  "auth/invalid-app-credential",
+]);
+
 /**
- * Native phone OTP via @react-native-firebase/auth (Play Integrity handles app
- * verification — no reCAPTCHA needed; registered Firebase test numbers work
- * without SMS). The RNFB module is loaded lazily so web bundles and the unit
- * runner never touch the native module, and a binary without it (e.g. an APK
- * built before this feature) fails with a clear message instead of a crash.
+ * True when Firebase phone send failed because Play Integrity / app attestation
+ * could not authorize the binary. Sideloaded preview APKs and some devices
+ * (e.g. Solana Seeker DICE attestation failures) hit this path; the browser
+ * reCAPTCHA flow can still succeed.
+ */
+export function isPlayIntegrityPhoneAuthFailure(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code === "string" && PLAY_INTEGRITY_PHONE_AUTH_CODES.has(code)) {
+    return true;
+  }
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  const lower = message.toLowerCase();
+  return (
+    lower.includes("play_integrity") ||
+    lower.includes("play integrity") ||
+    lower.includes("not authorized to use firebase authentication")
+  );
+}
+
+/**
+ * Native phone OTP via @react-native-firebase/auth. Play Integrity is the
+ * default app verification; when it fails (sideload / Seeker attestation), we
+ * force the browser reCAPTCHA flow once and retry. The RNFB module is loaded
+ * lazily so web bundles and the unit runner never touch the native module, and
+ * a binary without it fails with a clear message instead of a crash.
  */
 export async function sendNativePhoneOtp(phoneE164: string): Promise<PhoneOtpConfirmation> {
-  let confirmation: Promise<PhoneOtpConfirmation>;
+  let rnfbAuth: typeof import("@react-native-firebase/auth");
+  let auth: ReturnType<typeof import("@react-native-firebase/auth").getAuth>;
   try {
     // Both the import and getAuth() fail when the RNFB native module is absent;
     // signInWithPhoneNumber's own (async) auth errors pass through untouched.
-    const rnfbAuth = await import("@react-native-firebase/auth");
-    confirmation = rnfbAuth.signInWithPhoneNumber(rnfbAuth.getAuth(), phoneE164);
+    rnfbAuth = await import("@react-native-firebase/auth");
+    auth = rnfbAuth.getAuth();
   } catch {
     throw new Error(NATIVE_PHONE_AUTH_UNAVAILABLE_MESSAGE);
   }
-  return confirmation;
+
+  try {
+    return await rnfbAuth.signInWithPhoneNumber(auth, phoneE164);
+  } catch (error) {
+    if (!isPlayIntegrityPhoneAuthFailure(error)) {
+      throw error;
+    }
+
+    // Modular AuthSettings typings omit forceRecaptchaFlowForTesting; the
+    // native Settings object exposes it (see RNFB Auth Settings.ts).
+    const settings = auth.settings as unknown as {
+      forceRecaptchaFlowForTesting: boolean;
+    };
+    settings.forceRecaptchaFlowForTesting = true;
+    try {
+      return await rnfbAuth.signInWithPhoneNumber(auth, phoneE164);
+    } finally {
+      settings.forceRecaptchaFlowForTesting = false;
+    }
+  }
 }

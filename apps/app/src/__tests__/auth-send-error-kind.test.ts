@@ -17,15 +17,25 @@ describe("toSendErrorKind", () => {
     expect(sendErrorCopy["rate-limit"]).toBe(authSendErrorMessages.rateLimit);
   });
 
-  it("given reCAPTCHA and domain failures > then maps to security-check", () => {
+  it("given reCAPTCHA, Play Integrity, and domain failures > then maps to security-check", () => {
     for (const code of [
       "auth/invalid-app-credential",
       "auth/captcha-check-failed",
       "auth/missing-recaptcha-token",
       "auth/unauthorized-domain",
+      // Sideloaded / Seeker DICE attestation failures surface as these codes.
+      "auth/app-not-authorized",
+      "auth/missing-client-identifier",
     ]) {
       expect(toSendErrorKind(firebaseError(code))).toBe("security-check");
     }
+    expect(
+      toSendErrorKind(
+        new Error(
+          "This app is not authorized to use Firebase Authentication. [ Invalid app info in play_integrity_token ]"
+        )
+      )
+    ).toBe("security-check");
     expect(sendErrorCopy["security-check"]).toBe(authSendErrorMessages.securityCheck);
   });
 

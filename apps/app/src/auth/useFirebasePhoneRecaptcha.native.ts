@@ -4,10 +4,10 @@ import type { PhoneOtpConfirmation } from "@mobile/auth/firebasePhoneAuth";
 import { sendNativePhoneOtp } from "@mobile/auth/nativePhoneAuth";
 
 /**
- * Native phone OTP goes through @react-native-firebase/auth — Play Integrity
- * provides app verification, so no reCAPTCHA modal is needed (recaptchaModal
- * stays null for interface parity with the web hook, which uses the invisible
- * DOM verifier).
+ * Native phone OTP goes through @react-native-firebase/auth. Play Integrity is
+ * preferred; sendNativePhoneOtp falls back to the browser reCAPTCHA flow when
+ * attestation fails (sideloaded APKs / Seeker). recaptchaModal stays null —
+ * RNFB owns the browser challenge, unlike the web DOM verifier.
  */
 export function useFirebasePhoneRecaptcha() {
   const sendPhoneOtpWithRecaptcha = useCallback(
