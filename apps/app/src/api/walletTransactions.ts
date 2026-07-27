@@ -13,6 +13,11 @@ export type WalletTxRow = {
   dateLabel: string;
   brand: string;
   info: string;
+  /**
+   * When true, `info` is a status fallback string safe to pass through `tc()`.
+   * When false, `info` is a free-text product title — never translate it (#991).
+   */
+  infoIsStatusFallback: boolean;
   kind: WalletTxKind;
   amount: string;
   currency: string;
@@ -106,6 +111,62 @@ const EARN_INFO: Record<WalletTxStatus, string> = {
   success: "Cashback confirmed",
 };
 
+const ADV_SUB_KEYS = [
+  "adv_sub1",
+  "adv_sub2",
+  "adv_sub3",
+  "adv_sub4",
+  "adv_sub5",
+] as const;
+
+/**
+ * Heuristic: does this advertiser/affiliate string look like a human product
+ * title rather than an order id, ISO date range, country code, or quest meta?
+ */
+export function looksLikeProductTitle(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.length < 4) return false;
+  if (/^\d+$/.test(trimmed)) return false;
+  if (/^[A-Z]{2}$/i.test(trimmed)) return false;
+  if (/^order[_-\s]?\w*/i.test(trimmed)) return false;
+  if (/^user_id:/i.test(trimmed)) return false;
+  if (/reward quest/i.test(trimmed)) return false;
+  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) return false;
+  // Prefer readable titles: spaces, or a reasonably long token.
+  return trimmed.includes(" ") || trimmed.length >= 8;
+}
+
+/**
+ * Best-effort product title from list-check conversion fields (#991).
+ * Prefer `affiliate_remarks`, then the first adv_sub that looks like a title.
+ */
+export function resolveConversionProductTitle(
+  conversion: Record<string, unknown>,
+): string | null {
+  const remarks = str(conversion.affiliate_remarks).trim();
+  if (looksLikeProductTitle(remarks)) {
+    return remarks;
+  }
+  for (const key of ADV_SUB_KEYS) {
+    const candidate = str(conversion[key]).trim();
+    if (looksLikeProductTitle(candidate)) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+export function resolveEarnInfo(conversion: Record<string, unknown>, status: WalletTxStatus): {
+  info: string;
+  infoIsStatusFallback: boolean;
+} {
+  const productTitle = resolveConversionProductTitle(conversion);
+  if (productTitle) {
+    return { info: productTitle, infoIsStatusFallback: false };
+  }
+  return { info: EARN_INFO[status], infoIsStatusFallback: true };
+}
+
 function last4(value: string): string {
   const digits = value.replace(/\D/g, "");
   return digits ? ` ***${digits.slice(-4)}` : "";
@@ -116,13 +177,15 @@ function mapConversion(raw: unknown, i: number): WalletTxRow {
   const status = mapStatus(str(c.conversion_status));
   const ts = tsOf(c.datetime_conversion ?? c.createdAt);
   const amount = num(c.payoutNew ?? c.payout ?? c.base_payout);
+  const earnInfo = resolveEarnInfo(c, status);
   return {
     amount: formatSigned(amount, "+"),
     brand: str(c.offer_name) || "Cashback",
     currency: str(c.currency) || "THB",
     dateLabel: dateLabel(ts),
     id: `conv-${c.conversion_id ?? c._id ?? i}`,
-    info: EARN_INFO[status],
+    info: earnInfo.info,
+    infoIsStatusFallback: earnInfo.infoIsStatusFallback,
     kind: "earn",
     status,
     statusLabel: STATUS_LABEL[status],
@@ -150,6 +213,7 @@ function mapWithdraw(raw: unknown, i: number): WalletTxRow {
     dateLabel: dateLabel(ts),
     id: `wd-${w._id ?? i}`,
     info: isBank ? "Bank transfer" : "Crypto wallet",
+    infoIsStatusFallback: true,
     kind: "withdraw",
     status,
     statusLabel: STATUS_LABEL[status],

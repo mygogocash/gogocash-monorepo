@@ -168,16 +168,16 @@ const WALLET_TX_DAY_MS = 86400000;
 const WALLET_TX_BASE_TS = 1774656000000; // ~Mar 28, 2026 — anchor for the Date Range presets.
 
 const WALLET_TX_ROWS: readonly WalletTxRow[] = [
-  { id: "tx-1", ts: WALLET_TX_BASE_TS, dateLabel: "Mar 28, 2026", brand: "Glow Theory", info: "Cashback confirmed", kind: "earn", amount: "+120.00", currency: "THB", status: "success", statusLabel: "Success" },
-  { id: "tx-2", ts: WALLET_TX_BASE_TS - 2 * WALLET_TX_DAY_MS, dateLabel: "Mar 26, 2026", brand: "Withdraw to SCB ***1234", info: "Bank transfer", kind: "withdraw", amount: "-500.00", currency: "THB", status: "pending", statusLabel: "Pending" },
-  { id: "tx-3", ts: WALLET_TX_BASE_TS - 4 * WALLET_TX_DAY_MS, dateLabel: "Mar 24, 2026", brand: "Grocery Galaxy", info: "Cashback confirmed", kind: "earn", amount: "+45.50", currency: "THB", status: "success", statusLabel: "Success" },
-  { id: "tx-4", ts: WALLET_TX_BASE_TS - 8 * WALLET_TX_DAY_MS, dateLabel: "Mar 20, 2026", brand: "Orbit Airways", info: "Awaiting store confirmation", kind: "earn", amount: "+88.00", currency: "THB", status: "pending", statusLabel: "Pending" },
-  { id: "tx-5", ts: WALLET_TX_BASE_TS - 14 * WALLET_TX_DAY_MS, dateLabel: "Mar 14, 2026", brand: "Withdraw to PromptPay", info: "Bank transfer", kind: "withdraw", amount: "-1,000.00", currency: "THB", status: "success", statusLabel: "Success" },
-  { id: "tx-6", ts: WALLET_TX_BASE_TS - 20 * WALLET_TX_DAY_MS, dateLabel: "Mar 8, 2026", brand: "Pocket Pantry", info: "Order cancelled", kind: "earn", amount: "+30.00", currency: "THB", status: "failed", statusLabel: "Failed" },
-  { id: "tx-7", ts: WALLET_TX_BASE_TS - 30 * WALLET_TX_DAY_MS, dateLabel: "Feb 26, 2026", brand: "Withdraw to SCB ***1234", info: "Rejected by bank", kind: "withdraw", amount: "-250.00", currency: "THB", status: "failed", statusLabel: "Failed" },
-  { id: "tx-8", ts: WALLET_TX_BASE_TS - 44 * WALLET_TX_DAY_MS, dateLabel: "Feb 12, 2026", brand: "Bloom & Beam", info: "Cashback confirmed", kind: "earn", amount: "+210.00", currency: "THB", status: "success", statusLabel: "Success" },
-  { id: "tx-9", ts: WALLET_TX_BASE_TS - 59 * WALLET_TX_DAY_MS, dateLabel: "Jan 28, 2026", brand: "Quick Cart", info: "Awaiting store confirmation", kind: "earn", amount: "+15.00", currency: "THB", status: "pending", statusLabel: "Pending" },
-] as const;
+  { id: "tx-1", ts: WALLET_TX_BASE_TS, dateLabel: "Mar 28, 2026", brand: "Glow Theory", info: "Vitamin C Serum 30ml", infoIsStatusFallback: false, kind: "earn", amount: "+120.00", currency: "THB", status: "success", statusLabel: "Success" },
+  { id: "tx-2", ts: WALLET_TX_BASE_TS - 2 * WALLET_TX_DAY_MS, dateLabel: "Mar 26, 2026", brand: "Withdraw to SCB ***1234", info: "Bank transfer", infoIsStatusFallback: true, kind: "withdraw", amount: "-500.00", currency: "THB", status: "pending", statusLabel: "Pending" },
+  { id: "tx-3", ts: WALLET_TX_BASE_TS - 4 * WALLET_TX_DAY_MS, dateLabel: "Mar 24, 2026", brand: "Grocery Galaxy", info: "Organic Rice 5kg", infoIsStatusFallback: false, kind: "earn", amount: "+45.50", currency: "THB", status: "success", statusLabel: "Success" },
+  { id: "tx-4", ts: WALLET_TX_BASE_TS - 8 * WALLET_TX_DAY_MS, dateLabel: "Mar 20, 2026", brand: "Orbit Airways", info: "Bangkok → Chiang Mai", infoIsStatusFallback: false, kind: "earn", amount: "+88.00", currency: "THB", status: "pending", statusLabel: "Pending" },
+  { id: "tx-5", ts: WALLET_TX_BASE_TS - 14 * WALLET_TX_DAY_MS, dateLabel: "Mar 14, 2026", brand: "Withdraw to PromptPay", info: "Bank transfer", infoIsStatusFallback: true, kind: "withdraw", amount: "-1,000.00", currency: "THB", status: "success", statusLabel: "Success" },
+  { id: "tx-6", ts: WALLET_TX_BASE_TS - 20 * WALLET_TX_DAY_MS, dateLabel: "Mar 8, 2026", brand: "Pocket Pantry", info: "Snack Box Assorted", infoIsStatusFallback: false, kind: "earn", amount: "+30.00", currency: "THB", status: "failed", statusLabel: "Failed" },
+  { id: "tx-7", ts: WALLET_TX_BASE_TS - 30 * WALLET_TX_DAY_MS, dateLabel: "Feb 26, 2026", brand: "Withdraw to SCB ***1234", info: "Rejected by bank", infoIsStatusFallback: true, kind: "withdraw", amount: "-250.00", currency: "THB", status: "failed", statusLabel: "Failed" },
+  { id: "tx-8", ts: WALLET_TX_BASE_TS - 44 * WALLET_TX_DAY_MS, dateLabel: "Feb 12, 2026", brand: "Bloom & Beam", info: "Ceramic Vase Set", infoIsStatusFallback: false, kind: "earn", amount: "+210.00", currency: "THB", status: "success", statusLabel: "Success" },
+  { id: "tx-9", ts: WALLET_TX_BASE_TS - 59 * WALLET_TX_DAY_MS, dateLabel: "Jan 28, 2026", brand: "Quick Cart", info: "Wireless Earbuds Pro", infoIsStatusFallback: false, kind: "earn", amount: "+15.00", currency: "THB", status: "pending", statusLabel: "Pending" },
+];
 
 function WalletTransactions({
   rows: allRows,
@@ -310,7 +310,7 @@ function WalletTransactions({
                   </Text>
                   {row.info ? (
                     <Text numberOfLines={1} style={styles.txInfo}>
-                      {tc(row.info)}
+                      {row.infoIsStatusFallback ? tc(row.info) : row.info}
                     </Text>
                   ) : null}
                 </View>

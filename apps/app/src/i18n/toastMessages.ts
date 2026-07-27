@@ -26,6 +26,9 @@ export const authSendErrorMessages = {
   // Firebase's abuse backoff can last hours — never promise a short wait.
   rateLimit: "Too many attempts. Please try again later.",
   securityCheck: "Security check failed. Please close and reopen the app, then try again.",
+  // #990 — Firebase helper / partitioned sessionStorage after a broken redirect.
+  redirectStateLost:
+    "Sign-in was interrupted. Please try again from this page.",
   invalidPhone: "That phone number doesn't look valid. Check it and try again.",
   unlinkedPhone: "We can't sign you in with this phone number yet. Sign in with the method you used when creating your account, then link your phone from Profile > Verify Phone.",
   notConfigured: "Sign-in is temporarily unavailable. Please try again later.",
@@ -47,6 +50,7 @@ export const authEmailErrorMessages = {
 export const approvedNonStandardErrorMessages = [
   authSendErrorMessages.rateLimit,
   authSendErrorMessages.securityCheck,
+  authSendErrorMessages.redirectStateLost,
   authSendErrorMessages.invalidPhone,
   authSendErrorMessages.unlinkedPhone,
   authSendErrorMessages.notConfigured,

@@ -6,6 +6,7 @@ import {
   type SendErrorKind,
 } from "@mobile/auth/authSendErrorKind";
 import { emailAuthErrorCopy, type EmailAuthErrorKind } from "@mobile/auth/emailAuthErrorKind";
+import { completeFirebaseSocialRedirect } from "@mobile/auth/firebaseSocialAuth";
 import {
   trackCompleteRegistration,
   trackLoginFailed,
@@ -220,6 +221,8 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     [providerParam],
   );
   const nativeReturnAutoStartedRef = useRef(false);
+  // #990 — resume Firebase `signInWithRedirect` once on /login mount.
+  const firebaseRedirectResumeRef = useRef(false);
   const toastCtx = useContext(ToastContext);
   const { width } = useWindowDimensions();
   // A1 — when reduce-motion is on, the screen-local Animated timelines (consent
@@ -1117,7 +1120,8 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           code === "auth/cancelled-popup-request" ||
           code === "auth/web-context-canceled" ||
           code === "auth/web-context-cancelled" ||
-          code === "auth/user-cancelled"
+          code === "auth/user-cancelled" ||
+          code === "auth/redirect-pending"
         ) {
           return;
         }
@@ -1133,6 +1137,56 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   };
 
   const socialSignInDisabled = authOperationBusy;
+
+  // #990 — complete Firebase OAuth redirect on the app origin (iOS Safari).
+  // Static import (not dynamic) so this mount effect does not race the social
+  // tap path's `await import("@mobile/auth/firebaseSocialAuth")`.
+  // Runs before nativeReturn auto-start so a pending redirect result wins.
+  useEffect(() => {
+    if (Platform.OS !== "web" || !liveAuth) {
+      return;
+    }
+    if (firebaseRedirectResumeRef.current) {
+      return;
+    }
+    firebaseRedirectResumeRef.current = true;
+
+    void (async () => {
+      try {
+        const pending = await completeFirebaseSocialRedirect();
+        if (!pending?.idToken) {
+          return;
+        }
+        if (isAuthOperationInFlight()) {
+          return;
+        }
+        authOperationInFlightRef.current = true;
+        setSocialBusyProviderId("google");
+        try {
+          const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
+          const session = await exchangeFirebaseIdToken({
+            apiUrl: env.apiUrl,
+            country: selectedCountry.code,
+            idToken: pending.idToken,
+            intent: mode,
+          });
+          await completeSocialSession(session);
+        } finally {
+          authOperationInFlightRef.current = false;
+          setSocialBusyProviderId(null);
+        }
+      } catch (error) {
+        const kind = toSendErrorKind(error);
+        toastCtx?.show(tc(sendErrorCopy[kind]));
+        emitLoginFailed("google", kind);
+        haptics.error();
+        authOperationInFlightRef.current = false;
+        setSocialBusyProviderId(null);
+      }
+    })();
+    // Once on mount for redirect resume; session helpers close over this render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- firebase redirect resume
+  }, [liveAuth]);
 
   // Deep-link entry from the native app: /login?provider=google&nativeReturn=1
   // auto-starts the matching social flow once the screen mounts.

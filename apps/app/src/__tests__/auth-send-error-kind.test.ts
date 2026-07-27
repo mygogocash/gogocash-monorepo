@@ -46,6 +46,16 @@ describe("toSendErrorKind", () => {
     expect(sendErrorCopy["not-configured"]).toBe(authSendErrorMessages.notConfigured);
   });
 
+  it("given missing initial state / partitioned storage > then maps to redirect-state (#990)", () => {
+    expect(
+      toSendErrorKind(new Error("Unable to process request due to missing initial state.")),
+    ).toBe("redirect-state");
+    expect(toSendErrorKind(new Error("storage-partitioned helper page"))).toBe(
+      "redirect-state",
+    );
+    expect(sendErrorCopy["redirect-state"]).toBe(authSendErrorMessages.redirectStateLost);
+  });
+
   it("given an unknown error > then maps to generic request-failed copy", () => {
     expect(toSendErrorKind(new Error("network"))).toBe("generic");
     expect(sendErrorCopy.generic).toBe(authSendErrorMessages.generic);

@@ -4,6 +4,7 @@ import { authSendErrorMessages } from "@mobile/i18n/toastMessages";
 export type SendErrorKind =
   | "rate-limit"
   | "security-check"
+  | "redirect-state"
   | "invalid-phone"
   | "unlinked-phone"
   | "not-configured"
@@ -12,6 +13,7 @@ export type SendErrorKind =
 export const sendErrorCopy: Record<SendErrorKind, string> = {
   "rate-limit": authSendErrorMessages.rateLimit,
   "security-check": authSendErrorMessages.securityCheck,
+  "redirect-state": authSendErrorMessages.redirectStateLost,
   "invalid-phone": authSendErrorMessages.invalidPhone,
   "unlinked-phone": authSendErrorMessages.unlinkedPhone,
   "not-configured": authSendErrorMessages.notConfigured,
@@ -45,6 +47,13 @@ export function toSendErrorKind(error: unknown): SendErrorKind {
   const message = error instanceof Error ? error.message : "";
   if (message.includes("Firebase is not configured")) {
     return "not-configured";
+  }
+  // Firebase helper page / partitioned sessionStorage (#990).
+  if (
+    message.includes("missing initial state") ||
+    message.includes("storage-partitioned")
+  ) {
+    return "redirect-state";
   }
 
   return "generic";

@@ -38,10 +38,13 @@ vi.mock("expo-router", () => ({
 }));
 
 const signInWithSocialProvider = vi.fn();
+const completeFirebaseSocialRedirect = vi.fn();
 vi.mock("@mobile/auth/firebaseSocialAuth", () => ({
   isFirebaseSocialProviderId: (id: string) =>
     ["facebook", "google", "apple", "x", "microsoft"].includes(id),
   signInWithSocialProvider: (...args: unknown[]) => signInWithSocialProvider(...args),
+  completeFirebaseSocialRedirect: (...args: unknown[]) =>
+    completeFirebaseSocialRedirect(...args),
 }));
 
 const exchangeFirebaseIdToken = vi.fn();
@@ -75,6 +78,8 @@ describe("CustomerAuthScreen — nativeReturn web handoff", () => {
     searchParams.provider = "google";
     routerReplace.mockClear();
     signInWithSocialProvider.mockReset();
+    completeFirebaseSocialRedirect.mockReset();
+    completeFirebaseSocialRedirect.mockResolvedValue(null);
     exchangeFirebaseIdToken.mockReset();
     mintMobileAuthHandoff.mockReset();
     signInWithSocialProvider.mockResolvedValue({ idToken: "google-id-token" });

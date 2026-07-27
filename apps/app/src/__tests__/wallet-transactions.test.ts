@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import {
   isListCheckResponse,
+  looksLikeProductTitle,
   mapListCheckToWalletTxRows,
+  resolveConversionProductTitle,
+  resolveEarnInfo,
 } from "@mobile/api/walletTransactions";
 
 const conv = (o: Record<string, unknown>) => ({
@@ -39,6 +42,43 @@ describe("isListCheckResponse", () => {
   });
 });
 
+describe("resolveConversionProductTitle / resolveEarnInfo (#991)", () => {
+  it("looksLikeProductTitle > rejects order ids and country codes", () => {
+    expect(looksLikeProductTitle("order-abc")).toBe(false);
+    expect(looksLikeProductTitle("TH")).toBe(false);
+    expect(looksLikeProductTitle("12345")).toBe(false);
+    expect(looksLikeProductTitle("Wireless Earbuds Pro")).toBe(true);
+  });
+
+  it("resolveEarnInfo > given product title present > prefers title over status prose", () => {
+    expect(
+      resolveEarnInfo(
+        { affiliate_remarks: "Nike Air Max 90", adv_sub1: "order-1" },
+        "pending",
+      ),
+    ).toEqual({
+      info: "Nike Air Max 90",
+      infoIsStatusFallback: false,
+    });
+  });
+
+  it("resolveEarnInfo > given no product title > falls back to status prose", () => {
+    expect(resolveEarnInfo({ adv_sub1: "order-abc", adv_sub2: "TH" }, "pending")).toEqual({
+      info: "Awaiting store confirmation",
+      infoIsStatusFallback: true,
+    });
+  });
+
+  it("resolveConversionProductTitle > prefers affiliate_remarks over adv_sub", () => {
+    expect(
+      resolveConversionProductTitle({
+        affiliate_remarks: "Ceramic Vase Set",
+        adv_sub1: "Some Other Title Here",
+      }),
+    ).toBe("Ceramic Vase Set");
+  });
+});
+
 describe("mapListCheckToWalletTxRows", () => {
   it("maps an approved earning conversion to a positive earn row", () => {
     const [row] = mapListCheckToWalletTxRows({ allConversions: [conv({})], withdrawList: [] });
@@ -50,9 +90,28 @@ describe("mapListCheckToWalletTxRows", () => {
       status: "success",
       statusLabel: "Success",
       info: "Cashback confirmed",
+      infoIsStatusFallback: true,
     });
     expect(row.dateLabel).toContain("2026");
     expect(row.id).toBe("conv-1");
+  });
+
+  it("maps a pending earn with product title into the info line (#991)", () => {
+    const [row] = mapListCheckToWalletTxRows({
+      allConversions: [
+        conv({
+          conversion_status: "pending",
+          affiliate_remarks: "Wireless Earbuds Pro",
+        }),
+      ],
+      withdrawList: [],
+    });
+    expect(row).toMatchObject({
+      status: "pending",
+      statusLabel: "Pending",
+      info: "Wireless Earbuds Pro",
+      infoIsStatusFallback: false,
+    });
   });
 
   it("maps a bank withdrawal to a negative withdraw row with a masked account", () => {

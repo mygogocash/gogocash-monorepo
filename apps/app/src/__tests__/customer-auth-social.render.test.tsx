@@ -37,10 +37,13 @@ vi.mock("expo-router", () => ({
 }));
 
 const signInWithSocialProvider = vi.fn();
+const completeFirebaseSocialRedirect = vi.fn();
 vi.mock("@mobile/auth/firebaseSocialAuth", () => ({
   isFirebaseSocialProviderId: (id: string) =>
     ["facebook", "google", "apple", "x", "microsoft"].includes(id),
   signInWithSocialProvider: (...args: unknown[]) => signInWithSocialProvider(...args),
+  completeFirebaseSocialRedirect: (...args: unknown[]) =>
+    completeFirebaseSocialRedirect(...args),
 }));
 
 const signInWithNativeGoogle = vi.fn();
@@ -98,10 +101,12 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     routerReplace.mockClear();
     openURL.mockClear();
     signInWithSocialProvider.mockReset();
+    completeFirebaseSocialRedirect.mockReset();
     signInWithNativeGoogle.mockReset();
     signInWithNativeOAuth.mockReset();
     exchangeFirebaseIdToken.mockReset();
     signInWithSocialProvider.mockResolvedValue({ idToken: "google-id-token" });
+    completeFirebaseSocialRedirect.mockResolvedValue(null);
     exchangeFirebaseIdToken.mockResolvedValue({
       access_token: "backend-access-token",
       provider: "google.com",
@@ -134,6 +139,28 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
       expect(readStoredSession()?.access_token).toBe("backend-access-token");
     });
     expect(routerReplace).toHaveBeenCalledWith("/");
+  });
+
+  it("backend mode > pending Firebase redirect resume > exchanges token without another tap (#990)", async () => {
+    completeFirebaseSocialRedirect.mockResolvedValue({ idToken: "redirect-id-token" });
+
+    renderLogin();
+
+    await waitFor(() => {
+      expect(completeFirebaseSocialRedirect).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
+        apiUrl: "https://api.dev.gogocash.co",
+        country: "TH",
+        idToken: "redirect-id-token",
+        intent: "login",
+      });
+    });
+    await waitFor(() => {
+      expect(readStoredSession()?.access_token).toBe("backend-access-token");
+    });
+    expect(signInWithSocialProvider).not.toHaveBeenCalled();
   });
 
   it("native social > tapping Google/Facebook/Telegram > opens the Expo-web browser handoff URL", async () => {

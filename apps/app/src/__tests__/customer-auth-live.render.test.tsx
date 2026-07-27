@@ -63,10 +63,13 @@ vi.mock("@mobile/auth/phoneLoginEligibility", () => ({
 }));
 
 const signInWithSocialProvider = vi.fn();
+const completeFirebaseSocialRedirect = vi.fn();
 vi.mock("@mobile/auth/firebaseSocialAuth", () => ({
   isFirebaseSocialProviderId: () => true,
   signInWithSocialProvider: (...args: unknown[]) =>
     signInWithSocialProvider(...args),
+  completeFirebaseSocialRedirect: (...args: unknown[]) =>
+    completeFirebaseSocialRedirect(...args),
 }));
 
 const signInWithEmail = vi.fn();
@@ -155,6 +158,8 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     checkPhoneLoginEligibility.mockReset();
     checkPhoneLoginEligibility.mockResolvedValue(true);
     signInWithSocialProvider.mockReset();
+    completeFirebaseSocialRedirect.mockReset();
+    completeFirebaseSocialRedirect.mockResolvedValue(null);
     signInWithEmail.mockReset();
     captureHandledException.mockClear();
     persistMobileSession.mockReset();

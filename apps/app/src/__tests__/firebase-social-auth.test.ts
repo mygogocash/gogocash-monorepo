@@ -1,10 +1,14 @@
 // @vitest-environment happy-dom
 
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FIREBASE_NOT_CONFIGURED_CODE } from "@mobile/auth/authSendErrorKind";
 import {
+  FIREBASE_SOCIAL_REDIRECT_PENDING_CODE,
+  FirebaseSocialRedirectStartedError,
+  completeFirebaseSocialRedirect,
   isFirebaseSocialProviderId,
+  shouldPreferFirebaseRedirect,
   signInWithSocialProvider,
 } from "@mobile/auth/firebaseSocialAuth";
 
@@ -13,6 +17,8 @@ vi.mock("react-native", () => ({
 }));
 
 const signInWithPopup = vi.fn();
+const signInWithRedirect = vi.fn();
+const getRedirectResult = vi.fn();
 const getIdToken = vi.fn();
 
 vi.mock("firebase/auth", () => ({
@@ -23,6 +29,8 @@ vi.mock("firebase/auth", () => ({
     constructor(public providerId: string) {}
   },
   signInWithPopup: (...args: unknown[]) => signInWithPopup(...args),
+  signInWithRedirect: (...args: unknown[]) => signInWithRedirect(...args),
+  getRedirectResult: (...args: unknown[]) => getRedirectResult(...args),
 }));
 
 vi.mock("@mobile/auth/firebaseClient", () => ({
@@ -30,7 +38,51 @@ vi.mock("@mobile/auth/firebaseClient", () => ({
   isFirebaseConfigured: vi.fn(() => true),
 }));
 
+describe("shouldPreferFirebaseRedirect (#990)", () => {
+  it("given iPhone Safari UA > then prefers redirect", () => {
+    expect(
+      shouldPreferFirebaseRedirect(
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+      ),
+    ).toBe(true);
+  });
+
+  it("given desktop Chrome UA > then keeps popup", () => {
+    expect(
+      shouldPreferFirebaseRedirect(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        0,
+      ),
+    ).toBe(false);
+  });
+
+  it("given iPadOS desktop UA with touch > then prefers redirect", () => {
+    expect(
+      shouldPreferFirebaseRedirect(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15",
+        5,
+      ),
+    ).toBe(true);
+  });
+});
+
 describe("firebaseSocialAuth", () => {
+  beforeEach(() => {
+    signInWithPopup.mockReset();
+    signInWithRedirect.mockReset();
+    getRedirectResult.mockReset();
+    getIdToken.mockReset();
+    Object.defineProperty(window.navigator, "userAgent", {
+      configurable: true,
+      value:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    });
+    Object.defineProperty(window.navigator, "maxTouchPoints", {
+      configurable: true,
+      value: 0,
+    });
+  });
+
   it("isFirebaseSocialProviderId > recognizes supported Firebase OAuth providers", () => {
     expect(isFirebaseSocialProviderId("google")).toBe(true);
     expect(isFirebaseSocialProviderId("telegram")).toBe(false);
@@ -45,6 +97,35 @@ describe("firebaseSocialAuth", () => {
       idToken: "social-id-token",
     });
     expect(signInWithPopup).toHaveBeenCalled();
+    expect(signInWithRedirect).not.toHaveBeenCalled();
+  });
+
+  it("signInWithSocialProvider > on iPhone Safari > starts redirect and throws pending", async () => {
+    Object.defineProperty(window.navigator, "userAgent", {
+      configurable: true,
+      value:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1",
+    });
+    signInWithRedirect.mockResolvedValue(undefined);
+
+    await expect(signInWithSocialProvider("google")).rejects.toMatchObject({
+      name: "FirebaseSocialRedirectStartedError",
+      code: FIREBASE_SOCIAL_REDIRECT_PENDING_CODE,
+    });
+    expect(signInWithRedirect).toHaveBeenCalled();
+    expect(signInWithPopup).not.toHaveBeenCalled();
+  });
+
+  it("signInWithSocialProvider > when popup is blocked > falls back to redirect", async () => {
+    signInWithPopup.mockRejectedValue(
+      Object.assign(new Error("Popup blocked"), { code: "auth/popup-blocked" }),
+    );
+    signInWithRedirect.mockResolvedValue(undefined);
+
+    await expect(signInWithSocialProvider("google")).rejects.toBeInstanceOf(
+      FirebaseSocialRedirectStartedError,
+    );
+    expect(signInWithRedirect).toHaveBeenCalled();
   });
 
   it("signInWithSocialProvider > throws when Firebase is not configured", async () => {
@@ -54,5 +135,20 @@ describe("firebaseSocialAuth", () => {
     await expect(signInWithSocialProvider("google")).rejects.toMatchObject({
       code: FIREBASE_NOT_CONFIGURED_CODE,
     });
+  });
+
+  it("completeFirebaseSocialRedirect > given a pending result > returns the id token", async () => {
+    getRedirectResult.mockResolvedValue({
+      user: { getIdToken: getIdToken.mockResolvedValue("redirect-id-token") },
+    });
+
+    await expect(completeFirebaseSocialRedirect()).resolves.toEqual({
+      idToken: "redirect-id-token",
+    });
+  });
+
+  it("completeFirebaseSocialRedirect > given no pending result > returns null", async () => {
+    getRedirectResult.mockResolvedValue(null);
+    await expect(completeFirebaseSocialRedirect()).resolves.toBeNull();
   });
 });
