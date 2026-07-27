@@ -1,7 +1,8 @@
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
 import { type ComponentType, useState } from "react";
 import {
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -28,6 +29,11 @@ import {
 } from "@mobile/components/goLinkNavTab";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useCopy } from "@mobile/i18n/useCopy";
+import {
+  bottomNavRouteIdFromHref,
+  resolveBottomNavActiveRouteId,
+  type BottomNavRouteId,
+} from "@mobile/navigation/bottomNavActiveRoute";
 import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
@@ -35,7 +41,6 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 
-type BottomNavRouteId = "home" | "golink" | "wallet" | "quest" | "profile";
 type BottomNavIconComponent = ComponentType<{
   color?: string;
   size?: number;
@@ -51,7 +56,7 @@ const bottomNavIcons: Record<string, BottomNavIconComponent> = {
 };
 
 export function CustomerMobileBottomNav({
-  activeRouteId,
+  activeRouteId: activeRouteIdOverride,
   bottomInset,
   onGoLinkPress,
   webScrollContainerChild = false,
@@ -69,12 +74,19 @@ export function CustomerMobileBottomNav({
 }) {
   const tc = useCopy();
   const router = useRouter();
+  const pathname = usePathname();
+  const { callbackUrl } = useLocalSearchParams<{ callbackUrl?: string | string[] }>();
   const session = useMobileSessionSnapshot();
   const { isAuthed, ready } = useAuthGuardSession();
   const [goLinkSheetOpen, setGoLinkSheetOpen] = useState(false);
   const { colors, resolved } = useTheme();
   const surfaces = getThemeSurfaces(colors, resolved);
   const styles = useThemedStyles(createBottomNavStyles);
+  const activeRouteId = resolveBottomNavActiveRouteId({
+    activeRouteId: activeRouteIdOverride,
+    callbackUrl,
+    pathname,
+  });
 
   function handleBottomNavPress(href: string) {
     if (href === "/golink") {
@@ -119,26 +131,38 @@ export function CustomerMobileBottomNav({
         ]}
       >
         {filterHiddenBottomNavItems(webMobileBottomNavItems).map((item) => {
-          const active = getBottomNavRouteId(item.href) === activeRouteId;
+          const routeId = bottomNavRouteIdFromHref(item.href);
+          const active = routeId === activeRouteId;
           const emphasized = "emphasized" in item && item.emphasized;
           const comingSoon = isGoLinkComingSoonTab(item.href);
+          // Soft rect wash is for flat tabs only — Wallet FAB uses a circular ring (#992).
+          const showActivePill = active && !emphasized;
 
           return (
             <Pressable
               accessibilityRole="button"
-              accessibilityState={comingSoon ? { disabled: true } : undefined}
+              accessibilityState={{
+                disabled: comingSoon || undefined,
+                selected: active,
+              }}
+              // RN web often drops accessibilityState.selected → aria-selected; pin it (#992).
+              {...(Platform.OS === "web" ? { "aria-selected": active } : null)}
               disabled={comingSoon}
               key={item.label}
               onPress={comingSoon ? undefined : () => handleBottomNavPress(item.href)}
               style={StyleSheet.flatten([
                 styles.bottomNavItem,
                 emphasized ? styles.bottomNavItemEmphasized : null,
-                active ? styles.bottomNavItemActive : null,
+                showActivePill ? styles.bottomNavItemActive : null,
                 comingSoon ? { opacity: GOLINK_COMING_SOON_OPACITY } : null,
               ])}
             >
                 <View
-                  style={[styles.bottomNavIcon, emphasized ? styles.bottomNavIconEmphasized : null]}
+                  style={[
+                    styles.bottomNavIcon,
+                    emphasized ? styles.bottomNavIconEmphasized : null,
+                    emphasized && active ? styles.bottomNavIconEmphasizedActive : null,
+                  ]}
                 >
                   <BottomNavIcon
                     active={active}
@@ -156,7 +180,6 @@ export function CustomerMobileBottomNav({
                   numberOfLines={1}
                   style={[
                     styles.bottomNavLabel,
-                    emphasized ? styles.bottomNavLabelEmphasized : null,
                     active ? styles.bottomNavTextActive : null,
                   ]}
                 >
@@ -216,14 +239,6 @@ function BottomNavIcon({
   );
 }
 
-function getBottomNavRouteId(href: string): BottomNavRouteId {
-  if (href === "/") {
-    return "home";
-  }
-
-  return href.replace("/", "") as BottomNavRouteId;
-}
-
 function createBottomNavStyles(colors: ThemeColors) {
   return StyleSheet.create({
     bottomNavWrap: {
@@ -252,6 +267,7 @@ function createBottomNavStyles(colors: ThemeColors) {
       gap: spacing.xs,
       justifyContent: "center",
       minHeight: 62,
+      paddingHorizontal: 2,
     },
     bottomNavItemActive: {
       backgroundColor: colors.primarySoft,
@@ -265,13 +281,21 @@ function createBottomNavStyles(colors: ThemeColors) {
       justifyContent: "center",
       minWidth: 28,
     },
+    // Emphasize ≠ selected: neutral ring while inactive so the FAB never looks "on".
     bottomNavIconEmphasized: {
       backgroundColor: colors.primary,
-      borderColor: colors.primarySoft,
+      borderColor: colors.white,
       borderRadius: radii.chip,
-      borderWidth: 8,
+      borderWidth: 6,
       height: 64,
       width: 64,
+    },
+    // Selected Wallet: circular soft ring matching the FAB geometry (#992).
+    bottomNavIconEmphasizedActive: {
+      borderColor: colors.primarySoft,
+      borderWidth: 8,
+      height: 68,
+      width: 68,
     },
     bottomNavProfileAvatar: {
       // Circular crop is owned by ProfileAvatarImage — no borderRadius here.
@@ -283,13 +307,13 @@ function createBottomNavStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: typography.caption,
       fontWeight: typography.navLabelWeight,
-      maxWidth: 74,
-    },
-    bottomNavLabelEmphasized: {
-      color: colors.accent,
+      // Thai labels like กระเป๋าเงิน need more than 74px (#992).
+      maxWidth: 96,
+      textAlign: "center",
     },
     bottomNavTextActive: {
       color: colors.primaryDark,
+      fontWeight: "600",
     },
   });
 }

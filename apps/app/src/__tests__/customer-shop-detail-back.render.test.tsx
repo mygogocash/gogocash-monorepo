@@ -23,6 +23,7 @@ const canGoBackMock = vi.fn(() => true);
 vi.mock("expo-router", () => ({
   Link: ({ children }: { children?: ReactNode }) => createElement("a", {}, children),
   useLocalSearchParams: () => ({}),
+  usePathname: () => "/shop/demo",
   useRouter: () => ({
     back: backMock,
     canGoBack: canGoBackMock,

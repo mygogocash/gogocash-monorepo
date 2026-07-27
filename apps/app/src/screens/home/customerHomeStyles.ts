@@ -983,12 +983,13 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     gap: spacing.xs,
     justifyContent: "center",
     minHeight: 62,
+    paddingHorizontal: 2,
   },
   bottomNavItemActive: {
     backgroundColor: colors.primarySoft,
   },
   bottomNavItemEmphasized: {
-    marginTop: -22,
+    marginTop: -32,
   },
   bottomNavIcon: {
     alignItems: "center",
@@ -996,26 +997,32 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     justifyContent: "center",
     minWidth: 28,
   },
+  // Emphasize ≠ selected: neutral ring while inactive (#992).
   bottomNavIconEmphasized: {
     backgroundColor: colors.primary,
-    borderColor: colors.primarySoft,
+    borderColor: colors.white,
     borderRadius: radii.chip,
+    borderWidth: 6,
+    height: 64,
+    width: 64,
+  },
+  bottomNavIconEmphasizedActive: {
+    borderColor: colors.primarySoft,
     borderWidth: 8,
-    height: 72,
-    width: 72,
+    height: 68,
+    width: 68,
   },
   bottomNavLabel: {
     color: colors.muted,
     fontFamily: typography.family,
     fontSize: typography.caption,
     fontWeight: typography.navLabelWeight,
-    maxWidth: 74,
-  },
-  bottomNavLabelEmphasized: {
-    color: colors.accent,
+    maxWidth: 96,
+    textAlign: "center",
   },
   bottomNavTextActive: {
     color: colors.primaryDark,
+    fontWeight: "600",
   },
 });
 }
