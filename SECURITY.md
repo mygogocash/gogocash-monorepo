@@ -33,3 +33,14 @@ if needed, and coordinate disclosure after a fix or mitigation is ready.
 
 Repository-specific controls, security invariants, and the historical risk
 register are maintained in [`SECURITY_HARDENING.md`](SECURITY_HARDENING.md).
+
+### Local git hooks (only automated gates)
+
+| Hook | Blocks |
+| --- | --- |
+| `.githooks/pre-commit` | **gitleaks** on staged changes; **`‹‹…››` legal drafting placeholders** under `apps/` and `packages/` via `scripts/check-legal-placeholders.sh` (counsel drafts under `docs/legal/thai-alignment/` are exempt) |
+| `.githooks/pre-push` | Path-filtered typecheck / lint / tests / knip |
+
+There is no CI secret or placeholder scan behind these hooks — treat them as
+load-bearing. Bypass only with `git commit --no-verify` for a verified false
+positive.

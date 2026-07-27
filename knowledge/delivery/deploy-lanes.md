@@ -29,7 +29,7 @@ load-bearing:
 
 | Hook | Runs |
 | --- | --- |
-| `.githooks/pre-commit` | gitleaks secret scan (blocking) |
+| `.githooks/pre-commit` | gitleaks secret scan (blocking); `‹‹…››` legal-placeholder scan on staged `apps/` + `packages/` |
 | `.githooks/pre-push` | path-filtered typecheck / lint / tests / knip (+ a `.github/**` workflow-contract guard) |
 
 Both are bypassable with `--no-verify`.
