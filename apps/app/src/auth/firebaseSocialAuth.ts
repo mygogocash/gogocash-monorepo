@@ -95,9 +95,21 @@ function assertWebFirebaseReady(): void {
   }
 }
 
+export type SignInWithSocialProviderOptions = {
+  /**
+   * Native → browser handoff (`?nativeReturn=1`) runs inside a Chrome Custom
+   * Tab on Android. Popup auth is unreliable there; force the redirect +
+   * `getRedirectResult` resume path instead.
+   */
+  forceRedirect?: boolean;
+};
+
 /**
  * Complete a pending Firebase OAuth redirect on the app origin (#990).
  * Returns null when there is no pending result (normal cold open).
+ *
+ * Also recovers when `getRedirectResult` is null but Firebase already
+ * persisted `currentUser` (Custom Tab / storage edge cases after Google).
  */
 export async function completeFirebaseSocialRedirect(): Promise<{
   idToken: string;
@@ -109,24 +121,34 @@ export async function completeFirebaseSocialRedirect(): Promise<{
     return null;
   }
 
-  const result = await getRedirectResult(getClientAuth());
-  if (!result?.user) {
-    return null;
+  const auth = getClientAuth();
+  const result = await getRedirectResult(auth);
+  if (result?.user) {
+    const idToken = await result.user.getIdToken();
+    return { idToken };
   }
-  const idToken = await result.user.getIdToken();
-  return { idToken };
+
+  const currentUser = auth.currentUser;
+  if (currentUser) {
+    const idToken = await currentUser.getIdToken();
+    return { idToken };
+  }
+
+  return null;
 }
 
 /** Firebase OAuth — Expo web only; native uses provider SDKs / browser handoff. */
 export async function signInWithSocialProvider(
   providerId: FirebaseSocialProviderId,
+  options: SignInWithSocialProviderOptions = {},
 ): Promise<{ idToken: string }> {
   assertWebFirebaseReady();
 
   const provider = createSocialAuthProvider(providerId);
   const auth = getClientAuth();
+  const preferRedirect = options.forceRedirect === true || shouldPreferFirebaseRedirect();
 
-  if (shouldPreferFirebaseRedirect()) {
+  if (preferRedirect) {
     await signInWithRedirect(auth, provider);
     throw new FirebaseSocialRedirectStartedError();
   }
