@@ -54,6 +54,16 @@ COPY package.json ./
 COPY apps/api/package.json ./apps/api/package.json
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/apps/api/node_modules ./apps/api/node_modules
+# @react-email/render is hoisted to /app/node_modules and resolves `react` from
+# THERE — not from apps/api/node_modules. npm workspaces often nest react under
+# the api package only; without a root copy, boot dies with MODULE_NOT_FOUND
+# before /health can bind (seen after #1005 lockfile reshuffle).
+RUN if [ ! -e /app/node_modules/react ] && [ -e /app/apps/api/node_modules/react ]; then \
+      ln -s ../apps/api/node_modules/react /app/node_modules/react; \
+    fi \
+ && if [ ! -e /app/node_modules/react-dom ] && [ -e /app/apps/api/node_modules/react-dom ]; then \
+      ln -s ../apps/api/node_modules/react-dom /app/node_modules/react-dom; \
+    fi
 
 # npm links workspace dependencies from node_modules/@gogocash/* into packages/.
 # Analytics imports EVENT_ROUTING_POLICY at runtime, so the target directory must

@@ -1,0 +1,43 @@
+// Contract: API runtime can resolve `react` for @react-email/render.
+//
+// After #1005 the lockfile nested react under apps/api/node_modules while
+// @react-email/render stayed at the root. Node resolves peers from the
+// requiring package's walk — boot crashed with MODULE_NOT_FOUND before
+// /health bound. Root package.json must hoist react (+ react-dom), and the
+// API Dockerfile keeps a symlink fallback if npm nests again.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+test("root package.json > declares react + react-dom for API react-email peers", () => {
+  const pkg = JSON.parse(readFileSync(resolve(repoRoot, "package.json"), "utf8"));
+  assert.equal(pkg.dependencies?.react, "19.2.8");
+  assert.equal(pkg.dependencies?.["react-dom"], "19.2.8");
+});
+
+test("lockfile > hoists react to node_modules/react", () => {
+  const lock = JSON.parse(readFileSync(resolve(repoRoot, "package-lock.json"), "utf8"));
+  assert.ok(
+    lock.packages?.["node_modules/react"]?.version,
+    "react must be hoisted to root node_modules for @react-email/render",
+  );
+});
+
+test("API Dockerfile > keeps symlink fallback when react is nested under apps/api", () => {
+  const dockerfile = readFileSync(resolve(repoRoot, "apps/api/Dockerfile"), "utf8");
+  assert.match(dockerfile, /ln -s \.\.\/apps\/api\/node_modules\/react/);
+  assert.match(dockerfile, /@react-email\/render/);
+});
+
+test("admin package.json > keeps FullCalendar on v6 (v7 needs temporal-polyfill)", () => {
+  const pkg = JSON.parse(
+    readFileSync(resolve(repoRoot, "apps/admin/package.json"), "utf8"),
+  );
+  assert.match(String(pkg.dependencies["@fullcalendar/core"]), /^[\^~]?6\./);
+  assert.match(String(pkg.dependencies["@fullcalendar/react"]), /^[\^~]?6\./);
+  assert.match(String(pkg.dependencies.apexcharts), /^[\^~]?5\./);
+});

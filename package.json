@@ -43,8 +43,12 @@
     "promote:preview": "bash scripts/promote.sh preview",
     "promote:production": "bash scripts/promote.sh production",
     "promote:check": "bash scripts/promote.sh all --dry-run",
-    "test:delivery-scripts": "node --test scripts/promote.test.mjs scripts/railway-apply-secrets.test.mjs",
+    "test:delivery-scripts": "node --test scripts/promote.test.mjs scripts/railway-apply-secrets.test.mjs scripts/api-react-email-hoist.test.mjs",
     "test:ci-workflows": "node --test scripts/ci-workflows.test.mjs"
+  },
+  "dependencies": {
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
   },
   "devDependencies": {
     "@mui/material": "^9.2.0",

@@ -144,7 +144,15 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
                   tickFormatter={(d) => formatMonthYear(d)}
                 />
                 <YAxis tick={{ fontSize: 10 }} />
-                <Tooltip labelFormatter={(d) => formatMonthYear(d)} />
+                <Tooltip
+                  labelFormatter={(d) =>
+                    formatMonthYear(
+                      typeof d === "string" || typeof d === "number" || d instanceof Date
+                        ? d
+                        : undefined,
+                    )
+                  }
+                />
                 <Line
                   type="monotone"
                   dataKey="score"
