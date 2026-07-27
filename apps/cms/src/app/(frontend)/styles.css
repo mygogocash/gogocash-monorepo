@@ -19,7 +19,11 @@
   --white: #ffffff;
   --shadow-sm: 0 8px 28px rgba(18, 76, 61, 0.07);
   --shadow-lg: 0 22px 60px rgba(18, 76, 61, 0.12);
-  --shell: 1280px;
+  /* brandShellLayout — 1:1 with Expo CustomerDesktopHeader (1440 + 120/56) */
+  --shell: 1440px;
+  --shell-pad-max: 120px;
+  --shell-pad-min: 56px;
+  --shell-pad: var(--shell-pad-max);
 }
 
 :root[data-theme='dark'] {
@@ -118,8 +122,16 @@ img {
 .site-shell,
 .header-shell,
 .footer-shell {
-  width: min(var(--shell), calc(100% - 3rem));
+  box-sizing: border-box;
+  width: min(var(--shell), 100%);
   margin-inline: auto;
+  padding-inline: var(--shell-pad);
+}
+
+@media (max-width: 1199.98px) {
+  :root {
+    --shell-pad: var(--shell-pad-min);
+  }
 }
 
 .eyebrow {
@@ -1422,6 +1434,7 @@ img {
   .header-shell,
   .footer-shell {
     width: min(100% - 2rem, 820px);
+    padding-inline: 0;
   }
 
   .desktop-header {

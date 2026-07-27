@@ -105,6 +105,14 @@ describe("@gogocash/brand-shell", () => {
     expect(brandBreakpoints.wide).toBe(1440);
   });
 
+  it("brandShellLayout > given desktop chrome > then matches Expo mobileShellLayout header metrics", async () => {
+    const { brandShellLayout } = await import("../tokens");
+    expect(brandShellLayout.contentMaxWidth).toBe(1440);
+    expect(brandShellLayout.headerPaddingMax).toBe(120);
+    expect(brandShellLayout.headerPaddingMin).toBe(56);
+    expect(brandShellLayout.headerPaddingWideBreakpoint).toBe(1200);
+  });
+
   it("resolveBrandDestination > given currentOrigin matching destination origin > then returns root-relative path", () => {
     const customerConfig = {
       environment: "production" as const,

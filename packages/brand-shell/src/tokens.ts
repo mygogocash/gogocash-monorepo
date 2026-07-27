@@ -102,6 +102,19 @@ export const brandBreakpoints = {
 } as const;
 
 /**
+ * Shared desktop chrome metrics — Learn CSS and Expo CustomerDesktopHeader
+ * must stay 1:1 so logo / search / actions share the same left edge across hosts.
+ */
+export const brandShellLayout = {
+  contentMaxWidth: 1440,
+  /** Horizontal pad when viewport >= headerPaddingWideBreakpoint */
+  headerPaddingMax: 120,
+  /** Horizontal pad for desktop band below headerPaddingWideBreakpoint */
+  headerPaddingMin: 56,
+  headerPaddingWideBreakpoint: 1200,
+} as const;
+
+/**
  * Logical asset IDs are stable across renderers. `sourceHints` are intentionally
  * non-authoritative: Expo can require() its bundled PNG while Next can provide a
  * public/CDN asset without importing framework-specific modules into this package.
@@ -146,4 +159,5 @@ export const brandTokens = {
   spacing: brandSpacing,
   radii: brandRadii,
   breakpoints: brandBreakpoints,
+  shellLayout: brandShellLayout,
 } as const;
