@@ -8,6 +8,11 @@ import {
 import { emailAuthErrorCopy, type EmailAuthErrorKind } from "@mobile/auth/emailAuthErrorKind";
 import { completeFirebaseSocialRedirect } from "@mobile/auth/firebaseSocialAuth";
 import {
+  clearNativeReturnAutoStarted,
+  markNativeReturnAutoStarted,
+  readNativeReturnAutoStarted,
+} from "@mobile/auth/nativeReturnOAuthGuard";
+import {
   trackCompleteRegistration,
   trackLoginFailed,
   trackSignupStarted,
@@ -840,6 +845,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         accessToken,
         apiUrl: env.apiUrl,
       });
+      if (isBrowserSocialProviderId(requestedSocialProviderId)) {
+        clearNativeReturnAutoStarted(requestedSocialProviderId);
+      }
       if (typeof window !== "undefined") {
         window.location.href = buildNativeAuthCallbackDeepLink({
           callbackUrl: postLoginPathForSession(session),
@@ -1138,10 +1146,11 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
   const socialSignInDisabled = authOperationBusy;
 
-  // #990 — complete Firebase OAuth redirect on the app origin (iOS Safari).
-  // Static import (not dynamic) so this mount effect does not race the social
-  // tap path's `await import("@mobile/auth/firebaseSocialAuth")`.
-  // Runs before nativeReturn auto-start so a pending redirect result wins.
+  // #990 + nativeReturn handoff — MUST be one ordered effect.
+  // Returning from Google to `/login?provider=google&nativeReturn=1` used to
+  // auto-start OAuth in a sibling effect while `getRedirectResult` was still
+  // pending, which discarded the token / started a second Google trip (loop).
+  // Resume first; only auto-start when there is no pending redirect result.
   useEffect(() => {
     if (Platform.OS !== "web" || !liveAuth) {
       return;
@@ -1152,71 +1161,64 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     firebaseRedirectResumeRef.current = true;
 
     void (async () => {
+      const busyProviderId = isBrowserSocialProviderId(requestedSocialProviderId)
+        ? requestedSocialProviderId
+        : "google";
       try {
         const pending = await completeFirebaseSocialRedirect();
-        if (!pending?.idToken) {
+        if (pending?.idToken) {
+          if (isAuthOperationInFlight()) {
+            return;
+          }
+          authOperationInFlightRef.current = true;
+          setSocialBusyProviderId(busyProviderId);
+          try {
+            const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
+            const session = await exchangeFirebaseIdToken({
+              apiUrl: env.apiUrl,
+              country: selectedCountry.code,
+              idToken: pending.idToken,
+              intent: mode,
+            });
+            await completeSocialSession(session);
+          } finally {
+            authOperationInFlightRef.current = false;
+            setSocialBusyProviderId(null);
+          }
           return;
         }
-        if (isAuthOperationInFlight()) {
+
+        if (!nativeReturnRequested || nativeReturnAutoStartedRef.current) {
           return;
         }
-        authOperationInFlightRef.current = true;
-        setSocialBusyProviderId("google");
-        try {
-          const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
-          const session = await exchangeFirebaseIdToken({
-            apiUrl: env.apiUrl,
-            country: selectedCountry.code,
-            idToken: pending.idToken,
-            intent: mode,
-          });
-          await completeSocialSession(session);
-        } finally {
-          authOperationInFlightRef.current = false;
-          setSocialBusyProviderId(null);
+        if (!isBrowserSocialProviderId(requestedSocialProviderId)) {
+          return;
         }
+        // Prior auto-start in this tab already left for Google — do not loop.
+        if (readNativeReturnAutoStarted(requestedSocialProviderId)) {
+          return;
+        }
+        const provider = authSocialProviders.find(
+          (entry) => entry.id === requestedSocialProviderId,
+        );
+        if (!provider) {
+          return;
+        }
+        nativeReturnAutoStartedRef.current = true;
+        markNativeReturnAutoStarted(requestedSocialProviderId);
+        handleSocialSignIn(provider);
       } catch (error) {
         const kind = toSendErrorKind(error);
         toastCtx?.show(tc(sendErrorCopy[kind]));
-        emitLoginFailed("google", kind);
+        emitLoginFailed(busyProviderId, kind);
         haptics.error();
         authOperationInFlightRef.current = false;
         setSocialBusyProviderId(null);
       }
     })();
-    // Once on mount for redirect resume; session helpers close over this render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- firebase redirect resume
-  }, [liveAuth]);
-
-  // Deep-link entry from the native app: /login?provider=google&nativeReturn=1
-  // auto-starts the matching social flow once the screen mounts.
-  useEffect(() => {
-    if (Platform.OS !== "web" || !nativeReturnRequested || !liveAuth) {
-      return;
-    }
-    if (nativeReturnAutoStartedRef.current) {
-      return;
-    }
-    if (!isBrowserSocialProviderId(requestedSocialProviderId)) {
-      return;
-    }
-    const provider = authSocialProviders.find(
-      (entry) => entry.id === requestedSocialProviderId,
-    );
-    if (!provider) {
-      return;
-    }
-    nativeReturnAutoStartedRef.current = true;
-    handleSocialSignIn(provider);
-    // Intentionally once-on-mount for the deep-link entry; handleSocialSignIn
-    // closes over the latest callback / country for this render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- nativeReturn auto-start
-  }, [
-    authSocialProviders,
-    liveAuth,
-    nativeReturnRequested,
-    requestedSocialProviderId,
-  ]);
+    // Once on mount for redirect resume + optional nativeReturn auto-start.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ordered oauth resume
+  }, [liveAuth, nativeReturnRequested, requestedSocialProviderId, authSocialProviders]);
 
   // Shared by the phone and email forms — consent is one screen-level state.
   const privacyConsentRow = (

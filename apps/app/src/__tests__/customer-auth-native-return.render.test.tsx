@@ -91,6 +91,7 @@ describe("CustomerAuthScreen — nativeReturn web handoff", () => {
       code: "a".repeat(64),
       state: "b".repeat(32),
     });
+    sessionStorage.clear();
 
     Object.defineProperty(window, "location", {
       configurable: true,
@@ -101,6 +102,7 @@ describe("CustomerAuthScreen — nativeReturn web handoff", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    sessionStorage.clear();
     Object.defineProperty(window, "location", {
       configurable: true,
       value: originalLocation,
@@ -128,6 +130,59 @@ describe("CustomerAuthScreen — nativeReturn web handoff", () => {
     });
     expect(routerReplace).not.toHaveBeenCalled();
     expect(screen.queryByText("Coming soon")).toBeNull();
+  });
+
+  it("web > given nativeReturn=1 and a pending Firebase redirect > resumes that result and never auto-starts Google again", async () => {
+    // Staging loop: return from Google lands on /login?provider=google&nativeReturn=1.
+    // Auto-start used to race getRedirectResult and kick off a second OAuth.
+    let resolveRedirect: (value: { idToken: string } | null) => void = () => undefined;
+    completeFirebaseSocialRedirect.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveRedirect = resolve;
+        }),
+    );
+
+    render(
+      createElement(ToastProvider, {}, createElement(CustomerAuthScreen, { mode: "login" })),
+    );
+
+    // While redirect resume is in flight, nativeReturn must not start another OAuth.
+    await waitFor(() => {
+      expect(completeFirebaseSocialRedirect).toHaveBeenCalled();
+    });
+    expect(signInWithSocialProvider).not.toHaveBeenCalled();
+
+    resolveRedirect({ idToken: "redirect-id-token" });
+
+    await waitFor(() => {
+      expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
+        apiUrl: "https://api-staging.gogocash.co",
+        country: "TH",
+        idToken: "redirect-id-token",
+        intent: "login",
+      });
+    });
+    await waitFor(() => {
+      expect(window.location.href).toContain("gogocash://auth/callback?code=");
+    });
+    expect(signInWithSocialProvider).not.toHaveBeenCalled();
+  });
+
+  it("web > given nativeReturn=1 after a prior auto-start in this tab > does not restart Google when redirect resume is empty", async () => {
+    sessionStorage.setItem("gogocash.nativeReturn.autoStarted.google", "1");
+    completeFirebaseSocialRedirect.mockResolvedValue(null);
+
+    render(
+      createElement(ToastProvider, {}, createElement(CustomerAuthScreen, { mode: "login" })),
+    );
+
+    await waitFor(() => {
+      expect(completeFirebaseSocialRedirect).toHaveBeenCalled();
+    });
+    // Give the ordered effect a tick — must stay idle for a manual tap.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(signInWithSocialProvider).not.toHaveBeenCalled();
   });
 
   it("web > given nativeReturn without auto provider > tapping Google still deep-links after success", async () => {
