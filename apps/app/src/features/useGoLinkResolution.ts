@@ -6,7 +6,11 @@ import {
   trackAffiliateLinkFailed,
   trackAffiliateLinkOpened,
 } from "@mobile/analytics/events";
-import { mintUserTrackingLink } from "@mobile/api/affiliateDeeplink";
+import {
+  appendUserAffSub,
+  mintUserTrackingLink,
+  registerXtraClick,
+} from "@mobile/api/affiliateDeeplink";
 import {
   fetchGoLinkPreview,
   type GoLinkProductPreview,
@@ -16,9 +20,14 @@ import { getMobileEnv } from "@mobile/config/env";
 import {
   buildGoLinkCatalogQuery,
   buildGoLinkTrackingUrl,
+  buildGoLinkXtraShopQuery,
   goLinkBrandTokenFromUrl,
+  mapXtraShopToGoLinkOffer,
   matchGoLinkOffer,
+  parseShopeeShopIdFromUrl,
+  shouldLookupGoLinkXtraShop,
   type GoLinkOfferLike,
+  type GoLinkXtraShopRow,
 } from "@mobile/features/golinkResolve";
 import { useRegion } from "@mobile/i18n/LocaleProvider";
 
@@ -50,6 +59,10 @@ const EMPTY_PRODUCT_PREVIEW: GoLinkProductPreview = {
  *
  * Product OG preview (#255/#258) loads in parallel after a merchant match and
  * degrades silently to merchant-only when the preview endpoint fails.
+ *
+ * For Shopee TH product URLs with an embedded shopId, prefer an Involve
+ * Commission Xtra shop (boosted rate + pre-minted trackingLink) over the
+ * parent Shopee catalog offer.
  */
 export function useGoLinkResolution(open: boolean, href: string): {
   live: boolean;
@@ -84,12 +97,44 @@ export function useGoLinkResolution(open: boolean, href: string): {
           }
           return;
         }
-        const params = buildGoLinkCatalogQuery({ brandToken, region });
-        const response = await fetch(`${env.apiUrl}/offer?${params.toString()}`, {
-          headers: { Accept: "application/json" },
+
+        const catalogParams = buildGoLinkCatalogQuery({ brandToken, region });
+        const catalogPromise = fetch(
+          `${env.apiUrl}/offer?${catalogParams.toString()}`,
+          { headers: { Accept: "application/json" } },
+        ).then(async (response) => {
+          const payload = (await response.json()) as { data?: GoLinkOfferLike[] };
+          return payload?.data ?? [];
         });
-        const payload = (await response.json()) as { data?: GoLinkOfferLike[] };
-        const offer = matchGoLinkOffer(href, payload?.data ?? []);
+
+        let xtraPromise: Promise<GoLinkXtraShopRow | null> = Promise.resolve(null);
+        const shopId = parseShopeeShopIdFromUrl(href);
+        if (
+          shopId &&
+          shouldLookupGoLinkXtraShop({ brandToken, region })
+        ) {
+          const xtraParams = buildGoLinkXtraShopQuery({ shopId });
+          xtraPromise = fetch(
+            `${env.apiUrl}/explore/shops?${xtraParams.toString()}`,
+            { headers: { Accept: "application/json" } },
+          )
+            .then(async (response) => {
+              if (!response.ok) return null;
+              const payload = (await response.json()) as {
+                data?: GoLinkXtraShopRow[];
+              };
+              return payload?.data?.[0] ?? null;
+            })
+            .catch(() => null);
+        }
+
+        const [offers, xtraRow] = await Promise.all([catalogPromise, xtraPromise]);
+        const parentOffer = matchGoLinkOffer(href, offers);
+        const xtraOffer = xtraRow
+          ? mapXtraShopToGoLinkOffer(xtraRow, parentOffer)
+          : null;
+        const offer = xtraOffer ?? parentOffer;
+
         if (active) {
           setMatch({ offer, status: offer ? "matched" : "unmatched" });
         }
@@ -120,19 +165,87 @@ export function useGoLinkResolution(open: boolean, href: string): {
 }
 
 /**
- * Per-user, product-targeted Shop Now: mints an aff_sub=user_id:<id> tracking
- * link (same endpoint production web uses) and appends the pasted product URL
- * as the Involve `url` deeplink param. Any failure falls back to the offer's
- * raw tracking link — the shopper is never dead-ended; only attribution
- * degrades.
+ * Per-user, product-targeted Shop Now.
+ *
+ * Catalog path: mint aff_sub via create-affiliate, then append the pasted
+ * product URL as Involve's `url` param.
+ *
+ * Xtra path (#711): reuse the pre-minted shop trackingLink + appendUserAffSub
+ * (no /deeplink/generate), register the click for postback attribution, then
+ * append the product URL. Mint failures fall back to the raw tracking link —
+ * losing attribution is bad, but losing the sale is worse.
  */
 export async function openGoLinkTracked(
   offer: GoLinkOfferLike,
   pastedUrl: string,
-  { accessToken, apiUrl }: { accessToken: string | undefined; apiUrl: string },
+  {
+    accessToken,
+    apiUrl,
+    userId,
+  }: {
+    accessToken: string | undefined;
+    apiUrl: string;
+    userId?: string | null;
+  },
 ): Promise<void> {
   const brandId = goLinkBrandId(offer);
   const openStartedAt = Date.now();
+
+  if (offer.isXtra && offer.tracking_link) {
+    const mintStartedAt = Date.now();
+    const attributed = appendUserAffSub(offer.tracking_link, userId);
+    trackAffiliateDeeplinkGenerated(null, {
+      brandId,
+      offerId: offer.offer_id,
+      merchantId: offer.merchant_id,
+      linkType: "xtra_aff_sub",
+      generationMs: Date.now() - mintStartedAt,
+      sourceFlow: "golink",
+    });
+    // Fire-and-forget: never block the merchant redirect on bookkeeping.
+    void registerXtraClick({
+      accessToken,
+      apiUrl,
+      offerId: offer.offer_id,
+    }).then((recorded) => {
+      if (!recorded) {
+        void import("@mobile/observability/client")
+          .then(({ captureHandledException }) =>
+            captureHandledException(new Error("xtra_click_register_failed"), {
+              offerId: offer.offer_id,
+              sourceFlow: "golink",
+            }),
+          )
+          .catch(() => undefined);
+      }
+    });
+    const target = buildGoLinkTrackingUrl(attributed, pastedUrl);
+    const safeTarget = safeHttpUrl(target);
+    if (!safeTarget) {
+      trackAffiliateLinkFailed(null, {
+        brandId,
+        failureStage: "open",
+        failureReason: "invalid_url",
+      });
+      return;
+    }
+    try {
+      await Linking.openURL(safeTarget);
+      trackAffiliateLinkOpened(null, {
+        brandId,
+        openMethod: "external",
+        timeToOpenMs: Date.now() - openStartedAt,
+      });
+    } catch {
+      trackAffiliateLinkFailed(null, {
+        brandId,
+        failureStage: "open",
+        failureReason: "open_url_failed",
+      });
+    }
+    return;
+  }
+
   const fallback = buildGoLinkTrackingUrl(offer.tracking_link ?? "", pastedUrl);
   const mintStartedAt = Date.now();
   const minted = await mintUserTrackingLink({

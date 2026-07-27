@@ -207,6 +207,7 @@ export function CustomerGoLinkScreen({
       accessToken:
         typeof session?.access_token === "string" ? session.access_token : undefined,
       apiUrl: env.apiUrl,
+      userId: typeof session?._id === "string" ? session._id : undefined,
     });
   const dismissGoLink = useCallback(() => {
     if (onClose) {

@@ -24,6 +24,18 @@ export type GoLinkOfferLike = {
   logo_desktop?: string;
   disabled?: boolean;
   status?: string;
+  /** Involve Commission Xtra shop — pre-minted trackingLink + aff_sub, no mint. */
+  isXtra?: boolean;
+};
+
+/** Display-safe row from GET /explore/shops (Involve Shopee Xtra). */
+export type GoLinkXtraShopRow = {
+  shopId?: number;
+  shopName?: string;
+  cashbackRate?: number;
+  trackingLink?: string;
+  offerId?: string | null;
+  parentOfferName?: string;
 };
 
 // Short-link / regional domains that don't contain the brand token verbatim.
@@ -209,4 +221,108 @@ export function buildGoLinkTrackingUrl(trackingLink: string, pastedUrl: string):
   }
   const separator = trackingLink.includes("?") ? "&" : "?";
   return `${trackingLink}${separator}url=${encodeURIComponent(pastedUrl)}`;
+}
+
+/**
+ * Shopee product URLs embed `i.{shopId}.{itemId}` (or `/product/{shopId}/{itemId}`).
+ * That shopId is the Involve Xtra dedupe key — short links have no id until expand.
+ */
+export function parseShopeeShopIdFromUrl(pastedUrl: string): string | null {
+  const host = parseHost(pastedUrl);
+  if (!host || goLinkBrandToken(host) !== "shopee") {
+    return null;
+  }
+  let pathname = "";
+  for (const candidate of [pastedUrl.trim(), `https://${pastedUrl.trim()}`]) {
+    try {
+      pathname = new URL(candidate).pathname;
+      break;
+    } catch {
+      // try next candidate
+    }
+  }
+  if (!pathname) {
+    return null;
+  }
+  const dotted = pathname.match(/(?:^|\/|-)i\.(\d+)\.(\d+)/i);
+  if (dotted?.[1]) {
+    return dotted[1];
+  }
+  const productPath = pathname.match(/\/product\/(\d+)\/(\d+)/i);
+  if (productPath?.[1]) {
+    return productPath[1];
+  }
+  return null;
+}
+
+/**
+ * Xtra inventory is Shopee Thailand only in v1 (`involve_shops.country = Thailand`).
+ * Non-Shopee brands and other regions fall through to the parent catalog mint.
+ */
+export function shouldLookupGoLinkXtraShop(options: {
+  readonly brandToken: string | null;
+  readonly region?: string | null;
+}): boolean {
+  if (options.brandToken !== "shopee") {
+    return false;
+  }
+  const code = (options.region ?? "TH").trim().toUpperCase();
+  return code === "TH";
+}
+
+/** Exact shopId lookup against GET /explore/shops (Involve country label). */
+export function buildGoLinkXtraShopQuery(options: {
+  readonly shopId: string | number;
+}): URLSearchParams {
+  return new URLSearchParams({
+    shopId: String(options.shopId),
+    limit: "1",
+    page: "1",
+    country: "Thailand",
+  });
+}
+
+/**
+ * Map an Xtra shop row onto the GoLink offer shape.
+ *
+ * `cashbackRate` is a fraction (0.7147 → 71.47); catalog `commission_store` is
+ * already percent-like (0.29 → "0.29%"), so we store the display percent number
+ * for `goLinkCashbackLabel`. Parent catalog ids feed `registerXtraClick`.
+ */
+export function mapXtraShopToGoLinkOffer(
+  row: GoLinkXtraShopRow,
+  parentOffer?: GoLinkOfferLike | null,
+): GoLinkOfferLike | null {
+  const trackingLink = row.trackingLink?.trim();
+  const shopName = row.shopName?.trim();
+  const rate = row.cashbackRate;
+  if (
+    !trackingLink ||
+    !shopName ||
+    rate == null ||
+    !Number.isFinite(rate) ||
+    rate <= 0
+  ) {
+    return null;
+  }
+  const commissionStore = Number((rate * 100).toFixed(2));
+  const mongoId =
+    typeof row.offerId === "string" && row.offerId.trim()
+      ? row.offerId.trim()
+      : parentOffer?._id;
+  return {
+    _id: mongoId,
+    offer_id: parentOffer?.offer_id,
+    merchant_id: parentOffer?.merchant_id,
+    offer_name: parentOffer?.offer_name ?? row.parentOfferName,
+    offer_name_display: shopName,
+    lookup_value: parentOffer?.lookup_value,
+    tracking_link: trackingLink,
+    commission_store: commissionStore,
+    logo: parentOffer?.logo,
+    logo_circle: parentOffer?.logo_circle,
+    logo_mobile: parentOffer?.logo_mobile,
+    logo_desktop: parentOffer?.logo_desktop,
+    isXtra: true,
+  };
 }
