@@ -46,12 +46,12 @@
     "@gogocash/analytics-schema": "0.1.0",
     "@gogocash/brand-shell": "0.1.0",
     "@gogocash/i18n": "0.1.0",
-    "@react-native-async-storage/async-storage": "2.2.0",
+    "@react-native-async-storage/async-storage": "3.1.1",
     "@react-native-community/datetimepicker": "9.1.0",
     "@react-native-firebase/app": "^25.1.0",
     "@react-native-firebase/auth": "^25.1.0",
     "@react-native-google-signin/google-signin": "^16.1.2",
-    "@sentry/react-native": "~7.11.0",
+    "@sentry/react-native": "~8.20.0",
     "@shopify/flash-list": "2.3.2",
     "@tanstack/react-query": "5.101.4",
     "expo": "^57.0.8",
@@ -89,14 +89,14 @@
     "@playwright/test": "^1.62.0",
     "@testing-library/react": "^16.3.2",
     "@testing-library/react-native": "14.0.1",
-    "@types/node": "^24.13.3",
+    "@types/node": "^26.1.1",
     "@types/react": "*",
     "@vitest/coverage-v8": "^4.1.9",
     "babel-preset-expo": "~57.0.0",
     "happy-dom": "^20.11.1",
     "react-test-renderer": "19.2.8",
     "typescript": "^7.0.2",
-    "vitest": "^4.1.9"
+    "vitest": "^4.1.10"
   },
   "expo": {
     "install": {
