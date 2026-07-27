@@ -17,6 +17,11 @@
 # Disable entirely:                                  git config --unset core.hooksPath
 set -eu
 
+ROOT=$(git rev-parse --show-toplevel)
+# Thai-legal drafting markers — must not reach apps/ or packages/ (docs drafts exempt).
+# See docs/legal/thai-alignment/EPIC.md and scripts/check-legal-placeholders.sh.
+sh "$ROOT/scripts/check-legal-placeholders.sh"
+
 if ! command -v gitleaks >/dev/null 2>&1; then
   printf '\033[31m[pre-commit] gitleaks not found — commit blocked.\033[0m\n' >&2
   printf '[pre-commit] This is the ONLY secret scan left; there is no CI behind it.\n' >&2
