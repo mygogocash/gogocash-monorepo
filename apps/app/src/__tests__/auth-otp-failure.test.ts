@@ -2,7 +2,12 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { isOtpCodeError } from "@mobile/auth/authSendErrorKind";
+import {
+  isOtpCodeError,
+  isOtpCodeExpiredError,
+  isOtpInvalidCodeError,
+} from "@mobile/auth/authSendErrorKind";
+import { webAuthPage } from "@mobile/design/webDesignParity";
 import { translateCopy } from "@mobile/i18n/messages";
 import { authSendErrorMessages, toastErrorMessages } from "@mobile/i18n/toastMessages";
 
@@ -22,6 +27,17 @@ describe("isOtpCodeError", () => {
     ]) {
       expect(isOtpCodeError(Object.assign(new Error("bad code"), { code }))).toBe(true);
     }
+  });
+
+  it("given invalid vs expired Firebase codes > then expired is not blamed as a typo", () => {
+    const expired = Object.assign(new Error("expired"), { code: "auth/code-expired" });
+    const invalid = Object.assign(new Error("bad"), {
+      code: "auth/invalid-verification-code",
+    });
+    expect(isOtpCodeExpiredError(expired)).toBe(true);
+    expect(isOtpInvalidCodeError(expired)).toBe(false);
+    expect(isOtpInvalidCodeError(invalid)).toBe(true);
+    expect(isOtpCodeExpiredError(invalid)).toBe(false);
   });
 
   it("given non-code failures > then they never blame the entered code", () => {
@@ -48,11 +64,22 @@ describe("OTP failure handling (source signals)", () => {
   });
 
   it("only classified code errors show the code-incorrect copy; other failures show the sign-in failure copy", () => {
-    expect(authSource).toContain("isOtpCodeError(");
+    expect(authSource).toContain("isOtpInvalidCodeError(");
+    expect(authSource).toContain("isOtpCodeExpiredError(");
     expect(authSource).toContain("otpFailure");
     expect(authSource).toContain("toastErrorMessages.signInFailed");
     // The old undifferentiated boolean is gone.
     expect(authSource).not.toContain("setOtpError(");
+  });
+
+  it("PhoneOtpBoxes > enables iOS/Android/web SMS autofill and auto-submits a full 6-digit code", () => {
+    // Without these, iOS never offers the Messages OTP bar and Android SMS
+    // Retriever will not autofill — users mistype and see "incorrect OTP".
+    expect(authSource).toContain('textContentType="oneTimeCode"');
+    expect(authSource).toContain('autoComplete="one-time-code"');
+    expect(authSource).toContain("autoSubmitPhoneOtp");
+    expect(webAuthPage.otp.expiredAria).toMatch(/expired/i);
+    expect(authSource).toContain("webAuthPage.otp.expiredAria");
   });
 });
 

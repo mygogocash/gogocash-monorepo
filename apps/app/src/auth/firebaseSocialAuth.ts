@@ -43,6 +43,10 @@ export function isFirebaseSocialProviderId(id: string): id is FirebaseSocialProv
  * Firebase's `*.firebaseapp.com` helper. Popup often falls through to a full
  * redirect there and then dies with "missing initial state" (#990). Prefer an
  * explicit redirect + `getRedirectResult` resume on the app origin instead.
+ *
+ * Android Chrome mobile has the same class of failure for Facebook/Google
+ * popups (Custom Tab / third-party cookie partitioning) — prefer redirect
+ * there too (Seeker + Android Chrome, 2026-07-27).
  */
 export function shouldPreferFirebaseRedirect(
   userAgent: string = typeof navigator !== "undefined" ? navigator.userAgent : "",
@@ -53,6 +57,10 @@ export function shouldPreferFirebaseRedirect(
   }
   // iPadOS 13+ desktop UA with touch.
   if (/Macintosh/i.test(userAgent) && maxTouchPoints > 1) {
+    return true;
+  }
+  // Android phones (Mobile token). Tablets without Mobile keep popup.
+  if (/Android/i.test(userAgent) && /Mobile/i.test(userAgent)) {
     return true;
   }
   return false;

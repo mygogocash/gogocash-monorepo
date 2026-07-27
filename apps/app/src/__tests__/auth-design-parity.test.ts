@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { webAuthPage } from "@mobile/design/webDesignParity";
+import { mobileShellLayout, webAuthPage } from "@mobile/design/webDesignParity";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -233,13 +233,14 @@ describe("Expo auth design parity", () => {
       'tc(usesMobileFormLayout ? "Use email instead" : "Sign in with email")',
     );
     expect(authFile).toContain("<CustomerCookieConsentBanner isDesktop={isDesktopShell} />");
-    // Founder 2026-07-13: the social grid sat flush against the card edge and
-    // the floating bottom nav. The page clears the nav like sibling detail
-    // screens (clearance + 24) and the card keeps inner bottom breathing room.
+    // Founder 2026-07-27 (Seeker): clearance + 24 still left Facebook/LINE under
+    // the Wallet FAB. Auth needs clearance + FAB overhang so the social grid
+    // stays fully tappable above the floating nav.
     expectStyleBlock(authFile, "pageAuthMobile", [
-      "paddingBottom: mobileShellLayout.bottomNavClearance + 24",
+      "paddingBottom: mobileShellLayout.bottomNavClearance + mobileShellLayout.authSocialFabClearance",
       "paddingHorizontal: 20",
     ]);
+    expect(mobileShellLayout.authSocialFabClearance).toBeGreaterThanOrEqual(96);
     expectStyleBlock(authFile, "cardMobile", [
       "backgroundColor: colors.background",
       "borderRadius: 0",

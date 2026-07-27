@@ -70,6 +70,22 @@ describe("shouldPreferFirebaseRedirect (#990)", () => {
       ),
     ).toBe(true);
   });
+
+  it("given Android Chrome mobile UA > then prefers redirect (Facebook/Google popup flaky)", () => {
+    expect(
+      shouldPreferFirebaseRedirect(
+        "Mozilla/5.0 (Linux; Android 14; Seeker) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+      ),
+    ).toBe(true);
+  });
+
+  it("given Android tablet UA without Mobile token > then keeps popup", () => {
+    expect(
+      shouldPreferFirebaseRedirect(
+        "Mozilla/5.0 (Linux; Android 14; SM-X710) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+      ),
+    ).toBe(false);
+  });
 });
 
 describe("firebaseSocialAuth", () => {
@@ -119,6 +135,21 @@ describe("firebaseSocialAuth", () => {
       name: "FirebaseSocialRedirectStartedError",
       code: FIREBASE_SOCIAL_REDIRECT_PENDING_CODE,
     });
+    expect(signInWithRedirect).toHaveBeenCalled();
+    expect(signInWithPopup).not.toHaveBeenCalled();
+  });
+
+  it("signInWithSocialProvider > on Android Chrome mobile > Facebook uses redirect without forceRedirect", async () => {
+    Object.defineProperty(window.navigator, "userAgent", {
+      configurable: true,
+      value:
+        "Mozilla/5.0 (Linux; Android 14; Seeker) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+    });
+    signInWithRedirect.mockResolvedValue(undefined);
+
+    await expect(signInWithSocialProvider("facebook")).rejects.toBeInstanceOf(
+      FirebaseSocialRedirectStartedError,
+    );
     expect(signInWithRedirect).toHaveBeenCalled();
     expect(signInWithPopup).not.toHaveBeenCalled();
   });

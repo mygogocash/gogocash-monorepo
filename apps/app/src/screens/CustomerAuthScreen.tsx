@@ -1,6 +1,7 @@
 import { Link, useLocalSearchParams, useRouter } from "expo-router";
 import {
-  isOtpCodeError,
+  isOtpCodeExpiredError,
+  isOtpInvalidCodeError,
   sendErrorCopy,
   toSendErrorKind,
   type SendErrorKind,
@@ -137,6 +138,7 @@ type FirebaseExchangeFailureKind =
   | "unknown";
 type OtpFailureKind =
   | "code"
+  | "code-expired"
   | "link-required"
   | "system"
   | FirebaseExchangeFailureKind;
@@ -163,6 +165,8 @@ function getOtpFailureCopy(failure: OtpFailureKind): string {
   switch (failure) {
     case "code":
       return webAuthPage.otp.errorAria;
+    case "code-expired":
+      return webAuthPage.otp.expiredAria;
     case "link-required":
       return authSendErrorMessages.unlinkedPhone;
     case "account-disabled":
@@ -650,6 +654,13 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     return () => clearTimeout(timeoutId);
   }, [sendCooldownSeconds]);
 
+  const autoSubmitPhoneOtp = (code: string) => {
+    if (!liveAuth || code.length !== 6 || isAuthOperationInFlight()) {
+      return;
+    }
+    submitLivePhoneOtp(code);
+  };
+
   const handleOtpChange = (nextValue: string) => {
     if (isAuthOperationInFlight()) {
       return;
@@ -669,108 +680,116 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
     setOtpInput(nextDigits);
     setOtpFailure(isInvalidFullCode ? "code" : null);
+    // SMS autofill pastes all 6 at once — submit without forcing another tap.
+    autoSubmitPhoneOtp(nextDigits);
+  };
+
+  const submitLivePhoneOtp = (code: string) => {
+    if (isAuthOperationInFlight()) {
+      return;
+    }
+    const hasVerifiedProgress =
+      verifiedIdTokenRef.current !== null || pendingSessionRef.current !== null;
+    if (!hasVerifiedProgress && code.length !== 6) {
+      setOtpFailure("code");
+      haptics.error();
+      return;
+    }
+    const attempt = activePhoneOtpAttemptRef.current;
+    if (!attempt) {
+      setOtpFailure("system");
+      haptics.error();
+      return;
+    }
+    // Issue #250: track which step fails so a backend/exchange failure is
+    // never presented as a wrong code (a correct OTP was once rejected as
+    // "incorrect" with no way to diagnose why). Once confirm succeeds, keep
+    // its ID token in-memory so a downstream retry never requires a new SMS.
+    let step: "confirm" | "exchange" | "persist" = pendingSessionRef.current
+      ? "persist"
+      : verifiedIdTokenRef.current
+        ? "exchange"
+        : "confirm";
+    authOperationInFlightRef.current = true;
+    otpSubmitInFlightRef.current = true;
+    setOtpSubmitBusy(true);
+    setOtpFailure(null);
+    void (async () => {
+      try {
+        let session = pendingSessionRef.current;
+        if (!session) {
+          let idToken = verifiedIdTokenRef.current;
+          if (!idToken) {
+            const confirmation = attempt.confirmation;
+            if (!confirmation) {
+              throw new Error("Phone OTP confirmation is unavailable.");
+            }
+            const { confirmPhoneOtp } = await import("@mobile/auth/firebasePhoneAuth");
+            ({ idToken } = await confirmPhoneOtp(confirmation, code));
+            verifiedIdTokenRef.current = idToken;
+          }
+
+          step = "exchange";
+          const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
+          // Phone OTP always hits /auth/register: creates when unknown, logs
+          // in when the number is already linked. Login endpoint rejects new
+          // phones with PHONE_LINK_REQUIRED.
+          const phoneAgeAttested =
+            ageAttested || peekPendingAgeAttestation();
+          session = await exchangeFirebaseIdToken({
+            ...(phoneAgeAttested ? { ageAttested: true } : {}),
+            apiUrl: getMobileEnv().apiUrl,
+            country: attempt.countryCode,
+            idToken,
+            intent: "register",
+          });
+          if (phoneAgeAttested) {
+            consumePendingAgeAttestation();
+          }
+          pendingSessionRef.current = session;
+        }
+
+        step = "persist";
+        await persistMobileSession(session);
+        trackRegistrationIfNewUser(session);
+        clearVerifiedPhoneAttempt();
+        haptics.success();
+        markIntroModalPending();
+        router.replace(postLoginPathForSession(session) as never);
+      } catch (error) {
+        // No session is written, no navigation happens. Record the failing
+        // step (token/phone fields are redacted by the telemetry client) and
+        // only blame the entered code when Firebase actually rejected it.
+        const { captureHandledException } = await import("@mobile/observability/client");
+        captureHandledException(error, { feature: "phone-otp-login", step });
+        const { getFirebaseLoginExchangeErrorKind } =
+          await import("@mobile/auth/firebaseLogin");
+        let failure: OtpFailureKind = "system";
+        if (step === "confirm" && isOtpCodeExpiredError(error)) {
+          failure = "code-expired";
+        } else if (step === "confirm" && isOtpInvalidCodeError(error)) {
+          failure = "code";
+        } else if (step === "exchange") {
+          const exchangeFailure = getFirebaseLoginExchangeErrorKind(error);
+          failure =
+            exchangeFailure === "phone-link-required"
+              ? "link-required"
+              : (exchangeFailure ?? "system");
+        }
+        setOtpFailure(failure);
+        emitLoginFailed("phone", failure);
+        haptics.error();
+      } finally {
+        authOperationInFlightRef.current = false;
+        otpSubmitInFlightRef.current = false;
+        setOtpSubmitBusy(false);
+      }
+    })();
   };
 
   const handleOtpSubmit = () => {
     if (liveAuth) {
-      if (isAuthOperationInFlight()) {
-        return;
-      }
-      const hasVerifiedProgress =
-        verifiedIdTokenRef.current !== null || pendingSessionRef.current !== null;
-      if (!hasVerifiedProgress && otpInput.length !== 6) {
-        setOtpFailure("code");
-        haptics.error();
-        return;
-      }
-      const attempt = activePhoneOtpAttemptRef.current;
-      if (!attempt) {
-        setOtpFailure("system");
-        haptics.error();
-        return;
-      }
-      // Issue #250: track which step fails so a backend/exchange failure is
-      // never presented as a wrong code (a correct OTP was once rejected as
-      // "incorrect" with no way to diagnose why). Once confirm succeeds, keep
-      // its ID token in-memory so a downstream retry never requires a new SMS.
-      let step: "confirm" | "exchange" | "persist" = pendingSessionRef.current
-        ? "persist"
-        : verifiedIdTokenRef.current
-          ? "exchange"
-          : "confirm";
-      authOperationInFlightRef.current = true;
-      otpSubmitInFlightRef.current = true;
-      setOtpSubmitBusy(true);
-      setOtpFailure(null);
-      void (async () => {
-        try {
-          let session = pendingSessionRef.current;
-          if (!session) {
-            let idToken = verifiedIdTokenRef.current;
-            if (!idToken) {
-              const confirmation = attempt.confirmation;
-              if (!confirmation) {
-                throw new Error("Phone OTP confirmation is unavailable.");
-              }
-              const { confirmPhoneOtp } = await import("@mobile/auth/firebasePhoneAuth");
-              ({ idToken } = await confirmPhoneOtp(confirmation, otpInput));
-              verifiedIdTokenRef.current = idToken;
-            }
-
-            step = "exchange";
-            const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
-            // Phone OTP always hits /auth/register: creates when unknown, logs
-            // in when the number is already linked. Login endpoint rejects new
-            // phones with PHONE_LINK_REQUIRED.
-            const phoneAgeAttested =
-              ageAttested || peekPendingAgeAttestation();
-            session = await exchangeFirebaseIdToken({
-              ...(phoneAgeAttested ? { ageAttested: true } : {}),
-              apiUrl: getMobileEnv().apiUrl,
-              country: attempt.countryCode,
-              idToken,
-              intent: "register",
-            });
-            if (phoneAgeAttested) {
-              consumePendingAgeAttestation();
-            }
-            pendingSessionRef.current = session;
-          }
-
-          step = "persist";
-          await persistMobileSession(session);
-          trackRegistrationIfNewUser(session);
-          clearVerifiedPhoneAttempt();
-          haptics.success();
-          markIntroModalPending();
-          router.replace(postLoginPathForSession(session) as never);
-        } catch (error) {
-          // No session is written, no navigation happens. Record the failing
-          // step (token/phone fields are redacted by the telemetry client) and
-          // only blame the entered code when Firebase actually rejected it.
-          const { captureHandledException } = await import("@mobile/observability/client");
-          captureHandledException(error, { feature: "phone-otp-login", step });
-          const { getFirebaseLoginExchangeErrorKind } =
-            await import("@mobile/auth/firebaseLogin");
-          let failure: OtpFailureKind = "system";
-          if (step === "confirm" && isOtpCodeError(error)) {
-            failure = "code";
-          } else if (step === "exchange") {
-            const exchangeFailure = getFirebaseLoginExchangeErrorKind(error);
-            failure =
-              exchangeFailure === "phone-link-required"
-                ? "link-required"
-                : (exchangeFailure ?? "system");
-          }
-          setOtpFailure(failure);
-          emitLoginFailed("phone", failure);
-          haptics.error();
-        } finally {
-          authOperationInFlightRef.current = false;
-          otpSubmitInFlightRef.current = false;
-          setOtpSubmitBusy(false);
-        }
-      })();
+      submitLivePhoneOtp(otpInput);
       return;
     }
 
@@ -1999,6 +2018,7 @@ function PhoneOtpBoxes({
         accessibilityHint={hasError ? webAuthPage.otp.errorAria : undefined}
         accessibilityLabel={webAuthPage.otp.label}
         accessibilityState={{ disabled }}
+        autoComplete="one-time-code"
         editable={!disabled}
         keyboardType="number-pad"
         maxLength={6}
@@ -2007,6 +2027,7 @@ function PhoneOtpBoxes({
         onFocus={() => setIsFocused(true)}
         returnKeyType="done"
         style={styles.otpHiddenInput}
+        textContentType="oneTimeCode"
         value={value}
       />
       <View style={styles.otpBoxRow}>
@@ -2274,10 +2295,9 @@ function createAuthScreenStyles(colors: ThemeColors) {
     paddingHorizontal: mobileShellLayout.contentHorizontalPadding,
   },
   pageAuthMobile: {
-    // The floating bottom nav overlays the last ~100px of scroll content;
-    // bottomNavClearance alone left the social grid flush against it. Match
-    // the sibling detail screens' clearance + 24.
-    paddingBottom: mobileShellLayout.bottomNavClearance + 24,
+    // Floating nav + Wallet FAB (#992) covered Facebook/LINE on Seeker Chrome.
+    // Clearance + FAB overhang keeps the full social grid tappable.
+    paddingBottom: mobileShellLayout.bottomNavClearance + mobileShellLayout.authSocialFabClearance,
     paddingHorizontal: 20,
   },
   pageAuthTablet: {

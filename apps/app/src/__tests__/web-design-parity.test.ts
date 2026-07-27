@@ -141,6 +141,7 @@ describe("GoGoCash web design parity", () => {
       homeSectionHeaderHeight: 56,
       bottomNavMaxWidth: 448,
       bottomNavClearance: 108,
+      authSocialFabClearance: 96,
       searchPopoverActionMinWidth: 100,
       searchPopoverResultRowGap: 10,
     });

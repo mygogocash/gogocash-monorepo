@@ -201,7 +201,10 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
             accessibilityRole="button"
             onPress={openCookieSettings}
             pressScale={motion.scale.subtlePress}
-            style={styles.cookieSettingsButton}
+            style={[
+              styles.cookieSettingsButton,
+              isDesktop ? null : styles.cookieSettingsButtonMobile,
+            ]}
           >
             <Text style={styles.cookieSettingsText}>{tc(webCookieConsentBanner.decline)}</Text>
           </MotionPressable>
@@ -209,7 +212,10 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
             accessibilityRole="button"
             onPress={rejectNonEssential}
             pressScale={motion.scale.subtlePress}
-            style={styles.cookieSettingsButton}
+            style={[
+              styles.cookieSettingsButton,
+              isDesktop ? null : styles.cookieSettingsButtonMobile,
+            ]}
           >
             <Text style={styles.cookieSettingsText}>
               {tc(webCookieConsentBanner.rejectNonEssential)}
@@ -219,7 +225,10 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
             accessibilityRole="button"
             onPress={acceptCookieBanner}
             pressScale={motion.scale.subtlePress}
-            style={styles.cookieAcceptButton}
+            style={[
+              styles.cookieAcceptButton,
+              isDesktop ? null : styles.cookieAcceptButtonMobile,
+            ]}
           >
             <Text style={styles.cookieAcceptText}>{tc(webCookieConsentBanner.allow)}</Text>
           </MotionPressable>
@@ -331,7 +340,9 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     justifyContent: "flex-end",
   },
   cookieActionsMobile: {
-    justifyContent: "space-between",
+    alignItems: "stretch",
+    flexDirection: "column",
+    gap: 8,
     width: "100%",
   },
   cookieSettingsButton: {
@@ -343,6 +354,10 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     justifyContent: "center",
     minHeight: 48,
     paddingHorizontal: 18,
+  },
+  cookieSettingsButtonMobile: {
+    paddingHorizontal: 12,
+    width: "100%",
   },
   cookieSettingsText: {
     color: "rgba(255,255,255,0.92)",
@@ -360,6 +375,11 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     minWidth: 168,
     paddingHorizontal: 26,
     boxShadow: "0 4px 18px rgba(0, 204, 153, 0.45)",
+  },
+  cookieAcceptButtonMobile: {
+    minWidth: 0,
+    paddingHorizontal: 16,
+    width: "100%",
   },
   cookieAcceptText: {
     color: colors.white,

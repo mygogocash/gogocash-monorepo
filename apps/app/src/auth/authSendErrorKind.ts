@@ -69,15 +69,28 @@ export function toSendErrorKind(error: unknown): SendErrorKind {
   return "generic";
 }
 
-const OTP_CODE_ERROR_CODES = new Set([
+const OTP_INVALID_CODE_ERROR_CODES = new Set([
   "auth/invalid-verification-code",
-  "auth/code-expired",
   "auth/missing-verification-code",
 ]);
 
-/** True only when the failure is genuinely about the entered code — anything
- * else (backend exchange, network, session persist) must not blame the input. */
-export function isOtpCodeError(error: unknown): boolean {
+const OTP_CODE_EXPIRED_ERROR_CODE = "auth/code-expired";
+
+/** True when Firebase says the digits are wrong / missing — not expired. */
+export function isOtpInvalidCodeError(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === "string" && OTP_CODE_ERROR_CODES.has(code);
+  return typeof code === "string" && OTP_INVALID_CODE_ERROR_CODES.has(code);
+}
+
+/** True when the SMS session expired — user must Resend, not retype. */
+export function isOtpCodeExpiredError(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null)?.code;
+  return code === OTP_CODE_EXPIRED_ERROR_CODE;
+}
+
+/** True only when the failure is genuinely about the entered code / session —
+ * anything else (backend exchange, network, session persist) must not blame
+ * the input. Includes expired so Profile verify-phone can keep one OTP bucket. */
+export function isOtpCodeError(error: unknown): boolean {
+  return isOtpInvalidCodeError(error) || isOtpCodeExpiredError(error);
 }

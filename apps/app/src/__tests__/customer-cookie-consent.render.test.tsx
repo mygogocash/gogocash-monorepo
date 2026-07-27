@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { createElement } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { router } from "expo-router";
@@ -8,6 +10,11 @@ import { webCookieConsentBanner } from "@mobile/design/webDesignParity";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
 import { _resetConsentCacheForTesting } from "@mobile/pdpa/cookieConsentStorage";
+
+const cookieBannerSource = fs.readFileSync(
+  path.join(__dirname, "../components/CustomerCookieConsentBanner.tsx"),
+  "utf8",
+);
 
 function renderCookieBanner() {
   return render(
@@ -38,6 +45,22 @@ describe("CustomerCookieConsentBanner", () => {
     vi.mocked(globalThis.fetch).mockReset();
     vi.mocked(globalThis.fetch).mockResolvedValue(
       new Response(JSON.stringify({ recorded: true }), { status: 200 }),
+    );
+  });
+
+  it("mobile layout > given narrow viewport actions > then stacks buttons full-width so Accept is never clipped", () => {
+    // Seeker/web ~360px: three horizontal chips + Accept minWidth:168 clips "Accept all cookies".
+    expect(cookieBannerSource).toMatch(
+      /cookieActionsMobile:\s*\{[^}]*flexDirection:\s*"column"/s,
+    );
+    expect(cookieBannerSource).toMatch(
+      /cookieAcceptButtonMobile:\s*\{[^}]*width:\s*"100%"/s,
+    );
+    expect(cookieBannerSource).toContain(
+      "isDesktop ? null : styles.cookieAcceptButtonMobile",
+    );
+    expect(cookieBannerSource).toContain(
+      "isDesktop ? null : styles.cookieSettingsButtonMobile",
     );
   });
 

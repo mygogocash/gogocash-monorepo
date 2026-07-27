@@ -611,10 +611,10 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     await waitFor(() => {
       expect(screen.getByLabelText("Verification code")).toBeTruthy();
     });
+    // Full 6-digit paste/autofill auto-submits — no Next tap required.
     fireEvent.change(screen.getByLabelText("Verification code"), {
       target: { value: code },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Next" }));
   }
 
   it("backend mode > given Firebase rejects the code > shows the OTP error, persists nothing, does not navigate", async () => {
@@ -632,6 +632,38 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
     expect(readStoredSession()).toBeNull();
     expect(routerPush).not.toHaveBeenCalled();
+  });
+
+  it("backend mode > given Firebase says the code expired > tells the user to Resend, not retype", async () => {
+    confirmPhoneOtp.mockRejectedValue(
+      Object.assign(new Error("expired"), { code: "auth/code-expired" }),
+    );
+
+    await reachOtpStepAndSubmit("654321");
+
+    await waitFor(() => {
+      expect(screen.getByText(/verification code has expired/i)).toBeTruthy();
+    });
+    expect(screen.queryByText(/verification code is incorrect/i)).toBeNull();
+    expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
+  });
+
+  it("backend mode > given SMS autofill pastes 6 digits > confirms without tapping Next", async () => {
+    confirmPhoneOtp.mockResolvedValue({ idToken: "autofill-id-token" });
+    exchangeFirebaseIdToken.mockResolvedValue({
+      access_token: "autofill-session",
+      provider: "firebase",
+    });
+
+    await reachOtpStepAndSubmit("654321");
+
+    await waitFor(() => {
+      expect(confirmPhoneOtp).toHaveBeenCalledWith(expect.anything(), "654321");
+    });
+    expect(screen.queryByRole("button", { name: "Next" })).toBeTruthy();
+    await waitFor(() => {
+      expect(readStoredSession()?.access_token).toBe("autofill-session");
+    });
   });
 
   it("backend mode > given the backend exchange fails > retrying Next reuses the verified ID token", async () => {

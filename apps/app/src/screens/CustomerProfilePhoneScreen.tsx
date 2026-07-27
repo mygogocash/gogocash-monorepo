@@ -353,6 +353,7 @@ function PhoneOtpScreen() {
         />
         <TextInput
           accessibilityLabel={tc("Verification Code")}
+          autoComplete="one-time-code"
           keyboardType="number-pad"
           maxLength={6}
           onBlur={() => setInputFocused(false)}
@@ -364,6 +365,7 @@ function PhoneOtpScreen() {
           placeholder="000000"
           placeholderTextColor={colors.muted}
           style={[styles.otpInput, isInputFocused ? styles.inputFocused : null]}
+          textContentType="oneTimeCode"
           value={code}
         />
       </View>

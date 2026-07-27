@@ -125,6 +125,10 @@ export const mobileShellLayout = {
   searchPopoverResultRowGap: 10,
   bottomNavMaxWidth: 448,
   bottomNavClearance: 108,
+  // Wallet FAB sits ~32px above the pill (#992). Auth social grid needs that
+  // overhang plus a full mobile social-button row so Facebook/LINE stay tappable
+  // above the floating nav on Seeker Chrome (2026-07-27).
+  authSocialFabClearance: 96,
 } as const;
 
 function roundLayoutValue(value: number) {
@@ -701,6 +705,8 @@ export const webAuthPage = {
     changeNumber: "Change phone number",
     errorAria:
       "The verification code is incorrect. Update the digits or use Resend to request a new code.",
+    expiredAria:
+      "This verification code has expired. Tap Resend to get a new code.",
     intro:
       "A verification code will be sent to your mobile number to confirm this action is being performed by you.",
     label: "Verification code",
