@@ -1107,7 +1107,7 @@ function QuestHistoryView() {
         </Text>
         <View style={styles.historyRewardsCard}>
           <Text style={styles.historyLeaderboardEmpty}>
-            {tc("Rewards for past quests coming soon")}
+            {tc(webQuestHistory.emptyRewards)}
           </Text>
         </View>
       </View>

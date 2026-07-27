@@ -337,16 +337,18 @@ describe("CustomerQuestScreen (render)", () => {
     expect(() => renderQuest({ history: true })).not.toThrow();
   });
 
-  it("renders the quest history leaderboard + month-over-month insight sections", () => {
+  it("renders the quest history leaderboard + honest empty rewards (no fabricated insight)", () => {
     renderQuest({ history: true });
     expect(screen.getByText("How shoppers rank")).toBeTruthy();
-    expect(screen.getByText("A quick read on your months")).toBeTruthy();
+    expect(screen.queryByText("A quick read on your months")).toBeNull();
     expect(screen.getByText("Which period do you want to see?")).toBeTruthy();
-    // Populated mock data (web parity mock mode): a reward row renders.
-    expect(screen.getByText("March top-10 bonus")).toBeTruthy();
-    // Leaderboard mock: the current user row + per-row View buttons render.
-    expect(screen.getByText("Demo S...hopper")).toBeTruthy();
-    expect(screen.getAllByText("View").length).toBeGreaterThan(0);
+    // Closed-quest rewards API is not wired — show the real empty-rewards copy.
+    expect(
+      screen.getByText(
+        "No bonuses yet—complete quest tasks during a round to unlock extra points and perks.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("March top-10 bonus")).toBeNull();
   });
 });
 

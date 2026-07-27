@@ -102,7 +102,7 @@ describe("Quest History parity", () => {
     expect(questScreen).toContain("webQuestHistory.emptyMonthly");
     expect(questScreen).toContain("historyMonthlyBarFill");
     // No closed-quest rewards API yet — honest empty, never fabricated THB/points rows.
-    expect(questScreen).toContain("Rewards for past quests coming soon");
+    expect(questScreen).toContain("webQuestHistory.emptyRewards");
     expect(questScreen).not.toContain("QUEST_HISTORY_LEADERBOARD");
     expect(questScreen).not.toContain("QUEST_HISTORY_MY_RANK");
     expect(questScreen).not.toContain("Demo Shopper");
