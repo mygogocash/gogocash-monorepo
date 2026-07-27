@@ -1,5 +1,5 @@
 ---
-type: Concept
+type: Entity
 title: My Rating Score
 description: First-party loyalty rating — not credit — and how consent and disclosure work.
 tags: [audience:internal, compliance, gototrack]

@@ -1,5 +1,5 @@
 ---
-type: Concept
+type: Policy
 title: Fail-open feature flags (postmortem class)
 description: EXPO_PUBLIC_* flags treat unset as enabled — the repeating leak class.
 tags: [audience:internal, compliance, delivery]
