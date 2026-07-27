@@ -29,21 +29,31 @@ afterEach(() => {
 // so a live build showing "Linked ***5678" or a 3,180.24 THB payout balance is
 // contradicting the money path, not merely showing stale demo data.
 
-const FIXTURE_ACCOUNTS = [{ id: "mc-5678", masked: "***5678" }] as const;
+const FIXTURE_ACCOUNTS: ReadonlyArray<{ id: string; masked: string }> = [
+  { id: "mc-5678", masked: "***5678" },
+];
 
-describe("resolveLinkedMyCashbackAccounts (#810)", () => {
-  it("given a live backend build > then asserts NO linked account", () => {
+describe("resolveLinkedMyCashbackAccounts (#810 / #957)", () => {
+  it("given a live backend build with no API rows > then asserts NO linked account", () => {
     expect(resolveLinkedMyCashbackAccounts("backend", FIXTURE_ACCOUNTS)).toEqual([]);
   });
 
-  it("given the design-fixtures build > then keeps the parity row", () => {
-    expect(resolveLinkedMyCashbackAccounts("fixtures", FIXTURE_ACCOUNTS)).toEqual(
-      FIXTURE_ACCOUNTS,
-    );
+  it("given a live backend build with API-linked rows > then shows those rows (not fixtures)", () => {
+    const live = [{ id: "665f0a1b2c3d4e5f67890123", masked: "***5678" }] as const;
+    expect(
+      resolveLinkedMyCashbackAccounts("backend", FIXTURE_ACCOUNTS, live),
+    ).toEqual(live);
+  });
+
+  it("given the design-fixtures build > then keeps the parity row (ignores live)", () => {
+    const live = [{ id: "live-1", masked: "***0000" }] as const;
+    expect(
+      resolveLinkedMyCashbackAccounts("fixtures", FIXTURE_ACCOUNTS, live),
+    ).toEqual(FIXTURE_ACCOUNTS);
   });
 
   // Fails closed: only the explicit "fixtures" mode may show a fabricated link.
-  it("given any non-fixtures mode > then asserts NO linked account", () => {
+  it("given any non-fixtures mode with no live rows > then asserts NO linked account", () => {
     expect(resolveLinkedMyCashbackAccounts("disabled", FIXTURE_ACCOUNTS)).toEqual([]);
   });
 });

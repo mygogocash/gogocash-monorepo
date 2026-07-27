@@ -1,15 +1,22 @@
 import { createElement, type ReactElement } from "react";
-import { render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "@mobile/components/Toast";
 import { ProfileInfoPanel } from "@mobile/components/ProfileInfoPanel";
 import type { MobileSession } from "@mobile/auth/session";
 
 const accountDataSource = vi.hoisted(() => ({ current: "backend" as string }));
+const liveLinkedAccounts = vi.hoisted(() => ({
+  current: [] as Array<{ id: string; masked: string }>,
+}));
 
 vi.mock("@mobile/config/env", () => ({
   getMobileEnv: () => ({ accountDataSource: accountDataSource.current }),
+}));
+
+vi.mock("@mobile/account/useLinkedMyCashbackAccountRows", () => ({
+  useLinkedMyCashbackAccountRows: () => liveLinkedAccounts.current,
 }));
 
 // ProfileInfoPanel (+ ProfileHeroCard) calls useToast(), so wrap in ToastProvider — the same
@@ -24,6 +31,12 @@ function renderPanel(session: MobileSession = { username: "Mock User" }): Return
 describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", () => {
   beforeEach(() => {
     accountDataSource.current = "backend";
+    liveLinkedAccounts.current = [];
+    vi.stubEnv("EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED", "true");
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
   });
 
   // Issue #411: live sessions must show real contact fields, not mock.user@gogocash.test.
@@ -98,13 +111,9 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
     ).toBeTruthy();
   });
 
-  // #810 — REGRESSION. The masked "MyCashBack ***5678 — Linked" row was hardcoded
-  // and rendered for EVERY user, live or not. No endpoint reports a user's linked
-  // MyCashback accounts, and since #831 the API settles money only against an
-  // explicit `User.mycashback_linked_ids` link — so on a live build this row told
-  // the customer the opposite of what the money path believed. A live build must
-  // assert no link at all rather than a plausible-looking one.
-  it("profile > given a live backend build > then NO linked MyCashBack account is asserted", () => {
+  // #810 — REGRESSION. Fixture "***5678" must not appear for every live user.
+  // #957 — when GET /user/balance/me/mycashback returns linked docs, show them.
+  it("profile > given a live backend build with no API links > then NO linked MyCashBack account is asserted", () => {
     accountDataSource.current = "backend";
     renderPanel();
     expect(screen.queryByText("***5678")).toBeNull();
@@ -112,6 +121,30 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
     expect(screen.queryByText("Unlink")).toBeNull();
     // The honest half of the section stays: the question and the link CTA.
     expect(screen.getByText("Link your account here !!")).toBeTruthy();
+  });
+
+  it("profile > given a live backend build with API-linked rows > then shows masked Linked rows", () => {
+    accountDataSource.current = "backend";
+    liveLinkedAccounts.current = [
+      { id: "665f0a1b2c3d4e5f67890123", masked: "***5678" },
+    ];
+    renderPanel();
+    expect(screen.getByText("***5678")).toBeTruthy();
+    expect(screen.getByText("Linked")).toBeTruthy();
+    expect(screen.getByText("Unlink")).toBeTruthy();
+  });
+
+  it("profile > given claim client dark > then Link CTA does not navigate to the wizard", () => {
+    vi.stubEnv("EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED", "false");
+    accountDataSource.current = "backend";
+    renderPanel();
+    expect(screen.queryByRole("link", { name: "Link your account here !!" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Link your account here !!" }));
+    expect(
+      screen.getByText(
+        /This sign-in method is not available yet\.\s*Try another option or check back later\./,
+      ),
+    ).toBeTruthy();
   });
 
   it("profile > given the design-fixtures build > then the parity linked row still renders", () => {

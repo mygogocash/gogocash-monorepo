@@ -25,6 +25,10 @@ vi.mock("@mobile/account/useSocialLinks", () => ({
   useSocialLinks: () => controller,
 }));
 
+vi.mock("@mobile/account/useLinkedMyCashbackAccountRows", () => ({
+  useLinkedMyCashbackAccountRows: () => [],
+}));
+
 const toastShow = vi.hoisted(() => vi.fn());
 vi.mock("@mobile/hooks/useToast", () => ({
   useToast: () => ({ show: toastShow }),

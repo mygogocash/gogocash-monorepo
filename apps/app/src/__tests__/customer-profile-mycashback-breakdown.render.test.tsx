@@ -29,6 +29,10 @@ vi.mock("@mobile/account/useProfileWalletAmount", () => ({
   useLinkedMyCashbackAvailableTHB: () => wallet.linkedMyCashbackTHB,
 }));
 
+vi.mock("@mobile/account/useLinkedMyCashbackAccountRows", () => ({
+  useLinkedMyCashbackAccountRows: () => [],
+}));
+
 function renderPanel(session: MobileSession = { username: "Mock User" }) {
   const panel: ReactElement = createElement(ProfileInfoPanel, { session });
   return render(createElement(ToastProvider, {}, panel));

@@ -15,7 +15,10 @@ import {
   resolveProfileEmail,
   resolveProfilePhone,
 } from "@mobile/account/profileIdentity";
-import { resolveLinkedMyCashbackAccounts } from "@mobile/account/myCashbackSurfaces";
+import {
+  isMyCashbackLinkFlowAvailable,
+  resolveLinkedMyCashbackAccounts,
+} from "@mobile/account/myCashbackSurfaces";
 import { socialLinkFailureCopy } from "@mobile/account/socialLinkOutcome";
 import { useSocialLinks } from "@mobile/account/useSocialLinks";
 import type { SocialLinkProvider } from "@mobile/auth/socialLinkClient";
@@ -24,6 +27,7 @@ import {
   resolveProfileCashbackBreakdownRows,
   resolveProfileCashbackTotalTHB,
 } from "@mobile/account/resolveProfileWalletAmount";
+import { useLinkedMyCashbackAccountRows } from "@mobile/account/useLinkedMyCashbackAccountRows";
 import {
   useLinkedMyCashbackAvailableTHB,
   useProfileWalletAmount,
@@ -182,13 +186,11 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
 }
 
 // Web parity (ProfileDesktopPersonalPanel): the linked MyCashBack account(s) below the
-// personal form. DESIGN FIXTURE ONLY — a single linked account shown masked, like the web demo.
+// personal form. Fixtures keep this demo row; live builds use
+// GET /user/balance/me/mycashback via `useLinkedMyCashbackAccountRows` (#957).
 //
-// #810: this row used to render for EVERY user, live or not, asserting "MyCashBack
-// ***5678 — Linked" against an account nobody had linked. There is no endpoint that
-// reports a user's linked MyCashback accounts, and since #831 the API settles money
-// only against an explicit `User.mycashback_linked_ids` link — so a live build claiming
-// a link here is claiming the opposite of what the money path believes.
+// #810: never show this fixture row on a backend build — that asserted
+// "MyCashBack ***5678 — Linked" for every user against an account nobody had linked.
 const PROFILE_LINKED_MYCASHBACK = [{ id: "mc-5678", masked: "***5678" }] as const;
 
 // Launch set matches auth: Apple / X stay dormant (founder 2026-07-12). Keep brand
@@ -206,28 +208,45 @@ const PROFILE_SOCIAL_PROVIDERS: {
 
 /**
  * "Have you ever had an account(s) with MyCashBack?" — link/unlink block (web parity).
- * Linking routes to /link-mycashback; unlink is a placeholder (toast) like the web demo.
+ * Linking routes to /link-mycashback when claim is live (#957); unlink stays a
+ * placeholder toast until a real unlink API ships.
  */
 function ProfileMyCashbackLinkSection() {
   const styles = useThemedStyles(createProfileInfoPanelStyles);
   const tc = useCopy();
   const toast = useToast();
-  // #810 — a live build has no evidence of a link, so it asserts none.
+  const accountDataSource = getMobileEnv().accountDataSource;
+  const linkFlowAvailable = isMyCashbackLinkFlowAvailable(accountDataSource);
+  // #810 / #957 — live rows come from GET /user/balance/me/mycashback only.
+  const liveLinkedAccounts = useLinkedMyCashbackAccountRows();
   const linkedAccounts = resolveLinkedMyCashbackAccounts(
-    getMobileEnv().accountDataSource,
+    accountDataSource,
     PROFILE_LINKED_MYCASHBACK,
+    liveLinkedAccounts,
   );
+  const linkCtaLabel = tc("Link your account here !!");
+  const unavailableToast = `${tc("This sign-in method is not available yet.")} ${tc("Try another option or check back later.")}`;
   return (
     <View style={styles.linkSectionCard}>
       <View style={styles.myCashbackHeaderRow}>
         <Text style={styles.myCashbackQuestion}>
           {tc("Have you ever had an account(s) with MyCashBack?")}
         </Text>
-        <Link asChild href="/link-mycashback">
-          <Pressable accessibilityRole="link" style={styles.linkInline}>
-            <Text style={styles.myCashbackLinkCta}>{tc("Link your account here !!")}</Text>
+        {linkFlowAvailable ? (
+          <Link asChild href="/link-mycashback">
+            <Pressable accessibilityRole="link" style={styles.linkInline}>
+              <Text style={styles.myCashbackLinkCta}>{linkCtaLabel}</Text>
+            </Pressable>
+          </Link>
+        ) : (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => toast.show(unavailableToast)}
+            style={styles.linkInline}
+          >
+            <Text style={styles.myCashbackLinkCta}>{linkCtaLabel}</Text>
           </Pressable>
-        </Link>
+        )}
       </View>
       <Text style={styles.myCashbackDescription}>
         {tc(

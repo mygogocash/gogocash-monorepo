@@ -38,16 +38,26 @@ export const LIVE_WALLET_SUMMARY_ACCESSIBILITY_LABEL = "Wallet — Cashback Summ
 /**
  * The MyCashback accounts the profile may display as linked.
  *
- * Empty in a live build: no endpoint reports a user's linked accounts, so any
- * row shown there is an unverified claim. Returning `[]` hides the row and the
- * "Linked" / "Unlink" controls with it — the section keeps its question and its
- * "Link your account here !!" CTA, which are honest.
+ * - fixtures → design-parity demo rows
+ * - backend → only rows from GET /user/balance/me/mycashback (`liveAccounts`)
+ * - anything else → []
+ *
+ * Never fall back to fixture rows on a live build (#810). Passing `liveAccounts`
+ * empty (default) keeps the fail-closed "no link asserted" behaviour until the
+ * balance endpoint answers.
  */
 export function resolveLinkedMyCashbackAccounts<T>(
   accountDataSource: AccountDataSource,
   fixtureAccounts: ReadonlyArray<T>,
+  liveAccounts: ReadonlyArray<T> = [],
 ): ReadonlyArray<T> {
-  return isDesignFixtureBuild(accountDataSource) ? fixtureAccounts : [];
+  if (isDesignFixtureBuild(accountDataSource)) {
+    return fixtureAccounts;
+  }
+  if (accountDataSource === "backend") {
+    return liveAccounts;
+  }
+  return [];
 }
 
 /**

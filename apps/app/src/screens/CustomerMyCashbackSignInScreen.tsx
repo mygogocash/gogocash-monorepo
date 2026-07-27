@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -16,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import linkGoGoCashImage from "../../assets/link-mycashback-gogocash.png";
 import linkMyCashbackImage from "../../assets/link-mycashback-shop.png";
 import logoMarkImage from "../../assets/nav/logo.png";
+import { invalidateLinkedMyCashbackQueries } from "@mobile/account/invalidateLinkedMyCashbackQueries";
 import {
   createMyCashbackClaimApi,
   interpretMyCashbackClaimResult,
@@ -184,6 +186,7 @@ export function CustomerMyCashbackSignInScreen() {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const shellPadding = isDesktop
@@ -255,11 +258,13 @@ export function CustomerMyCashbackSignInScreen() {
       case "linked":
         setSuccessKind("linked");
         void haptics.success();
+        void invalidateLinkedMyCashbackQueries(queryClient);
         setLinkStep("success");
         return true;
       case "already-linked":
         setSuccessKind("already-linked");
         void haptics.success();
+        void invalidateLinkedMyCashbackQueries(queryClient);
         setLinkStep("success");
         return true;
       case "conflict":
