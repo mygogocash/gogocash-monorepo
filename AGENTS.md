@@ -58,7 +58,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## content
 
-- **Banners and popups** — Banners and app-open modal popups live in Mongo via the API (replace-set for popups). `knowledge/content/banners.md`
+- **Banners and popups** — Banners and app-open modal popups are stored on the API (Mongo). `knowledge/content/banners.md`
 - **Figma assets** — SVGs for Figma need flat coordinates. Brand logos sync through a script, not by hand. `knowledge/content/figma-assets.md`
 - **Learn CMS (retired)** — Payload Learn hub retired — public docs live on GitBook. `knowledge/content/learn-cms.md`
 - **Media storage** — GCS in production, a local fallback in dev, and why staging uploads fail without creds. `knowledge/content/media-storage.md`
