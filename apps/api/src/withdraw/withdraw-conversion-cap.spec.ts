@@ -1,4 +1,9 @@
-import { cappedConversionNet } from './withdraw-conversion-cap';
+import {
+  cappedConversionNet,
+  DEFAULT_MAX_CAP_ENFORCE_FROM,
+  effectiveMaxCap,
+  resolveMaxCapEnforceFrom,
+} from './withdraw-conversion-cap';
 
 // prod-readiness F7: the withdrawal balance gate must compute a conversion's
 // net the same way the customer display does — subtract the system fee, then
@@ -21,5 +26,99 @@ describe('cappedConversionNet (F7 per-offer cap, fee-first)', () => {
   it('with zero fee, returns min(payout, cap)', () => {
     expect(cappedConversionNet(500, 0, 10)).toBe(10);
     expect(cappedConversionNet(5, 0, 10)).toBe(5);
+  });
+
+  it('#998 > given Infinity maxCap > then returns fee-only net (70/30 style)', () => {
+    // payout 100, system 30% → user 70; Infinity means no Max cap.
+    expect(cappedConversionNet(100, 30, Number.POSITIVE_INFINITY)).toBe(70);
+  });
+});
+
+describe('resolveMaxCapEnforceFrom (#998 disclosure cutoff)', () => {
+  it('defaults to #955 customer Max-cap disclosure merge time', () => {
+    expect(resolveMaxCapEnforceFrom(undefined).toISOString()).toBe(
+      DEFAULT_MAX_CAP_ENFORCE_FROM.toISOString(),
+    );
+    expect(DEFAULT_MAX_CAP_ENFORCE_FROM.toISOString()).toBe(
+      '2026-07-26T16:02:40.000Z',
+    );
+  });
+
+  it('parses a valid ISO override', () => {
+    expect(
+      resolveMaxCapEnforceFrom('2026-08-01T00:00:00.000Z').toISOString(),
+    ).toBe('2026-08-01T00:00:00.000Z');
+  });
+
+  it('falls back to the default when the override is invalid', () => {
+    expect(resolveMaxCapEnforceFrom('not-a-date').toISOString()).toBe(
+      DEFAULT_MAX_CAP_ENFORCE_FROM.toISOString(),
+    );
+    expect(resolveMaxCapEnforceFrom('').toISOString()).toBe(
+      DEFAULT_MAX_CAP_ENFORCE_FROM.toISOString(),
+    );
+  });
+});
+
+describe('effectiveMaxCap (#998 grandfather before disclosure)', () => {
+  const cutoff = DEFAULT_MAX_CAP_ENFORCE_FROM;
+
+  it('before cutoff > ignores offer and fee max_cap (fee-only path)', () => {
+    expect(
+      effectiveMaxCap({
+        datetimeConversion: new Date('2026-01-22T00:00:00.000Z'),
+        cutoff,
+        offerMaxCap: 50,
+        feeMaxCap: 1000,
+      }),
+    ).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it('on/after cutoff > uses offer.max_cap ?? fee.max_cap', () => {
+    expect(
+      effectiveMaxCap({
+        datetimeConversion: cutoff,
+        cutoff,
+        offerMaxCap: 50,
+        feeMaxCap: 1000,
+      }),
+    ).toBe(50);
+    expect(
+      effectiveMaxCap({
+        datetimeConversion: new Date('2026-07-27T00:00:00.000Z'),
+        cutoff,
+        offerMaxCap: undefined,
+        feeMaxCap: 1000,
+      }),
+    ).toBe(1000);
+  });
+
+  it('missing or invalid datetime > treats as pre-cutoff (no Max cap)', () => {
+    expect(
+      effectiveMaxCap({
+        datetimeConversion: undefined,
+        cutoff,
+        offerMaxCap: 50,
+        feeMaxCap: 1000,
+      }),
+    ).toBe(Number.POSITIVE_INFINITY);
+    expect(
+      effectiveMaxCap({
+        datetimeConversion: 'not-a-date',
+        cutoff,
+        offerMaxCap: 50,
+        feeMaxCap: 1000,
+      }),
+    ).toBe(Number.POSITIVE_INFINITY);
+  });
+
+  it('pre-cutoff end-to-end > fee-only net even when caps are set', () => {
+    const maxCap = effectiveMaxCap({
+      datetimeConversion: new Date('2026-01-22T12:00:00.000Z'),
+      cutoff,
+      offerMaxCap: 50,
+      feeMaxCap: 1000,
+    });
+    expect(cappedConversionNet(100, 30, maxCap)).toBe(70);
   });
 });

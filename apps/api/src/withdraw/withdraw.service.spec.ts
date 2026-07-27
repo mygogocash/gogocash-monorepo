@@ -2876,11 +2876,25 @@ describe('WithdrawService', () => {
       mocks.feeRateModel.findOne.mockReturnValue(
         queryResult({ system: 10, max_cap: 1000 }),
       );
-      // Two USD conversions: one from an offer whose max_cap (10) is far below
-      // the global cap (1000), one falling back to the global cap.
+      // Post-#955 disclosure: Max cap applies. Two USD conversions: one from an
+      // offer whose max_cap (10) is far below the global cap (1000), one falling
+      // back to the global cap.
+      const postDisclosure = new Date('2026-07-27T00:00:00.000Z');
       mocks.conversionModel.aggregate.mockResolvedValue([
-        { currency: 'USD', payout: 500, offer_name: 'merchant', max_cap: 10 },
-        { currency: 'USD', payout: 500, offer_name: 'merchant', max_cap: 1000 },
+        {
+          currency: 'USD',
+          payout: 500,
+          offer_name: 'merchant',
+          max_cap: 10,
+          datetime_conversion: postDisclosure,
+        },
+        {
+          currency: 'USD',
+          payout: 500,
+          offer_name: 'merchant',
+          max_cap: 1000,
+          datetime_conversion: postDisclosure,
+        },
       ]);
       mocks.withdrawModel.find.mockReturnValue({
         lean: jest.fn().mockResolvedValue([]),
@@ -2905,6 +2919,45 @@ describe('WithdrawService', () => {
       // min(500 - 10%, 1000) = 450. Total USD = 460. (The old global-cap-only,
       // cap-before-fee gate would have credited 450 + 450 = 900.)
       expect(result.netAmount).toBe(460);
+    });
+
+    it('checkWithdraw > #998 > given pre-disclosure conversion with low max_cap > then balance is fee-only (no Max cap)', async () => {
+      const userDoc = { _id: new Types.ObjectId(VALID_USER_ID) };
+      mocks.userModel.findOne.mockResolvedValue(userDoc);
+      // system 30 → user 70% of affiliate payout (admin Fee Structure knob).
+      mocks.feeRateModel.findOne.mockReturnValue(
+        queryResult({ system: 30, max_cap: 1000 }),
+      );
+      mocks.conversionModel.aggregate.mockResolvedValue([
+        {
+          currency: 'USD',
+          payout: 100,
+          offer_name: 'Shopee',
+          max_cap: 50,
+          datetime_conversion: new Date('2026-01-22T00:00:00.000Z'),
+        },
+      ]);
+      mocks.withdrawModel.find.mockReturnValue({
+        lean: jest.fn().mockResolvedValue([]),
+      });
+      jest
+        .spyOn(mocks.service, 'convertCurrencyThb')
+        .mockImplementation(async (_currency, amount) => ({
+          amount: amount * 35,
+          exchangeRate: 35,
+        }));
+      jest.spyOn(mocks.service, 'checkWithdrawMyCashback').mockResolvedValue({
+        availableTHB: 0,
+        availableUSD: 0,
+        conversionIdMyCashback: [],
+        totalMyCashbackTHB: 0,
+        totalMyCashbackUSD: 0,
+      });
+
+      const result = await mocks.service.checkWithdraw(VALID_USER_ID);
+
+      // Fee only: 100 - 30% = 70. Must NOT be capped to max_cap 50.
+      expect(result.netAmount).toBe(70);
     });
   });
 

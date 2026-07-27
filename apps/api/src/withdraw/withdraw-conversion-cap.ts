@@ -11,8 +11,60 @@
 //   net = min(payout - payout * feeSystemPercent/100, maxCap)
 // where maxCap is the per-offer cap (offer.max_cap ?? fee.max_cap).
 //
+// #998: Max cap only applies on/after customer-app disclosure
+// (DEFAULT_MAX_CAP_ENFORCE_FROM / MAX_CAP_ENFORCE_FROM). Pre-cutoff conversions
+// use fee-only (FeeRate.system % to GoGoCash; user keeps the rest) — no Max cap.
+//
 // Quest rewards (`reward_conversion_quest`) are uncapped and fee-exempt and are
 // handled by the caller, not here.
+
+/** #955 / PR #960 merge — Max cap first shown on customer shop detail. */
+export const DEFAULT_MAX_CAP_ENFORCE_FROM = new Date(
+  '2026-07-26T16:02:40.000Z',
+);
+
+export function resolveMaxCapEnforceFrom(envValue?: string | null): Date {
+  const raw = typeof envValue === 'string' ? envValue.trim() : '';
+  if (!raw) {
+    return new Date(DEFAULT_MAX_CAP_ENFORCE_FROM.getTime());
+  }
+  const parsed = new Date(raw);
+  if (!Number.isFinite(parsed.getTime())) {
+    // Invalid override must not silently disable Max cap forever or shift the
+    // gate — fall back to the disclosure default.
+    console.warn(
+      `[max-cap] MAX_CAP_ENFORCE_FROM=${JSON.stringify(raw)} is not a valid ISO date; using default ${DEFAULT_MAX_CAP_ENFORCE_FROM.toISOString()}`,
+    );
+    return new Date(DEFAULT_MAX_CAP_ENFORCE_FROM.getTime());
+  }
+  return parsed;
+}
+
+export function effectiveMaxCap(args: {
+  datetimeConversion: Date | string | number | null | undefined;
+  cutoff: Date;
+  offerMaxCap?: number | null;
+  feeMaxCap: number;
+}): number {
+  const when =
+    args.datetimeConversion instanceof Date
+      ? args.datetimeConversion
+      : args.datetimeConversion == null || args.datetimeConversion === ''
+        ? null
+        : new Date(args.datetimeConversion);
+  const whenMs = when ? when.getTime() : Number.NaN;
+  // Missing/invalid purchase time → grandfather (fee only). Matches legacy rows
+  // that never disclosed Max cap on the customer app.
+  if (!Number.isFinite(whenMs) || whenMs < args.cutoff.getTime()) {
+    return Number.POSITIVE_INFINITY;
+  }
+  const offerCap = args.offerMaxCap;
+  if (typeof offerCap === 'number' && Number.isFinite(offerCap)) {
+    return offerCap;
+  }
+  return args.feeMaxCap;
+}
+
 export function cappedConversionNet(
   payout: number,
   feeSystemPercent: number,
@@ -21,6 +73,7 @@ export function cappedConversionNet(
   const safePayout = Number.isFinite(payout) ? payout : 0;
   const feePct = Number.isFinite(feeSystemPercent) ? feeSystemPercent : 0;
   const payoutAfterFee = safePayout - (safePayout * feePct) / 100;
+  // Infinity (pre-cutoff / uncapped) is not finite → leave at payoutAfterFee.
   const cap = Number.isFinite(maxCap) ? maxCap : payoutAfterFee;
   return Math.min(payoutAfterFee, cap);
 }

@@ -71,7 +71,11 @@ import {
   buildApprovedUserConversionsFilter,
   buildUserConversionScopeFilter,
 } from './conversion-user-id.util';
-import { cappedConversionNet } from './withdraw-conversion-cap';
+import {
+  cappedConversionNet,
+  effectiveMaxCap,
+  resolveMaxCapEnforceFrom,
+} from './withdraw-conversion-cap';
 import {
   mongoEq,
   mongoFilter,
@@ -1119,17 +1123,25 @@ export class WithdrawService {
       );
     }
 
+    // #998: Max cap only on/after customer-app disclosure (Fee system % always).
+    const maxCapEnforceFrom = resolveMaxCapEnforceFrom(
+      process.env.MAX_CAP_ENFORCE_FROM,
+    );
+
     const [allConversions, withdrawList, walletAdjustments] = await Promise.all(
       [
         // prod-readiness F7: join the per-offer max_cap (source-pinned lookup,
         // identical to listCheckWithdrawNew) so the balance gate caps each
         // conversion at offer.max_cap ?? fee.max_cap — the same ceiling the
         // customer display applies — instead of the flat global fee.max_cap.
+        // #998: datetime_conversion is required so pre-disclosure rows stay
+        // fee-only (no Max cap) via effectiveMaxCap below.
         this.conversionModel.aggregate<{
           currency?: string;
           payout: number;
           offer_name?: string;
           max_cap?: number;
+          datetime_conversion?: Date | string | null;
           conversion_id?: string | number | null;
           [key: string]: unknown;
         }>([
@@ -1191,13 +1203,17 @@ export class WithdrawService {
           // Quest rewards are uncapped and fee-exempt (unchanged).
           acc[currency] += item.payout;
         } else {
-          // prod-readiness F7: subtract the system fee then cap at the
-          // per-offer max_cap (offer.max_cap ?? fee.max_cap, joined above),
-          // matching listCheckWithdrawNew.payoutNew. Uncapped conversions are
-          // unchanged; only conversions whose after-fee payout exceeds the
-          // per-offer cap change (previously over-credited at the global cap).
-          const maxCap =
+          // prod-readiness F7 + #998: fee first, then Max cap only on/after
+          // disclosure cutoff. Pre-cutoff → Infinity cap → fee-only net
+          // (FeeRate.system % to GoGoCash). Matches listCheckWithdrawNew.payoutNew.
+          const configuredCap =
             typeof item.max_cap === 'number' ? item.max_cap : fee.max_cap;
+          const maxCap = effectiveMaxCap({
+            datetimeConversion: item.datetime_conversion,
+            cutoff: maxCapEnforceFrom,
+            offerMaxCap: configuredCap,
+            feeMaxCap: fee.max_cap,
+          });
           acc[currency] += cappedConversionNet(item.payout, fee.system, maxCap);
         }
         return acc;
@@ -1834,6 +1850,11 @@ export class WithdrawService {
       );
     }
 
+    // #998: same disclosure cutoff as checkWithdraw (F7 lockstep).
+    const maxCapEnforceFrom = resolveMaxCapEnforceFrom(
+      process.env.MAX_CAP_ENFORCE_FROM,
+    );
+
     const withdrawList = await this.withdrawModel
       .find({
         user_id: user._id, // user._id.toString(),
@@ -1907,12 +1928,23 @@ export class WithdrawService {
                           },
                         ],
                       },
+                      // #998: missing datetime → epoch → pre-cutoff (fee only).
+                      conversionAt: {
+                        $ifNull: ['$datetime_conversion', new Date(0)],
+                      },
                     },
                     in: {
                       $cond: [
-                        { $gt: ['$$payoutAfterFee', '$max_cap'] },
-                        '$max_cap',
+                        // Pre-disclosure: FeeRate.system only — no Max cap.
+                        { $lt: ['$$conversionAt', maxCapEnforceFrom] },
                         '$$payoutAfterFee',
+                        {
+                          $cond: [
+                            { $gt: ['$$payoutAfterFee', '$max_cap'] },
+                            '$max_cap',
+                            '$$payoutAfterFee',
+                          ],
+                        },
                       ],
                     },
                   },
@@ -2002,18 +2034,10 @@ export class WithdrawService {
         const currencyTotals = statusData.items.reduce(
           (acc, item) => {
             const currency = item.currency || 'USD';
-            const payoutData =
-              item.offer_name === 'reward_conversion_quest'
-                ? item.payout
-                : item.payout >= fee.max_cap
-                  ? fee.max_cap
-                  : item.payout;
-            const feeAmount = payoutData * (fee.system / 100);
-
+            // F7 / #998: same payoutNew as the aggregation (fee + optional Max
+            // cap after disclosure) — do not recompute with a second formula.
             const payout =
-              item.offer_name === 'reward_conversion_quest'
-                ? payoutData
-                : payoutData - feeAmount;
+              typeof item.payoutNew === 'number' ? item.payoutNew : 0;
 
             if (!acc[currency]) {
               acc[currency] = 0;
