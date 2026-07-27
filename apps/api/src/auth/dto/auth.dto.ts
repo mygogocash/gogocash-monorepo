@@ -165,6 +165,19 @@ export class TelegramAuthDto {
   @IsString()
   @IsNotEmpty()
   hash: string;
+
+  /**
+   * GoGoCash sibling field — NOT part of Telegram's signed payload. The API
+   * strips it before HMAC verification. Required when creating a new account.
+   */
+  @ApiProperty({
+    required: false,
+    description:
+      'Client attestation that the registrant is at least 20 years of age. Required when creating a new account.',
+  })
+  @IsBoolean()
+  @IsOptional()
+  age_attested?: boolean;
 }
 
 /**
@@ -183,6 +196,15 @@ export class TelegramMiniAppDto {
   @IsNotEmpty()
   @MaxLength(8192)
   initData: string;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'Client attestation that the registrant is at least 20 years of age. Required when creating a new account.',
+  })
+  @IsBoolean()
+  @IsOptional()
+  age_attested?: boolean;
 }
 
 /** POST /auth/firebase body — phone verification idToken after FirebaseAuthGuard. */
@@ -287,6 +309,15 @@ export class LineAuthDto {
   @IsBoolean()
   @IsOptional()
   email_verified?: boolean;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'Client attestation that the registrant is at least 20 years of age. Required when creating a new account.',
+  })
+  @IsBoolean()
+  @IsOptional()
+  age_attested?: boolean;
 }
 
 /**

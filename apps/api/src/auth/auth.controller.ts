@@ -375,7 +375,10 @@ export class AuthController {
   @ApiBody({ type: TelegramMiniAppDto })
   @ApiResponse({ status: 201, description: 'User login successfully' })
   async loginTelegramMiniApp(@Body() body: TelegramMiniAppDto) {
-    const user = await this.auth.signInTelegramMiniApp(body.initData);
+    const user = await this.auth.signInTelegramMiniApp(
+      body.initData,
+      body.age_attested,
+    );
     await this.notifyNewSignIn(user, 'telegram_miniapp');
     return { message: 'Login successful!', ...user };
   }
