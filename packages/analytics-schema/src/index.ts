@@ -9,17 +9,17 @@
 
 export type {
   ConsentPurpose,
-} from "./consent";
+} from "./consent.ts";
 export {
   CONSENT_PURPOSES,
   LEGACY_PURPOSE_CODE_MAP,
   LEGITIMATE_INTEREST_EVENTS,
   normalizeConsentPurpose,
   purposeCodeAliases,
-} from "./consent";
-export { amountBand, ltvBand, pointsBand, referrerCohortBand } from "./bands";
+} from "./consent.ts";
+export { amountBand, ltvBand, pointsBand, referrerCohortBand } from "./bands.ts";
 
-import type { ConsentPurpose } from "./consent";
+import type { ConsentPurpose } from "./consent.ts";
 
 export type PlatformType = "web" | "ios" | "android" | "api" | "admin" | "cms";
 
