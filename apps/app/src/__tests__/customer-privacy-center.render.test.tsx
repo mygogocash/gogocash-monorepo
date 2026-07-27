@@ -41,11 +41,13 @@ describe("CustomerPrivacyCenterScreen (render)", () => {
     expect(screen.getByText("Marketing communications")).toBeTruthy();
     expect(screen.getByText("Session replay")).toBeTruthy();
     expect(screen.getByText("B2B aggregated insights")).toBeTruthy();
+    // #959 Option A: only B2B remains as unavailable; AI scoring purpose removed.
     expect(
       screen.getAllByText(
         "Not offered yet — we do not record a consent decision for this use.",
       ).length,
-    ).toBeGreaterThanOrEqual(2);
+    ).toBe(1);
+    expect(screen.queryByText("AI credit scoring")).toBeNull();
   });
 
   it("accept all > then POSTs schema-backed consents including session_replay", async () => {

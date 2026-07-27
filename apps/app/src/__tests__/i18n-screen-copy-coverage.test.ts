@@ -180,8 +180,8 @@ describe("i18n screen copy coverage — CustomerCreditScoreScreen", () => {
       // "My Rating Score" now resolves via the web `navCreditScore` th value (translated + re-synced).
       webCreditScorePage.title,
       webCreditScorePage.heroLabel,
-      // tier ("Starter") + progressTitle ("⭐ Starter — 💜 Trusted") are tier proper-nouns/emoji — kept English.
-      webCreditScorePage.pointsToTrusted,
+      webCreditScorePage.progressTitle,
+      webCreditScorePage.pointsToNextTier,
       webCreditScorePage.breakdownTitle,
       webCreditScorePage.completeSectionLabel,
       webCreditScorePage.todoSectionLabel,
@@ -204,7 +204,6 @@ describe("i18n screen copy coverage — CustomerCreditScoreScreen", () => {
       webCreditScorePage.boostCta,
       // Inline literals (statuses + streak month label)
       "Active",
-      "Coming 2027",
       "Month",
       "In progress",
       "Locked",
@@ -469,8 +468,6 @@ describe("i18n screen copy coverage — CustomerPrivacyCenterScreen", () => {
       "Not offered yet — we do not record a consent decision for this use.",
       "B2B aggregated insights",
       "Anonymous or aggregated trends shared with merchants and partners to improve programs.",
-      "AI credit scoring",
-      "Automated checks for offers or limits where you choose products that use scoring.",
       "Cashback tracking (required for service)",
       "Always on",
       "We track eligible purchases and cashback while your account is active so we can credit rewards and meet merchant agreements. This is not optional while you use the service.",

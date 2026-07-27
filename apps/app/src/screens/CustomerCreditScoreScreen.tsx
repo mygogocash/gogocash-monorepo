@@ -72,7 +72,8 @@ function CreditScoreTopBar() {
 function CreditScoreHero() {
   const styles = useThemedStyles(createCreditScoreScreenStyles);
   const tc = useCopy();
-  const heroProgress = `${webCreditScorePage.score}%` as DimensionValue;
+  const heroProgress =
+    `${webCreditScorePage.heroProgressPercent}%` as DimensionValue;
 
   return (
     <View style={styles.heroCard}>
@@ -87,7 +88,7 @@ function CreditScoreHero() {
         {tc(webCreditScorePage.tier)}
       </Text>
       <Text numberOfLines={2} style={styles.mutedCenter}>
-        {tc(webCreditScorePage.pointsToTrusted)}
+        {tc(webCreditScorePage.pointsToNextTier)}
       </Text>
     </View>
   );
@@ -102,7 +103,7 @@ function CreditScoreProgressCard() {
       <ProgressTrack progress="50%" />
       <Text style={styles.progressLabel}>{webCreditScorePage.progressLabel}</Text>
       <Text numberOfLines={2} style={styles.mutedCenter}>
-        {tc(webCreditScorePage.pointsToTrusted)}
+        {tc(webCreditScorePage.pointsToNextTier)}
       </Text>
     </View>
   );
@@ -204,11 +205,13 @@ function CreditScoreBenefits() {
           <BenefitCard item={item} key={item.label} locked />
         ))}
       </BenefitGroup>
-      <BenefitGroup label={webCreditScorePage.comingSoonLabel}>
-        {webCreditScorePage.comingBenefits.map((item) => (
-          <BenefitCard item={item} key={item.label} />
-        ))}
-      </BenefitGroup>
+      {webCreditScorePage.comingBenefits.length > 0 ? (
+        <BenefitGroup label={webCreditScorePage.comingSoonLabel}>
+          {webCreditScorePage.comingBenefits.map((item) => (
+            <BenefitCard item={item} key={item.label} />
+          ))}
+        </BenefitGroup>
+      ) : null}
     </View>
   );
 }

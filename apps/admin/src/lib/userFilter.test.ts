@@ -8,9 +8,9 @@ type U = {
   subscriptionPlan?: string;
 };
 
-// Tiers via tierFromScore: <300 bronze, 300–599 silver, 600–799 gold, ≥800 platinum.
+// Tiers via tierFromScore: 0–200 bronze, 201–500 silver, 501–800 gold, 801–1000 platinum.
 const users: U[] = [
-  { id: "bronze", creditScore: 250, membershipTier: "Basic" },
+  { id: "bronze", creditScore: 150, membershipTier: "Basic" },
   {
     id: "silver",
     creditScore: 500,

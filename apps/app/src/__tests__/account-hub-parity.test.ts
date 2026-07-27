@@ -492,16 +492,18 @@ describe("Account hub route parity", () => {
     const designFile = readMobileFile("src/design/webDesignParity.ts");
 
     expect(designFile).toContain("webCreditScorePage");
-    expect(designFile).toContain("Your GoGoPass Score");
-    expect(designFile).toContain("40 more points to Trusted");
-    expect(designFile).toContain("⭐ Starter — 💜 Trusted");
-    expect(designFile).toContain("40 / 80 pts");
+    expect(designFile).toContain("Your Rating Score");
+    expect(designFile).toContain("41 more points to Silver");
+    expect(designFile).toContain("Bronze → Silver → Gold → Platinum");
+    expect(designFile).toContain("160 / 1000 pts");
     expect(designFile).toContain("Earn more points");
     expect(designFile).toContain("Email verified");
     expect(designFile).toContain("Phone verified");
     expect(designFile).toContain("Monthly spend ≥ ฿3,000");
     expect(designFile).toContain("What you get");
-    expect(designFile).toContain("Free GoGoPass — 12 Months");
+    expect(designFile).toContain("Exclusive offers");
+    expect(designFile).toContain("comingBenefits: []");
+    expect(designFile).not.toMatch(/label:\s*"Micro-credit/);
     expect(routeFile).toContain("CustomerCreditScoreScreen");
     expect(scoreFile).toContain("CreditScoreSubPage");
     expect(scoreFile).toContain("CreditScoreTopBar");
@@ -765,7 +767,7 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("Analytics");
     expect(designFile).toContain("Session replay");
     expect(designFile).toContain("B2B aggregated insights");
-    expect(designFile).toContain("AI credit scoring");
+    expect(designFile).not.toMatch(/title:\s*"AI credit scoring"/);
     expect(designFile).toContain("unavailablePurposes");
     expect(designFile).toContain("Cashback tracking (required for service)");
     expect(routeFile).toContain("CustomerPrivacyCenterScreen");

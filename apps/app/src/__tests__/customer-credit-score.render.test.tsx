@@ -61,7 +61,7 @@ describe("CustomerCreditScoreScreen (render)", () => {
   it("renders the hero score, breakdown, benefits, streak and boost sections", () => {
     render(createElement(CustomerCreditScoreScreen));
     // Hero label + breakdown/benefit section headings come straight from webCreditScorePage.
-    expect(screen.getByText("Your GoGoPass Score")).toBeTruthy();
+    expect(screen.getByText("Your Rating Score")).toBeTruthy();
     expect(screen.getByText("Earn more points")).toBeTruthy();
     expect(screen.getByText("What you get")).toBeTruthy();
     // The "Start earning →" CTA appears on both breakdown rows and the boost card (the
@@ -86,7 +86,7 @@ describe("CustomerCreditScoreScreen — Wave B (B5) foundations adopted (source 
   });
 
   it("caps the tier label and points-to-trusted copy with numberOfLines (Thai truncation)", () => {
-    // "Starter" / "40 more points to Trusted 💜" grow in Thai under the centered hero.
+    // "Bronze" / "41 more points to Silver" grow in Thai under the centered hero.
     // Format-agnostic: assert numberOfLines={1} co-occurs with the style on the same <Text>.
     expect(creditScoreSource).toMatch(/numberOfLines=\{1\}\s+style=\{styles\.tierLabel\}/);
     expect(creditScoreSource).toMatch(/numberOfLines=\{[12]\}\s+style=\{styles\.mutedCenter\}/);

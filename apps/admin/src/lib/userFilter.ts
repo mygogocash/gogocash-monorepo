@@ -1,4 +1,4 @@
-import { tierFromScore } from "@/lib/creditTier";
+import { tierFromScore } from "./creditTier";
 
 export interface UserFilters {
   /** Credit tier id: "bronze" | "silver" | "gold" | "platinum". */

@@ -1091,16 +1091,21 @@ export const webProfileInfoCashbackCard = {
   ],
 } as const;
 
+// #959 Option A — loyalty rating (not credit). Tier model matches API
+// CreditScoreConfig: Bronze 0–200 / Silver 201–500 / Gold 501–800 / Platinum 801–1000.
+// Values stay static until Phase 2 wires GET /user/rating; demo is Bronze @ 160.
 export const webCreditScorePage = {
   title: "My Rating Score",
-  heroLabel: "Your GoGoPass Score",
-  score: 40,
+  heroLabel: "Your Rating Score",
+  score: 160,
+  /** Hero bar width — score / max_score (1000), not the raw score. */
+  heroProgressPercent: 16,
   scoreEmoji: "⭐",
-  tier: "Starter",
-  trustedTier: "Trusted",
-  pointsToTrusted: "40 more points to Trusted 💜",
-  progressTitle: "⭐ Starter — 💜 Trusted",
-  progressLabel: "40 / 80 pts",
+  tier: "Bronze",
+  nextTier: "Silver",
+  pointsToNextTier: "41 more points to Silver",
+  progressTitle: "Bronze → Silver → Gold → Platinum",
+  progressLabel: "160 / 1000 pts",
   breakdownTitle: "Earn more points",
   completeSectionLabel: "Complete",
   todoSectionLabel: "Still to do",
@@ -1125,7 +1130,7 @@ export const webCreditScorePage = {
   ],
   benefitsTitle: "What you get",
   activeBenefitsLabel: "Your active benefits",
-  lockedBenefitsLabel: "Unlock at Trusted 💜",
+  lockedBenefitsLabel: "Unlock at Silver",
   comingSoonLabel: "Coming soon",
   activeBenefits: [
     { icon: "💰", label: "Cashback on every purchase", status: "Active" },
@@ -1136,17 +1141,20 @@ export const webCreditScorePage = {
     { icon: "🎧", label: "Priority customer support" },
     { icon: "🎯", label: "Access to Exclusive Quests" },
     {
-      icon: "👑",
-      label: "Free GoGoPass for 12 months",
-      note: "Unlock when you stay Trusted for 3 consecutive months",
+      icon: "✨",
+      label: "Exclusive offers",
+      note: "Unlock when you reach Gold",
     },
   ],
-  comingBenefits: [
-    { icon: "💳", label: "Micro-credit access", status: "Coming 2027" },
-  ],
-  streakTitle: "Free GoGoPass — 12 Months",
-  streakSubtitle: "Stay Trusted 3 months in a row",
-  boostTitle: "You're 40 points from Trusted!",
+  /** Empty by design (#959) — deferred financing perk; do not advertise credit products. */
+  comingBenefits: [] as ReadonlyArray<{
+    icon: string;
+    label: string;
+    status: string;
+  }>,
+  streakTitle: "Rating streak",
+  streakSubtitle: "Hold Silver or higher for 3 months in a row",
+  boostTitle: "You're 41 points from Silver!",
   boostBody:
     "Spend ฿3,000, complete 10 transactions, and verify your details to level up.",
   boostCta: "Start earning →",
@@ -3707,20 +3715,15 @@ export const webPrivacyCenterPage = {
       purposeCode: "session_replay",
     },
   ],
-  /** Shown read-only — no ConsentPurpose codes exist yet; do not ship fake switches. */
+  /** Shown read-only — no ConsentPurpose codes exist yet; do not ship fake switches.
+   *  #959 Option A: automated scoring purpose removed — loyalty rating needs no
+   *  consent toggle, and an inert credit-framed purpose is a compliance defect. */
   unavailablePurposes: [
     {
       id: "b2b",
       title: "B2B aggregated insights",
       description:
         "Anonymous or aggregated trends shared with merchants and partners to improve programs.",
-      note: "Not offered yet — we do not record a consent decision for this use.",
-    },
-    {
-      id: "ai",
-      title: "AI credit scoring",
-      description:
-        "Automated checks for offers or limits where you choose products that use scoring.",
       note: "Not offered yet — we do not record a consent decision for this use.",
     },
   ],
