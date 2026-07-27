@@ -127,6 +127,17 @@ describe("parseLegalMarkdown", () => {
       { kind: "paragraph", text: "| not a table | still a paragraph |" },
     ]);
   });
+
+  it("parses purpose tables out of the counsel Privacy Notice draft", () => {
+    const draft = readFileSync(PRIVACY_NOTICE_DRAFT, "utf8");
+    const englishHalf = draft.split(/\n---\n/)[0] ?? draft;
+    const tables = parseLegalMarkdown(englishHalf).filter(
+      (block) => block.kind === "table",
+    );
+    const purpose = tables.find((table) => table.headers.includes("Purpose"));
+    expect(purpose).toBeDefined();
+    expect(purpose?.rows.length).toBeGreaterThanOrEqual(10);
+  });
 });
 
 describe("parseLegalMarkdown — inline extraction helpers", () => {
