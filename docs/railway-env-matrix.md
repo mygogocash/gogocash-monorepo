@@ -126,6 +126,9 @@ railway variables --set 'NEXT_PUBLIC_API_URL=https://api-staging.gogocash.co' --
 # subscription columns/filters). Default-ENABLED, so an UNSET var ships them VISIBLE
 # — you MUST set both here for Railway (the live deploy) to hide them.
 railway variables --set 'NEXT_PUBLIC_ENABLE_CREDIT_SCORE=0' --service gogocash-admin
+# Customer app My Rating Score (loyalty). Fail-open: only literal "0" hides.
+# Web Docker ARG defaults to 0; native EAS pins production/preview/closedtest/beta.
+railway variables --set 'EXPO_PUBLIC_ENABLE_CREDIT_SCORE=0' --service gogocash-app
 railway variables --set 'NEXT_PUBLIC_ENABLE_GOGOPASS=0' --service gogocash-admin
 # RUNTIME BFF upstream (server-only). Prefer the private Railway service hostname so
 # /api/backend/* does not hairpin through the public edge (Cloudflare header spoof /

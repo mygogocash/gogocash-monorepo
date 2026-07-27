@@ -128,4 +128,80 @@ describe('CreditScoresService', () => {
       }),
     );
   });
+
+  it('getOrRefreshCustomerRating > given valid user > computes, persists, and returns rating payload', async () => {
+    const validId = new Types.ObjectId().toHexString();
+    const createdAt = new Date(Date.now() - 10 * 24 * 60 * 60 * 1000);
+    creditScoreConfigModel.exec.mockResolvedValue({
+      tiers: [
+        { name: 'Bronze', min_score: 0, max_score: 200 },
+        { name: 'Silver', min_score: 201, max_score: 500 },
+        { name: 'Gold', min_score: 501, max_score: 800 },
+        { name: 'Platinum', min_score: 801, max_score: 1000 },
+      ],
+      weights: {
+        conversion_count: 0.25,
+        total_spend: 0.25,
+        referral_count: 0.25,
+        account_age_days: 0.25,
+      },
+      max_score: 1000,
+    });
+
+    // findById used twice (user lookup in calculateScore + optional refresh path)
+    userModel.findById.mockReturnValue({
+      lean: () => ({
+        exec: jest.fn().mockResolvedValue({
+          _id: validId,
+          credit_score: 0,
+          credit_tier: 'none',
+          email_verified: true,
+          mobile: '+66810000000',
+          username: 'demo',
+          birthdate: '1990-01-01',
+          createdAt,
+        }),
+      }),
+    });
+    userModel.findByIdAndUpdate.mockReturnValue({ exec: jest.fn().mockResolvedValue({}) });
+    userModel.countDocuments.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(2), // referrals
+    });
+    conversionModel.countDocuments.mockReturnValue({
+      exec: jest.fn().mockResolvedValue(4),
+    });
+    conversionModel.aggregate.mockReturnValue({
+      exec: jest.fn().mockResolvedValue([{ total: 5000 }]),
+    });
+
+    const result = await service.getOrRefreshCustomerRating(validId);
+
+    expect(result.score).toBeGreaterThanOrEqual(0);
+    expect(result.max_score).toBe(1000);
+    expect(['Bronze', 'Silver', 'Gold', 'Platinum', 'none']).toContain(result.tier);
+    expect(result.breakdown).toEqual(
+      expect.objectContaining({
+        conversion_count: 4,
+        total_spend: 5000,
+        referral_count: 2,
+      }),
+    );
+    expect(result.verification).toEqual({
+      email_verified: true,
+      phone_verified: true,
+      profile_complete: true,
+    });
+    expect(userModel.findByIdAndUpdate).toHaveBeenCalled();
+  });
+
+  it('getOrRefreshCustomerRating > given missing user > throws NotFoundException', async () => {
+    const validId = new Types.ObjectId().toHexString();
+    userModel.findById.mockReturnValue({
+      lean: () => ({ exec: jest.fn().mockResolvedValue(null) }),
+    });
+    await expect(service.getOrRefreshCustomerRating(validId)).rejects.toThrow(
+      NotFoundException,
+    );
+  });
+
 });

@@ -16,6 +16,18 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+vi.mock("@mobile/rating/useUserRating", async () => {
+  const { mapRatingToViewModel } = await import("@mobile/rating/mapRatingToViewModel");
+  return {
+    useUserRating: () => ({
+      viewModel: mapRatingToViewModel(null),
+      status: "idle" as const,
+      error: null,
+      retry: () => undefined,
+    }),
+  };
+});
+
 import { CustomerCreditScoreScreen } from "@mobile/screens/CustomerCreditScoreScreen";
 
 // Wave B (B5) per-screen UX adoption for the "My Rating Score" credit dashboard (score hero,

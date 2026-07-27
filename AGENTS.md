@@ -49,6 +49,8 @@ Money-path concepts. Getting these wrong costs real money.
 ## compliance
 
 - **Data rights** — Export requests must hit the real endpoint. The consent audit trail is still pending. `knowledge/compliance/data-rights.md`
+- **Fail-open feature flags (postmortem class)** — EXPO_PUBLIC_* flags treat unset as enabled — the repeating leak class. `knowledge/compliance/fail-open-feature-flags.md`
+- **My Rating Score** — First-party loyalty rating — not credit — and how consent and disclosure work. `knowledge/compliance/my-rating-score.md`
 - **PDPA consent banner** — Dismissal is per-install, stored client-side, and must not reappear on session expiry. `knowledge/compliance/pdpa-consent.md`
 
 ## content

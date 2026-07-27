@@ -36,7 +36,6 @@ import { ReferralsService } from './referrals/referrals.service';
 
 // Phase 4A: Credit Scores
 import { CreditScoresController } from './credit-scores/credit-scores.controller';
-import { CreditScoresService } from './credit-scores/credit-scores.service';
 
 // Phase 4B: Membership
 import { MembershipController } from './membership/membership.controller';
@@ -177,6 +176,7 @@ import {
 import { InvolveModule } from 'src/involve/involve.module';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
 import { UserModule } from 'src/user/user.module';
+import { RatingModule } from 'src/rating/rating.module';
 import { MediaModule } from 'src/media/media.module';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 import { PointModule } from 'src/point/point.module';
@@ -197,6 +197,7 @@ import { NotificationModule } from 'src/notification/notification.module';
     // purge). Re-providing it here without those models crashes Railway boot.
     // Import the owning module instead of duplicating the provider.
     UserModule,
+    RatingModule,
     // InvolveModule stays: JobService / WithdrawService (providers here) inject
     // InvolveService. AffiliateModule adds the seam CommissionManagementService
     // dispatches offer-refresh through.
@@ -296,7 +297,6 @@ import { NotificationModule } from 'src/notification/notification.module';
     WalletsService,
     MissingOrdersService,
     ReferralsService,
-    CreditScoresService,
     MembershipService,
     SubscriptionsService,
     DiscoverService,

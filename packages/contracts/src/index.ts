@@ -34,3 +34,4 @@ export type {
   AppOpenPopupReplaceSetRequest,
   AppOpenPopupSetResponse,
 } from "./app-open-popup";
+export type { UserRatingResponse, UserRatingTierName } from "./user-rating";

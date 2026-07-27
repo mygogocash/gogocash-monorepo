@@ -293,7 +293,115 @@ export class CreditScoresService {
     return audit.toObject();
   }
 
-  private async calculateScore(userId: string): Promise<ScoreBreakdown> {
+
+  /**
+   * Customer-facing rating: recompute from first-party engagement signals,
+   * persist credit_score / credit_tier when they change, return UI payload.
+   * Lazy refresh avoids a second in-process cron (scale-baseline constraint).
+   */
+  async getOrRefreshCustomerRating(userId: string) {
+    const userObjectId = requireObjectId(userId, 'user id');
+    const user = await this.userModel.findById(userObjectId).lean().exec();
+    if (!user) {
+      throw new NotFoundException(`User ${userId} not found`);
+    }
+
+    const config = await this.getConfig();
+    const breakdown = await this.calculateScore(userObjectId.toHexString());
+    const score = breakdown.final_score;
+    const tier = this.determineTier(score, config.tiers);
+    const previousScore = user.credit_score ?? 0;
+    const previousTier = user.credit_tier ?? 'none';
+
+    if (score !== previousScore || tier !== previousTier) {
+      await this.userModel
+        .findByIdAndUpdate(userObjectId, {
+          $set: { credit_score: score, credit_tier: tier },
+        })
+        .exec();
+
+      await this.creditScoreAuditModel.create({
+        user_id: userObjectId,
+        previous_score: previousScore,
+        new_score: score,
+        previous_tier: previousTier,
+        new_tier: tier,
+        change_type: 'calculated',
+        reason: 'auto_recompute_on_read',
+        admin_id: null,
+        score_breakdown: breakdown as unknown as Record<string, unknown>,
+      });
+    }
+
+    const sortedTiers = [...config.tiers].sort(
+      (a, b) => a.min_score - b.min_score,
+    );
+    const currentIdx = sortedTiers.findIndex((t) => t.name === tier);
+    const nextTier =
+      currentIdx >= 0 && currentIdx < sortedTiers.length - 1
+        ? sortedTiers[currentIdx + 1]
+        : null;
+    const pointsToNext = nextTier
+      ? Math.max(0, nextTier.min_score - score)
+      : 0;
+
+    const emailVerified = Boolean(user.email_verified);
+    const phoneVerified = Boolean(
+      typeof user.mobile === 'string' && user.mobile.trim().length > 0,
+    );
+    const profileComplete = Boolean(
+      typeof user.username === 'string' &&
+        user.username.trim().length > 0 &&
+        typeof (user as { birthdate?: string }).birthdate === 'string' &&
+        String((user as { birthdate?: string }).birthdate).trim().length > 0,
+    );
+
+    // Month-to-date engagement for the customer todo rows (display only).
+    const monthStart = new Date();
+    monthStart.setUTCDate(1);
+    monthStart.setUTCHours(0, 0, 0, 0);
+    const [monthlyTxn, monthlySpendAgg] = await Promise.all([
+      this.conversionModel
+        .countDocuments({
+          user_id: userObjectId,
+          createdAt: { $gte: monthStart },
+        })
+        .exec(),
+      this.conversionModel
+        .aggregate([
+          {
+            $match: {
+              user_id: userObjectId,
+              createdAt: { $gte: monthStart },
+            },
+          },
+          { $group: { _id: null, total: { $sum: '$sale_amount' } } },
+        ])
+        .exec(),
+    ]);
+    const monthlySpend =
+      monthlySpendAgg.length > 0 ? (monthlySpendAgg[0].total ?? 0) : 0;
+
+    return {
+      score,
+      tier,
+      max_score: config.max_score ?? 1000,
+      points_to_next: pointsToNext,
+      next_tier: nextTier?.name ?? null,
+      breakdown,
+      verification: {
+        email_verified: emailVerified,
+        phone_verified: phoneVerified,
+        profile_complete: profileComplete,
+      },
+      monthly: {
+        spend: monthlySpend,
+        transactions: monthlyTxn,
+      },
+    };
+  }
+
+  async calculateScore(userId: string): Promise<ScoreBreakdown> {
     const objectId = new Types.ObjectId(userId);
 
     const config = await this.getConfig();
@@ -356,7 +464,7 @@ export class CreditScoresService {
     };
   }
 
-  private determineTier(
+  determineTier(
     score: number,
     tiers: Array<{ name: string; min_score: number; max_score: number }>,
   ): string {
