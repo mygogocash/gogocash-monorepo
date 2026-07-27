@@ -103,7 +103,7 @@ describe("credit-score hide wiring across surfaces (source-pinned)", () => {
   });
 
   it('the web Dockerfile pins the credit-score ARG to "0" so an unset Railway variable cannot leak the feature', () => {
-    // eas.json only pins the native beta profile. The web image is built from
+    // eas.json pins native unlaunched profiles. The web image is built from
     // this Dockerfile, where an omitted ARG resolves to undefined -> enabled
     // (the same failure mode as the earlier beta GoGoPass leak), so the default
     // has to live in the file rather than in the Railway dashboard.
@@ -117,5 +117,25 @@ describe("credit-score hide wiring across surfaces (source-pinned)", () => {
       build: Record<string, { env?: Record<string, string> }>;
     };
     expect(eas.build.beta.env?.EXPO_PUBLIC_ENABLE_CREDIT_SCORE).toBe("0");
+  });
+
+  // #959 Phase 0a — fail-open flag + unset production/preview/closedtest would
+  // ship the hardcoded demo score (40 / Starter) on the next native build.
+  // Same leak class as GoGoPass (#410) and the 2026-07-25 credit-score beta leak.
+  it('eas.json pins credit score to "0" on every unlaunched native profile', () => {
+    const eas = JSON.parse(readMobileFile("eas.json")) as {
+      build: Record<string, { env?: Record<string, string> }>;
+    };
+    for (const profile of [
+      "production",
+      "preview",
+      "closedtest",
+      "beta",
+    ] as const) {
+      expect(
+        eas.build[profile]?.env?.EXPO_PUBLIC_ENABLE_CREDIT_SCORE,
+        `${profile} must pin EXPO_PUBLIC_ENABLE_CREDIT_SCORE="0"`,
+      ).toBe("0");
+    }
   });
 });
