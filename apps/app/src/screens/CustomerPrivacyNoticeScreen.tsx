@@ -115,8 +115,6 @@ function PrivacyNoticeArticle({ isDesktop }: { isDesktop: boolean }) {
   );
 }
 
-export default CustomerPrivacyNoticeScreen;
-
 function createPrivacyNoticeScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
     viewport: {
