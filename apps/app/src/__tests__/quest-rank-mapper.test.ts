@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 
 import {
   QUEST_LEADERBOARD_TOP_N,
+  mapMyQuestPointSumMonths,
   mapMyQuestRank,
   mapQuestLeaderboardRows,
   mapQuestWindow,
   questLeaderboardEndpoint,
+  questMyPointSumEndpoint,
   questMyRankEndpoint,
   questWindowEndpoint,
 } from "@mobile/quest/questRankMapper";
@@ -155,10 +157,51 @@ describe("mapQuestWindow", () => {
   });
 });
 
+describe("mapMyQuestPointSumMonths", () => {
+  it("mapMyQuestPointSumMonths > given get-my-point-sum-all-month > then it keeps each sumPoint value for value", () => {
+    const rows = mapMyQuestPointSumMonths({
+      point: [
+        { start: "2026-03-01", end: "2026-03-31", sumPoint: 520 },
+        { start: "2026-02-01", end: "2026-02-28", sumPoint: 0 },
+        { start: "2026-01-01", end: "2026-01-31", sumPoint: 210 },
+      ],
+    });
+    expect(rows).toEqual([
+      {
+        key: "2026-03-01_2026-03-31",
+        label: "March 1 – March 31, 2026",
+        points: 520,
+      },
+      {
+        key: "2026-02-01_2026-02-28",
+        label: "February 1 – February 28, 2026",
+        points: 0,
+      },
+      {
+        key: "2026-01-01_2026-01-31",
+        label: "January 1 – January 31, 2026",
+        points: 210,
+      },
+    ]);
+  });
+
+  it("mapMyQuestPointSumMonths > given a hostile or empty payload > then it returns no fabricated rows", () => {
+    expect(mapMyQuestPointSumMonths(null)).toEqual([]);
+    expect(mapMyQuestPointSumMonths({})).toEqual([]);
+    expect(mapMyQuestPointSumMonths({ point: "nope" })).toEqual([]);
+    expect(
+      mapMyQuestPointSumMonths({
+        point: [{ start: "bad", end: "also-bad", sumPoint: 99 }],
+      }),
+    ).toEqual([]);
+  });
+});
+
 describe("endpoint constants", () => {
   it("point at the verified customer quest routes", () => {
     expect(questWindowEndpoint).toBe("/point/get-quest-open");
     expect(questLeaderboardEndpoint).toBe("/point/check-points");
     expect(questMyRankEndpoint).toBe("/point/my-quest-list");
+    expect(questMyPointSumEndpoint).toBe("/point/get-my-point-sum-all-month");
   });
 });

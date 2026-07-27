@@ -15,6 +15,10 @@ import {
   MyCashbackClaimOtp,
   MyCashbackClaimOtpSchema,
 } from './schemas/mycashback-claim-otp.schema';
+import {
+  QuestTaskActivity,
+  QuestTaskActivitySchema,
+} from 'src/point/schemas/quest-task-activity.schema';
 
 @Module({
   imports: [
@@ -22,6 +26,7 @@ import {
       { name: User.name, schema: UserSchema },
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },
       { name: MyCashbackClaimOtp.name, schema: MyCashbackClaimOtpSchema },
+      { name: QuestTaskActivity.name, schema: QuestTaskActivitySchema },
     ]),
     MediaModule,
     EmailModule,

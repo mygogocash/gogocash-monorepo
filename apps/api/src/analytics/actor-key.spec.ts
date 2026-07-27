@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import {
   __resetAnalyticsActorSecretCacheForTests,
+  actorKeyForUserId,
   resolveAnalyticsActor,
 } from './actor-key';
 
@@ -129,5 +130,20 @@ describe('resolveAnalyticsActor', () => {
     expect(actor?.actorKey).toBe(expectedKey);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('actorKeyForUserId > given a user id > then matches resolveAnalyticsActor user key', () => {
+    process.env.ANALYTICS_ACTOR_HMAC_SECRET = 'purge-secret';
+    __resetAnalyticsActorSecretCacheForTests();
+
+    const fromHelper = actorKeyForUserId('68bf99fed9667685c1637607');
+    const fromResolver = resolveAnalyticsActor({
+      headers: {},
+      user: { sub: '68bf99fed9667685c1637607' },
+    });
+
+    expect(fromHelper).toBe(fromResolver?.actorKey);
+    expect(fromHelper.startsWith('u:')).toBe(true);
+    expect(fromHelper.includes('68bf99fed9667685c1637607')).toBe(false);
   });
 });

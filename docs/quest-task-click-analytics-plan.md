@@ -605,8 +605,8 @@ npm run migrate:dashboard-indexes -w gogocash-api   # inspect dry-run first
 | # | Question | Status | Action |
 |---|---|---|---|
 | 1 | Which DB is production? | **ANSWERED** | Real prod = Atlas (GCP). Railway Mongo = beta only. |
-| 2 | Is `CF_EDGE_SECRET` set on the stack that will take telemetry traffic? | **OPEN** | Blocks PR 4 rate-limit budget. Check Cloud Run prod + Railway beta. |
-| 3 | PDPA sign-off + deletion path for `quest_task_activities`? | **OPEN** | **Merge blocker for PR 4.** |
+| 2 | Is `CF_EDGE_SECRET` set on the stack that will take telemetry traffic? | **OPEN** | Railway MCP unauthorized (2026-07-27). Telemetry + public leaderboard use conservative budgets (spoofable IP). Re-check Cloud Run prod + Railway beta before raising caps. |
+| 3 | PDPA sign-off + deletion path for `quest_task_activities`? | **PARTIAL** | Deletion path shipped: HMAC recompute + `deleteMany` on account purge. Formal PDPA RoP / privacy-notice sign-off still needed from founder. |
 | 4 | How many quests in production? | **OPEN** | `npm run backfill:quest-tasks:dry` before committing to W2 flip. |
 | 5 | Do conversions/deeplinks carry a quest id? | **OPEN** | Keep `attribution.*` dashed until proven. |
 | 6 | Prod value of `QUEST_REVISION_WORKFLOW_ENABLED`? | **OPEN** | Gates week-4 authoring assumptions. |

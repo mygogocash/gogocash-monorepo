@@ -33,10 +33,9 @@ export class QuestOutboxConsumerService {
     private readonly ingestionModel: Model<QuestEventIngestionDocument>,
     private readonly progress: QuestTaskProgressService,
     private readonly transactions: QuestTaskTransactionService,
+    private readonly analytics: AnalyticsService,
     @Optional()
     private readonly notifications?: NotificationService,
-    @Optional()
-    private readonly analytics?: AnalyticsService,
   ) {}
 
   @Interval('quest-task-v2-outbox', 1_000)
@@ -213,7 +212,7 @@ export class QuestOutboxConsumerService {
   private async captureQuestAnalytics(
     outcome: Record<string, unknown> | undefined,
   ): Promise<void> {
-    if (!this.analytics || !outcome) return;
+    if (!outcome) return;
     const effects = Array.isArray(outcome.effects) ? outcome.effects : [];
     const questCompletenessChecked = new Set<string>();
 

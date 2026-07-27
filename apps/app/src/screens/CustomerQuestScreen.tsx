@@ -36,11 +36,31 @@ import { MotionPressable } from "@mobile/components/MotionPressable";
 import { QuestCoinIcon } from "@mobile/components/QuestCoinIcon";
 import { ExploreOtherShopsSection } from "@mobile/screens/ExploreOtherShopsSection";
 import { useLoginState } from "@mobile/analytics/useLoginState";
+import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { getMobileEnv } from "@mobile/config/env";
+import {
+  getAccountShellFrameMetrics,
+  mobileShellLayout,
+  webQuestHistory,
+  webQuestMyRank,
+  webQuestTabs,
+} from "@mobile/design/webDesignParity";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
+import {
+  QUEST_HISTORY_ROUND_PERIOD_ID,
+  formatQuestDaysLeft,
+  formatQuestPeriodRange,
+  questHistoryPeriodOptions,
+} from "@mobile/quest/questHistoryPeriods";
 import { resolveQuestMediaSources } from "@mobile/quest/questMedia";
+import {
+  useMyQuestPointSumMonths,
+  useMyQuestRank,
+  useQuestLeaderboard,
+  useQuestWindow,
+} from "@mobile/quest/questRankResource";
 import type {
   QuestTaskResourceStatus,
   QuestTaskRow,
@@ -57,22 +77,6 @@ import {
   useQuestTaskImpressions,
   type QuestTaskClickSurface,
 } from "@mobile/quest/questTaskTelemetry";
-import {
-  QUEST_HISTORY_ROUND_PERIOD_ID,
-  questHistoryPeriodOptions,
-} from "@mobile/quest/questHistoryPeriods";
-import {
-  useMyQuestRank,
-  useQuestLeaderboard,
-  useQuestWindow,
-} from "@mobile/quest/questRankResource";
-import {
-  getAccountShellFrameMetrics,
-  mobileShellLayout,
-  webQuestHistory,
-  webQuestMyRank,
-  webQuestTabs,
-} from "@mobile/design/webDesignParity";
 import { HOME_TOP_BRANDS_HREF } from "@mobile/screens/home/homeSectionFocus";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -686,94 +690,12 @@ function RankTrophy({ index }: { index: number }) {
 // Web parity: the history leaderboard table lists only the top 10 ranks.
 const QUEST_HISTORY_RANK_ROW_LIMIT = 10;
 
-// Static mock quest-history data (web parity: src/mocks/homeApi.ts mock-mode fixtures). No live data here.
-const QUEST_HISTORY_MOCK = {
-  periodRange: "March 1 – March 31, 2026",
-  daysLeft: "4 days left in this round",
-  score: "940",
-  monthly: [
-    { month: "March 2026", points: 520 },
-    { month: "February 2026", points: 380 },
-    { month: "January 2026", points: 210 },
-  ],
-  rewards: [
-    {
-      id: "reward-1",
-      title: "March top-10 bonus",
-      description: "Campaign leaderboard reward",
-      date: "Mar 20, 2026",
-      points: 80,
-      isNew: true,
-    },
-    {
-      id: "reward-2",
-      title: "Social share milestone",
-      description: "",
-      date: "Mar 12, 2026",
-      points: 25,
-      isNew: false,
-    },
-    {
-      id: "reward-3",
-      title: "Spend bonus over 300",
-      description: "",
-      date: "Feb 28, 2026",
-      points: 30,
-      isNew: false,
-    },
-  ],
-} as const;
-const QUEST_HISTORY_MONTHLY_MAX = Math.max(
-  ...QUEST_HISTORY_MOCK.monthly.map((row) => row.points),
-);
-
-// Full mock leaderboard (web parity: src/mocks/homeApi.ts getMockQuestLeaderboard). The active user
-// "Demo Shopper" sits at rank 4 with 940 pts. Usernames are stored in full and truncated at render.
-const QUEST_HISTORY_LEADERBOARD = [
-  { id: "rank-1", name: "StarHunter", points: 2100, rank: 1 },
-  { id: "rank-2", name: "LunaMint", points: 1840, rank: 2 },
-  { id: "rank-3", name: "QuestKid", points: 1590, rank: 3 },
-  { id: "rank-4", name: "Demo Shopper", points: 940, rank: 4 },
-  { id: "rank-5", name: "NeoShop", points: 720, rank: 5 },
-  { id: "rank-6", name: "PixelPilot", points: 695, rank: 6 },
-  { id: "rank-7", name: "CashFlowCat", points: 672, rank: 7 },
-  { id: "rank-8", name: "TurboSaver", points: 648, rank: 8 },
-  { id: "rank-9", name: "MintMarathon", points: 625, rank: 9 },
-  { id: "rank-10", name: "ShopHunter88", points: 601, rank: 10 },
-  { id: "rank-11", name: "BonusBuilder", points: 578, rank: 11 },
-  { id: "rank-12", name: "QuestNova", points: 554, rank: 12 },
-  { id: "rank-13", name: "DealDrifter", points: 531, rank: 13 },
-  { id: "rank-14", name: "RewardRider", points: 508, rank: 14 },
-  { id: "rank-15", name: "TierTrader", points: 484, rank: 15 },
-  { id: "rank-16", name: "CashbackAce", points: 461, rank: 16 },
-  { id: "rank-17", name: "OfferOptIn", points: 438, rank: 17 },
-  { id: "rank-18", name: "StackStar", points: 414, rank: 18 },
-  { id: "rank-19", name: "PointsPanda", points: 391, rank: 19 },
-  { id: "rank-20", name: "SwiftShopper", points: 368, rank: 20 },
-] as const;
-
-// What the "View" dialog shows: the already-rendered row values plus its rank. Display-shaped (not
-// tied to the mock const) so a live leaderboard row opens the same dialog.
+// What the "View" dialog shows: the already-rendered row values plus its rank.
 type QuestHistoryPlayerSummary = {
   name: string;
   points: string;
   rank: number;
 };
-
-// Active user's My Rank (web mock: rank 4, 940 pts = 725 spending + 215 special tasks). Labels reuse
-// the shared webQuestMyRank fixture; only the values are overridden for the history view.
-const QUEST_HISTORY_MY_RANK = {
-  ...webQuestMyRank,
-  rankValue: "4th",
-  pointsValue: "940",
-  spendingValue: "725",
-  specialTasksValue: "215",
-};
-
-// Thousands separator (e.g. 2100 -> "2,100").
-function formatPoints(value: number): string {
-  return value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
 
 // Privacy-shortened username (web parity: <=11 chars -> first3...last3, else first6...last6).
 function truncateQuestName(username: string): string {
@@ -840,59 +762,11 @@ function QuestRankRows({
   );
 }
 
-// Month-over-month insight (web parity: GogoquestHistoryInsightSection). Static example values
-// since this build has no live monthly data.
-function QuestHistoryInsight() {
-  const styles = useThemedStyles(createQuestScreenStyles);
-  const tc = useCopy();
-  // Derive the insight from the mock monthly data so it stays consistent (recent vs previous month).
-  const [recentMonth, olderMonth] = QUEST_HISTORY_MOCK.monthly;
-  const percent = Math.round(
-    ((recentMonth.points - olderMonth.points) / olderMonth.points) * 100,
-  );
-  const activeMonths = QUEST_HISTORY_MOCK.monthly.filter(
-    (row) => row.points > 0,
-  ).length;
-  return (
-    <View style={styles.historyInsightCard}>
-      <Text style={styles.historyInsightTitle}>
-        {tc("A quick read on your months")}
-      </Text>
-      <Text style={styles.historyInsightBody}>
-        {fillTemplate(
-          tc(
-            "You earned about {percent}% more points in {recentMonth} than in {olderMonth}.",
-          ),
-          {
-            percent: String(percent),
-            recentMonth: recentMonth.month,
-            olderMonth: olderMonth.month,
-          },
-        )}
-      </Text>
-      <Text style={styles.historyInsightStrip}>
-        {fillTemplate(
-          tc(
-            "You picked up quest points in {active} of the last {total} months.",
-          ),
-          {
-            active: String(activeMonths),
-            total: String(QUEST_HISTORY_MOCK.monthly.length),
-          },
-        )}
-      </Text>
-    </View>
-  );
-}
-
 // "How shoppers rank" leaderboard: section + period picker + ranking table + my-rank.
 //
-// The SELECTED PERIOD IS AUTHORITATIVE. It used to be decorative — the chips only changed the
-// "You are viewing" label while the rows and My Rank came from static constants, so every period
-// showed the same numbers. Each option now carries the concrete window that /point/check-points
-// and /point/my-quest-list are queried with (react-query keys already include the window, so the
-// periods are cached separately rather than sharing one frozen entry), and a period with no rows
-// renders an explicit empty state — never another period's data.
+// The SELECTED PERIOD IS AUTHORITATIVE. Each option carries the concrete window that
+// /point/check-points and /point/my-quest-list are queried with. A period with no rows
+// renders an explicit empty state — never another period's data, never fabricated ranks.
 function QuestHistoryLeaderboard() {
   const styles = useThemedStyles(createQuestScreenStyles);
   const tc = useCopy();
@@ -913,20 +787,12 @@ function QuestHistoryLeaderboard() {
   const [viewPlayer, setViewPlayer] =
     useState<QuestHistoryPlayerSummary | null>(null);
 
-  // Design/preview builds (accountDataSource !== "backend") keep the designed mock ranking so the
-  // visual fixture is unchanged; backend builds only ever show real rows for the picked period.
-  const rankRows: QuestRankDisplayRow[] = leaderboard.usesFixture
-    ? QUEST_HISTORY_LEADERBOARD.slice(0, QUEST_HISTORY_RANK_ROW_LIMIT).map(
-        (row) => ({
-          key: row.id,
-          name: truncateQuestName(row.name),
-          points: formatPoints(row.points),
-        }),
-      )
-    : leaderboard.rows.slice(0, QUEST_HISTORY_RANK_ROW_LIMIT);
-  const myRankData = leaderboard.usesFixture
-    ? QUEST_HISTORY_MY_RANK
-    : { ...webQuestMyRank, ...myRank.data };
+  // Mapper already privacy-shortens usernames; do not invent alternate ranks here.
+  const rankRows: QuestRankDisplayRow[] = leaderboard.rows.slice(
+    0,
+    QUEST_HISTORY_RANK_ROW_LIMIT,
+  );
+  const myRankData = { ...webQuestMyRank, ...myRank.data };
   // Distinguish "still loading" / "request failed" / "genuinely nothing ranked" instead of showing
   // a bare empty table that reads like stale data.
   const emptyRankingCopy =
@@ -987,7 +853,7 @@ function QuestHistoryLeaderboard() {
           <QuestRankRows
             onView={(index) =>
               setViewPlayer({
-                name: rankRows[index].name,
+                name: truncateQuestName(rankRows[index].name),
                 points: rankRows[index].points,
                 rank: index + 1,
               })
@@ -1071,6 +937,38 @@ function QuestPlayerSummaryDialog({
 function QuestHistoryView() {
   const styles = useThemedStyles(createQuestScreenStyles);
   const tc = useCopy();
+  const auth = useAuthGuardSession();
+  const { window: questWindow } = useQuestWindow();
+  const myRank = useMyQuestRank(questWindow);
+  const monthly = useMyQuestPointSumMonths();
+
+  const periodRange = questWindow
+    ? formatQuestPeriodRange(questWindow)
+    : "";
+  const daysLeft = questWindow
+    ? formatQuestDaysLeft(questWindow.endPath, new Date())
+    : null;
+  const scoreValue =
+    myRank.status === "ready"
+      ? myRank.data.pointsValue
+      : myRank.status === "loading"
+        ? "—"
+        : null;
+  const monthlyRows = monthly.rows;
+  const monthlyMax = Math.max(0, ...monthlyRows.map((row) => row.points));
+  const showMonthlyBars =
+    monthly.status === "ready" &&
+    monthlyRows.some((row) => row.points > 0) &&
+    monthlyMax > 0;
+  const monthlyEmptyCopy =
+    monthly.status === "loading"
+      ? "Loading your monthly points…"
+      : monthly.status === "error"
+        ? "We could not load your monthly points."
+        : monthly.status === "signed-out"
+          ? webQuestHistory.signInHint
+          : webQuestHistory.emptyMonthly;
+
   return (
     <View style={styles.historyView}>
       {/* Hero + plan card */}
@@ -1117,7 +1015,7 @@ function QuestHistoryView() {
         </View>
       </View>
 
-      {/* This round — campaign card */}
+      {/* This round — campaign card from live window + my-rank */}
       <View style={styles.historySection}>
         <Text style={styles.historySectionTitle}>
           {tc(webQuestHistory.currentCampaign)}
@@ -1131,32 +1029,37 @@ function QuestHistoryView() {
               {tc(webQuestHistory.periodLabel)}
             </Text>
             <Text style={styles.historyCampaignPeriod}>
-              {QUEST_HISTORY_MOCK.periodRange}
+              {periodRange || tc(webQuestHistory.periodPending)}
             </Text>
-            <View style={styles.historyDaysLeftBadge}>
-              <Text style={styles.historyDaysLeftText}>
-                {QUEST_HISTORY_MOCK.daysLeft}
-              </Text>
-            </View>
+            {daysLeft ? (
+              <View style={styles.historyDaysLeftBadge}>
+                <Text style={styles.historyDaysLeftText}>{tc(daysLeft)}</Text>
+              </View>
+            ) : null}
           </View>
           <View style={styles.historyScoreCard}>
             <Text style={styles.historyCampaignLabel}>
               {tc(webQuestHistory.yourScoreLabel)}
             </Text>
-            <Text style={styles.historyScoreValue}>
-              {QUEST_HISTORY_MOCK.score}
-            </Text>
-            <Text style={styles.historyScoreFootnote}>
-              {tc(webQuestHistory.scoreFootnote)}
-            </Text>
+            {!auth.isAuthed ? (
+              <Text style={styles.historyScoreFootnote}>
+                {tc(webQuestHistory.signInHint)}
+              </Text>
+            ) : (
+              <>
+                <Text style={styles.historyScoreValue}>
+                  {scoreValue ?? "—"}
+                </Text>
+                <Text style={styles.historyScoreFootnote}>
+                  {tc(webQuestHistory.scoreFootnote)}
+                </Text>
+              </>
+            )}
           </View>
         </View>
       </View>
 
-      {/* A quick read on your months (web parity: GogoquestHistoryInsightSection) */}
-      <QuestHistoryInsight />
-
-      {/* Your points by month — mock data with proportional bars (web parity) */}
+      {/* Your points by month — GET /point/get-my-point-sum-all-month */}
       <View style={styles.historySection}>
         <Text style={styles.historySectionTitle}>
           {tc(webQuestHistory.monthlySection)}
@@ -1165,30 +1068,36 @@ function QuestHistoryView() {
           {tc(webQuestHistory.monthlySectionHint)}
         </Text>
         <View style={styles.historyMonthlyCard}>
-          {QUEST_HISTORY_MOCK.monthly.map((row) => (
-            <View key={row.month} style={styles.historyMonthlyRow}>
-              <Text numberOfLines={1} style={styles.historyMonthlyLabel}>
-                {row.month}
-              </Text>
-              <View style={styles.historyMonthlyBarTrack}>
-                <View
-                  style={[
-                    styles.historyMonthlyBarFill,
-                    {
-                      width: `${Math.round((row.points / QUEST_HISTORY_MONTHLY_MAX) * 100)}%`,
-                    },
-                  ]}
-                />
+          {showMonthlyBars ? (
+            monthlyRows.map((row) => (
+              <View key={row.key} style={styles.historyMonthlyRow}>
+                <Text numberOfLines={1} style={styles.historyMonthlyLabel}>
+                  {row.label}
+                </Text>
+                <View style={styles.historyMonthlyBarTrack}>
+                  <View
+                    style={[
+                      styles.historyMonthlyBarFill,
+                      {
+                        width: `${Math.round((row.points / monthlyMax) * 100)}%`,
+                      },
+                    ]}
+                  />
+                </View>
+                <Text style={styles.historyMonthlyPoints}>
+                  {`${row.points} ${tc(webQuestHistory.pointsSuffix)}`}
+                </Text>
               </View>
-              <Text style={styles.historyMonthlyPoints}>
-                {`${row.points} ${tc(webQuestHistory.pointsSuffix)}`}
-              </Text>
-            </View>
-          ))}
+            ))
+          ) : (
+            <Text style={styles.historyLeaderboardEmpty}>
+              {tc(monthlyEmptyCopy)}
+            </Text>
+          )}
         </View>
       </View>
 
-      {/* Bonuses you earned — mock data (web parity) */}
+      {/* Bonuses — no closed-quest rewards endpoint yet; stay honest. */}
       <View style={styles.historySection}>
         <Text style={styles.historySectionTitle}>
           {tc(webQuestHistory.rewardsSection)}
@@ -1197,39 +1106,13 @@ function QuestHistoryView() {
           {tc(webQuestHistory.rewardsSectionHint)}
         </Text>
         <View style={styles.historyRewardsCard}>
-          {QUEST_HISTORY_MOCK.rewards.map((reward) => (
-            <View key={reward.id} style={styles.historyRewardRow}>
-              <View style={styles.historyRewardInfo}>
-                <View style={styles.historyRewardTitleRow}>
-                  <Text numberOfLines={1} style={styles.historyRewardTitle}>
-                    {reward.title}
-                  </Text>
-                  {reward.isNew ? (
-                    <View style={styles.historyRewardNewBadge}>
-                      <Text style={styles.historyRewardNewText}>
-                        {tc("New")}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-                {reward.description ? (
-                  <Text style={styles.historyRewardDesc}>
-                    {reward.description}
-                  </Text>
-                ) : null}
-                <Text style={styles.historyRewardDate}>{reward.date}</Text>
-              </View>
-              <View style={styles.historyRewardPointsPill}>
-                <Text style={styles.historyRewardPoints}>
-                  {`+${reward.points} ${tc(webQuestHistory.pointsSuffix)}`}
-                </Text>
-              </View>
-            </View>
-          ))}
+          <Text style={styles.historyLeaderboardEmpty}>
+            {tc("Rewards for past quests coming soon")}
+          </Text>
         </View>
       </View>
 
-      {/* How shoppers rank — leaderboard + period picker (web parity: GogoquestHistory leaderboard) */}
+      {/* How shoppers rank — leaderboard + period picker */}
       <QuestHistoryLeaderboard />
     </View>
   );

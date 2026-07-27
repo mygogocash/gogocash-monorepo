@@ -10,6 +10,7 @@ import {
 import { Cron, CronExpression } from '@nestjs/schedule';
 import { getAdminAuth } from 'src/auth/firebase-admin.provider';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { actorKeyForUserId } from 'src/analytics/actor-key';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
@@ -22,6 +23,7 @@ import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { toIso2Server } from 'src/utils/country';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
+import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
 
 /**
  * Coerce any `country` field on an arbitrary DTO to canonical ISO-2 in place
@@ -96,6 +98,8 @@ export class UserService {
     @InjectModel(User.name) private userModel: Model<User>,
     @InjectModel(UserMyCashback.name)
     private userMyCashbacksModel: Model<UserMyCashback>,
+    @InjectModel(QuestTaskActivity.name)
+    private questTaskActivityModel: Model<QuestTaskActivity>,
     private readonly storedMediaService: StoredMediaService,
     @Optional() private readonly analytics?: AnalyticsService,
   ) {}
@@ -431,6 +435,26 @@ export class UserService {
       // Read before the write so the released grant can be logged. `find()`
       // above is unprojected, so the field is present.
       const releasedMyCashbackIds = resolveLinkedMyCashbackIds(user);
+      const userIdHex = String(user._id);
+
+      // First-party quest telemetry stores HMAC(actor) only — recompute and wipe.
+      try {
+        const actorKey = actorKeyForUserId(userIdHex);
+        const wiped = await this.questTaskActivityModel.deleteMany({
+          actor_key: actorKey,
+        });
+        if ((wiped.deletedCount ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${wiped.deletedCount} quest_task_activities for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `quest_task_activities purge failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
 
       await this.userModel.updateOne(
         { _id: user._id },

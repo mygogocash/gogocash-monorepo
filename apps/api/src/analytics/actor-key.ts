@@ -84,13 +84,25 @@ export function __resetAnalyticsActorSecretCacheForTests(): void {
   derivedWarned = false;
 }
 
+/**
+ * Recompute the signed-in `actor_key` for DSAR / account-purge deletes.
+ * Raw user ids are never stored on `quest_task_activities`.
+ */
+export function actorKeyForUserId(userId: string): string {
+  const trimmed = userId.trim();
+  if (!trimmed) {
+    throw new Error('actorKeyForUserId requires a non-empty user id');
+  }
+  return `u:${hmacActorSlice(`user:${trimmed}`)}`;
+}
+
 export function resolveAnalyticsActor(
   req: ActorRequest,
 ): AnalyticsActor | null {
   const userSub = typeof req.user?.sub === 'string' ? req.user.sub.trim() : '';
   if (userSub) {
     return {
-      actorKey: `u:${hmacActorSlice(`user:${userSub}`)}`,
+      actorKey: actorKeyForUserId(userSub),
       actorKind: 'user',
     };
   }

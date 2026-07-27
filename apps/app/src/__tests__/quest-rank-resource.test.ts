@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  fetchMyQuestPointSumPayload,
   fetchMyQuestRankPayload,
   fetchQuestLeaderboardPayload,
   fetchQuestWindowPayload,
   fixtureQuestLeaderboardRows,
   questLeaderboardPath,
+  questMyPointSumPath,
   questMyRankPath,
   questWindowPath,
   signedOutMyQuestRank,
@@ -22,6 +24,7 @@ describe("quest rank resource", () => {
     expect(questMyRankPath(window)).toBe(
       "/point/my-quest-list/2026-07-01/2026-07-31",
     );
+    expect(questMyPointSumPath()).toBe("/point/get-my-point-sum-all-month");
   });
 
   it("fetch helpers call the client with the built paths", async () => {
@@ -30,6 +33,7 @@ describe("quest rank resource", () => {
     await expect(fetchQuestWindowPayload(client)).resolves.toBe("payload");
     await fetchQuestLeaderboardPayload(client, window);
     await fetchMyQuestRankPayload(client, window);
+    await fetchMyQuestPointSumPayload(client);
     expect(get).toHaveBeenNthCalledWith(1, "/point/get-quest-open");
     expect(get).toHaveBeenNthCalledWith(
       2,
@@ -38,6 +42,10 @@ describe("quest rank resource", () => {
     expect(get).toHaveBeenNthCalledWith(
       3,
       "/point/my-quest-list/2026-07-01/2026-07-31",
+    );
+    expect(get).toHaveBeenNthCalledWith(
+      4,
+      "/point/get-my-point-sum-all-month",
     );
   });
 

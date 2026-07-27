@@ -34,6 +34,18 @@ export const DASHBOARD_INDEX_DEFINITIONS = [
     name: 'dashboard_favorite_created_offer_v1',
     key: { createdAt: 1, offer_id: 1 },
   },
+  // Non-unique read indexes for quest task engagement (unique dedupe_key is
+  // owned by the schema and rejected by isUsableReadIndex).
+  {
+    collection: 'quest_task_activities',
+    name: 'dashboard_quest_task_activity_quest_event_task_occurred_v1',
+    key: { quest_id: 1, event_type: 1, task_key: 1, occurred_at: -1 },
+  },
+  {
+    collection: 'quest_task_activities',
+    name: 'dashboard_quest_task_activity_quest_event_occurred_actor_v1',
+    key: { quest_id: 1, event_type: 1, occurred_at: -1, actor_key: 1 },
+  },
 ] as const;
 
 type DashboardIndexCollection = {

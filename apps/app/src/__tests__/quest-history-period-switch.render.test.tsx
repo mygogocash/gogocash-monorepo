@@ -89,6 +89,10 @@ vi.mock("@mobile/quest/questRankResource", () => ({
       status: "ready",
     };
   },
+  useMyQuestPointSumMonths: () => ({
+    rows: [],
+    status: "ready",
+  }),
 }));
 
 import { CustomerQuestScreen } from "@mobile/screens/CustomerQuestScreen";

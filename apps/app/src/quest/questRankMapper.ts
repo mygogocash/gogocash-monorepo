@@ -5,9 +5,13 @@
 //   GET /point/get-quest-open              -> active quest window (dates + banners), public
 //   GET /point/check-points/:start/:end    -> leaderboard rows sorted desc by point, public
 //   GET /point/my-quest-list/:start/:end   -> current user's rank + points + breakdown, auth
+//   GET /point/get-my-point-sum-all-month  -> per-quest-window point totals for the authed user
+import { formatQuestPeriodRange } from "./questHistoryPeriods";
+
 export const questWindowEndpoint = "/point/get-quest-open";
 export const questLeaderboardEndpoint = "/point/check-points";
 export const questMyRankEndpoint = "/point/my-quest-list";
+export const questMyPointSumEndpoint = "/point/get-my-point-sum-all-month";
 
 // The compact desktop side-rail renders a small top-N glance; the leaderboard TAB shows
 // every participant (mapper returns all rows unless an explicit topN is passed).
@@ -33,6 +37,12 @@ export type QuestMyRankValues = {
   pointsValue: string;
   spendingValue: string;
   specialTasksValue: string;
+};
+
+export type QuestPointSumMonth = {
+  key: string;
+  label: string;
+  points: number;
 };
 
 export function mapQuestLeaderboardRows(
@@ -97,6 +107,31 @@ export function mapQuestWindow(payload: unknown): QuestWindow | null {
     ...optional("subBannerEn", firstText(row.sub_banner_en)),
     ...optional("subBannerTh", firstText(row.sub_banner_th)),
   };
+}
+
+/**
+ * Maps GET /point/get-my-point-sum-all-month. Despite the name, each row is a
+ * quest publication window (`start`/`end`/`sumPoint`), not a calendar month.
+ * Labels reuse the history period formatter so the bar axis matches the picker.
+ */
+export function mapMyQuestPointSumMonths(payload: unknown): QuestPointSumMonth[] {
+  if (!isRecord(payload) || !Array.isArray(payload.point)) return [];
+  const rows: QuestPointSumMonth[] = [];
+  for (const raw of payload.point) {
+    if (!isRecord(raw)) continue;
+    const startPath = formatQuestDate(raw.start) ?? firstDatePath(raw.start);
+    const endPath = formatQuestDate(raw.end) ?? firstDatePath(raw.end);
+    if (!startPath || !endPath) continue;
+    const points = toFiniteNumber(raw.sumPoint) ?? 0;
+    const label = formatQuestPeriodRange({ startPath, endPath });
+    if (!label) continue;
+    rows.push({
+      key: `${startPath}_${endPath}`,
+      label,
+      points,
+    });
+  }
+  return rows;
 }
 
 /**
@@ -167,4 +202,11 @@ function toFiniteNumber(value: unknown): number | null {
     return Number.isFinite(parsed) ? parsed : null;
   }
   return null;
+}
+
+/** Accept already-canonical YYYY-MM-DD without going through Date parsing. */
+function firstDatePath(value: unknown): string | null {
+  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? value
+    : null;
 }
