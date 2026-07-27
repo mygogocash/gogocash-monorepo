@@ -313,3 +313,22 @@ export class VerifyOtpDto {
   @IsNotEmpty({ message: 'OTP code is required' })
   otp: string;
 }
+
+/** POST /auth/mobile/callback — redeem a one-time native social handoff. */
+export class MobileAuthCallbackDto {
+  @ApiProperty({ description: '64-char hex handoff code' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^[0-9a-fA-F]{64}$/, {
+    message: 'code must be a 64-char hex string',
+  })
+  code: string;
+
+  @ApiProperty({ description: '32-char hex CSRF state' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^[0-9a-fA-F]{32}$/, {
+    message: 'state must be a 32-char hex string',
+  })
+  state: string;
+}

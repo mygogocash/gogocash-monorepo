@@ -7,11 +7,16 @@ vi.mock("expo-localization", () => ({
 }));
 
 const platformState = { OS: "web" as "web" | "android" | "ios" };
+const openURL = vi.fn().mockResolvedValue(undefined);
 vi.mock("react-native", async () => {
   const actual =
     await vi.importActual<typeof import("react-native")>("react-native");
   return {
     ...actual,
+    Linking: {
+      ...actual.Linking,
+      openURL: (...args: unknown[]) => openURL(...args),
+    },
     get Platform() {
       return { ...actual.Platform, OS: platformState.OS };
     },
@@ -66,7 +71,6 @@ vi.mock("@mobile/auth/lineLogin", () => ({
 }));
 
 import { ToastProvider } from "@mobile/components/Toast";
-import { authSendErrorMessages } from "@mobile/i18n/toastMessages";
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
 
 function renderLogin() {
@@ -88,6 +92,8 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
     isLineLoginConfigured.mockClear();
     requestLineLogin.mockReset();
     exchangeLineAuth.mockReset();
+    openURL.mockClear();
+    vi.stubEnv("EXPO_PUBLIC_FRONTEND_URL", "https://app-staging.gogocash.co");
   });
 
   afterEach(() => {
@@ -95,14 +101,16 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
     platformState.OS = "web";
   });
 
-  it("native > given no LIFF id > reports that LINE sign-in is web-only before checking web config", async () => {
+  it("native > tapping LINE > opens the Expo-web browser handoff URL", async () => {
     platformState.OS = "android";
 
     renderLogin();
     fireEvent.click(screen.getByRole("button", { name: "LINE" }));
 
     await waitFor(() => {
-      expect(screen.getByText(authSendErrorMessages.webOnly)).toBeTruthy();
+      expect(openURL).toHaveBeenCalledWith(
+        "https://app-staging.gogocash.co/login?provider=line&nativeReturn=1&callbackUrl=%2Fmethod%2Fcreate",
+      );
     });
     expect(isLineLoginConfigured).not.toHaveBeenCalled();
     expect(requestLineLogin).not.toHaveBeenCalled();

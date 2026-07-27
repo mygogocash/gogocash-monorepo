@@ -21,6 +21,10 @@ import {
   TelegramAuthReplay,
   TelegramAuthReplaySchema,
 } from './schemas/telegram-auth-replay.schema';
+import {
+  MobileAuthHandoff,
+  MobileAuthHandoffSchema,
+} from './schemas/mobile-auth-handoff.schema';
 import { RateLimitGuard } from './rate-limit.guard';
 import {
   EmailOtpVerification,
@@ -29,6 +33,7 @@ import {
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { PdpaModule } from 'src/pdpa/pdpa.module';
 import { CrossmintAuthGuard } from './jwt-auth.guard';
+import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { NotificationModule } from 'src/notification/notification.module';
 import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
 
@@ -56,6 +61,7 @@ import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.m
       { name: SiweNonce.name, schema: SiweNonceSchema },
       // Single-use ledger for verified Telegram callbacks (#620B).
       { name: TelegramAuthReplay.name, schema: TelegramAuthReplaySchema },
+      { name: MobileAuthHandoff.name, schema: MobileAuthHandoffSchema },
       { name: EmailOtpVerification.name, schema: EmailOtpVerificationSchema }, // email-OTP subsystem
     ]),
     JwtModule.register({
@@ -73,6 +79,7 @@ import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.m
     OtpService,
     RateLimitGuard,
     CrossmintAuthGuard,
+    FirebaseAuthGuard,
   ],
 })
 export class AuthModule {}

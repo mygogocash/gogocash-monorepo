@@ -27,6 +27,7 @@ import {
   LineAuthDto,
   LinkLineDto,
   MiniPaySiweDto,
+  MobileAuthCallbackDto,
   PhoneLoginEligibilityDto,
   RequestOtpDto,
   SignInAiDto,
@@ -497,6 +498,47 @@ export class AuthController {
       throw new BadRequestException('Unknown sign-in method.');
     }
     return this.auth.unlinkSocialIdentity(id, normalized);
+  }
+
+  /**
+   * Mint a one-time code so the Expo web social login can deep-link the
+   * native app back with `gogocash://auth/callback?code&state`.
+   * Requires the backend JWT just issued by social login.
+   */
+  @Post('mobile/handoff')
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 20 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Mint a one-time native auth handoff code' })
+  @ApiResponse({ status: 201, description: 'Handoff code minted' })
+  async mintMobileAuthHandoff(@Req() req: Request) {
+    const user = req['user'] as { sub?: string; userId?: string } | undefined;
+    const userId = String(user?.userId ?? user?.sub ?? '').trim();
+    const authHeader = req.headers.authorization ?? '';
+    const accessToken = authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7)
+      : '';
+    if (!userId || !accessToken) {
+      throw new UnauthorizedException(
+        'Your session is missing. Please sign in again.',
+      );
+    }
+    return this.auth.issueMobileAuthHandoff({ userId, accessToken });
+  }
+
+  /**
+   * Public exchange for the native auth callback screen. Atomically consumes
+   * `code` + `state` and returns the MobileSession payload.
+   */
+  @Post('mobile/callback')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 30 })
+  @ApiBody({ type: MobileAuthCallbackDto })
+  @ApiOperation({ summary: 'Exchange a native auth handoff code for a session' })
+  @ApiResponse({ status: 201, description: 'Mobile session returned' })
+  async exchangeMobileAuthHandoff(@Body() body: MobileAuthCallbackDto) {
+    return this.auth.exchangeMobileAuthHandoff(body);
   }
 
   /**

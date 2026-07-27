@@ -7,10 +7,15 @@ vi.mock("expo-localization", () => ({
 }));
 
 const platformState = { OS: "web" as "web" | "android" | "ios" };
+const openURL = vi.fn().mockResolvedValue(undefined);
 vi.mock("react-native", async () => {
   const actual = await vi.importActual<typeof import("react-native")>("react-native");
   return {
     ...actual,
+    Linking: {
+      ...actual.Linking,
+      openURL: (...args: unknown[]) => openURL(...args),
+    },
     get Platform() {
       return { ...actual.Platform, OS: platformState.OS };
     },
@@ -87,9 +92,11 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     platformState.OS = "web";
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
     vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api.dev.gogocash.co");
+    vi.stubEnv("EXPO_PUBLIC_FRONTEND_URL", "https://app-staging.gogocash.co");
     window.localStorage.clear();
     routerPush.mockClear();
     routerReplace.mockClear();
+    openURL.mockClear();
     signInWithSocialProvider.mockReset();
     signInWithNativeGoogle.mockReset();
     signInWithNativeOAuth.mockReset();
@@ -129,43 +136,28 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(routerReplace).toHaveBeenCalledWith("/method/create");
   });
 
-  it("native Google > given configured client > uses nativeGoogleAuth and exchanges the token", async () => {
+  it("native social > tapping Google/Facebook/Telegram > opens the Expo-web browser handoff URL", async () => {
     platformState.OS = "android";
-    signInWithNativeGoogle.mockResolvedValue({ idToken: "native-google-id-token" });
 
     renderLogin();
     fireEvent.click(screen.getByRole("button", { name: "Google" }));
+    fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
+    fireEvent.click(screen.getByRole("button", { name: "Telegram" }));
 
     await waitFor(() => {
-      expect(signInWithNativeGoogle).toHaveBeenCalled();
+      expect(openURL).toHaveBeenCalledWith(
+        "https://app-staging.gogocash.co/login?provider=google&nativeReturn=1&callbackUrl=%2Fmethod%2Fcreate",
+      );
+      expect(openURL).toHaveBeenCalledWith(
+        "https://app-staging.gogocash.co/login?provider=facebook&nativeReturn=1&callbackUrl=%2Fmethod%2Fcreate",
+      );
+      expect(openURL).toHaveBeenCalledWith(
+        "https://app-staging.gogocash.co/login?provider=telegram&nativeReturn=1&callbackUrl=%2Fmethod%2Fcreate",
+      );
     });
+    expect(signInWithNativeGoogle).not.toHaveBeenCalled();
+    expect(signInWithNativeOAuth).not.toHaveBeenCalled();
     expect(signInWithSocialProvider).not.toHaveBeenCalled();
-    await waitFor(() => {
-      expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
-        apiUrl: "https://api.dev.gogocash.co",
-        country: "TH",
-        idToken: "native-google-id-token",
-        intent: "login",
-      });
-    });
-    await waitFor(() => {
-      expect(readStoredSession()?.access_token).toBe("backend-access-token");
-    });
-  });
-
-  it("native Google > given not configured > shows Coming soon toast", async () => {
-    platformState.OS = "android";
-    signInWithNativeGoogle.mockRejectedValue(new GoogleSignInNotConfiguredError());
-
-    renderLogin();
-    fireEvent.click(screen.getByRole("button", { name: "Google" }));
-
-    await waitFor(() => {
-      expect(signInWithNativeGoogle).toHaveBeenCalled();
-    });
-    await waitFor(() => {
-      expect(screen.getByText("Coming soon")).toBeTruthy();
-    });
     expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
   });
 

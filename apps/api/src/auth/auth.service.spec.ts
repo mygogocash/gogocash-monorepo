@@ -167,6 +167,11 @@ function makeService(
     __store: telegramReplayStore,
   };
 
+  const mobileAuthHandoffModel = {
+    create: jest.fn().mockResolvedValue({}),
+    findOneAndDelete: jest.fn(),
+  };
+
   const configStore: Record<string, string> = {
     'env.JWT_SECRET': 'test-jwt-secret',
     'env.LINE_CHANNEL_ID': 'channel',
@@ -190,6 +195,7 @@ function makeService(
     pointModel as any,
     siweNonceModel as any,
     telegramAuthReplayModel as any,
+    mobileAuthHandoffModel as any,
     accountRegistration as any,
   );
 

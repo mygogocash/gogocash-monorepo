@@ -17,6 +17,7 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   Image,
+  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -55,6 +56,12 @@ import {
 import { useFirebasePhoneRecaptcha } from "@mobile/auth/useFirebasePhoneRecaptcha";
 import { buildDemoMobileSession, persistMobileSession, type MobileSession } from "@mobile/auth/session";
 import { sanitizeCallbackPath } from "@mobile/auth/routeGuard";
+import {
+  buildNativeAuthCallbackDeepLink,
+  buildNativeSocialBrowserLoginUrl,
+  isBrowserSocialProviderId,
+  mintMobileAuthHandoff,
+} from "@mobile/auth/nativeSocialBrowserHandoff";
 import { resolveAuthSocialProviders } from "@mobile/api/backendIntegrationScope";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { resolveDefaultPostLoginPath } from "@mobile/account/myCashbackSurfaces";
@@ -185,8 +192,25 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const signupStartedAtRef = useRef<number | null>(null);
   const signupStartedKeyRef = useRef<string | null>(null);
   const loginAttemptRef = useRef(0);
-  const { callbackUrl: callbackUrlParam } = useLocalSearchParams<{ callbackUrl?: string | string[] }>();
+  const {
+    callbackUrl: callbackUrlParam,
+    nativeReturn: nativeReturnParam,
+    provider: providerParam,
+  } = useLocalSearchParams<{
+    callbackUrl?: string | string[];
+    nativeReturn?: string | string[];
+    provider?: string | string[];
+  }>();
   const postLoginPath = useMemo(() => resolvePostLoginPath(callbackUrlParam), [callbackUrlParam]);
+  const nativeReturnRequested = useMemo(
+    () => normalizeSearchParam(nativeReturnParam) === "1",
+    [nativeReturnParam],
+  );
+  const requestedSocialProviderId = useMemo(
+    () => normalizeSearchParam(providerParam),
+    [providerParam],
+  );
+  const nativeReturnAutoStartedRef = useRef(false);
   const toastCtx = useContext(ToastContext);
   const { width } = useWindowDimensions();
   // A1 — when reduce-motion is on, the screen-local Animated timelines (consent
@@ -789,6 +813,29 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const completeSocialSession = async (session: MobileSession) => {
     haptics.success();
     markIntroModalPending();
+
+    // Native app opened this web login with ?nativeReturn=1 — mint a one-time
+    // code and bounce back via the app deep link instead of staying in-browser.
+    if (Platform.OS === "web" && nativeReturnRequested) {
+      const accessToken =
+        typeof session.access_token === "string" ? session.access_token.trim() : "";
+      if (!accessToken) {
+        throw new Error("Social session is missing the access token.");
+      }
+      const { code, state } = await mintMobileAuthHandoff({
+        accessToken,
+        apiUrl: env.apiUrl,
+      });
+      if (typeof window !== "undefined") {
+        window.location.href = buildNativeAuthCallbackDeepLink({
+          callbackUrl: postLoginPath,
+          code,
+          state,
+        });
+      }
+      return;
+    }
+
     await persistMobileSession(session);
     trackRegistrationIfNewUser(session);
     router.replace(postLoginPath as never);
@@ -851,6 +898,21 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
     if (!liveAuth) {
       toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
+      return;
+    }
+
+    // Native: open Expo-web login for these four providers (browser handoff).
+    // Avoids dormant Google/Facebook native SDK gates and web-only LINE/Telegram.
+    if (Platform.OS !== "web" && isBrowserSocialProviderId(provider.id)) {
+      const url = buildNativeSocialBrowserLoginUrl({
+        callbackUrl: postLoginPath,
+        frontendUrl: env.frontendUrl,
+        provider: provider.id,
+      });
+      void Linking.openURL(url).catch(() => {
+        toastCtx?.show(tc(sendErrorCopy.generic));
+        haptics.error();
+      });
       return;
     }
 
@@ -1060,6 +1122,36 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   };
 
   const socialSignInDisabled = authOperationBusy;
+
+  // Deep-link entry from the native app: /login?provider=google&nativeReturn=1
+  // auto-starts the matching social flow once the screen mounts.
+  useEffect(() => {
+    if (Platform.OS !== "web" || !nativeReturnRequested || !liveAuth) {
+      return;
+    }
+    if (nativeReturnAutoStartedRef.current) {
+      return;
+    }
+    if (!isBrowserSocialProviderId(requestedSocialProviderId)) {
+      return;
+    }
+    const provider = authSocialProviders.find(
+      (entry) => entry.id === requestedSocialProviderId,
+    );
+    if (!provider) {
+      return;
+    }
+    nativeReturnAutoStartedRef.current = true;
+    handleSocialSignIn(provider);
+    // Intentionally once-on-mount for the deep-link entry; handleSocialSignIn
+    // closes over the latest postLoginPath / country for this render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- nativeReturn auto-start
+  }, [
+    authSocialProviders,
+    liveAuth,
+    nativeReturnRequested,
+    requestedSocialProviderId,
+  ]);
 
   // Shared by the phone and email forms — consent is one screen-level state.
   const privacyConsentRow = (
@@ -2630,4 +2722,11 @@ function resolvePostLoginPath(callbackUrlParam: string | string[] | undefined): 
   return sanitized === "/"
     ? resolveDefaultPostLoginPath(getMobileEnv().accountDataSource)
     : sanitized;
+}
+
+function normalizeSearchParam(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) {
+    return value[0]?.trim() ?? "";
+  }
+  return value?.trim() ?? "";
 }
