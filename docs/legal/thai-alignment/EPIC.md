@@ -1,8 +1,8 @@
 # Thai legal alignment — epic
 
-Counsel-gated program. **Do not merge to `main` or promote until Thai counsel
-signs off on rendered pages.** Drafts may land in a PR; production deploy is a
-separate founder go.
+Counsel-gated program. Product copy may land on `main` / `preview` for soak;
+**production promote still needs an explicit founder go** on the provisional
+table below (counsel sign-off or founder accepting the provisional fills).
 
 ## Decisions locked
 
@@ -13,14 +13,24 @@ separate founder go.
 | Parser | **Extend shared `legalMarkdown` with GFM tables** — do not flatten Notice tables |
 | Age | Align Terms to 20; reuse `/age-verification` + server checks — do not invent a second gate |
 | Cookies | Existing optional toggles on `/privacy-center`; banner “Cookie settings” opens that page (no silent decline); “Reject non-essential” keeps former decline semantics |
-| Scope | Text text + age honesty + cookie UX + tests; no deploy until counsel |
+| Scope | Text text + age honesty + cookie UX + tests; production promote is founder-gated |
 
 ## PR sequence
 
 | PR | Scope | Status |
 | --- | --- | --- |
-| **PR1** | Epic + scratchpad drafts · placeholder gate · GFM tables | landed / stacked |
-| **PR2** | A1–A3 text · B rename · C i18n · D age · E cookies · G tests | `cursor/thai-legal-complete` — counsel review before promote |
+| **PR1** | Epic + scratchpad drafts · placeholder gate · GFM tables | landed |
+| **PR2** | A1–A3 text · B rename · C i18n · D age · E cookies · G tests | landed on `main`/`preview` (`#1015`/`#1017`) — awaiting production go |
+
+## Production promote readiness
+
+| Gate | Status |
+| --- | --- |
+| Git `preview` → `production` ff-only | Promotable when tips match (see `npm run promote:check`) |
+| Product legal free of `‹‹…››` | Yes — `apps/app/src/legal/*Markdown.ts` |
+| `/privacy-policy` → `/privacy-notice` | Relative nginx 301 (`absolute_redirect off`) — must not emit `:8080` |
+| Staging soak (Notice / Terms / age / login) | Preview hosts |
+| Counsel / founder OK on provisional table | **Required before `git push origin production`** |
 
 ## Provisional fills (counsel must confirm before promote)
 

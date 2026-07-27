@@ -156,4 +156,12 @@ describe("posthog native config > env and dependencies", () => {
 
     expect(webClient).toMatch(/api_host:\s*["']\/ingest["']/);
   });
+
+  it("privacy-policy nginx redirect > stays relative (no :8080 absolute Location behind Railway)", () => {
+    // Without absolute_redirect off, nginx turns `return 301 /privacy-notice`
+    // into Location: http://host:8080/privacy-notice — broken on the public edge.
+    const nginx = readMobileFile("nginx.conf.template");
+    expect(nginx).toMatch(/absolute_redirect\s+off\s*;/);
+    expect(nginx).toMatch(/location\s+=\s+\/privacy-policy\s*\{[^}]*return\s+301\s+\/privacy-notice\s*;/s);
+  });
 });

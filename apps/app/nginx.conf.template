@@ -11,6 +11,11 @@ server {
     listen       [::]:${PORT};
     server_name  _;
 
+    # Railway terminates TLS on the edge and forwards to ${PORT} (8080).
+    # Keep redirects relative so Location never becomes http://host:8080/...
+    absolute_redirect off;
+    port_in_redirect off;
+
     root   /usr/share/nginx/html;
     index  index.html;
 
@@ -82,9 +87,10 @@ server {
     # expo-router web export emits per-route index.html files (e.g. /home/index.html)
     # plus a root index.html. Serve the file, then the directory's index.html, then
     # fall back to the SPA shell so client-side routes resolve on hard refresh.
+    # Legacy Privacy Policy URL → Privacy Notice v3.0 (relative 301).
     location = /privacy-policy {
-    return 301 /privacy-notice;
-  }
+        return 301 /privacy-notice;
+    }
 
   location / {
         add_header Cache-Control "no-cache";
