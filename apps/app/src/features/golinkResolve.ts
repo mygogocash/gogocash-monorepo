@@ -106,6 +106,34 @@ function parseHost(value: string): string | null {
   return null;
 }
 
+/** Brand token for a pasted URL (host parse + alias / registrable label). */
+export function goLinkBrandTokenFromUrl(pastedUrl: string): string | null {
+  const host = parseHost(pastedUrl);
+  return host ? goLinkBrandToken(host) : null;
+}
+
+/**
+ * Catalog query for live GoLink resolution.
+ *
+ * Staging TH has 121 country-filtered offers; Shopee sits on page 2 of
+ * `limit=100`. An unscoped page-1 fetch falsely reports "unsupported".
+ * Searching by brand token keeps the request small and hits the right rows.
+ */
+export function buildGoLinkCatalogQuery(options: {
+  readonly brandToken: string;
+  readonly region?: string | null;
+}): URLSearchParams {
+  const params = new URLSearchParams({
+    limit: "50",
+    page: "1",
+    search: options.brandToken,
+  });
+  if (options.region) {
+    params.set("country", options.region);
+  }
+  return params;
+}
+
 /** Brand token for a host: alias table first, else the registrable label. */
 export function goLinkBrandToken(host: string): string | null {
   const normalized = host.replace(/^www\./i, "").toLowerCase();

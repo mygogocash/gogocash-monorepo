@@ -3,8 +3,10 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
+  buildGoLinkCatalogQuery,
   buildGoLinkTrackingUrl,
   goLinkBrandToken,
+  goLinkBrandTokenFromUrl,
   matchGoLinkOffer,
 } from "@mobile/features/golinkResolve";
 import { translateCopy } from "@mobile/i18n/messages";
@@ -123,6 +125,36 @@ describe("matchGoLinkOffer", () => {
     expect(matchGoLinkOffer("https://127.0.0.1/product/1", OFFERS)).toBeNull();
     expect(matchGoLinkOffer("https://203.0.113.10/product/1", OFFERS)).toBeNull();
   });
+
+  it("given a real Shopee TH product URL with unicode hyphen + extraParams > then token is shopee and match wins", () => {
+    const href =
+      "https://shopee.co.th/13-inch-MacBook-Neo-Apple-A18-Pro-chip-with-6%E2%80%91core-CPU-and-5%E2%80%91core-GPU-8GB-256GB-SSD-i.989284521.50957026716?extraParams=%7B%22display_model_id%22%3A330627121615%2C%22model_selection_logic%22%3A3%7D";
+    expect(goLinkBrandTokenFromUrl(href)).toBe("shopee");
+    expect(matchGoLinkOffer(href, OFFERS)?._id).toBe("shopee-id");
+  });
+
+  it("given a TH catalog page that omits Shopee (staging page-1 miss) > then match is null until search-scoped offers are used", () => {
+    // Staging TH page 1 (limit 100) has zero Shopee rows; page 2 holds them.
+    // Resolution must not rely on an unscoped first page.
+    const thPage1WithoutShopee = OFFERS.filter((o) => o._id === "lazada-id");
+    const href = "https://shopee.co.th/product/1/2";
+    expect(matchGoLinkOffer(href, thPage1WithoutShopee)).toBeNull();
+    expect(matchGoLinkOffer(href, OFFERS)?._id).toBe("shopee-id");
+  });
+});
+
+describe("buildGoLinkCatalogQuery", () => {
+  it("given a brand token + region > then searches the catalog (not an unscoped page-1 scrape)", () => {
+    expect(buildGoLinkCatalogQuery({ brandToken: "shopee", region: "TH" }).toString()).toBe(
+      "limit=50&page=1&search=shopee&country=TH",
+    );
+  });
+
+  it("given a brand token without region > then still searches by token", () => {
+    expect(buildGoLinkCatalogQuery({ brandToken: "lazada" }).toString()).toBe(
+      "limit=50&page=1&search=lazada",
+    );
+  });
 });
 
 describe("buildGoLinkTrackingUrl", () => {
@@ -192,9 +224,13 @@ describe("GoGoLink live wiring (source signals)", () => {
       "utf8",
     );
     expect(hookSource).toContain("matchGoLinkOffer(");
+    expect(hookSource).toContain("goLinkBrandTokenFromUrl(");
+    expect(hookSource).toContain("buildGoLinkCatalogQuery(");
     expect(hookSource).toContain("fetchGoLinkPreview(");
     expect(hookSource).toContain("buildGoLinkTrackingUrl(");
     expect(hookSource).toContain("mintUserTrackingLink(");
+    // Regression: unscoped page-1 scrape missed Shopee TH on staging.
+    expect(hookSource).not.toContain('limit: "100"');
   });
 
   it("Shop Now auth-gates via the login redirect and only hard-routes fixtures mode to the demo shop", () => {

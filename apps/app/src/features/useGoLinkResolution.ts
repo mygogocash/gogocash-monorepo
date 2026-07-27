@@ -14,7 +14,9 @@ import {
 import { safeHttpUrl } from "../api/safeHttpUrl";
 import { getMobileEnv } from "@mobile/config/env";
 import {
+  buildGoLinkCatalogQuery,
   buildGoLinkTrackingUrl,
+  goLinkBrandTokenFromUrl,
   matchGoLinkOffer,
   type GoLinkOfferLike,
 } from "@mobile/features/golinkResolve";
@@ -73,10 +75,16 @@ export function useGoLinkResolution(open: boolean, href: string): {
     setProductPreview(EMPTY_PRODUCT_PREVIEW);
     (async () => {
       try {
-        const params = new URLSearchParams({ limit: "100", page: "1" });
-        if (region) {
-          params.set("country", region);
+        // Brand token first — without one there is nothing to match, and we
+        // must not scrape an unscoped page-1 catalog (Shopee TH is on page 2).
+        const brandToken = goLinkBrandTokenFromUrl(href);
+        if (!brandToken) {
+          if (active) {
+            setMatch({ offer: null, status: "unmatched" });
+          }
+          return;
         }
+        const params = buildGoLinkCatalogQuery({ brandToken, region });
         const response = await fetch(`${env.apiUrl}/offer?${params.toString()}`, {
           headers: { Accept: "application/json" },
         });
