@@ -50,6 +50,11 @@ Resolution is skipped unless `accountDataSource === "backend"`. Minting needs an
 authenticated user; otherwise Shop Now silently falls back to the raw
 `tracking_link` and attribution cannot be proven.
 
+Catalog fetch must **search by brand token** (`buildGoLinkCatalogQuery`), not
+scrape `GET /offer?limit=100&page=1`. Staging TH has 121 country-filtered
+offers; Shopee sits on page 2 of an unscoped page-1 scrape, which falsely
+surfaces "This store isn't supported by GoGoLink yet."
+
 ## Surfaces
 
 - `/golink` redirects home unless fully `enabled` (`app/golink.tsx`)
