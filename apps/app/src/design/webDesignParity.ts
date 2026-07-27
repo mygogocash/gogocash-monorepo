@@ -1283,7 +1283,6 @@ export const webMembershipLanding = {
   },
 } as const;
 
-/** @deprecated use webPrivacyNoticePage */
 export const webPrivacyNoticePage = {
   title: "Privacy Notice",
   articleLabel: "Privacy Notice",
@@ -1294,9 +1293,6 @@ export const webPrivacyNoticePage = {
   intentIntro: 'This Privacy Notice ("Notice") explains how',
   firstSectionTitle: "1. Introduction",
 } as const;
-
-/** @deprecated Prefer webPrivacyNoticePage */
-export const webPrivacyPolicyPage = webPrivacyNoticePage;
 
 // Terms of Use + Terms of Service render the same canonical Terms document
 // used by the provided landing-page URLs. Two routes preserve the public
