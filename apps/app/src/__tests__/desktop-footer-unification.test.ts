@@ -155,4 +155,25 @@ describe("desktop footer unification across screens", () => {
       expect(source, screenPath).not.toContain("horizontalPadding={0}");
     }
   });
+
+  it("public legal screens > given full-width page gutter only > then footer breakout skips shell offset", () => {
+    // Same class as auth (#945): ScrollView is viewport-wide with only
+    // desktopContentHorizontalPadding. Adding getDesktopShellOffset double-counts
+    // the 1440 centering gap and leaves a right-side grey strip.
+    const screens = [
+      "src/screens/CustomerPrivacyNoticeScreen.tsx",
+      "src/screens/CustomerTermsOfServiceScreen.tsx",
+      "src/screens/CustomerTermOfUseScreen.tsx",
+    ];
+
+    for (const screenPath of screens) {
+      const source = readMobileFile(screenPath);
+      expect(source, screenPath).toContain(
+        "horizontalPadding={mobileShellLayout.desktopContentHorizontalPadding}",
+      );
+      expect(source, screenPath).not.toContain(
+        "innerPadding={mobileShellLayout.desktopContentHorizontalPadding}",
+      );
+    }
+  });
 });

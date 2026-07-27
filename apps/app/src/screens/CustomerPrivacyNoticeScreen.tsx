@@ -75,7 +75,7 @@ export function CustomerPrivacyNoticeScreen() {
           </TabletFrame>
           {isDesktop ? (
             <CustomerDesktopFooterSlot
-              innerPadding={mobileShellLayout.desktopContentHorizontalPadding}
+              horizontalPadding={mobileShellLayout.desktopContentHorizontalPadding}
               style={styles.desktopFooter}
             />
           ) : null}
