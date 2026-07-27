@@ -1,7 +1,11 @@
 import { Module } from '@nestjs/common';
+import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
-import { Conversion, ConversionSchema } from 'src/withdraw/schemas/conversion.schema';
+import {
+  Conversion,
+  ConversionSchema,
+} from 'src/withdraw/schemas/conversion.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { CreditScoresService } from 'src/admin/credit-scores/credit-scores.service';
 import { UserRatingController } from 'src/admin/credit-scores/user-rating.controller';
@@ -13,15 +17,20 @@ import {
   CreditScoreAudit,
   CreditScoreAuditSchema,
 } from 'src/admin/credit-scores/schemas/credit-score-audit.schema';
+import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 
 /**
  * Customer rating + shared CreditScoresService for admin.
  * Split out of AdminModule so User-facing GET /user/rating does not create
  * an AdminModule ↔ UserModule import cycle.
+ *
+ * JwtModule + FirebaseAuthGuard must live here: Nest resolves route guards
+ * against the controller's host module, not a global AuthModule.
  */
 @Module({
   imports: [
     AdminActivityModule,
+    JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
       { name: Conversion.name, schema: ConversionSchema },
@@ -30,7 +39,7 @@ import {
     ]),
   ],
   controllers: [UserRatingController],
-  providers: [CreditScoresService],
+  providers: [CreditScoresService, FirebaseAuthGuard],
   exports: [CreditScoresService],
 })
 export class RatingModule {}

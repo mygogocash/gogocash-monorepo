@@ -293,7 +293,6 @@ export class CreditScoresService {
     return audit.toObject();
   }
 
-
   /**
    * Customer-facing rating: recompute from first-party engagement signals,
    * persist credit_score / credit_tier when they change, return UI payload.
@@ -341,9 +340,7 @@ export class CreditScoresService {
       currentIdx >= 0 && currentIdx < sortedTiers.length - 1
         ? sortedTiers[currentIdx + 1]
         : null;
-    const pointsToNext = nextTier
-      ? Math.max(0, nextTier.min_score - score)
-      : 0;
+    const pointsToNext = nextTier ? Math.max(0, nextTier.min_score - score) : 0;
 
     const emailVerified = Boolean(user.email_verified);
     const phoneVerified = Boolean(
@@ -351,9 +348,9 @@ export class CreditScoresService {
     );
     const profileComplete = Boolean(
       typeof user.username === 'string' &&
-        user.username.trim().length > 0 &&
-        typeof (user as { birthdate?: string }).birthdate === 'string' &&
-        String((user as { birthdate?: string }).birthdate).trim().length > 0,
+      user.username.trim().length > 0 &&
+      typeof (user as { birthdate?: string }).birthdate === 'string' &&
+      String((user as { birthdate?: string }).birthdate).trim().length > 0,
     );
 
     // Month-to-date engagement for the customer todo rows (display only).
