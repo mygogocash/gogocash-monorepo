@@ -143,12 +143,19 @@ describe("CustomerAuthScreen — email/password (backend mode)", () => {
     openEmailForm();
     fireEvent.click(screen.getByText("New to GoGoCash? Create an account"));
     fillEmailForm("new@example.com", "hunter22");
+    // Terms §3.1 — Thai majority (≥20) attestation required before register submit.
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.",
+      }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Create account" }));
 
     await waitFor(() => {
       expect(registerWithEmail).toHaveBeenCalledWith("new@example.com", "hunter22");
     });
     expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
+      ageAttested: true,
       apiUrl: "https://api-staging.gogocash.co",
       country: "TH",
       idToken: "new-id-token",
