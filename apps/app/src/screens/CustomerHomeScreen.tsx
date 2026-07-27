@@ -204,6 +204,7 @@ export function CustomerHomeScreen() {
       accessToken:
         typeof session?.access_token === "string" ? session.access_token : undefined,
       apiUrl: getMobileEnv().apiUrl,
+      userId: typeof session?._id === "string" ? session._id : undefined,
     });
   }, [desktopGoLinkResultHref, goLinkMatch.offer, isAuthed, liveGoLink, router, session]);
 

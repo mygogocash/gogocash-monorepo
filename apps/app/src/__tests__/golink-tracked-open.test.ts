@@ -21,12 +21,21 @@ vi.mock("react-native", () => ({
   },
 }));
 
-const { mintUserTrackingLink } = vi.hoisted(() => ({
-  mintUserTrackingLink: vi.fn(),
-}));
+const { appendUserAffSub, mintUserTrackingLink, registerXtraClick } = vi.hoisted(
+  () => ({
+    appendUserAffSub: vi.fn(
+      (link: string, userId: string | null | undefined) =>
+        `${link}${link.includes("?") ? "&" : "?"}aff_sub=${encodeURIComponent(`user_id:${userId ?? "guest"}`)}`,
+    ),
+    mintUserTrackingLink: vi.fn(),
+    registerXtraClick: vi.fn(async () => true),
+  }),
+);
 
 vi.mock("@mobile/api/affiliateDeeplink", () => ({
+  appendUserAffSub,
   mintUserTrackingLink,
+  registerXtraClick,
 }));
 
 import { openGoLinkTracked } from "@mobile/features/useGoLinkResolution";
@@ -37,7 +46,11 @@ import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 // offer.tracking_link fallback branch below is routinely hit, not an edge
 // case. It must never reach Linking.openURL unvalidated.
 const PASTED_URL = "https://shopee.co.th/product/1";
-const CALL_ARGS = { accessToken: "token-123", apiUrl: "https://api.example" };
+const CALL_ARGS = {
+  accessToken: "token-123",
+  apiUrl: "https://api.example",
+  userId: "660f0000abc",
+};
 
 describe("openGoLinkTracked", () => {
   it("given a mint timeout and an intent:// fallback tracking_link > then Linking.openURL is never called", async () => {
@@ -82,6 +95,35 @@ describe("openGoLinkTracked", () => {
     expect(openURL).toHaveBeenCalledTimes(1);
     expect(openURL).toHaveBeenCalledWith(
       `https://invl.me/aff_m?offer_id=1&url=${encodeURIComponent(PASTED_URL)}`,
+    );
+  });
+
+  it("given an Xtra offer > then skips mint, appends aff_sub, registers click, and opens product URL", async () => {
+    openURL.mockClear();
+    mintUserTrackingLink.mockClear();
+    appendUserAffSub.mockClear();
+    registerXtraClick.mockClear();
+    const offer: GoLinkOfferLike = {
+      tracking_link: "https://invl.me/aff_m?offer_id=xtra",
+      merchant_id: 103877,
+      offer_id: 5031,
+      isXtra: true,
+    };
+
+    await openGoLinkTracked(offer, PASTED_URL, CALL_ARGS);
+
+    expect(mintUserTrackingLink).not.toHaveBeenCalled();
+    expect(appendUserAffSub).toHaveBeenCalledWith(
+      "https://invl.me/aff_m?offer_id=xtra",
+      "660f0000abc",
+    );
+    expect(registerXtraClick).toHaveBeenCalledWith({
+      accessToken: "token-123",
+      apiUrl: "https://api.example",
+      offerId: 5031,
+    });
+    expect(openURL).toHaveBeenCalledWith(
+      `https://invl.me/aff_m?offer_id=xtra&aff_sub=${encodeURIComponent("user_id:660f0000abc")}&url=${encodeURIComponent(PASTED_URL)}`,
     );
   });
 });

@@ -89,6 +89,10 @@ export class ExploreService {
     if (query.platformOfferId) {
       filter.offerId = new Types.ObjectId(query.platformOfferId);
     }
+    // GoGoLink Option A — exact Shopee shopId from `i.{shopId}.{itemId}` URLs.
+    if (query.shopId != null) {
+      filter.shopId = query.shopId;
+    }
 
     const sort =
       query.sort === 'latest'
