@@ -1209,6 +1209,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           try {
             const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
             const session = await exchangeFirebaseIdToken({
+              ...(mode === "register" && ageAttested ? { ageAttested: true } : {}),
               apiUrl: env.apiUrl,
               country: selectedCountry.code,
               idToken: pending.idToken,
@@ -1225,26 +1226,8 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         if (!nativeReturnRequested || nativeReturnAutoStartedRef.current) {
           return;
         }
-<<<<<<< HEAD
         if (!isBrowserSocialProviderId(requestedSocialProviderId)) {
           return;
-=======
-        authOperationInFlightRef.current = true;
-        setSocialBusyProviderId("google");
-        try {
-          const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
-          const session = await exchangeFirebaseIdToken({
-            ...(mode === "register" && ageAttested ? { ageAttested: true } : {}),
-            apiUrl: env.apiUrl,
-            country: selectedCountry.code,
-            idToken: pending.idToken,
-            intent: mode,
-          });
-          await completeSocialSession(session);
-        } finally {
-          authOperationInFlightRef.current = false;
-          setSocialBusyProviderId(null);
->>>>>>> a316d830 (feat(legal): complete Thai alignment — Notice, Terms 2.1, age-20, cookies)
         }
         // Prior auto-start in this tab already left for Google — do not loop.
         if (readNativeReturnAutoStarted(requestedSocialProviderId)) {
