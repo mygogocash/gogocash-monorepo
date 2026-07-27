@@ -176,7 +176,7 @@ import {
 
 import { InvolveModule } from 'src/involve/involve.module';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
-import { UserService } from 'src/user/user.service';
+import { UserModule } from 'src/user/user.module';
 import { MediaModule } from 'src/media/media.module';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 import { PointModule } from 'src/point/point.module';
@@ -193,6 +193,10 @@ import { NotificationModule } from 'src/notification/notification.module';
     EmailModule,
     MediaModule,
     PointModule,
+    // UserService gains nest models over time (QuestTaskActivity for PDPA
+    // purge). Re-providing it here without those models crashes Railway boot.
+    // Import the owning module instead of duplicating the provider.
+    UserModule,
     // InvolveModule stays: JobService / WithdrawService (providers here) inject
     // InvolveService. AffiliateModule adds the seam CommissionManagementService
     // dispatches offer-refresh through.
@@ -300,7 +304,6 @@ import { NotificationModule } from 'src/notification/notification.module';
     CommissionManagementService,
     WithdrawFeeCouponsService,
     JwtService,
-    UserService,
     JobService,
     WithdrawService,
     RateLimitGuard,
