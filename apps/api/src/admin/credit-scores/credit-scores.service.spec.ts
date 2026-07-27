@@ -163,7 +163,9 @@ describe('CreditScoresService', () => {
         }),
       }),
     });
-    userModel.findByIdAndUpdate.mockReturnValue({ exec: jest.fn().mockResolvedValue({}) });
+    userModel.findByIdAndUpdate.mockReturnValue({
+      exec: jest.fn().mockResolvedValue({}),
+    });
     userModel.countDocuments.mockReturnValue({
       exec: jest.fn().mockResolvedValue(2), // referrals
     });
@@ -178,7 +180,9 @@ describe('CreditScoresService', () => {
 
     expect(result.score).toBeGreaterThanOrEqual(0);
     expect(result.max_score).toBe(1000);
-    expect(['Bronze', 'Silver', 'Gold', 'Platinum', 'none']).toContain(result.tier);
+    expect(['Bronze', 'Silver', 'Gold', 'Platinum', 'none']).toContain(
+      result.tier,
+    );
     expect(result.breakdown).toEqual(
       expect.objectContaining({
         conversion_count: 4,
@@ -203,5 +207,4 @@ describe('CreditScoresService', () => {
       NotFoundException,
     );
   });
-
 });
