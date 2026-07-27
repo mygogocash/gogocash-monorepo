@@ -61,7 +61,9 @@ describe('UserService', () => {
         { provide: getModelToken(UserMyCashback.name), useValue: {} },
         {
           provide: getModelToken(QuestTaskActivity.name),
-          useValue: { deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }) },
+          useValue: {
+            deleteMany: jest.fn().mockResolvedValue({ deletedCount: 0 }),
+          },
         },
         { provide: StoredMediaService, useValue: storedMediaService },
       ],
