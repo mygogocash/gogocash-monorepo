@@ -3695,9 +3695,9 @@ export const webPrivacyCenterPage = {
   optionalPurposes: [
     {
       id: "marketing",
-      title: "Marketing communications",
+      title: "Marketing analytics",
       description:
-        "Email, SMS, LINE, or push about offers and updates you may like.",
+        "Google Analytics and advertising measurement cookies for campaign performance. Separate from product analytics.",
       purposeCode: "marketing_analytics",
     },
     {

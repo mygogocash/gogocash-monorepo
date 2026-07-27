@@ -8,6 +8,8 @@ export type MobileEnv = {
   frontendUrl: string;
   posthogHost: string;
   posthogKey: string;
+  /** GA4 web measurement id (G-…). Empty = client GA stays dark. */
+  gaMeasurementId: string;
   sentryDsn: string;
 };
 
@@ -26,6 +28,10 @@ export function getMobileEnv(): MobileEnv {
       envDefaults.frontendUrl,
     posthogHost: process.env.EXPO_PUBLIC_POSTHOG_HOST?.trim() || expoExtra.posthogHost || "",
     posthogKey: process.env.EXPO_PUBLIC_POSTHOG_KEY?.trim() || expoExtra.posthogKey || "",
+    gaMeasurementId:
+      process.env.EXPO_PUBLIC_GA4_MEASUREMENT_ID?.trim() ||
+      expoExtra.gaMeasurementId ||
+      "",
     sentryDsn: process.env.EXPO_PUBLIC_SENTRY_DSN?.trim() || expoExtra.sentryDsn || "",
   });
 }
@@ -114,6 +120,10 @@ function getExpoRuntimeExtra(): Partial<MobileEnv> {
     frontendUrl: typeof extra.frontendUrl === "string" ? extra.frontendUrl.trim() : undefined,
     posthogHost: typeof extra.posthogHost === "string" ? extra.posthogHost.trim() : undefined,
     posthogKey: typeof extra.posthogKey === "string" ? extra.posthogKey.trim() : undefined,
+    gaMeasurementId:
+      typeof extra.gaMeasurementId === "string"
+        ? extra.gaMeasurementId.trim()
+        : undefined,
     sentryDsn: typeof extra.sentryDsn === "string" ? extra.sentryDsn.trim() : undefined,
   };
 }

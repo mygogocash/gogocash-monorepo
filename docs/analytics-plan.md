@@ -25,7 +25,7 @@ with a subsequent `conversion_recorded` within 14 days.
 | `essential` | Contract necessity (cashback click tracking) |
 | `product_analytics` | PostHog product analytics + person properties |
 | `session_replay` | Web session replay only |
-| `marketing_analytics` | GA/Ads — **not offered in UI yet**; client GA4 adapter removed; server routing retained pending delete decision |
+| `marketing_analytics` | GA/Ads — offered in Privacy Center + cookie banner Accept; client GA4 loads gtag when `EXPO_PUBLIC_GA4_MEASUREMENT_ID` is set |
 
 Server gate: `SERVER_ANALYTICS_CONSENT_GATE=shadow|enforce|off` (default shadow).
 

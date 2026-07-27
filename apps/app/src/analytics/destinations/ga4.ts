@@ -1,23 +1,48 @@
+import { Platform } from "react-native";
+
 import type { AnalyticsDestinationAdapter } from "../adapters";
 
+declare global {
+  interface Window {
+    gtag?: (...args: unknown[]) => void;
+    dataLayer?: unknown[];
+  }
+}
+
+function canUseGtag(): boolean {
+  return (
+    Platform.OS === "web" &&
+    typeof window !== "undefined" &&
+    typeof window.gtag === "function"
+  );
+}
+
 /**
- * Client GA4 adapter — hollowed (Q6). Do not expand GA/Ads routing in this PR.
- * Server GA Measurement Protocol remains for a later delete. EVENT_ROUTING_POLICY
- * still lists GA destinations; the bus will not deliver them without an adapter.
+ * Client GA4 adapter — web only. Bus still gates "GA" behind
+ * `marketing_analytics`; AppProviders loads gtag before registering this.
  */
 export function createGA4Adapter(
-  _gaMeasurementId?: string,
+  gaMeasurementId?: string,
 ): AnalyticsDestinationAdapter {
+  const measurementId = gaMeasurementId?.trim() ?? "";
+
   return {
     name: "GA",
-    track: () => {
-      // no-op — client GA destination retired pending marketing_analytics decision
+    track: (event: string, properties: Record<string, unknown>) => {
+      if (!canUseGtag()) return;
+      window.gtag!("event", event, properties);
     },
-    identify: () => {
-      // no-op
+    identify: (distinctId: string) => {
+      if (!canUseGtag() || !measurementId) return;
+      window.gtag!("config", measurementId, {
+        user_id: distinctId,
+      });
     },
     reset: () => {
-      // no-op
+      if (!canUseGtag() || !measurementId) return;
+      window.gtag!("config", measurementId, {
+        user_id: null,
+      });
     },
   };
 }

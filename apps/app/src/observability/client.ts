@@ -23,6 +23,7 @@ export function getObservabilityConfig() {
   return {
     posthogHost: env.posthogHost,
     posthogKey: env.posthogKey,
+    gaMeasurementId: env.gaMeasurementId,
     sentryDsn: env.sentryDsn,
     appEnv: env.appEnv,
   };

@@ -226,6 +226,7 @@ describe("GoGoCash mobile launch contract", () => {
         frontendUrl: "https://app.gogocash.co",
         posthogHost: "",
         posthogKey: "",
+        gaMeasurementId: "",
         sentryDsn: "",
       })
     ).toThrow("Production Expo API URL must use HTTPS.");
@@ -238,6 +239,7 @@ describe("GoGoCash mobile launch contract", () => {
         frontendUrl: "https://app.gogocash.co",
         posthogHost: "",
         posthogKey: "",
+        gaMeasurementId: "",
         sentryDsn: "",
       })
     ).toThrow("Production Expo account data source cannot use fixtures.");

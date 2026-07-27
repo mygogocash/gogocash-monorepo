@@ -108,7 +108,7 @@ const p0Routes = [
       "Get the full GoGoCash experience",
       "Accept all optional consents",
       "Optional data uses",
-      "Marketing communications",
+      "Marketing analytics",
       "Analytics",
       "B2B aggregated insights",
       "Cashback tracking (required for service)",

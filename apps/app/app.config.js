@@ -297,6 +297,7 @@ const mobileExpoConfig = ({ config }) => ({
     googleIosClientId,
     posthogHost: process.env.EXPO_PUBLIC_POSTHOG_HOST ?? "",
     posthogKey: process.env.EXPO_PUBLIC_POSTHOG_KEY ?? "",
+    gaMeasurementId: process.env.EXPO_PUBLIC_GA4_MEASUREMENT_ID ?? "",
     sentryDsn: process.env.EXPO_PUBLIC_SENTRY_DSN ?? "",
     eas: {
       projectId:

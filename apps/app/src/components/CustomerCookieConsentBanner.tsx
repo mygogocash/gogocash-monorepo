@@ -12,6 +12,7 @@ import {
   recordConsentDecision,
   writeAnalyticsConsent,
   writeCookieConsentDismissed,
+  writeGranularConsent,
 } from "@mobile/pdpa/cookieConsentStorage";
 import { motion } from "@mobile/theme/motion";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
@@ -74,6 +75,8 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
     // banner dismissed once the server confirms it — previously this POSTed to a
     // non-existent web-relative `/api/pdpa/consent`, swallowed the 404, and
     // dismissed regardless, so consent was never recorded.
+    // "Accept all cookies" grants product + marketing analytics (GA/Ads). Session
+    // replay stays opt-in via Privacy Center (more invasive surface).
     void (async () => {
       let recorded = false;
       try {
@@ -90,16 +93,23 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
               granted: true,
               purposeCode: "ANALYTICS_TRACKING",
             },
+            {
+              consentText: "Marketing analytics — banner accept",
+              granted: true,
+              purposeCode: "marketing_analytics",
+            },
           ],
         });
       } catch {
         recorded = false;
       }
       if (recorded) {
-        // PDPA: persist the analytics grant so PostHog may initialize on the
-        // next app load (see createPostHogClient's fail-closed gate).
+        // PDPA: persist grants so PostHog + GA may initialize on the next load.
         // skipRemote: the audit row was just written above.
-        await writeAnalyticsConsent(true, { skipRemote: true });
+        await writeGranularConsent(
+          { product_analytics: true, marketing_analytics: true },
+          { skipRemote: true },
+        );
         dismissCookieBanner();
       }
     })();
@@ -124,6 +134,11 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
               consentText: "Product analytics — banner decline",
               granted: false,
               purposeCode: "ANALYTICS_TRACKING",
+            },
+            {
+              consentText: "Marketing analytics — banner decline",
+              granted: false,
+              purposeCode: "marketing_analytics",
             },
           ],
         });

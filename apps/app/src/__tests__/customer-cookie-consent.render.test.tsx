@@ -72,6 +72,10 @@ describe("CustomerCookieConsentBanner", () => {
           purposeCode: "ANALYTICS_TRACKING",
           granted: true,
         }),
+        expect.objectContaining({
+          purposeCode: "marketing_analytics",
+          granted: true,
+        }),
       ]),
     );
     expect(
@@ -115,6 +119,10 @@ describe("CustomerCookieConsentBanner", () => {
       expect.arrayContaining([
         expect.objectContaining({
           purposeCode: "ANALYTICS_TRACKING",
+          granted: false,
+        }),
+        expect.objectContaining({
+          purposeCode: "marketing_analytics",
           granted: false,
         }),
       ]),
