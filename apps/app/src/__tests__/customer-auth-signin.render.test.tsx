@@ -35,10 +35,16 @@ function readStoredSession(): Record<string, unknown> | null {
 
 function signInWithDemoOtp() {
   // Phase 1: phone → OTP. Mirrors the existing render harness.
+  // /login phone is the create-account path — age attestation is required.
   fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
     target: { value: "0812346789" },
   });
   fireEvent.click(screen.getByRole("checkbox", { name: "I have read and understand" }));
+  fireEvent.click(
+    screen.getByRole("checkbox", {
+      name: "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.",
+    }),
+  );
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
   // Phase 2: enter the demo OTP (123456) and submit.
