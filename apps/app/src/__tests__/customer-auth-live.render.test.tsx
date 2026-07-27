@@ -432,7 +432,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
       resolveSocial({ idToken: "social-id-token" });
     });
     await waitFor(() => {
-      expect(routerReplace).toHaveBeenCalledWith("/method/create");
+      expect(routerReplace).toHaveBeenCalledWith("/");
     });
   });
 
@@ -481,7 +481,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
       resolveEmail({ idToken: "email-id-token" });
     });
     await waitFor(() => {
-      expect(routerReplace).toHaveBeenCalledWith("/method/create");
+      expect(routerReplace).toHaveBeenCalledWith("/");
     });
   });
 
@@ -523,7 +523,32 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     await waitFor(() => {
       expect(readStoredSession()?.access_token).toBe("backend-access-token");
     });
-    expect(routerReplace).toHaveBeenCalledWith("/method/create");
+    expect(routerReplace).toHaveBeenCalledWith("/");
+  });
+
+  it("backend mode > new user after OTP > still enters the payment-setup funnel", async () => {
+    const confirmation = { confirm: vi.fn() };
+    sendPhoneOtp.mockResolvedValue(confirmation);
+    confirmPhoneOtp.mockResolvedValue({ idToken: "firebase-id-token" });
+    exchangeFirebaseIdToken.mockResolvedValue({
+      access_token: "new-user-token",
+      provider: "firebase",
+      is_new_user: true,
+    });
+
+    render(createElement(CustomerAuthScreen, { mode: "login" }));
+    submitPhone();
+    await waitFor(() => {
+      expect(screen.getByLabelText("Verification code")).toBeTruthy();
+    });
+    fireEvent.change(screen.getByLabelText("Verification code"), {
+      target: { value: "654321" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+
+    await waitFor(() => {
+      expect(routerReplace).toHaveBeenCalledWith("/method/create");
+    });
   });
 
   it("backend mode > while persistence is pending > blocks change-phone and social transitions until the session finishes", async () => {
@@ -570,7 +595,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
       resolvePersist();
     });
     await waitFor(() => {
-      expect(routerReplace).toHaveBeenCalledWith("/method/create");
+      expect(routerReplace).toHaveBeenCalledWith("/");
     });
   });
 
@@ -648,7 +673,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     expect(confirmPhoneOtp).toHaveBeenCalledTimes(1);
     expect(exchangeFirebaseIdToken).toHaveBeenCalledTimes(2);
     expect(sendPhoneOtp).toHaveBeenCalledTimes(1);
-    expect(routerReplace).toHaveBeenCalledWith("/method/create");
+    expect(routerReplace).toHaveBeenCalledWith("/");
   });
 
   it("#332 > given a verified phone is not linked > shows original-method recovery instead of an OTP or system error", async () => {

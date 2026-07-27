@@ -109,7 +109,7 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
 
     await waitFor(() => {
       expect(openURL).toHaveBeenCalledWith(
-        "https://app-staging.gogocash.co/login?provider=line&nativeReturn=1&callbackUrl=%2Fmethod%2Fcreate",
+        "https://app-staging.gogocash.co/login?provider=line&nativeReturn=1&callbackUrl=%2F",
       );
     });
     expect(isLineLoginConfigured).not.toHaveBeenCalled();

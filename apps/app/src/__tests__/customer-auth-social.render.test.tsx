@@ -133,7 +133,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     await waitFor(() => {
       expect(readStoredSession()?.access_token).toBe("backend-access-token");
     });
-    expect(routerReplace).toHaveBeenCalledWith("/method/create");
+    expect(routerReplace).toHaveBeenCalledWith("/");
   });
 
   it("native social > tapping Google/Facebook/Telegram > opens the Expo-web browser handoff URL", async () => {
@@ -146,13 +146,13 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
 
     await waitFor(() => {
       expect(openURL).toHaveBeenCalledWith(
-        "https://app-staging.gogocash.co/login?provider=google&nativeReturn=1&callbackUrl=%2Fmethod%2Fcreate",
+        "https://app-staging.gogocash.co/login?provider=google&nativeReturn=1&callbackUrl=%2F",
       );
       expect(openURL).toHaveBeenCalledWith(
-        "https://app-staging.gogocash.co/login?provider=facebook&nativeReturn=1&callbackUrl=%2Fmethod%2Fcreate",
+        "https://app-staging.gogocash.co/login?provider=facebook&nativeReturn=1&callbackUrl=%2F",
       );
       expect(openURL).toHaveBeenCalledWith(
-        "https://app-staging.gogocash.co/login?provider=telegram&nativeReturn=1&callbackUrl=%2Fmethod%2Fcreate",
+        "https://app-staging.gogocash.co/login?provider=telegram&nativeReturn=1&callbackUrl=%2F",
       );
     });
     expect(signInWithNativeGoogle).not.toHaveBeenCalled();

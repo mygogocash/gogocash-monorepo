@@ -96,16 +96,22 @@ describe("resolveMyCashbackClaimClientEnabled (#957)", () => {
 });
 
 describe("resolveDefaultPostLoginPath (#957)", () => {
-  it("given claim dark on backend > then skips the dead-end link intro", () => {
-    expect(resolveDefaultPostLoginPath("backend", false)).toBe("/method/create");
+  it("given a returning user > then lands on home (intro modal + browse)", () => {
+    expect(resolveDefaultPostLoginPath("backend", false, false)).toBe("/");
+    expect(resolveDefaultPostLoginPath("backend", true, false)).toBe("/");
+    expect(resolveDefaultPostLoginPath("fixtures", false, false)).toBe("/");
   });
 
-  it("given claim enabled on backend > then keeps the link intro funnel", () => {
-    expect(resolveDefaultPostLoginPath("backend", true)).toBe("/link-mycashback");
+  it("given a new user and claim dark on backend > then payment setup", () => {
+    expect(resolveDefaultPostLoginPath("backend", false, true)).toBe("/method/create");
   });
 
-  it("given fixtures > then keeps the link intro funnel", () => {
-    expect(resolveDefaultPostLoginPath("fixtures", false)).toBe("/link-mycashback");
+  it("given a new user and claim enabled on backend > then keeps the link intro funnel", () => {
+    expect(resolveDefaultPostLoginPath("backend", true, true)).toBe("/link-mycashback");
+  });
+
+  it("given a new user on fixtures > then keeps the link intro funnel", () => {
+    expect(resolveDefaultPostLoginPath("fixtures", false, true)).toBe("/link-mycashback");
   });
 });
 

@@ -80,6 +80,6 @@ describe("CustomerAuthScreen — phone-OTP sign-in persists a session", () => {
       expect(readStoredSession()?.access_token).toBeTruthy();
     });
     // Navigation is the last step of a verified sign-in.
-    expect(routerReplace).toHaveBeenCalledWith("/link-mycashback");
+    expect(routerReplace).toHaveBeenCalledWith("/");
   });
 });

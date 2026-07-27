@@ -201,7 +201,16 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     nativeReturn?: string | string[];
     provider?: string | string[];
   }>();
-  const postLoginPath = useMemo(() => resolvePostLoginPath(callbackUrlParam), [callbackUrlParam]);
+  const postLoginPathForSession = (session: MobileSession) =>
+    resolvePostLoginPath(callbackUrlParam, session.is_new_user === true);
+  // Pre-session navigations (native→browser handoff URL) must not expand `/`
+  // into the new-user funnel — the web login resolves that after exchange.
+  const callbackPathOnly = useMemo(
+    () => sanitizeCallbackPath(
+      Array.isArray(callbackUrlParam) ? callbackUrlParam[0] : callbackUrlParam,
+    ),
+    [callbackUrlParam],
+  );
   const nativeReturnRequested = useMemo(
     () => normalizeSearchParam(nativeReturnParam) === "1",
     [nativeReturnParam],
@@ -680,7 +689,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           clearVerifiedPhoneAttempt();
           haptics.success();
           markIntroModalPending();
-          router.replace(postLoginPath as never);
+          router.replace(postLoginPathForSession(session) as never);
         } catch (error) {
           // No session is written, no navigation happens. Record the failing
           // step (token/phone fields are redacted by the telemetry client) and
@@ -716,15 +725,17 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     if (isValid) {
       // Success haptic on a verified sign-in, then mirror the web post-login flow:
       // queue the first-visit intro modal (shown when home mounts), persist the session
-      // so the auth guard flips to signed-in, then land on the MyCashback linking step.
+      // so the auth guard flips to signed-in. Demo sessions are returning users
+      // (is_new_user: false) so they land on home, not the link/payment funnel.
       haptics.success();
       markIntroModalPending();
       void (async () => {
         try {
-          await persistMobileSession(
-            buildDemoMobileSession({ mobile: `${selectedCountry.dialCode}${phoneDigits}` })
-          );
-          router.replace(postLoginPath as never);
+          const session = buildDemoMobileSession({
+            mobile: `${selectedCountry.dialCode}${phoneDigits}`,
+          });
+          await persistMobileSession(session);
+          router.replace(postLoginPathForSession(session) as never);
         } catch {
           // A failed session write must not silently land the user on a "signed-in"
           // destination — surface the error and keep them on the OTP step.
@@ -828,7 +839,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       });
       if (typeof window !== "undefined") {
         window.location.href = buildNativeAuthCallbackDeepLink({
-          callbackUrl: postLoginPath,
+          callbackUrl: postLoginPathForSession(session),
           code,
           state,
         });
@@ -838,7 +849,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
     await persistMobileSession(session);
     trackRegistrationIfNewUser(session);
-    router.replace(postLoginPath as never);
+    router.replace(postLoginPathForSession(session) as never);
   };
 
   const canSubmitEmail =
@@ -905,7 +916,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     // Avoids dormant Google/Facebook native SDK gates and web-only LINE/Telegram.
     if (Platform.OS !== "web" && isBrowserSocialProviderId(provider.id)) {
       const url = buildNativeSocialBrowserLoginUrl({
-        callbackUrl: postLoginPath,
+        callbackUrl: callbackPathOnly,
         frontendUrl: env.frontendUrl,
         provider: provider.id,
       });
@@ -1144,7 +1155,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     nativeReturnAutoStartedRef.current = true;
     handleSocialSignIn(provider);
     // Intentionally once-on-mount for the deep-link entry; handleSocialSignIn
-    // closes over the latest postLoginPath / country for this render.
+    // closes over the latest callback / country for this render.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- nativeReturn auto-start
   }, [
     authSocialProviders,
@@ -2713,14 +2724,21 @@ function createAuthScreenStyles(colors: ThemeColors) {
 });
 }
 
-function resolvePostLoginPath(callbackUrlParam: string | string[] | undefined): string {
+function resolvePostLoginPath(
+  callbackUrlParam: string | string[] | undefined,
+  isNewUser: boolean,
+): string {
   const raw = Array.isArray(callbackUrlParam) ? callbackUrlParam[0] : callbackUrlParam;
   const sanitized = sanitizeCallbackPath(raw);
 
-  // #957 — only funnel into MyCashback link when the wizard can actually run
-  // (fixtures demo, or backend + EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=true).
+  // Returning users → home (intro modal + popup + browse). New users → funnel
+  // (#957: claim-dark builds skip the dead-end link intro).
   return sanitized === "/"
-    ? resolveDefaultPostLoginPath(getMobileEnv().accountDataSource)
+    ? resolveDefaultPostLoginPath(
+        getMobileEnv().accountDataSource,
+        undefined,
+        isNewUser,
+      )
     : sanitized;
 }
 
