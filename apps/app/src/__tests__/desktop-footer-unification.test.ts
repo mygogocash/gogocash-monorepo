@@ -68,28 +68,29 @@ describe("webDesktopFooter contract", () => {
     expect(webDesktopFooter.disclaimer.length).toBeGreaterThan(20);
   });
 
-  it("Learn Center destination > given preview and production builds > then resolves the matching Learn host", () => {
+  it("Learn Center destination > given preview and production builds > then opens the public GitBook docs", () => {
     expect(resolveWebBrandShellEnvironment({ appEnv: "staging" })).toBe(
       "preview",
     );
+    const gitbookDocs = "https://gogocash.gitbook.io/doc";
     expect(
       getWebLearnCenterHref({
         appEnv: "preview",
         frontendUrl: "https://preview.gogocash.co",
       }),
-    ).toBe("https://learn-preview.gogocash.co/");
+    ).toBe(gitbookDocs);
     expect(
       getWebLearnCenterHref({
         appEnv: "production",
         frontendUrl: "https://gogocash.co",
       }),
-    ).toBe("https://learn.gogocash.co/");
+    ).toBe(gitbookDocs);
     expect(
       getWebLearnCenterHref({
         appEnv: "preview",
         learnOrigin: "https://learn.custom.gogocash.co",
       }),
-    ).toBe("https://learn.custom.gogocash.co/");
+    ).toBe(gitbookDocs);
   });
 
   it("shared brand shell > given Expo compatibility exports > then header footer and social ordering cannot drift", () => {

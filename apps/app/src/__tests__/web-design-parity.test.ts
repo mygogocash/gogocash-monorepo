@@ -850,29 +850,32 @@ describe("GoGoCash web design parity", () => {
     ).not.toContain("How GoGoCash Makes Money");
   });
 
-  it("Learn Center footer link > resolves preview and production hosts independently of baked config", () => {
+  it("Learn Center footer link > given any customer host > then opens the public GitBook docs", () => {
+    const gitbookDocs = "https://gogocash.gitbook.io/doc";
+    expect(learnCenterUrls.preview).toBe(gitbookDocs);
+    expect(learnCenterUrls.production).toBe(gitbookDocs);
     expect(
       resolveLearnCenterHref({
         currentHostname: "preview.gogocash.co",
         frontendUrl: "https://gogocash.co",
       }),
-    ).toBe(learnCenterUrls.preview);
+    ).toBe(gitbookDocs);
     expect(
       resolveLearnCenterHref({
         currentHostname: "gogocash.co",
         frontendUrl: "https://preview.gogocash.co",
       }),
-    ).toBe(learnCenterUrls.production);
+    ).toBe(gitbookDocs);
     expect(
       resolveLearnCenterHref({
         frontendUrl: "https://preview.gogocash.co",
       }),
-    ).toBe(learnCenterUrls.preview);
+    ).toBe(gitbookDocs);
     expect(
       resolveLearnCenterHref({
         frontendUrl: "https://app.gogocash.co",
       }),
-    ).toBe(learnCenterUrls.production);
+    ).toBe(gitbookDocs);
   });
 
   it("profile hub > given web ProfileMenu > then mobile renders the same real profile sections", () => {

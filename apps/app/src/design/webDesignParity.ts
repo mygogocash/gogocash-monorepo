@@ -1417,48 +1417,19 @@ export const webLineOfficialFab = {
   label: "LINE Official Account",
 } as const;
 
+/** Public Learn Center docs (GitBook). Footer always opens this URL. */
+export const LEARN_CENTER_PUBLIC_HREF = "https://gogocash.gitbook.io/doc" as const;
+
 export const learnCenterUrls = {
-  preview: resolveSharedBrandDestination("learn-home", {
-    environment: "preview",
-  }).replace(/\/$/u, ""),
-  production: resolveSharedBrandDestination("learn-home", {
-    environment: "production",
-  }).replace(/\/$/u, ""),
+  preview: LEARN_CENTER_PUBLIC_HREF,
+  production: LEARN_CENTER_PUBLIC_HREF,
 } as const;
 
-const productionCustomerHostnames = new Set([
-  "app.gogocash.co",
-  "beta.gogocash.co",
-  "gogocash.co",
-  "www.gogocash.co",
-]);
-
-function normalizeCustomerHostname(value: string | undefined): string {
-  return value?.trim().toLowerCase().replace(/\.$/, "") ?? "";
-}
-
-function hostnameFromCustomerUrl(value: string): string {
-  try {
-    return normalizeCustomerHostname(new URL(value).hostname);
-  } catch {
-    return "";
-  }
-}
-
-export function resolveLearnCenterHref({
-  currentHostname,
-  frontendUrl,
-}: {
+export function resolveLearnCenterHref(_args: {
   currentHostname?: string;
   frontendUrl: string;
-}): (typeof learnCenterUrls)[keyof typeof learnCenterUrls] {
-  const hostname =
-    normalizeCustomerHostname(currentHostname) ||
-    hostnameFromCustomerUrl(frontendUrl);
-
-  return productionCustomerHostnames.has(hostname)
-    ? learnCenterUrls.production
-    : learnCenterUrls.preview;
+}): typeof LEARN_CENTER_PUBLIC_HREF {
+  return LEARN_CENTER_PUBLIC_HREF;
 }
 
 export function resolveWebBrandShellEnvironment({
@@ -1503,26 +1474,19 @@ export function resolveWebBrandShellEnvironment({
   return "production";
 }
 
-export function getWebLearnCenterHref({
-  appEnv = process.env.EXPO_PUBLIC_APP_ENV,
-  frontendUrl = process.env.EXPO_PUBLIC_FRONTEND_URL,
-  learnOrigin = process.env.EXPO_PUBLIC_LEARN_URL,
-}: {
+export function getWebLearnCenterHref(_args: {
   appEnv?: string;
   frontendUrl?: string;
   learnOrigin?: string;
 } = {}) {
-  return resolveSharedBrandDestination("learn-home", {
-    environment: resolveWebBrandShellEnvironment({ appEnv, frontendUrl }),
-    ...(learnOrigin?.trim() ? { learnOrigin: learnOrigin.trim() } : {}),
-  });
+  return LEARN_CENTER_PUBLIC_HREF;
 }
 
 // Source of truth: @gogocash/brand-shell. Reconciled hrefs (2026-07-27):
 // - Website → customer-home (relative `/` on-app; absolute app.gogocash.co off-app)
 // - Cookie Settings → learn-cookie-settings (Learn `#cookie-settings`, not privacy-policy)
 // - Privacy/Terms/Agents → relative via currentOrigin on the customer host
-// - Learn Center → learn-home (trailing slash from brand-shell; footer swaps host at runtime)
+// - Learn Center → public GitBook docs (https://gogocash.gitbook.io/doc)
 export const webDesktopFooter = {
   logoLabel: webBrandShell.footer.logoLabel,
   copyrightTemplate: webBrandShell.footer.copyrightTemplate,

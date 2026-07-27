@@ -552,21 +552,9 @@ test.describe("mobile design QA parity", () => {
     await expect(
       desktopFooter.getByText("How GoGoCash Makes Money", { exact: true })
     ).toHaveCount(0);
-    const customerHostname = new URL(page.url()).hostname;
-    const productionCustomerHostnames = new Set([
-      "app.gogocash.co",
-      "beta.gogocash.co",
-      "gogocash.co",
-      "www.gogocash.co",
-    ]);
     await expect(
       desktopFooter.getByRole("link", { name: "Learn Center" })
-    ).toHaveAttribute(
-      "href",
-      productionCustomerHostnames.has(customerHostname)
-        ? "https://learn.gogocash.co"
-        : "https://learn-preview.gogocash.co"
-    );
+    ).toHaveAttribute("href", "https://gogocash.gitbook.io/doc");
     await expect(desktopFooter.getByRole("link", { name: "Cloudflare" })).toHaveAttribute(
       "href",
       "https://www.cloudflare.com"
