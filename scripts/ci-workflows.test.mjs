@@ -92,6 +92,16 @@ test('pre-deploy-verify runs on preview + production and reuses the acceptance s
   assert.match(v, /railway-acceptance\.sh/, 'must reuse scripts/railway-acceptance.sh');
 });
 
+test('pre-deploy-verify preview lane smokes Railway *-preview host pairs', () => {
+  // webExportEnvGuard pairs preview.gogocash.co with api-preview.gogocash.co.
+  // *-staging are CF aliases; expecting api-staging while FRONTEND_URL is
+  // preview.gogocash.co fails the hosted web export (#1026).
+  const v = read(VERIFY);
+  assert.match(v, /echo "api_url=https:\/\/api-preview\.gogocash\.co"/);
+  assert.match(v, /echo "admin_url=https:\/\/admin-preview\.gogocash\.co"/);
+  assert.match(v, /echo "app_web_url=https:\/\/preview\.gogocash\.co"/);
+});
+
 test('pre-deploy-verify production lane smokes canonical hosts after Railway cutover', () => {
   // *-beta hosts are aliases on the same Railway production services; builds
   // inline api.gogocash.co. Expecting api-beta fails the env-manifest guard (#646)

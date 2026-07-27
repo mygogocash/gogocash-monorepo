@@ -65,9 +65,11 @@ jobs:
           if [ "$REF_NAME" = "preview" ]; then
             {
               echo "lane=preview"
-              echo "api_url=https://api-staging.gogocash.co"
-              echo "admin_url=https://admin-staging.gogocash.co"
-              echo "app_web_url=https://app-staging.gogocash.co"
+              # Railway preview env pairs *-preview hosts (webExportEnvGuard).
+              # *-staging are Cloudflare aliases on the same services.
+              echo "api_url=https://api-preview.gogocash.co"
+              echo "admin_url=https://admin-preview.gogocash.co"
+              echo "app_web_url=https://preview.gogocash.co"
               # Canonical prod API (builds inline this). api-beta is only an alias.
               echo "foreign_api_hosts=api.gogocash.co"
               echo "proof=1"
