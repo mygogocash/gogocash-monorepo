@@ -5,7 +5,7 @@ import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { spacing, typography } from "@mobile/theme/tokens";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
-// Extended sibling of the parser inside CustomerPrivacyPolicyScreen.
+// Shared legal markdown parser used by Privacy Notice / Terms screens.
 // Adds ordered lists (`1. `), inline links (`[text](url)`), and inline code
 // (`` `code` ``) — the extra markdown features the landing-page's
 // content/legal/term-of-use.md relies on but the privacy-policy markdown does
@@ -15,6 +15,7 @@ export type LegalMarkdownBlock =
   | { kind: "hr" }
   | { kind: "list"; items: string[] }
   | { kind: "orderedList"; items: string[]; startNumber: number }
+  | { kind: "table"; headers: string[]; rows: string[][] }
   | { kind: "paragraph"; text: string };
 
 export type LegalInlineFragment =
@@ -25,6 +26,20 @@ export type LegalInlineFragment =
 
 const ORDERED_LIST_RE = /^(\d+)\.\s+(.+)$/;
 const HEADING_RE = /^(#{1,3})\s+(.+)$/;
+/** GFM table separator: `|---|:---|---` (colons optional for alignment). */
+const TABLE_SEPARATOR_RE = /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/;
+
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim();
+  const withoutEdges = trimmed
+    .replace(/^\|/, "")
+    .replace(/\|$/, "");
+  return withoutEdges.split("|").map((cell) => cell.trim());
+}
+
+function isTableSeparator(line: string): boolean {
+  return TABLE_SEPARATOR_RE.test(line.trim());
+}
 // Fresh instance per call — `extractInlineFragments` recurses into bold content,
 // and a shared global regex would leak `lastIndex` between outer/inner invocations
 // and infinite-loop. Order matters: bold first (bold can wrap a link), then
@@ -65,6 +80,29 @@ export function parseLegalMarkdown(markdown: string): LegalMarkdownBlock[] {
       flushParagraph();
       blocks.push({ kind: "hr" });
       continue;
+    }
+
+    // GFM pipe tables — header row + separator, then zero-or-more data rows.
+    // Required for the Thai Privacy Notice purpose / processor tables.
+    if (trimmed.startsWith("|") && index + 1 < lines.length) {
+      const separator = lines[index + 1]?.trim() ?? "";
+      if (isTableSeparator(separator)) {
+        flushParagraph();
+        const headers = splitTableRow(trimmed);
+        const rows: string[][] = [];
+        index += 2;
+        while (index < lines.length) {
+          const rowLine = lines[index].trim();
+          if (!rowLine.startsWith("|") || isTableSeparator(rowLine)) {
+            index -= 1;
+            break;
+          }
+          rows.push(splitTableRow(rowLine));
+          index += 1;
+        }
+        blocks.push({ kind: "table", headers, rows });
+        continue;
+      }
     }
 
     const heading = HEADING_RE.exec(trimmed);
@@ -257,6 +295,41 @@ export function createLegalMarkdownStyles(colors: ThemeColors) {
       marginVertical: 32,
       width: "100%",
     },
+    legalTable: {
+      borderColor: "rgba(48, 65, 85, 0.14)",
+      borderRadius: 8,
+      borderWidth: 1,
+      marginBottom: 16,
+      marginTop: 8,
+      overflow: "hidden",
+      width: "100%",
+    },
+    legalTableRow: {
+      borderTopColor: "rgba(48, 65, 85, 0.1)",
+      borderTopWidth: 1,
+      flexDirection: "row",
+    },
+    legalTableHeaderRow: {
+      backgroundColor: "rgba(48, 65, 85, 0.06)",
+      borderTopWidth: 0,
+    },
+    legalTableCell: {
+      color: colors.ink,
+      flex: 1,
+      flexShrink: 1,
+      fontFamily: typography.family,
+      fontSize: 13,
+      lineHeight: 20,
+      paddingHorizontal: 8,
+      paddingVertical: 8,
+    },
+    legalTableCellDesktop: {
+      fontSize: 14,
+      lineHeight: 22,
+    },
+    legalTableHeaderCell: {
+      fontWeight: "700",
+    },
   });
 }
 
@@ -411,11 +484,46 @@ export function LegalMarkdownBlockView({
     );
   }
 
-  return (
-    <Text style={[styles.legalBody, isDesktop ? styles.legalBodyDesktop : null]}>
-      {renderLegalInline(block.text, styles)}
-    </Text>
-  );
+  if (block.kind === "table") {
+    const cellStyle = [
+      styles.legalTableCell,
+      isDesktop ? styles.legalTableCellDesktop : null,
+    ];
+    return (
+      <View accessibilityRole="summary" style={styles.legalTable}>
+        <View style={[styles.legalTableRow, styles.legalTableHeaderRow]}>
+          {block.headers.map((header, index) => (
+            <Text
+              key={`th-${index}`}
+              style={[...cellStyle, styles.legalTableHeaderCell]}
+            >
+              {renderLegalInline(header, styles)}
+            </Text>
+          ))}
+        </View>
+        {block.rows.map((row, rowIndex) => (
+          <View key={`tr-${rowIndex}`} style={styles.legalTableRow}>
+            {row.map((cell, cellIndex) => (
+              <Text key={`td-${rowIndex}-${cellIndex}`} style={cellStyle}>
+                {renderLegalInline(cell, styles)}
+              </Text>
+            ))}
+          </View>
+        ))}
+      </View>
+    );
+  }
+
+  if (block.kind === "paragraph") {
+    return (
+      <Text style={[styles.legalBody, isDesktop ? styles.legalBodyDesktop : null]}>
+        {renderLegalInline(block.text, styles)}
+      </Text>
+    );
+  }
+
+  const _exhaustive: never = block;
+  return _exhaustive;
 }
 
 export function useLegalMarkdownStyles(): LegalMarkdownStyles {

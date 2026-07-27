@@ -143,7 +143,7 @@ describe("webDesktopFooter contract", () => {
 describe("desktop footer unification across screens", () => {
   it("self-chrome screens > given desktop footers > then none use horizontalPadding={0}", () => {
     const screens = [
-      "src/screens/CustomerPrivacyPolicyScreen.tsx",
+      "src/screens/CustomerPrivacyNoticeScreen.tsx",
       "src/screens/CustomerLinkCashbackScreen.tsx",
       "src/screens/CustomerMyCashbackSignInScreen.tsx",
       "src/screens/CustomerAccountSetupScreen.tsx",

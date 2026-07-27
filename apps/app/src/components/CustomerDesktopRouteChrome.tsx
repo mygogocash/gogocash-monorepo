@@ -12,7 +12,7 @@ export const desktopSelfChromePathnames = [
   "/login",
   "/register",
   "/account-setup",
-  "/privacy-policy",
+  "/privacy-notice",
   "/term-of-use",
   "/terms-of-service",
   "/link-mycashback",

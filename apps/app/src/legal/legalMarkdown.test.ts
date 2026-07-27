@@ -1,6 +1,14 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { parseLegalMarkdown } from "@mobile/legal/legalMarkdown";
+
+const PRIVACY_NOTICE_DRAFT = resolve(
+  __dirname,
+  "../../../../docs/legal/thai-alignment/drafts/privacy-notice.bilingual.md",
+);
 
 describe("parseLegalMarkdown", () => {
   it("parses h1 / h2 / h3 headings with their levels", () => {
@@ -92,6 +100,43 @@ describe("parseLegalMarkdown", () => {
   it("returns an empty array for an empty document", () => {
     expect(parseLegalMarkdown("")).toEqual([]);
     expect(parseLegalMarkdown("\n\n\n")).toEqual([]);
+  });
+
+  it("parses a GFM pipe table with header, separator, and data rows", () => {
+    const source = [
+      "| # | Purpose | Basis |",
+      "|---|---|---|",
+      "| 1 | Create account | Contract |",
+      "| 2 | Credit cashback | Contract |",
+    ].join("\n");
+
+    expect(parseLegalMarkdown(source)).toEqual([
+      {
+        kind: "table",
+        headers: ["#", "Purpose", "Basis"],
+        rows: [
+          ["1", "Create account", "Contract"],
+          ["2", "Credit cashback", "Contract"],
+        ],
+      },
+    ]);
+  });
+
+  it("does not treat a lone pipe line as a table without a separator row", () => {
+    expect(parseLegalMarkdown("| not a table | still a paragraph |")).toEqual([
+      { kind: "paragraph", text: "| not a table | still a paragraph |" },
+    ]);
+  });
+
+  it("parses purpose tables out of the counsel Privacy Notice draft", () => {
+    const draft = readFileSync(PRIVACY_NOTICE_DRAFT, "utf8");
+    const englishHalf = draft.split(/\n---\n/)[0] ?? draft;
+    const tables = parseLegalMarkdown(englishHalf).filter(
+      (block) => block.kind === "table",
+    );
+    const purpose = tables.find((table) => table.headers.includes("Purpose"));
+    expect(purpose).toBeDefined();
+    expect(purpose?.rows.length).toBeGreaterThanOrEqual(10);
   });
 });
 

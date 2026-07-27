@@ -65,7 +65,7 @@ const linkCopy = {
   phonePlaceholder: "Phone Number",
   emailPlaceholder: "Email",
   consentPrefix: "I consent to share my MyCashBack information. ",
-  privacyPolicyLabel: "Privacy Policy",
+  privacyNoticeLabel: "Privacy Notice",
   // Existing catalog entries (authFeatureComingSoon / mobileSocialLinkTryAnother) —
   // the same pair the profile Link/Unlink placeholders use, so Thai resolves.
   unavailableTitle: "This sign-in method is not available yet.",
@@ -571,7 +571,7 @@ export function CustomerMyCashbackSignInScreen() {
                   )}
 
                   <Pressable
-                    accessibilityLabel={tc(linkCopy.consentPrefix) + tc(linkCopy.privacyPolicyLabel)}
+                    accessibilityLabel={tc(linkCopy.consentPrefix) + tc(linkCopy.privacyNoticeLabel)}
                     accessibilityRole="checkbox"
                     accessibilityState={{ checked: consentChecked }}
                     onPress={() => setConsentChecked((value) => !value)}
@@ -587,7 +587,7 @@ export function CustomerMyCashbackSignInScreen() {
                     </View>
                     <Text style={styles.consentText}>
                       {tc(linkCopy.consentPrefix)}
-                      <Text style={styles.consentLink}>{tc(linkCopy.privacyPolicyLabel)}</Text>
+                      <Text style={styles.consentLink}>{tc(linkCopy.privacyNoticeLabel)}</Text>
                     </Text>
                   </Pressable>
 

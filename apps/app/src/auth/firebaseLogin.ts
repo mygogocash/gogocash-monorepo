@@ -131,12 +131,15 @@ export function mapLoginResponseToMobileSession(response: BackendLoginResponse):
 // src/lib/services/auth.ts sends the token as a Bearer header AND in the body — the
 // backend accepts either; the token never appears in a URL).
 export async function exchangeFirebaseIdToken({
+  ageAttested,
   apiUrl,
   country,
   fetchImpl = fetch,
   idToken,
   intent = "login",
 }: {
+  /** Thai majority attestation — required by the API for new registrations. */
+  ageAttested?: boolean;
   apiUrl: string;
   country?: string;
   fetchImpl?: typeof fetch;
@@ -146,7 +149,11 @@ export async function exchangeFirebaseIdToken({
   const baseUrl = apiUrl.replace(/\/+$/, "");
   const endpoint = intent === "register" ? "register" : "log-in";
   const response = await fetchImpl(`${baseUrl}/auth/${endpoint}`, {
-    body: JSON.stringify({ token: idToken, ...(country ? { country } : {}) }),
+    body: JSON.stringify({
+      token: idToken,
+      ...(country ? { country } : {}),
+      ...(ageAttested === true ? { age_attested: true } : {}),
+    }),
     headers: {
       Accept: "application/json",
       Authorization: `Bearer ${idToken}`,

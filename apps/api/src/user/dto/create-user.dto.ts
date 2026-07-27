@@ -131,6 +131,15 @@ export class CreateUserDto {
   @IsOptional()
   @IsString()
   avatar_url?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  age_attested_at?: Date;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  terms_version_accepted?: string;
 }
 
 export class UpdateCountryDto {

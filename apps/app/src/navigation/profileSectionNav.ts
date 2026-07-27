@@ -20,7 +20,7 @@ function matchesPrefix(pathname: string, prefix: string): boolean {
 /**
  * Authenticated profile-section routes that should render the desktop sidebar.
  * Mirrors the web `isIntegratedProfileShellPath` set — note it deliberately
- * EXCLUDES the public `/privacy-policy` page and external links (those are
+ * EXCLUDES the public `/privacy-notice` page and external links (those are
  * destinations in the menu, not members of the section).
  */
 const PROFILE_SECTION_PREFIXES = [

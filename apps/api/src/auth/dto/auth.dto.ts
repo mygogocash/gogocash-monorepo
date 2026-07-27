@@ -98,6 +98,19 @@ export class SignInFirebaseDto {
   @IsString()
   @IsOptional()
   token?: string;
+
+  /**
+   * Thai majority attestation (Terms §3.1). Required for NEW Firebase
+   * registrations only — existing users logging in may omit it.
+   */
+  @ApiProperty({
+    required: false,
+    description:
+      'Client attestation that the registrant is at least 20 years of age. Required when creating a new account.',
+  })
+  @IsBoolean()
+  @IsOptional()
+  age_attested?: boolean;
 }
 
 export class PhoneLoginEligibilityDto {

@@ -17,15 +17,21 @@ export function nextOtpSendCooldownSeconds(
 }
 
 export function canAttemptPhoneOtpSend({
+  ageAttested = true,
   cooldownSecondsRemaining,
   privacyAccepted,
   phoneDigitCount,
 }: {
+  /** Register mode must pass the Thai majority checkbox; login may omit (defaults true). */
+  ageAttested?: boolean;
   cooldownSecondsRemaining: number;
   privacyAccepted: boolean;
   phoneDigitCount: number;
 }): boolean {
   return (
-    cooldownSecondsRemaining <= 0 && privacyAccepted && phoneDigitCount >= 9
+    cooldownSecondsRemaining <= 0 &&
+    privacyAccepted &&
+    ageAttested &&
+    phoneDigitCount >= 9
   );
 }

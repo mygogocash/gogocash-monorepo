@@ -34,6 +34,7 @@ const PROFILE_MENU_ICONS: Record<string, ProfileMenuIcon> = {
   "Missing Orders": MissingOrdersIcon,
   "My Wallet": WalletIcon,
   Profile: ProfileIcon,
+  "Privacy Notice": ShieldCheckIcon,
   "Privacy Policy": ShieldCheckIcon,
   "Terms of Service": FileTextIcon,
   "Terms of Use": FileTextIcon,

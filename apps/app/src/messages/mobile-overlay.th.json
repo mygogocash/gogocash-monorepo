@@ -529,5 +529,6 @@
   "mobileCreditScoreHeroLabel": "คะแนนเรตติ้งของคุณ",
   "mobileCreditScoreLockedLabel": "ปลดล็อกเมื่อถึง Silver",
   "mobileCreditScoreStreakTitle": "สตรีคเรตติ้ง",
-  "mobileCreditScoreStreakSubtitle": "รักษาระดับ Silver ขึ้นไปให้ครบ 3 เดือนติด"
+  "mobileCreditScoreStreakSubtitle": "รักษาระดับ Silver ขึ้นไปให้ครบ 3 เดือนติด",
+  "authAgeAttestationLabel": "ข้าพเจ้ายืนยันว่ามีอายุไม่ต่ำกว่า 20 ปีบริบูรณ์ และมีความสามารถตามกฎหมายไทยในการเข้าทำสัญญาที่มีผลผูกพัน"
 }

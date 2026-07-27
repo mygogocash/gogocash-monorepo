@@ -529,5 +529,6 @@
   "mobileCreditScoreHeroLabel": "Your Rating Score",
   "mobileCreditScoreLockedLabel": "Unlock at Silver",
   "mobileCreditScoreStreakTitle": "Rating streak",
-  "mobileCreditScoreStreakSubtitle": "Hold Silver or higher for 3 months in a row"
+  "mobileCreditScoreStreakSubtitle": "Hold Silver or higher for 3 months in a row",
+  "authAgeAttestationLabel": "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law."
 }

@@ -41,9 +41,9 @@ export function isOver20(dateInput: string, now: Date = new Date()): boolean {
     age -= 1;
   }
 
-  // Strictly greater than 20 — the shipped gate, matching the on-screen copy ("You must be over 20
-  // years old to continue"). Deliberately unchanged by the persistence fix.
-  return age > 20;
+  // Thai majority is age >= 20 (Civil and Commercial Code). Terms §3.1 attestation and this
+  // birthdate gate share that floor.
+  return age >= 20;
 }
 
 /**

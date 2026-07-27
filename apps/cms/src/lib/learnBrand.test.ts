@@ -24,9 +24,9 @@ describe('getLearnBrandShell', () => {
     const shell = getLearnBrandShell()
     const privacy = shell.footer.sections
       .flatMap((section) => section.items)
-      .find((item) => item.label === 'Privacy Policy')
+      .find((item) => item.label === 'Privacy Notice')
 
-    expect(privacy?.href).toBe('https://app.gogocash.co/privacy-policy')
+    expect(privacy?.href).toBe('https://app.gogocash.co/privacy-notice')
     expect(shell.assets.questHeader.sourceHints.web).toBe('/brand/quest-header.png')
   })
 

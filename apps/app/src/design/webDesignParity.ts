@@ -684,7 +684,10 @@ export const webAuthPage = {
   },
   phonePlaceholder: "Phone Number",
   privacyLead: "I have read and understand",
-  privacyPolicyLabel: "Privacy Policy",
+  privacyNoticeLabel: "Privacy Notice",
+  // Terms §3.1 Thai majority attestation — required on register only.
+  ageAttestationLabel:
+    "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.",
   socialDividerByMode: {
     login: "or sign in with",
     register: "or sign up with",
@@ -1288,15 +1291,15 @@ export const webMembershipLanding = {
   },
 } as const;
 
-export const webPrivacyPolicyPage = {
-  title: "Privacy Policy",
-  articleLabel: "Privacy Policy",
+export const webPrivacyNoticePage = {
+  title: "Privacy Notice",
+  articleLabel: "Privacy Notice",
   legalArticleMaxWidth: 800,
-  effectiveDate: "Effective Date: 1 April 2026",
-  lastUpdated: "Last Updated: 1 April 2026",
-  openingCompany: "GOGO HOLDING (THAILAND) Company Limited",
-  intentIntro: "This Privacy Policy is intended to help you understand:",
-  firstSectionTitle: "1. Who We Are",
+  effectiveDate: "Effective Date: 1 August 2026",
+  lastUpdated: "Last Updated: 1 August 2026",
+  openingCompany: "GOGO HOLDING Thailand Limited Partnership",
+  intentIntro: 'This Privacy Notice ("Notice") explains how',
+  firstSectionTitle: "1. Introduction",
 } as const;
 
 // Terms of Use + Terms of Service render the same canonical Terms document
@@ -1306,8 +1309,8 @@ export const webTermOfUsePage = {
   title: "Terms of Use",
   articleLabel: "Terms of Use",
   legalArticleMaxWidth: 800,
-  effectiveDate: "Effective Date: 15 July 2026",
-  version: "Version: 2.0",
+  effectiveDate: "Effective Date: 1 August 2026",
+  version: "Version: 2.1",
   firstSectionTitle: "1. About These Terms",
 } as const;
 
@@ -1315,8 +1318,8 @@ export const webTermsOfServicePage = {
   title: "Terms of Service",
   articleLabel: "Terms of Service",
   legalArticleMaxWidth: 800,
-  effectiveDate: "Effective Date: 15 July 2026",
-  version: "Version: 2.0",
+  effectiveDate: "Effective Date: 1 August 2026",
+  version: "Version: 2.1",
   firstSectionTitle: "1. About These Terms",
 } as const;
 
@@ -1398,10 +1401,11 @@ export const webCookieConsentBanner = {
   title: "We use cookies in the delivery of our services.",
   bodyPart1:
     "To learn about the cookies we use and your preferences, read our ",
-  privacyPolicyLabel: "Privacy Policy",
+  privacyNoticeLabel: "Privacy Notice",
   bodyPart2:
     ". By using GoGoCash you agree to our use of cookies for cashback and analytics.",
   decline: "Cookie settings",
+  rejectNonEssential: "Reject non-essential",
   allow: "Accept all cookies",
   dismissedStorageKey: "pdpa_consent_banner_dismissed_v1",
   dismissedEventName: "gc:consent-banner-dismissed",
@@ -3422,9 +3426,9 @@ export const profileHubMenuItems = [
     activePrefix: "/privacy-center",
   },
   {
-    label: "Privacy Policy",
-    href: "/privacy-policy",
-    activePrefix: "/privacy-policy",
+    label: "Privacy Notice",
+    href: "/privacy-notice",
+    activePrefix: "/privacy-notice",
   },
   { label: "Terms of Use", href: "/term-of-use", activePrefix: "/term-of-use" },
   {
@@ -3681,7 +3685,7 @@ export const webPrivacyCenterPage = {
   title: "Privacy center",
   sectionTitle: "Consent preferences",
   microNotice:
-    "We collect this information for the stated purpose under PDPA. See Privacy Policy for details.",
+    "We collect this information for the stated purpose under PDPA. See Privacy Notice for details.",
   hero: {
     title: "Get the full GoGoCash experience",
     body: "Optional consents let us personalize offers, measure what works, and improve session quality—so cashback and rewards work smoothly for you.",

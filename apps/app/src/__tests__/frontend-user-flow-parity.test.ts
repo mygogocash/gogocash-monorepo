@@ -104,11 +104,11 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer pastes a product/shop URL, validates it, previews GoGoLink, and continues to a shop.",
   },
   {
-    appFile: "app/privacy-policy.tsx",
-    landmarks: ["privacyPolicyMarkdown", "parseLegalMarkdown", "privacy-policy-article"],
-    routeId: "privacyPolicy",
-    routeMarkers: ["CustomerPrivacyPolicyScreen"],
-    screenFiles: ["src/screens/CustomerPrivacyPolicyScreen.tsx"],
+    appFile: "app/privacy-notice.tsx",
+    landmarks: ["privacyNoticeMarkdown", "parseLegalMarkdown", "privacy-notice-article"],
+    routeId: "privacyNotice",
+    routeMarkers: ["CustomerPrivacyNoticeScreen"],
+    screenFiles: ["src/screens/CustomerPrivacyNoticeScreen.tsx"],
     userFlow:
       "Customer reads the GoGoCash privacy policy as native text without raw HTML rendering.",
   },
@@ -134,7 +134,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     appFile: "app/login.tsx",
     // "Create new account" is disabled for launch — the only mode link left is
     // the register screen's back-link to /login (shared screen source).
-    expectedLinks: ["/privacy-policy", 'href="/login"'],
+    expectedLinks: ["/privacy-notice", 'href="/login"'],
     landmarks: ["webAuthPage", "PhoneOtpBoxes", "privacyAccepted", "socialProviders"],
     routeId: "login",
     routeMarkers: ["CustomerAuthScreen", 'mode="login"'],
@@ -144,8 +144,14 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   },
   {
     appFile: "app/register.tsx",
-    expectedLinks: ["/privacy-policy", 'href="/login"'],
-    landmarks: ["webAuthPage", "PhoneOtpBoxes", "privacyAccepted", "socialProviders"],
+    expectedLinks: ["/privacy-notice", 'href="/login"'],
+    landmarks: [
+      "webAuthPage",
+      "PhoneOtpBoxes",
+      "privacyAccepted",
+      "ageAttested",
+      "socialProviders",
+    ],
     routeId: "register",
     routeMarkers: ["CustomerAuthScreen", 'mode="register"'],
     screenFiles: ["src/screens/CustomerAuthScreen.tsx"],

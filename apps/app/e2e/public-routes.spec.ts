@@ -39,7 +39,7 @@ test.describe("customer golink", () => {
 
 test.describe("customer legal", () => {
   test("privacy policy loads", async ({ page }) => {
-    await expectPublicRoute(page, "/privacy-policy", /Privacy Policy/i);
+    await expectPublicRoute(page, "/privacy-notice", /Privacy Notice/i);
   });
 });
 

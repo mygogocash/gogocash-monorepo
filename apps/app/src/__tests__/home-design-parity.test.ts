@@ -117,7 +117,7 @@ describe("Expo home design parity", () => {
 
     expect(cookieConsentStorageFile).toContain("webCookieConsentBanner.dismissedStorageKey");
     expect(cookieBannerFile).toContain("webCookieConsentBanner.dismissedEventName");
-    expect(cookieBannerFile).toContain("webCookieConsentBanner.privacyPolicyLabel");
+    expect(cookieBannerFile).toContain("webCookieConsentBanner.privacyNoticeLabel");
   });
 
   it("desktop navbar icons > given the Phosphor icon contract > then home and auth headers do not use legacy PNG category icons", () => {

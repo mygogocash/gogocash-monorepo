@@ -687,23 +687,23 @@ describe("Account hub route parity", () => {
     expect(referralFile).not.toContain("Completed referrals");
   });
 
-  it("privacy policy page > given staging legal document > then Expo carries the dated legal contract and renderer pieces", () => {
-    const routeFile = readMobileFile("app/privacy-policy.tsx");
+  it("privacy notice page > given Thai alignment legal document > then Expo carries the dated legal contract and shared renderer", () => {
+    const routeFile = readMobileFile("app/privacy-notice.tsx");
     const designFile = readMobileFile("src/design/webDesignParity.ts");
-    const privacyFile = readMobileFile("src/screens/CustomerPrivacyPolicyScreen.tsx");
+    const privacyFile = readMobileFile("src/screens/CustomerPrivacyNoticeScreen.tsx");
 
-    expect(routeFile).toContain("CustomerPrivacyPolicyScreen");
-    expect(designFile).toContain("webPrivacyPolicyPage");
-    expect(designFile).toContain("Effective Date: 1 April 2026");
-    expect(designFile).toContain("Last Updated: 1 April 2026");
-    expect(designFile).toContain("GOGO HOLDING (THAILAND) Company Limited");
-    expect(designFile).toContain("This Privacy Policy is intended to help you understand:");
-    expect(designFile).toContain("1. Who We Are");
-    expect(privacyFile).toContain("PrivacyPolicyArticle");
-    expect(privacyFile).toContain("LegalMarkdownBlock");
-    expect(privacyFile).toContain("renderLegalInline");
+    expect(routeFile).toContain("CustomerPrivacyNoticeScreen");
+    expect(designFile).toContain("webPrivacyNoticePage");
+    expect(designFile).toContain("Effective Date: 1 August 2026");
+    expect(designFile).toContain("Last Updated: 1 August 2026");
+    expect(designFile).toContain("GOGO HOLDING Thailand Limited Partnership");
+    expect(designFile).toContain("This Privacy Notice");
+    expect(designFile).toContain("1. Introduction");
+    expect(privacyFile).toContain("PrivacyNoticeArticle");
+    expect(privacyFile).toContain("LegalMarkdownBlockView");
+    expect(privacyFile).toContain("parseLegalMarkdown");
+    expect(privacyFile).toContain("privacyNoticeMarkdown");
     expect(privacyFile).toContain("legalArticleMaxWidth");
-    expect(privacyFile).toContain("legalListItem");
     expect(privacyFile).toContain("CustomerDesktopHeader");
     expect(privacyFile).toContain("CustomerMobileBottomNav");
     expect(privacyFile).toContain("CustomerCookieConsentBanner");

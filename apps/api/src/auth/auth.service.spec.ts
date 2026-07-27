@@ -378,7 +378,7 @@ describe('AuthService', () => {
 
       const result = await service.signInFirebase(
         'id-token',
-        { country: 'TH' } as any,
+        { country: 'TH', age_attested: true } as any,
         { allowPhoneRegistration: true },
       );
 
@@ -388,8 +388,81 @@ describe('AuthService', () => {
         expect.objectContaining({
           mobile: '+66812345678',
           verified_phone_e164: '+66812345678',
+          age_attested_at: expect.any(Date),
+          terms_version_accepted: '2.1',
         }),
       );
+    });
+
+    it('signInFirebase > given a new registration without age attestation > then it rejects before account creation', async () => {
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-no-attest',
+        email: 'no-attest@gogocash.co',
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', { country: 'TH' } as any),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'AGE_ATTESTATION_REQUIRED',
+        }),
+      });
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given a new registration with age_attested false > then it rejects', async () => {
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-false-attest',
+        email: 'false-attest@gogocash.co',
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', {
+          country: 'TH',
+          age_attested: false,
+        } as any),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'AGE_ATTESTATION_REQUIRED',
+        }),
+      });
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given an existing user without age attestation > then login still succeeds', async () => {
+      const existing = makeUser({ id_firebase: 'fb-legacy' });
+      const updated = makeUser({ id_firebase: 'fb-legacy' });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(updated),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-legacy',
+        email: 'legacy@gogocash.co',
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      const result = await service.signInFirebase('id-token', {
+        country: 'TH',
+      } as any);
+
+      expect(result.auth_flow).toBe('login');
+      expect(result.is_new_user).toBe(false);
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
     });
 
     it('signInFirebase > given a new user > then it registers and returns the register envelope with a token', async () => {
@@ -409,6 +482,7 @@ describe('AuthService', () => {
       const result = await service.signInFirebase('id-token', {
         address: '',
         referral_id: '',
+        age_attested: true,
       } as any);
 
       expect(result.is_new_user).toBe(true);
@@ -442,13 +516,18 @@ describe('AuthService', () => {
         service.signInFirebase('id-token', {
           referral_id: REF_ID,
           country: 'TH',
+          age_attested: true,
         } as any),
       ).resolves.toMatchObject({ is_new_user: true, user: created });
       expect(accountRegistration.registerVerified).toHaveBeenCalledWith(
         expect.objectContaining({
           source: 'firebase:google.com',
           referral_id: REF_ID,
-          user: expect.objectContaining({ id_firebase: 'fb-central' }),
+          user: expect.objectContaining({
+            id_firebase: 'fb-central',
+            age_attested_at: expect.any(Date),
+            terms_version_accepted: '2.1',
+          }),
         }),
       );
       expect(userService.createFromFirebase).not.toHaveBeenCalled();
@@ -478,7 +557,10 @@ describe('AuthService', () => {
       });
 
       await expect(
-        service.signInFirebase('id-token', { country: 'TH' } as any),
+        service.signInFirebase('id-token', {
+          country: 'TH',
+          age_attested: true,
+        } as any),
       ).resolves.toMatchObject({ is_new_user: true, user: created });
 
       expect(accountRegistration.registerVerified).toHaveBeenCalledWith(
@@ -502,7 +584,10 @@ describe('AuthService', () => {
       });
 
       await expect(
-        service.signInFirebase('id-token', { country: 'TH' } as any),
+        service.signInFirebase('id-token', {
+          country: 'TH',
+          age_attested: true,
+        } as any),
       ).rejects.toMatchObject({
         response: expect.objectContaining({
           code: 'REGISTRATION_SOURCE_DISABLED',
@@ -562,7 +647,7 @@ describe('AuthService', () => {
 
       const result = await service.signInFirebase(
         'id-token',
-        { country: 'TH' } as any,
+        { country: 'TH', age_attested: true } as any,
         { allowPhoneRegistration: false },
       );
 
@@ -657,6 +742,7 @@ describe('AuthService', () => {
       const result = await service.signInFirebase('id-token', {
         address: '',
         referral_id: 'null',
+        age_attested: true,
       } as any);
 
       expect(result.is_new_user).toBe(true);
@@ -687,6 +773,7 @@ describe('AuthService', () => {
       const result = await service.signInFirebase('id-token', {
         address: '',
         referral_id: 'not-an-object-id',
+        age_attested: true,
       } as any);
 
       expect(result.is_new_user).toBe(true);
@@ -720,6 +807,7 @@ describe('AuthService', () => {
       const result = await service.signInFirebase('id-token', {
         address: '',
         referral_id: REF_ID,
+        age_attested: true,
       } as any);
 
       expect(result.is_new_user).toBe(true);

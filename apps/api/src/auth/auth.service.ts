@@ -55,6 +55,12 @@ type FirebaseSignInOptions = {
   allowPhoneRegistration?: boolean;
 };
 
+/**
+ * Terms of Use version recorded with Thai majority attestation at registration.
+ * Keep in sync with apps/app Terms **Version:** line (currently 2.1).
+ */
+const TERMS_VERSION_ACCEPTED_AT_REGISTRATION = '2.1';
+
 /** Widget freshness window (seconds) enforced in {@link AuthService.signInTelegram}. */
 const TELEGRAM_WIDGET_MAX_AGE_SECONDS = 60;
 
@@ -242,6 +248,16 @@ export class AuthService {
         });
       }
 
+      // Thai majority (Terms §3.1): new accounts only. Existing users above
+      // already returned without needing this flag.
+      if (payload?.age_attested !== true) {
+        throw new BadRequestException({
+          code: 'AGE_ATTESTATION_REQUIRED',
+          message:
+            'You must confirm you are at least 20 years of age to create an account.',
+        });
+      }
+
       const registrationSource = `firebase:${String(
         data.firebase?.sign_in_provider ?? '',
       )}`;
@@ -268,6 +284,8 @@ export class AuthService {
           ? { verified_phone_e164: data.phone_number }
           : {}),
         provider: data?.firebase?.sign_in_provider,
+        age_attested_at: new Date(),
+        terms_version_accepted: TERMS_VERSION_ACCEPTED_AT_REGISTRATION,
       };
       const user = (
         await this.accountRegistration.registerVerified({

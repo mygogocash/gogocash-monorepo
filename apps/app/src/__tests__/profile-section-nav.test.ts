@@ -49,7 +49,7 @@ describe("profile section nav", () => {
       "/golink",
       "/shops",
       "/shop/123",
-      "/privacy-policy",
+      "/privacy-notice",
       "/login",
       "/register",
     ])("excludes %s", (pathname) => {

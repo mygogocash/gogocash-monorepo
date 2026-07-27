@@ -45,4 +45,26 @@ describe("otpSendCooldown", () => {
       }),
     ).toBe(true);
   });
+
+  it("canAttemptPhoneOtpSend > given register without age attestation > then false", () => {
+    expect(
+      canAttemptPhoneOtpSend({
+        ageAttested: false,
+        cooldownSecondsRemaining: 0,
+        privacyAccepted: true,
+        phoneDigitCount: 9,
+      }),
+    ).toBe(false);
+  });
+
+  it("canAttemptPhoneOtpSend > given register with age attestation > then true", () => {
+    expect(
+      canAttemptPhoneOtpSend({
+        ageAttested: true,
+        cooldownSecondsRemaining: 0,
+        privacyAccepted: true,
+        phoneDigitCount: 9,
+      }),
+    ).toBe(true);
+  });
 });
