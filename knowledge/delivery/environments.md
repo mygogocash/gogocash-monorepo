@@ -33,6 +33,20 @@ see [production-cutover-status](./production-cutover-status.md).
 
 Apex `https://gogocash.co` and `www` also serve Railway `@gogocash/mobile`.
 
+## Preview (Railway `preview` env)
+
+Primary hosts pair with `webExportEnvGuard` — do **not** point preview fronts at
+`api-staging` while `FRONTEND_URL` is `preview.gogocash.co` (hosted web export fails).
+
+| Service | Host |
+| --- | --- |
+| API | `https://api-preview.gogocash.co` |
+| Admin | `https://admin-preview.gogocash.co` |
+| Mini App / Expo web | `https://preview.gogocash.co` |
+
+`*-staging` names are Cloudflare aliases onto the same preview services in some
+lanes; CI `pre-deploy-verify` smokes the `*-preview` / `preview.gogocash.co` pair.
+
 ## Staging
 
 `https://api-staging.gogocash.co`, `https://admin-staging.gogocash.co`,

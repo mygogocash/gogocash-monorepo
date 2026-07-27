@@ -11,7 +11,7 @@
 #   ADMIN_URL=https://gogocash-admin-production.up.railway.app \
 #     ./scripts/railway-acceptance.sh
 #
-# Staging custom domains (optional — warn-only until DNS cutover):
+# Staging custom domains (opt-in — leave unset on preview/prod smokes):
 #   STAGING_API_URL=https://api-staging.gogocash.co \
 #   STAGING_ADMIN_URL=https://admin-staging.gogocash.co \
 #     ./scripts/railway-acceptance.sh
@@ -30,8 +30,10 @@ set -uo pipefail
 
 API_URL="${API_URL:-https://gogocash-api-production.up.railway.app}"
 ADMIN_URL="${ADMIN_URL:-https://gogocash-admin-production.up.railway.app}"
-STAGING_API_URL="${STAGING_API_URL:-https://api-staging.gogocash.co}"
-STAGING_ADMIN_URL="${STAGING_ADMIN_URL:-https://admin-staging.gogocash.co}"
+# Empty by default so preview/production smokes do not ping staging DNS.
+# Set explicitly when validating the staging custom-domain cutover.
+STAGING_API_URL="${STAGING_API_URL:-}"
+STAGING_ADMIN_URL="${STAGING_ADMIN_URL:-}"
 ADMIN_JWT="${ADMIN_JWT:-}"
 CONNECT_TIMEOUT="${CONNECT_TIMEOUT:-10}"
 MAX_TIME="${MAX_TIME:-30}"
@@ -367,14 +369,19 @@ else
     "$(c_dim SKIP)"
 fi
 
-staging_health="$(http_status "$STAGING_API_URL/health")"
-if [ "$staging_health" = "200" ]; then
-  pass "Staging custom domain /health returns 200" "url=$STAGING_API_URL"
-elif curl -sSI --max-time "$MAX_TIME" "$STAGING_API_URL/health" 2>/dev/null | grep -qi 'server: railway'; then
-  pass "Staging custom domain served by Railway" "url=$STAGING_API_URL"
+if [ -n "$STAGING_API_URL" ]; then
+  staging_health="$(http_status "$STAGING_API_URL/health")"
+  if [ "$staging_health" = "200" ]; then
+    pass "Staging custom domain /health returns 200" "url=$STAGING_API_URL"
+  elif curl -sSI --max-time "$MAX_TIME" "$STAGING_API_URL/health" 2>/dev/null | grep -qi 'server: railway'; then
+    pass "Staging custom domain served by Railway" "url=$STAGING_API_URL"
+  else
+    warn "Staging custom domain not yet on Railway (DNS cutover pending?)" \
+         "url=$STAGING_API_URL status=$staging_health"
+  fi
 else
-  warn "Staging custom domain not yet on Railway (DNS cutover pending?)" \
-       "url=$STAGING_API_URL status=$staging_health"
+  printf '[%s] Staging custom-domain probe skipped (set STAGING_API_URL to enable)\n' \
+    "$(c_dim SKIP)"
 fi
 
 merchants_status="$(http_status "$API_URL/gototrack/merchants")"

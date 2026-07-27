@@ -5,6 +5,7 @@
 // requiring package's walk — boot crashed with MODULE_NOT_FOUND before
 // /health bound. Root package.json must hoist react (+ react-dom), and the
 // API Dockerfile keeps a symlink fallback if npm nests again.
+// knip.json ignoreDependencies lists react/react-dom — root has no import graph.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";

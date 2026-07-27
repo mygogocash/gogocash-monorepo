@@ -17,6 +17,8 @@
     "dotenv/config"
   ],
   "ignoreDependencies": [
+    "react",
+    "react-dom",
     "@nestjs/common",
     "@nestjs/core",
     "reflect-metadata",
