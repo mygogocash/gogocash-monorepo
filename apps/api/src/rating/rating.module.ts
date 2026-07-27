@@ -1,7 +1,10 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
-import { Conversion, ConversionSchema } from 'src/withdraw/schemas/conversion.schema';
+import {
+  Conversion,
+  ConversionSchema,
+} from 'src/withdraw/schemas/conversion.schema';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { CreditScoresService } from 'src/admin/credit-scores/credit-scores.service';
 import { UserRatingController } from 'src/admin/credit-scores/user-rating.controller';
