@@ -11,7 +11,9 @@ name: Pre-deploy verify
 #   push -> production  : deployment-proof is dev/staging-only by design
 #                         (apps/api/src/offer/deployment-proof.ts returns 503 for
 #                         production), so the prod lane waits on /health, lets the
-#                         deploy settle, then smokes the *-beta hosts. This is a
+#                         deploy settle, then smokes the canonical hosts
+#                         (api/app/admin.gogocash.co). *-beta are aliases on the
+#                         same Railway services after cutover. This is a
 #                         POST-deploy health check: Railway keeps the old build
 #                         serving if the new one is unhealthy, so read a pass as
 #                         "environment is healthy", not "exact commit is live".
@@ -66,15 +68,16 @@ jobs:
               echo "api_url=https://api-staging.gogocash.co"
               echo "admin_url=https://admin-staging.gogocash.co"
               echo "app_web_url=https://app-staging.gogocash.co"
-              echo "foreign_api_hosts=api-beta.gogocash.co"
+              # Canonical prod API (builds inline this). api-beta is only an alias.
+              echo "foreign_api_hosts=api.gogocash.co"
               echo "proof=1"
             } >> "$GITHUB_OUTPUT"
           else
             {
               echo "lane=production"
-              echo "api_url=https://api-beta.gogocash.co"
-              echo "admin_url=https://admin-beta.gogocash.co"
-              echo "app_web_url=https://beta.gogocash.co"
+              echo "api_url=https://api.gogocash.co"
+              echo "admin_url=https://admin.gogocash.co"
+              echo "app_web_url=https://app.gogocash.co"
               echo "foreign_api_hosts=api-staging.gogocash.co"
               echo "proof=0"
             } >> "$GITHUB_OUTPUT"

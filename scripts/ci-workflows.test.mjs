@@ -92,6 +92,21 @@ test('pre-deploy-verify runs on preview + production and reuses the acceptance s
   assert.match(v, /railway-acceptance\.sh/, 'must reuse scripts/railway-acceptance.sh');
 });
 
+test('pre-deploy-verify production lane smokes canonical hosts after Railway cutover', () => {
+  // *-beta hosts are aliases on the same Railway production services; builds
+  // inline api.gogocash.co. Expecting api-beta fails the env-manifest guard (#646)
+  // even when the deploy is healthy (Actions run 30254679088).
+  const v = read(VERIFY);
+  assert.match(v, /echo "api_url=https:\/\/api\.gogocash\.co"/);
+  assert.match(v, /echo "admin_url=https:\/\/admin\.gogocash\.co"/);
+  assert.match(v, /echo "app_web_url=https:\/\/app\.gogocash\.co"/);
+  assert.doesNotMatch(
+    v,
+    /echo "api_url=https:\/\/api-beta\.gogocash\.co"/,
+    'production lane must not treat api-beta as its own API host',
+  );
+});
+
 for (const [name, file] of [
   ['backup', BACKUP],
   ['restore-drill', DRILL],

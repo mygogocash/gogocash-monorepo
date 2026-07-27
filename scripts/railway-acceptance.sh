@@ -44,7 +44,7 @@ MAX_TIME="${MAX_TIME:-30}"
 # per-environment list (space- or comma-separated) of API hosts that belong to
 # OTHER environments. The smoke workflows set it per env from values that
 # already exist in the repo (docs/railway-env-matrix.md, docs/RECOVERY.md):
-#   staging smoke     -> FOREIGN_API_HOSTS="api-beta.gogocash.co"
+#   staging smoke     -> FOREIGN_API_HOSTS="api.gogocash.co"
 #   production smoke  -> FOREIGN_API_HOSTS="api-staging.gogocash.co"
 # Empty (the default) leaves the guard inert and preserves the prior warn-only
 # behavior. The "expected" host for this env is derived from $API_URL below.
