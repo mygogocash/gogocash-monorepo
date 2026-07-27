@@ -24,7 +24,10 @@ agree. An agent quoting a rate to a user follows the same format.
 ## Related
 
 Pending amounts in the wallet are summed and shown in the user's **local
-currency** — see [wallet-state](../ledger/wallet-state.md).
+currency** — see [wallet-state](../ledger/wallet-state.md). How those amounts
+are computed (system fee + Max-cap gate) is
+[conversion-net](../ledger/conversion-net.md). Shop **Max cap** labels are
+disclosure (#955), not a substitute for quoting the rate format above.
 
 ## Source
 

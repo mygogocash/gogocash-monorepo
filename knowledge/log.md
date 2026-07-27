@@ -47,3 +47,10 @@ timestamp: 2026-07-26T00:00:00Z
 - **2026-07-26** — Phase 2. `AGENTS.md` and `CLAUDE.md` are now **generated**
   from this tree by `scripts/knowledge/generate.mjs`. Hand edits to either will
   be overwritten and are caught by the `pre-push` drift gate.
+- **2026-07-27** — #998 Max-cap grandfather + fee split. Added
+  [conversion-net](./ledger/conversion-net.md) (money-path) and
+  [fee-structure](./admin/fee-structure.md); linked from
+  [wallet-state](./ledger/wallet-state.md),
+  [postback-pipeline](./ledger/postback-pipeline.md),
+  [reconciliation](./ledger/reconciliation.md),
+  [offer](./cashback/offer.md), and domain indexes.

@@ -14,6 +14,7 @@ Canonical source: [knowledge/index.md](knowledge/index.md).
 
 Money-path concepts. Getting these wrong costs real money.
 
+- **Fee Structure** — Admin FeeRate knobs — system cashback fee percent, withdraw mins/fees, and global Max cap fallback. `knowledge/admin/fee-structure.md`
 - **Commission parsing** — Offer.commissions are Involve-shaped objects, not plain strings. `knowledge/cashback/commission-parsing.md`
 - **Kill switches and scheduler ownership** — The emergency brakes on gogocash-api, and the rule against running crons on two stacks. `knowledge/delivery/kill-switches.md`
 - **Production cutover status** — Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out. `knowledge/delivery/production-cutover-status.md`
@@ -22,9 +23,10 @@ Money-path concepts. Getting these wrong costs real money.
 - **Detection event** — The record produced by a match, whose id must survive into activation. `knowledge/gototrack/detection-event.md`
 - **Shared activation rate-limit budget** — Both activate routes share one budget so they cannot drift apart. `knowledge/gototrack/rate-limit-budget.md`
 - **Guard ordering** — Authentication runs before rate limiting, deliberately. `knowledge/identity/guard-ordering.md`
+- **Conversion net (fee + Max cap)** — Non-quest wallet and withdraw nets use FeeRate.system first; Max cap only after customer-app disclosure. `knowledge/ledger/conversion-net.md`
 - **Postback pipeline** — How an affiliate confirmation becomes spendable wallet balance. `knowledge/ledger/postback-pipeline.md`
 - **Reconciliation runbooks** — Procedures for missing, stuck, or mis-credited conversions. `knowledge/ledger/reconciliation.md`
-- **Wallet state** — Reading withdraw/check without mistaking zero balance for an error. `knowledge/ledger/wallet-state.md`
+- **Wallet state** — Reading withdraw/check without mistaking zero balance for an error; nets follow conversion-net. `knowledge/ledger/wallet-state.md`
 - **Backup coverage** — What each backup layer actually protects against, and the one gap that remains. `knowledge/platform/backups.md`
 - **Mongo operations** — The kernel 6.19+ glibc trap, and why rseq=0 makes it worse. `knowledge/platform/mongo-ops.md`
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
@@ -33,6 +35,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## admin
 
+- **Fee Structure** — Admin FeeRate knobs — system cashback fee percent, withdraw mins/fees, and global Max cap fallback. `knowledge/admin/fee-structure.md`
 - **Admin form conventions** — 24-hour time, real API error messages, no generic failure toasts. `knowledge/admin/form-conventions.md`
 - **Mock mode** — Without NEXT_PUBLIC_API_URL, admin talks to an in-memory mock that reaches nothing. `knowledge/admin/mock-mode.md`
 - **Admin navigation** — The primary operational entry stays one click from the sidebar. `knowledge/admin/navigation.md`
@@ -43,7 +46,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Commission parsing** — Offer.commissions are Involve-shaped objects, not plain strings. `knowledge/cashback/commission-parsing.md`
 - **GoGoLink** — Paste a merchant URL, match a live offer, mint a per-user tracking link, open the tracked deeplink. `knowledge/cashback/golink.md`
 - **Brand logo resolution** — resolvePublicOfferLogo fallback order, and when to drop the brand tint. `knowledge/cashback/logo-resolution.md`
-- **Offer** — The admin catalog offer, which owns Involve commissions. Not the GoGoTrack merchant. `knowledge/cashback/offer.md`
+- **Offer** — The admin catalog offer, which owns Involve commissions and optional Max cap. Not the GoGoTrack merchant. `knowledge/cashback/offer.md`
 - **Rate display** — Customer-facing cashback labels are compact, with no "Up to " prefix. `knowledge/cashback/rate-display.md`
 
 ## compliance
@@ -91,9 +94,10 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## ledger
 
+- **Conversion net (fee + Max cap)** — Non-quest wallet and withdraw nets use FeeRate.system first; Max cap only after customer-app disclosure. `knowledge/ledger/conversion-net.md`
 - **Postback pipeline** — How an affiliate confirmation becomes spendable wallet balance. `knowledge/ledger/postback-pipeline.md`
 - **Reconciliation runbooks** — Procedures for missing, stuck, or mis-credited conversions. `knowledge/ledger/reconciliation.md`
-- **Wallet state** — Reading withdraw/check without mistaking zero balance for an error. `knowledge/ledger/wallet-state.md`
+- **Wallet state** — Reading withdraw/check without mistaking zero balance for an error; nets follow conversion-net. `knowledge/ledger/wallet-state.md`
 
 ## platform
 

@@ -18,6 +18,10 @@ at intermediate state.
 5. The `point` pipeline credits the user
 6. Balance surfaces in the wallet via `POST /withdraw/check`
 
+Step 6 amounts are **not** raw affiliate `payout`. Display and withdrawable
+balance apply [conversion-net](./conversion-net.md) (system fee; Max cap only
+after disclosure).
+
 ## Where it breaks
 
 Steps 3–4 are outside our control and are the usual failure point. A user who
@@ -31,4 +35,5 @@ Never paste a `curl` command or shell syntax into the postback field.
 
 ## Related
 
-[wallet-state](./wallet-state.md), [reconciliation](./reconciliation.md)
+[conversion-net](./conversion-net.md), [wallet-state](./wallet-state.md),
+[reconciliation](./reconciliation.md)

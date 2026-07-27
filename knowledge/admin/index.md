@@ -17,6 +17,7 @@ an admin change "works" locally and changes nothing for real users.
 ## Concepts
 
 - [mock-mode](./mock-mode.md) — when admin is talking to nobody
+- [fee-structure](./fee-structure.md) — FeeRate system %, Max cap fallback, withdraw mins
 - [form-conventions](./form-conventions.md) — time pickers, error surfacing, section saves
 - [navigation](./navigation.md) — what stays one click from the sidebar
 - [uploads](./uploads.md) — multipart and the axios content-type trap

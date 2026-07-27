@@ -17,5 +17,6 @@ Answering "where is my cashback?" means walking
 ## Concepts
 
 - [postback-pipeline](./postback-pipeline.md) — Involve postback to wallet, in order
+- [conversion-net](./conversion-net.md) — FeeRate.system + Max-cap disclosure gate (F7 / #998)
 - [wallet-state](./wallet-state.md) — reading wallet responses without misinterpreting empty
 - [reconciliation](./reconciliation.md) — the runbooks for missing or stuck conversions

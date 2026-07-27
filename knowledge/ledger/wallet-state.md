@@ -1,9 +1,9 @@
 ---
 type: Entity
 title: Wallet state
-description: Reading withdraw/check without mistaking zero balance for an error.
+description: Reading withdraw/check without mistaking zero balance for an error; nets follow conversion-net.
 tags: [audience:internal, ledger, money-path]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Wallet state
@@ -44,20 +44,12 @@ So a hero showing `—` means "wallet not yet in session", not "zero". Wait for
 
 Shown as the **sum of pending amounts**, in the user's local currency.
 
-## Max cap vs system fee (#998)
+## How pending / withdrawable amounts are computed
 
-Non-quest conversion nets (Wallet `payoutNew` and `POST /withdraw/check`
-balance) share one formula in `withdraw-conversion-cap.ts`:
-
-1. Subtract `FeeRate.system` % (Admin → Fee → Fee Structure → Cashback
-   transaction fee). Example: system `30` → user keeps 70% of affiliate
-   `payout`, GoGoCash 30%.
-2. Apply Max cap (`offer.max_cap ?? fee.max_cap`) **only if**
-   `datetime_conversion` is on/after `MAX_CAP_ENFORCE_FROM` (default
-   `2026-07-26T16:02:40.000Z`, when Max cap was first shown on the customer
-   shop — #955). Pre-cutoff purchases are fee-only even when admin caps exist.
-
-Quest rewards stay fee-exempt and uncapped.
+Do not invent a second formula in the client. Nets come from the API and follow
+[conversion-net](./conversion-net.md) (system fee always; Max cap only after
+customer-app disclosure). Fee knobs live in
+[fee-structure](../admin/fee-structure.md).
 
 ## Testing note
 

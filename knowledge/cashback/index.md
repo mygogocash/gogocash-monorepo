@@ -3,7 +3,7 @@ type: Index
 title: Cashback
 description: Offers, commission shapes, rate rendering, and brand logo resolution.
 tags: [audience:public, cashback]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Cashback
@@ -16,8 +16,11 @@ covers what an offer *is*, not how to turn one on.
 
 ## Concepts
 
-- [offer](./offer.md) — the Offer entity and its identifying fields
+- [offer](./offer.md) — the Offer entity, commissions, and per-offer Max cap
 - [commission-parsing](./commission-parsing.md) — Involve-shaped objects, not strings
 - [rate-display](./rate-display.md) — compact `2.02%`, no "Up to " prefix
 - [logo-resolution](./logo-resolution.md) — `resolvePublicOfferLogo` fallback order
 - [golink](./golink.md) — paste-a-link → match offer → mint tracked deeplink
+
+Wallet / withdrawable nets (fee + Max-cap gate) live in
+[conversion-net](../ledger/conversion-net.md), not here.

@@ -24,3 +24,12 @@ them, do not summarise them from memory.
 Money-path corrections are **R0** — irreversible. Read the runbook, confirm the
 scope with the founder, and never bulk-write to production collections from an
 ad-hoc script.
+
+## Max cap / fee complaints (#998)
+
+If Wallet shows a Max-capped amount for a purchase **before** Max cap was
+disclosed on the customer app, that is a formula bug — not a missing postback.
+Fix is the disclosure gate in [conversion-net](./conversion-net.md) (read-path),
+not rewriting `payout` / conversion docs. Confirm Admin
+[fee-structure](../admin/fee-structure.md) `system` percent matches the intended
+split (e.g. 30 for 70/30).
