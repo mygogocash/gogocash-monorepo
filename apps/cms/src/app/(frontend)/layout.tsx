@@ -1,9 +1,11 @@
 import type { Metadata } from 'next'
 import { Anuphan, DM_Sans } from 'next/font/google'
+import { cookies } from 'next/headers'
 import React from 'react'
 
 import { getLearnBrandShell } from '@/lib/learnBrand'
 import { learnPublicOrigin } from '@/lib/learnContent'
+import { resolveLearnTheme } from '@/lib/learnTheme'
 
 import { CookiePreferences } from './components/CookiePreferences'
 import { LearnFooter } from './components/LearnFooter'
@@ -38,11 +40,17 @@ export const metadata: Metadata = {
   },
 }
 
-export default function PublicLearnLayout({ children }: { children: React.ReactNode }) {
+export default async function PublicLearnLayout({ children }: { children: React.ReactNode }) {
   const shell = getLearnBrandShell()
+  const cookieStore = await cookies()
+  const cookieHeader = cookieStore
+    .getAll()
+    .map((entry) => `${entry.name}=${entry.value}`)
+    .join('; ')
+  const resolvedTheme = resolveLearnTheme(cookieHeader)
 
   return (
-    <html lang="en">
+    <html data-theme={resolvedTheme} lang="en" style={{ colorScheme: resolvedTheme }}>
       <body className={`${dmSans.variable} ${anuphan.variable}`}>
         <a className="skip-link" href="#main-content">
           Skip to content

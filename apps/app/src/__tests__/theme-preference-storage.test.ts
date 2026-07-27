@@ -26,13 +26,26 @@ describe("theme preference storage", () => {
     expect(readStoredThemePreferenceSync()).toBe("dark");
   });
 
-  it("web async write > given light > then persists to localStorage", async () => {
+  it("web async write > given light > then persists to localStorage and cookie", async () => {
     const localStorageMock = {
       getItem: vi.fn(),
       setItem: vi.fn(),
       removeItem: vi.fn(),
     };
     vi.stubGlobal("localStorage", localStorageMock);
+    let cookieJar = "";
+    const documentMock = {};
+    Object.defineProperty(documentMock, "cookie", {
+      configurable: true,
+      get: () => cookieJar,
+      set: (value: string) => {
+        cookieJar = String(value);
+      },
+    });
+    vi.stubGlobal("document", documentMock);
+    vi.stubGlobal("window", {
+      location: { hostname: "app.gogocash.co", protocol: "https:" },
+    });
 
     await writeStoredThemePreference("light");
 
@@ -40,6 +53,22 @@ describe("theme preference storage", () => {
       "gogocash.theme.preference",
       "light"
     );
+    expect(cookieJar).toContain("gogocash_theme=light");
+    expect(cookieJar).toContain("Domain=.gogocash.co");
+  });
+
+  it("web sync read > given cookie preference > then prefers cookie over localStorage", () => {
+    const localStorageMock = {
+      getItem: vi.fn(() => "light"),
+      setItem: vi.fn(),
+      removeItem: vi.fn(),
+    };
+    vi.stubGlobal("localStorage", localStorageMock);
+    vi.stubGlobal("document", {
+      cookie: "gogocash_theme=dark; other=1",
+    });
+
+    expect(readStoredThemePreferenceSync()).toBe("dark");
   });
 
   it("web async read > given stored system > then returns system", async () => {

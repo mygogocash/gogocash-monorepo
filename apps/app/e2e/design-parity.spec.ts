@@ -2,6 +2,14 @@ import { expect, test } from "@playwright/test";
 
 import { attachPageErrorCollector } from "../../../e2e/attachPageErrorCollector";
 
+// Quarantined 2026-07-27: asserts removed nav labels ("Explore Shops", "Explore
+// Products", footer "Products"). Not wired into CI. Rewrite against brand-shell
+// or delete — do not leave a permanently-red uninvoked suite unlabelled.
+test.skip(
+  true,
+  "Stale design-parity contract; awaiting rewrite against @gogocash/brand-shell",
+);
+
 const mobileSessionStorageKey = "gogocash.mobile.session.v1";
 
 const designQaSession = {

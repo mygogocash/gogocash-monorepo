@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  brandAssets,
   brandBreakpoints,
   brandColors,
   brandFooterDefinition,
@@ -20,7 +21,7 @@ describe("@gogocash/brand-shell", () => {
       learn: "https://learn-preview.gogocash.co",
     });
     expect(resolveBrandShellOrigins({ environment: "production" })).toEqual({
-      customer: "https://gogocash.co",
+      customer: "https://app.gogocash.co",
       learn: "https://learn.gogocash.co",
     });
   });
@@ -73,7 +74,7 @@ describe("@gogocash/brand-shell", () => {
       resolveBrandSearchHref("  health & beauty  ", { environment: "preview" }),
     ).toBe("https://preview.gogocash.co/search?q=health+%26+beauty");
     expect(resolveBrandSearchHref("   ", { environment: "production" })).toBe(
-      "https://gogocash.co/search",
+      "https://app.gogocash.co/search",
     );
   });
 
@@ -102,5 +103,58 @@ describe("@gogocash/brand-shell", () => {
     expect(brandColors.ink).toBe("#3B3B3B");
     expect(brandBreakpoints.desktop).toBe(1024);
     expect(brandBreakpoints.wide).toBe(1440);
+  });
+
+  it("resolveBrandDestination > given currentOrigin matching destination origin > then returns root-relative path", () => {
+    const customerConfig = {
+      environment: "production" as const,
+      currentOrigin: "https://app.gogocash.co",
+    };
+
+    expect(resolveBrandDestination("customer-privacy-policy", customerConfig)).toBe(
+      "/privacy-policy",
+    );
+    expect(resolveBrandDestination("customer-home", customerConfig)).toBe("/");
+    expect(resolveBrandDestination("learn-home", customerConfig)).toBe(
+      "https://learn.gogocash.co/",
+    );
+    expect(resolveBrandDestination("learn-cookie-settings", customerConfig)).toBe(
+      "https://learn.gogocash.co/#cookie-settings",
+    );
+
+    const learnConfig = {
+      environment: "production" as const,
+      currentOrigin: "https://learn.gogocash.co",
+    };
+    expect(resolveBrandDestination("learn-cookie-settings", learnConfig)).toBe(
+      "/#cookie-settings",
+    );
+    expect(resolveBrandDestination("customer-privacy-policy", learnConfig)).toBe(
+      "https://app.gogocash.co/privacy-policy",
+    );
+  });
+
+  it("resolveBrandSearchHref > given currentOrigin on customer > then keeps query and stays relative", () => {
+    expect(
+      resolveBrandSearchHref("cashback", {
+        environment: "production",
+        currentOrigin: "https://app.gogocash.co",
+      }),
+    ).toBe("/search?q=cashback");
+  });
+
+  it("brandAssets > given quest and cloudflare chrome > then declare web sourceHints", () => {
+    expect(brandAssets.questHeader.sourceHints.web).toBe(
+      "/brand/quest-header.png",
+    );
+    expect(brandAssets.cloudflareLogo.sourceHints.web).toBe(
+      "/brand/cloudflare-logo.png",
+    );
+  });
+
+  it("production customer origin > given dual-host product > then prefers app.gogocash.co for session continuity with Learn SSO", () => {
+    expect(resolveBrandShellOrigins({ environment: "production" }).customer).toBe(
+      "https://app.gogocash.co",
+    );
   });
 });

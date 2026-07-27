@@ -44,14 +44,13 @@ function SearchIcon() {
   )
 }
 
-function TrophyIcon() {
+function GlobeIcon() {
   return (
-    <svg aria-hidden="true" fill="none" height="24" viewBox="0 0 24 24" width="24">
+    <svg aria-hidden="true" fill="none" height="20" viewBox="0 0 24 24" width="20">
+      <circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="1.7" />
       <path
-        d="M8 4h8v4.5a4 4 0 0 1-8 0V4Zm4 8.5V17m-3 3h6M8 6H4v2a4 4 0 0 0 4 4m8-6h4v2a4 4 0 0 1-4 4"
+        d="M3 12h18M12 3c2.5 2.8 3.8 5.8 3.8 9S14.5 18.2 12 21c-2.5-2.8-3.8-5.8-3.8-9S9.5 5.8 12 3Z"
         stroke="currentColor"
-        strokeLinecap="round"
-        strokeLinejoin="round"
         strokeWidth="1.7"
       />
     </svg>
@@ -145,7 +144,7 @@ export function LearnHeader({ shell }: { shell: LearnBrandShell }) {
       <div className="desktop-header">
         <div className="header-shell header-main">
           <a className="brand-link" href={shell.destinations.home} aria-label="GoGoCash home">
-            <img alt="" height="52" src={shell.assets.logoMark.sourceHints.web} width="52" />
+            <img alt="" height="56" src={shell.assets.logoMark.sourceHints.web} width="56" />
             <span>GoGoCash</span>
           </a>
 
@@ -161,9 +160,24 @@ export function LearnHeader({ shell }: { shell: LearnBrandShell }) {
           </form>
 
           <div className="header-actions">
-            <a className="quest-pill" href={shell.destinations.quest}>
-              <span>Quest</span>
-              <TrophyIcon />
+            <a
+              className={
+                shell.assets.questHeader.sourceHints.web
+                  ? 'quest-pill quest-pill--asset'
+                  : 'quest-pill'
+              }
+              href={shell.destinations.quest}
+            >
+              {shell.assets.questHeader.sourceHints.web ? (
+                <img
+                  alt={shell.assets.questHeader.alt}
+                  height="44"
+                  src={shell.assets.questHeader.sourceHints.web}
+                  width="169"
+                />
+              ) : (
+                <span>Quest</span>
+              )}
             </a>
             {session.status === 'authenticated' ? (
               <details className="profile-menu">
@@ -208,7 +222,9 @@ export function LearnHeader({ shell }: { shell: LearnBrandShell }) {
               </a>
             )}
             <details className="locale-menu">
-              <summary aria-label={shell.localeRegion.ariaLabel}>◎</summary>
+              <summary aria-label={shell.localeRegion.ariaLabel}>
+                <GlobeIcon />
+              </summary>
               <div className="header-popover locale-popover">
                 <strong>{shell.localeRegion.sections.language}</strong>
                 {shell.localeRegion.languages.map((option) => (
@@ -240,7 +256,11 @@ export function LearnHeader({ shell }: { shell: LearnBrandShell }) {
         <nav className="category-bar" aria-label="GoGoCash categories">
           <div className="header-shell category-bar__inner">
             {shell.headerNavItems.map((item) => (
-              <a href={item.href} key={item.id}>
+              <a
+                className={item.active ? 'is-active' : undefined}
+                href={item.href}
+                key={item.id}
+              >
                 <LineIcon name={item.icon} />
                 {item.label}
               </a>

@@ -754,11 +754,13 @@ describe("GoGoCash web design parity", () => {
       disclaimer:
         "Cashback rates, merchant availability, and product features may change. GoGoCash does not provide financial, investment, or tax advice. Saving Plus and related offerings involve risk; read terms before participating. Past performance is not indicative of future results.",
     });
+    // Reconciled to brand-shell + currentOrigin (app.gogocash.co): Website `/`,
+    // Cookie Settings → Learn `#cookie-settings`, Agents relative, Learn trailing slash.
     expect(webDesktopFooter.sections).toEqual([
       {
         title: "Live on Platform",
         items: [
-          { label: "Website", href: "https://app.gogocash.co", external: true },
+          { label: "Website", href: "/", external: true },
           {
             label: "Telegram Mini App",
             href: "https://t.me/GoGoCashAppBot",
@@ -794,14 +796,13 @@ describe("GoGoCash web design parity", () => {
           { label: "Terms of Service", href: "/terms-of-service" },
           {
             label: "Learn Center",
-            href: "https://learn.gogocash.co",
+            href: "https://learn.gogocash.co/",
             external: true,
           },
           { label: "System Status", href: "https://status.gogocash.co/", external: true },
           {
             label: "Cookie Settings",
-            href: "https://gogocash.co/privacy-policy",
-            external: true,
+            href: "https://learn.gogocash.co/#cookie-settings",
           },
         ],
       },
@@ -810,22 +811,22 @@ describe("GoGoCash web design parity", () => {
         items: [
           {
             label: "sitemap.md",
-            href: "https://gogocash.co/sitemap.md",
+            href: "/sitemap.md",
             external: true,
           },
           {
             label: "llms.txt",
-            href: "https://gogocash.co/llms.txt",
+            href: "/llms.txt",
             external: true,
           },
           {
             label: "skills.md",
-            href: "https://gogocash.co/skills.md",
+            href: "/skills.md",
             external: true,
           },
           {
             label: "rss.xml",
-            href: "https://gogocash.co/rss.xml",
+            href: "/rss.xml",
             external: true,
           },
         ],

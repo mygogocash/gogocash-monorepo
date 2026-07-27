@@ -14,6 +14,9 @@ import {
 
 export * from "./destinations";
 export * from "./navigation";
+export * from "./socialIcons";
+export * from "./theme";
+export * from "./themeCookie";
 export * from "./tokens";
 
 export function createBrandShell(config: BrandShellConfig) {

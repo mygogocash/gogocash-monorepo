@@ -1,27 +1,30 @@
+import { brandSocialIconPaths, type BrandSocialIconName } from '@gogocash/brand-shell'
+
 import type { LearnBrandShell } from '@/lib/learnBrand'
 
 import { CookieSettingsButton } from './CookiePreferences'
+import { ThemeToggle } from './ThemeToggle'
 
-const socialGlyphs: Record<string, string> = {
-  Discord: 'DC',
-  GitHub: 'GH',
-  Line: 'LI',
-  LinkedIn: 'in',
-  Telegram: 'TG',
-  Threads: '@',
-  X: '𝕏',
-  YouTube: 'YT',
+function SocialIcon({ name }: { name: string }) {
+  const path = brandSocialIconPaths[name as BrandSocialIconName]
+  if (!path) return <span>{name.slice(0, 1)}</span>
+  return (
+    <svg aria-hidden="true" fill="currentColor" height="18" viewBox="0 0 24 24" width="18">
+      <path d={path} />
+    </svg>
+  )
 }
 
 export function LearnFooter({ shell }: { shell: LearnBrandShell }) {
   const year = new Date().getFullYear()
+  const cloudflareSrc = shell.assets.cloudflareLogo.sourceHints.web
 
   return (
     <footer className="learn-footer" aria-label="GoGoCash footer">
       <div className="footer-shell">
         <div className="footer-top">
           <a className="brand-link footer-brand" href={shell.destinations.home}>
-            <img alt="" height="52" src={shell.assets.logoMark.sourceHints.web} width="52" />
+            <img alt="" height="56" src={shell.assets.logoMark.sourceHints.web} width="56" />
             <span>{shell.footer.logoLabel}</span>
           </a>
           <div className="footer-columns">
@@ -53,9 +56,14 @@ export function LearnFooter({ shell }: { shell: LearnBrandShell }) {
                     target="_blank"
                   >
                     <span>{shell.footer.cloudflare.label}</span>
-                    <strong>
-                      <i aria-hidden="true" /> CLOUDFLARE
-                    </strong>
+                    {cloudflareSrc ? (
+                      <img
+                        alt={shell.assets.cloudflareLogo.alt}
+                        height="32"
+                        src={cloudflareSrc}
+                        width="96"
+                      />
+                    ) : null}
                   </a>
                 ) : null}
               </section>
@@ -64,19 +72,22 @@ export function LearnFooter({ shell }: { shell: LearnBrandShell }) {
         </div>
         <div className="footer-bottom">
           <p>{shell.footer.copyrightTemplate.replace('{year}', String(year))}</p>
-          <nav className="social-links" aria-label="GoGoCash social links">
-            {shell.footer.socialLinks.map((social) => (
-              <a
-                aria-label={social.label}
-                href={social.href}
-                key={social.label}
-                rel="noopener noreferrer"
-                target="_blank"
-              >
-                {socialGlyphs[social.icon] || social.label.slice(0, 1)}
-              </a>
-            ))}
-          </nav>
+          <div className="footer-bottom__meta">
+            <ThemeToggle />
+            <nav className="social-links" aria-label="GoGoCash social links">
+              {shell.footer.socialLinks.map((social) => (
+                <a
+                  aria-label={social.label}
+                  href={social.href}
+                  key={social.label}
+                  rel="noopener noreferrer"
+                  target="_blank"
+                >
+                  <SocialIcon name={social.icon} />
+                </a>
+              ))}
+            </nav>
+          </div>
         </div>
         <p className="footer-disclaimer">{shell.footer.disclaimer}</p>
       </div>

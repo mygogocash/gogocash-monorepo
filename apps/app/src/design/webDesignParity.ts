@@ -5,7 +5,9 @@ import {
 } from "@mobile/components/brandCardMetrics";
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import {
+  createBrandShell,
   resolveBrandDestination as resolveSharedBrandDestination,
+  resolveBrandShellOrigins,
   type BrandShellEnvironment as SharedBrandShellEnvironment,
 } from "@gogocash/brand-shell";
 
@@ -1310,58 +1312,43 @@ export const webTermsOfServicePage = {
   firstSectionTitle: "1. About These Terms",
 } as const;
 
+/**
+ * Single brand-shell instance for Expo web chrome. `currentOrigin` is the
+ * resolved customer origin so Privacy/Terms/Agents stay root-relative on-app
+ * while Learn still gets absolute cross-origin URLs from the same definition.
+ */
+function buildWebBrandShell() {
+  const environment = resolveWebBrandShellEnvironment({
+    appEnv: process.env.EXPO_PUBLIC_APP_ENV,
+    frontendUrl: process.env.EXPO_PUBLIC_FRONTEND_URL,
+  });
+  const frontendUrl = process.env.EXPO_PUBLIC_FRONTEND_URL?.trim();
+  const learnOrigin = process.env.EXPO_PUBLIC_LEARN_URL?.trim();
+  const config = {
+    environment,
+    ...(frontendUrl ? { customerOrigin: frontendUrl } : {}),
+    ...(learnOrigin ? { learnOrigin } : {}),
+  };
+  const origins = resolveBrandShellOrigins(config);
+  return createBrandShell({
+    ...config,
+    currentOrigin: origins.customer,
+  });
+}
+
+const webBrandShell = buildWebBrandShell();
+
 // #483 — one icon system + one text size for every desktop header nav item.
-export const webDesktopHeaderNavItems = [
-  {
-    id: "top-brands",
-    label: "Top Brands",
-    href: "/",
-    icon: "fire",
-    active: true,
-  },
-  {
-    id: "all-brands",
-    label: "Explore Brand",
-    href: "/brand",
-    icon: "shop",
-    active: false,
-  },
-  {
-    id: "digital-services",
-    label: "Digital Services",
-    href: "/category/Digital%20Services",
-    icon: "digital",
-    active: false,
-  },
-  {
-    id: "fashion",
-    label: "Fashion",
-    href: "/category/Fashion",
-    icon: "fashion",
-    active: false,
-  },
-  {
-    id: "travel",
-    label: "Travel",
-    href: "/category/Travel",
-    icon: "travel",
-    active: false,
-  },
-  {
-    id: "electronics",
-    label: "Electronics",
-    href: "/category/Electronics",
-    icon: "electronics",
-    active: false,
-  },
-  {
-    id: "health-beauty",
-    label: "Health & Beauty",
-    href: "/category/Health%20%26%20Beauty",
-    icon: "health",
-    active: false,
-  },
-] as const;
+// Source of truth: @gogocash/brand-shell (not a parallel hand-maintained list).
+export const webDesktopHeaderNavItems = webBrandShell.headerNavItems.map(
+  (item) => ({
+    id: item.id,
+    label: item.label,
+    href: item.href,
+    icon: item.icon,
+    active: item.active,
+  }),
+);
 
 // #497 — the mobile explore bar must reach the same destinations as the desktop nav
 // ("taps route to the same destinations as desktop"), so it is DERIVED from that list
@@ -1519,124 +1506,30 @@ export function getWebLearnCenterHref({
   });
 }
 
+// Source of truth: @gogocash/brand-shell. Reconciled hrefs (2026-07-27):
+// - Website → customer-home (relative `/` on-app; absolute app.gogocash.co off-app)
+// - Cookie Settings → learn-cookie-settings (Learn `#cookie-settings`, not privacy-policy)
+// - Privacy/Terms/Agents → relative via currentOrigin on the customer host
+// - Learn Center → learn-home (trailing slash from brand-shell; footer swaps host at runtime)
 export const webDesktopFooter = {
-  logoLabel: "GoGoCash",
-  copyrightTemplate: "© {year} Copyright - Made with 💚 by GoGoCash",
-  disclaimer:
-    "Cashback rates, merchant availability, and product features may change. GoGoCash does not provide financial, investment, or tax advice. Saving Plus and related offerings involve risk; read terms before participating. Past performance is not indicative of future results.",
-  cloudflare: {
-    label: "Secured by",
-    href: "https://www.cloudflare.com",
-    asset: "cloudflare-logo",
-  },
-  sections: [
-    {
-      title: "Live on Platform",
-      items: [
-        { label: "Website", href: "https://app.gogocash.co", external: true },
-        {
-          label: "Telegram Mini App",
-          href: "https://t.me/GoGoCashAppBot",
-          external: true,
-        },
-        {
-          label: "Line Mini App",
-          href: "https://miniapp.line.me/2008237918-mpplkp5Q",
-          external: true,
-        },
-      ],
-    },
-    {
-      title: "Company",
-      items: [
-        {
-          label: "Business Inquiries",
-          href: "mailto:info@gogocash.co",
-          external: true,
-        },
-        {
-          label: "Careers",
-          href: "https://www.linkedin.com/company/gogocash",
-          external: true,
-        },
-      ],
-    },
-    {
-      title: "Resources",
-      items: [
-        { label: "Privacy Policy", href: "/privacy-policy" },
-        { label: "Terms of Use", href: "/term-of-use" },
-        { label: "Terms of Service", href: "/terms-of-service" },
-        {
-          label: "Learn Center",
-          href: learnCenterUrls.production,
-          external: true,
-        },
-        { label: "System Status", href: "https://status.gogocash.co/", external: true },
-        {
-          label: "Cookie Settings",
-          href: "https://gogocash.co/privacy-policy",
-          external: true,
-        },
-      ],
-    },
-    {
-      title: "Agents",
-      items: [
-        {
-          label: "sitemap.md",
-          href: "https://gogocash.co/sitemap.md",
-          external: true,
-        },
-        {
-          label: "llms.txt",
-          href: "https://gogocash.co/llms.txt",
-          external: true,
-        },
-        {
-          label: "skills.md",
-          href: "https://gogocash.co/skills.md",
-          external: true,
-        },
-        {
-          label: "rss.xml",
-          href: "https://gogocash.co/rss.xml",
-          external: true,
-        },
-      ],
-    },
-  ],
-  socialLinks: [
-    { label: "X", href: "https://x.com/mygogocash", icon: "X" },
-    {
-      label: "Discord",
-      href: "https://discord.gg/T9aydr2yFd",
-      icon: "Discord",
-    },
-    {
-      label: "Telegram",
-      href: "https://t.me/GoGoCashOfficialChannel",
-      icon: "Telegram",
-    },
-    { label: "Line", href: "https://lin.ee/7om5sAr", icon: "Line" },
-    {
-      label: "Threads",
-      href: "https://www.threads.com/@mygogocash",
-      icon: "Threads",
-    },
-    {
-      label: "LinkedIn",
-      href: "https://www.linkedin.com/company/gogocash",
-      icon: "LinkedIn",
-    },
-    { label: "GitHub", href: "https://github.com/mygogocash", icon: "GitHub" },
-    {
-      label: "YouTube",
-      href: "https://www.youtube.com/@mygogocash",
-      icon: "YouTube",
-    },
-  ],
-} as const;
+  logoLabel: webBrandShell.footer.logoLabel,
+  copyrightTemplate: webBrandShell.footer.copyrightTemplate,
+  disclaimer: webBrandShell.footer.disclaimer,
+  cloudflare: webBrandShell.footer.cloudflare,
+  sections: webBrandShell.footer.sections.map((section) => ({
+    title: section.title,
+    items: section.items.map((item) => ({
+      label: item.label,
+      href: item.href,
+      ...(item.external ? { external: true as const } : {}),
+    })),
+  })),
+  socialLinks: webBrandShell.footer.socialLinks.map((link) => ({
+    label: link.label,
+    href: link.href,
+    icon: link.icon,
+  })),
+};
 
 export const webCategoryDirectory = {
   title: "Categories",
