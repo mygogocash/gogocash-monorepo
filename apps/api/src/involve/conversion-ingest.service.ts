@@ -48,7 +48,7 @@ const OBJECT_ID_HEX_24 = /^[0-9a-fA-F]{24}$/;
  * on your click) — never credit. Kept apart from UNMATCHED_ATTRIBUTION_REASON
  * because that reason is "we never minted for this user", which is a
  * different ops follow-up. */
-export const ACTIVATION_USER_MISMATCH_REASON = 'activation_user_mismatch';
+const ACTIVATION_USER_MISMATCH_REASON = 'activation_user_mismatch';
 
 @Injectable()
 export class ConversionIngestService {
