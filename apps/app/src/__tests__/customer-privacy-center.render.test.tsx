@@ -38,7 +38,7 @@ describe("CustomerPrivacyCenterScreen (render)", () => {
     expect(screen.getByText("Get the full GoGoCash experience")).toBeTruthy();
     expect(screen.getByText("Accept all optional consents")).toBeTruthy();
     expect(screen.getByText("Optional data uses")).toBeTruthy();
-    expect(screen.getByText("Marketing communications")).toBeTruthy();
+    expect(screen.getByText("Marketing analytics")).toBeTruthy();
     expect(screen.getByText("Session replay")).toBeTruthy();
     expect(screen.getByText("B2B aggregated insights")).toBeTruthy();
     // #959 Option A: only B2B remains as unavailable; AI scoring purpose removed.

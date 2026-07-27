@@ -1190,7 +1190,14 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
             return;
           }
-          ({ idToken } = await signInWithSocialProvider(provider.id));
+          if (nativeReturnRequested) {
+            // Native handoff must redirect; Android popup in Custom Tabs is flaky.
+            ({ idToken } = await signInWithSocialProvider(provider.id, {
+              forceRedirect: true,
+            }));
+          } else {
+            ({ idToken } = await signInWithSocialProvider(provider.id));
+          }
         }
 
         const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");

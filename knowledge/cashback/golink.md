@@ -55,6 +55,16 @@ scrape `GET /offer?limit=100&page=1`. Staging TH has 121 country-filtered
 offers; Shopee sits on page 2 of an unscoped page-1 scrape, which falsely
 surfaces "This store isn't supported by GoGoLink yet."
 
+### Shopee Commission Xtra (Option A)
+
+For Shopee TH product URLs that embed `i.{shopId}.{itemId}` (or
+`/product/{shopId}/{itemId}`), resolution also queries
+`GET /explore/shops?shopId=<id>&country=Thailand`. A hit prefers that Involve
+Xtra shop: boosted `cashbackRate`, pre-minted `trackingLink`, Shop Now via
+`appendUserAffSub` + `registerXtraClick` (no `/deeplink/generate` mint). Misses
+fall through to the parent Shopee catalog offer. Short links without a shopId
+cannot hit Xtra until expanded.
+
 ## Surfaces
 
 - `/golink` redirects home unless fully `enabled` (`app/golink.tsx`)

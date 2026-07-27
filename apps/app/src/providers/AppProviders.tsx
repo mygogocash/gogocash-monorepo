@@ -5,7 +5,13 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { createSessionQueryCacheBridge } from "@mobile/account/sessionQueryCacheBridge";
 import { AnalyticsIdentityBridge } from "@mobile/analytics/AnalyticsIdentityBridge";
+import {
+  registerAnalyticsAdapter,
+  unregisterAnalyticsAdapter,
+} from "@mobile/analytics/bus";
 import { createPostHogClient } from "@mobile/analytics/createPostHogClient";
+import { createGA4Adapter } from "@mobile/analytics/destinations/ga4";
+import { ensureGtagLoaded } from "@mobile/analytics/destinations/gtagLoader";
 import { PostHogRoot } from "@mobile/analytics/PostHogRoot";
 import { RouteAnalyticsTracker } from "@mobile/analytics/RouteAnalyticsTracker";
 import { SessionReplayGate } from "@mobile/analytics/SessionReplayGate";
@@ -70,6 +76,21 @@ export function AppProviders({ children }: PropsWithChildren) {
     initConsentStoreAsync();
     initObservability();
   }, []);
+
+  // GA4 web destination — only when marketing_analytics is granted AND a
+  // measurement id is configured. ensureGtagLoaded injects gtag.js once;
+  // without window.gtag the adapter no-ops. Bus also gates "GA" via
+  // DESTINATION_CONSENT_PURPOSE → marketing_analytics.
+  useEffect(() => {
+    const measurementId = posthogConfig?.gaMeasurementId?.trim() ?? "";
+    if (!consent.marketing_analytics || !measurementId) {
+      unregisterAnalyticsAdapter("GA");
+      return;
+    }
+    ensureGtagLoaded(measurementId);
+    registerAnalyticsAdapter(createGA4Adapter(measurementId));
+    return () => unregisterAnalyticsAdapter("GA");
+  }, [consent.marketing_analytics, posthogConfig?.gaMeasurementId]);
 
   // Login/logout must not serve the previous identity's cached resource data.
   useEffect(

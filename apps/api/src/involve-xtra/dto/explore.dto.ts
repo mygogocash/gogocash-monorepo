@@ -43,6 +43,13 @@ export class ExploreShopsQueryDto {
   @IsMongoId()
   platformOfferId?: string;
 
+  // GoGoLink — exact Involve `shop_id` lookup from a Shopee product URL.
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  shopId?: number;
+
   @IsOptional()
   @Type(() => Number)
   @IsInt()

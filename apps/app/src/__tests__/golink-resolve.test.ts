@@ -5,9 +5,13 @@ import { describe, expect, it } from "vitest";
 import {
   buildGoLinkCatalogQuery,
   buildGoLinkTrackingUrl,
+  buildGoLinkXtraShopQuery,
   goLinkBrandToken,
   goLinkBrandTokenFromUrl,
+  mapXtraShopToGoLinkOffer,
   matchGoLinkOffer,
+  parseShopeeShopIdFromUrl,
+  shouldLookupGoLinkXtraShop,
 } from "@mobile/features/golinkResolve";
 import { translateCopy } from "@mobile/i18n/messages";
 
@@ -157,6 +161,80 @@ describe("buildGoLinkCatalogQuery", () => {
   });
 });
 
+describe("parseShopeeShopIdFromUrl", () => {
+  it("given a Shopee product slug with i.{shopId}.{itemId} > then returns the shop id", () => {
+    const href =
+      "https://shopee.co.th/13-inch-MacBook-Neo-Apple-A18-Pro-chip-with-6%E2%80%91core-CPU-and-5%E2%80%91core-GPU-8GB-256GB-SSD-i.989284521.50957026716?extraParams=%7B%22display_model_id%22%3A330627121615%7D";
+    expect(parseShopeeShopIdFromUrl(href)).toBe("989284521");
+  });
+
+  it("given /product/{shopId}/{itemId} > then returns the shop id", () => {
+    expect(parseShopeeShopIdFromUrl("https://shopee.co.th/product/2422275/12345")).toBe(
+      "2422275",
+    );
+  });
+
+  it("given a short link or non-Shopee host > then returns null", () => {
+    expect(parseShopeeShopIdFromUrl("https://th.shp.ee/z8iq8y9i")).toBeNull();
+    expect(parseShopeeShopIdFromUrl("https://lazada.co.th/products/i.1.2")).toBeNull();
+    expect(parseShopeeShopIdFromUrl("not-a-url")).toBeNull();
+  });
+});
+
+describe("shouldLookupGoLinkXtraShop / buildGoLinkXtraShopQuery", () => {
+  it("given Shopee + TH > then Xtra lookup is allowed", () => {
+    expect(shouldLookupGoLinkXtraShop({ brandToken: "shopee", region: "TH" })).toBe(true);
+    expect(shouldLookupGoLinkXtraShop({ brandToken: "shopee", region: null })).toBe(true);
+  });
+
+  it("given Lazada or non-TH region > then Xtra lookup is skipped", () => {
+    expect(shouldLookupGoLinkXtraShop({ brandToken: "lazada", region: "TH" })).toBe(false);
+    expect(shouldLookupGoLinkXtraShop({ brandToken: "shopee", region: "MY" })).toBe(false);
+  });
+
+  it("given a shop id > then builds an exact shopId explore query for Thailand", () => {
+    expect(buildGoLinkXtraShopQuery({ shopId: "2422275" }).toString()).toBe(
+      "shopId=2422275&limit=1&page=1&country=Thailand",
+    );
+  });
+});
+
+describe("mapXtraShopToGoLinkOffer", () => {
+  it("given an Xtra row + parent catalog offer > then maps boosted rate, pre-minted link, and parent ids", () => {
+    const mapped = mapXtraShopToGoLinkOffer(
+      {
+        shopId: 2422275,
+        shopName: "B&W.th",
+        cashbackRate: 0.7147,
+        trackingLink: "https://invl.me/aff_m?offer_id=xtra-shop",
+        offerId: "6a49f3e6ce2e0da81d6dc374",
+      },
+      OFFERS[0],
+    );
+    expect(mapped).toMatchObject({
+      _id: "6a49f3e6ce2e0da81d6dc374",
+      offer_id: 5031,
+      merchant_id: 103877,
+      offer_name_display: "B&W.th",
+      tracking_link: "https://invl.me/aff_m?offer_id=xtra-shop",
+      commission_store: 71.47,
+      isXtra: true,
+    });
+  });
+
+  it("given a row without trackingLink or cashback > then returns null", () => {
+    expect(
+      mapXtraShopToGoLinkOffer({ shopId: 1, shopName: "X", cashbackRate: 0.1 }, OFFERS[0]),
+    ).toBeNull();
+    expect(
+      mapXtraShopToGoLinkOffer(
+        { shopId: 1, shopName: "X", trackingLink: "https://invl.me/x", cashbackRate: 0 },
+        OFFERS[0],
+      ),
+    ).toBeNull();
+  });
+});
+
 describe("buildGoLinkTrackingUrl", () => {
   it("appends the pasted product URL with & when the link already has a query", () => {
     expect(
@@ -229,6 +307,12 @@ describe("GoGoLink live wiring (source signals)", () => {
     expect(hookSource).toContain("fetchGoLinkPreview(");
     expect(hookSource).toContain("buildGoLinkTrackingUrl(");
     expect(hookSource).toContain("mintUserTrackingLink(");
+    // Option A — Shopee shopId → Involve Xtra before parent catalog mint.
+    expect(hookSource).toContain("parseShopeeShopIdFromUrl(");
+    expect(hookSource).toContain("shouldLookupGoLinkXtraShop(");
+    expect(hookSource).toContain("buildGoLinkXtraShopQuery(");
+    expect(hookSource).toContain("mapXtraShopToGoLinkOffer(");
+    expect(hookSource).toContain("/explore/shops?");
     // Regression: unscoped page-1 scrape missed Shopee TH on staging.
     expect(hookSource).not.toContain('limit: "100"');
   });

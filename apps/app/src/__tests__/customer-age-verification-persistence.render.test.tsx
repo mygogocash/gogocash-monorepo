@@ -32,6 +32,7 @@ const BACKEND_ENV = {
   frontendUrl: "https://app.test",
   posthogHost: "",
   posthogKey: "",
+  gaMeasurementId: "",
   sentryDsn: "",
 };
 

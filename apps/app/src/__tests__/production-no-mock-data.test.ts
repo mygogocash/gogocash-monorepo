@@ -20,6 +20,7 @@ const prod = {
   frontendUrl: "https://app.gogocash.co",
   posthogHost: "",
   posthogKey: "",
+  gaMeasurementId: "",
   sentryDsn: "",
 };
 

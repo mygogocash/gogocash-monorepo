@@ -33,8 +33,14 @@ vi.mock("firebase/auth", () => ({
   getRedirectResult: (...args: unknown[]) => getRedirectResult(...args),
 }));
 
+const authState = vi.hoisted(() => ({
+  currentUser: null as { getIdToken: ReturnType<typeof vi.fn> } | null,
+}));
+
 vi.mock("@mobile/auth/firebaseClient", () => ({
-  getClientAuth: () => ({ kind: "auth" }),
+  getClientAuth: () => ({ kind: "auth", get currentUser() {
+    return authState.currentUser;
+  } }),
   isFirebaseConfigured: vi.fn(() => true),
 }));
 
@@ -72,6 +78,7 @@ describe("firebaseSocialAuth", () => {
     signInWithRedirect.mockReset();
     getRedirectResult.mockReset();
     getIdToken.mockReset();
+    authState.currentUser = null;
     Object.defineProperty(window.navigator, "userAgent", {
       configurable: true,
       value:
@@ -128,6 +135,21 @@ describe("firebaseSocialAuth", () => {
     expect(signInWithRedirect).toHaveBeenCalled();
   });
 
+  it("signInWithSocialProvider > given forceRedirect on Android Chrome > skips popup and starts redirect", async () => {
+    Object.defineProperty(window.navigator, "userAgent", {
+      configurable: true,
+      value:
+        "Mozilla/5.0 (Linux; Android 14; Seeker) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36",
+    });
+    signInWithRedirect.mockResolvedValue(undefined);
+
+    await expect(
+      signInWithSocialProvider("google", { forceRedirect: true }),
+    ).rejects.toBeInstanceOf(FirebaseSocialRedirectStartedError);
+    expect(signInWithRedirect).toHaveBeenCalled();
+    expect(signInWithPopup).not.toHaveBeenCalled();
+  });
+
   it("signInWithSocialProvider > throws when Firebase is not configured", async () => {
     const { isFirebaseConfigured } = await import("@mobile/auth/firebaseClient");
     vi.mocked(isFirebaseConfigured).mockReturnValueOnce(false);
@@ -150,5 +172,16 @@ describe("firebaseSocialAuth", () => {
   it("completeFirebaseSocialRedirect > given no pending result > returns null", async () => {
     getRedirectResult.mockResolvedValue(null);
     await expect(completeFirebaseSocialRedirect()).resolves.toBeNull();
+  });
+
+  it("completeFirebaseSocialRedirect > given null redirect but currentUser > returns that id token", async () => {
+    getRedirectResult.mockResolvedValue(null);
+    authState.currentUser = {
+      getIdToken: getIdToken.mockResolvedValue("persisted-id-token"),
+    };
+
+    await expect(completeFirebaseSocialRedirect()).resolves.toEqual({
+      idToken: "persisted-id-token",
+    });
   });
 });

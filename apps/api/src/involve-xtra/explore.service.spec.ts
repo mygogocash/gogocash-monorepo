@@ -115,6 +115,31 @@ describe('ExploreService.listShops', () => {
 
     expect(shopModel.find.mock.calls[0][0].offerId).toBeUndefined();
   });
+
+  // GoGoLink Option A — exact shopId lookup for Shopee product URLs.
+  it('filters by exact numeric shopId when given', async () => {
+    const shopModel = chainModel([], 0);
+    const service = new ExploreService(
+      shopModel as never,
+      chainModel([], 0) as never,
+    );
+
+    await service.listShops({ shopId: 2422275 }, NOW);
+
+    expect(shopModel.find.mock.calls[0][0].shopId).toBe(2422275);
+  });
+
+  it('omits the shopId filter when shopId is absent', async () => {
+    const shopModel = chainModel([], 0);
+    const service = new ExploreService(
+      shopModel as never,
+      chainModel([], 0) as never,
+    );
+
+    await service.listShops({}, NOW);
+
+    expect(shopModel.find.mock.calls[0][0].shopId).toBeUndefined();
+  });
 });
 
 describe('ExploreService.listDeals', () => {

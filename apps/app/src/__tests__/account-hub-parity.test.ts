@@ -763,7 +763,7 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("Get the full GoGoCash experience");
     expect(designFile).toContain("Accept all optional consents");
     expect(designFile).toContain("Optional data uses");
-    expect(designFile).toContain("Marketing communications");
+    expect(designFile).toContain("Marketing analytics");
     expect(designFile).toContain("Analytics");
     expect(designFile).toContain("Session replay");
     expect(designFile).toContain("B2B aggregated insights");
