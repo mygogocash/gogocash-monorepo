@@ -15,9 +15,12 @@ export type WalletTxRow = {
   info: string;
   /**
    * When true, `info` is a status fallback string safe to pass through `tc()`.
-   * When false, `info` is a free-text product title — never translate it (#991).
+   * When false, `info` is free text (product title or bare order id) — never
+   * translate the value itself (#991).
    */
   infoIsStatusFallback: boolean;
+  /** When true, render as `Order ID: ${info}` (label via `tc`, id untranslated). */
+  infoIsOrderId: boolean;
   kind: WalletTxKind;
   amount: string;
   currency: string;
@@ -120,15 +123,31 @@ const ADV_SUB_KEYS = [
 ] as const;
 
 /**
+ * Heuristic: merchant/affiliate order codes (e.g. QXK680118, CPTH7021801875).
+ * These are not product titles and must render as `Order ID: …` in the wallet.
+ */
+export function looksLikeOrderId(value: string): boolean {
+  const trimmed = value.trim();
+  if (trimmed.length < 4 || trimmed.length > 40) return false;
+  if (/\s/.test(trimmed)) return false;
+  if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) return false;
+  if (/^user_id:/i.test(trimmed)) return false;
+  if (/^[A-Z]{2}$/i.test(trimmed)) return false;
+  if (/^order[_-]?[\w-]+$/i.test(trimmed)) return true;
+  // Alphanumeric codes with at least one digit (Klook/Shopee/Lazada style).
+  return /^[A-Za-z0-9._/-]+$/.test(trimmed) && /\d/.test(trimmed);
+}
+
+/**
  * Heuristic: does this advertiser/affiliate string look like a human product
  * title rather than an order id, ISO date range, country code, or quest meta?
  */
 export function looksLikeProductTitle(value: string): boolean {
   const trimmed = value.trim();
   if (trimmed.length < 4) return false;
+  if (looksLikeOrderId(trimmed)) return false;
   if (/^\d+$/.test(trimmed)) return false;
   if (/^[A-Z]{2}$/i.test(trimmed)) return false;
-  if (/^order[_-\s]?\w*/i.test(trimmed)) return false;
   if (/^user_id:/i.test(trimmed)) return false;
   if (/reward quest/i.test(trimmed)) return false;
   if (/^\d{4}-\d{2}-\d{2}/.test(trimmed)) return false;
@@ -156,15 +175,49 @@ export function resolveConversionProductTitle(
   return null;
 }
 
+/** Merchant order id from adv_sub fields (Involve often stamps it on adv_sub1). */
+export function resolveConversionOrderId(
+  conversion: Record<string, unknown>,
+): string | null {
+  for (const key of ADV_SUB_KEYS) {
+    const candidate = str(conversion[key]).trim();
+    if (looksLikeOrderId(candidate)) {
+      return candidate;
+    }
+  }
+  const remarks = str(conversion.affiliate_remarks).trim();
+  if (looksLikeOrderId(remarks)) {
+    return remarks;
+  }
+  return null;
+}
+
 export function resolveEarnInfo(conversion: Record<string, unknown>, status: WalletTxStatus): {
   info: string;
+  infoIsOrderId: boolean;
   infoIsStatusFallback: boolean;
 } {
   const productTitle = resolveConversionProductTitle(conversion);
   if (productTitle) {
-    return { info: productTitle, infoIsStatusFallback: false };
+    return { info: productTitle, infoIsOrderId: false, infoIsStatusFallback: false };
   }
-  return { info: EARN_INFO[status], infoIsStatusFallback: true };
+  const orderId = resolveConversionOrderId(conversion);
+  if (orderId) {
+    return { info: orderId, infoIsOrderId: true, infoIsStatusFallback: false };
+  }
+  return { info: EARN_INFO[status], infoIsOrderId: false, infoIsStatusFallback: true };
+}
+
+/** Render helper for the wallet info line — keeps Order ID label i18n-safe. */
+export function formatWalletTxInfo(
+  row: Pick<WalletTxRow, "info" | "infoIsOrderId" | "infoIsStatusFallback">,
+  tc: (english: string) => string,
+): string {
+  if (!row.info) return "";
+  if (row.infoIsOrderId) {
+    return `${tc("Order ID")}: ${row.info}`;
+  }
+  return row.infoIsStatusFallback ? tc(row.info) : row.info;
 }
 
 function last4(value: string): string {
@@ -178,13 +231,17 @@ function mapConversion(raw: unknown, i: number): WalletTxRow {
   const ts = tsOf(c.datetime_conversion ?? c.createdAt);
   const amount = num(c.payoutNew ?? c.payout ?? c.base_payout);
   const earnInfo = resolveEarnInfo(c, status);
+  // Admin catalog display name (offer_name_display) beats Involve network name.
+  const brand =
+    str(c.offer_name_display).trim() || str(c.offer_name).trim() || "Cashback";
   return {
     amount: formatSigned(amount, "+"),
-    brand: str(c.offer_name) || "Cashback",
+    brand,
     currency: str(c.currency) || "THB",
     dateLabel: dateLabel(ts),
     id: `conv-${c.conversion_id ?? c._id ?? i}`,
     info: earnInfo.info,
+    infoIsOrderId: earnInfo.infoIsOrderId,
     infoIsStatusFallback: earnInfo.infoIsStatusFallback,
     kind: "earn",
     status,
@@ -213,6 +270,7 @@ function mapWithdraw(raw: unknown, i: number): WalletTxRow {
     dateLabel: dateLabel(ts),
     id: `wd-${w._id ?? i}`,
     info: isBank ? "Bank transfer" : "Crypto wallet",
+    infoIsOrderId: false,
     infoIsStatusFallback: true,
     kind: "withdraw",
     status,

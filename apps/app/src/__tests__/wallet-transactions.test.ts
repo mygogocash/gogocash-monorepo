@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  formatWalletTxInfo,
   isListCheckResponse,
+  looksLikeOrderId,
   looksLikeProductTitle,
   mapListCheckToWalletTxRows,
+  resolveConversionOrderId,
   resolveConversionProductTitle,
   resolveEarnInfo,
 } from "@mobile/api/walletTransactions";
@@ -47,7 +50,23 @@ describe("resolveConversionProductTitle / resolveEarnInfo (#991)", () => {
     expect(looksLikeProductTitle("order-abc")).toBe(false);
     expect(looksLikeProductTitle("TH")).toBe(false);
     expect(looksLikeProductTitle("12345")).toBe(false);
+    expect(looksLikeProductTitle("QXK680118")).toBe(false);
+    expect(looksLikeProductTitle("CPTH7021801875")).toBe(false);
     expect(looksLikeProductTitle("Wireless Earbuds Pro")).toBe(true);
+  });
+
+  it("looksLikeOrderId > accepts merchant order codes, rejects titles", () => {
+    expect(looksLikeOrderId("QXK680118")).toBe(true);
+    expect(looksLikeOrderId("CPTH7021801875")).toBe(true);
+    expect(looksLikeOrderId("order-abc")).toBe(true);
+    expect(looksLikeOrderId("Wireless Earbuds Pro")).toBe(false);
+    expect(looksLikeOrderId("TH")).toBe(false);
+  });
+
+  it("resolveConversionOrderId > given adv_sub order code > then returns it", () => {
+    expect(resolveConversionOrderId({ adv_sub1: "QXK680118", adv_sub2: "TH" })).toBe(
+      "QXK680118",
+    );
   });
 
   it("resolveEarnInfo > given product title present > prefers title over status prose", () => {
@@ -58,13 +77,23 @@ describe("resolveConversionProductTitle / resolveEarnInfo (#991)", () => {
       ),
     ).toEqual({
       info: "Nike Air Max 90",
+      infoIsOrderId: false,
       infoIsStatusFallback: false,
     });
   });
 
-  it("resolveEarnInfo > given no product title > falls back to status prose", () => {
-    expect(resolveEarnInfo({ adv_sub1: "order-abc", adv_sub2: "TH" }, "pending")).toEqual({
+  it("resolveEarnInfo > given only an order id > then surfaces it as Order ID info", () => {
+    expect(resolveEarnInfo({ adv_sub1: "QXK680118", adv_sub2: "TH" }, "pending")).toEqual({
+      info: "QXK680118",
+      infoIsOrderId: true,
+      infoIsStatusFallback: false,
+    });
+  });
+
+  it("resolveEarnInfo > given no product title and no order id > falls back to status prose", () => {
+    expect(resolveEarnInfo({ adv_sub1: "TH" }, "pending")).toEqual({
       info: "Awaiting store confirmation",
+      infoIsOrderId: false,
       infoIsStatusFallback: true,
     });
   });
@@ -76,6 +105,19 @@ describe("resolveConversionProductTitle / resolveEarnInfo (#991)", () => {
         adv_sub1: "Some Other Title Here",
       }),
     ).toBe("Ceramic Vase Set");
+  });
+
+  it("formatWalletTxInfo > given order id row > then prefixes with Order ID label", () => {
+    expect(
+      formatWalletTxInfo(
+        {
+          info: "QXK680118",
+          infoIsOrderId: true,
+          infoIsStatusFallback: false,
+        },
+        (s) => s,
+      ),
+    ).toBe("Order ID: QXK680118");
   });
 });
 
@@ -90,10 +132,24 @@ describe("mapListCheckToWalletTxRows", () => {
       status: "success",
       statusLabel: "Success",
       info: "Cashback confirmed",
+      infoIsOrderId: false,
       infoIsStatusFallback: true,
     });
     expect(row.dateLabel).toContain("2026");
     expect(row.id).toBe("conv-1");
+  });
+
+  it("prefers admin offer_name_display over Involve offer_name for brand", () => {
+    const [row] = mapListCheckToWalletTxRows({
+      allConversions: [
+        conv({
+          offer_name: "Klook Travel - CPS",
+          offer_name_display: "Klook Travel",
+        }),
+      ],
+      withdrawList: [],
+    });
+    expect(row.brand).toBe("Klook Travel");
   });
 
   it("maps a pending earn with product title into the info line (#991)", () => {
@@ -110,6 +166,27 @@ describe("mapListCheckToWalletTxRows", () => {
       status: "pending",
       statusLabel: "Pending",
       info: "Wireless Earbuds Pro",
+      infoIsOrderId: false,
+      infoIsStatusFallback: false,
+    });
+  });
+
+  it("maps earn with merchant order code as Order ID info", () => {
+    const [row] = mapListCheckToWalletTxRows({
+      allConversions: [
+        conv({
+          conversion_status: "pending",
+          offer_name: "Klook Travel - CPS",
+          offer_name_display: "Klook Travel",
+          adv_sub1: "QXK680118",
+        }),
+      ],
+      withdrawList: [],
+    });
+    expect(row).toMatchObject({
+      brand: "Klook Travel",
+      info: "QXK680118",
+      infoIsOrderId: true,
       infoIsStatusFallback: false,
     });
   });

@@ -3595,6 +3595,26 @@ describe('WithdrawService', () => {
         preserveNullAndEmptyArrays: true,
       });
     });
+
+    it('listCheckWithdrawNew > given $project > then it exposes admin offer_name_display for wallet brand label', async () => {
+      primeListCheckWithdrawNew(mocks);
+
+      await mocks.service.listCheckWithdrawNew(VALID_USER_ID);
+
+      const pipeline = mocks.conversionModel.aggregate.mock
+        .calls[0][0] as Array<Record<string, any>>;
+      const project = pipeline.find((s) => s.$project)?.$project as
+        Record<string, unknown> | undefined;
+      expect(project).toBeDefined();
+      expect(project?.offer_name_display).toEqual({
+        $ifNull: [
+          '$offer.offer_name_display',
+          { $ifNull: ['$offer.offer_name', null] },
+        ],
+      });
+      // Involve network name stays available as fallback for unjoined rows.
+      expect(project?.offer_name).toBe(1);
+    });
   });
 
   // ---------------------------------------------------------------------------

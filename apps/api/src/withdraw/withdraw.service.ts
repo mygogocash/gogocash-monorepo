@@ -1975,6 +1975,14 @@ export class WithdrawService {
             merchant_id: 1,
             offer_id: 1,
             offer_name: 1,
+            // Admin Brands Management display name — wallet prefers this over
+            // the Involve network title (e.g. "Klook Travel" vs "Klook Travel - CPS").
+            offer_name_display: {
+              $ifNull: [
+                '$offer.offer_name_display',
+                { $ifNull: ['$offer.offer_name', null] },
+              ],
+            },
             payout: 1,
             sale_amount: 1,
             add_point: 1,
