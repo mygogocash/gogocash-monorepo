@@ -1207,10 +1207,7 @@ export class AuthService {
   }): Promise<Record<string, string | boolean | null>> {
     const code = String(input.code ?? '').trim();
     const state = String(input.state ?? '').trim();
-    if (
-      !/^[0-9a-f]{64}$/i.test(code) ||
-      !/^[0-9a-f]{32}$/i.test(state)
-    ) {
+    if (!/^[0-9a-f]{64}$/i.test(code) || !/^[0-9a-f]{32}$/i.test(state)) {
       throw new UnauthorizedException(
         'This sign-in link is invalid or has expired. Please try again.',
       );

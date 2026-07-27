@@ -535,7 +535,9 @@ export class AuthController {
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 30 })
   @ApiBody({ type: MobileAuthCallbackDto })
-  @ApiOperation({ summary: 'Exchange a native auth handoff code for a session' })
+  @ApiOperation({
+    summary: 'Exchange a native auth handoff code for a session',
+  })
   @ApiResponse({ status: 201, description: 'Mobile session returned' })
   async exchangeMobileAuthHandoff(@Body() body: MobileAuthCallbackDto) {
     return this.auth.exchangeMobileAuthHandoff(body);
