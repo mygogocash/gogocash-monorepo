@@ -3,7 +3,6 @@ import {
   normalizeTopBrandEntries,
   resolveDeviceBrandEntries,
   type TopBrandConfigLike,
-  type TopBrandDevice,
   type TopBrandEntryLike,
 } from './top-brand.contract';
 
@@ -56,8 +55,6 @@ export const LANDING_RAIL_FIXTURE_META: readonly {
     position: 2,
   },
 ];
-
-export type { TopBrandDevice, TopBrandEntryLike };
 
 /**
  * Structural view of one persisted landing-rail document. Extends the top-brand
