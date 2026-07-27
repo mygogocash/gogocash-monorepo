@@ -543,7 +543,13 @@ describe('ConversionIngestService', () => {
       const activationEventModel = {
         findOne: jest.fn((filter: { _id?: unknown }) => ({
           lean: () =>
-            Promise.resolve(lookup(String((filter?._id as Types.ObjectId)?.toString?.() ?? filter?._id))),
+            Promise.resolve(
+              lookup(
+                String(
+                  (filter?._id as Types.ObjectId)?.toString?.() ?? filter?._id,
+                ),
+              ),
+            ),
         })),
       };
       // Positional args must line up with the ConversionIngestService
@@ -618,9 +624,9 @@ describe('ConversionIngestService', () => {
       expect(captured[0].flag_reason).toBe('activation_user_mismatch');
       // The mismatched activation id survives in raw so ops can reconstruct
       // which record was replayed against which user.
-      expect(
-        (captured[0].raw as Record<string, unknown>).aff_sub2,
-      ).toBe(ACTIVATION_HEX);
+      expect((captured[0].raw as Record<string, unknown>).aff_sub2).toBe(
+        ACTIVATION_HEX,
+      );
     });
 
     it('upsertConversion > given aff_sub2 that is not a valid ObjectId > then leaves attribution_source unset (no lookup)', async () => {

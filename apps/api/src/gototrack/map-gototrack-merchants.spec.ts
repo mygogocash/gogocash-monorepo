@@ -88,7 +88,6 @@ function port(shared: FakeState): MapMerchantsPort {
 }
 
 const SHOPEE_BRAND_ID = '507f1f77bcf86cd799439011';
-const LAZADA_BRAND_ID = '507f1f77bcf86cd799439012';
 
 function shopeeState(): FakeState {
   return state({
@@ -134,29 +133,38 @@ describe('parseMapMerchantsArgs', () => {
   });
 
   it('rejects --apply without --approve-file so writes cannot slip in unreviewed', () => {
-    expect(() => parseMapMerchantsArgs(['--apply'])).toThrow(
-      /--approve-file/,
-    );
+    expect(() => parseMapMerchantsArgs(['--apply'])).toThrow(/--approve-file/);
   });
 
   it('rejects combining mapping and enable modes so they never overlap', () => {
     expect(() =>
-      parseMapMerchantsArgs(['--apply', '--approve-file', 'p', '--enable', 'a']),
+      parseMapMerchantsArgs([
+        '--apply',
+        '--approve-file',
+        'p',
+        '--enable',
+        'a',
+      ]),
     ).toThrow(/cannot combine/);
   });
 
   it('parses --apply --approve-file into an apply plan', () => {
     expect(
       parseMapMerchantsArgs(['--apply', '--approve-file', '/tmp/plan.json']),
-    ).toMatchObject({ mode: 'map', dryRun: false, approveFile: '/tmp/plan.json' });
+    ).toMatchObject({
+      mode: 'map',
+      dryRun: false,
+      approveFile: '/tmp/plan.json',
+    });
   });
 
   it('parses --enable csv into enable mode', () => {
-    expect(parseMapMerchantsArgs(['--enable', 'merchant-shopee,merchant-lazada']))
-      .toMatchObject({
-        mode: 'enable',
-        selectors: ['merchant-shopee', 'merchant-lazada'],
-      });
+    expect(
+      parseMapMerchantsArgs(['--enable', 'merchant-shopee,merchant-lazada']),
+    ).toMatchObject({
+      mode: 'enable',
+      selectors: ['merchant-shopee', 'merchant-lazada'],
+    });
   });
 });
 
@@ -174,9 +182,9 @@ describe('isRealBrandObjectId', () => {
 
 describe('deriveCashbackRate', () => {
   it('reads Commission percent from Involve-shaped commission objects and applies the platform fee', () => {
-    expect(
-      deriveCashbackRate({ commissions: [{ Commission: '5%' }] }),
-    ).toBe('3.5%');
+    expect(deriveCashbackRate({ commissions: [{ Commission: '5%' }] })).toBe(
+      '3.5%',
+    );
   });
 
   it('never returns "[object Object]" when commissions are Involve-shaped', () => {
@@ -338,7 +346,9 @@ describe('runMapMerchants — failure modes exit non-zero and write nothing', ()
     });
 
     expect(shared.writes).toEqual([]);
-    expect(stats.errors[0].error).toMatch(/merchant_id.*disagrees|disagrees.*provider/i);
+    expect(stats.errors[0].error).toMatch(
+      /merchant_id.*disagrees|disagrees.*provider/i,
+    );
     expect(stats.exitCode).not.toBe(0);
   });
 
@@ -430,7 +440,9 @@ describe('runMapMerchants — apply path with approve-file', () => {
     });
 
     expect(shared.writes).toEqual([]);
-    expect(stats.errors[0].error).toMatch(/approve-file.*differs|differs.*approve-file/i);
+    expect(stats.errors[0].error).toMatch(
+      /approve-file.*differs|differs.*approve-file/i,
+    );
     expect(stats.exitCode).not.toBe(0);
   });
 
@@ -493,7 +505,9 @@ describe('isValidApproveFile', () => {
   it('rejects payloads that are missing operations', () => {
     expect(isValidApproveFile({ generatedAt: 't' })).toBe(false);
     expect(isValidApproveFile(null)).toBe(false);
-    expect(isValidApproveFile({ operations: [{ merchant_id: 'a' }] })).toBe(false);
+    expect(isValidApproveFile({ operations: [{ merchant_id: 'a' }] })).toBe(
+      false,
+    );
   });
 });
 

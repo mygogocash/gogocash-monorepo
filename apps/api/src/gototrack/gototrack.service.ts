@@ -211,7 +211,8 @@ const hintMatchesCandidate = (candidate: string, hint: string) => {
   if (idx < 0) return false;
   const before = idx === 0 ? '' : normalized.charAt(idx - 1);
   const afterIdx = idx + hint.length;
-  const after = afterIdx >= normalized.length ? '' : normalized.charAt(afterIdx);
+  const after =
+    afterIdx >= normalized.length ? '' : normalized.charAt(afterIdx);
   const isBoundary = (ch: string) => ch === '' || !/[a-z0-9]/.test(ch);
   return isBoundary(before) && isBoundary(after);
 };
@@ -303,9 +304,7 @@ export class GototrackService {
      * first match, so collection order silently decided ties (and made
      * genuinely worse matches — hint-only — beat better ones like
      * packageMatch when the weaker merchant sat earlier in the list). */
-    let bestMatch:
-      | (DetectionResponse & { matched: true })
-      | null = null;
+    let bestMatch: (DetectionResponse & { matched: true }) | null = null;
 
     for (const merchant of merchants) {
       const packageMatch =

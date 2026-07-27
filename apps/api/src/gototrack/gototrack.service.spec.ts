@@ -95,9 +95,11 @@ function makeService() {
     // opt-out for `activate`. Default fixture ships enabled: true so the
     // large existing pass-suite keeps exercising the happy path;
     // disabled/null cases override with mockReturnValueOnce.
-    findOne: jest.fn().mockReturnValue(
-      makeQueryResult({ user_id: TEST_USER_ID, enabled: true }),
-    ),
+    findOne: jest
+      .fn()
+      .mockReturnValue(
+        makeQueryResult({ user_id: TEST_USER_ID, enabled: true }),
+      ),
     findOneAndUpdate: jest.fn().mockReturnValue(makeQueryResult(null)),
   };
   const involveService = {
@@ -232,9 +234,7 @@ describe('GototrackService matchMerchant — A3 dead-nudge gate', () => {
       stubModel() as any,
       stubModel() as any,
       {
-        findOne: jest
-          .fn()
-          .mockReturnValue(makeQueryResult({ enabled: true })),
+        findOne: jest.fn().mockReturnValue(makeQueryResult({ enabled: true })),
       } as any,
       { createAffiliate: jest.fn() } as any,
       { capture: jest.fn() } as any,
@@ -309,9 +309,7 @@ describe('GototrackService matchMerchant — A4 matcher #972', () => {
       stubModel() as any,
       stubModel() as any,
       {
-        findOne: jest
-          .fn()
-          .mockReturnValue(makeQueryResult({ enabled: true })),
+        findOne: jest.fn().mockReturnValue(makeQueryResult({ enabled: true })),
       } as any,
       { createAffiliate: jest.fn() } as any,
       { capture: jest.fn() } as any,
@@ -563,7 +561,9 @@ describe('GototrackService detection and activation', () => {
     // identity), and the returned deeplink carries that id as aff_sub2.
     expect(response.activationEventId).toMatch(/^[0-9a-f]{24}$/);
     const parsed = new URL(response.deeplink);
-    expect(parsed.searchParams.get('aff_sub2')).toBe(response.activationEventId);
+    expect(parsed.searchParams.get('aff_sub2')).toBe(
+      response.activationEventId,
+    );
     // Base URL still resolves to the Involve-minted link — Phase D only
     // decorates, it doesn't re-mint.
     expect(parsed.origin + parsed.pathname).toBe(
@@ -970,9 +970,11 @@ function buildServiceWithMerchant(merchant: Record<string, unknown> | null) {
     // #971 fix — same rationale as makeService(): default to enabled so
     // mint-identity tests keep hitting resolveMintIdentity, and null-row
     // / disabled cases override with mockReturnValueOnce.
-    findOne: jest.fn().mockReturnValue(
-      makeQueryResult({ user_id: TEST_USER_ID, enabled: true }),
-    ),
+    findOne: jest
+      .fn()
+      .mockReturnValue(
+        makeQueryResult({ user_id: TEST_USER_ID, enabled: true }),
+      ),
     findOneAndUpdate: jest.fn().mockReturnValue(makeQueryResult(null)),
   };
   const involveService = {
@@ -1572,7 +1574,10 @@ describe('GototrackService activate — Phase D aff_sub2 per-click linkage', () 
     enabled: true,
   };
 
-  function primeDetectionEvent(service: GototrackService, detectionEventId: string) {
+  function primeDetectionEvent(
+    service: GototrackService,
+    detectionEventId: string,
+  ) {
     const detectionEventModel = (service as any).detectionEventModel;
     detectionEventModel.findOne.mockReturnValue(
       makeQueryResult({
@@ -1590,7 +1595,8 @@ describe('GototrackService activate — Phase D aff_sub2 per-click linkage', () 
     const activationEventModel = (service as any).activationEventModel;
     primeDetectionEvent(service, TEST_DETECTION_EVENT_ID);
     involveService.createAffiliate.mockResolvedValue({
-      deeplink: 'https://track.gogocash.co/shopee?aff_sub=user_id%3A' + TEST_USER_ID,
+      deeplink:
+        'https://track.gogocash.co/shopee?aff_sub=user_id%3A' + TEST_USER_ID,
     });
 
     const result = await service.activate(TEST_USER_ID, {
