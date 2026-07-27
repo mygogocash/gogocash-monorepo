@@ -5,6 +5,7 @@ import {
   ThemeProvider as NavThemeProvider,
 } from "expo-router";
 
+import { CanonicalWebHostRedirect } from "@mobile/auth/CanonicalWebHostRedirect";
 import { redirectWebAliasToCanonicalHost } from "@mobile/auth/canonicalWebOrigin";
 import { redirectLineAuthReturnToCallbackRoute } from "@mobile/auth/lineLogin";
 import { startTelegramMiniAppAutoLogin } from "@mobile/auth/telegramMiniApp";
@@ -70,6 +71,7 @@ const PROTECTED_SCREEN_NAMES = [
 export default function RootLayout() {
   return (
     <AppProviders>
+      <CanonicalWebHostRedirect />
       <ThemedStatusBar />
       <CustomerDesktopRouteChrome>
         <RootStack />
