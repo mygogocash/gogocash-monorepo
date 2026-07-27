@@ -87,7 +87,8 @@ function backendClient({
       if (catalogError) return Promise.reject(catalogError);
       return Promise.resolve(catalog);
     }
-    return Promise.resolve({ id: "live-user-1" });
+    // #1012 — GET /user/profile returns `_id` (+ provider), not `id`.
+    return Promise.resolve({ _id: "live-user-1", provider: "phone" });
   });
   const post = vi.fn(() => {
     if (claimsPending) return new Promise(() => undefined);

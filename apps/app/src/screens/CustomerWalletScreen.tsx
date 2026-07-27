@@ -5,6 +5,7 @@ import {
   Check as CheckIcon,
   ChevronDown as ChevronDownIcon,
   ChevronLeft as ChevronLeftIcon,
+  Copy as CopyIcon,
   ExternalLink as ExternalLinkIcon,
   Headphones as HeadphonesIcon,
   HelpCircle as HelpCircleIcon,
@@ -39,13 +40,17 @@ import {
 import {
   formatWalletTxInfo,
   mapListCheckToWalletTxRows,
+  type WalletTxIdentifier,
   type WalletTxRow,
   type WalletTxStatus,
 } from "@mobile/api/walletTransactions";
 import { isCheckWithdrawResponse, isWalletResourceBlocking } from "@mobile/api/walletTypes";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { copyToClipboard } from "@mobile/lib/clipboard";
+import { haptics } from "@mobile/lib/haptics";
 import {
   mobileShellLayout,
   webWalletAccessibleSummary,
@@ -169,16 +174,61 @@ const WALLET_TX_DAY_MS = 86400000;
 const WALLET_TX_BASE_TS = 1774656000000; // ~Mar 28, 2026 — anchor for the Date Range presets.
 
 const WALLET_TX_ROWS: readonly WalletTxRow[] = [
-  { id: "tx-1", ts: WALLET_TX_BASE_TS, dateLabel: "Mar 28, 2026", brand: "Glow Theory", info: "Vitamin C Serum 30ml", infoIsOrderId: false, infoIsStatusFallback: false, kind: "earn", amount: "+120.00", currency: "THB", status: "success", statusLabel: "Success" },
-  { id: "tx-2", ts: WALLET_TX_BASE_TS - 2 * WALLET_TX_DAY_MS, dateLabel: "Mar 26, 2026", brand: "Withdraw to SCB ***1234", info: "Bank transfer", infoIsOrderId: false, infoIsStatusFallback: true, kind: "withdraw", amount: "-500.00", currency: "THB", status: "pending", statusLabel: "Pending" },
-  { id: "tx-3", ts: WALLET_TX_BASE_TS - 4 * WALLET_TX_DAY_MS, dateLabel: "Mar 24, 2026", brand: "Grocery Galaxy", info: "Organic Rice 5kg", infoIsOrderId: false, infoIsStatusFallback: false, kind: "earn", amount: "+45.50", currency: "THB", status: "success", statusLabel: "Success" },
-  { id: "tx-4", ts: WALLET_TX_BASE_TS - 8 * WALLET_TX_DAY_MS, dateLabel: "Mar 20, 2026", brand: "Orbit Airways", info: "Bangkok → Chiang Mai", infoIsOrderId: false, infoIsStatusFallback: false, kind: "earn", amount: "+88.00", currency: "THB", status: "pending", statusLabel: "Pending" },
-  { id: "tx-5", ts: WALLET_TX_BASE_TS - 14 * WALLET_TX_DAY_MS, dateLabel: "Mar 14, 2026", brand: "Withdraw to PromptPay", info: "Bank transfer", infoIsOrderId: false, infoIsStatusFallback: true, kind: "withdraw", amount: "-1,000.00", currency: "THB", status: "success", statusLabel: "Success" },
-  { id: "tx-6", ts: WALLET_TX_BASE_TS - 20 * WALLET_TX_DAY_MS, dateLabel: "Mar 8, 2026", brand: "Pocket Pantry", info: "Snack Box Assorted", infoIsOrderId: false, infoIsStatusFallback: false, kind: "earn", amount: "+30.00", currency: "THB", status: "failed", statusLabel: "Failed" },
-  { id: "tx-7", ts: WALLET_TX_BASE_TS - 30 * WALLET_TX_DAY_MS, dateLabel: "Feb 26, 2026", brand: "Withdraw to SCB ***1234", info: "Rejected by bank", infoIsOrderId: false, infoIsStatusFallback: true, kind: "withdraw", amount: "-250.00", currency: "THB", status: "failed", statusLabel: "Failed" },
-  { id: "tx-8", ts: WALLET_TX_BASE_TS - 44 * WALLET_TX_DAY_MS, dateLabel: "Feb 12, 2026", brand: "Bloom & Beam", info: "Ceramic Vase Set", infoIsOrderId: false, infoIsStatusFallback: false, kind: "earn", amount: "+210.00", currency: "THB", status: "success", statusLabel: "Success" },
-  { id: "tx-9", ts: WALLET_TX_BASE_TS - 59 * WALLET_TX_DAY_MS, dateLabel: "Jan 28, 2026", brand: "Quick Cart", info: "Wireless Earbuds Pro", infoIsOrderId: false, infoIsStatusFallback: false, kind: "earn", amount: "+15.00", currency: "THB", status: "pending", statusLabel: "Pending" },
+  { id: "tx-1", ts: WALLET_TX_BASE_TS, dateLabel: "Mar 28, 2026", brand: "Glow Theory", info: "Vitamin C Serum 30ml", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "earn", amount: "+120.00", currency: "THB", status: "success", statusLabel: "Success" },
+  { id: "tx-2", ts: WALLET_TX_BASE_TS - 2 * WALLET_TX_DAY_MS, dateLabel: "Mar 26, 2026", brand: "Withdraw to SCB ***1234", info: "Bank transfer", infoIsOrderId: false, infoIsStatusFallback: true, identifiers: [], kind: "withdraw", amount: "-500.00", currency: "THB", status: "pending", statusLabel: "Pending" },
+  { id: "tx-3", ts: WALLET_TX_BASE_TS - 4 * WALLET_TX_DAY_MS, dateLabel: "Mar 24, 2026", brand: "Grocery Galaxy", info: "Organic Rice 5kg", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "earn", amount: "+45.50", currency: "THB", status: "success", statusLabel: "Success" },
+  { id: "tx-4", ts: WALLET_TX_BASE_TS - 8 * WALLET_TX_DAY_MS, dateLabel: "Mar 20, 2026", brand: "Orbit Airways", info: "Bangkok → Chiang Mai", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "earn", amount: "+88.00", currency: "THB", status: "pending", statusLabel: "Pending" },
+  { id: "tx-5", ts: WALLET_TX_BASE_TS - 14 * WALLET_TX_DAY_MS, dateLabel: "Mar 14, 2026", brand: "Withdraw to PromptPay", info: "Bank transfer", infoIsOrderId: false, infoIsStatusFallback: true, identifiers: [], kind: "withdraw", amount: "-1,000.00", currency: "THB", status: "success", statusLabel: "Success" },
+  { id: "tx-6", ts: WALLET_TX_BASE_TS - 20 * WALLET_TX_DAY_MS, dateLabel: "Mar 8, 2026", brand: "Pocket Pantry", info: "Snack Box Assorted", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "earn", amount: "+30.00", currency: "THB", status: "failed", statusLabel: "Failed" },
+  { id: "tx-7", ts: WALLET_TX_BASE_TS - 30 * WALLET_TX_DAY_MS, dateLabel: "Feb 26, 2026", brand: "Withdraw to SCB ***1234", info: "Rejected by bank", infoIsOrderId: false, infoIsStatusFallback: true, identifiers: [], kind: "withdraw", amount: "-250.00", currency: "THB", status: "failed", statusLabel: "Failed" },
+  { id: "tx-8", ts: WALLET_TX_BASE_TS - 44 * WALLET_TX_DAY_MS, dateLabel: "Feb 12, 2026", brand: "Bloom & Beam", info: "Ceramic Vase Set", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "earn", amount: "+210.00", currency: "THB", status: "success", statusLabel: "Success" },
+  { id: "tx-9", ts: WALLET_TX_BASE_TS - 59 * WALLET_TX_DAY_MS, dateLabel: "Jan 28, 2026", brand: "Quick Cart", info: "Wireless Earbuds Pro", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "earn", amount: "+15.00", currency: "THB", status: "pending", statusLabel: "Pending" },
 ];
+
+function WalletTxIdentifierSlots({
+  identifiers,
+}: {
+  identifiers: readonly WalletTxIdentifier[];
+}) {
+  const styles = useThemedStyles(createWalletScreenStyles);
+  const { colors } = useTheme();
+  const tc = useCopy();
+  const toast = useToast();
+
+  if (identifiers.length === 0) return null;
+
+  return (
+    <View style={styles.txIdRow}>
+      {identifiers.map((slot, index) => (
+        <View key={`${slot.title}:${slot.value}`} style={styles.txIdSlot}>
+          {index > 0 ? <Text style={styles.txIdSep}>|</Text> : null}
+          <Text numberOfLines={1} style={styles.txInfo}>
+            {`${tc(slot.title)} : ${slot.value}`}
+          </Text>
+          <MotionPressable
+            accessibilityLabel={`${tc("Copied to clipboard")} ${tc(slot.title)}`}
+            accessibilityRole="button"
+            hitSlop={12}
+            onPress={() => {
+              void copyToClipboard(slot.value).then((copied) => {
+                if (!copied) return;
+                toast.show(tc("Copied to clipboard"));
+                void haptics.success();
+              });
+            }}
+            pressScale={0.96}
+          >
+            <CopyIcon
+              color={colors.muted}
+              size={14}
+              strokeWidth={typography.iconStrokeWidth}
+            />
+          </MotionPressable>
+        </View>
+      ))}
+    </View>
+  );
+}
 
 function WalletTransactions({
   rows: allRows,
@@ -207,7 +257,9 @@ function WalletTransactions({
     if (dateDays > 0 && row.ts < maxTs - dateDays * WALLET_TX_DAY_MS) return false;
     if (search.trim()) {
       const q = search.trim().toLowerCase();
-      const blob = `${row.brand} ${row.info} ${row.statusLabel} ${row.amount} ${row.currency}`.toLowerCase();
+      const idBlob = row.identifiers.map((id) => id.value).join(" ");
+      const blob =
+        `${row.brand} ${row.info} ${idBlob} ${row.statusLabel} ${row.amount} ${row.currency}`.toLowerCase();
       if (!blob.includes(q)) return false;
     }
     return true;
@@ -314,6 +366,7 @@ function WalletTransactions({
                       {formatWalletTxInfo(row, tc)}
                     </Text>
                   ) : null}
+                  <WalletTxIdentifierSlots identifiers={row.identifiers} />
                 </View>
                 <View style={styles.txRight}>
                   <Text
@@ -1115,6 +1168,27 @@ function createWalletScreenStyles(colors: ThemeColors) {
     color: colors.muted,
     fontFamily: typography.family,
     fontSize: typography.caption,
+    flexShrink: 1,
+  },
+  txIdRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 4,
+    maxWidth: "100%",
+  },
+  txIdSlot: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexShrink: 1,
+    gap: 4,
+    minWidth: 0,
+  },
+  txIdSep: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: typography.caption,
+    marginHorizontal: 2,
   },
   txRight: {
     alignItems: "flex-end",

@@ -7,6 +7,12 @@
 export type WalletTxKind = "earn" | "withdraw";
 export type WalletTxStatus = "success" | "pending" | "failed";
 
+/** Labeled earn-row identifier (#1019) — title is English for `tc()`, value never translated. */
+export type WalletTxIdentifier = {
+  title: "Conversion ID" | "Order ID";
+  value: string;
+};
+
 export type WalletTxRow = {
   id: string;
   ts: number;
@@ -21,6 +27,8 @@ export type WalletTxRow = {
   infoIsStatusFallback: boolean;
   /** When true, render as `Order ID: ${info}` (label via `tc`, id untranslated). */
   infoIsOrderId: boolean;
+  /** Up to two copyable IDs (Conversion ID / Order ID). Empty when none. */
+  identifiers: readonly WalletTxIdentifier[];
   kind: WalletTxKind;
   amount: string;
   currency: string;
@@ -65,6 +73,13 @@ function num(value: unknown): number {
 
 function str(value: unknown): string {
   return typeof value === "string" ? value : "";
+}
+
+/** Stringify Involve ids that arrive as string or number. */
+function idStr(value: unknown): string {
+  if (typeof value === "string") return value.trim();
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  return "";
 }
 
 function tsOf(value: unknown): number {
@@ -192,6 +207,25 @@ export function resolveConversionOrderId(
   return null;
 }
 
+/**
+ * Structured Conversion ID + Order ID for earn rows (#1019).
+ * Skips a duplicate Order ID when it equals the conversion id string.
+ */
+export function resolveConversionIdentifiers(
+  conversion: Record<string, unknown>,
+): WalletTxIdentifier[] {
+  const identifiers: WalletTxIdentifier[] = [];
+  const conversionId = idStr(conversion.conversion_id);
+  if (conversionId) {
+    identifiers.push({ title: "Conversion ID", value: conversionId });
+  }
+  const orderId = resolveConversionOrderId(conversion);
+  if (orderId && orderId !== conversionId) {
+    identifiers.push({ title: "Order ID", value: orderId });
+  }
+  return identifiers;
+}
+
 export function resolveEarnInfo(conversion: Record<string, unknown>, status: WalletTxStatus): {
   info: string;
   infoIsOrderId: boolean;
@@ -201,9 +235,11 @@ export function resolveEarnInfo(conversion: Record<string, unknown>, status: Wal
   if (productTitle) {
     return { info: productTitle, infoIsOrderId: false, infoIsStatusFallback: false };
   }
-  const orderId = resolveConversionOrderId(conversion);
-  if (orderId) {
-    return { info: orderId, infoIsOrderId: true, infoIsStatusFallback: false };
+  // When structured identifiers are present, leave `info` empty — the wallet
+  // renders labeled copyable ID slots instead of stuffing IDs into prose (#1019).
+  const identifiers = resolveConversionIdentifiers(conversion);
+  if (identifiers.length > 0) {
+    return { info: "", infoIsOrderId: false, infoIsStatusFallback: false };
   }
   return { info: EARN_INFO[status], infoIsOrderId: false, infoIsStatusFallback: true };
 }
@@ -240,6 +276,7 @@ function mapConversion(raw: unknown, i: number): WalletTxRow {
     currency: str(c.currency) || "THB",
     dateLabel: dateLabel(ts),
     id: `conv-${c.conversion_id ?? c._id ?? i}`,
+    identifiers: resolveConversionIdentifiers(c),
     info: earnInfo.info,
     infoIsOrderId: earnInfo.infoIsOrderId,
     infoIsStatusFallback: earnInfo.infoIsStatusFallback,
@@ -269,6 +306,7 @@ function mapWithdraw(raw: unknown, i: number): WalletTxRow {
     currency: str(w.currency) || "THB",
     dateLabel: dateLabel(ts),
     id: `wd-${w._id ?? i}`,
+    identifiers: [],
     info: isBank ? "Bank transfer" : "Crypto wallet",
     infoIsOrderId: false,
     infoIsStatusFallback: true,

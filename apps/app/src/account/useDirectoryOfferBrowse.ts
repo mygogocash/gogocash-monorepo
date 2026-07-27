@@ -39,8 +39,14 @@ export function useDirectoryOfferBrowse(enabled: boolean) {
     retry: false,
   });
 
+  const retry = () => {
+    void browseQuery.refetch();
+  };
+
   if (!enabled) {
     return {
+      error: null as Error | null,
+      retry,
       status: "idle" as const,
       stores: null as readonly BrandDirectoryStore[] | null,
     };
@@ -48,6 +54,8 @@ export function useDirectoryOfferBrowse(enabled: boolean) {
 
   if (browseQuery.isPending) {
     return {
+      error: null as Error | null,
+      retry,
       status: "loading" as const,
       stores: null as readonly BrandDirectoryStore[] | null,
     };
@@ -55,12 +63,16 @@ export function useDirectoryOfferBrowse(enabled: boolean) {
 
   if (browseQuery.isError || !isOfferListResponse(browseQuery.data)) {
     return {
+      error: browseQuery.error ?? new Error("Failed to load brands"),
+      retry,
       status: "error" as const,
       stores: [] as readonly BrandDirectoryStore[],
     };
   }
 
   return {
+    error: null as Error | null,
+    retry,
     status: "ready" as const,
     stores: mapCatalogBrandsToDirectoryStores(
       filterCatalogItemsByRegion(mapOffersToCatalogBrands(browseQuery.data), region),

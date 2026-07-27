@@ -38,9 +38,9 @@ import {
 } from "@mobile/account/missingOrderResource";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
+import { useDirectoryOfferBrowse } from "@mobile/account/useDirectoryOfferBrowse";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
-import { mapOffersToCatalogBrands } from "@mobile/api/catalogMapper";
-import { isOfferListResponse } from "@mobile/api/catalogTypes";
+import { isUserProfileResponse } from "@mobile/api/profileTypes";
 import { getMobileEnv } from "@mobile/config/env";
 import { BirthDateField } from "@mobile/components/BirthDateField";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
@@ -192,33 +192,66 @@ function MissingOrdersFormPanel() {
   const queryClient = useQueryClient();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  const catalogResource = useCustomerAccountResource({
-    fixtureData: { data: [], limit: 80, page: 1, total: 0, totalPages: 0 },
-    resourceId: "brandCatalog",
-  });
+  // #1011 — do not reuse home brandCatalog page-1 (limit=20). Directory browse
+  // loads Active brands via CATEGORY_OFFER_BROWSE_LIMIT (80), same as All Brands.
+  const liveBackend = env.accountDataSource === "backend";
+  const browseResource = useDirectoryOfferBrowse(liveBackend);
   const profileResource = useCustomerAccountResource({
-    fixtureData: { id: MISSING_ORDERS_USER_ID },
+    fixtureData: { _id: MISSING_ORDERS_USER_ID, provider: "fixture" },
     resourceId: "profile",
   });
+  const profileUserId = useMemo(() => {
+    if (isUserProfileResponse(profileResource.data)) {
+      return profileResource.data._id.trim();
+    }
+    return liveBackend ? "" : MISSING_ORDERS_USER_ID;
+  }, [liveBackend, profileResource.data]);
   const shopOptions = useMemo(() => {
-    if (env.accountDataSource === "backend") {
-      return catalogResource.status === "ready" &&
-        isOfferListResponse(catalogResource.data)
-        ? mapOffersToCatalogBrands(catalogResource.data).map((brand) => ({
-            label: brand.name,
-            offerId: brand.id,
+    if (liveBackend) {
+      return browseResource.status === "ready" && browseResource.stores
+        ? browseResource.stores.map((store) => ({
+            label: store.brand,
+            offerId: store.id,
           }))
         : [];
     }
 
     return MISSING_ORDERS_SHOPS.map((label) => ({ label, offerId: "" }));
-  }, [catalogResource.data, catalogResource.status, env.accountDataSource]);
-  const catalogStateResource =
-    env.accountDataSource === "backend" &&
-    catalogResource.status === "ready" &&
-    shopOptions.length === 0
-      ? { ...catalogResource, data: null, status: "empty" as const }
-      : catalogResource;
+  }, [browseResource.status, browseResource.stores, liveBackend]);
+  const catalogStateResource = useMemo(() => {
+    const base = {
+      endpoint: "/offer",
+      retry: browseResource.retry,
+      source: env.accountDataSource,
+    };
+    if (liveBackend && browseResource.status === "ready" && shopOptions.length === 0) {
+      return { ...base, data: null, error: null, status: "empty" as const };
+    }
+    if (liveBackend && browseResource.status === "loading") {
+      return { ...base, data: null, error: null, status: "loading" as const };
+    }
+    if (liveBackend && browseResource.status === "error") {
+      return {
+        ...base,
+        data: null,
+        error: browseResource.error ?? new Error("Failed to load brands"),
+        status: "error" as const,
+      };
+    }
+    return {
+      ...base,
+      data: shopOptions,
+      error: null,
+      status: "ready" as const,
+    };
+  }, [
+    browseResource.error,
+    browseResource.retry,
+    browseResource.status,
+    env.accountDataSource,
+    liveBackend,
+    shopOptions,
+  ]);
   const [attachments, setAttachments] = useState<readonly MissingOrderImage[]>(
     [],
   );
@@ -253,13 +286,7 @@ function MissingOrdersFormPanel() {
     }
 
     if (env.accountDataSource === "backend") {
-      const profileUserId =
-        profileResource.data &&
-        typeof profileResource.data === "object" &&
-        "id" in profileResource.data &&
-        typeof profileResource.data.id === "string"
-          ? profileResource.data.id.trim()
-          : "";
+      // #1012 — GET /user/profile returns `_id`, not `id`.
       if (
         !profileUserId ||
         !shop.trim() ||
@@ -378,14 +405,8 @@ function MissingOrdersFormPanel() {
             helper={accountSection.fields[0].helper}
             label={accountSection.fields[0].label}
             userId={
-              profileResource.data &&
-              typeof profileResource.data === "object" &&
-              "id" in profileResource.data &&
-              typeof profileResource.data.id === "string"
-                ? profileResource.data.id
-                : env.accountDataSource === "backend"
-                  ? "Unavailable"
-                  : MISSING_ORDERS_USER_ID
+              profileUserId ||
+              (liveBackend ? "Unavailable" : MISSING_ORDERS_USER_ID)
             }
           />
         </MissingOrdersFormSection>

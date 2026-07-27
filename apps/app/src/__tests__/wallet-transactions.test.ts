@@ -82,10 +82,10 @@ describe("resolveConversionProductTitle / resolveEarnInfo (#991)", () => {
     });
   });
 
-  it("resolveEarnInfo > given only an order id > then surfaces it as Order ID info", () => {
+  it("resolveEarnInfo > given only an order id > then leaves info empty for identifier slots (#1019)", () => {
     expect(resolveEarnInfo({ adv_sub1: "QXK680118", adv_sub2: "TH" }, "pending")).toEqual({
-      info: "QXK680118",
-      infoIsOrderId: true,
+      info: "",
+      infoIsOrderId: false,
       infoIsStatusFallback: false,
     });
   });
@@ -131,9 +131,11 @@ describe("mapListCheckToWalletTxRows", () => {
       currency: "THB",
       status: "success",
       statusLabel: "Success",
-      info: "Cashback confirmed",
+      // conversion_id present → identifier slot; status prose only when no IDs (#1019).
+      info: "",
       infoIsOrderId: false,
-      infoIsStatusFallback: true,
+      infoIsStatusFallback: false,
+      identifiers: [{ title: "Conversion ID", value: "1" }],
     });
     expect(row.dateLabel).toContain("2026");
     expect(row.id).toBe("conv-1");
@@ -171,7 +173,7 @@ describe("mapListCheckToWalletTxRows", () => {
     });
   });
 
-  it("maps earn with merchant order code as Order ID info", () => {
+  it("maps earn with merchant order code into labeled identifier slots (#1019)", () => {
     const [row] = mapListCheckToWalletTxRows({
       allConversions: [
         conv({
@@ -185,9 +187,13 @@ describe("mapListCheckToWalletTxRows", () => {
     });
     expect(row).toMatchObject({
       brand: "Klook Travel",
-      info: "QXK680118",
-      infoIsOrderId: true,
+      info: "",
+      infoIsOrderId: false,
       infoIsStatusFallback: false,
+      identifiers: [
+        { title: "Conversion ID", value: "1" },
+        { title: "Order ID", value: "QXK680118" },
+      ],
     });
   });
 

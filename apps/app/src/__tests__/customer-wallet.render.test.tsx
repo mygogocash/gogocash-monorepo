@@ -17,6 +17,7 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+import { ToastProvider } from "@mobile/components/Toast";
 import { CustomerWalletScreen } from "@mobile/screens/CustomerWalletScreen";
 
 // Wave B (B3) per-screen UX adoption for the cashback WALLET dashboard. RENDER suite:
@@ -45,8 +46,8 @@ function renderScreen() {
     createElement(
       QueryClientProvider,
       { client: queryClient },
-      createElement(CustomerWalletScreen)
-    )
+      createElement(ToastProvider, null, createElement(CustomerWalletScreen)),
+    ),
   );
 }
 
