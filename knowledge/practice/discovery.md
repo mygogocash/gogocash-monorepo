@@ -3,19 +3,20 @@ type: Directive
 title: Continuous discovery
 description: What to check before building anything. Real API responses or it didn't happen.
 tags: [audience:internal, practice]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Continuous discovery
 
-Before building any feature or refactor:
+Before building any feature or refactor, execute this discovery process:
 
-1. **Industry specs audit** — verify current framework guidelines. Confirm we
-   are not using deprecated APIs or obsolete patterns.
-2. **Workspace and dependency scan** — check existing conventions, installed
-   packages, and utility modules. Do not reinvent a wheel that is already
+1. **Industry specs & best practices audit** — verify current ecosystem and
+   framework guidelines. Ensure we are not using deprecated APIs or obsolete
+   patterns.
+2. **Workspace & dependency scan** — check existing code conventions, installed
+   packages, and shared utility modules. Do not reinvent a wheel that is already
    installed.
-3. **Real API truth** — ditch mock state when testing integration flows.
+3. **Real API truth** — ditch fake mock state when testing integration flows.
    **Real API responses or it didn't happen.**
 
 ## Why step 3 is load-bearing here

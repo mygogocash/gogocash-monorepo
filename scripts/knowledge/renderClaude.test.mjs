@@ -35,6 +35,7 @@ describe('renderClaudeMd', () => {
     const out = renderClaudeMd(concepts);
     assert.match(out, /DO NOT EDIT/);
     assert.match(out, /knowledge\/practice/);
+    assert.match(out, /Superpower & Credit-Optimized Edition/);
   });
 
   it('inlines full concept bodies, not just descriptions', () => {

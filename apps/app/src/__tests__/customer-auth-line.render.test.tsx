@@ -72,6 +72,7 @@ vi.mock("@mobile/auth/lineLogin", () => ({
 
 import { ToastProvider } from "@mobile/components/Toast";
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
+import { resetPendingAgeAttestationForTests } from "@mobile/auth/pendingAgeAttestation";
 
 function renderLogin() {
   return render(
@@ -83,12 +84,21 @@ function renderLogin() {
   );
 }
 
+function attestAge() {
+  fireEvent.click(
+    screen.getByRole("checkbox", {
+      name: "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.",
+    }),
+  );
+}
+
 describe("CustomerAuthScreen — LINE platform guard", () => {
   beforeEach(() => {
     platformState.OS = "web";
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
     vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api-staging.gogocash.co");
     vi.stubEnv("EXPO_PUBLIC_LIFF_ID", "");
+    resetPendingAgeAttestationForTests();
     isLineLoginConfigured.mockClear();
     requestLineLogin.mockReset();
     exchangeLineAuth.mockReset();
@@ -98,13 +108,24 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
+    resetPendingAgeAttestationForTests();
     platformState.OS = "web";
   });
 
-  it("native > tapping LINE > opens the Expo-web browser handoff URL", async () => {
+  it("login > without age attestation > LINE stays disabled", () => {
+    renderLogin();
+    const line = screen.getByRole("button", { name: "LINE" });
+    expect(line.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(line);
+    expect(requestLineLogin).not.toHaveBeenCalled();
+    expect(openURL).not.toHaveBeenCalled();
+  });
+
+  it("native > tapping LINE after age > opens the Expo-web browser handoff URL", async () => {
     platformState.OS = "android";
 
     renderLogin();
+    attestAge();
     fireEvent.click(screen.getByRole("button", { name: "LINE" }));
 
     await waitFor(() => {
@@ -118,6 +139,7 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
 
   it("web > given no LIFF id > reports Coming soon and does not start LINE login", async () => {
     renderLogin();
+    attestAge();
     fireEvent.click(screen.getByRole("button", { name: "LINE" }));
 
     await waitFor(() => {
@@ -127,15 +149,32 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
     expect(requestLineLogin).not.toHaveBeenCalled();
   });
 
-  it("web > given the staging LIFF id > starts LINE login", async () => {
+  it("web > given the staging LIFF id > starts LINE login and exchanges with age attestation", async () => {
     vi.stubEnv("EXPO_PUBLIC_LIFF_ID", "2008237916-KY5oR5mW");
-    requestLineLogin.mockImplementation(() => new Promise(() => {}));
+    requestLineLogin.mockResolvedValue({
+      accessToken: "line-access-token",
+      profile: { userId: "line-user" },
+    });
+    exchangeLineAuth.mockResolvedValue({
+      access_token: "line-session",
+      provider: "line",
+    });
 
     renderLogin();
+    attestAge();
     fireEvent.click(screen.getByRole("button", { name: "LINE" }));
 
     await waitFor(() => {
       expect(requestLineLogin).toHaveBeenCalledOnce();
+    });
+    await waitFor(() => {
+      expect(exchangeLineAuth).toHaveBeenCalledWith({
+        accessToken: "line-access-token",
+        ageAttested: true,
+        apiUrl: "https://api-staging.gogocash.co",
+        country: "TH",
+        profile: { userId: "line-user" },
+      });
     });
     expect(isLineLoginConfigured).toHaveBeenCalledOnce();
     expect(screen.queryByText("Coming soon")).toBeNull();
@@ -158,6 +197,7 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
       );
 
       renderLogin();
+      attestAge();
       fireEvent.click(screen.getByRole("button", { name: "LINE" }));
 
       await waitFor(() => {

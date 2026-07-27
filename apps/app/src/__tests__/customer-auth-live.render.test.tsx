@@ -121,7 +121,8 @@ function enterPhoneAndConsent(options?: { attestAge?: boolean }) {
 }
 
 function submitPhone() {
-  enterPhoneAndConsent();
+  // /login phone is the create-account path — age attestation is required.
+  enterPhoneAndConsent({ attestAge: true });
   fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 }
 
@@ -193,14 +194,12 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     submitPhone();
 
     // Live mode must request a real OTP (leading trunk 0 stripped for E164)
-    // before showing the code-entry step.
+    // before showing the code-entry step. Eligibility is not a pre-SMS gate —
+    // /login phone creates accounts for unknown numbers.
     await waitFor(() => {
-      expect(checkPhoneLoginEligibility).toHaveBeenCalledWith({
-        apiUrl: "https://api-staging.gogocash.co",
-        phoneE164: "+66812346789",
-      });
       expect(sendPhoneOtp).toHaveBeenCalledWith("+66812346789");
     });
+    expect(checkPhoneLoginEligibility).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(screen.getByLabelText("Verification code")).toBeTruthy();
     });
@@ -208,67 +207,52 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     expect(readStoredSession()).toBeNull();
   });
 
-  it("#325 > login with an unlinked phone > sends no SMS and shows an actionable original-method message", async () => {
+  it("login > unknown phone with age attestation > sends OTP and registers the verified token", async () => {
     checkPhoneLoginEligibility.mockResolvedValue(false);
+    const confirmation = { confirm: vi.fn() };
+    sendPhoneOtp.mockResolvedValue(confirmation);
+    confirmPhoneOtp.mockResolvedValue({ idToken: "new-phone-id-token" });
+    exchangeFirebaseIdToken.mockResolvedValue({
+      access_token: "new-phone-session",
+      provider: "phone",
+      is_new_user: true,
+      auth_flow: "register",
+    });
 
     render(createElement(CustomerAuthScreen, { mode: "login" }));
     submitPhone();
 
     await waitFor(() => {
-      expect(
-        screen.getByText(
-          "We can't sign you in with this phone number yet. Sign in with the method you used when creating your account, then link your phone from Profile > Verify Phone.",
-        ),
-      ).toBeTruthy();
+      expect(sendPhoneOtp).toHaveBeenCalledWith("+66812346789");
     });
-    expect(sendPhoneOtp).not.toHaveBeenCalled();
-    expect(screen.queryByLabelText("Verification code")).toBeNull();
-  });
+    expect(checkPhoneLoginEligibility).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Verification code")).toBeTruthy();
 
-  it("#325 > eligibility request fails > sends no SMS, keeps the phone step, and records the failing step", async () => {
-    checkPhoneLoginEligibility.mockRejectedValue(
-      new Error("network unavailable"),
-    );
-
-    render(createElement(CustomerAuthScreen, { mode: "login" }));
-    submitPhone();
+    fireEvent.change(screen.getByLabelText("Verification code"), {
+      target: { value: "654321" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
 
     await waitFor(() => {
-      expect(
-        screen.getByText("Could not complete your request. Please try again."),
-      ).toBeTruthy();
+      expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
+        ageAttested: true,
+        apiUrl: "https://api-staging.gogocash.co",
+        country: "TH",
+        idToken: "new-phone-id-token",
+        intent: "register",
+      });
     });
-    expect(sendPhoneOtp).not.toHaveBeenCalled();
-    expect(screen.queryByLabelText("Verification code")).toBeNull();
-    expect(captureHandledException).toHaveBeenCalledWith(
-      expect.any(Error),
-      expect.objectContaining({
-        feature: "phone-otp-login",
-        step: "eligibility",
-      }),
-    );
+    await waitFor(() => {
+      expect(readStoredSession()?.access_token).toBe("new-phone-session");
+    });
   });
 
-  it("#325 > eligibility is rate-limited > shows wait guidance and blocks another request", async () => {
-    checkPhoneLoginEligibility.mockRejectedValue(
-      Object.assign(new Error("rate limited"), {
-        code: "auth/too-many-requests",
-      }),
-    );
-
+  it("login mode > without age attestation > Sign in stays disabled", () => {
     render(createElement(CustomerAuthScreen, { mode: "login" }));
     enterPhoneAndConsent();
     const submitButton = screen.getByRole("button", { name: "Sign in" });
-    fireEvent.click(submitButton);
-
-    await waitFor(() => {
-      expect(
-        screen.getByText("Too many attempts. Please try again later."),
-      ).toBeTruthy();
-    });
     expectButtonDisabled(submitButton, true);
     fireEvent.click(submitButton);
-    expect(checkPhoneLoginEligibility).toHaveBeenCalledTimes(1);
     expect(sendPhoneOtp).not.toHaveBeenCalled();
   });
 
@@ -328,7 +312,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     );
 
     render(createElement(CustomerAuthScreen, { mode: "login" }));
-    enterPhoneAndConsent();
+    enterPhoneAndConsent({ attestAge: true });
     const submitButton = screen.getByRole("button", { name: "Sign in" });
 
     fireEvent.click(submitButton);
@@ -337,7 +321,6 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     await waitFor(() => {
       expect(sendPhoneOtp).toHaveBeenCalledTimes(1);
     });
-    expect(checkPhoneLoginEligibility).toHaveBeenCalledTimes(1);
     expectButtonDisabled(submitButton, true);
 
     await act(async () => {
@@ -361,7 +344,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     });
 
     render(createElement(CustomerAuthScreen, { mode: "login" }));
-    enterPhoneAndConsent();
+    enterPhoneAndConsent({ attestAge: true });
     const phoneInput = screen.getByPlaceholderText("Phone Number");
     const countryButton = screen.getByRole("button", { name: "Shopping in…" });
     const emailSwitch = screen.getByRole("button", {
@@ -426,7 +409,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     exchangeFirebaseIdToken.mockResolvedValue({ access_token: "social-token" });
 
     render(createElement(CustomerAuthScreen, { mode: "login" }));
-    enterPhoneAndConsent();
+    enterPhoneAndConsent({ attestAge: true });
     const phoneInput = screen.getByPlaceholderText("Phone Number");
     const submitButton = screen.getByRole("button", { name: "Sign in" });
     const emailSwitch = screen.getByRole("button", {
@@ -536,10 +519,11 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     });
     await waitFor(() => {
       expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
+        ageAttested: true,
         apiUrl: "https://api-staging.gogocash.co",
         country: "TH",
         idToken: "firebase-id-token",
-        intent: "login",
+        intent: "register",
       });
     });
     await waitFor(() => {

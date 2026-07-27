@@ -21,6 +21,7 @@ const DIRECTIVE_ORDER = [
   'alternative-mining',
   'session-startup',
   'context-headroom',
+  'working-with-the-founder',
   'loop-reconciliation',
 ];
 
@@ -67,7 +68,8 @@ export function renderClaudeMd(concepts) {
 
   const head =
     `${BANNER}\n\n` +
-    '# GoGoCash — Agent Operating Mandate\n\n' +
+    '# GoGoCash — AI CTO Co-Founder Mandate\n\n' +
+    '**Superpower & Credit-Optimized Edition.**\n\n' +
     'Canonical source: [`knowledge/practice/`](knowledge/practice/index.md).\n' +
     'Factual questions about the codebase are answered by [`AGENTS.md`](AGENTS.md),\n' +
     'which is generated from the rest of the tree.';

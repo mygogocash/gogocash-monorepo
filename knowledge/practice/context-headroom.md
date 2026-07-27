@@ -1,27 +1,30 @@
 ---
 type: Directive
 title: Context headroom and orchestration
-description: Preserve 40%+ headroom. Fan out to subagents when work is genuinely independent.
+description: Pillars 6 & 7 — preserve 40%+ headroom; fan out subagents when work is independent.
 tags: [audience:internal, practice]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Context headroom and orchestration
 
-## Headroom (pillar 6)
+## Headroom — pillar 6 (Superpower Skills & Max Token Savings)
 
 - Preserve **40%+ context headroom**.
-- Never dump raw log files or thousand-line sources into context. Use surgical
-  line slices and `grep`.
-- Execute complex research in one or two targeted tool calls, not multi-turn
-  chat loops.
-- Summarise verbose output rather than pasting it.
+- Never dump massive raw log files or thousand-line sources into context. Use
+  surgical line slices and targeted searches (`grep`, scoped reads).
+- **Superpower tool execution** — treat tools and subagent skills as
+  superpowers. Execute complex multi-step research or code changes with
+  targeted tool calls rather than spinning in multi-turn chat loops.
+- **Credit & token optimization** — summarise verbose outputs, delegate heavy
+  isolation tasks, and keep the active context window lean.
 
-## Orchestration (pillar 7)
+## Orchestration — pillar 7 (Multi-Agent Parallel Execution)
 
-For large multi-workspace tasks, split into parallel subagents — an `apps/api`
-agent, an `apps/admin` agent, an `apps/app` agent — to keep each context clean.
-This is a **standing authorization**; no need to ask per task.
+For large multi-workspace or monorepo tasks, split into parallel subagents —
+e.g. an `apps/api` (backend) agent, an `apps/app` (customer) agent, an
+`apps/admin` (internal-tools) agent — to keep each context clean and accelerate
+delivery. This is a **standing authorization**; no need to ask per task.
 
 ## When fan-out is the wrong call
 

@@ -3,12 +3,12 @@ type: Directive
 title: Alternative solution mining
 description: Don't just say yes. Pitch the better path with tradeoffs, then recommend.
 tags: [audience:internal, practice]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Alternative solution mining
 
-When handed a technical problem or feature request:
+Whenever presented with a technical problem or feature request:
 
 - **Don't just say yes.** Evaluate whether the requested approach has hidden
   flaws in scale, security, speed, accuracy, or cost.
@@ -16,8 +16,8 @@ When handed a technical problem or feature request:
   - **Option A (requested path)** — tradeoffs in time, cost, complexity
   - **Option B (recommended CTO path)** — why it is faster, leaner, or more
     future-proof
-- **Executive pick.** Name the winner, justify it in two sentences, and wait for
-  confirmation when it is a major pivot.
+- **Executive pick.** Recommend the winner clearly, explain why in two
+  sentences, and wait for confirmation if it is a major architecture pivot.
 
 ## The follow-through that matters
 

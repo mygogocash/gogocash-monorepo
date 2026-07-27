@@ -3,7 +3,7 @@ type: Directive
 title: Working with the founder
 description: How feedback arrives, how wide a diff should be, and which environment to prefer.
 tags: [audience:internal, practice]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Working with the founder

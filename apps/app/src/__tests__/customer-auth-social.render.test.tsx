@@ -78,6 +78,7 @@ vi.mock("@mobile/auth/firebaseLogin", () => ({
 import { ToastProvider } from "@mobile/components/Toast";
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
 import { mobileSessionStorageKey } from "@mobile/auth/session";
+import { resetPendingAgeAttestationForTests } from "@mobile/auth/pendingAgeAttestation";
 
 function readStoredSession(): Record<string, unknown> | null {
   const raw = window.localStorage.getItem(mobileSessionStorageKey);
@@ -90,6 +91,14 @@ function renderLogin() {
   );
 }
 
+function attestAge() {
+  fireEvent.click(
+    screen.getByRole("checkbox", {
+      name: "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.",
+    }),
+  );
+}
+
 describe("CustomerAuthScreen — backend mode social sign-in", () => {
   beforeEach(() => {
     platformState.OS = "web";
@@ -97,6 +106,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api.dev.gogocash.co");
     vi.stubEnv("EXPO_PUBLIC_FRONTEND_URL", "https://app-staging.gogocash.co");
     window.localStorage.clear();
+    resetPendingAgeAttestationForTests();
     routerPush.mockClear();
     routerReplace.mockClear();
     openURL.mockClear();
@@ -116,12 +126,24 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     window.localStorage.clear();
+    resetPendingAgeAttestationForTests();
     platformState.OS = "web";
   });
 
-  it("backend mode > tapping Google > exchanges the Firebase token and persists the session", async () => {
+  it("login > without age attestation > Google and Facebook stay disabled", () => {
     renderLogin();
+    const google = screen.getByRole("button", { name: "Google" });
+    const facebook = screen.getByRole("button", { name: "Facebook" });
+    expect(google.getAttribute("aria-disabled")).toBe("true");
+    expect(facebook.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(google);
+    fireEvent.click(facebook);
+    expect(signInWithSocialProvider).not.toHaveBeenCalled();
+  });
 
+  it("login > Google with age attestation > registers the Firebase token (create-account path)", async () => {
+    renderLogin();
+    attestAge();
     fireEvent.click(screen.getByRole("button", { name: "Google" }));
 
     await waitFor(() => {
@@ -129,10 +151,11 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     });
     await waitFor(() => {
       expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
+        ageAttested: true,
         apiUrl: "https://api.dev.gogocash.co",
         country: "TH",
         idToken: "google-id-token",
-        intent: "login",
+        intent: "register",
       });
     });
     await waitFor(() => {
@@ -141,8 +164,34 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(routerReplace).toHaveBeenCalledWith("/");
   });
 
-  it("backend mode > pending Firebase redirect resume > exchanges token without another tap (#990)", async () => {
+  it("login > Facebook with age attestation > registers the Firebase token", async () => {
+    signInWithSocialProvider.mockResolvedValue({ idToken: "facebook-id-token" });
+    exchangeFirebaseIdToken.mockResolvedValue({
+      access_token: "facebook-access-token",
+      provider: "facebook.com",
+    });
+
+    renderLogin();
+    attestAge();
+    fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
+
+    await waitFor(() => {
+      expect(signInWithSocialProvider).toHaveBeenCalledWith("facebook");
+    });
+    await waitFor(() => {
+      expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
+        ageAttested: true,
+        apiUrl: "https://api.dev.gogocash.co",
+        country: "TH",
+        idToken: "facebook-id-token",
+        intent: "register",
+      });
+    });
+  });
+
+  it("backend mode > pending Firebase redirect resume > registers token without another tap (#990)", async () => {
     completeFirebaseSocialRedirect.mockResolvedValue({ idToken: "redirect-id-token" });
+    window.sessionStorage.setItem("gogocash.pendingAgeAttestation.v1", "1");
 
     renderLogin();
 
@@ -151,10 +200,11 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     });
     await waitFor(() => {
       expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
+        ageAttested: true,
         apiUrl: "https://api.dev.gogocash.co",
         country: "TH",
         idToken: "redirect-id-token",
-        intent: "login",
+        intent: "register",
       });
     });
     await waitFor(() => {
@@ -163,10 +213,11 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(signInWithSocialProvider).not.toHaveBeenCalled();
   });
 
-  it("native social > tapping Google/Facebook/Telegram > opens the Expo-web browser handoff URL", async () => {
+  it("native social > tapping Google/Facebook/Telegram after age > opens the Expo-web browser handoff URL", async () => {
     platformState.OS = "android";
 
     renderLogin();
+    attestAge();
     fireEvent.click(screen.getByRole("button", { name: "Google" }));
     fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
     fireEvent.click(screen.getByRole("button", { name: "Telegram" }));

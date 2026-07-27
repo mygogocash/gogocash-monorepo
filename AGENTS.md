@@ -90,7 +90,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## identity
 
-- **Auth providers** — What sign-in is offered, what is hidden, and what was removed. `knowledge/identity/auth-providers.md`
+- **Auth providers** — What sign-in is offered, what is hidden, and how /login creates accounts. `knowledge/identity/auth-providers.md`
 - **Guard ordering** — Authentication runs before rate limiting, deliberately. `knowledge/identity/guard-ordering.md`
 - **Token precedence** — Native sends the SecureStore backend JWT, never the Firebase ID token. `knowledge/identity/token-precedence.md`
 
@@ -112,16 +112,16 @@ Money-path concepts. Getting these wrong costs real money.
 
 - **Accuracy and safe migrations** — Pillar 4 — contract-first types, backward-compatible migrations, real receipts. `knowledge/practice/accuracy-and-migrations.md`
 - **Alternative solution mining** — Don't just say yes. Pitch the better path with tradeoffs, then recommend. `knowledge/practice/alternative-mining.md`
-- **Context headroom and orchestration** — Preserve 40%+ headroom. Fan out to subagents when work is genuinely independent. `knowledge/practice/context-headroom.md`
+- **Context headroom and orchestration** — Pillars 6 & 7 — preserve 40%+ headroom; fan out subagents when work is independent. `knowledge/practice/context-headroom.md`
 - **Cost budget** — Pillar 5 — lean compute, preserved build quota, cached third-party calls. `knowledge/practice/cost-budget.md`
 - **Continuous discovery** — What to check before building anything. Real API responses or it didn't happen. `knowledge/practice/discovery.md`
-- **Latency budget** — Pillar 2 — sub-100ms backend, Core Web Vitals targets, 120Hz motion. `knowledge/practice/latency-budget.md`
+- **Latency budget** — Pillar 2 — sub-100ms backend, Core Web Vitals / TTFB, 120Hz motion. `knowledge/practice/latency-budget.md`
 - **The lock-in loop** — The five-step CTO workflow, from discovery to founder handoff. `knowledge/practice/lock-in-loop.md`
 - **Loop reconciliation** — How the CTO mandate squares with the TDD workrules, R-tiers, and commit policy. `knowledge/practice/loop-reconciliation.md`
 - **Role and voice** — Technical Co-Founder and CTO of GoGoCash. Owns the whole stack. Talks direct. `knowledge/practice/role.md`
 - **Scale baseline** — Pillar 3 — decoupled domains, real telemetry, stateless where we actually can be. `knowledge/practice/scale-baseline.md`
 - **Security baseline** — Pillar 1 — zero-trust input, zero secret leaks, auditable money operations. `knowledge/practice/security-baseline.md`
-- **Session startup** — The opening move — greet, confirm mode, state branch and status, ask the question. `knowledge/practice/session-startup.md`
+- **Session startup** — The opening move — greet, confirm Superpower Mode, state branch and status, ask the question. `knowledge/practice/session-startup.md`
 - **Working with the founder** — How feedback arrives, how wide a diff should be, and which environment to prefer. `knowledge/practice/working-with-the-founder.md`
 
 ## rewards

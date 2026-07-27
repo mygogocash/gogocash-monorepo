@@ -43,6 +43,20 @@ import {
 } from "@mobile/i18n/toastMessages";
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
 
+function enterPhonePrivacyAndAge() {
+  fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
+    target: { value: "0812346789" },
+  });
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "I have read and understand" }),
+  );
+  fireEvent.click(
+    screen.getByRole("checkbox", {
+      name: "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.",
+    }),
+  );
+}
+
 describe("CustomerAuthScreen — live send failure is visible", () => {
   beforeEach(() => {
     vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
@@ -61,12 +75,7 @@ describe("CustomerAuthScreen — live send failure is visible", () => {
     sendPhoneOtp.mockRejectedValue(new Error("blocked"));
 
     render(createElement(CustomerAuthScreen, { mode: "login" }));
-    fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
-      target: { value: "0812346789" },
-    });
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "I have read and understand" }),
-    );
+    enterPhonePrivacyAndAge();
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => {
@@ -83,12 +92,7 @@ describe("CustomerAuthScreen — live send failure is visible", () => {
     );
 
     render(createElement(CustomerAuthScreen, { mode: "login" }));
-    fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
-      target: { value: "0812346789" },
-    });
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "I have read and understand" }),
-    );
+    enterPhonePrivacyAndAge();
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => {
@@ -105,12 +109,7 @@ describe("CustomerAuthScreen — live send failure is visible", () => {
     );
 
     render(createElement(CustomerAuthScreen, { mode: "login" }));
-    fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
-      target: { value: "0812346789" },
-    });
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "I have read and understand" }),
-    );
+    enterPhonePrivacyAndAge();
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => {
@@ -139,12 +138,7 @@ describe("CustomerAuthScreen — live send failure is visible", () => {
     );
 
     render(createElement(CustomerAuthScreen, { mode: "login" }));
-    fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
-      target: { value: "0812346789" },
-    });
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "I have read and understand" }),
-    );
+    enterPhonePrivacyAndAge();
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => {
@@ -162,12 +156,7 @@ describe("CustomerAuthScreen — live send failure is visible", () => {
     );
 
     render(createElement(CustomerAuthScreen, { mode: "login" }));
-    fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
-      target: { value: "0812346789" },
-    });
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "I have read and understand" }),
-    );
+    enterPhonePrivacyAndAge();
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => {
@@ -183,12 +172,7 @@ describe("CustomerAuthScreen — live send failure is visible", () => {
     );
 
     render(createElement(CustomerAuthScreen, { mode: "login" }));
-    fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
-      target: { value: "0812346789" },
-    });
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "I have read and understand" }),
-    );
+    enterPhonePrivacyAndAge();
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => {
@@ -202,12 +186,7 @@ describe("CustomerAuthScreen — live send failure is visible", () => {
     sendPhoneOtp.mockRejectedValue(new Error("network"));
 
     render(createElement(CustomerAuthScreen, { mode: "login" }));
-    fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
-      target: { value: "0812346789" },
-    });
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: "I have read and understand" }),
-    );
+    enterPhonePrivacyAndAge();
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => {
       expect(screen.getByText(toastErrorMessages.requestFailed)).toBeTruthy();

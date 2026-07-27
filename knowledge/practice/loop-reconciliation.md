@@ -3,7 +3,7 @@ type: Directive
 title: Loop reconciliation
 description: How the CTO mandate squares with the TDD workrules, R-tiers, and commit policy.
 tags: [audience:internal, practice]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Loop reconciliation
@@ -13,10 +13,10 @@ loop at different zoom levels. Where they appear to differ, resolve as follows.
 
 | Apparent conflict | Resolution |
 | --- | --- |
-| COOK before VERIFY looks like test-after | Red → Green → Refactor runs **inside** COOK. VERIFY is the founder-facing receipt. |
+| COOK (SUPERPOWER MODE) before VERIFY looks like test-after | Red → Green → Refactor runs **inside** COOK. VERIFY is the founder-facing receipt. |
 | "Proof required" vs "verify before done" | Same rule. *"Should work now"* stays banned. Show the output. |
 | Pillar 7 vs "don't spawn agents unless asked" | Pillar 7 **is** the standing ask. Fan out freely, one workspace per agent. |
-| High energy vs reversibility gates | R0/R1/R2 still bind. Tone is not a licence. |
+| High energy / Superpower Mode vs reversibility gates | R0/R1/R2 still bind. Tone is not a licence. |
 
 ## Reversibility still applies
 

@@ -257,12 +257,17 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const [phoneFocused, setPhoneFocused] = useState(false);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
   const [ageAttested, setAgeAttested] = useState(() =>
-    mode === "register" ? peekPendingAgeAttestation() : false,
+    mode === "register" || mode === "login"
+      ? peekPendingAgeAttestation()
+      : false,
   );
 
   // Hydrate attestation after OAuth full-page return (Firebase redirect / LINE).
   useEffect(() => {
-    if (mode === "register" && peekPendingAgeAttestation()) {
+    if (
+      (mode === "register" || mode === "login") &&
+      peekPendingAgeAttestation()
+    ) {
       setAgeAttested(true);
     }
   }, [mode]);
@@ -431,13 +436,21 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const phoneOtpOperationBusy = otpSendBusy || otpSubmitBusy;
   const authOperationBusy =
     phoneOtpOperationBusy || emailBusy || socialBusyProviderId !== null;
-  // Terms §3.1 — Thai majority attestation for new accounts only.
-  const requiresAgeAttestation = mode === "register" || emailMode === "signup";
+  // Terms §3.1 — Thai majority attestation for new accounts.
+  // /login is the create-account surface (register CTA disabled for launch):
+  // phone + social (Google/Facebook/LINE/Telegram) all mint accounts here.
+  // Linking a second method later is Profile-side — do not block signup.
+  // Email password sign-in keeps the existing-user path (age only for signup).
+  const isCreateAccountSurface = mode === "login" || mode === "register";
+  const requiresAgeAttestation =
+    mode === "register" ||
+    emailMode === "signup" ||
+    (mode === "login" && authPhase === "phone");
   const ageGateSatisfied = !requiresAgeAttestation || ageAttested;
   const canSubmitPhone =
     !authOperationBusy &&
     canAttemptPhoneOtpSend({
-      ageAttested: mode === "register" ? ageAttested : true,
+      ageAttested,
       cooldownSecondsRemaining: sendCooldownSeconds,
       privacyAccepted,
       phoneDigitCount: phoneDigits.length,
@@ -560,25 +573,11 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       setOtpSendBusy(true);
       setSendError(null);
       void (async () => {
-        let step: "eligibility" | "send" = "eligibility";
+        const step = "send";
         try {
-          if (mode === "login") {
-            const { checkPhoneLoginEligibility } = await import(
-              "@mobile/auth/phoneLoginEligibility"
-            );
-            const eligible = await checkPhoneLoginEligibility({
-              apiUrl: env.apiUrl,
-              phoneE164: attemptSnapshot.phoneE164,
-            });
-            if (!eligible) {
-              setSendError("unlinked-phone");
-              emitLoginFailed("phone", "unlinked-phone");
-              haptics.error();
-              return;
-            }
-          }
-
-          step = "send";
+          // Login and register both send OTP for unknown phones — /login is the
+          // create-account path (register CTA disabled for launch). Existing
+          // linked numbers still resolve to login via POST /auth/register.
           const confirmation = await sendPhoneOtpWithRecaptcha(
             attemptSnapshot.phoneE164
           );
@@ -720,17 +719,19 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
             step = "exchange";
             const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
+            // Phone OTP always hits /auth/register: creates when unknown, logs
+            // in when the number is already linked. Login endpoint rejects new
+            // phones with PHONE_LINK_REQUIRED.
             const phoneAgeAttested =
-              mode === "register" &&
-              (ageAttested || peekPendingAgeAttestation());
+              ageAttested || peekPendingAgeAttestation();
             session = await exchangeFirebaseIdToken({
               ...(phoneAgeAttested ? { ageAttested: true } : {}),
               apiUrl: getMobileEnv().apiUrl,
               country: attempt.countryCode,
               idToken,
-              intent: mode,
+              intent: "register",
             });
-            if (mode === "register") {
+            if (phoneAgeAttested) {
               consumePendingAgeAttestation();
             }
             pendingSessionRef.current = session;
@@ -972,7 +973,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       return;
     }
 
-    if (mode === "register" && !ageAttested) {
+    if (isCreateAccountSurface && !ageAttested) {
       return;
     }
 
@@ -1027,21 +1028,20 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             // our callback — warn Testers/non-testers before the redirect.
             toastCtx?.show(tc(LINE_DEVELOPING_CHANNEL_WARNING));
           }
-          if (mode === "register" && ageAttested) {
+          if (isCreateAccountSurface && ageAttested) {
             setPendingAgeAttestation(true);
           }
+          const lineAgeAttested =
+            ageAttested || peekPendingAgeAttestation();
           const { accessToken, profile } = await requestLineLogin();
           const session = await exchangeLineAuth({
             accessToken,
-            ...(mode === "register" &&
-            (ageAttested || peekPendingAgeAttestation())
-              ? { ageAttested: true }
-              : {}),
+            ...(lineAgeAttested ? { ageAttested: true } : {}),
             apiUrl: env.apiUrl,
             country: selectedCountry.code,
             profile,
           });
-          if (mode === "register") {
+          if (lineAgeAttested) {
             consumePendingAgeAttestation();
           }
           await completeSocialSession(session);
@@ -1093,19 +1093,18 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
             return;
           }
-          if (mode === "register" && ageAttested) {
+          if (isCreateAccountSurface && ageAttested) {
             setPendingAgeAttestation(true);
           }
+          const telegramAgeAttested =
+            ageAttested || peekPendingAgeAttestation();
           const payload = await requestTelegramLogin(getTelegramBotId());
           const session = await exchangeTelegramAuth({
-            ...(mode === "register" &&
-            (ageAttested || peekPendingAgeAttestation())
-              ? { ageAttested: true }
-              : {}),
+            ...(telegramAgeAttested ? { ageAttested: true } : {}),
             apiUrl: env.apiUrl,
             payload,
           });
-          if (mode === "register") {
+          if (telegramAgeAttested) {
             consumePendingAgeAttestation();
           }
           await completeSocialSession(session);
@@ -1143,7 +1142,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     authOperationInFlightRef.current = true;
     setSocialBusyProviderId(provider.id);
     // Persist before Firebase redirect can wipe React state (#1009 review).
-    if (mode === "register" && ageAttested) {
+    if (isCreateAccountSurface && ageAttested) {
       setPendingAgeAttestation(true);
     }
     void (async () => {
@@ -1201,17 +1200,18 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         }
 
         const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
+        // Social always hits /auth/register on the create-account surface:
+        // unknown identities mint accounts; existing ones still log in.
+        const socialAgeAttested =
+          ageAttested || peekPendingAgeAttestation();
         const session = await exchangeFirebaseIdToken({
-          ...(mode === "register" &&
-          (ageAttested || peekPendingAgeAttestation())
-            ? { ageAttested: true }
-            : {}),
+          ...(socialAgeAttested ? { ageAttested: true } : {}),
           apiUrl: env.apiUrl,
           country: selectedCountry.code,
           idToken,
-          intent: mode,
+          intent: "register",
         });
-        if (mode === "register") {
+        if (socialAgeAttested) {
           consumePendingAgeAttestation();
         }
         await completeSocialSession(session);
@@ -1241,7 +1241,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   };
 
   const socialSignInDisabled =
-    authOperationBusy || (mode === "register" && !ageAttested);
+    authOperationBusy || (isCreateAccountSurface && !ageAttested);
 
   // #990 + nativeReturn handoff — MUST be one ordered effect.
   // Returning from Google to `/login?provider=google&nativeReturn=1` used to
@@ -1273,16 +1273,15 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
             // Redirect wiped React state — recover attestation from sessionStorage.
             const resumeAgeAttested =
-              mode === "register" &&
-              (ageAttested || peekPendingAgeAttestation());
+              ageAttested || peekPendingAgeAttestation();
             const session = await exchangeFirebaseIdToken({
               ...(resumeAgeAttested ? { ageAttested: true } : {}),
               apiUrl: env.apiUrl,
               country: selectedCountry.code,
               idToken: pending.idToken,
-              intent: mode,
+              intent: "register",
             });
-            if (mode === "register") {
+            if (resumeAgeAttested) {
               consumePendingAgeAttestation();
             }
             await completeSocialSession(session);
@@ -1307,6 +1306,14 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           (entry) => entry.id === requestedSocialProviderId,
         );
         if (!provider) {
+          return;
+        }
+        // Create-account surface requires age before auto-starting OAuth.
+        if (
+          isCreateAccountSurface &&
+          !ageAttested &&
+          !peekPendingAgeAttestation()
+        ) {
           return;
         }
         nativeReturnAutoStartedRef.current = true;
@@ -1371,7 +1378,8 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                     </MotionPressable>
   );
 
-  // Terms §3.1 Thai majority — register / email-signup only. No link required.
+  // Terms §3.1 Thai majority — required on create-account surfaces (login phone
+  // + social, register, email signup). Linking extra methods is Profile-side.
   const ageAttestationRow = requiresAgeAttestation ? (
                     <MotionPressable
                       accessibilityLabel={webAuthPage.ageAttestationLabel}

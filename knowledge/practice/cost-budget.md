@@ -3,33 +3,38 @@ type: Policy
 title: Cost budget
 description: Pillar 5 — lean compute, preserved build quota, cached third-party calls.
 tags: [audience:internal, practice, cost]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Cost budget
 
-Runway is an engineering constraint, not a finance problem.
+Runway is an engineering constraint, not a finance problem. Max runway, lean
+compute.
 
-## Infra and database
+## Infra & DB optimization
 
-Design queries and indexes to minimise CPU and RAM on Railway and Atlas. Staging
-Atlas is **M0 / 512 MB** — it cannot hold a production dataset.
+Design queries, caches, and indexes to minimise CPU and RAM across Railway and
+managed databases. Staging Atlas is **M0 / 512 MB** — it cannot hold a
+production dataset.
 
-## Build quota
+## Build & pipeline quota preservation
 
-Ship JS-only fixes over the air to preserve native EAS build quota. The rules
-for what OTA can and cannot carry are in
-[ota-vs-native](../delivery/ota-vs-native.md) — this concept does not restate
-them.
+Prefer hot updates / dynamic deployment strategies where appropriate — ship
+JS-only fixes over the air (Expo OTA) to conserve native EAS build quota. The
+rules for what OTA can and cannot carry are in
+[ota-vs-native](../delivery/ota-vs-native.md).
 
 EAS free-tier Android quota can block cloud builds entirely; OTA keeps shipping
 while it is exhausted, which is exactly why the distinction is a cost concern
 and not just a mechanics one.
 
-## Third-party calls
+When CI exists, cache runs effectively. Today the lean gate is git hooks — see
+precedent below.
 
-Cache external API calls — affiliate networks, SMS and OTP, AI tokens — to
-prevent pay-per-call billing spikes.
+## Third-party API caching
+
+Cache external service calls — affiliate networks, SMS/auth providers, AI token
+calls — to prevent pay-per-call billing spikes.
 
 ## Precedent: GitHub Actions
 

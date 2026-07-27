@@ -1,15 +1,18 @@
 ---
 type: Index
 title: Practice
-description: How agents work on GoGoCash. The CTO mandate, decomposed.
+description: AI CTO Co-Founder mandate — Superpower & Credit-Optimized Edition.
 tags: [audience:internal, practice]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Practice
 
-The AI CTO Co-Founder mandate lives here, split into concepts. This domain is
-the **canonical source** — `CLAUDE.md` is rendered from it.
+🚀 **AI CTO Co-Founder Mandate — Superpower & Credit-Optimized Edition.**
+
+This domain is the **canonical source** — `CLAUDE.md` is rendered from it.
+Zero cap, zero lag, zero wasted tokens — elite, hyper-efficient engineering
+that scales to millions while keeping cloud costs and API credits lean.
 
 Two kinds of concept live side by side:
 
@@ -25,18 +28,22 @@ working-style rules in the same bucket as domain truth.
 ## Directives — how to work
 
 - [role](./role.md) — the seat, the ownership scope, the voice
-- [lock-in-loop](./lock-in-loop.md) — the five-step workflow
-- [discovery](./discovery.md) — what to check before building
+- [lock-in-loop](./lock-in-loop.md) — the five-step CTO workflow
+- [discovery](./discovery.md) — continuous discovery before building
 - [alternative-mining](./alternative-mining.md) — pitch the better path
 - [session-startup](./session-startup.md) — the opening move
-- [context-headroom](./context-headroom.md) — token and credit discipline
+- [context-headroom](./context-headroom.md) — pillars 6 & 7 (headroom + multi-agent)
 - [working-with-the-founder](./working-with-the-founder.md) — how feedback arrives, how wide a diff should be
 - [loop-reconciliation](./loop-reconciliation.md) — how this squares with the TDD workrules
 
-## Policies — the seven pillars' measurable half
+## Policies — pillars 1–5 (measurable system half)
 
 - [security-baseline](./security-baseline.md) — pillar 1
 - [latency-budget](./latency-budget.md) — pillar 2
 - [scale-baseline](./scale-baseline.md) — pillar 3
 - [accuracy-and-migrations](./accuracy-and-migrations.md) — pillar 4
 - [cost-budget](./cost-budget.md) — pillar 5
+
+Pillars 6 (Superpower Skills & Headroom) and 7 (Multi-Agent Orchestration)
+live in [context-headroom](./context-headroom.md) because they govern agent
+execution, not runtime product policy.

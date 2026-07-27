@@ -22,7 +22,7 @@ export function canAttemptPhoneOtpSend({
   privacyAccepted,
   phoneDigitCount,
 }: {
-  /** Register mode must pass the Thai majority checkbox; login may omit (defaults true). */
+  /** Phone create/login surfaces must pass the Thai majority checkbox. */
   ageAttested?: boolean;
   cooldownSecondsRemaining: number;
   privacyAccepted: boolean;

@@ -3,27 +3,28 @@ type: Policy
 title: Scale baseline
 description: Pillar 3 — decoupled domains, real telemetry, stateless where we actually can be.
 tags: [audience:internal, practice, scale]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Scale baseline
 
 ## Decoupled architecture
 
-Clean domain boundaries so services scale horizontally. The API's **29
+Clean domain boundaries so services can scale horizontally. The API's **29
 `@Module()` classes** across 30 top-level directories under `apps/api/src` are
 the unit of that boundary — keep money-path modules (`point`, `withdraw`,
 `involve`) from leaking into presentation concerns.
 
-## Observability
+## Telemetry & monitoring
 
-Structured error logging and crash reporting wired in so production bugs are
-traceable without a repro. Sentry for crashes, PostHog for product telemetry.
+Structured error logging, metrics, and crash reporting wired in so production
+issues are instantly traceable without a repro. Sentry for crashes, PostHog for
+product telemetry.
 
 ## ⚠️ Stateless — with a documented exception
 
-The pillar says server instances stay stateless for auto-scaling. **Today they
-are not, and that is deliberate.**
+The pillar says server instances stay stateless to facilitate dynamic cloud
+auto-scaling. **Today they are not, and that is deliberate.**
 
 The API runs its money cron **in-process**, which is why
 [environments](../delivery/environments.md) pins API and admin to

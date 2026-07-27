@@ -65,6 +65,15 @@ vi.mock("@mobile/auth/nativeSocialBrowserHandoff", async () => {
 
 import { ToastProvider } from "@mobile/components/Toast";
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
+import { resetPendingAgeAttestationForTests } from "@mobile/auth/pendingAgeAttestation";
+
+function attestAge() {
+  fireEvent.click(
+    screen.getByRole("checkbox", {
+      name: "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.",
+    }),
+  );
+}
 
 describe("CustomerAuthScreen — nativeReturn web handoff", () => {
   const originalLocation = window.location;
@@ -92,6 +101,7 @@ describe("CustomerAuthScreen — nativeReturn web handoff", () => {
       state: "b".repeat(32),
     });
     sessionStorage.clear();
+    resetPendingAgeAttestationForTests();
 
     Object.defineProperty(window, "location", {
       configurable: true,
@@ -103,13 +113,16 @@ describe("CustomerAuthScreen — nativeReturn web handoff", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
     sessionStorage.clear();
+    resetPendingAgeAttestationForTests();
     Object.defineProperty(window, "location", {
       configurable: true,
       value: originalLocation,
     });
   });
 
-  it("web > given nativeReturn=1 and provider=google > auto-starts Google and deep-links back with code+state", async () => {
+  it("web > given nativeReturn=1 and provider=google with age attestation > auto-starts Google and deep-links back with code+state", async () => {
+    sessionStorage.setItem("gogocash.pendingAgeAttestation.v1", "1");
+
     render(
       createElement(ToastProvider, {}, createElement(CustomerAuthScreen, { mode: "login" })),
     );
@@ -117,6 +130,15 @@ describe("CustomerAuthScreen — nativeReturn web handoff", () => {
     await waitFor(() => {
       expect(signInWithSocialProvider).toHaveBeenCalledWith("google", {
         forceRedirect: true,
+      });
+    });
+    await waitFor(() => {
+      expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
+        ageAttested: true,
+        apiUrl: "https://api-staging.gogocash.co",
+        country: "TH",
+        idToken: "google-id-token",
+        intent: "register",
       });
     });
     await waitFor(() => {
@@ -134,9 +156,22 @@ describe("CustomerAuthScreen — nativeReturn web handoff", () => {
     expect(screen.queryByText("Coming soon")).toBeNull();
   });
 
+  it("web > given nativeReturn=1 without age attestation > does not auto-start Google", async () => {
+    render(
+      createElement(ToastProvider, {}, createElement(CustomerAuthScreen, { mode: "login" })),
+    );
+
+    await waitFor(() => {
+      expect(completeFirebaseSocialRedirect).toHaveBeenCalled();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(signInWithSocialProvider).not.toHaveBeenCalled();
+  });
+
   it("web > given nativeReturn=1 and a pending Firebase redirect > resumes that result and never auto-starts Google again", async () => {
     // Staging loop: return from Google lands on /login?provider=google&nativeReturn=1.
     // Auto-start used to race getRedirectResult and kick off a second OAuth.
+    sessionStorage.setItem("gogocash.pendingAgeAttestation.v1", "1");
     let resolveRedirect: (value: { idToken: string } | null) => void = () => undefined;
     completeFirebaseSocialRedirect.mockImplementation(
       () =>
@@ -159,10 +194,11 @@ describe("CustomerAuthScreen — nativeReturn web handoff", () => {
 
     await waitFor(() => {
       expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
+        ageAttested: true,
         apiUrl: "https://api-staging.gogocash.co",
         country: "TH",
         idToken: "redirect-id-token",
-        intent: "login",
+        intent: "register",
       });
     });
     await waitFor(() => {
@@ -173,6 +209,7 @@ describe("CustomerAuthScreen — nativeReturn web handoff", () => {
 
   it("web > given nativeReturn=1 after a prior auto-start in this tab > does not restart Google when redirect resume is empty", async () => {
     sessionStorage.setItem("gogocash.nativeReturn.autoStarted.google", "1");
+    sessionStorage.setItem("gogocash.pendingAgeAttestation.v1", "1");
     completeFirebaseSocialRedirect.mockResolvedValue(null);
 
     render(
@@ -193,7 +230,7 @@ describe("CustomerAuthScreen — nativeReturn web handoff", () => {
     render(
       createElement(ToastProvider, {}, createElement(CustomerAuthScreen, { mode: "login" })),
     );
-
+    attestAge();
     fireEvent.click(screen.getByRole("button", { name: "Google" }));
 
     await waitFor(() => {

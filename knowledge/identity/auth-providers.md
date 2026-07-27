@@ -1,14 +1,34 @@
 ---
 type: Policy
 title: Auth providers
-description: What sign-in is offered, what is hidden, and what was removed.
+description: What sign-in is offered, what is hidden, and how /login creates accounts.
 tags: [audience:internal, identity]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Auth providers
 
-## Web (`/login`)
+## Web (`/login`) — create-account surface
+
+The register CTA is disabled for launch (founder 2026-07-12). **`/login` is the
+create-account path** for new users:
+
+- Firebase **phone OTP** — after age attestation + privacy, OTP exchange hits
+  `POST /auth/register` (creates when unknown; signs in when already linked).
+  Do **not** block signup with phone-eligibility / “link required” pre-gates.
+- Firebase **social** (Google, Facebook) — same pattern: age attestation, then
+  `POST /auth/register`.
+- **LINE** — age attestation, then `POST /auth/line-login` (creates when new).
+- **Telegram** — same age attestation on exchange when configured.
+
+If a member later discovers they already have an account under another method,
+linking extra identities is **Profile-side** — do not refuse signup for that.
+
+Terms §3.1 age attestation is required on the login phone/social surface before
+create-account providers fire. Email password **sign-in** stays the existing-user
+path (age only for email signup).
+
+## Providers offered
 
 - Firebase **phone OTP** (`EXPO_PUBLIC_FIREBASE_*`, reCAPTCHA, authorized domains)
 - Firebase **social** via `firebaseSocialAuth.ts` — Google, Apple, X, Microsoft,
