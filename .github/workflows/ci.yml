@@ -48,8 +48,8 @@ jobs:
       workflows: ${{ steps.filter.outputs.workflows }}
       root: ${{ steps.filter.outputs.root }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: dorny/paths-filter@v3
+      - uses: actions/checkout@v7
+      - uses: dorny/paths-filter@v4
         id: filter
         with:
           # Mirrors .githooks/pre-push: root/build config or cloudbuild/ fans out
@@ -92,7 +92,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-node-monorepo
       # swc build skips typechecking, so tsc must run separately (the cfe33e63 lesson).
       - run: npx tsc -p apps/api/tsconfig.json --noEmit
@@ -106,7 +106,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-node-monorepo
       - run: npm run typecheck -w @gogocash/mobile
       # test:coverage covers the unit AND render projects (plain `test` does not).
@@ -119,7 +119,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-node-monorepo
       - run: npx turbo run typecheck --filter=gogocash-admin
       - run: npm run lint:ci -w gogocash-admin
@@ -132,7 +132,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-node-monorepo
       - run: npm run test -w @gogocash/gototrack-mcp
 
@@ -143,7 +143,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-node-monorepo
       - run: npm run test:knowledge
       - run: npm run knowledge:validate
@@ -156,7 +156,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-node-monorepo
       - run: npm run test:delivery-scripts
 
@@ -167,8 +167,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6
         with:
           node-version: "26"
       # Dependency-free (node:test / node:fs only) — no install needed.
@@ -180,7 +180,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: ./.github/actions/setup-node-monorepo
       - run: npm run knip
       - run: npm run test:dependency-hygiene
@@ -192,7 +192,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # NO npm ci on purpose. `npm run secret-scan` is `gitleaks dir .`, which walks
       # the whole filesystem; over an installed node_modules that trips on dependency
       # test-fixtures (68 false positives). A clean checkout scans only tracked source
