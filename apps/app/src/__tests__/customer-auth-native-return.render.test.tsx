@@ -115,7 +115,9 @@ describe("CustomerAuthScreen — nativeReturn web handoff", () => {
     );
 
     await waitFor(() => {
-      expect(signInWithSocialProvider).toHaveBeenCalledWith("google");
+      expect(signInWithSocialProvider).toHaveBeenCalledWith("google", {
+        forceRedirect: true,
+      });
     });
     await waitFor(() => {
       expect(mintMobileAuthHandoff).toHaveBeenCalledWith({
@@ -194,6 +196,11 @@ describe("CustomerAuthScreen — nativeReturn web handoff", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Google" }));
 
+    await waitFor(() => {
+      expect(signInWithSocialProvider).toHaveBeenCalledWith("google", {
+        forceRedirect: true,
+      });
+    });
     await waitFor(() => {
       expect(mintMobileAuthHandoff).toHaveBeenCalled();
     });

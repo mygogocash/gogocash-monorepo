@@ -1108,7 +1108,10 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
             return;
           }
-          ({ idToken } = await signInWithSocialProvider(provider.id));
+          // Custom Tab / Android popup is flaky — native handoff must redirect.
+          ({ idToken } = await signInWithSocialProvider(provider.id, {
+            forceRedirect: nativeReturnRequested,
+          }));
         }
 
         const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
