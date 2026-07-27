@@ -715,9 +715,13 @@ export function GoLinkResultDialog({
                 ) : (
                   <>
                     <Text style={styles.resultCashbackText}>{tc("Earn cashback")}</Text>
-                    <Text style={styles.resultCashbackText}>5.80</Text>
+                    <Text style={styles.resultCashbackText}>
+                      {webGoLinkFeature.demoCashbackAmount}
+                    </Text>
                     <Text style={styles.resultCashbackText}>THB</Text>
-                    <Text style={styles.resultCashbackText}>(2%)</Text>
+                    <Text style={styles.resultCashbackText}>
+                      {webGoLinkFeature.demoCashbackPercent}
+                    </Text>
                   </>
                 )}
               </View>

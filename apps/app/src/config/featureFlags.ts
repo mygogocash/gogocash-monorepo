@@ -52,13 +52,12 @@ export function isInvolveXtraShopsEnabled(): boolean {
 }
 
 // ── GoLink 3-state rollout (2026-07) ────────────────────────────────────────
-// Founder decision: GoLink ships VISIBLE but NON-CLICKABLE ("coming soon") on
-// mobile until launch. Two env vars compose the mode:
+// Two env vars compose the mode:
 //   EXPO_PUBLIC_ENABLE_GOLINK === "0"   -> "hidden"     (fully removed; wins over all)
 //   EXPO_PUBLIC_GOLINK_COMING_SOON      -> "comingSoon" by DEFAULT; only "0" opts out
 //   otherwise                           -> "enabled"    (fully clickable / live flow)
-// Coming-soon DEFAULTS ON so beta flips into the coming-soon state with NO env
-// change. TO FULLY LAUNCH GoLink later, set EXPO_PUBLIC_GOLINK_COMING_SOON=0.
+// Coming-soon fail-CLOSED by default. Launch = set EXPO_PUBLIC_GOLINK_COMING_SOON=0
+// on each profile (eas.json beta/production + Railway app-web build var).
 export type GoLinkMode = "hidden" | "comingSoon" | "enabled";
 
 // Mirrors the "only the literal '0' flips it" contract above, but INVERTED: this

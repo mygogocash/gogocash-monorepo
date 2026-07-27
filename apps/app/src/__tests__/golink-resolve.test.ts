@@ -2,7 +2,11 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
-import { buildGoLinkTrackingUrl, matchGoLinkOffer } from "@mobile/features/golinkResolve";
+import {
+  buildGoLinkTrackingUrl,
+  goLinkBrandToken,
+  matchGoLinkOffer,
+} from "@mobile/features/golinkResolve";
 import { translateCopy } from "@mobile/i18n/messages";
 
 const OFFERS = [
@@ -97,6 +101,27 @@ describe("matchGoLinkOffer", () => {
 
   it("given an unknown host > then returns null", () => {
     expect(matchGoLinkOffer("https://unknown-store.example.com/item/9", OFFERS)).toBeNull();
+  });
+
+  it("given a host that merely contains a brand substring (shopee-scam.example.com) > then does not match Shopee", () => {
+    expect(goLinkBrandToken("shopee-scam.example.com")).not.toBe("shopee");
+    expect(matchGoLinkOffer("https://shopee-scam.example.com/product/1", OFFERS)).toBeNull();
+  });
+
+  it("given evilshopee.com / shopee.co.th.evil.com / notshp.ee > then rejects over-match", () => {
+    expect(goLinkBrandToken("evilshopee.com")).not.toBe("shopee");
+    expect(goLinkBrandToken("shopee.co.th.evil.com")).not.toBe("shopee");
+    expect(goLinkBrandToken("notshp.ee")).not.toBe("shopee");
+    expect(matchGoLinkOffer("https://evilshopee.com/p/1", OFFERS)).toBeNull();
+    expect(matchGoLinkOffer("https://shopee.co.th.evil.com/p/1", OFFERS)).toBeNull();
+    expect(matchGoLinkOffer("https://notshp.ee/z", OFFERS)).toBeNull();
+  });
+
+  it("given a bare IP host > then returns null (no brand token)", () => {
+    expect(goLinkBrandToken("127.0.0.1")).toBeNull();
+    expect(goLinkBrandToken("203.0.113.10")).toBeNull();
+    expect(matchGoLinkOffer("https://127.0.0.1/product/1", OFFERS)).toBeNull();
+    expect(matchGoLinkOffer("https://203.0.113.10/product/1", OFFERS)).toBeNull();
   });
 });
 

@@ -227,6 +227,12 @@ railway variables --set 'EXPO_PUBLIC_FIREBASE_APP_ID=<SET_ME>' --service app-web
 # Web PostHog uses same-origin /ingest (nginx → us.i.posthog.com); EXPO_PUBLIC_POSTHOG_HOST
 # still matters for native / local Expo web without the nginx proxy.
 railway variables --set 'EXPO_PUBLIC_EAS_PROJECT_ID=0039c25f-f88e-491d-8da9-85b8d6e66558' --service app-web
+# GoGoLink 3-state (build-time; Dockerfile.web.railway declares both ARGs).
+# Unset → comingSoon (visible, non-clickable). Launch web:
+#   EXPO_PUBLIC_GOLINK_COMING_SOON=0  (rebuild required — inlined at expo export)
+# Hide entirely: EXPO_PUBLIC_ENABLE_GOLINK=0 (wins over coming-soon).
+# railway variables --set 'EXPO_PUBLIC_GOLINK_COMING_SOON=0' --service app-web
+# railway variables --set 'EXPO_PUBLIC_ENABLE_GOLINK=1' --service app-web
 ```
 
 The nginx runtime reads no env except `$PORT`; all `EXPO_PUBLIC_*` must be present when the build runs the export.

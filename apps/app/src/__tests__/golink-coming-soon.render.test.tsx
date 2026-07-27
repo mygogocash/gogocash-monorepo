@@ -12,11 +12,12 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
-// GoLink coming-soon (2026-07): the founder decision keeps GoLink VISIBLE but
-// NON-CLICKABLE on mobile until launch. These render tests prove the two mobile
-// surfaces — the bottom-nav "GoGoLink" tab and the home paste box — mount in the
-// coming-soon state as visible-but-disabled (Soon/Coming soon affordance, no-op
-// press). useCopy is stubbed to a passthrough by the render harness, so tc("X")
+// GoLink 3-state render coverage:
+// - Default (both env vars unset) → comingSoon: visible but non-clickable.
+// - EXPO_PUBLIC_GOLINK_COMING_SOON="0" → enabled: clickable, no Soon badge.
+// Deleting both env vars does NOT prove launch — it proves the fail-closed
+// default. The enabled-mode describes below are the launch receipt.
+// useCopy is stubbed to a passthrough by the render harness, so tc("X")
 // renders "X" verbatim here.
 
 function findButton(el: HTMLElement | null): HTMLElement | null {
@@ -123,5 +124,74 @@ describe("GoLink coming-soon (home paste box)", () => {
     expect(action?.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(action as HTMLElement);
     expect(onResult).not.toHaveBeenCalled();
+  });
+});
+
+describe("GoLink enabled (mobile bottom-nav tab)", () => {
+  beforeEach(() => {
+    delete process.env.EXPO_PUBLIC_ENABLE_GOLINK;
+    vi.stubEnv("EXPO_PUBLIC_GOLINK_COMING_SOON", "0");
+    globalThis.localStorage?.clear();
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("home bottom nav > given enabled > then the GoGoLink tab has no Soon badge and calls onGoLinkPress", () => {
+    const spy = vi.fn();
+    render(createElement(HomeNavHarness, { onGoLinkPress: spy }));
+
+    expect(screen.getByText("GoGoLink")).toBeTruthy();
+    expect(screen.queryByText("Soon")).toBeNull();
+
+    const tab = findButton(screen.getByText("GoGoLink"));
+    expect(tab?.getAttribute("aria-disabled")).not.toBe("true");
+
+    fireEvent.click(tab as HTMLElement);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it("shell bottom nav > given enabled > then the GoGoLink tab has no Soon badge and calls onGoLinkPress", () => {
+    const spy = vi.fn();
+    render(createElement(ShellBottomNav, { bottomInset: 0, onGoLinkPress: spy }));
+
+    expect(screen.getByText("GoGoLink")).toBeTruthy();
+    expect(screen.queryByText("Soon")).toBeNull();
+
+    const tab = findButton(screen.getByText("GoGoLink"));
+    expect(tab?.getAttribute("aria-disabled")).not.toBe("true");
+
+    fireEvent.click(tab as HTMLElement);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("GoLink enabled (home paste box)", () => {
+  beforeEach(() => {
+    delete process.env.EXPO_PUBLIC_ENABLE_GOLINK;
+    vi.stubEnv("EXPO_PUBLIC_GOLINK_COMING_SOON", "0");
+    globalThis.localStorage?.clear();
+  });
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("home header > given enabled > then 'Coming soon' is absent and the input is editable", () => {
+    render(
+      createElement(HomeHeaderHarness, { onGuideline: vi.fn(), onResult: vi.fn() }),
+    );
+    expect(screen.queryByText("Coming soon")).toBeNull();
+    const input = screen.getByLabelText(webGoLinkFeature.inputLabel) as HTMLInputElement;
+    expect(input.readOnly).toBe(false);
+  });
+
+  it("home header > given enabled > then Paste and Go calls onResult with the pasted URL", () => {
+    const onResult = vi.fn();
+    render(
+      createElement(HomeHeaderHarness, { onGuideline: vi.fn(), onResult }),
+    );
+    const input = screen.getByLabelText(webGoLinkFeature.inputLabel);
+    fireEvent.change(input, { target: { value: "https://shopee.co.th/product/1" } });
+
+    const action = findButton(screen.getByText(webGoLinkFeature.ctaLabel));
+    expect(action?.getAttribute("aria-disabled")).not.toBe("true");
+    fireEvent.click(action as HTMLElement);
+    expect(onResult).toHaveBeenCalledWith("https://shopee.co.th/product/1");
   });
 });

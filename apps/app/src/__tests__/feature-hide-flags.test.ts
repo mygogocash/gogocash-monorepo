@@ -193,12 +193,17 @@ describe("hide wiring across surfaces (source-pinned)", () => {
     }
   });
 
-  it("eas.json beta profile pins all three flags to '0'", () => {
+  it("eas.json beta/production launch GoLink via GOLINK_COMING_SOON=0 (not ENABLE=0)", () => {
     const eas = JSON.parse(readMobileFile("eas.json")) as {
       build: Record<string, { env?: Record<string, string> }>;
     };
     expect(eas.build.beta.env?.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
     expect(eas.build.beta.env?.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
-    expect(eas.build.beta.env?.EXPO_PUBLIC_ENABLE_GOLINK).toBe("0");
+    // Removing ENABLE_GOLINK alone would leave beta in comingSoon — launch
+    // requires the explicit COMING_SOON=0 opt-out on each live profile.
+    expect(eas.build.beta.env?.EXPO_PUBLIC_ENABLE_GOLINK).toBeUndefined();
+    expect(eas.build.beta.env?.EXPO_PUBLIC_GOLINK_COMING_SOON).toBe("0");
+    expect(eas.build.production.env?.EXPO_PUBLIC_ENABLE_GOLINK).toBeUndefined();
+    expect(eas.build.production.env?.EXPO_PUBLIC_GOLINK_COMING_SOON).toBe("0");
   });
 });

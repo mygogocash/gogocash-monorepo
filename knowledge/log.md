@@ -8,6 +8,9 @@ timestamp: 2026-07-26T00:00:00Z
 
 # Change log
 
+- **2026-07-27** — Added [golink](./cashback/golink.md) (3-state rollout, client
+  matcher vs API preview allowlist). Reconciled stale GoGoLink sheet-overlay
+  claim in [bottom-nav-duplication](./surfaces/bottom-nav-duplication.md).
 - **2026-07-26** — Tree created. 31 concepts sourced from `AGENTS.md`
   (Learned User Preferences / Learned Workspace Facts), `apps/api/src/gototrack/`,
   `packages/gototrack-mcp/README.md`, and `docs/`.

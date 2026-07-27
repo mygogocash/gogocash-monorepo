@@ -42,6 +42,48 @@ const HOST_BRAND_ALIASES: ReadonlyArray<readonly [string, string]> = [
   ["watsons", "watsons"],
 ];
 
+/** True for bare IPv4 / IPv6 hostnames (mirrors API `isIP(...) !== 0` guard). */
+function isIpHostname(host: string): boolean {
+  const bare = host.replace(/^\[|\]$/g, "");
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(bare)) {
+    return true;
+  }
+  // Compact IPv6 detection: must contain a colon and only hex / colon / dot.
+  return bare.includes(":") && /^[0-9a-f:.]+$/i.test(bare);
+}
+
+/**
+ * Alias match aligned with API preview suffix rules:
+ * - multi-label needles (`shp.ee`, `trip.com`) → exact or `.${needle}` suffix
+ * - single-label brand tokens (`shopee`) → DNS label equality PLUS a short
+ *   public-suffix-shaped tail so `shopee.co.th.evil.com` cannot match
+ * Never `host.includes(needle)` — that over-matches `shopee-scam.example.com`.
+ */
+function hostMatchesAlias(host: string, needle: string): boolean {
+  if (needle.includes(".")) {
+    return host === needle || host.endsWith(`.${needle}`);
+  }
+  const labels = host.split(".");
+  const brandIndex = labels.indexOf(needle);
+  if (brandIndex === -1) {
+    return false;
+  }
+  const after = labels.slice(brandIndex + 1);
+  // Real marketplaces: brand + 1–2 TLD labels (`.com`, `.co.th`, `.com.my`).
+  if (after.length < 1 || after.length > 2) {
+    return false;
+  }
+  const tld = after[after.length - 1];
+  if (!tld || !/^[a-z]{2,24}$/i.test(tld)) {
+    return false;
+  }
+  // Reject attacker tails like `.evil.com` (first SLD label too long for co/com).
+  if (after.length === 2 && after[0].length > 3) {
+    return false;
+  }
+  return true;
+}
+
 function parseHost(value: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) {
@@ -50,8 +92,12 @@ function parseHost(value: string): string | null {
   for (const candidate of [trimmed, `https://${trimmed}`]) {
     try {
       const parsed = new URL(candidate);
-      if (parsed.hostname.includes(".")) {
-        return parsed.hostname.replace(/^www\./i, "").toLowerCase();
+      const host = parsed.hostname.replace(/^www\./i, "").toLowerCase();
+      if (!host || isIpHostname(host)) {
+        return null;
+      }
+      if (host.includes(".")) {
+        return host;
       }
     } catch {
       // Try the https-prefixed candidate before giving up.
@@ -62,15 +108,19 @@ function parseHost(value: string): string | null {
 
 /** Brand token for a host: alias table first, else the registrable label. */
 export function goLinkBrandToken(host: string): string | null {
+  const normalized = host.replace(/^www\./i, "").toLowerCase();
+  if (!normalized || isIpHostname(normalized)) {
+    return null;
+  }
   for (const [needle, token] of HOST_BRAND_ALIASES) {
-    if (host === needle || host.includes(needle)) {
+    if (hostMatchesAlias(normalized, needle)) {
       return token;
     }
   }
   // "s.lazada.co.th" handled above; generic fallback: the label left of the
   // public suffix, approximated as the first label of the last 2–3 parts
   // ("www.konvy.com" -> "konvy", "store.example.co.th" -> "example").
-  const labels = host.split(".").filter(Boolean);
+  const labels = normalized.split(".").filter(Boolean);
   if (labels.length < 2) {
     return null;
   }

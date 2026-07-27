@@ -20,3 +20,4 @@ covers what an offer *is*, not how to turn one on.
 - [commission-parsing](./commission-parsing.md) — Involve-shaped objects, not strings
 - [rate-display](./rate-display.md) — compact `2.02%`, no "Up to " prefix
 - [logo-resolution](./logo-resolution.md) — `resolvePublicOfferLogo` fallback order
+- [golink](./golink.md) — paste-a-link → match offer → mint tracked deeplink

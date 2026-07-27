@@ -32,10 +32,20 @@ logged-out 401 noise.
 
 ## GoGoLink
 
-From Quest, Wallet, or Profile, **GoGoLink** opens `CustomerGoLinkScreen` as a
-sheet overlay (`presentation="homeSheet"`). It does **not** navigate to the
-`/golink` route — that renders a blank page.
+Both bottom-nav implementations must stay wired to the same helpers:
+
+- `filterHiddenBottomNavItems()` — drops the tab only when mode is `hidden`
+- `isGoLinkComingSoonTab()` — keeps the tab visible but disabled + "Soon" badge
+  when mode is `comingSoon`
+
+When **enabled**, pressing GoGoLink from Quest / Wallet / Profile opens
+`CustomerGoLinkScreen` as a sheet overlay (`presentation="homeSheet"`) via
+`onGoLinkPress` / local sheet state. The standalone `/golink` route only renders
+the live screen when `isGoLinkEnabled()` is true — otherwise it redirects home
+(`app/golink.tsx`).
+
+Mode resolution: [golink](../cashback/golink.md).
 
 ## Related
 
-[account-page-shell](./account-page-shell.md)
+[account-page-shell](./account-page-shell.md), [golink](../cashback/golink.md)
