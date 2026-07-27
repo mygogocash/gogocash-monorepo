@@ -35,7 +35,7 @@ Issue [#959](https://github.com/mygogocash/gogocash-monorepo/issues/959) chose
 
 | Surface | Flag / gate |
 | --- | --- |
-| Customer app | `EXPO_PUBLIC_ENABLE_CREDIT_SCORE` (fail-open; only `"0"` hides) |
+| Customer app | `EXPO_PUBLIC_ENABLE_CREDIT_SCORE` (fail-open; **launched** #959 Phase 4 — only `"0"` hides) |
 | Admin | `NEXT_PUBLIC_ENABLE_CREDIT_SCORE` + `admin/credit-scores` |
 | PDPA export | `credit_score` / `credit_tier` included via gather allowlist |
 

@@ -1,7 +1,7 @@
 // Customer-feature rollout flags. Contract (mirrors EXPO_PUBLIC_ENABLE_GOTOTRACK
 // in app.config.js): each surface ships ENABLED by default and ONLY the literal
 // string "0" hides it, so an unset env can never regress existing builds.
-// eas.json pins the "0"s on the `beta` profile; the web build must also declare
+// unlaunched surfaces pin `"0"` in eas.json / Dockerfile defaults; the web build must also declare
 // each EXPO_PUBLIC_ENABLE_* as a build ARG in Dockerfile.web.railway or Metro
 // never sees it (an omitted ARG = undefined = enabled — the beta GoGoPass leak).
 //

@@ -24,6 +24,7 @@ If a Docker `ARG` or EAS `env` entry is **omitted**, the value is `undefined` â†
 | GoGoPass | PR #410 / `2e532f08` | Pin `"0"` + Dockerfile ARG default |
 | Credit-score / My Rating | PR #859 / `0e3f2566` (2026-07-25) beta web | Dockerfile `ARG â€¦=0` |
 | My Rating production trap | #959 Phase 0a | Pin `"0"` on EAS `production` / `preview` / `closedtest` (+ beta already) |
+| My Rating launch | #959 Phase 4 | Removed fail-closed Dockerfile `=0` default + EAS `"0"` pins |
 
 ## Hardening checklist (every new customer flag)
 

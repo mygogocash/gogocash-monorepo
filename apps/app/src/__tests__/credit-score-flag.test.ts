@@ -10,11 +10,9 @@ import {
 } from "@mobile/config/featureFlags";
 import { profileHubSubNavItems } from "@mobile/design/webDesignParity";
 
-// "My Rating Score" (credit-score) rollout flag (2026-07): the Railway beta
-// build must hide the customer-facing credit-score surface without touching any
-// other profile row. Contract mirrors EXPO_PUBLIC_ENABLE_GOGOPASS /
-// EXPO_PUBLIC_ENABLE_GOTOTRACK: the feature ships ENABLED by default and ONLY
-// the literal string "0" hides it, so an unset env can never regress a build.
+// "My Rating Score" (credit-score) rollout flag. Contract mirrors
+// EXPO_PUBLIC_ENABLE_GOGOPASS / EXPO_PUBLIC_ENABLE_GOTOTRACK: ENABLED by default
+// and ONLY the literal string "0" hides it. #959 Phase 4 — launched (no "0" pins).
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -102,27 +100,15 @@ describe("credit-score hide wiring across surfaces (source-pinned)", () => {
     );
   });
 
-  it('the web Dockerfile pins the credit-score ARG to "0" so an unset Railway variable cannot leak the feature', () => {
-    // eas.json pins native unlaunched profiles. The web image is built from
-    // this Dockerfile, where an omitted ARG resolves to undefined -> enabled
-    // (the same failure mode as the earlier beta GoGoPass leak), so the default
-    // has to live in the file rather than in the Railway dashboard.
-    expect(readMobileFile("Dockerfile.web.railway")).toMatch(
-      /^ARG EXPO_PUBLIC_ENABLE_CREDIT_SCORE=0$/m,
-    );
+  // #959 Phase 4 — launched. Fail-open remains the contract (unset = visible).
+  // Dockerfile no longer fail-closes with =0; Railway may omit the var.
+  it("the web Dockerfile does not fail-close credit score with ARG default 0", () => {
+    const docker = readMobileFile("Dockerfile.web.railway");
+    expect(docker).toMatch(/^ARG EXPO_PUBLIC_ENABLE_CREDIT_SCORE$/m);
+    expect(docker).not.toMatch(/^ARG EXPO_PUBLIC_ENABLE_CREDIT_SCORE=0$/m);
   });
 
-  it('eas.json beta profile pins credit score to "0"', () => {
-    const eas = JSON.parse(readMobileFile("eas.json")) as {
-      build: Record<string, { env?: Record<string, string> }>;
-    };
-    expect(eas.build.beta.env?.EXPO_PUBLIC_ENABLE_CREDIT_SCORE).toBe("0");
-  });
-
-  // #959 Phase 0a — fail-open flag + unset production/preview/closedtest would
-  // ship the hardcoded demo score (40 / Starter) on the next native build.
-  // Same leak class as GoGoPass (#410) and the 2026-07-25 credit-score beta leak.
-  it('eas.json pins credit score to "0" on every unlaunched native profile', () => {
+  it("eas.json does not pin credit score off on launched native profiles", () => {
     const eas = JSON.parse(readMobileFile("eas.json")) as {
       build: Record<string, { env?: Record<string, string> }>;
     };
@@ -134,8 +120,8 @@ describe("credit-score hide wiring across surfaces (source-pinned)", () => {
     ] as const) {
       expect(
         eas.build[profile]?.env?.EXPO_PUBLIC_ENABLE_CREDIT_SCORE,
-        `${profile} must pin EXPO_PUBLIC_ENABLE_CREDIT_SCORE="0"`,
-      ).toBe("0");
+        `${profile} must not pin EXPO_PUBLIC_ENABLE_CREDIT_SCORE="0" after launch`,
+      ).not.toBe("0");
     }
   });
 });

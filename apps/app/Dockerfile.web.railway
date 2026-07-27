@@ -52,13 +52,10 @@ ARG EXPO_PUBLIC_ENABLE_GOLINK
 # GoLink coming-soon flag: DEFAULTS to coming-soon (visible, non-clickable); set
 # EXPO_PUBLIC_GOLINK_COMING_SOON=0 on the Railway service to fully launch GoLink.
 ARG EXPO_PUBLIC_GOLINK_COMING_SOON
-# "My Rating Score" (/credit-score, /profile/my-rating). Defaults to "0" (dark)
-# so the customer-facing scoring surface stays hidden pre-launch. eas.json pins
-# "0" only on the native beta profile; without a default here an unset Railway
-# variable resolves to undefined = enabled, which is exactly how this leaked onto
-# beta.gogocash.co (same failure mode as the earlier GoGoPass leak). Set the
-# Railway build ARG to "1" to re-enable.
-ARG EXPO_PUBLIC_ENABLE_CREDIT_SCORE=0
+# "My Rating Score" (/credit-score, /profile/my-rating). #959 Phase 4 launched:
+# no fail-closed =0 default — unset ARG = enabled (fail-open contract). Set
+# EXPO_PUBLIC_ENABLE_CREDIT_SCORE=0 on a Railway service to hide again.
+ARG EXPO_PUBLIC_ENABLE_CREDIT_SCORE
 # #586 — Involve Commission Xtra shops. Defaults to "0" (dark) so the web build
 # stays off until the Involve Publisher API key (Shopee TH) is approved; set the
 # Railway build ARG to "1" to enable. (Other flags default enabled; this one is
