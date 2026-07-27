@@ -69,8 +69,8 @@ describe("Banner sub-page navigation (issue #280 dedupe)", () => {
   it("BannerTable header renders no sub-page navigation links (BannerSubNav owns navigation)", () => {
     expect(bannerTableSource).not.toContain('href="/banner/all-brand-page"');
     expect(bannerTableSource).not.toContain('href="/banner/modal-popups"');
-    // No button-styled nav Links may remain; the inline "see Popup history"
-    // footnote under the table is contextual copy, not a navigation row.
+    // No button-styled nav Links may remain; contextual footnotes under the
+    // table are not a navigation row.
     expect(bannerTableSource).not.toMatch(
       /<Link\s+href="\/banner[^"]*"\s+className="inline-flex/,
     );
@@ -146,7 +146,7 @@ describe("Banner placement clarity (issue #338)", () => {
     expect(supportSource).toContain("smaller lower banners in slots 4–5");
   });
 
-  it("uses the same slot contract in Popup history", () => {
+  it("uses the same slot contract on Popup status", () => {
     expect(inactiveSlotsSource).toContain(
       "getBannerSlotDescriptors(surfaceId)",
     );
@@ -212,5 +212,9 @@ describe("App-open modal popups are backed by the API, not the browser", () => {
     expect(popupHistoryPageSource).toContain("<AppOpenPopupStatusTable />");
     // The route still earns its place: inactive banner slots live here too.
     expect(popupHistoryPageSource).toContain("<BannerInactiveSlotsSection />");
+  });
+
+  it("the modal-popups edit page surfaces live customer-visible status", () => {
+    expect(modalPopupsPageSource).toContain("<AppOpenPopupLiveStrip />");
   });
 });

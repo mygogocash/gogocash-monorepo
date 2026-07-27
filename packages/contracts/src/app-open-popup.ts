@@ -152,8 +152,65 @@ export function isAppOpenPopupActive(popup: AppOpenPopup, now: Date): boolean {
 }
 
 /**
- * The popups a client should show right now: active only, ordered by `order`
- * ascending, capped at MAX_APP_OPEN_POPUPS.
+ * True when at least one artwork URL is present. The customer app skips a
+ * popup with neither image, so schedule-active alone is not enough to show.
+ */
+export function hasAppOpenPopupArtwork(
+  popup: Pick<AppOpenPopup, "imageDesktop" | "imageMobile">,
+): boolean {
+  return (
+    popup.imageDesktop.trim().length > 0 || popup.imageMobile.trim().length > 0
+  );
+}
+
+/**
+ * What a cold-start client can actually render: in the active window AND with
+ * artwork. Public `GET /app-open-popups` must use this, not schedule-only.
+ */
+export function isAppOpenPopupCustomerVisible(
+  popup: AppOpenPopup,
+  now: Date,
+): boolean {
+  return isAppOpenPopupActive(popup, now) && hasAppOpenPopupArtwork(popup);
+}
+
+/** Admin badge vocabulary — aligned with banner slot statuses. */
+export const APP_OPEN_POPUP_UI_STATUSES = [
+  "Disabled",
+  "Needs image",
+  "Scheduled",
+  "Active",
+  "Ended",
+] as const;
+
+export type AppOpenPopupUiStatus = (typeof APP_OPEN_POPUP_UI_STATUSES)[number];
+
+/**
+ * Operator-facing status for one popup. "Needs image" wins over schedule when
+ * enabled so a silent empty campaign never reads as Active.
+ */
+export function getAppOpenPopupUiStatus(
+  popup: AppOpenPopup,
+  now: Date,
+): AppOpenPopupUiStatus {
+  if (!popup.enabled) return "Disabled";
+  if (!hasAppOpenPopupArtwork(popup)) return "Needs image";
+
+  const today = bangkokCalendarDay(now);
+  const start = calendarDayOrNull(popup.startDate.trim());
+  if (start !== null && today < start) return "Scheduled";
+
+  if (!popup.endForever) {
+    const end = calendarDayOrNull(popup.endDate);
+    if (end === null || today > end) return "Ended";
+  }
+
+  return "Active";
+}
+
+/**
+ * The popups a client should show right now: customer-visible only, ordered by
+ * `order` ascending, capped at MAX_APP_OPEN_POPUPS.
  */
 export function selectActiveAppOpenPopups(
   popups: readonly AppOpenPopup[],
@@ -161,7 +218,7 @@ export function selectActiveAppOpenPopups(
 ): AppOpenPopup[] {
   // `filter` already returns a fresh array, so the sort never mutates the input.
   return popups
-    .filter((popup) => isAppOpenPopupActive(popup, now))
+    .filter((popup) => isAppOpenPopupCustomerVisible(popup, now))
     .sort((a, b) => a.order - b.order)
     .slice(0, MAX_APP_OPEN_POPUPS);
 }

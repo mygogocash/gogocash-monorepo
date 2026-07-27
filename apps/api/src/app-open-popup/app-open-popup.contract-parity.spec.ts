@@ -31,6 +31,9 @@ function popup(overrides: Partial<AnyPopup> = {}): AnyPopup {
 describe('app-open-popup contract parity', () => {
   it('re-exports the popup contract from the contracts package barrel', () => {
     expect(typeof contracts.isAppOpenPopupActive).toBe('function');
+    expect(typeof contracts.hasAppOpenPopupArtwork).toBe('function');
+    expect(typeof contracts.isAppOpenPopupCustomerVisible).toBe('function');
+    expect(typeof contracts.getAppOpenPopupUiStatus).toBe('function');
     expect(typeof contracts.selectActiveAppOpenPopups).toBe('function');
     expect(typeof contracts.bangkokCalendarDay).toBe('function');
     expect(contracts.MAX_APP_OPEN_POPUPS).toBe(apiContract.MAX_APP_OPEN_POPUPS);
@@ -88,15 +91,55 @@ describe('app-open-popup contract parity', () => {
 
   it('agrees on selection order and cap', () => {
     const now = new Date('2026-07-26T16:00:00.000Z');
+    const art = {
+      imageDesktop: 'https://cdn.gogocash.co/app-open-popups/a.webp',
+      imageMobile: 'https://cdn.gogocash.co/app-open-popups/b.webp',
+    };
     const set = [
-      popup({ id: 'c', order: 3 }),
-      popup({ id: 'b', order: 2, enabled: false }),
-      popup({ id: 'a', order: 1 }),
-      popup({ id: 'd', order: 4 }),
-      popup({ id: 'e', order: 5 }),
+      popup({ id: 'c', order: 3, ...art }),
+      popup({ id: 'b', order: 2, enabled: false, ...art }),
+      popup({ id: 'a', order: 1, ...art }),
+      popup({ id: 'd', order: 4, ...art }),
+      popup({ id: 'e', order: 5, ...art }),
+      popup({ id: 'empty', order: 6 }),
     ];
     expect(contracts.selectActiveAppOpenPopups(set, now)).toEqual(
       apiContract.selectActiveAppOpenPopups(set, now),
     );
+  });
+
+  it('agrees on customer-visibility and UI status', () => {
+    const now = new Date('2026-07-26T16:00:00.000Z');
+    const cases: Partial<AnyPopup>[] = [
+      {},
+      { enabled: false },
+      {
+        imageDesktop: 'https://cdn.gogocash.co/app-open-popups/a.webp',
+        imageMobile: '',
+      },
+      {
+        imageDesktop: 'https://cdn.gogocash.co/app-open-popups/a.webp',
+        imageMobile: 'https://cdn.gogocash.co/app-open-popups/b.webp',
+        startDate: '2026-08-01',
+      },
+      {
+        imageDesktop: 'https://cdn.gogocash.co/app-open-popups/a.webp',
+        imageMobile: 'https://cdn.gogocash.co/app-open-popups/b.webp',
+        endForever: false,
+        endDate: '2026-07-25',
+      },
+    ];
+    for (const overrides of cases) {
+      const subject = popup(overrides);
+      expect(contracts.hasAppOpenPopupArtwork(subject)).toBe(
+        apiContract.hasAppOpenPopupArtwork(subject),
+      );
+      expect(contracts.isAppOpenPopupCustomerVisible(subject, now)).toBe(
+        apiContract.isAppOpenPopupCustomerVisible(subject, now),
+      );
+      expect(contracts.getAppOpenPopupUiStatus(subject, now)).toBe(
+        apiContract.getAppOpenPopupUiStatus(subject, now),
+      );
+    }
   });
 });

@@ -16,8 +16,8 @@ function popup(patch: Partial<AppOpenPopup> = {}): AppOpenPopup {
   return {
     id: "srv-1",
     order: 1,
-    imageDesktop: "",
-    imageMobile: "",
+    imageDesktop: "https://cdn.gogocash.co/a.webp",
+    imageMobile: "https://cdn.gogocash.co/b.webp",
     link: "",
     duration: "5",
     startDate: "",
@@ -42,11 +42,14 @@ describe("AppOpenPopupStatusTable", () => {
     render(<AppOpenPopupStatusTable />);
 
     await waitFor(() =>
-      expect(screen.getByText(/no modal popups are configured/i)).toBeInTheDocument(),
+      expect(
+        screen.getByText(/no modal popups are configured/i),
+      ).toBeInTheDocument(),
     );
-    // No fabricated sample rows may be rendered as the empty state.
     expect(screen.queryByText(/example snapshot/i)).not.toBeInTheDocument();
-    expect(screen.queryByText("https://app.gogocash.co/brands")).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("https://app.gogocash.co/brands"),
+    ).not.toBeInTheDocument();
     expect(document.querySelectorAll("tbody tr")).toHaveLength(0);
   });
 
@@ -66,7 +69,7 @@ describe("AppOpenPopupStatusTable", () => {
     expect(rows[1].textContent).toContain("https://app.gogocash.co/brands");
   });
 
-  it("given a disabled popup > then labels it Disabled rather than Showing now", async () => {
+  it("given a disabled popup > then labels it Disabled rather than Active", async () => {
     fetchMock.mockResolvedValue([popup({ enabled: false })]);
 
     render(<AppOpenPopupStatusTable />);
@@ -74,24 +77,33 @@ describe("AppOpenPopupStatusTable", () => {
     await waitFor(() =>
       expect(screen.getByText("Disabled")).toBeInTheDocument(),
     );
-    expect(screen.queryByText("Showing now")).not.toBeInTheDocument();
+    expect(screen.queryByText("Active")).not.toBeInTheDocument();
   });
 
-  it("given an enabled, in-window popup > then labels it Showing now", async () => {
+  it("given an enabled popup without artwork > then labels it Needs image, not Active", async () => {
+    fetchMock.mockResolvedValue([
+      popup({ imageDesktop: "", imageMobile: "", enabled: true }),
+    ]);
+
+    render(<AppOpenPopupStatusTable />);
+
+    await waitFor(() =>
+      expect(screen.getByText("Needs image")).toBeInTheDocument(),
+    );
+    expect(screen.queryByText("Active")).not.toBeInTheDocument();
+  });
+
+  it("given an enabled, in-window popup with artwork > then labels it Active", async () => {
     fetchMock.mockResolvedValue([popup({ enabled: true, endForever: true })]);
 
     render(<AppOpenPopupStatusTable />);
 
     await waitFor(() =>
-      expect(screen.getByText("Showing now")).toBeInTheDocument(),
+      expect(screen.getByText("Active")).toBeInTheDocument(),
     );
   });
 
-  // These two cover the only statusOf branches that "Disabled" and "Showing now"
-  // cannot reach: Disabled returns before the active check, and Showing now is
-  // what a broken active check returns anyway. Without them, forcing the active
-  // check true leaves the whole suite green.
-  it("given an enabled popup whose start date has not arrived > then labels it Scheduled, not Showing now", async () => {
+  it("given an enabled popup whose start date has not arrived > then labels it Scheduled, not Active", async () => {
     fetchMock.mockResolvedValue([
       popup({ enabled: true, startDate: "2099-01-01", endForever: true }),
     ]);
@@ -101,10 +113,10 @@ describe("AppOpenPopupStatusTable", () => {
     await waitFor(() =>
       expect(screen.getByText("Scheduled")).toBeInTheDocument(),
     );
-    expect(screen.queryByText("Showing now")).not.toBeInTheDocument();
+    expect(screen.queryByText("Active")).not.toBeInTheDocument();
   });
 
-  it("given an enabled popup whose end date has passed > then labels it Ended, not Showing now", async () => {
+  it("given an enabled popup whose end date has passed > then labels it Ended, not Active", async () => {
     fetchMock.mockResolvedValue([
       popup({
         enabled: true,
@@ -117,7 +129,7 @@ describe("AppOpenPopupStatusTable", () => {
     render(<AppOpenPopupStatusTable />);
 
     await waitFor(() => expect(screen.getByText("Ended")).toBeInTheDocument());
-    expect(screen.queryByText("Showing now")).not.toBeInTheDocument();
+    expect(screen.queryByText("Active")).not.toBeInTheDocument();
   });
 
   it("given the load fails > then surfaces the error instead of pretending the set is empty", async () => {

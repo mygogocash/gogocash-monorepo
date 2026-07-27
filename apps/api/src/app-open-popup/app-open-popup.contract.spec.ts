@@ -3,7 +3,10 @@ import {
   APP_OPEN_POPUP_TIMEZONE,
   MAX_APP_OPEN_POPUPS,
   bangkokCalendarDay,
+  getAppOpenPopupUiStatus,
+  hasAppOpenPopupArtwork,
   isAppOpenPopupActive,
+  isAppOpenPopupCustomerVisible,
   selectActiveAppOpenPopups,
   type AppOpenPopup,
 } from './app-open-popup.contract';
@@ -141,13 +144,85 @@ describe('isAppOpenPopupActive', () => {
   });
 });
 
+describe('hasAppOpenPopupArtwork / isAppOpenPopupCustomerVisible', () => {
+  it('given empty images > then has no artwork and is not customer-visible', () => {
+    const empty = popup({ imageDesktop: '', imageMobile: '' });
+    expect(hasAppOpenPopupArtwork(empty)).toBe(false);
+    expect(isAppOpenPopupActive(empty, BKK_2026_07_26_2300)).toBe(true);
+    expect(isAppOpenPopupCustomerVisible(empty, BKK_2026_07_26_2300)).toBe(
+      false,
+    );
+  });
+
+  it('given desktop artwork only > then is customer-visible when schedule-active', () => {
+    const oneSide = popup({
+      imageDesktop: 'https://cdn.gogocash.co/app-open-popups/a.webp',
+      imageMobile: '',
+    });
+    expect(hasAppOpenPopupArtwork(oneSide)).toBe(true);
+    expect(isAppOpenPopupCustomerVisible(oneSide, BKK_2026_07_26_2300)).toBe(
+      true,
+    );
+  });
+});
+
+describe('getAppOpenPopupUiStatus', () => {
+  it('given enabled without artwork > then Needs image, not Active', () => {
+    expect(
+      getAppOpenPopupUiStatus(
+        popup({ imageDesktop: '', imageMobile: '' }),
+        BKK_2026_07_26_2300,
+      ),
+    ).toBe('Needs image');
+  });
+
+  it('given disabled > then Disabled even without artwork', () => {
+    expect(
+      getAppOpenPopupUiStatus(
+        popup({ enabled: false, imageDesktop: '', imageMobile: '' }),
+        BKK_2026_07_26_2300,
+      ),
+    ).toBe('Disabled');
+  });
+
+  it('given artwork and a future start > then Scheduled', () => {
+    expect(
+      getAppOpenPopupUiStatus(
+        popup({ startDate: '2026-08-01' }),
+        BKK_2026_07_26_2300,
+      ),
+    ).toBe('Scheduled');
+  });
+
+  it('given artwork and an ended window > then Ended', () => {
+    expect(
+      getAppOpenPopupUiStatus(
+        popup({ endForever: false, endDate: '2026-07-25' }),
+        BKK_2026_07_26_2300,
+      ),
+    ).toBe('Ended');
+  });
+
+  it('given artwork in the active window > then Active', () => {
+    expect(getAppOpenPopupUiStatus(popup(), BKK_2026_07_26_2300)).toBe(
+      'Active',
+    );
+  });
+});
+
 describe('selectActiveAppOpenPopups', () => {
-  it('returns only active popups, ordered by order ascending', () => {
+  it('returns only customer-visible popups, ordered by order ascending', () => {
     const active = selectActiveAppOpenPopups(
       [
         popup({ id: 'c', order: 3 }),
         popup({ id: 'b', order: 2, enabled: false }),
         popup({ id: 'a', order: 1 }),
+        popup({
+          id: 'empty',
+          order: 4,
+          imageDesktop: '',
+          imageMobile: '',
+        }),
       ],
       BKK_2026_07_26_2300,
     );

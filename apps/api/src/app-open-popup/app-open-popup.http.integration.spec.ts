@@ -214,5 +214,15 @@ describe('app-open-popup HTTP boundary', () => {
         .send({ popups: [{ ...valid, link: 'javascript:alert(1)' }] })
         .expect(400);
     });
+
+    it('400s enabled without artwork', async () => {
+      const response = await request(app.getHttpServer())
+        .put('/app-open-popup-validation-probe')
+        .send({
+          popups: [{ ...valid, imageDesktop: '', imageMobile: '' }],
+        })
+        .expect(400);
+      expect(JSON.stringify(response.body)).toMatch(/artwork/i);
+    });
   });
 });

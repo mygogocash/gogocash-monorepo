@@ -1,9 +1,9 @@
 ---
 type: Entity
 title: Banners and popups
-description: Banners live in Mongo. Modal popups live only in a browser and cannot be restored.
+description: Banners and app-open modal popups are stored on the API (Mongo).
 tags: [audience:internal, content]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Banners and popups
@@ -13,14 +13,19 @@ timestamp: 2026-07-26T00:00:00Z
 Home banners live in the Mongo **`banners`** collection, including the `link_*`
 fields. They survive a restore from a database dump.
 
-## Modal popups — not durable
+## Modal popups — server-backed replace-set
 
-Admin **Modal popups** and their history are **browser `localStorage` only**.
-They are **not in Mongo**.
+Admin **Modal popups** are stored via `PUT /admin/app-open-popups` in Mongo
+collection **`app_open_popup_sets`** (key `default`). The public feed is
+`GET /app-open-popups` and returns only **customer-visible** rows: enabled, in
+the Asia/Bangkok schedule window, and with at least one artwork URL.
 
-⚠️ **They cannot be restored from a database dump.** If an operator clears
-browser storage or moves machine, that configuration is gone. Treat any popup
-setup as disposable, and do not promise a customer-visible popup will survive.
+There is **no revision history** — each Save replaces the whole set (max 3).
+Edit on `/banner/modal-popups`; audit status on `/banner/popup-history`
+(labeled **Popup status**).
+
+Enabled without artwork is rejected on Save (admin + API). Draft by leaving
+**Enabled** unchecked until images are uploaded.
 
 ## Home promo rails
 

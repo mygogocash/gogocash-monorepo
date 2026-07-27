@@ -186,7 +186,7 @@ export function getBannerSlotRowFields(
   return { imageId, link, hasSlotContent, hasImage, enabled, startDate, endDate };
 }
 
-/** Slots that are not live or scheduled — repeated in Popup history for review. */
+/** Slots that are not live or scheduled — repeated on Popup status for review. */
 export function listInactiveBannerSlots(
   bannerData: BannerData | undefined,
   now?: Date,

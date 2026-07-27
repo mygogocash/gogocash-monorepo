@@ -145,3 +145,41 @@ export function HasUniquePopupIds(options?: ValidationOptions) {
     });
   };
 }
+
+type ArtworkShape = {
+  imageDesktop?: unknown;
+  imageMobile?: unknown;
+};
+
+/**
+ * Enabled popups must have at least one artwork URL. Disabled rows may stay
+ * empty so operators can draft or clear a campaign without a silent no-op.
+ */
+export function IsEnabledRequiresArtwork(options?: ValidationOptions) {
+  return function (target: object, propertyName: string): void {
+    registerDecorator({
+      name: 'isEnabledRequiresArtwork',
+      target: target.constructor,
+      propertyName,
+      options,
+      validator: {
+        validate(value: unknown, args: ValidationArguments): boolean {
+          if (value !== true) return true;
+          const object = args.object as ArtworkShape;
+          const desktop =
+            typeof object.imageDesktop === 'string'
+              ? object.imageDesktop.trim()
+              : '';
+          const mobile =
+            typeof object.imageMobile === 'string'
+              ? object.imageMobile.trim()
+              : '';
+          return desktop.length > 0 || mobile.length > 0;
+        },
+        defaultMessage(): string {
+          return 'enabled popups require desktop or mobile artwork; uncheck Enabled to save without images';
+        },
+      },
+    });
+  };
+}

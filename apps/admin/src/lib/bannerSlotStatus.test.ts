@@ -76,7 +76,7 @@ describe("bannerSlotStatus", () => {
     ).toBe("Disabled");
   });
 
-  it("lists inactive slots for popup history section", () => {
+  it("lists inactive slots for popup status section", () => {
     const data = {
       image_1: "a",
       image_2: null,

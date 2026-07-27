@@ -19,9 +19,11 @@ import {
   saveAdminAppOpenPopups,
   uploadAppOpenPopupMedia,
 } from "@/lib/appOpenPopupApi";
+import { resolveAppOpenPopupUiStatus } from "@/lib/appOpenPopupUiStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
   MAX_APP_OPEN_POPUPS,
+  hasAppOpenPopupArtwork,
   type AppOpenPopup,
   type AppOpenPopupDuration,
   type AppOpenPopupInput,
@@ -108,6 +110,41 @@ function toInput(item: AppOpenPopupFormItem): AppOpenPopupInput {
     endDate: item.endForever ? "" : item.endDate.trim(),
     enabled: item.enabled,
   };
+}
+
+/** Draft row as a wire-shaped popup so UI status matches the server helper. */
+function formItemAsPopup(
+  item: AppOpenPopupFormItem,
+  order: number,
+): AppOpenPopup {
+  return {
+    id: item.persistedId || item.key,
+    order,
+    imageDesktop: item.imageDesktop,
+    imageMobile: item.imageMobile,
+    link: item.link,
+    duration: item.duration,
+    startDate: item.startDate,
+    endForever: item.endForever,
+    endDate: item.endDate,
+    enabled: item.enabled,
+  };
+}
+
+function enabledWithoutArtworkIndexes(
+  items: readonly AppOpenPopupFormItem[],
+): number[] {
+  return items
+    .map((item, index) => ({ item, index }))
+    .filter(
+      ({ item }) =>
+        item.enabled &&
+        !hasAppOpenPopupArtwork({
+          imageDesktop: item.imageDesktop,
+          imageMobile: item.imageMobile,
+        }),
+    )
+    .map(({ index }) => index + 1);
 }
 
 /** Comparable projection of everything that gets persisted — drives "dirty". */
@@ -247,6 +284,15 @@ export default function AppOpenPopupSettingsForm({
   };
 
   const handleSave = async () => {
+    const blocked = enabledWithoutArtworkIndexes(items);
+    if (blocked.length > 0) {
+      const list = blocked.join(", ");
+      toast.error(
+        `Popup ${list}: upload desktop or mobile artwork before enabling, or uncheck Enabled.`,
+      );
+      return;
+    }
+
     setSaving(true);
     try {
       // Server owns the cap, the enum, the date rules and the link rule; we
@@ -321,14 +367,23 @@ export default function AppOpenPopupSettingsForm({
       ) : null}
 
       <div className="space-y-4">
-        {items.map((item, index) => (
+        {items.map((item, index) => {
+          const draftStatus = resolveAppOpenPopupUiStatus(
+            formItemAsPopup(item, index + 1),
+          );
+          return (
           <div
             key={item.key}
             className="rounded-xl border border-gray-200 bg-gray-50/80 p-4 sm:p-5 dark:border-gray-600 dark:bg-gray-800/40"
           >
             <div className="mb-3 flex items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-gray-800 dark:text-gray-100">
-                Popup {index + 1} of {MAX_APP_OPEN_POPUPS}
+              <span className="flex flex-wrap items-center gap-2">
+                <span className="text-sm font-semibold text-gray-800 dark:text-gray-100">
+                  Popup {index + 1} of {MAX_APP_OPEN_POPUPS}
+                </span>
+                <span className={draftStatus.badgeClass}>
+                  {draftStatus.status}
+                </span>
               </span>
               <button
                 type="button"
@@ -538,7 +593,8 @@ export default function AppOpenPopupSettingsForm({
               </label>
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
 
       <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

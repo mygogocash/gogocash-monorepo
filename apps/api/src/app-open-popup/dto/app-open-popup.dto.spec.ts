@@ -209,6 +209,35 @@ describe('ReplaceAppOpenPopupsDto boundary validation', () => {
     );
   });
 
+  it('rejects enabled without desktop or mobile artwork', async () => {
+    await expectRejected(
+      {
+        popups: [
+          validItem({
+            imageDesktop: '',
+            imageMobile: '',
+            enabled: true,
+          }),
+        ],
+      },
+      /artwork/i,
+    );
+  });
+
+  it('accepts disabled without artwork (draft / clear)', async () => {
+    await expect(
+      transform({
+        popups: [
+          validItem({
+            imageDesktop: '',
+            imageMobile: '',
+            enabled: false,
+          }),
+        ],
+      }),
+    ).resolves.toBeDefined();
+  });
+
   it('rejects a client-supplied order field', async () => {
     // `order` is server-derived from array position; accepting it would give
     // two competing sources of truth for display sequence.

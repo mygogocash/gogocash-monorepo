@@ -20,10 +20,14 @@ export { GUEST_AFF_SUB_ID } from "./aff-sub";
 export {
   APP_OPEN_POPUP_DURATIONS,
   APP_OPEN_POPUP_TIMEZONE,
+  APP_OPEN_POPUP_UI_STATUSES,
   APP_OPEN_POPUP_UTC_OFFSET_MINUTES,
   MAX_APP_OPEN_POPUPS,
   bangkokCalendarDay,
+  getAppOpenPopupUiStatus,
+  hasAppOpenPopupArtwork,
   isAppOpenPopupActive,
+  isAppOpenPopupCustomerVisible,
   selectActiveAppOpenPopups,
 } from "./app-open-popup";
 export type {
@@ -33,5 +37,6 @@ export type {
   AppOpenPopupMediaUploadResponse,
   AppOpenPopupReplaceSetRequest,
   AppOpenPopupSetResponse,
+  AppOpenPopupUiStatus,
 } from "./app-open-popup";
 export type { UserRatingResponse, UserRatingTierName } from "./user-rating";

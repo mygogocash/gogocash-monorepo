@@ -17,7 +17,7 @@ export type BannerAdminSurface = {
   queryKey: readonly string[];
   fetchPath: string;
   editHref: string;
-  /** Short title for the inactive-slots list on Popup history. */
+  /** Short title for the inactive-slots list on Popup status. */
   listTitle: string;
   tableTitle: string;
   tableSubtitle: string;

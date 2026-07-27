@@ -20,6 +20,7 @@ import {
 import {
   HasUniquePopupIds,
   IsCalendarDayOrEmpty,
+  IsEnabledRequiresArtwork,
   IsEndDateConsistent,
   IsHttpUrlOrEmpty,
 } from './app-open-popup.validators';
@@ -108,6 +109,7 @@ export class AppOpenPopupItemDto {
 
   @ApiProperty()
   @IsBoolean()
+  @IsEnabledRequiresArtwork()
   enabled!: boolean;
 }
 

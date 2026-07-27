@@ -180,9 +180,40 @@ describe("AppOpenPopupSettingsForm > artwork upload", () => {
 });
 
 describe("AppOpenPopupSettingsForm > save", () => {
+  it("given enabled without artwork > then blocks Save and does not call the API", async () => {
+    fetchMock.mockResolvedValue([popup({ enabled: true })]);
+
+    render(<AppOpenPopupSettingsForm isActive />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+
+    fireEvent.change(document.querySelector('input[type="url"]')!, {
+      target: { value: "https://a.co" },
+    });
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    fireEvent.click(saveButton());
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringMatching(/upload desktop or mobile artwork/i),
+      ),
+    );
+    expect(saveMock).not.toHaveBeenCalled();
+  });
+
   it("given the server confirms the write > then toasts success once", async () => {
-    fetchMock.mockResolvedValue([popup()]);
-    saveMock.mockResolvedValue([popup({ link: "https://a.co" })]);
+    fetchMock.mockResolvedValue([
+      popup({
+        imageDesktop: "https://cdn.example.com/a.webp",
+        imageMobile: "https://cdn.example.com/b.webp",
+      }),
+    ]);
+    saveMock.mockResolvedValue([
+      popup({
+        link: "https://a.co",
+        imageDesktop: "https://cdn.example.com/a.webp",
+        imageMobile: "https://cdn.example.com/b.webp",
+      }),
+    ]);
 
     render(<AppOpenPopupSettingsForm isActive />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
@@ -197,7 +228,12 @@ describe("AppOpenPopupSettingsForm > save", () => {
   });
 
   it("given the server rejects the write > then shows the real error and NO success toast", async () => {
-    fetchMock.mockResolvedValue([popup()]);
+    fetchMock.mockResolvedValue([
+      popup({
+        imageDesktop: "https://cdn.example.com/a.webp",
+        imageMobile: "https://cdn.example.com/b.webp",
+      }),
+    ]);
     saveMock.mockRejectedValue({
       data: { message: "endDate must not precede startDate" },
     });

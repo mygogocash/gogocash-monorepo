@@ -117,7 +117,7 @@ export const navItems: NavItem[] = [
       { name: "Home Page Banner", path: "/banner", pro: false, permission: "banner:view" },
       { name: "Page Banners", path: "/banner/all-brand-page", pro: false, permission: "banner:view" },
       { name: "Modal popups", path: "/banner/modal-popups", pro: false, permission: "banner:view" },
-      { name: "Popup history", path: "/banner/popup-history", pro: false, permission: "banner:view" },
+      { name: "Popup status", path: "/banner/popup-history", pro: false, permission: "banner:view" },
     ],
   },
   {
