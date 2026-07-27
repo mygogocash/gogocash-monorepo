@@ -127,6 +127,18 @@ describe("CustomerGoGoTrackScreen route wiring", () => {
     );
   });
 
+  it("hub mode mounts the Usage Access banner at the top of HubContent (impossible-to-miss when permission missing)", () => {
+    // F7 — the pre-fix hub relied on the permissions checklist to surface the
+    // "Usage Access not granted" state, which the customer only saw after
+    // scrolling past the detection banner. GoGoTrackUsageAccessBanner is a
+    // self-hiding CTA (returns null when granted); render it above the
+    // detection banner so an ungranted Android device cannot slip through.
+    expect(gogoSenseSource).toContain("GoGoTrackUsageAccessBanner");
+    expect(gogoSenseSource).toMatch(
+      /function HubContent[\s\S]*GoGoTrackUsageAccessBanner[\s\S]*GoGoTrackDetectionBanner/,
+    );
+  });
+
   it("GoGoTrack routes pass the native detector into the shared screen", () => {
     [
       "app/gototrack/index.tsx",

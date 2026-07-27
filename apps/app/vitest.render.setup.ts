@@ -54,6 +54,24 @@ function ensureLocalStorage() {
 (globalThis as { __DEV__?: boolean }).__DEV__ = true;
 ensureLocalStorage();
 
+// @mobile/analytics/bus transitively imports expo-constants (via
+// getMobileEnv), which in turn pulls expo-modules-core. Its side-effect
+// initialization (setUpJsLogger.fx.ts, EventEmitter binding) throws under
+// happy-dom + workspace-hoisted modules. Render tests don't exercise the
+// bus — behavior is covered in analytics-bus.test.ts — so stub it globally
+// so any module that reaches for trackClientEvent (e.g. gototrack/telemetry)
+// stays render-safe.
+vi.mock("@mobile/analytics/bus", () => ({
+  trackClientEvent: vi.fn(),
+  identifyClientUser: vi.fn(),
+  resetClientUser: vi.fn(),
+  registerAnalyticsAdapter: vi.fn(),
+  unregisterAnalyticsAdapter: vi.fn(),
+  getOrCreateSessionId: vi.fn(() => "s_render_test"),
+  resetAnalyticsSessionId: vi.fn(),
+  getGlobalSuperProperties: vi.fn(() => ({})),
+}));
+
 // Overridable device locale: tests that exercise device-region detection set
 // `globalThis.__mockDeviceLocale.regionCode` (see region-hydration.render.test).
 // A per-file vi.mock cannot override this setup-level factory, so the mock

@@ -5,34 +5,39 @@ live here** — every credential is referenced by env-var name or dashboard loca
 
 ## Two stacks
 
-| | Google Cloud (current real prod) | Railway (`production` env = beta) |
+| | Railway (live prod) | Google Cloud (parked rollback) |
 |---|---|---|
-| Customer web | `app.gogocash.co` (Cloud Run) | `beta.gogocash.co` (`@gogocash/mobile`) |
-| API | `api.gogocash.co` (Cloud Run) | `api-beta.gogocash.co` (`gogocash-api`) |
-| Admin | `admin.gogocash.co` | `admin-beta.gogocash.co` (`gogocash-admin`) |
-| Database | MongoDB **Atlas** (`gogocash` DB) | Railway **MongoDB** service (`mongodb.railway.internal`) |
+| Customer web | `app.gogocash.co` (+ `beta.gogocash.co`) (`@gogocash/mobile`) | parked (`gogocash-web` / `web-new`) |
+| API | `api.gogocash.co` (+ `api-beta.gogocash.co`) (`gogocash-api`) | parked (`gogocash`) |
+| Admin | `admin.gogocash.co` (+ `admin-beta.gogocash.co`) (`gogocash-admin`) | parked (`admin`) |
+| Database | Railway **MongoDB** `rs0` (`MongoDB-ET0m`, internal) | MongoDB **Atlas** (`gogocash` DB) — rollback copy |
 | DNS | Cloudflare (proxied) | Cloudflare (proxied) |
 
-DNS is the cutover lever: pointing the `*.gogocash.co` records at the Railway
-services (or back at Cloud Run) is instant at the Cloudflare edge.
+DNS is the emergency lever: pointing the `*.gogocash.co` records back at Cloud
+Run (or re-confirming they still target Railway) is instant at the Cloudflare
+edge.
 
-> **Status as of 2026-07-26: the cutover has NOT happened.** Real users are on
-> Google Cloud + Atlas. Railway's `production` environment serves the
-> `*-beta.gogocash.co` hosts.
+> **Status as of 2026-07-27: DNS cutover is done.** Canonical
+> `api` / `app` / `admin.gogocash.co` are ACTIVE Railway custom domains
+> (responses include `x-railway-*`). `*-beta` hosts are aliases on the same
+> Railway services. Live API `MONGO_URI` is Railway internal `rs0`.
 >
-> The Database section below is written **forward-looking**, for the state after
-> a cutover — which is why it labels Railway "Live" and Atlas the "Rollback
-> copy". Today those roles are reversed. Corroborated by
-> `docs/railway-env-matrix.md` (`b01a8461`): *"The Railway admin does NOT replace
-> `admin.gogocash.co`. It is beta only."*
+> Cloud Run project `cogent-coyote-472808-m1` is parked (`minScale` 0,
+> `maxScale` 1 — `maxScale` 0 rejected by API) with API kill switches off
+> (`CRON_ENABLED=false`, `QUEST_TASK_V2_ENABLED=false`,
+> `WITHDRAWALS_ENABLED=false`). Railway production API owns schedulers
+> (`CRON_ENABLED=true`, `QUEST_TASK_V2_ENABLED=true`,
+> `WITHDRAWALS_ENABLED=true`). Atlas is the rollback copy.
 
 ## Database
 
-- **Live (beta/Railway):** the API reads `MONGO_URI` (a Railway service-reference
-  var on `gogocash-api`). Do **not** print its value.
-- **Rollback copy (Atlas):** still intact and retained ≥7 days after cutover. Its
-  URI lives in `~/.gogocash-secrets/.env.railway.production` (`MONGO_URI`) and in
-  the Cloud Run service env. **Rotate the Atlas password after cutover** — it was
+- **Live (Railway):** the API reads `MONGO_URI` (a Railway service-reference
+  var on `gogocash-api` → internal `rs0` / `MongoDB-ET0m`). Do **not** print
+  its value. Verified volume 2026-07-27: users 753, conversions 47532,
+  usermycashbacks ~1.4M, points 16891, offers 262, withdraws 95.
+- **Rollback copy (Atlas):** retained ≥7 days after cutover. Its URI lives in
+  `~/.gogocash-secrets/.env.railway.production` (historical) and in the parked
+  Cloud Run service env. **Rotate the Atlas password after cutover** — it was
   exposed in a prior working session.
 - **Reach Railway Mongo** (private-only, no public proxy) from inside its container:
   ```bash
@@ -48,7 +53,8 @@ services (or back at Cloud Run) is instant at the Cloudflare edge.
 
 1. Flip the Cloudflare DNS records for `admin` → `app` → `api` back to Cloud Run
    (instant; **no data loss** while both stacks share a DB / identical secrets).
-2. Reverse the single-owner scheduler handoff (below).
+2. Reverse the single-owner scheduler handoff (below) — turn Railway schedulers
+   off before re-enabling Cloud Run.
 3. Cloud Run stays scaled-to-zero (not deleted) for ≥7 days for exactly this.
 
 ## Kill switches (env vars on `gogocash-api`)
@@ -58,6 +64,7 @@ services (or back at Cloud Run) is instant at the Cloudflare edge.
 - `CRON_ENABLED=false` and `QUEST_TASK_V2_ENABLED=false` — legacy crons + quest-v2.
   **Never** run schedulers on both stacks at once (dual-write). Confirm ownership
   from the boot log line: `scheduler-ownership legacy_crons=.. quest_v2=.. withdrawals=..`.
+  Railway owns them today; Cloud Run has them off.
 
 ## First moves in an incident
 
@@ -65,6 +72,6 @@ services (or back at Cloud Run) is instant at the Cloudflare edge.
    (`chain_record_state:'broadcast'` older than N min), 5xx rate.
 2. **Roll back first, debug second** — DNS flip is instant and lossless.
 3. If money paths look wrong: set `WITHDRAWALS_ENABLED=false` immediately.
-4. Health: `https://api-beta.gogocash.co/health` (Railway) returns 200.
+4. Health: `https://api.gogocash.co/health` (Railway) returns 200.
 
 See also: `docs/railway-mongo-replica-set.md`, `docs/line-login-channel.md`.

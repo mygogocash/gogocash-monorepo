@@ -3,7 +3,7 @@ type: Index
 title: Delivery
 description: Environments, hosts, deploy lanes, and what can ship over the air.
 tags: [audience:internal, delivery]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Delivery
@@ -20,13 +20,13 @@ the `.githooks/` git hooks stay load-bearing — no longer the only gate. See
 
 ## Concepts
 
-- [production-cutover-status](./production-cutover-status.md) — real prod is Google Cloud + Atlas; Railway is beta
+- [production-cutover-status](./production-cutover-status.md) — Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out.
 - [kill-switches](./kill-switches.md) — ⚠️ emergency brakes and the never-two-schedulers rule
-- [environments](./environments.md) — dev, staging, production hosts
+- [environments](./environments.md) — Canonical hostnames for dev, staging, and production. Hyphens, not dots.
 - [media-buckets](./media-buckets.md) — ⚠️ the staging R2 bucket is load-bearing for production
 - [deploy-lanes](./deploy-lanes.md) — what actually deploys what
 - [ota-vs-native](./ota-vs-native.md) — when OTA works and when a rebuild is mandatory
-- [legacy-gcp](./legacy-gcp.md) — retained for rollback, do not decommission
+- [legacy-gcp](./legacy-gcp.md) — Retained for rollback only. Do not decommission without an explicit signal.
 - [integration-scope](./integration-scope.md) — what is excluded in backend mode, what must keep working
 - [eas-profiles](./eas-profiles.md) — build profiles, the SDK pin, the iOS credentials blocker
 - [ci-workflows](./ci-workflows.md) — the reintroduced lean CI + backups, and what the retired lanes did

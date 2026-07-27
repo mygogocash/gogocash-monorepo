@@ -121,4 +121,8 @@ regexes = [
   '''(?i)(change[-_]?me|placeholder|dummy|redacted|\bexample\b|\bfake\b|\bsample\b)''',
   # Angle-bracket placeholders, e.g. <your-password>, <cluster-host>.
   '''<[A-Za-z0-9_. -]{2,}>''',
+  # Boolean feature / kill-switch assignments in runbooks (docs + knowledge).
+  # generic-api-key treats `FOO_ENABLED=true` as a high-entropy key assignment;
+  # these are public config names, never credentials.
+  '''(?i)^[A-Z0-9_]*(ENABLED|DISABLED)=(true|false)$''',
 ]

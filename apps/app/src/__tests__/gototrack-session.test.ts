@@ -1,5 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 
+// Phase B telemetry — the real telemetry module transitively pulls
+// expo-constants (via @mobile/analytics/bus), which isn't safe to
+// instantiate in the node test runner. Stub the emitters here; the
+// telemetry module's own behavior is covered by gototrack-telemetry.test.ts.
+vi.mock("@mobile/gototrack/telemetry", () => ({
+  trackGoGoTrackPermissionRequested: vi.fn(),
+  trackGoGoTrackPermissionGranted: vi.fn(),
+  trackGoGoTrackPermissionDenied: vi.fn(),
+}));
+
 import type { GoGoTrackDetectionResponse } from "@mobile/gototrack/api";
 import type { GoGoTrackDetector } from "@mobile/gototrack/detector";
 import { createGoGoTrackSession } from "@mobile/gototrack/session";

@@ -29,6 +29,7 @@ import {
 } from "@mobile/analytics/bus";
 import { createGA4Adapter } from "@mobile/analytics/destinations/ga4";
 import { FavoriteBrandsProvider } from "@mobile/account/FavoriteBrandsProvider";
+import { GoGoTrackBackgroundPromptBridge } from "@mobile/gototrack/GoGoTrackBackgroundPromptBridge";
 import { DeepLinkReplay } from "@mobile/navigation/DeepLinkReplay";
 import { subscribeEarlyDeepLinkCapture } from "@mobile/navigation/pendingDeepLink";
 import { AccountResourceWarmup } from "@mobile/providers/AccountResourceWarmup";
@@ -105,6 +106,9 @@ export function AppProviders({ children }: PropsWithChildren) {
       <DeepLinkReplay />
       <RouteAnalyticsTracker />
       <AnalyticsIdentityBridge />
+      {/* F5 — re-syncs the native GoGoTrack monitor with the fresh JWT when the
+          customer has opted in, even if they never open the GoGoTrack tab. */}
+      <GoGoTrackBackgroundPromptBridge />
       <AccountResourceWarmup />
       <PublicCatalogRefetchOnFocus />
       <ToastProvider>

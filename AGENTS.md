@@ -16,7 +16,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 - **Commission parsing** — Offer.commissions are Involve-shaped objects, not plain strings. `knowledge/cashback/commission-parsing.md`
 - **Kill switches and scheduler ownership** — The emergency brakes on gogocash-api, and the rule against running crons on two stacks. `knowledge/delivery/kill-switches.md`
-- **Production cutover status** — Real production is Google Cloud plus Atlas. Railway production is beta, pending a DNS flip. `knowledge/delivery/production-cutover-status.md`
+- **Production cutover status** — Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out. `knowledge/delivery/production-cutover-status.md`
 - **Activation policy** — When an agent may activate cashback, and when it must refuse. `knowledge/gototrack/activation-policy.md`
 - **Cashback activation** — Turn on affiliate tracking and return a deeplink the user opens before checkout. `knowledge/gototrack/activation.md`
 - **Detection event** — The record produced by a match, whose id must survive into activation. `knowledge/gototrack/detection-event.md`
@@ -69,7 +69,7 @@ Money-path concepts. Getting these wrong costs real money.
 - **Legacy GCP and Firebase** — Retained for rollback only. Do not decommission without an explicit signal. `knowledge/delivery/legacy-gcp.md`
 - **Media buckets** — Per-environment R2 buckets, and why the staging bucket is load-bearing for production. `knowledge/delivery/media-buckets.md`
 - **OTA versus native rebuild** — What an Expo OTA update can ship, and what forces an EAS rebuild. `knowledge/delivery/ota-vs-native.md`
-- **Production cutover status** — Real production is Google Cloud plus Atlas. Railway production is beta, pending a DNS flip. `knowledge/delivery/production-cutover-status.md`
+- **Production cutover status** — Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out. `knowledge/delivery/production-cutover-status.md`
 
 ## gototrack
 

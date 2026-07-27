@@ -59,7 +59,7 @@ export function GoGoTrackPermissionGrantSection({
   const { colors } = useTheme();
   const tc = useCopy();
   const toast = useToast();
-  const { settings, setField } = useGoGoTrackSettings(undefined, {
+  const { settings, setField, setFields } = useGoGoTrackSettings(undefined, {
     onPersistError: () => toast.show(tc(toastErrorMessages.saveGoGoTrackSettingsFailed)),
   });
   const heroHintCopy =
@@ -100,11 +100,16 @@ export function GoGoTrackPermissionGrantSection({
       await requestPermission();
       return;
     }
-    void setField("backgroundPromptsEnabled", true);
-    if (state.supported && usageAccessGranted) {
-      void setField("usageStatsEnabled", true);
-    }
-    void setField("screenshotRecoveryEnabled", true);
+    // F1 — batch the "Enable all" intent into one write so the server
+    // sees one atomic POST and the local cache doesn't race between
+    // three optimistic overwrites.
+    setFields({
+      backgroundPromptsEnabled: true,
+      screenshotRecoveryEnabled: true,
+      ...(state.supported && usageAccessGranted
+        ? { usageStatsEnabled: true }
+        : {}),
+    });
   }
 
   async function handleToggle(field: GoGoTrackSettingsField) {
@@ -117,8 +122,12 @@ export function GoGoTrackPermissionGrantSection({
         await requestPermission();
         return;
       }
-      void setField("backgroundPromptsEnabled", true);
-      void setField("usageStatsEnabled", true);
+      // F1 — "flip background prompts on" implies "usage stats on" too.
+      // One batched write instead of two racing setField calls.
+      setFields({
+        backgroundPromptsEnabled: true,
+        usageStatsEnabled: true,
+      });
       return;
     }
 

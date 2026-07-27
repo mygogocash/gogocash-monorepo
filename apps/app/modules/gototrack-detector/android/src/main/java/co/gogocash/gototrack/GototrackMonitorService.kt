@@ -20,6 +20,10 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import java.util.concurrent.Executors
 
 /**
@@ -32,8 +36,10 @@ class GototrackMonitorService : Service() {
   private val worker = Executors.newSingleThreadExecutor()
   private var lastPackage: String? = null
   private var lastDetectAtMs: Long = 0L
-  private var lastPromptKey: String? = null
-  private var lastPromptAtMs: Long = 0L
+  // F2 — cooldown state now belongs to GototrackPromptGate so the pure
+  // decision can be tested without a running Service. The service holds
+  // only the state and asks the gate whether to fire.
+  private var promptGateState: GototrackPromptGate.State = GototrackPromptGate.State()
 
   private val pollRunnable =
     object : Runnable {
@@ -118,13 +124,26 @@ class GototrackMonitorService : Service() {
     }
 
     val detectionEventId = detectResponse.optString("detectionEventId", "")
-    val promptKey = "$packageName:$detectionEventId"
-    val promptNow = System.currentTimeMillis()
-    if (promptKey == lastPromptKey && promptNow - lastPromptAtMs < PROMPT_COOLDOWN_MS) {
+    // F4 — respect per-merchant dismissals (24h TTL). A user who swiped
+    // Shopee away is telling us "not now" for Shopee, not "keep pinging".
+    if (prefs.isMerchantDismissed(merchantId, now)) {
       return
     }
-    lastPromptKey = promptKey
-    lastPromptAtMs = promptNow
+
+    // F2 — delegate the cooldown decision to the pure gate. Same key shape
+    // as the JS prompt coordinator: packageName:merchantId.
+    val decision =
+      GototrackPromptGate.shouldPrompt(
+        packageName = packageName,
+        merchantId = merchantId,
+        nowMs = System.currentTimeMillis(),
+        state = promptGateState,
+        cooldownMs = PROMPT_COOLDOWN_MS,
+      )
+    if (!decision.shouldPrompt) {
+      return
+    }
+    promptGateState = decision.nextState
 
     val merchantName = detectResponse.optString("merchantName", merchantId)
     showActivationNotification(
@@ -160,11 +179,22 @@ class GototrackMonitorService : Service() {
       Intent(this, GototrackPromptReceiver::class.java).apply {
         action = GototrackPromptReceiver.ACTION_ACCEPT
         putExtra(GototrackPromptReceiver.EXTRA_DEEPLINK, deepLink)
+        putExtra(GototrackPromptReceiver.EXTRA_MERCHANT_ID, merchantId)
       }
     val dismissIntent =
       Intent(this, GototrackPromptReceiver::class.java).apply {
         action = GototrackPromptReceiver.ACTION_DISMISS
         putExtra(GototrackPromptReceiver.EXTRA_NOTIFICATION_ID, NOTIFICATION_ID_PROMPT)
+        putExtra(GototrackPromptReceiver.EXTRA_MERCHANT_ID, merchantId)
+      }
+    // F4 — swipe-to-dismiss must count. Without a delete intent the user's
+    // swipe is silent to us and the same match could re-fire the next poll.
+    val swipeIntent =
+      Intent(this, GototrackPromptReceiver::class.java).apply {
+        action = GototrackPromptReceiver.ACTION_DISMISS
+        putExtra(GototrackPromptReceiver.EXTRA_NOTIFICATION_ID, NOTIFICATION_ID_PROMPT)
+        putExtra(GototrackPromptReceiver.EXTRA_MERCHANT_ID, merchantId)
+        putExtra(GototrackPromptReceiver.EXTRA_FROM_SWIPE, true)
       }
 
     val acceptPending =
@@ -181,6 +211,13 @@ class GototrackMonitorService : Service() {
         dismissIntent,
         pendingIntentFlags(),
       )
+    val swipePending =
+      PendingIntent.getBroadcast(
+        this,
+        3,
+        swipeIntent,
+        pendingIntentFlags(),
+      )
 
     val notification =
       NotificationCompat.Builder(this, PROMPT_CHANNEL_ID)
@@ -191,8 +228,13 @@ class GototrackMonitorService : Service() {
         )
         .setOngoing(false)
         .setAutoCancel(true)
+        // F2 — re-posting the same (id, tag) notification without
+        // setOnlyAlertOnce re-buzzes the user. The cooldown is the calm
+        // period; setOnlyAlertOnce keeps that calm period actually calm.
+        .setOnlyAlertOnce(true)
         .setPriority(NotificationCompat.PRIORITY_HIGH)
         .setCategory(NotificationCompat.CATEGORY_RECOMMENDATION)
+        .setDeleteIntent(swipePending)
         .addAction(
           android.R.drawable.ic_menu_close_clear_cancel,
           getString(R.string.gototrack_prompt_dismiss),
@@ -278,12 +320,18 @@ class GototrackMonitorService : Service() {
       readTimeout = 15_000
     }
 
+    // F16 — SimpleDateFormat UTC per call. The java.time.* ISO helpers
+    // crash on Android API < 26 without core-library desugaring, which is
+    // deliberately not pinned that low in our expo-build-properties. So
+    // format the ISO-8601 string with SimpleDateFormat, which is universally
+    // available. Constructed per call so it stays thread-safe without
+    // explicit synchronization.
     val body =
       JSONObject()
         .put("method", "android_package")
         .put("packageName", packageName)
         .put("platform", "android")
-        .put("observedAt", java.time.Instant.now().toString())
+        .put("observedAt", isoUtcNow())
         .toString()
 
     connection.outputStream.use { stream ->
@@ -297,6 +345,29 @@ class GototrackMonitorService : Service() {
       stream?.use { input ->
         BufferedReader(InputStreamReader(input)).readText()
       } ?: return null
+
+    // L2 self-disarm — the server kill-switch surfaces as 503 with body
+    // `{ code: "GOTOTRACK_DISABLED" }`. Clear the local flag and stopSelf
+    // so a paused server does not leave us polling forever, and the JS
+    // side sees the flip via the next syncBackgroundPromptConfig read.
+    // F5 partial — 401/403 also stopSelf. Kotlin never refreshes the
+    // token itself; JS re-syncs via the auth bridge when it recovers.
+    if (code == 503 || code == 401 || code == 403) {
+      val gotDisabled =
+        code == 503 &&
+          runCatching { JSONObject(responseText).optString("code") }.getOrNull() ==
+            "GOTOTRACK_DISABLED"
+      if (gotDisabled) {
+        GototrackPromptPreferences(this)
+          .setBackgroundPromptsEnabled(false)
+      }
+      if (code == 401 || code == 403) {
+        GototrackPromptPreferences(this).setAuthToken(null)
+      }
+      stopSelf()
+      return null
+    }
+
     if (code !in 200..299) {
       return null
     }
@@ -319,8 +390,11 @@ class GototrackMonitorService : Service() {
     private const val NOTIFICATION_ID_PROMPT = 7102
     private const val LOOKBACK_MS = 120_000L
     private const val POLL_INTERVAL_MS = 3_000L
-    private const val SAME_PACKAGE_REDETECT_MS = 5_000L
-    private const val PROMPT_COOLDOWN_MS = 5 * 60 * 1000L
+    // F2 — 60s minimum between detect POSTs for the same package. The
+    // pre-fix 5s value hammered the API for a brand-app that stayed in
+    // the foreground and duplicated notification stacks.
+    private const val SAME_PACKAGE_REDETECT_MS = 60_000L
+    private const val PROMPT_COOLDOWN_MS = 5L * 60L * 1000L
 
     fun buildActivateDeepLink(
       packageName: String,
@@ -344,6 +418,12 @@ class GototrackMonitorService : Service() {
         builder.appendQueryParameter("detectionEventId", detectionEventId)
       }
       return builder.build().toString()
+    }
+
+    fun isoUtcNow(): String {
+      val format = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+      format.timeZone = TimeZone.getTimeZone("UTC")
+      return format.format(Date())
     }
   }
 }

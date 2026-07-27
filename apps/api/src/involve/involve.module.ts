@@ -22,6 +22,10 @@ import {
 import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { NotificationModule } from 'src/notification/notification.module';
 import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
+import {
+  GototrackActivationEvent,
+  GototrackActivationEventSchema,
+} from 'src/gototrack/schemas/gototrack-activation-event.schema';
 
 @Module({
   imports: [
@@ -42,6 +46,14 @@ import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.m
       {
         name: AffiliateMintReservation.name,
         schema: AffiliateMintReservationSchema,
+      },
+      // Phase D — conversion ingest resolves aff_sub2 back to the GoGoTrack
+      // activation event that minted the click, so ConversionIngestService
+      // needs the model available. Only imports the SCHEMA (no runtime deps
+      // on GototrackModule), so this cannot introduce a module cycle.
+      {
+        name: GototrackActivationEvent.name,
+        schema: GototrackActivationEventSchema,
       },
     ]),
   ],

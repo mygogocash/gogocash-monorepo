@@ -30,6 +30,8 @@
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "generate:legacy-reward-evidence": "node -r ./scripts/register-swc-runtime.cjs scripts/generate-legacy-reward-evidence.ts",
     "generate:legacy-reward-evidence:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/generate-legacy-reward-evidence.ts --dry-run",
+    "gototrack:map-merchants": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/map-gototrack-merchants.ts --apply --approve-file",
+    "gototrack:map-merchants:dry": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/map-gototrack-merchants.ts --dry-run",
     "gototrack:seed-merchants": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-gototrack-merchants.ts",
     "involve:record-fixture": "node -r ./scripts/register-swc-runtime.cjs scripts/record-involve-xtra-fixture.ts",
     "lint": "oxlint --fix src test scripts && prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",

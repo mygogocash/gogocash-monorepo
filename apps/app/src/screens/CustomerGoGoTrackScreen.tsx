@@ -35,6 +35,7 @@ import {
   GoGoTrackPermissionDisclosure,
   GoGoTrackPermissionGrantSection,
 } from "@mobile/gototrack/GoGoTrackPermissionGrantSection";
+import { GoGoTrackUsageAccessBanner } from "@mobile/gototrack/GoGoTrackUsageAccessBanner";
 import {
   type GoGoTrackMerchant,
   useGoGoTrackMerchants,
@@ -213,6 +214,10 @@ function HubContent({ detector }: { detector: GoGoTrackDetector }) {
   useGoGoTrackBackgroundPrompts(detector);
   return (
     <View style={{ gap: spacing.lg, width: "100%" }}>
+      {/* F7 — top-of-hub CTA that self-hides once Usage Access is granted.
+          Ranks above the detection banner so an ungranted Android device
+          cannot miss the permission ask. */}
+      <GoGoTrackUsageAccessBanner detector={detector} />
       <GoGoTrackDetectionBanner detector={detector} />
       <GoGoTrackPermissionGrantSection detector={detector} />
     </View>

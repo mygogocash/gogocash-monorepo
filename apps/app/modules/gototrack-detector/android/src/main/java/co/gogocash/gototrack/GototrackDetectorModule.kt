@@ -1,13 +1,14 @@
 package co.gogocash.gototrack
 
-import android.app.AppOpsManager
+import android.Manifest
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
-import android.os.Process
 import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
@@ -38,6 +39,58 @@ class GototrackDetectorModule : Module() {
       requireContext().startActivity(intent)
     }
 
+    // F3 — the prompt channel is useless without POST_NOTIFICATIONS on
+    // API 33+. Expose the runtime check through NotificationManagerCompat
+    // (which also honors per-channel blocking on older APIs). Stay on the
+    // native path — pulling a whole notifications-focused Expo module in
+    // just for a permission bool would bloat the dev-client for no reason.
+    AsyncFunction("hasNotificationPermission") {
+      NotificationManagerCompat.from(requireContext())
+        .areNotificationsEnabled()
+    }
+
+    AsyncFunction("requestNotificationPermission") {
+      // On < 33 there is no runtime permission — the channel just needs
+      // to be enabled. We return the current areNotificationsEnabled()
+      // rather than false, so the JS layer's happy path matches reality.
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+        return@AsyncFunction NotificationManagerCompat.from(requireContext())
+          .areNotificationsEnabled()
+      }
+
+      val context = requireContext()
+      val alreadyGranted =
+        ContextCompat.checkSelfPermission(
+          context,
+          Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+      if (alreadyGranted) {
+        return@AsyncFunction true
+      }
+
+      // The runtime rationale flow lives in the JS layer; from Kotlin we
+      // route the user to the app-notification settings page. Requesting
+      // the runtime permission from a module (without an Activity result
+      // pipe) is fragile — the settings deeplink is the honest UX.
+      val settingsIntent =
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+          putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      context.startActivity(settingsIntent)
+      false
+    }
+
+    AsyncFunction("openNotificationSettings") {
+      val context = requireContext()
+      val intent =
+        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+          putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+          addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+      context.startActivity(intent)
+    }
+
     AsyncFunction("getCurrentForegroundPackage") {
       currentForegroundPackage()
     }
@@ -57,9 +110,19 @@ class GototrackDetectorModule : Module() {
       prefs.setAuthToken(config["authToken"] as? String)
       prefs.setApiBaseUrl(config["apiBaseUrl"] as? String)
 
-      if (enabled) {
+      // F3 — a foreground service with no way to notify is a shrieking
+      // permanent monitor notification and no prompts. Self-disarm here
+      // instead of shipping that experience.
+      val canPrompt =
+        NotificationManagerCompat.from(requireContext())
+          .areNotificationsEnabled()
+
+      if (enabled && canPrompt) {
         startMonitorService()
       } else {
+        if (enabled && !canPrompt) {
+          prefs.setBackgroundPromptsEnabled(false)
+        }
         stopMonitorService()
       }
     }

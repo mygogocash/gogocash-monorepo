@@ -10,6 +10,11 @@ import {
   resolveGoGoTrackActivationKey,
   runExclusiveGoGoTrackActivation,
 } from "./activationMutex";
+import {
+  trackGoGoTrackPermissionDenied,
+  trackGoGoTrackPermissionGranted,
+  trackGoGoTrackPermissionRequested,
+} from "./telemetry";
 
 export type GoGoTrackMatch = {
   packageName: string;
@@ -94,12 +99,28 @@ export function createGoGoTrackSession(options: GoGoTrackSessionOptions) {
     },
 
     async refreshPermission(): Promise<boolean> {
+      // Phase B telemetry — record the transition, not the poll. If the OS
+      // says "still granted" or "still denied" between refreshes we stay
+      // quiet; only the flip from unknown/denied → granted (or the reverse)
+      // is a real user-visible event worth counting.
+      const previousGranted = permissionGranted;
       permissionGranted = await options.detector.hasUsageAccessPermission();
+      if (permissionGranted !== previousGranted) {
+        if (permissionGranted) {
+          trackGoGoTrackPermissionGranted({ permissionType: "usage_access" });
+        } else {
+          trackGoGoTrackPermissionDenied({ permissionType: "usage_access" });
+        }
+      }
       emitChange();
       return permissionGranted;
     },
 
     async requestPermission(): Promise<void> {
+      // Phase B telemetry — record the ask BEFORE the OS-settings hand-off
+      // fires. If the intent silently fails or the user backgrounds the
+      // app, we still know they tapped 'ask'.
+      trackGoGoTrackPermissionRequested({ permissionType: "usage_access" });
       await options.detector.openUsageAccessSettings();
     },
 

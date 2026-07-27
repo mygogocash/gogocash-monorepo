@@ -431,6 +431,159 @@ describe('ConversionIngestService', () => {
   });
 
   // ---------------------------------------------------------------------------
+  // Phase D — per-click aff_sub2 → activation event linkage.
+  //
+  // GototrackService pre-generates an ObjectId per activation, appends it to the
+  // click URL as `aff_sub2`, and stores the decorated link on the activation row.
+  // Involve echoes `aff_sub2` back on the conversion postback. On ingest we
+  // resolve that id back to the activation event so the conversion carries an
+  // auditable `attribution_source: 'gototrack'` + activation_event_id — and if
+  // the activation's user does NOT match the aff_sub1 user, we flag the row
+  // (mismatch is a forgery/replay signal, not a credit).
+  // ---------------------------------------------------------------------------
+  describe('upsertConversion > gototrack aff_sub2 attribution linkage', () => {
+    const USER_HEX = '68bf99fed9667685c1637607';
+    const OTHER_USER_HEX = '68bf99fed9667685c1637608';
+    const ACTIVATION_HEX = '507f1f77bcf86cd799439014';
+
+    type ActivationRow = {
+      _id: Types.ObjectId;
+      user_id: string;
+      merchant_id: string;
+    } | null;
+
+    function buildServiceWithActivations(
+      lookup: (id: string) => ActivationRow,
+    ) {
+      const captured: Record<string, unknown>[] = [];
+      const conversionModel = {
+        findOneAndUpdate: jest.fn(
+          (_f: unknown, doc: Record<string, unknown>) => {
+            captured.push(doc);
+            return { exec: () => Promise.resolve(doc) };
+          },
+        ),
+      };
+      const offerModel = {
+        findOne: () => ({
+          select: () => ({ lean: () => Promise.resolve({ merchant_id: 77 }) }),
+        }),
+      };
+      const deeplinkModel = {
+        exists: jest.fn(() => Promise.resolve({ _id: 'dl1' })),
+      };
+      const activationEventModel = {
+        findOne: jest.fn((filter: { _id?: unknown }) => ({
+          lean: () =>
+            Promise.resolve(lookup(String((filter?._id as Types.ObjectId)?.toString?.() ?? filter?._id))),
+        })),
+      };
+      // Positional args must line up with the ConversionIngestService
+      // constructor. The activation lookup is threaded in as an additional
+      // @Optional() dependency after the notification service.
+      const service = new ConversionIngestService(
+        conversionModel as never,
+        offerModel as never,
+        deeplinkModel as never,
+        undefined,
+        undefined,
+        undefined,
+        activationEventModel as never,
+      );
+      return { service, captured, activationEventModel };
+    }
+
+    const postback = (overrides: Record<string, string> = {}) => ({
+      conversion_id: '9200',
+      offer_id: '1',
+      status: 'paid',
+      aff_sub: `user_id:${USER_HEX}`,
+      aff_sub2: ACTIVATION_HEX,
+      payout: '50',
+      sale_amount: '500',
+      ...overrides,
+    });
+
+    it('upsertConversion > given aff_sub2 resolving to an activation for the same user > then attribution_source is gototrack', async () => {
+      const { service, captured, activationEventModel } =
+        buildServiceWithActivations((id) =>
+          id === ACTIVATION_HEX
+            ? {
+                _id: new Types.ObjectId(ACTIVATION_HEX),
+                user_id: USER_HEX,
+                merchant_id: 'shopee-th',
+              }
+            : null,
+        );
+
+      await service.upsertFromPostback(postback());
+
+      // The row must NOT be flagged — same user across aff_sub1 and the
+      // activation binding is exactly the receipt Phase D was built to give.
+      expect(captured[0].conversion_status).toBe('approved');
+      expect(captured[0].flagged).toBeUndefined();
+      expect(captured[0].attribution_source).toBe('gototrack');
+      expect(String(captured[0].activation_event_id)).toBe(ACTIVATION_HEX);
+      expect(activationEventModel.findOne).toHaveBeenCalled();
+    });
+
+    it('upsertConversion > given aff_sub2 belonging to a different user > then it flags rather than credits', async () => {
+      // Attacker replays another user's aff_sub2 on their own click. The row
+      // must land quarantined — never approved — because the activation
+      // record binds a DIFFERENT user than the one aff_sub1 claims.
+      const { service, captured } = buildServiceWithActivations((id) =>
+        id === ACTIVATION_HEX
+          ? {
+              _id: new Types.ObjectId(ACTIVATION_HEX),
+              user_id: OTHER_USER_HEX,
+              merchant_id: 'shopee-th',
+            }
+          : null,
+      );
+
+      await service.upsertFromPostback(postback());
+
+      expect(captured[0].conversion_status).not.toBe('approved');
+      expect(captured[0].flagged).toBe(true);
+      // Distinct flag reason so ops can triage a replay/forgery apart from
+      // ordinary unattributed traffic.
+      expect(captured[0].flag_reason).toBe('activation_user_mismatch');
+      // The mismatched activation id survives in raw so ops can reconstruct
+      // which record was replayed against which user.
+      expect(
+        (captured[0].raw as Record<string, unknown>).aff_sub2,
+      ).toBe(ACTIVATION_HEX);
+    });
+
+    it('upsertConversion > given aff_sub2 that is not a valid ObjectId > then leaves attribution_source unset (no lookup)', async () => {
+      // Only 24-hex candidates are activation-event ids. Any other shape is
+      // either legacy traffic or a garbage claim, and must not spend a Mongo
+      // lookup on every postback.
+      const { service, captured, activationEventModel } =
+        buildServiceWithActivations(() => null);
+
+      await service.upsertFromPostback(postback({ aff_sub2: 'not-hex' }));
+
+      expect(activationEventModel.findOne).not.toHaveBeenCalled();
+      expect(captured[0].attribution_source).toBeUndefined();
+      expect(captured[0].activation_event_id).toBeUndefined();
+    });
+
+    it('upsertConversion > given aff_sub2 with no matching activation > then leaves attribution_source unset (row still credits on aff_sub1)', async () => {
+      // A conversion with an unresolved aff_sub2 still deserves credit if
+      // aff_sub1 (the user identity) matches an issued mint. The absence of
+      // the activation record is diagnostic, not disqualifying.
+      const { service, captured } = buildServiceWithActivations(() => null);
+
+      await service.upsertFromPostback(postback());
+
+      expect(captured[0].conversion_status).toBe('approved');
+      expect(captured[0].attribution_source).toBeUndefined();
+      expect(captured[0].activation_event_id).toBeUndefined();
+    });
+  });
+
+  // ---------------------------------------------------------------------------
   // cashback.tracked notification.
   //
   // Deliberately wired to the POSTBACK path only, never to upsertConversion.

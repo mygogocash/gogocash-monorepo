@@ -399,6 +399,7 @@ function parseArgs(argv = process.argv.slice(2), env = process.env) {
     expectedPackages: splitList(env.GOGOSENSE_MERCHANT_PACKAGES || ""),
     help: false,
     grantUsageAccess: env.GOGOSENSE_GRANT_USAGE_ACCESS === "1",
+    grantNotifications: env.GOGOSENSE_GRANT_NOTIFICATIONS === "1",
     json: false,
     openDeeplink: env.GOGOSENSE_OPEN_DEEPLINK === "1",
     requireAuth: false,
@@ -437,6 +438,7 @@ function parseArgs(argv = process.argv.slice(2), env = process.env) {
     else if (arg === "--merchant-packages") options.expectedPackages = splitList(next());
     else if (arg === "--json") options.json = true;
     else if (arg === "--grant-usage-access") options.grantUsageAccess = true;
+    else if (arg === "--grant-notifications") options.grantNotifications = true;
     else if (arg === "--open-merchant") options.openMerchant = true;
     else if (arg === "--return-to-gototrack") options.returnToGototrack = true;
     else if (arg === "--open-deeplink") {
@@ -1585,7 +1587,12 @@ async function runPreflight(options) {
       );
       results.push(grantUsageAccessResult(options.appPackage, grantRun));
     }
-    if (options.grantUsageAccess || options.requireBackgroundPrompt) {
+    // F3 — pm grant POST_NOTIFICATIONS is a runtime permission that mutates
+    // device state, not a diagnostic. Gate it on an explicit
+    // --grant-notifications opt-in so `--require-background-prompt` and
+    // `--grant-usage-access` (which are diagnostic / adjacent) do NOT silently
+    // grant notification permission. Callers that want it must ask for it.
+    if (options.grantNotifications) {
       const notificationGrantRun = run(
         options.adb,
         adbArgs(deviceOptions, [
@@ -1870,6 +1877,7 @@ Options:
   --wait-for-unlock-ms <ms>    Poll until the device keyguard clears before hub/nudge capture (default: ${defaultWaitForUnlockMs} with --require-nudge)
   --metro-port <port>          Metro port for --configure-metro-reverse (default: ${defaultMetroPort})
   --grant-usage-access         Run adb appops set <package> GET_USAGE_STATS allow before permission check
+  --grant-notifications        Run adb pm grant <package> POST_NOTIFICATIONS (mutates runtime permission; opt-in only)
   --app-package <package>      GoGoCash Android package (default: ${defaultAppPackage})
   --merchant-apks <paths>      Comma-separated merchant APK or split APK files to install
   --open-merchant              Launch the first installed/supported merchant package before foreground checks

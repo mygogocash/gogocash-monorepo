@@ -311,6 +311,10 @@ export interface AffiliateLinkOpenedProps {
   brand_id: string;
   open_method: "inapp_browser" | "external" | "app_deeplink";
   time_to_open_ms?: number;
+  // Phase B telemetry — GoGoTrack activation call sites reuse this event so
+  // the affiliate funnel is one hop, not two. Optional so pre-existing
+  // non-GoGoTrack deeplink emitters stay valid.
+  activation_event_id?: string;
 }
 
 export interface AffiliateLinkFailedProps {

@@ -4,6 +4,14 @@ vi.mock("react-native", () => ({
   Linking: { openURL: vi.fn(async () => undefined) },
 }));
 
+// Phase B telemetry — coordinator imports gototrack/telemetry (analytics
+// bus → expo-constants). Stub to keep this test node-only.
+vi.mock("@mobile/gototrack/telemetry", () => ({
+  trackGoGoTrackPromptShown: vi.fn(),
+  trackGoGoTrackPromptAccepted: vi.fn(),
+  trackGoGoTrackDeeplinkOpened: vi.fn(),
+}));
+
 import {
   bindLiveActivityLoader,
   payloadToLiveActivity,

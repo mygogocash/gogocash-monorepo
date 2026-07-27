@@ -2,13 +2,19 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsIn, IsNumber, IsOptional, IsString } from 'class-validator';
 
+/**
+ * Issue #971 — `golink`, `shop_detail`, and `line` used to be valid
+ * activation sources. The service special-cased consent to *only* the
+ * `gototrack*` set, so any authenticated caller could pick a bypass
+ * source and mint against the paid Involve provider without a detection
+ * event and without opting in. Only the three real gototrack sources
+ * remain; every remaining source now goes through the settings/consent
+ * gate and the detection-event requirement.
+ */
 export const activationSources = [
   'gototrack',
   'gototrack_background_prompt',
   'gototrack_agent',
-  'golink',
-  'shop_detail',
-  'line',
 ] as const;
 
 export type ActivationSource = (typeof activationSources)[number];

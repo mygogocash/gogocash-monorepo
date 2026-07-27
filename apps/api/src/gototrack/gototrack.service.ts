@@ -1,6 +1,6 @@
 import { BadRequestException, HttpException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import {
   requireObjectId,
   requireObjectIdHex,
@@ -13,6 +13,7 @@ import { InvolveService } from 'src/involve/involve.service';
 import { ActivationRequestDto } from './dto/activation-request.dto';
 import { DetectionRequestDto } from './dto/detection-request.dto';
 import { GototrackSettingsDto } from './dto/gototrack-settings.dto';
+import { assertGototrackEnabled, isGototrackEnabled } from './gototrack-gate';
 import { PublicMerchant, toPublicMerchant } from './public-merchant';
 import {
   GototrackActivationEvent,
@@ -150,14 +151,70 @@ const GOGOSENSE_DEEPLINK_UNAVAILABLE = 'GOGOSENSE_DEEPLINK_UNAVAILABLE';
 /** Stable error code: Involve failed outside the mapped 400/404/422 band. */
 const GOGOSENSE_UPSTREAM_UNAVAILABLE = 'GOGOSENSE_UPSTREAM_UNAVAILABLE';
 
-const GOTOTRACK_DETECTION_REQUIRED_SOURCES = new Set([
-  'gototrack',
-  'gototrack_background_prompt',
-  'gototrack_agent',
-]);
+/**
+ * Phase D — stamp a per-activation id onto an already-minted Involve tracking
+ * link so every click is uniquely tagged without re-hitting `/deeplink/generate`.
+ *
+ * Involve caches its mint per (source, user_id, offer_id, merchant_id,
+ * destination_hash). None of those change between clicks by the same user for
+ * the same merchant, so we deliberately leave `createAffiliate` untouched —
+ * routing a per-click value THROUGH the mint request would blow past the
+ * 1,000-unique/30-day cap. Instead, `aff_sub2` is set on the resolved tracking
+ * link AFTER the cache read: the mint call is stable, the click is unique,
+ * and Involve echoes `aff_sub2` back on the conversion postback so the
+ * ingest pipeline can resolve the click's activation event.
+ *
+ * `URL.searchParams.set` replaces any pre-existing `aff_sub2` rather than
+ * appending a duplicate — Involve only echoes the FIRST occurrence of a repeated
+ * param, so a duplicate would silently misattribute every click.
+ *
+ * Mirrors `appendUserAffSub` in `apps/app/src/api/affiliateDeeplink.ts`, which
+ * is the client-side equivalent for `aff_sub` (user identity).
+ */
+export function withActivationSubId(
+  deeplink: string,
+  activationEventId: string,
+): string {
+  if (!deeplink) return deeplink;
+  try {
+    const url = new URL(deeplink);
+    url.searchParams.set('aff_sub2', activationEventId);
+    return url.toString();
+  } catch {
+    const separator = deeplink.includes('?') ? '&' : '?';
+    return `${deeplink}${separator}aff_sub2=${encodeURIComponent(activationEventId)}`;
+  }
+}
 
-const normalizeMerchantHint = (hint?: string) =>
-  hint?.trim().toLowerCase() || undefined;
+/** Issue #972 — bare `.trim().toLowerCase()` let single-character hints
+ * light up the matcher (`"shopee".includes("s")`). The matcher requires
+ * at least three normalized characters before it even considers a hint. */
+const MIN_MERCHANT_HINT_LENGTH = 3;
+
+const normalizeMerchantHint = (hint?: string) => {
+  const trimmed = hint?.trim().toLowerCase();
+  if (!trimmed || trimmed.length < MIN_MERCHANT_HINT_LENGTH) return undefined;
+  return trimmed;
+};
+
+/** Token-boundary hint match. The pre-fix code checked bare
+ * `normalized.includes(merchantHint) || merchantHint.includes(normalized)`
+ * — the reverse direction let hints like "shopeeflashsale" match "shopee"
+ * because the hint contains the brand as a substring, and even the forward
+ * direction accepted mid-word substrings. We now require the hint to sit
+ * on token boundaries inside a candidate, using non-alphanumeric chars
+ * (or start/end of string) as the boundary marker so domains like
+ * "shopee.co.th" still match "shopee". */
+const hintMatchesCandidate = (candidate: string, hint: string) => {
+  const normalized = candidate.toLowerCase();
+  const idx = normalized.indexOf(hint);
+  if (idx < 0) return false;
+  const before = idx === 0 ? '' : normalized.charAt(idx - 1);
+  const afterIdx = idx + hint.length;
+  const after = afterIdx >= normalized.length ? '' : normalized.charAt(afterIdx);
+  const isBoundary = (ch: string) => ch === '' || !/[a-z0-9]/.test(ch);
+  return isBoundary(before) && isBoundary(after);
+};
 
 function getAffiliateNetworkStatusCode(error: unknown): number | undefined {
   if (!error || typeof error !== 'object') {
@@ -241,6 +298,15 @@ export class GototrackService {
     const text = request.notificationText?.trim().toLowerCase();
     const merchantHint = normalizeMerchantHint(request.merchantHint);
 
+    /** Issue #972 — collect every candidate that meets its threshold and
+     * pick the highest-confidence one. The pre-fix loop returned on the
+     * first match, so collection order silently decided ties (and made
+     * genuinely worse matches — hint-only — beat better ones like
+     * packageMatch when the weaker merchant sat earlier in the list). */
+    let bestMatch:
+      | (DetectionResponse & { matched: true })
+      | null = null;
+
     for (const merchant of merchants) {
       const packageMatch =
         packageName &&
@@ -270,20 +336,27 @@ export class GototrackService {
           ...(merchant.domains || []),
         ]
           .filter(Boolean)
-          .some((candidate) => {
-            const normalized = String(candidate).toLowerCase();
-            return (
-              normalized.includes(merchantHint) ||
-              merchantHint.includes(normalized)
-            );
-          });
+          .some((candidate) =>
+            hintMatchesCandidate(String(candidate), merchantHint),
+          );
 
       const confidenceScore =
         packageMatch || domainMatch ? 1 : hintMatch ? 0.9 : textMatch ? 0.8 : 0;
       const threshold = merchant.confidence_threshold ?? 0.75;
 
-      if (confidenceScore >= threshold) {
-        return {
+      if (
+        confidenceScore >= threshold &&
+        (!bestMatch || confidenceScore > bestMatch.confidenceScore)
+      ) {
+        /** Issue #971 dead-nudge gate — a merchant row without a wired
+         * Involve identity cannot mint an affiliate deeplink, so surfacing
+         * it as `activate` would nudge users into a broken flow. Downgrade
+         * to `manual_review` so the app can quietly park it for ops. */
+        const recommendedAction =
+          !merchant.offer_id || !merchant.network_merchant_id
+            ? ('manual_review' as const)
+            : ('activate' as const);
+        bestMatch = {
           matched: true,
           merchantId: merchant.merchant_id,
           merchantName: merchant.merchant_name,
@@ -292,10 +365,12 @@ export class GototrackService {
           networkMerchantId: merchant.network_merchant_id,
           cashbackRate: merchant.cashback_rate,
           confidenceScore,
-          recommendedAction: 'activate',
+          recommendedAction,
         };
       }
     }
+
+    if (bestMatch) return bestMatch;
 
     return {
       matched: false,
@@ -307,26 +382,33 @@ export class GototrackService {
     userId: string,
     request: DetectionRequestDto,
   ): Promise<DetectionResponse> {
+    assertGototrackEnabled();
     const detectionRequest = sanitizeDetectionRequest(request);
-    const settings = await this.getSettings(userId);
-    if (settings?.enabled === false) {
+    // Load the raw row (or null). Opt-in is fail-closed (`enabled !== true`);
+    // detection subflags are fail-open — only an explicit `false` blocks
+    // (missing doc / missing field behave the same). Do not use getSettings()
+    // here: that materializes UI defaults and would falsely disable detect.
+    const settings = await this.userSettingsModel
+      .findOne({ user_id: userId })
+      .lean();
+    if (settings?.enabled !== true) {
       throw new BadRequestException('GoGoTrack tracking is disabled');
     }
     if (
       detectionRequest.method === 'android_package' &&
-      settings?.usage_stats_enabled === false
+      settings.usage_stats_enabled === false
     ) {
       throw new BadRequestException('Usage access detection is disabled');
     }
     if (
       detectionRequest.method === 'notification' &&
-      settings?.notification_listener_enabled === false
+      settings.notification_listener_enabled === false
     ) {
       throw new BadRequestException('Notification detection is disabled');
     }
     if (
       detectionRequest.method === 'screenshot_ocr' &&
-      settings?.screenshot_recovery_enabled === false
+      settings.screenshot_recovery_enabled === false
     ) {
       throw new BadRequestException('Screenshot recovery is disabled');
     }
@@ -393,12 +475,18 @@ export class GototrackService {
     userId: string,
     request: ActivationRequestDto,
   ): Promise<ActivationResponse> {
+    assertGototrackEnabled();
     const validatedUserId = this.validatedUserId(userId);
-    if (GOTOTRACK_DETECTION_REQUIRED_SOURCES.has(request.source)) {
-      const settings = await this.getSettings(validatedUserId);
-      if (settings?.enabled === false) {
-        throw new BadRequestException('GoGoTrack tracking is disabled');
-      }
+    // Issue #971 — apply the settings/consent gate to every source, and
+    // treat a missing settings row as opt-out. The pre-fix code only
+    // gated the gototrack* sources and read `settings?.enabled === false`,
+    // which fails open when the user has no settings row at all. Removing
+    // the bypass sources plus this gate closes the mint bypass.
+    const settings = await this.userSettingsModel
+      .findOne({ user_id: validatedUserId })
+      .lean();
+    if (settings?.enabled !== true) {
+      throw new BadRequestException('GoGoTrack tracking is disabled');
     }
     const mintIdentity = await this.resolveMintIdentity(request.merchantId);
     await this.assertDetectionEventMatchesActivation(
@@ -421,8 +509,37 @@ export class GototrackService {
         .lean();
 
       if (existingActivation) {
-        throw new BadRequestException(
-          'GoGoTrack detection event has already been activated',
+        // F8 — activation is idempotent on (user, detection_event). Retries
+        // from the native prompt / deeplink resume / agent path all hit
+        // this branch and would previously see a 400 "already activated"
+        // error, which the client surfaced as failure copy. Return the
+        // prior row's deeplink instead so the retry is a no-op success.
+        const existingDeeplink =
+          (existingActivation as { deeplink?: string })?.deeplink ?? '';
+        const existingActivationId = getDocumentId(existingActivation) || '';
+
+        if (existingDeeplink && existingActivationId) {
+          return {
+            activationEventId: existingActivationId,
+            deeplink: withActivationSubId(
+              existingDeeplink,
+              existingActivationId,
+            ),
+          };
+        }
+
+        // Empty deeplink = the reserved-row branch inserted the (user,
+        // detection_event) claim but hasn't finished the Involve mint yet.
+        // A second caller arriving in that gap MUST NOT steal the mint —
+        // return 409 so the client retries after a short delay rather
+        // than surfacing this to the user as a hard failure.
+        throw new HttpException(
+          {
+            message:
+              'GoGoTrack activation is already in progress. Please retry in a moment.',
+            code: 'GOTOTRACK_ACTIVATION_IN_FLIGHT',
+          },
+          409,
         );
       }
     }
@@ -435,14 +552,25 @@ export class GototrackService {
       );
     }
 
+    // Phase D — pre-generate the activation event's `_id` so the aff_sub2 we
+    // stamp on the tracking link and the row we persist share ONE identity.
+    // Letting Mongo assign _id on insert would race the click: the click URL
+    // needs the id to be known before the redirect, and Involve's echo of
+    // aff_sub2 back through the conversion postback needs to resolve to a row
+    // that actually carries that id.
+    const activationId = new Types.ObjectId();
     const deeplinkDoc = await this.createAffiliateDeeplink(
       validatedUserId,
       request,
       mintIdentity,
     );
-    const deeplink = this.resolveAffiliateDeeplink(deeplinkDoc);
+    const deeplink = withActivationSubId(
+      this.resolveAffiliateDeeplink(deeplinkDoc),
+      activationId.toHexString(),
+    );
 
     const activation = await this.activationEventModel.create({
+      _id: activationId,
       user_id: validatedUserId,
       detection_event_id: request.detectionEventId,
       merchant_id: request.merchantId,
@@ -474,9 +602,15 @@ export class GototrackService {
     request: ActivationRequestDto,
     mintIdentity: MintIdentity,
   ): Promise<ActivationResponse> {
+    // Phase D — same pre-generation rationale as the un-reserved branch: the
+    // aff_sub2 stamped on the click and the row's `_id` must be one identity,
+    // and the reservation-INSERT is what claims the (user, detection_event)
+    // unique row, so the id has to be known before that insert.
+    const activationId = new Types.ObjectId();
     let activation: GototrackActivationEventDocument;
     try {
       activation = await this.activationEventModel.create({
+        _id: activationId,
         user_id: validatedUserId,
         detection_event_id: request.detectionEventId,
         merchant_id: request.merchantId,
@@ -487,8 +621,18 @@ export class GototrackService {
       });
     } catch (error) {
       if (isMongoDuplicateKeyError(error)) {
-        throw new BadRequestException(
-          'GoGoTrack detection event has already been activated',
+        // F8 — a duplicate-key on the reserved insert means a concurrent
+        // caller already claimed the (user, detection_event) slot and its
+        // mint is in flight. 409 so the client retries — the retry then
+        // hits the pre-insert idempotency branch above and returns the
+        // finished deeplink once the racer's mint has resolved.
+        throw new HttpException(
+          {
+            message:
+              'GoGoTrack activation is already in progress. Please retry in a moment.',
+            code: 'GOTOTRACK_ACTIVATION_IN_FLIGHT',
+          },
+          409,
         );
       }
 
@@ -501,7 +645,10 @@ export class GototrackService {
         request,
         mintIdentity,
       );
-      const deeplink = this.resolveAffiliateDeeplink(deeplinkDoc);
+      const deeplink = withActivationSubId(
+        this.resolveAffiliateDeeplink(deeplinkDoc),
+        activationId.toHexString(),
+      );
       const updatedActivation =
         await this.activationEventModel.findByIdAndUpdate(
           activation._id,
@@ -636,13 +783,12 @@ export class GototrackService {
     networkMerchantId: number,
   ) {
     if (!request.detectionEventId) {
-      if (GOTOTRACK_DETECTION_REQUIRED_SOURCES.has(request.source)) {
-        throw new BadRequestException(
-          'GoGoTrack activation requires a detection event',
-        );
-      }
-
-      return;
+      // Issue #971 — every remaining activation source (gototrack,
+      // gototrack_background_prompt, gototrack_agent) originates from a
+      // detection event, so the id is unconditionally required.
+      throw new BadRequestException(
+        'GoGoTrack activation requires a detection event',
+      );
     }
 
     const detectionEventId = requireObjectId(
@@ -724,10 +870,32 @@ export class GototrackService {
   }
 
   async getSettings(userId: string) {
-    return this.userSettingsModel.findOne({ user_id: userId }).lean();
+    const settings = await this.userSettingsModel
+      .findOne({ user_id: userId })
+      .lean();
+    // #A1 — `feature_enabled` mirrors the server kill-switch so the
+    // mobile client can render a "paused" surface without needing to
+    // decode a 503 body. This is the L2 half of the kill-switch stack:
+    // the server tells the client "we're off", and the client hides
+    // GoGoTrack CTAs (Phase B ships the client half).
+    //
+    // Missing-row and explicit-default rows must share one shape so
+    // detect/activate fail-closed identically (`enabled !== true`).
+    const feature_enabled = isGototrackEnabled();
+    return {
+      user_id: userId,
+      enabled: false,
+      usage_stats_enabled: false,
+      notification_listener_enabled: false,
+      screenshot_recovery_enabled: true,
+      background_prompts_enabled: false,
+      ...settings,
+      feature_enabled,
+    };
   }
 
   async updateSettings(userId: string, settings: GototrackSettingsDto) {
+    assertGototrackEnabled();
     const update: Record<string, boolean> = {};
 
     if (settings.enabled !== undefined) {
@@ -753,6 +921,16 @@ export class GototrackService {
       settings.enabled !== false
     ) {
       update.enabled = true;
+    }
+    // F1 — background prompts require usage-stats detection. A partial
+    // upsert that only sets `background_prompts_enabled` would otherwise
+    // materialize schema default `usage_stats_enabled: false` and make
+    // every subsequent detect 400 forever.
+    if (
+      settings.backgroundPromptsEnabled === true &&
+      settings.usageStatsEnabled !== false
+    ) {
+      update.usage_stats_enabled = true;
     }
 
     return this.userSettingsModel

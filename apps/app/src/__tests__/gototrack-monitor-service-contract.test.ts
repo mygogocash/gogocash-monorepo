@@ -5,11 +5,28 @@ import { describe, expect, it } from "vitest";
 
 const testDir = dirname(fileURLToPath(import.meta.url));
 const mobileRoot = resolve(testDir, "../..");
+const androidRoot = resolve(
+  mobileRoot,
+  "modules/gototrack-detector/android/src/main/java/co/gogocash/gototrack",
+);
 const monitorSource = readFileSync(
-  resolve(
-    mobileRoot,
-    "modules/gototrack-detector/android/src/main/java/co/gogocash/gototrack/GototrackMonitorService.kt",
-  ),
+  resolve(androidRoot, "GototrackMonitorService.kt"),
+  "utf8",
+);
+const promptGateSource = readFileSync(
+  resolve(androidRoot, "GototrackPromptGate.kt"),
+  "utf8",
+);
+const promptPrefsSource = readFileSync(
+  resolve(androidRoot, "GototrackPromptPreferences.kt"),
+  "utf8",
+);
+const promptReceiverSource = readFileSync(
+  resolve(androidRoot, "GototrackPromptReceiver.kt"),
+  "utf8",
+);
+const detectorModuleSource = readFileSync(
+  resolve(androidRoot, "GototrackDetectorModule.kt"),
   "utf8",
 );
 
@@ -18,12 +35,105 @@ describe("GoGoTrack monitor service contract", () => {
     expect(monitorSource).toContain('PROMPT_CHANNEL_ID = "gototrack_prompt"');
     expect(monitorSource).toContain("IMPORTANCE_HIGH");
     expect(monitorSource).toContain("POLL_INTERVAL_MS = 3_000L");
-    expect(monitorSource).toContain("SAME_PACKAGE_REDETECT_MS = 5_000L");
+    // F2 — same-package cooldown is 60s. The pre-fix 5s value meant a
+    // brand-app that stayed in the foreground got hit with a new detect
+    // POST every 5s, which spammed the API and the user with duplicate
+    // notification stacks.
+    expect(monitorSource).toContain("SAME_PACKAGE_REDETECT_MS = 60_000L");
   });
 
-  it("prompt notifications are dismissible heads-up alerts", () => {
+  it("prompt notifications are dismissible heads-up alerts and only alert once", () => {
     expect(monitorSource).toContain(".setOngoing(false)");
     expect(monitorSource).toContain(".setAutoCancel(true)");
     expect(monitorSource).toContain("PRIORITY_HIGH");
+    // F2 — setOnlyAlertOnce(true) so a re-post of the same notification
+    // (same id) does not re-buzz / re-flash the user. The dedup is what
+    // makes the 60s cooldown feel calm rather than intermittent.
+    expect(monitorSource).toContain(".setOnlyAlertOnce(true)");
+  });
+
+  it("uses GototrackPromptGate for cooldown decisions", () => {
+    // F2 — extracted pure gate. The monitor service must delegate the
+    // "should we prompt again?" call to the gate rather than open-code
+    // the timestamp math, so the gate can be exercised in isolation
+    // (and eventually under a JVM unit test).
+    expect(monitorSource).toContain("GototrackPromptGate.shouldPrompt(");
+    expect(promptGateSource).toContain("object GototrackPromptGate");
+    // F2 — cooldown key is `packageName:merchantId`, NOT
+    // `packageName:detectionEventId`. Keying on detection event made
+    // every new match a new key, so the cooldown was silently a no-op.
+    expect(promptGateSource).toContain("\"\$packageName:\$merchantId\"");
+    // Injectable clock so the gate can be tested deterministically.
+    expect(promptGateSource).toMatch(/nowMs: Long|clock: \(\) -> Long/);
+  });
+
+  it("uses SimpleDateFormat UTC instead of java.time.Instant", () => {
+    // F16 — java.time.Instant crashes on Android API < 26 without core
+    // library desugaring, which our expo-build-properties minSdk
+    // deliberately does not pin below (see app.config.js). SimpleDateFormat
+    // is boring, universally available, and thread-safe when constructed
+    // per call. `.now()` calls have to be gone.
+    expect(monitorSource).not.toContain("java.time.Instant");
+    expect(monitorSource).not.toMatch(/Instant\.now\(\)/);
+    expect(monitorSource).toContain("SimpleDateFormat");
+  });
+
+  it("callDetect self-disarms on GOTOTRACK_DISABLED 503", () => {
+    // L2 — the server kill-switch surfaces as a 503 with body
+    // `{ code: "GOTOTRACK_DISABLED" }`. The client must clear its
+    // background-prompts flag and stopSelf on that response so a
+    // paused server doesn't leave a poll loop draining battery.
+    expect(monitorSource).toContain("GOTOTRACK_DISABLED");
+    expect(monitorSource).toContain("setBackgroundPromptsEnabled(false)");
+    // A 401/403 must also stopSelf (F5 partial — token invalidated).
+    expect(monitorSource).toMatch(/code == 401|responseCode == 401/);
+  });
+
+  it("prompt swipe registers as a dismissal (delete intent)", () => {
+    // F4 — without setDeleteIntent, a user swiping the prompt away in
+    // the tray never resets the local dismiss cache, so the same match
+    // could re-fire the next poll cycle. Tie swipe to the same dismiss
+    // pipeline as the "Dismiss" action.
+    expect(monitorSource).toContain(".setDeleteIntent(");
+  });
+});
+
+describe("GototrackPromptPreferences contract", () => {
+  it("stores dismissal as a merchant-scoped JSON map with 24h TTL", () => {
+    // F4 — dismissals expire after 24h so a user who swiped away one
+    // detection isn't muted forever for that merchant. Storing a bare
+    // bool would either mute forever (wrong) or forget instantly (also
+    // wrong); the JSON map keyed by merchantId with a `dismissUntil`
+    // timestamp gives us per-merchant expiry.
+    expect(promptPrefsSource).toContain("dismissUntil");
+    expect(promptPrefsSource).toContain("isDismissed");
+    expect(promptPrefsSource).toMatch(/24[_ ]?\*[_ ]?60[_ ]?\*[_ ]?60[_ ]?\*[_ ]?1000|24L\s*\*\s*60L\s*\*\s*60L\s*\*\s*1000L|86_?400_?000/);
+    expect(promptPrefsSource).toMatch(/JSONObject|Json/);
+  });
+});
+
+describe("GototrackPromptReceiver contract", () => {
+  it("handles swipe (delete intent) with the same dismiss pipeline", () => {
+    // F4 — the receiver has an ACTION_SWIPE (or reuses ACTION_DISMISS)
+    // hooked to setDeleteIntent so both explicit tap-Dismiss and swipe
+    // land on the same "mark as dismissed" branch.
+    expect(promptReceiverSource).toMatch(/ACTION_DISMISS|ACTION_SWIPE/);
+    expect(promptReceiverSource).toContain("markMerchantDismissed");
+  });
+});
+
+describe("GototrackDetectorModule contract", () => {
+  it("exposes notification permission APIs via NotificationManagerCompat", () => {
+    // F3 — the JS side needs a way to (a) check whether Android
+    // notifications are enabled and (b) request the runtime permission
+    // on 13+. Use NotificationManagerCompat.areNotificationsEnabled so
+    // the check covers both channel-level and app-level suppression.
+    expect(detectorModuleSource).toContain("hasNotificationPermission");
+    expect(detectorModuleSource).toContain("requestNotificationPermission");
+    expect(detectorModuleSource).toContain(
+      "NotificationManagerCompat.from",
+    );
+    // No expo-notifications — the mandate is native APIs only.
+    expect(detectorModuleSource).not.toContain("expo-notifications");
   });
 });

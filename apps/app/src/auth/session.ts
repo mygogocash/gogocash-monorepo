@@ -248,4 +248,23 @@ export async function clearMobileAppSession(
   } catch {
     // Never block session teardown on Firebase sign-out.
   }
+
+  // SECURITY (prod-readiness F5b): also disable the native GoGoTrack background
+  // monitor. The monitor keeps the pre-logout JWT in SharedPreferences and would
+  // otherwise keep polling /gototrack/detect (returning cashback matches for the
+  // *previous* account) after the user signs out. Every logout path — the
+  // profile hub, the profile-menu link, the account-menu link — funnels through
+  // this function, so gating the monitor teardown here means callers cannot
+  // forget to disable it. Lazy-imported so non-auth callers do not pull the
+  // native detector module.
+  try {
+    const [{ gototrackDetector }, { syncBackgroundPromptMonitorConfig }] =
+      await Promise.all([
+        import("@mobile/gototrack/detectorInstance"),
+        import("@mobile/gototrack/syncBackgroundPromptMonitorConfig"),
+      ]);
+    await syncBackgroundPromptMonitorConfig(gototrackDetector, false);
+  } catch {
+    // Never block session teardown on native monitor sync.
+  }
 }

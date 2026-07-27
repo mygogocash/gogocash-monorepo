@@ -1,50 +1,43 @@
 ---
 type: Environment
 title: Production cutover status
-description: Real production is Google Cloud plus Atlas. Railway production is beta, pending a DNS flip.
+description: Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out.
 tags: [audience:internal, delivery, money-path]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Production cutover status
 
-**Real production is Google Cloud Run backed by MongoDB Atlas.**
-**Railway's `production` environment is beta.** The cutover has not happened.
+**Canonical production is Railway**, backed by Railway Mongo `rs0`.
+DNS cutover is done. Cloud Run is parked for rollback.
 
-## Evidence
+## Verified 2026-07-27
 
-| Source | Says |
+| Fact | Evidence |
 | --- | --- |
-| [RECOVERY.md](../../docs/RECOVERY.md) | Table: Google Cloud = *"current real prod"*; Railway `production` env *"= beta"* |
-| `docs/railway-env-matrix.md` (`b01a8461`, 2026-07-25) | *"The Railway admin does **NOT** replace `admin.gogocash.co`. It is beta only."* Column header: **Production (beta)** |
-| [railway-mongo-replica-set.md](../../docs/railway-mongo-replica-set.md) | *"Production / beta API does not use this Railway Mongo service. `api-beta` points at MongoDB Atlas."* |
-| Commit `d699a8ac` (2026-07-22) | *"real users are on a separate Google Cloud stack backed by Atlas."* |
-
-## ⚠️ AGENTS.md was wrong
-
-The hand-written `AGENTS.md` claimed Railway served the canonical
-`api` / `admin` / `app.gogocash.co` hosts. Three independent runbooks contradict
-it, including one committed the day before its last edit. It has been corrected.
+| Canonical hosts on Railway | `api` / `app` / `admin.gogocash.co` are **ACTIVE** Railway custom domains on the production services. Responses include `x-railway-*` headers. |
+| Beta aliases | `*-beta` hosts (`api-beta`, `admin-beta`, `beta`) are aliases on the **same** Railway production services. |
+| Live database | API `MONGO_URI` is Railway internal `rs0` (`MongoDB-ET0m`), PRIMARY. Real volume: users 753, conversions 47532, usermycashbacks ~1.4M, points 16891, offers 262, withdraws 95. |
+| Scheduler ownership | Railway production API has cron, quest-task v2, and withdrawals **enabled** (redeploy SUCCESS). |
+| Cloud Run parked | Project `cogent-coyote-472808-m1` services `gogocash` / `admin` / `gogocash-web` / `web-new`: `minScale` 0, `maxScale` 1 (`maxScale` 0 rejected by API). API kill switches leave cron, quest-task v2, and withdrawals **disabled**. Traffic on that revision. |
+| Atlas | Rollback copy only. |
 
 ## Host split
 
-| | Google Cloud — real prod | Railway `production` — beta |
+| | Railway — live prod | Cloud Run — parked rollback |
 | --- | --- | --- |
-| Customer web | `app.gogocash.co` | `beta.gogocash.co` |
-| API | `api.gogocash.co` | `api-beta.gogocash.co` |
-| Admin | `admin.gogocash.co` | `admin-beta.gogocash.co` |
-| Database | MongoDB **Atlas** (`gogocash`) | Railway Mongo (`mongodb.railway.internal`) |
+| Customer web | `app.gogocash.co` (+ `beta.gogocash.co`) | parked (`gogocash-web` / `web-new`) |
+| API | `api.gogocash.co` (+ `api-beta.gogocash.co`) | parked (`gogocash`) |
+| Admin | `admin.gogocash.co` (+ `admin-beta.gogocash.co`) | parked (`admin`) |
+| Database | Railway Mongo `rs0` (`MongoDB-ET0m`) | Atlas retained as rollback copy |
 
-## The cutover lever is DNS
+## Remaining founder close-out
 
-Pointing the `*.gogocash.co` Cloudflare records at Railway — or back at Cloud
-Run — is **instant at the edge**. That means this concept can go stale without
-any repo change. Re-confirm against Cloudflare before acting on it in an
-incident.
+1. Confirm Cloud Run stays at scale-to-zero (min 0 / max 1) and is not deleted for ≥7 days.
+2. Keep Atlas as the rollback copy; rotate its password after the rollback window if it was exposed.
+3. Do not re-enable Cloud Run schedulers while Railway owns the money path.
 
-Cloud Run stays scaled to zero, **not deleted**, for ≥7 days after any cutover.
-Atlas is retained as the rollback copy for the same window, and its password
-must be rotated after cutover.
+DNS remains the emergency lever: pointing `*.gogocash.co` Cloudflare records back at Cloud Run is instant at the edge. Re-confirm against Cloudflare before acting on host claims in an incident.
 
 ## Related
 

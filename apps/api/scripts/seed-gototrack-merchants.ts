@@ -134,6 +134,48 @@ export function buildSeedOperations(options: SeedOptions): SeedOperation[] {
   });
 }
 
+/**
+ * A2 footgun fix. `offer_id`, `network_merchant_id`, and `brand_id` are
+ * the identifiers operators wire in production. Keeping them in the
+ * unconditional `$set` clause meant every seed run stomped them back to
+ * the hard-coded placeholder zeros, disabling activation for anything an
+ * operator had manually mapped. They now live in `$setOnInsert`: written
+ * once when a row is first inserted, preserved on subsequent seeds.
+ *
+ * Catalog-owned copy (name, slug, domains, packages, cashback rate,
+ * confidence threshold) stays in `$set` — those are the seed's job to
+ * push forward. `enabled` is set explicitly when the operator asked for
+ * it (`willSetEnabled` boolean), otherwise falls back to `$setOnInsert`
+ * so a subsequent seed run doesn't re-disable a manually-enabled row.
+ */
+export function buildMerchantUpdate(
+  merchant: (typeof defaultGototrackMerchants)[number],
+  willSetEnabled: boolean | undefined,
+) {
+  const $set: Record<string, unknown> = {
+    brand_slug: merchant.brand_slug,
+    merchant_name: merchant.merchant_name,
+    domains: merchant.domains,
+    android_packages: merchant.android_packages,
+    affiliate_network: merchant.affiliate_network,
+    cashback_rate: merchant.cashback_rate,
+    supported_platforms: merchant.supported_platforms,
+    confidence_threshold: merchant.confidence_threshold,
+  };
+  const $setOnInsert: Record<string, unknown> = {
+    merchant_id: merchant.merchant_id,
+    brand_id: merchant.brand_id,
+    offer_id: merchant.offer_id,
+    network_merchant_id: merchant.network_merchant_id,
+  };
+  if (willSetEnabled === undefined) {
+    $setOnInsert.enabled = merchant.enabled;
+  } else {
+    $set.enabled = willSetEnabled;
+  }
+  return { $set, $setOnInsert };
+}
+
 function getMerchantModel(): Model<GototrackMerchantSeedDocument> {
   const modelName = 'GototrackMerchant';
   const merchantSchema = new Schema<GototrackMerchantSeedDocument>(
@@ -212,26 +254,7 @@ async function seedGototrackMerchants(options: SeedOptions) {
         enableSelected || options.resetEnabled ? enableSelected : undefined;
       const result = await MerchantModel.updateOne(
         { merchant_id: merchant.merchant_id },
-        {
-          $set: {
-            merchant_id: merchant.merchant_id,
-            brand_id: merchant.brand_id,
-            brand_slug: merchant.brand_slug,
-            merchant_name: merchant.merchant_name,
-            domains: merchant.domains,
-            android_packages: merchant.android_packages,
-            offer_id: merchant.offer_id,
-            network_merchant_id: merchant.network_merchant_id,
-            affiliate_network: merchant.affiliate_network,
-            cashback_rate: merchant.cashback_rate,
-            supported_platforms: merchant.supported_platforms,
-            confidence_threshold: merchant.confidence_threshold,
-            ...(setEnabled === undefined ? {} : { enabled: setEnabled }),
-          },
-          ...(setEnabled === undefined
-            ? { $setOnInsert: { enabled: merchant.enabled } }
-            : {}),
-        },
+        buildMerchantUpdate(merchant, setEnabled),
         { upsert: true },
       );
 

@@ -3,7 +3,7 @@ type: Policy
 title: Kill switches and scheduler ownership
 description: The emergency brakes on gogocash-api, and the rule against running crons on two stacks.
 tags: [audience:internal, delivery, money-path]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Kill switches and scheduler ownership
@@ -15,11 +15,40 @@ Environment variables on `gogocash-api`. **Reach for these before debugging.**
 | `WITHDRAWALS_ENABLED=false` | Emergency brake. `getSign` and chain broadcast return 503; everything else keeps working. |
 | `CRON_ENABLED=false` | Disables legacy crons. |
 | `QUEST_TASK_V2_ENABLED=false` | Disables the quest-v2 engine. |
+| `GOGOTRACK_ENABLED=false` | Pauses GoGoTrack. `detect`, `activate`, `updateSettings`, and every agent controller route return 503 with code `GOTOTRACK_DISABLED`. `GOTOTRACK_ENABLED` (legacy typo) is honoured as an alias; primary wins. |
+
+## GoGoTrack kill-switch — three layers
+
+`GOGOTRACK_ENABLED` alone does not fully mask the feature. There are three
+independent layers, and Phase A only ships layer 1.
+
+- **L1 — env brake.** `assertGototrackEnabled()` runs at the top of every
+  service entry point (`detect`, `activate`, `updateSettings`, and the agent
+  controller routes) and throws a stable 503 with code `GOTOTRACK_DISABLED`.
+  This is the operator-controlled brake and it lives in
+  `apps/api/src/gototrack/gototrack-gate.ts`, mirroring
+  [`withdraw-gate.ts`](../../apps/api/src/withdraw/withdraw-gate.ts). Only the
+  literal string `'false'` disables — same idiom as `WITHDRAWALS_ENABLED`.
+- **L2 — client self-disarm.** `GET /gototrack/settings` returns
+  `feature_enabled` (server-side), and the mobile client decodes the
+  `GOTOTRACK_DISABLED` code from any 503. Both make it hide GoGoTrack CTAs
+  entirely. The client half of L2 lands in Phase B — the server exposes both
+  signals today.
+- **L3 — per-user opt-out.** Setting `gogosense_user_settings.enabled: false`
+  (individually or via `updateMany({}, { $set: { enabled: false } })`) makes
+  activation refuse for those users only, without touching the feature globally.
+  Since #971 a **missing settings row also counts as opt-out** — the fail-open
+  `settings?.enabled === false` idiom is fixed.
 
 ## ⚠️ Never run schedulers on both stacks
 
-Two stacks exist ([production-cutover-status](./production-cutover-status.md)).
-Running crons on both at once is a **dual-write** against the money path.
+Two stacks still exist for rollback
+([production-cutover-status](./production-cutover-status.md)). Running crons on
+both at once is a **dual-write** against the money path.
+
+**Ownership as of 2026-07-27:** Railway production API owns the schedulers
+(`CRON_ENABLED=true`, `QUEST_TASK_V2_ENABLED=true`, `WITHDRAWALS_ENABLED=true`).
+Parked Cloud Run API has all three set `false`.
 
 Confirm ownership from the boot log line:
 
@@ -37,7 +66,7 @@ Both must hold.
    (`chain_record_state:'broadcast'` older than N minutes), 5xx rate.
 2. **Roll back first, debug second.** The DNS flip is instant and lossless.
 3. If money paths look wrong, set `WITHDRAWALS_ENABLED=false` immediately.
-4. Health: `https://api-beta.gogocash.co/health` (Railway) returns 200.
+4. Health: `https://api.gogocash.co/health` (Railway) returns 200.
 
 ## Database rollback
 

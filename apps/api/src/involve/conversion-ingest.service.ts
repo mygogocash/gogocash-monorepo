@@ -25,10 +25,29 @@ import {
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import {
   applyAttributionQuarantine,
+  QUARANTINE_STATUS,
   UNATTRIBUTED_GUEST_REASON,
   UNATTRIBUTED_LINK_REASON,
   UNMATCHED_ATTRIBUTION_REASON,
 } from './postback-attribution';
+import {
+  GototrackActivationEvent,
+  GototrackActivationEventDocument,
+} from 'src/gototrack/schemas/gototrack-activation-event.schema';
+
+/**
+ * Phase D — Involve echoes back the aff_sub2 we stamp on the click as the
+ * activation event's ObjectId. Anything else is either legacy click data or a
+ * garbage claim; only the 24-hex shape is worth a lookup.
+ */
+const OBJECT_ID_HEX_24 = /^[0-9a-fA-F]{24}$/;
+
+/** aff_sub1 resolved a user, aff_sub2 resolved an activation, and they
+ * belong to DIFFERENT users. That is a replay (someone else's activation id
+ * on your click) — never credit. Kept apart from UNMATCHED_ATTRIBUTION_REASON
+ * because that reason is "we never minted for this user", which is a
+ * different ops follow-up. */
+export const ACTIVATION_USER_MISMATCH_REASON = 'activation_user_mismatch';
 
 @Injectable()
 export class ConversionIngestService {
@@ -44,6 +63,12 @@ export class ConversionIngestService {
     private readonly analytics?: AnalyticsService,
     @Optional()
     private readonly notifications?: NotificationService,
+    // Phase D — Optional because InvolveModule is imported from many places
+    // and older wirings may not yet register the GoGoTrack schema. Missing
+    // model = feature no-op, not a crash.
+    @Optional()
+    @InjectModel(GototrackActivationEvent.name)
+    private readonly activationEventModel?: Model<GototrackActivationEventDocument>,
   ) {}
 
   async resolveMerchantId(offerId: number): Promise<number> {
@@ -256,12 +281,15 @@ export class ConversionIngestService {
 
     const payload = normalized as Record<string, unknown> & {
       aff_sub1?: string;
+      aff_sub2?: string;
       user_id?: import('mongoose').Types.ObjectId;
     };
 
+    const linked = await this.applyActivationLinkage(payload);
+
     if (this.lifecycleService) {
       await this.lifecycleService.ingest(
-        enrichConversionWithUserId(payload),
+        enrichConversionWithUserId(linked),
         lifecycleOptions,
       );
       return;
@@ -269,8 +297,88 @@ export class ConversionIngestService {
 
     await this.conversionModel.findOneAndUpdate(
       { conversion_id: conversionId },
-      enrichConversionWithUserId(payload),
+      enrichConversionWithUserId(linked),
       { upsert: true, new: true },
     );
+  }
+
+  /**
+   * Phase D — resolve `aff_sub2` back to the GoGoTrack activation event that
+   * minted the click. Two outcomes matter:
+   *
+   * 1. Activation user MATCHES the aff_sub1 user → stamp `attribution_source:
+   *    'gototrack'` + `activation_event_id`. This is the receipt Phase D was
+   *    built to give: an auditable link from every credited conversion back to
+   *    the click that produced it.
+   * 2. Activation user DIFFERS from the aff_sub1 user → flag + quarantine.
+   *    That shape is a replay (someone else's activation id pinned onto your
+   *    click), and the safe posture is to never credit until ops reviews.
+   *
+   * No activation found and non-hex aff_sub2 are both no-ops — the row still
+   * credits on aff_sub1 alone, which is how legacy traffic without Phase D
+   * decoration continues to work.
+   */
+  private async applyActivationLinkage<
+    T extends { aff_sub1?: string; aff_sub2?: string; raw?: unknown } & Record<
+      string,
+      unknown
+    >,
+  >(payload: T): Promise<T> {
+    if (!this.activationEventModel) return payload;
+    const affSub2 =
+      typeof payload.aff_sub2 === 'string' ? payload.aff_sub2.trim() : '';
+    if (!OBJECT_ID_HEX_24.test(affSub2)) return payload;
+
+    const activation = await this.activationEventModel
+      .findOne({ _id: new Types.ObjectId(affSub2) })
+      .lean();
+    if (!activation) return payload;
+
+    const claimedUserId = parseUserIdFromAffSub1(
+      typeof payload.aff_sub1 === 'string' ? payload.aff_sub1 : undefined,
+    );
+    const activationUserId =
+      typeof activation.user_id === 'string'
+        ? activation.user_id
+        : String(activation.user_id ?? '');
+
+    // aff_sub1 didn't parse — the row is already quarantined by the upstream
+    // attribution guard (unattributed_manual_link/guest/unmatched). We do not
+    // stamp attribution_source in that case because there is no user identity
+    // to compare against the activation; the earlier flag stays the primary
+    // ops signal.
+    if (!claimedUserId) return payload;
+
+    if (claimedUserId === activationUserId) {
+      return {
+        ...payload,
+        attribution_source: 'gototrack',
+        activation_event_id: new Types.ObjectId(affSub2),
+      };
+    }
+
+    // Mismatch — treat like the attribution quarantine: preserve the prior
+    // status/flag in `raw` for ops review so the machine verdict is auditable.
+    const rawBase =
+      payload.raw &&
+      typeof payload.raw === 'object' &&
+      !Array.isArray(payload.raw)
+        ? (payload.raw as Record<string, unknown>)
+        : {};
+    const hasOriginalFlagReason = typeof payload.flag_reason === 'string';
+    return {
+      ...payload,
+      conversion_status: QUARANTINE_STATUS,
+      flagged: true,
+      flag_reason: ACTIVATION_USER_MISMATCH_REASON,
+      raw: {
+        ...rawBase,
+        original_conversion_status: payload.conversion_status,
+        activation_user_id: activationUserId,
+        ...(hasOriginalFlagReason
+          ? { original_flag_reason: payload.flag_reason }
+          : {}),
+      },
+    };
   }
 }

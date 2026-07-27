@@ -3,19 +3,21 @@ type: Environment
 title: Environments and hosts
 description: Canonical hostnames for dev, staging, and production. Hyphens, not dots.
 tags: [audience:internal, delivery]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
 # Environments and hosts
 
 Railway project **GoGoCash** hosts production, staging, and dev.
 
-## Production — Google Cloud, not Railway
+## Production — Railway (cutover done)
 
-⚠️ Railway's `production` environment serves **`*-beta.gogocash.co`**, not the
-canonical hosts. See [production-cutover-status](./production-cutover-status.md).
+Canonical `api` / `app` / `admin.gogocash.co` are **ACTIVE** Railway custom
+domains on the production services. `*-beta` hosts are aliases on the same
+services. Live DB is Railway Mongo `rs0`. Cloud Run is parked for rollback —
+see [production-cutover-status](./production-cutover-status.md).
 
-| Canonical (Cloud Run + Atlas) | Railway `production` (beta) |
+| Canonical (Railway) | Alias (same Railway services) |
 | --- | --- |
 | `api.gogocash.co` | `api-beta.gogocash.co` |
 | `admin.gogocash.co` | `admin-beta.gogocash.co` |

@@ -4,6 +4,7 @@ import { AgentActivateCashbackDto } from './dto/agent-activate-cashback.dto';
 import { AgentMatchMerchantDto } from './dto/agent-match-merchant.dto';
 import { DetectionPlatform } from './dto/detection-request.dto';
 import { buildGototrackActivateAppDeepLink } from './gototrack-agent-deeplink';
+import { assertGototrackEnabled } from './gototrack-gate';
 import { GototrackService } from './gototrack.service';
 
 type LeanMerchant = {
@@ -25,6 +26,7 @@ export class GototrackAgentService {
   ) {}
 
   async searchMerchants(query?: string) {
+    assertGototrackEnabled();
     const merchants = (await this.gototrackService.searchMerchants(
       query,
     )) as LeanMerchant[];
@@ -123,6 +125,7 @@ export class GototrackAgentService {
   }
 
   async getTimeline(userId: string) {
+    assertGototrackEnabled();
     const timeline = await this.gototrackService.getTimeline(userId);
 
     return {

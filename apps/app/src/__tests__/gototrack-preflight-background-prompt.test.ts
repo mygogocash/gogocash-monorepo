@@ -78,4 +78,40 @@ describe("GoGoTrack preflight background prompt markers", () => {
       name: "GoGoCash POST_NOTIFICATIONS grant",
     });
   });
+
+  // F3 — pm grant POST_NOTIFICATIONS is a runtime permission that changes
+  // *device state*, not a diagnostic. Piggybacking it on --grant-usage-access
+  // or --require-background-prompt meant every background-prompt check quietly
+  // granted notification permission too, which is exactly the mutation the
+  // preflight should not perform without explicit opt-in.
+  it("parseArgs > given --grant-notifications > then enables notifications grant", () => {
+    const options = preflight.parseArgs(["--grant-notifications"], {
+      NODE_ENV: "test",
+    });
+    expect(options.grantNotifications).toBe(true);
+  });
+
+  it("parseArgs > without --grant-notifications > then notifications grant stays off", () => {
+    const options = preflight.parseArgs([], {
+      NODE_ENV: "test",
+    });
+    expect(options.grantNotifications ?? false).toBe(false);
+  });
+
+  it("parseArgs > given --grant-usage-access alone > then notifications grant stays off (F3 gate)", () => {
+    // The old behavior granted POST_NOTIFICATIONS whenever
+    // --grant-usage-access was passed. F3 severs that coupling: usage-access
+    // grants only touch appops GET_USAGE_STATS, nothing else.
+    const options = preflight.parseArgs(["--grant-usage-access"], {
+      NODE_ENV: "test",
+    });
+    expect(options.grantNotifications ?? false).toBe(false);
+  });
+
+  it("parseArgs > given --require-background-prompt alone > then notifications grant stays off (F3 gate)", () => {
+    const options = preflight.parseArgs(["--require-background-prompt"], {
+      NODE_ENV: "test",
+    });
+    expect(options.grantNotifications ?? false).toBe(false);
+  });
 });

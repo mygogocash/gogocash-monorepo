@@ -154,6 +154,60 @@ describe("useGoGoTrackSettings (render)", () => {
     expect(syncMonitor).toHaveBeenNthCalledWith(2, false);
   });
 
+  it("setFields > given multiple keys > then persists in a single updateSettings call", async () => {
+    // F1 — the pre-fix "Enable All" and "toggle background prompts" flows
+    // fired three parallel setField calls. Each read queryClient state
+    // synchronously, ran its own optimistic update, and POSTed its own
+    // {field: value} payload. The three POSTs then raced on the server
+    // side — order was undefined, and the last one to land could stomp
+    // the derived `enabled: true` the server infers from
+    // `backgroundPromptsEnabled`. `setFields` batches the write so the
+    // client sends the intent as one atomic payload.
+    const api = {
+      getSettings: vi.fn(async () => ({
+        enabled: false,
+        usage_stats_enabled: false,
+        notification_listener_enabled: false,
+        screenshot_recovery_enabled: true,
+        background_prompts_enabled: false,
+      })),
+      updateSettings: vi.fn(async () => ({})),
+    };
+    const syncMonitor = vi.fn();
+
+    const { result } = renderHook(
+      () => useGoGoTrackSettings(api, { syncMonitor }),
+      { wrapper: createSettingsTestWrapper() },
+    );
+
+    await waitFor(() =>
+      expect(result.current.settings.backgroundPromptsEnabled).toBe(false),
+    );
+
+    act(() => {
+      result.current.setFields({
+        backgroundPromptsEnabled: true,
+        usageStatsEnabled: true,
+        screenshotRecoveryEnabled: true,
+      });
+    });
+
+    await waitFor(() =>
+      expect(result.current.settings.backgroundPromptsEnabled).toBe(true),
+    );
+
+    expect(api.updateSettings).toHaveBeenCalledTimes(1);
+    expect(api.updateSettings).toHaveBeenCalledWith({
+      backgroundPromptsEnabled: true,
+      usageStatsEnabled: true,
+      screenshotRecoveryEnabled: true,
+      enabled: true,
+    });
+    // Monitor sync fires exactly once for the batch, not once per key.
+    expect(syncMonitor).toHaveBeenCalledTimes(1);
+    expect(syncMonitor).toHaveBeenCalledWith(true);
+  });
+
   it("setField > usage stats toggle > does not touch the monitor sync", async () => {
     const api = {
       getSettings: vi.fn(async () => ({ usage_stats_enabled: false })),

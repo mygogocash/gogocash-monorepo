@@ -22,20 +22,11 @@ export function useMobileLogout(): { logout: () => Promise<void>; pending: boole
       // Success haptic acknowledges the destructive action before the session is
       // torn down (fire-and-forget; no-op on web).
       void haptics.success();
+      // clearMobileAppSession is the DRY chokepoint for every logout path — it
+      // clears the secure/web session stores, signs out the Firebase client
+      // (F5) AND disables the native GoGoTrack background monitor (F5b). No
+      // per-caller teardown is needed here.
       await clearMobileAppSession();
-      // The native GoGoTrack monitor keeps the JWT in SharedPreferences and
-      // would go on polling /gototrack/detect after logout — disable it and
-      // clear the stored token (session is already gone, so the re-resolved
-      // config carries authToken: null). Re-enabled on next login when the
-      // GoGoTrack screen re-syncs from server settings.
-      void (async () => {
-        const [{ gototrackDetector }, { syncBackgroundPromptMonitorConfig }] =
-          await Promise.all([
-            import("@mobile/gototrack/detectorInstance"),
-            import("@mobile/gototrack/syncBackgroundPromptMonitorConfig"),
-          ]);
-        await syncBackgroundPromptMonitorConfig(gototrackDetector, false);
-      })().catch(() => {});
       queryClient.clear();
       resetObservabilityIdentity();
       router.replace("/login" as never);

@@ -1,5 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+// Phase B telemetry — coordinator + session now pull gototrack/telemetry
+// which imports the analytics bus (expo-constants). Stub all emitters.
+vi.mock("@mobile/gototrack/telemetry", () => ({
+  trackGoGoTrackPermissionRequested: vi.fn(),
+  trackGoGoTrackPermissionGranted: vi.fn(),
+  trackGoGoTrackPermissionDenied: vi.fn(),
+  trackGoGoTrackPromptShown: vi.fn(),
+  trackGoGoTrackPromptAccepted: vi.fn(),
+  trackGoGoTrackDeeplinkOpened: vi.fn(),
+  trackGoGoTrackDisabled: vi.fn(),
+}));
+
 import {
   resetGoGoTrackActivationMutexForTests,
   resolveGoGoTrackActivationKey,

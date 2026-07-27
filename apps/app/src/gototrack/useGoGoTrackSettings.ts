@@ -11,6 +11,7 @@ import {
   resolveGoGoTrackSettingsSessionScope,
 } from "./gototrackSettingsQueryKey";
 import { writeBackgroundPromptsEnabled } from "./promptSettingsStorage";
+import { trackGoGoTrackDisabled } from "./telemetry";
 import { useGoGoTrackApi } from "./useGoGoTrackApi";
 
 export type GoGoTrackSettingsState = {
@@ -140,12 +141,28 @@ export function useGoGoTrackSettings(
   const settings = api ? (query.data ?? DEFAULTS) : offlineSettings;
   const isSettingsReady = api ? query.isFetched && !query.isLoading : false;
 
-  const setField = useCallback(
-    (field: GoGoTrackSettingsField, value: boolean) => {
+  const setFields = useCallback(
+    (partial: Partial<GoGoTrackSettingsState>) => {
+      // F1 — batch write. The pre-fix "Enable all" and "usage-access on"
+      // paths called setField three times in parallel. Each optimistic
+      // update read `queryClient.getQueryData` at the same instant, so
+      // only the LAST of the three actually stuck, and the server saw
+      // three racing POSTs whose ordering could quietly re-derive
+      // `enabled` back to false. One intent, one write.
+      const keys = Object.keys(partial) as GoGoTrackSettingsField[];
+      const touched = keys.filter((field) => partial[field] !== undefined);
+      if (touched.length === 0) {
+        return;
+      }
+
       const previous = api
         ? queryClient.getQueryData<GoGoTrackSettingsState>(queryKey) ?? DEFAULTS
         : offlineSettingsSnapshot;
-      const optimistic = { ...previous, [field]: value };
+
+      const optimistic: GoGoTrackSettingsState = { ...previous };
+      for (const field of touched) {
+        optimistic[field] = partial[field] as boolean;
+      }
 
       if (api) {
         queryClient.setQueryData(queryKey, optimistic);
@@ -154,34 +171,66 @@ export function useGoGoTrackSettings(
         queryClient.setQueryData(OFFLINE_GOTOTRACK_SETTINGS_QUERY_KEY, optimistic);
       }
 
-      if (field === "backgroundPromptsEnabled") {
-        void writeBackgroundPromptsEnabled(value);
-        syncMonitor(value);
+      const backgroundPromptsTouched =
+        partial.backgroundPromptsEnabled !== undefined;
+      const nextBackgroundPrompts = optimistic.backgroundPromptsEnabled;
+
+      if (backgroundPromptsTouched) {
+        void writeBackgroundPromptsEnabled(nextBackgroundPrompts);
+        syncMonitor(nextBackgroundPrompts);
+      }
+
+      // Phase B telemetry — the true→false transition on `enabled` is the
+      // one place we emit gototrack_disabled from settings. Emitting on
+      // every sub-toggle would double-count (e.g. flipping usage-stats off
+      // may cascade `enabled` off server-side, but locally we only see the
+      // sub-field change). The `previous` vs `optimistic` diff is what
+      // guards against re-emits on unrelated writes.
+      if (previous.enabled && !optimistic.enabled) {
+        trackGoGoTrackDisabled({ disableReason: "settings_toggle" });
       }
 
       if (!api) {
         return;
       }
 
-      const payload: GoGoTrackSettingsUpdate = { [field]: value };
+      const payload: GoGoTrackSettingsUpdate = {};
+      for (const field of touched) {
+        (payload as Record<string, boolean>)[field] = partial[field] as boolean;
+      }
+      // Server also derives this, but sending it explicitly keeps the
+      // client + server intent aligned and closes the "usage-access on
+      // implies gototrack enabled" edge case for older API deploys.
       if (
-        value &&
-        (field === "backgroundPromptsEnabled" || field === "usageStatsEnabled")
+        (partial.backgroundPromptsEnabled === true ||
+          partial.usageStatsEnabled === true) &&
+        partial.enabled !== false
       ) {
         payload.enabled = true;
       }
 
       void api.updateSettings(payload).catch(() => {
         queryClient.setQueryData(queryKey, previous);
-        if (field === "backgroundPromptsEnabled") {
+        if (backgroundPromptsTouched) {
           void writeBackgroundPromptsEnabled(previous.backgroundPromptsEnabled);
           syncMonitor(previous.backgroundPromptsEnabled);
         }
-        onPersistError?.(field);
+        // Fire one persist-error per touched field so consumers keep
+        // their per-field UI (e.g. red-toast on the exact toggle).
+        for (const field of touched) {
+          onPersistError?.(field);
+        }
       });
     },
     [api, onPersistError, queryClient, queryKey, syncMonitor],
   );
 
-  return { isSettingsReady, settings, setField };
+  const setField = useCallback(
+    (field: GoGoTrackSettingsField, value: boolean) => {
+      setFields({ [field]: value });
+    },
+    [setFields],
+  );
+
+  return { isSettingsReady, settings, setField, setFields };
 }

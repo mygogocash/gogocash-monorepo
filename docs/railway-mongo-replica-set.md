@@ -30,12 +30,15 @@ index now carries the uniqueness guarantee. The policy/category integrity
 migration has been applied on both Railway environments (writers drained,
 quarantine=0) and policy endpoints serve.
 
-**Production / beta API does not use this Railway Mongo service.** `api-beta`
-points at **MongoDB Atlas** (`mongodb+srv://…/gogocash`), which already provides
-replica-set topology + sessions. Policy integrity for beta was applied on Atlas
-(2026-07-20, #407) — see `docs/policy-category-integrity-rollout.md`. This
-runbook still does **not** authorize converting the unused Railway production
-Mongo volume unless/until the API URI is deliberately cut over to it.
+**Production API uses this Railway Mongo service (verified 2026-07-27).** Live
+`MONGO_URI` points at Railway internal `rs0` (`MongoDB-ET0m`), PRIMARY, with
+real production volume (users 753, conversions 47532, usermycashbacks ~1.4M,
+points 16891, offers 262, withdraws 95). Canonical
+`api` / `app` / `admin.gogocash.co` are ACTIVE Railway custom domains;
+`*-beta` hosts alias the same services. **Atlas is the rollback copy only.**
+See `knowledge/delivery/production-cutover-status.md` and `docs/RECOVERY.md`.
+Policy integrity history on Atlas (2026-07-20, #407) remains in
+`docs/policy-category-integrity-rollout.md`.
 
 Known failure mode from the rollout: if any required index conflicts with an
 existing same-name index (e.g. `conversion_id_1` still unique), `createIndex`

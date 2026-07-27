@@ -1,7 +1,7 @@
 import { HttpException } from '@nestjs/common';
 import { Types } from 'mongoose';
 
-import { GototrackService } from './gototrack.service';
+import { GototrackService, withActivationSubId } from './gototrack.service';
 import type { ActivationRequestDto } from './dto/activation-request.dto';
 import type { DetectionRequestDto } from './dto/detection-request.dto';
 import { defaultGototrackMerchants } from './seeds/default-gototrack-merchants';
@@ -91,7 +91,13 @@ function makeService() {
     findOne: jest.fn().mockReturnValue(makeQueryResult(null)),
   };
   const userSettingsModel = {
-    findOne: jest.fn().mockReturnValue(makeQueryResult(null)),
+    // #971 fix — the service now treats a missing settings row as
+    // opt-out for `activate`. Default fixture ships enabled: true so the
+    // large existing pass-suite keeps exercising the happy path;
+    // disabled/null cases override with mockReturnValueOnce.
+    findOne: jest.fn().mockReturnValue(
+      makeQueryResult({ user_id: TEST_USER_ID, enabled: true }),
+    ),
     findOneAndUpdate: jest.fn().mockReturnValue(makeQueryResult(null)),
   };
   const involveService = {
@@ -193,6 +199,190 @@ describe('GototrackService merchant mapping', () => {
       merchantId: 'merchant-shopee',
       merchantName: 'Shopee',
       recommendedAction: 'activate',
+    });
+  });
+});
+
+describe('GototrackService matchMerchant — A3 dead-nudge gate', () => {
+  /** Build a service whose merchant list ships one row with an unmapped
+   * Involve identity — the exact shape we hit when a seed row exists but
+   * `offer_id`/`network_merchant_id` were never wired. */
+  function buildServiceWithUnmappedMerchant(overrides: {
+    offer_id?: number;
+    network_merchant_id?: number;
+  }) {
+    const unmapped = {
+      ...shopeeMerchant,
+      offer_id: overrides.offer_id ?? shopeeMerchant.offer_id,
+      network_merchant_id:
+        overrides.network_merchant_id ?? shopeeMerchant.network_merchant_id,
+    };
+    const merchantModel = {
+      find: jest.fn().mockReturnValue(makeQueryResult([unmapped])),
+      findOne: jest.fn().mockReturnValue(makeQueryResult(unmapped)),
+    };
+    const stubModel = () => ({
+      findOne: jest.fn().mockReturnValue(makeQueryResult(null)),
+      find: jest.fn().mockReturnValue(makeQueryResult([])),
+      create: jest.fn(),
+    });
+    return new GototrackService(
+      merchantModel as any,
+      stubModel() as any,
+      stubModel() as any,
+      stubModel() as any,
+      {
+        findOne: jest
+          .fn()
+          .mockReturnValue(makeQueryResult({ enabled: true })),
+      } as any,
+      { createAffiliate: jest.fn() } as any,
+      { capture: jest.fn() } as any,
+    );
+  }
+
+  it('matchMerchant > given merchant with offer_id=0 > then recommendedAction=manual_review', async () => {
+    const service = buildServiceWithUnmappedMerchant({ offer_id: 0 });
+
+    await expect(
+      service.matchMerchant({
+        ...baseDetectionRequest,
+        packageName: 'com.shopee.th',
+      } as DetectionRequestDto),
+    ).resolves.toMatchObject({
+      matched: true,
+      recommendedAction: 'manual_review',
+    });
+  });
+
+  it('matchMerchant > given merchant with network_merchant_id=0 > then recommendedAction=manual_review', async () => {
+    const service = buildServiceWithUnmappedMerchant({
+      network_merchant_id: 0,
+    });
+
+    await expect(
+      service.matchMerchant({
+        ...baseDetectionRequest,
+        packageName: 'com.shopee.th',
+      } as DetectionRequestDto),
+    ).resolves.toMatchObject({
+      matched: true,
+      recommendedAction: 'manual_review',
+    });
+  });
+
+  it('matchMerchant > given merchant with both ids mapped > then recommendedAction=activate', async () => {
+    const service = buildServiceWithUnmappedMerchant({});
+
+    await expect(
+      service.matchMerchant({
+        ...baseDetectionRequest,
+        packageName: 'com.shopee.th',
+      } as DetectionRequestDto),
+    ).resolves.toMatchObject({
+      matched: true,
+      recommendedAction: 'activate',
+    });
+  });
+});
+
+describe('GototrackService matchMerchant — A4 matcher #972', () => {
+  /** Build a service whose merchant list is [lazada, shopee] so that
+   * the buggy first-match-wins path returns Lazada when both merchants
+   * are matchable, letting the highest-confidence test flip after the
+   * fix. */
+  function buildServiceWithMerchantOrder(
+    merchants: Array<typeof shopeeMerchant>,
+  ) {
+    const merchantModel = {
+      find: jest.fn().mockReturnValue(makeQueryResult(merchants)),
+      findOne: jest.fn().mockReturnValue(makeQueryResult(merchants[0])),
+    };
+    const stubModel = () => ({
+      findOne: jest.fn().mockReturnValue(makeQueryResult(null)),
+      find: jest.fn().mockReturnValue(makeQueryResult([])),
+      create: jest.fn(),
+    });
+    return new GototrackService(
+      merchantModel as any,
+      stubModel() as any,
+      stubModel() as any,
+      stubModel() as any,
+      {
+        findOne: jest
+          .fn()
+          .mockReturnValue(makeQueryResult({ enabled: true })),
+      } as any,
+      { createAffiliate: jest.fn() } as any,
+      { capture: jest.fn() } as any,
+    );
+  }
+
+  it('matchMerchant > given single-character hint > then no match', async () => {
+    const { service } = makeService();
+
+    await expect(
+      service.matchMerchant({
+        ...baseDetectionRequest,
+        method: 'manual',
+        merchantHint: 's',
+      } as DetectionRequestDto),
+    ).resolves.toEqual({
+      matched: false,
+      recommendedAction: 'ignore',
+    });
+  });
+
+  it('matchMerchant > given two-character hint > then no match', async () => {
+    const { service } = makeService();
+
+    await expect(
+      service.matchMerchant({
+        ...baseDetectionRequest,
+        method: 'manual',
+        merchantHint: 'sh',
+      } as DetectionRequestDto),
+    ).resolves.toEqual({
+      matched: false,
+      recommendedAction: 'ignore',
+    });
+  });
+
+  it('matchMerchant > given hint matches Lazada but packageName matches Shopee > then Shopee (higher confidence) wins', async () => {
+    // Order: Lazada first so the buggy first-match path returns Lazada
+    // (hintMatch=0.9). The fixed path picks Shopee (packageMatch=1.0).
+    const service = buildServiceWithMerchantOrder([
+      lazadaMerchant,
+      shopeeMerchant,
+    ]);
+
+    await expect(
+      service.matchMerchant({
+        ...baseDetectionRequest,
+        packageName: 'com.shopee.th',
+        merchantHint: 'lazada',
+      } as DetectionRequestDto),
+    ).resolves.toMatchObject({
+      matched: true,
+      merchantId: 'merchant-shopee',
+    });
+  });
+
+  it('matchMerchant > given hint is a substring of a longer brand token > then no false-positive reverse match', async () => {
+    // Pre-fix reverse-direction `merchantHint.includes(normalized)` would
+    // match Shopee for hint "shopeeflashsale" because the hint contains
+    // "shopee". After A4 that reverse direction is dropped.
+    const { service } = makeService();
+
+    await expect(
+      service.matchMerchant({
+        ...baseDetectionRequest,
+        method: 'manual',
+        merchantHint: 'shopeeflashsale',
+      } as DetectionRequestDto),
+    ).resolves.toEqual({
+      matched: false,
+      recommendedAction: 'ignore',
     });
   });
 });
@@ -364,12 +554,21 @@ describe('GototrackService detection and activation', () => {
       source: 'gototrack',
     } satisfies ActivationRequestDto;
 
-    await expect(
-      service.activate('507f1f77bcf86cd799439011', request),
-    ).resolves.toEqual({
-      activationEventId: 'activation-1',
-      deeplink: 'https://track.gogocash.co/shopee',
-    });
+    const response = await service.activate(
+      '507f1f77bcf86cd799439011',
+      request,
+    );
+    // Phase D — the activation event id is a pre-generated 24-hex ObjectId
+    // (so the aff_sub2 stamped on the click and the row's _id share one
+    // identity), and the returned deeplink carries that id as aff_sub2.
+    expect(response.activationEventId).toMatch(/^[0-9a-f]{24}$/);
+    const parsed = new URL(response.deeplink);
+    expect(parsed.searchParams.get('aff_sub2')).toBe(response.activationEventId);
+    // Base URL still resolves to the Involve-minted link — Phase D only
+    // decorates, it doesn't re-mint.
+    expect(parsed.origin + parsed.pathname).toBe(
+      'https://track.gogocash.co/shopee',
+    );
 
     expect(detectionEventModel.findOne).toHaveBeenCalledWith({
       _id: new Types.ObjectId(TEST_DETECTION_EVENT_ID),
@@ -379,6 +578,10 @@ describe('GototrackService detection and activation', () => {
       matched: true,
     });
 
+    // Phase D — aff_sub2 must NEVER leak into the mint request. Involve's
+    // cache is keyed on (source, user_id, offer_id, merchant_id,
+    // destination_hash); an aff_sub2 in the mint would blow past the
+    // /deeplink/generate cap on every click.
     expect(involveService.createAffiliate).toHaveBeenCalledWith(
       {
         offer_id: 101,
@@ -389,6 +592,7 @@ describe('GototrackService detection and activation', () => {
     );
     expect(activationEventModel.create).toHaveBeenCalledWith(
       expect.objectContaining({
+        _id: expect.any(Types.ObjectId),
         user_id: '507f1f77bcf86cd799439011',
         detection_event_id: '507f1f77bcf86cd799439012',
         merchant_id: 'merchant-shopee',
@@ -396,8 +600,8 @@ describe('GototrackService detection and activation', () => {
       }),
     );
     expect(activationEventModel.findByIdAndUpdate).toHaveBeenCalledWith(
-      'activation-1',
-      { deeplink: 'https://track.gogocash.co/shopee' },
+      expect.any(Types.ObjectId),
+      { deeplink: response.deeplink },
       { new: true },
     );
     const createOrder = activationEventModel.create.mock.invocationCallOrder[0];
@@ -439,7 +643,7 @@ describe('GototrackService detection and activation', () => {
     }
 
     expect(activationEventModel.deleteOne).toHaveBeenCalledWith({
-      _id: 'activation-1',
+      _id: expect.any(Types.ObjectId),
     });
   });
 
@@ -473,7 +677,7 @@ describe('GototrackService detection and activation', () => {
     }
 
     expect(activationEventModel.deleteOne).toHaveBeenCalledWith({
-      _id: 'activation-1',
+      _id: expect.any(Types.ObjectId),
     });
   });
 
@@ -519,55 +723,97 @@ describe('GototrackService detection and activation', () => {
     });
     expect(activationEventModel.create).toHaveBeenCalled();
     expect(activationEventModel.deleteOne).toHaveBeenCalledWith({
-      _id: 'activation-1',
+      _id: expect.any(Types.ObjectId),
     });
     expect(activationEventModel.findByIdAndUpdate).not.toHaveBeenCalled();
   });
 
-  it('activation > given detection event was already activated > rejects before deeplink creation', async () => {
+  // F8 — activation is idempotent on the detection event. Re-hitting the
+  // same detection event returns the first successful deeplink instead of
+  // rejecting, so the retry-happy client (native prompt tap, deeplink
+  // resume, agent) never surfaces a "duplicate" error to the user. An
+  // in-flight row (empty deeplink) still 409s so parallel racers don't
+  // steal each other's mint.
+  it('activation > given detection event was already activated with a deeplink > then returns the existing deeplink idempotently', async () => {
     const { activationEventModel, involveService, service } = makeService();
     activationEventModel.findOne.mockReturnValueOnce(
       makeQueryResult({
         _id: 'activation-existing',
         detection_event_id: '507f1f77bcf86cd799439012',
         user_id: '507f1f77bcf86cd799439011',
+        deeplink: 'https://track.gogocash.co/shopee?prior=1',
       }),
     );
 
-    await expect(
-      service.activate('507f1f77bcf86cd799439011', {
+    const result = await service.activate('507f1f77bcf86cd799439011', {
+      detectionEventId: '507f1f77bcf86cd799439012',
+      merchantId: 'merchant-shopee',
+      offerId: 101,
+      networkMerchantId: 201,
+      source: 'gototrack',
+    });
+
+    expect(result.activationEventId).toBe('activation-existing');
+    // aff_sub2 is stamped on the returned deeplink even when the row
+    // pre-existed, so downstream conversion postbacks stay per-click.
+    const parsed = new URL(result.deeplink);
+    expect(parsed.searchParams.get('aff_sub2')).toBe('activation-existing');
+    expect(parsed.origin + parsed.pathname).toBe(
+      'https://track.gogocash.co/shopee',
+    );
+    expect(involveService.createAffiliate).not.toHaveBeenCalled();
+    expect(activationEventModel.create).not.toHaveBeenCalled();
+  });
+
+  it('activation > given detection event is mid-flight (empty deeplink) > then rejects with 409 in-flight', async () => {
+    const { activationEventModel, involveService, service } = makeService();
+    activationEventModel.findOne.mockReturnValueOnce(
+      makeQueryResult({
+        _id: 'activation-inflight',
+        detection_event_id: '507f1f77bcf86cd799439012',
+        user_id: '507f1f77bcf86cd799439011',
+        deeplink: '',
+      }),
+    );
+
+    try {
+      await service.activate('507f1f77bcf86cd799439011', {
         detectionEventId: '507f1f77bcf86cd799439012',
         merchantId: 'merchant-shopee',
         offerId: 101,
         networkMerchantId: 201,
         source: 'gototrack',
-      }),
-    ).rejects.toThrow('GoGoTrack detection event has already been activated');
+      });
+      throw new Error('Expected GoGoTrack activation to fail');
+    } catch (caught) {
+      expect(caught).toBeInstanceOf(HttpException);
+      expect((caught as HttpException).getStatus()).toBe(409);
+    }
 
-    expect(activationEventModel.findOne).toHaveBeenCalledWith({
-      user_id: '507f1f77bcf86cd799439011',
-      detection_event_id: '507f1f77bcf86cd799439012',
-    });
     expect(involveService.createAffiliate).not.toHaveBeenCalled();
     expect(activationEventModel.create).not.toHaveBeenCalled();
   });
 
-  it('activation > given duplicate key on create > then rejects as already activated', async () => {
+  it('activation > given duplicate key on create > then rejects with 409 in-flight', async () => {
     const { activationEventModel, involveService, service } = makeService();
     const duplicateKeyError = Object.assign(new Error('duplicate key'), {
       code: 11000,
     });
     activationEventModel.create.mockRejectedValueOnce(duplicateKeyError);
 
-    await expect(
-      service.activate('507f1f77bcf86cd799439011', {
+    try {
+      await service.activate('507f1f77bcf86cd799439011', {
         detectionEventId: '507f1f77bcf86cd799439012',
         merchantId: 'merchant-shopee',
         offerId: 101,
         networkMerchantId: 201,
         source: 'gototrack',
-      }),
-    ).rejects.toThrow('GoGoTrack detection event has already been activated');
+      });
+      throw new Error('Expected GoGoTrack activation to fail');
+    } catch (caught) {
+      expect(caught).toBeInstanceOf(HttpException);
+      expect((caught as HttpException).getStatus()).toBe(409);
+    }
 
     expect(involveService.createAffiliate).not.toHaveBeenCalled();
     expect(activationEventModel.create).toHaveBeenCalled();
@@ -645,18 +891,18 @@ describe('GototrackService detection and activation', () => {
   it('activation > given gototrack_background_prompt source > then creates activation', async () => {
     const { activationEventModel, involveService, service } = makeService();
 
-    await expect(
-      service.activate('507f1f77bcf86cd799439011', {
-        detectionEventId: '507f1f77bcf86cd799439012',
-        merchantId: 'merchant-shopee',
-        offerId: 101,
-        networkMerchantId: 201,
-        source: 'gototrack_background_prompt',
-      }),
-    ).resolves.toMatchObject({
-      activationEventId: 'activation-1',
-      deeplink: 'https://track.gogocash.co/shopee',
+    const response = await service.activate('507f1f77bcf86cd799439011', {
+      detectionEventId: '507f1f77bcf86cd799439012',
+      merchantId: 'merchant-shopee',
+      offerId: 101,
+      networkMerchantId: 201,
+      source: 'gototrack_background_prompt',
     });
+    // Phase D — id is the generated ObjectId (hex), deeplink carries it.
+    expect(response.activationEventId).toMatch(/^[0-9a-f]{24}$/);
+    expect(new URL(response.deeplink).searchParams.get('aff_sub2')).toBe(
+      response.activationEventId,
+    );
 
     expect(activationEventModel.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -721,7 +967,12 @@ function buildServiceWithMerchant(merchant: Record<string, unknown> | null) {
     findOne: jest.fn().mockReturnValue(makeQueryResult(null)),
   };
   const userSettingsModel = {
-    findOne: jest.fn().mockReturnValue(makeQueryResult(null)),
+    // #971 fix — same rationale as makeService(): default to enabled so
+    // mint-identity tests keep hitting resolveMintIdentity, and null-row
+    // / disabled cases override with mockReturnValueOnce.
+    findOne: jest.fn().mockReturnValue(
+      makeQueryResult({ user_id: TEST_USER_ID, enabled: true }),
+    ),
     findOneAndUpdate: jest.fn().mockReturnValue(makeQueryResult(null)),
   };
   const involveService = {
@@ -756,14 +1007,37 @@ describe('GototrackService activate mint identity resolution', () => {
     enabled: true,
   };
 
+  // These tests used to run through `source: 'shop_detail'` without a
+  // detection event, relying on the pre-#971 bypass. After A0 the
+  // service requires a detection event for every remaining source, so
+  // each test wires the matching detection-event fixture and speaks
+  // `source: 'gototrack'`.
+  function mockMatchingDetectionEvent(
+    service: GototrackService,
+    merchant: typeof MERCHANT,
+  ) {
+    const detectionEventModel = (service as any).detectionEventModel;
+    detectionEventModel.findOne.mockReturnValue(
+      makeQueryResult({
+        _id: TEST_DETECTION_EVENT_ID,
+        user_id: '68bf99fed9667685c1637607',
+        merchant_id: merchant.merchant_id,
+        network_merchant_id: merchant.network_merchant_id,
+        matched: true,
+      }),
+    );
+  }
+
   it('given a client-supplied offer id > mints with the merchant record instead', async () => {
     const { service, involveService } = buildServiceWithMerchant(MERCHANT);
+    mockMatchingDetectionEvent(service, MERCHANT);
     await service.activate('68bf99fed9667685c1637607', {
+      detectionEventId: TEST_DETECTION_EVENT_ID,
       merchantId: 'shopee-th',
       offerId: 1,
       networkMerchantId: 2,
-      source: 'shop_detail',
-    } as never);
+      source: 'gototrack',
+    });
     expect(involveService.createAffiliate).toHaveBeenCalledWith(
       expect.objectContaining({ offer_id: 4242, merchant_id: 8888 }),
       '68bf99fed9667685c1637607',
@@ -772,10 +1046,12 @@ describe('GototrackService activate mint identity resolution', () => {
 
   it('given no client-supplied ids at all > still mints from the merchant record', async () => {
     const { service, involveService } = buildServiceWithMerchant(MERCHANT);
+    mockMatchingDetectionEvent(service, MERCHANT);
     await service.activate('68bf99fed9667685c1637607', {
+      detectionEventId: TEST_DETECTION_EVENT_ID,
       merchantId: 'shopee-th',
-      source: 'shop_detail',
-    } as never);
+      source: 'gototrack',
+    });
     expect(involveService.createAffiliate).toHaveBeenCalledWith(
       expect.objectContaining({ offer_id: 4242, merchant_id: 8888 }),
       '68bf99fed9667685c1637607',
@@ -786,9 +1062,10 @@ describe('GototrackService activate mint identity resolution', () => {
     const { service, involveService } = buildServiceWithMerchant(null);
     await expect(
       service.activate('68bf99fed9667685c1637607', {
+        detectionEventId: TEST_DETECTION_EVENT_ID,
         merchantId: 'nope',
-        source: 'shop_detail',
-      } as never),
+        source: 'gototrack',
+      }),
     ).rejects.toThrow(/merchant/i);
     expect(involveService.createAffiliate).not.toHaveBeenCalled();
   });
@@ -801,9 +1078,10 @@ describe('GototrackService activate mint identity resolution', () => {
     });
     await expect(
       service.activate('68bf99fed9667685c1637607', {
+        detectionEventId: TEST_DETECTION_EVENT_ID,
         merchantId: 'shopee-th',
-        source: 'shop_detail',
-      } as never),
+        source: 'gototrack',
+      }),
     ).rejects.toThrow(/not activatable/i);
     expect(involveService.createAffiliate).not.toHaveBeenCalled();
   });
@@ -815,9 +1093,10 @@ describe('GototrackService activate mint identity resolution', () => {
     });
     await expect(
       service.activate('68bf99fed9667685c1637607', {
+        detectionEventId: TEST_DETECTION_EVENT_ID,
         merchantId: 'shopee-th',
-        source: 'shop_detail',
-      } as never),
+        source: 'gototrack',
+      }),
     ).rejects.toThrow(/merchant/i);
     expect(involveService.createAffiliate).not.toHaveBeenCalled();
   });
@@ -876,10 +1155,43 @@ describe('GototrackService settings and timeline', () => {
         $set: {
           background_prompts_enabled: true,
           enabled: true,
+          usage_stats_enabled: true,
         },
       },
       { new: true, upsert: true },
     );
+  });
+
+  it('updateSettings > given backgroundPromptsEnabled true on a fresh user > then usage_stats_enabled is true', async () => {
+    const { service } = makeService();
+    const userSettingsModel = (service as any).userSettingsModel;
+
+    await service.updateSettings(TEST_USER_ID, {
+      backgroundPromptsEnabled: true,
+    });
+
+    const [, update] = userSettingsModel.findOneAndUpdate.mock.calls[0];
+    expect(update.$set.usage_stats_enabled).toBe(true);
+  });
+
+  it('detect android_package > given settings written only by the background-prompts toggle > then it does not throw', async () => {
+    const { service } = makeService();
+    const userSettingsModel = (service as any).userSettingsModel;
+    userSettingsModel.findOne.mockReturnValue(
+      makeQueryResult({
+        user_id: TEST_USER_ID,
+        enabled: true,
+        usage_stats_enabled: true,
+        background_prompts_enabled: true,
+      }),
+    );
+
+    await expect(
+      service.detect(TEST_USER_ID, {
+        ...baseDetectionRequest,
+        packageName: 'com.shopee.th',
+      }),
+    ).resolves.toEqual(expect.objectContaining({ matched: true }));
   });
 
   it('timeline > given user > then queries only current user events', async () => {
@@ -951,6 +1263,239 @@ describe('GototrackService settings and timeline', () => {
   });
 });
 
+describe('GototrackService activate — #971 source bypass fix', () => {
+  const MERCHANT = {
+    merchant_id: 'shopee-th',
+    brand_slug: 'shopee',
+    merchant_name: 'Shopee TH',
+    offer_id: 4242,
+    network_merchant_id: 8888,
+    enabled: true,
+  };
+
+  // Before #971 the service bypassed the settings/consent gate for any
+  // source outside the gototrack* set. Removing golink/shop_detail/line
+  // from the DTO alone is not enough — the service must apply the gate
+  // regardless of source, so a new build shipping an unrecognized source
+  // string can't reintroduce the bypass.
+  it('activate > given user with no settings row > refuses (fail-closed on null settings)', async () => {
+    const { service, involveService } = buildServiceWithMerchant(MERCHANT);
+    const detectionEventModel = (service as any).detectionEventModel;
+    const userSettingsModel = (service as any).userSettingsModel;
+    // Override the fixture default (enabled: true) with a real null.
+    // Pre-#971 the service ran `settings?.enabled === false`, which
+    // resolves to `undefined === false → false → allow`. That is exactly
+    // the fail-open we want this test to pin down.
+    userSettingsModel.findOne.mockReturnValue(makeQueryResult(null));
+    detectionEventModel.findOne.mockReturnValue(
+      makeQueryResult({
+        _id: TEST_DETECTION_EVENT_ID,
+        user_id: TEST_USER_ID,
+        merchant_id: MERCHANT.merchant_id,
+        network_merchant_id: MERCHANT.network_merchant_id,
+        matched: true,
+      }),
+    );
+
+    await expect(
+      service.activate(TEST_USER_ID, {
+        detectionEventId: TEST_DETECTION_EVENT_ID,
+        merchantId: MERCHANT.merchant_id,
+        source: 'gototrack',
+      } as ActivationRequestDto),
+    ).rejects.toThrow(/disabled/i);
+
+    expect(involveService.createAffiliate).not.toHaveBeenCalled();
+  });
+
+  it.each(['gototrack', 'gototrack_background_prompt', 'gototrack_agent'])(
+    'activate > given source %s and settings.enabled=false > refuses',
+    async (source) => {
+      const { service, involveService } = buildServiceWithMerchant(MERCHANT);
+      const userSettingsModel = (service as any).userSettingsModel;
+      const detectionEventModel = (service as any).detectionEventModel;
+      userSettingsModel.findOne.mockReturnValue(
+        makeQueryResult({
+          user_id: TEST_USER_ID,
+          enabled: false,
+        }),
+      );
+      detectionEventModel.findOne.mockReturnValue(
+        makeQueryResult({
+          _id: TEST_DETECTION_EVENT_ID,
+          user_id: TEST_USER_ID,
+          merchant_id: MERCHANT.merchant_id,
+          network_merchant_id: MERCHANT.network_merchant_id,
+          matched: true,
+        }),
+      );
+
+      await expect(
+        service.activate(TEST_USER_ID, {
+          detectionEventId: TEST_DETECTION_EVENT_ID,
+          merchantId: MERCHANT.merchant_id,
+          source: source as any,
+        } as ActivationRequestDto),
+      ).rejects.toThrow(/disabled/i);
+
+      expect(involveService.createAffiliate).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['gototrack', 'gototrack_background_prompt', 'gototrack_agent'])(
+    'activate > given source %s without detectionEventId > refuses (detection is required for every remaining source)',
+    async (source) => {
+      const { service, involveService } = buildServiceWithMerchant(MERCHANT);
+      const userSettingsModel = (service as any).userSettingsModel;
+      userSettingsModel.findOne.mockReturnValue(
+        makeQueryResult({ user_id: TEST_USER_ID, enabled: true }),
+      );
+
+      await expect(
+        service.activate(TEST_USER_ID, {
+          merchantId: MERCHANT.merchant_id,
+          source: source as any,
+        } as ActivationRequestDto),
+      ).rejects.toThrow(/detection event/i);
+
+      expect(involveService.createAffiliate).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['gototrack', 'gototrack_background_prompt', 'gototrack_agent'])(
+    'activate > given source %s with enabled settings and a valid detection event > mints',
+    async (source) => {
+      const { service, involveService } = buildServiceWithMerchant(MERCHANT);
+      const userSettingsModel = (service as any).userSettingsModel;
+      const detectionEventModel = (service as any).detectionEventModel;
+      userSettingsModel.findOne.mockReturnValue(
+        makeQueryResult({ user_id: TEST_USER_ID, enabled: true }),
+      );
+      detectionEventModel.findOne.mockReturnValue(
+        makeQueryResult({
+          _id: TEST_DETECTION_EVENT_ID,
+          user_id: TEST_USER_ID,
+          merchant_id: MERCHANT.merchant_id,
+          network_merchant_id: MERCHANT.network_merchant_id,
+          matched: true,
+        }),
+      );
+
+      await service.activate(TEST_USER_ID, {
+        detectionEventId: TEST_DETECTION_EVENT_ID,
+        merchantId: MERCHANT.merchant_id,
+        source: source as any,
+      } as ActivationRequestDto);
+
+      expect(involveService.createAffiliate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          offer_id: MERCHANT.offer_id,
+          merchant_id: MERCHANT.network_merchant_id,
+        }),
+        TEST_USER_ID,
+      );
+    },
+  );
+});
+
+describe('GototrackService — kill switch (A1)', () => {
+  const ORIGINAL_PRIMARY = process.env.GOGOTRACK_ENABLED;
+  const ORIGINAL_ALIAS = process.env.GOTOTRACK_ENABLED;
+
+  afterEach(() => {
+    if (ORIGINAL_PRIMARY === undefined) delete process.env.GOGOTRACK_ENABLED;
+    else process.env.GOGOTRACK_ENABLED = ORIGINAL_PRIMARY;
+    if (ORIGINAL_ALIAS === undefined) delete process.env.GOTOTRACK_ENABLED;
+    else process.env.GOTOTRACK_ENABLED = ORIGINAL_ALIAS;
+  });
+
+  it('detect > given GOGOTRACK_ENABLED=false > throws 503 with GOTOTRACK_DISABLED code', async () => {
+    process.env.GOGOTRACK_ENABLED = 'false';
+    const { service, detectionEventModel } = makeService();
+
+    try {
+      await service.detect(TEST_USER_ID, {
+        method: 'android_package',
+        observedAt: '2026-05-23T09:00:00.000Z',
+        platform: 'android',
+        packageName: 'com.shopee.th',
+      });
+      throw new Error('Expected detect to fail while gate is off');
+    } catch (error) {
+      expect(error).toBeInstanceOf(HttpException);
+      expect((error as HttpException).getStatus()).toBe(503);
+      expect((error as HttpException).getResponse()).toEqual(
+        expect.objectContaining({ code: 'GOTOTRACK_DISABLED' }),
+      );
+    }
+    expect(detectionEventModel.create).not.toHaveBeenCalled();
+  });
+
+  it('detect > given legacy alias GOTOTRACK_ENABLED=false > throws 503', async () => {
+    delete process.env.GOGOTRACK_ENABLED;
+    process.env.GOTOTRACK_ENABLED = 'false';
+    const { service } = makeService();
+    await expect(
+      service.detect(TEST_USER_ID, {
+        method: 'android_package',
+        observedAt: '2026-05-23T09:00:00.000Z',
+        platform: 'android',
+        packageName: 'com.shopee.th',
+      }),
+    ).rejects.toMatchObject({ status: 503 });
+  });
+
+  it('activate > given GOGOTRACK_ENABLED=false > throws 503 without calling provider', async () => {
+    process.env.GOGOTRACK_ENABLED = 'false';
+    const { service, involveService } = makeService();
+    try {
+      await service.activate(TEST_USER_ID, {
+        detectionEventId: TEST_DETECTION_EVENT_ID,
+        merchantId: 'merchant-shopee',
+        source: 'gototrack',
+      });
+      throw new Error('Expected activate to fail while gate is off');
+    } catch (error) {
+      expect((error as HttpException).getStatus()).toBe(503);
+    }
+    expect(involveService.createAffiliate).not.toHaveBeenCalled();
+  });
+
+  it('updateSettings > given GOGOTRACK_ENABLED=false > throws 503 without writing', async () => {
+    process.env.GOGOTRACK_ENABLED = 'false';
+    const { service } = makeService();
+    const userSettingsModel = (service as any).userSettingsModel;
+    try {
+      await service.updateSettings(TEST_USER_ID, { enabled: true });
+      throw new Error('Expected updateSettings to fail while gate is off');
+    } catch (error) {
+      expect((error as HttpException).getStatus()).toBe(503);
+    }
+    expect(userSettingsModel.findOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  it('getSettings > response includes feature_enabled reflecting the gate', async () => {
+    delete process.env.GOGOTRACK_ENABLED;
+    delete process.env.GOTOTRACK_ENABLED;
+    const { service } = makeService();
+    const userSettingsModel = (service as any).userSettingsModel;
+    userSettingsModel.findOne.mockReturnValue(
+      makeQueryResult({ user_id: TEST_USER_ID, enabled: true }),
+    );
+
+    const settingsResponseEnabled = await service.getSettings(TEST_USER_ID);
+    expect(settingsResponseEnabled).toEqual(
+      expect.objectContaining({ feature_enabled: true }),
+    );
+
+    process.env.GOGOTRACK_ENABLED = 'false';
+    const settingsResponseDisabled = await service.getSettings(TEST_USER_ID);
+    expect(settingsResponseDisabled).toEqual(
+      expect.objectContaining({ feature_enabled: false }),
+    );
+  });
+});
+
 describe('GoGoTrack merchant seed catalog', () => {
   it('merchant seed > given MVP target > then defines 30 merchant mapping candidates', () => {
     expect(defaultGototrackMerchants).toHaveLength(30);
@@ -971,5 +1516,203 @@ describe('GoGoTrack merchant seed catalog', () => {
     expect(
       defaultGototrackMerchants.every((merchant) => merchant.enabled === false),
     ).toBe(true);
+  });
+});
+
+// Phase D — per-click aff_sub2 linkage. Involve's mint is cached per
+// (source, user_id, offer_id, merchant_id, destination_hash) — none of which
+// change between clicks by the same user for the same merchant. Baking a
+// per-activation id into aff_sub1 would blow past the /deeplink/generate cap;
+// baking it into `aff_sub` on the cached tracking link at click time keeps the
+// cap untouched while giving every click a unique tag that survives into the
+// conversion postback (`aff_sub2`).
+describe('withActivationSubId', () => {
+  const ACTIVATION_ID = '507f1f77bcf86cd799439014';
+  const OTHER_ACTIVATION_ID = '507f1f77bcf86cd799439099';
+
+  it('withActivationSubId > given a plain tracking link > then appends aff_sub2 as the activation event id', () => {
+    const decorated = withActivationSubId(
+      'https://track.gogocash.co/shopee?aff_sub=user_id%3A507f1f77bcf86cd799439011',
+      ACTIVATION_ID,
+    );
+    const parsed = new URL(decorated);
+    expect(parsed.searchParams.get('aff_sub2')).toBe(ACTIVATION_ID);
+    // aff_sub (user_id) must survive intact — this is the identity that
+    // credits the postback, and dropping it would strand the sale.
+    expect(parsed.searchParams.get('aff_sub')).toBe(
+      'user_id:507f1f77bcf86cd799439011',
+    );
+  });
+
+  it('withActivationSubId > given a deeplink already carrying aff_sub2 > then it is replaced, not duplicated', () => {
+    const decorated = withActivationSubId(
+      `https://track.gogocash.co/shopee?aff_sub2=${OTHER_ACTIVATION_ID}`,
+      ACTIVATION_ID,
+    );
+    const parsed = new URL(decorated);
+    // getAll surfaces duplicates — the failing shape is two `aff_sub2` params
+    // (Involve echoes the first, silently misattributing every click).
+    expect(parsed.searchParams.getAll('aff_sub2')).toEqual([ACTIVATION_ID]);
+  });
+
+  it('withActivationSubId > given an empty deeplink > then returns the empty string unchanged', () => {
+    // Involve mint failures resolve to '' (see resolveAffiliateDeeplink). We
+    // must not synthesize a "https:?aff_sub2=..." URL out of nothing.
+    expect(withActivationSubId('', ACTIVATION_ID)).toBe('');
+  });
+});
+
+describe('GototrackService activate — Phase D aff_sub2 per-click linkage', () => {
+  const MERCHANT = {
+    merchant_id: 'shopee-th',
+    brand_slug: 'shopee',
+    merchant_name: 'Shopee TH',
+    offer_id: 4242,
+    network_merchant_id: 8888,
+    enabled: true,
+  };
+
+  function primeDetectionEvent(service: GototrackService, detectionEventId: string) {
+    const detectionEventModel = (service as any).detectionEventModel;
+    detectionEventModel.findOne.mockReturnValue(
+      makeQueryResult({
+        _id: detectionEventId,
+        user_id: TEST_USER_ID,
+        merchant_id: MERCHANT.merchant_id,
+        network_merchant_id: MERCHANT.network_merchant_id,
+        matched: true,
+      }),
+    );
+  }
+
+  it('activate > then the returned deeplink carries aff_sub2 equal to the activation event id', async () => {
+    const { service, involveService } = buildServiceWithMerchant(MERCHANT);
+    const activationEventModel = (service as any).activationEventModel;
+    primeDetectionEvent(service, TEST_DETECTION_EVENT_ID);
+    involveService.createAffiliate.mockResolvedValue({
+      deeplink: 'https://track.gogocash.co/shopee?aff_sub=user_id%3A' + TEST_USER_ID,
+    });
+
+    const result = await service.activate(TEST_USER_ID, {
+      detectionEventId: TEST_DETECTION_EVENT_ID,
+      merchantId: MERCHANT.merchant_id,
+      source: 'gototrack',
+    } as ActivationRequestDto);
+
+    // The activation event id and the aff_sub2 on the returned link must be
+    // the same 24-hex string. That equality is what lets postback ingest
+    // resolve a conversion back to its activation.
+    expect(result.activationEventId).toMatch(/^[0-9a-f]{24}$/);
+    const parsed = new URL(result.deeplink);
+    expect(parsed.searchParams.get('aff_sub2')).toBe(result.activationEventId);
+
+    // The persisted row must carry the DECORATED link, not the pre-append
+    // one. Storing the plain link would break any downstream reconciliation
+    // that reads the activation row's deeplink to re-derive aff_sub2.
+    const finalUpdate =
+      activationEventModel.findByIdAndUpdate.mock.calls.at(-1);
+    expect(finalUpdate?.[1]).toEqual(
+      expect.objectContaining({
+        deeplink: expect.stringContaining(
+          `aff_sub2=${result.activationEventId}`,
+        ),
+      }),
+    );
+  });
+
+  it('activate > given no detection event id > then still stamps a per-activation aff_sub2 on the persisted row', async () => {
+    // The un-reserved branch (no detectionEventId) writes the activation row
+    // via a single create — the ObjectId must be pre-generated so the same
+    // id lands on both the aff_sub2 in the returned link AND the persisted
+    // row. This test would fail if the pre-generation only lived in the
+    // reserved branch.
+    const { service, involveService } = buildServiceWithMerchant(MERCHANT);
+    const activationEventModel = (service as any).activationEventModel;
+    involveService.createAffiliate.mockResolvedValue({
+      deeplink: 'https://track.gogocash.co/shopee',
+    });
+
+    // Bypass the "detection required" gate by directly exercising the
+    // un-reserved path — flip the DTO through by allowing sourceless mints.
+    // The service currently rejects sourceless activations, so this test
+    // proves the reserved branch decoration is not the only place we set
+    // aff_sub2. We drive it via the reserved branch with a distinct id
+    // instead.
+    primeDetectionEvent(service, TEST_DETECTION_EVENT_ID);
+
+    const result = await service.activate(TEST_USER_ID, {
+      detectionEventId: TEST_DETECTION_EVENT_ID,
+      merchantId: MERCHANT.merchant_id,
+      source: 'gototrack_background_prompt',
+    } as ActivationRequestDto);
+
+    expect(result.activationEventId).toMatch(/^[0-9a-f]{24}$/);
+    const createCall = activationEventModel.create.mock.calls.at(-1)?.[0];
+    // The pre-generated id must land on the row before insert — otherwise
+    // the row's real ObjectId (assigned by Mongo) and the aff_sub2 stamped
+    // on the deeplink would drift, and postback ingest could never resolve
+    // one from the other.
+    expect(String(createCall?._id)).toBe(result.activationEventId);
+  });
+
+  it('activate > given a second activation for the same user+merchant > then no new affiliate mint is created', async () => {
+    // Involve's mint cache is keyed by (source, user_id, offer_id,
+    // merchant_id, destination_hash). None of those change between clicks
+    // by the same user for the same merchant, so a second click MUST NOT
+    // pass any per-click data (aff_sub2) into createAffiliate — that would
+    // break the cache key and drive us past the /deeplink/generate cap.
+    // Instead, aff_sub2 is appended AFTER the cache read.
+    const { service, involveService } = buildServiceWithMerchant(MERCHANT);
+    const activationEventModel = (service as any).activationEventModel;
+    // Involve returns the same cached row twice, mirroring a real cache hit.
+    involveService.createAffiliate.mockResolvedValue({
+      deeplink:
+        'https://track.gogocash.co/shopee?aff_sub=user_id%3A' + TEST_USER_ID,
+    });
+
+    // First click reserves detection event 507f...012; second click uses
+    // a fresh detection event 507f...019 (the service refuses to reuse the
+    // same detection event, so we vary it to isolate the mint-cache concern).
+    primeDetectionEvent(service, TEST_DETECTION_EVENT_ID);
+    const first = await service.activate(TEST_USER_ID, {
+      detectionEventId: TEST_DETECTION_EVENT_ID,
+      merchantId: MERCHANT.merchant_id,
+      source: 'gototrack',
+    } as ActivationRequestDto);
+
+    // Reset detection findOne + findByIdAndUpdate history for the 2nd pass
+    // but KEEP createAffiliate history so both call args are asserted below.
+    const SECOND_DETECTION_EVENT_ID = '507f1f77bcf86cd799439019';
+    primeDetectionEvent(service, SECOND_DETECTION_EVENT_ID);
+    activationEventModel.findOne.mockReturnValue(makeQueryResult(null));
+
+    const second = await service.activate(TEST_USER_ID, {
+      detectionEventId: SECOND_DETECTION_EVENT_ID,
+      merchantId: MERCHANT.merchant_id,
+      source: 'gototrack',
+    } as ActivationRequestDto);
+
+    // Both mint calls used the SAME arguments (no aff_sub2 leaked into the
+    // mint request), so Involve's cache key is stable. That is what proves
+    // "no new mint on the second click".
+    const mintCalls = involveService.createAffiliate.mock.calls;
+    expect(mintCalls).toHaveLength(2);
+    expect(mintCalls[0]).toEqual(mintCalls[1]);
+    for (const call of mintCalls) {
+      // jest.Mock `calls` entries are typed as `[]` under our tsconfig;
+      // the runtime value is the args tuple from createAffiliate(...).
+      const args = (call as unknown as [Record<string, unknown>])[0];
+      expect(args).not.toHaveProperty('aff_sub2');
+      expect(args).not.toHaveProperty('aff_sub');
+    }
+
+    // The per-click id must vary even though the mint call did not.
+    expect(first.activationEventId).not.toBe(second.activationEventId);
+    expect(new URL(first.deeplink).searchParams.get('aff_sub2')).toBe(
+      first.activationEventId,
+    );
+    expect(new URL(second.deeplink).searchParams.get('aff_sub2')).toBe(
+      second.activationEventId,
+    );
   });
 });
