@@ -11,6 +11,10 @@ import {
   navigateAfterLineAuthSuccess,
   resumeLineLogin,
 } from "@mobile/auth/lineLogin";
+import {
+  consumePendingAgeAttestation,
+  peekPendingAgeAttestation,
+} from "@mobile/auth/pendingAgeAttestation";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import {
@@ -216,11 +220,14 @@ export function CustomerLineAuthCallbackScreen() {
 
 async function completeLineCallback(apiUrl: string): Promise<void> {
   const { accessToken, profile } = await resumeLineLogin();
+  const ageAttested = peekPendingAgeAttestation();
   const session = await exchangeLineAuth({
     accessToken,
+    ...(ageAttested ? { ageAttested: true } : {}),
     apiUrl,
     profile,
   });
+  consumePendingAgeAttestation();
   // Prefer LINE profile fields when the API user row is still sparse.
   if (!session.username && profile.displayName) {
     session.username = profile.displayName;

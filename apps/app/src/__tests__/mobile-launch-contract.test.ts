@@ -102,7 +102,6 @@ describe("GoGoCash mobile launch contract", () => {
       "missingOrders",
       "ageVerification",
       "language",
-      "privacyCenter",
       "questHistory",
       "gototrack",
       "gototrackOnboarding",

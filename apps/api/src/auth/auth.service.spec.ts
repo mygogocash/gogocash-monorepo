@@ -214,6 +214,13 @@ beforeEach(() => {
   jest.clearAllMocks();
   verifyMessageMock.mockReset();
   verifyIdTokenMock.mockReset();
+  // Flush leftover mockImplementationOnce queues from Telegram new-user cases
+  // so MiniPay/email guards still hit the real manifest.
+  (assertRegistrationSourceEnabled as jest.Mock).mockReset();
+  (assertRegistrationSourceEnabled as jest.Mock).mockImplementation(
+    jest.requireActual('src/quest-task-engine/registration-source.manifest')
+      .assertRegistrationSourceEnabled,
+  );
   delete process.env.TELEGRAM_LOGIN_BOT_TOKEN;
   delete process.env.TELEGRAM_BOT_TOKEN;
   delete process.env.SIWE_EXPECTED_DOMAIN;
@@ -1124,6 +1131,20 @@ describe('AuthService', () => {
       });
     });
 
+    it('signInLine > given a new identity without age_attested > then it rejects', async () => {
+      const { service, userService } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await expect(service.signInLine(payload, 'token')).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'AGE_ATTESTATION_REQUIRED' }),
+      });
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
     it('given task-v2 and a verified new LINE identity > uses the central transaction only', async () => {
       process.env.QUEST_TASK_V2_ENABLED = 'true';
       const created = makeUser({
@@ -1144,7 +1165,9 @@ describe('AuthService', () => {
         .mockResolvedValueOnce({ data: { client_id: 'channel' } })
         .mockResolvedValueOnce({ data: { userId: payload.id_line } });
 
-      await expect(service.signInLine(payload, 'token')).resolves.toEqual({
+      await expect(
+        service.signInLine({ ...payload, age_attested: true }, 'token'),
+      ).resolves.toEqual({
         user: created,
         token: 'signed.jwt.token',
         // A fresh LINE registration. security.new_sign_in must NOT fire here —
@@ -1157,6 +1180,8 @@ describe('AuthService', () => {
           source: 'line',
           user: expect.objectContaining({
             id_firebase: `line_${payload.id_line}`,
+            age_attested_at: expect.any(Date),
+            terms_version_accepted: '2.1',
           }),
         }),
       );
@@ -1187,6 +1212,7 @@ describe('AuthService', () => {
         service.signInLine(
           {
             ...payload,
+            age_attested: true,
             picture_url: 'https://profile.line-scdn.net/avatar.png',
           },
           'token',
@@ -1295,6 +1321,7 @@ describe('AuthService', () => {
           first_name: 'A',
           auth_date: Math.floor(Date.now() / 1000),
           hash: 'verified-by-spy',
+          age_attested: true,
         } as any),
       ).rejects.toBeInstanceOf(UnauthorizedException);
       expect(userService.findOne).toHaveBeenCalledWith({
@@ -1517,10 +1544,14 @@ describe('AuthService', () => {
           signedTelegramAuthDto('login-bot-secret', {
             id: 999,
             auth_date: Math.floor(Date.now() / 1000),
+            age_attested: true,
           }),
         ),
       ).rejects.toBeInstanceOf(UnauthorizedException);
-      expect(userService.findOne).not.toHaveBeenCalled();
+      // Age gate looks up the identity before burn; burn then fails closed.
+      expect(userService.findOne).toHaveBeenCalledWith({
+        id_telegram: '999',
+      });
       expect(jwtService.sign).not.toHaveBeenCalled();
     });
 
@@ -1539,10 +1570,13 @@ describe('AuthService', () => {
           signedTelegramAuthDto('login-bot-secret', {
             id: 999,
             auth_date: Math.floor(Date.now() / 1000),
+            age_attested: true,
           }),
         ),
       ).rejects.toBeInstanceOf(UnauthorizedException);
-      expect(userService.findOne).not.toHaveBeenCalled();
+      expect(userService.findOne).toHaveBeenCalledWith({
+        id_telegram: '999',
+      });
       expect(jwtService.sign).not.toHaveBeenCalled();
     });
 
@@ -1581,13 +1615,17 @@ describe('AuthService', () => {
           signedTelegramAuthDto('login-bot-secret', {
             id: 999,
             auth_date: Math.floor(Date.now() / 1000),
+            age_attested: true,
           }),
         ),
       ).rejects.toBeInstanceOf(UnauthorizedException);
       expect(userService.countBy).toHaveBeenCalledWith({
         id_telegram: '999',
       });
-      expect(userService.findOne).not.toHaveBeenCalled();
+      // Age gate calls findOne before burn; finalize refuses before update.
+      expect(userService.findOne).toHaveBeenCalledWith({
+        id_telegram: '999',
+      });
       expect(userService.update).not.toHaveBeenCalled();
       expect(jwtService.sign).not.toHaveBeenCalled();
     });
@@ -1606,10 +1644,13 @@ describe('AuthService', () => {
           signedTelegramAuthDto('login-bot-secret', {
             id: 999,
             auth_date: Math.floor(Date.now() / 1000),
+            age_attested: true,
           }),
         ),
       ).rejects.toBeInstanceOf(UnauthorizedException);
-      expect(userService.findOne).not.toHaveBeenCalled();
+      expect(userService.findOne).toHaveBeenCalledWith({
+        id_telegram: '999',
+      });
       expect(jwtService.sign).not.toHaveBeenCalled();
     });
   });
@@ -1692,7 +1733,7 @@ describe('AuthService', () => {
       );
 
       await expect(
-        service.signInTelegramMiniApp(freshMiniAppInitData()),
+        service.signInTelegramMiniApp(freshMiniAppInitData(), true),
       ).rejects.toBeInstanceOf(UnauthorizedException);
       // Reached the find-or-create path (looked up by telegram id)...
       expect(userService.findOne).toHaveBeenCalledWith({
@@ -1707,6 +1748,27 @@ describe('AuthService', () => {
     // (d) A genuinely-signed payload for a NEW telegram id, with the telegram
     // registration source enabled, must create the account keyed by id_telegram
     // and return a register session envelope.
+    it('signInTelegramMiniApp > given a new id without age attestation > then it rejects before create', async () => {
+      process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
+          createFromFirebase: jest.fn(),
+        },
+      });
+      // Do not mock assertRegistrationSourceEnabled here — the age gate rejects
+      // before that call. A leftover mockImplementationOnce would leak into
+      // later new-user cases (e.g. disabled MiniPay registration).
+
+      await expect(
+        service.signInTelegramMiniApp(freshMiniAppInitData()),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'AGE_ATTESTATION_REQUIRED' }),
+      });
+      expect(assertRegistrationSourceEnabled).not.toHaveBeenCalled();
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
     it('signInTelegramMiniApp > given a valid initData for a new id and enabled registration > then it creates by id_telegram and returns a register envelope', async () => {
       process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
       const created = makeUser({
@@ -1732,6 +1794,7 @@ describe('AuthService', () => {
 
       const result = await service.signInTelegramMiniApp(
         freshMiniAppInitData(),
+        true,
       );
 
       expect(result).toMatchObject({
@@ -1742,7 +1805,11 @@ describe('AuthService', () => {
       });
       expect(userService.createFromFirebase).toHaveBeenCalledTimes(1);
       expect(userService.createFromFirebase).toHaveBeenCalledWith(
-        expect.objectContaining({ id_telegram: String(TG_ID) }),
+        expect.objectContaining({
+          id_telegram: String(TG_ID),
+          age_attested_at: expect.any(Date),
+          terms_version_accepted: '2.1',
+        }),
       );
     });
 
@@ -1890,9 +1957,12 @@ describe('AuthService', () => {
       );
 
       await expect(
-        service.signInTelegramMiniApp(freshMiniAppInitData()),
+        service.signInTelegramMiniApp(freshMiniAppInitData(), true),
       ).rejects.toBeInstanceOf(UnauthorizedException);
-      expect(userService.findOne).not.toHaveBeenCalled();
+      // Age gate looks up before burn; burn then fails closed.
+      expect(userService.findOne).toHaveBeenCalledWith({
+        id_telegram: String(TG_ID),
+      });
       expect(jwtService.sign).not.toHaveBeenCalled();
     });
 
@@ -2249,15 +2319,18 @@ function signedTelegramAuthDto(
   botToken: string,
   overrides: Partial<Omit<TelegramAuthDto, 'hash'>> = {},
 ): TelegramAuthDto {
+  // age_attested is a GoGoCash sibling field — never part of Telegram's HMAC.
+  const { age_attested, ...telegramFields } = overrides;
   const unsignedPayload = {
     id: 1,
     first_name: 'A',
     auth_date: 1_700_000_000,
-    ...overrides,
+    ...telegramFields,
   } satisfies Omit<TelegramAuthDto, 'hash'>;
 
   return {
     ...unsignedPayload,
+    ...(age_attested !== undefined ? { age_attested } : {}),
     hash: signTelegram(unsignedPayload, botToken),
   };
 }

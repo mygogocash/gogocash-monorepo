@@ -242,19 +242,25 @@ export function requestTelegramLogin(
 }
 
 export async function exchangeTelegramAuth({
+  ageAttested,
   apiUrl,
   fetchImpl = fetch,
   payload,
 }: {
+  /** Thai majority attestation — sibling field; API strips it before HMAC. */
+  ageAttested?: boolean;
   apiUrl: string;
   fetchImpl?: typeof fetch;
   payload: TelegramAuthPayload;
 }): Promise<MobileSession> {
   const baseUrl = apiUrl.replace(/\/+$/, "");
   const response = await fetchImpl(`${baseUrl}/auth/log-in/telegram`, {
-    // Telegram signs the complete callback payload. Forward it unchanged:
-    // appending local metadata would make the API's HMAC contract ambiguous.
-    body: JSON.stringify(payload),
+    // Telegram signs the widget fields only. `age_attested` is a GoGoCash sibling
+    // the API excludes from HMAC verification.
+    body: JSON.stringify({
+      ...payload,
+      ...(ageAttested === true ? { age_attested: true } : {}),
+    }),
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",

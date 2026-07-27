@@ -386,7 +386,8 @@ export const mobileParityRoutes: MobileRoute[] = [
     nativePath: "/privacy-center",
     title: "Privacy center",
     featureGroup: "profile",
-    requiresAuth: true,
+    // Public so cookie-banner "Settings" works for guests (#1009).
+    requiresAuth: false,
   },
   {
     id: "questHistory",

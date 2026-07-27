@@ -489,12 +489,15 @@ async function readLineCredentials(liff: LiffSdk): Promise<{
 
 export async function exchangeLineAuth({
   accessToken,
+  ageAttested,
   apiUrl,
   country,
   fetchImpl = fetch,
   profile,
 }: {
   accessToken: string;
+  /** Thai majority attestation — required by the API for new registrations. */
+  ageAttested?: boolean;
   apiUrl: string;
   country?: string;
   fetchImpl?: typeof fetch;
@@ -509,6 +512,7 @@ export async function exchangeLineAuth({
         ...(profile.displayName ? { username: profile.displayName } : {}),
         ...(profile.pictureUrl ? { picture_url: profile.pictureUrl } : {}),
         ...(country ? { country } : {}),
+        ...(ageAttested === true ? { age_attested: true } : {}),
       }),
       headers: {
         Accept: "application/json",

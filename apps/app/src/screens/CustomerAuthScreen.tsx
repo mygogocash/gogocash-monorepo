@@ -54,6 +54,11 @@ import {
   nextOtpSendCooldownSeconds,
 } from "@mobile/auth/otpSendCooldown";
 import {
+  consumePendingAgeAttestation,
+  peekPendingAgeAttestation,
+  setPendingAgeAttestation,
+} from "@mobile/auth/pendingAgeAttestation";
+import {
   exchangeTelegramAuth,
   getTelegramBotId,
   isTelegramLoginConfigured,
@@ -251,7 +256,16 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const [phoneLocal, setPhoneLocal] = useState("");
   const [phoneFocused, setPhoneFocused] = useState(false);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
-  const [ageAttested, setAgeAttested] = useState(false);
+  const [ageAttested, setAgeAttested] = useState(() =>
+    mode === "register" ? peekPendingAgeAttestation() : false,
+  );
+
+  // Hydrate attestation after OAuth full-page return (Firebase redirect / LINE).
+  useEffect(() => {
+    if (mode === "register" && peekPendingAgeAttestation()) {
+      setAgeAttested(true);
+    }
+  }, [mode]);
   const [selectedCountry, setSelectedCountry] = useState<AuthCountry>(webAuthPage.countries[0]);
   const [countryMenuOpen, setCountryMenuOpen] = useState(false);
   const [socialBusyProviderId, setSocialBusyProviderId] = useState<string | null>(null);
@@ -706,13 +720,19 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
             step = "exchange";
             const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
+            const phoneAgeAttested =
+              mode === "register" &&
+              (ageAttested || peekPendingAgeAttestation());
             session = await exchangeFirebaseIdToken({
-              ...(mode === "register" && ageAttested ? { ageAttested: true } : {}),
+              ...(phoneAgeAttested ? { ageAttested: true } : {}),
               apiUrl: getMobileEnv().apiUrl,
               country: attempt.countryCode,
               idToken,
               intent: mode,
             });
+            if (mode === "register") {
+              consumePendingAgeAttestation();
+            }
             pendingSessionRef.current = session;
           }
 
@@ -918,14 +938,20 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             ? await registerWithEmail(emailInput.trim(), passwordInput)
             : await signInWithEmail(emailInput.trim(), passwordInput);
         const emailRegisterIntent = emailMode === "signup";
+        const emailAgeAttested =
+          emailRegisterIntent &&
+          (ageAttested || peekPendingAgeAttestation());
         const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
         const session = await exchangeFirebaseIdToken({
-          ...(emailRegisterIntent && ageAttested ? { ageAttested: true } : {}),
+          ...(emailAgeAttested ? { ageAttested: true } : {}),
           apiUrl: env.apiUrl,
           country: selectedCountry.code,
           idToken,
           intent: emailRegisterIntent ? "register" : "login",
         });
+        if (emailRegisterIntent) {
+          consumePendingAgeAttestation();
+        }
         await completeSocialSession(session);
       } catch (error) {
         // Never include the email or provider internals in the notice.
@@ -1001,13 +1027,23 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             // our callback — warn Testers/non-testers before the redirect.
             toastCtx?.show(tc(LINE_DEVELOPING_CHANNEL_WARNING));
           }
+          if (mode === "register" && ageAttested) {
+            setPendingAgeAttestation(true);
+          }
           const { accessToken, profile } = await requestLineLogin();
           const session = await exchangeLineAuth({
             accessToken,
+            ...(mode === "register" &&
+            (ageAttested || peekPendingAgeAttestation())
+              ? { ageAttested: true }
+              : {}),
             apiUrl: env.apiUrl,
             country: selectedCountry.code,
             profile,
           });
+          if (mode === "register") {
+            consumePendingAgeAttestation();
+          }
           await completeSocialSession(session);
         } catch (error) {
           if (
@@ -1057,11 +1093,21 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
             return;
           }
+          if (mode === "register" && ageAttested) {
+            setPendingAgeAttestation(true);
+          }
           const payload = await requestTelegramLogin(getTelegramBotId());
           const session = await exchangeTelegramAuth({
+            ...(mode === "register" &&
+            (ageAttested || peekPendingAgeAttestation())
+              ? { ageAttested: true }
+              : {}),
             apiUrl: env.apiUrl,
             payload,
           });
+          if (mode === "register") {
+            consumePendingAgeAttestation();
+          }
           await completeSocialSession(session);
         } catch (error) {
           const code = (error as { code?: string })?.code;
@@ -1096,6 +1142,10 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
     authOperationInFlightRef.current = true;
     setSocialBusyProviderId(provider.id);
+    // Persist before Firebase redirect can wipe React state (#1009 review).
+    if (mode === "register" && ageAttested) {
+      setPendingAgeAttestation(true);
+    }
     void (async () => {
       try {
         let idToken: string;
@@ -1145,12 +1195,18 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
         const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
         const session = await exchangeFirebaseIdToken({
-          ...(mode === "register" && ageAttested ? { ageAttested: true } : {}),
+          ...(mode === "register" &&
+          (ageAttested || peekPendingAgeAttestation())
+            ? { ageAttested: true }
+            : {}),
           apiUrl: env.apiUrl,
           country: selectedCountry.code,
           idToken,
           intent: mode,
         });
+        if (mode === "register") {
+          consumePendingAgeAttestation();
+        }
         await completeSocialSession(session);
       } catch (error) {
         const code = (error as { code?: string })?.code;
@@ -1208,13 +1264,20 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           setSocialBusyProviderId(busyProviderId);
           try {
             const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
+            // Redirect wiped React state — recover attestation from sessionStorage.
+            const resumeAgeAttested =
+              mode === "register" &&
+              (ageAttested || peekPendingAgeAttestation());
             const session = await exchangeFirebaseIdToken({
-              ...(mode === "register" && ageAttested ? { ageAttested: true } : {}),
+              ...(resumeAgeAttested ? { ageAttested: true } : {}),
               apiUrl: env.apiUrl,
               country: selectedCountry.code,
               idToken: pending.idToken,
               intent: mode,
             });
+            if (mode === "register") {
+              consumePendingAgeAttestation();
+            }
             await completeSocialSession(session);
           } finally {
             authOperationInFlightRef.current = false;

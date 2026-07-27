@@ -376,6 +376,16 @@ export class AuthService {
         throw new UnauthorizedException('Telegram auth payload expired');
       }
 
+      // Age gate before burn: a missing attestation must not consume a
+      // one-use Telegram callback the user can still retry after checking
+      // the Terms §3.1 box.
+      const existingTelegramUser = await this.userService.findOne({
+        id_telegram: payload.id.toString(),
+      });
+      if (!existingTelegramUser) {
+        assertAgeAttestedForRegistration(payload.age_attested);
+      }
+
       // Single-use. Freshness only bounds HOW LONG a captured callback stays
       // redeemable; this is what stops it being redeemed TWICE inside that
       // window. Burned after verification (so an unverified payload can never
@@ -442,6 +452,14 @@ export class AuthService {
       // closed rather than skip the single-use check.
       if (!result.hash || typeof result.authDate !== 'number') {
         throw new UnauthorizedException('Invalid Telegram initData');
+      }
+
+      // Age gate before burn — same rationale as the Widget path.
+      const existingTelegramUser = await this.userService.findOne({
+        id_telegram: tgUser.id.toString(),
+      });
+      if (!existingTelegramUser) {
+        assertAgeAttestedForRegistration(ageAttested);
       }
 
       // Same single-use burn as the Widget path, under its own scope so the two

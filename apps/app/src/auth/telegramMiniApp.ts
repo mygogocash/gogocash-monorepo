@@ -164,10 +164,13 @@ export function loadTelegramWebAppSdk(): Promise<boolean> {
  * verbatim — the API's HMAC is computed over these exact bytes.
  */
 export async function exchangeTelegramMiniAppAuth({
+  ageAttested,
   apiUrl,
   fetchImpl = fetch,
   initData,
 }: {
+  /** Thai majority attestation — required by the API for new Mini App accounts. */
+  ageAttested?: boolean;
   apiUrl: string;
   fetchImpl?: typeof fetch;
   initData: string;
@@ -179,7 +182,10 @@ export async function exchangeTelegramMiniAppAuth({
 
   const baseUrl = apiUrl.replace(/\/+$/, "");
   const response = await fetchImpl(`${baseUrl}/auth/log-in/telegram-miniapp`, {
-    body: JSON.stringify({ initData: trimmed }),
+    body: JSON.stringify({
+      initData: trimmed,
+      ...(ageAttested === true ? { age_attested: true } : {}),
+    }),
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",

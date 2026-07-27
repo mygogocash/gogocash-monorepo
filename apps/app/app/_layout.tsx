@@ -57,7 +57,6 @@ const PROTECTED_SCREEN_NAMES = [
   "missing-orders",
   "age-verification",
   "language",
-  "privacy-center",
   "quest/history",
   "gototrack/index",
   "gototrack/onboarding",

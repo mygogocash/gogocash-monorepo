@@ -21,7 +21,6 @@ describe("Expo protected route guard", () => {
       "/wallet",
       "/withdraw",
       "/billing",
-      "/privacy-center",
       "/quest/history",
       "/gototrack",
       "/gototrack/merchant/grocery-galaxy",
@@ -34,7 +33,14 @@ describe("Expo protected route guard", () => {
   });
 
   it("protected route guard > given public and auth routes > then they never redirect to themselves", () => {
-    for (const pathname of ["/", "/login", "/register", "/auth/callback", "/shop/abc"]) {
+    for (const pathname of [
+      "/",
+      "/login",
+      "/register",
+      "/auth/callback",
+      "/shop/abc",
+      "/privacy-center",
+    ]) {
       expect(isProtectedNativePath(pathname), pathname).toBe(false);
       expect(buildProtectedLoginRedirect(pathname), pathname).toBeNull();
     }
