@@ -15,12 +15,11 @@ TypeScript versions are **split across the monorepo**:
 | `apps/api` | `^7.0.2` |
 | `apps/app` | `^7.0.2` |
 | `apps/admin` | `~5.9.3` |
-| `apps/cms` | `^5.8.3` |
 
 Check the workspace before assuming a language feature or tool is available.
 
-> **Correction, 2026-07-26.** This originally said "the monorepo is on
-> typescript@7" — true for two of four apps.
+> **Correction, 2026-07-26 / updated 2026-07-27.** Not every workspace is on
+> typescript@7 — admin stays on 5.9.x. Learn CMS (`apps/cms`) was retired.
 
 ## Consequence
 

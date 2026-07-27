@@ -70,7 +70,6 @@ Dev admin login needs both `NEXTAUTH_SECRET` and
 | `apps/api` (NestJS) | 8080 |
 | `apps/admin` (Next.js) | 3000 |
 | `apps/app` (Expo web) | 8081 |
-| `apps/cms` (Payload 3) | 3002 |
 | Mongo (`gogocash-mongo`) | 27017 |
 
 The E2E harness runs a **separate** container, `gogocash-mongo-e2e` — see

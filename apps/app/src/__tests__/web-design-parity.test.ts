@@ -756,7 +756,7 @@ describe("GoGoCash web design parity", () => {
         "Cashback rates, merchant availability, and product features may change. GoGoCash does not provide financial, investment, or tax advice. Saving Plus and related offerings involve risk; read terms before participating. Past performance is not indicative of future results.",
     });
     // Reconciled to brand-shell + currentOrigin (app.gogocash.co): Website `/`,
-    // Cookie Settings → Learn `#cookie-settings`, Agents relative, Learn trailing slash.
+    // Cookie Settings → /privacy-center, Agents relative, Learn Center → GitBook.
     expect(webDesktopFooter.sections).toEqual([
       {
         title: "Live on Platform",
@@ -797,13 +797,13 @@ describe("GoGoCash web design parity", () => {
           { label: "Terms of Service", href: "/terms-of-service" },
           {
             label: "Learn Center",
-            href: "https://learn.gogocash.co/",
+            href: "https://gogocash.gitbook.io/doc",
             external: true,
           },
           { label: "System Status", href: "https://status.gogocash.co/", external: true },
           {
             label: "Cookie Settings",
-            href: "https://learn.gogocash.co/#cookie-settings",
+            href: "/privacy-center",
           },
         ],
       },

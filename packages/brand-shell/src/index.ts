@@ -33,8 +33,11 @@ export function createBrandShell(config: BrandShellConfig) {
       signIn: resolveBrandDestination("customer-sign-in", config),
       profile: resolveBrandDestination("customer-profile", config),
       wallet: resolveBrandDestination("customer-wallet", config),
-      learnCenter: resolveBrandDestination("learn-home", config),
-      cookieSettings: resolveBrandDestination("learn-cookie-settings", config),
+      learnCenter: resolveBrandDestination("learn-center", config),
+      cookieSettings: resolveBrandDestination(
+        "customer-cookie-settings",
+        config,
+      ),
     },
     headerNavItems: navigation.headerNavItems,
     footer: navigation.footer,

@@ -6,10 +6,6 @@ import {
 export type AccountDataSource = "backend" | "disabled" | "fixtures";
 
 const authRoutePaths = new Set(["/auth/callback", "/login", "/register"]);
-// Browser-only cross-origin handoff. It is intentionally not part of the
-// customer navigation catalog, but an explicit Learn sign-in must be able to
-// resume here after `/login` consumes its internal callback.
-const trustedCallbackOnlyPaths = new Set(["/learn-sso"]);
 
 export function normalizePathname(pathname: string): string {
   const withoutHash = pathname.split("#")[0] ?? "/";
@@ -76,10 +72,6 @@ export function isAllowedInternalCallbackPath(
 
   if (authRoutePaths.has(normalizedPathname)) {
     return false;
-  }
-
-  if (trustedCallbackOnlyPaths.has(normalizedPathname)) {
-    return true;
   }
 
   return Boolean(findRouteForPathname(normalizedPathname));

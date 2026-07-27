@@ -615,12 +615,6 @@ export interface SubscriptionProps {
   cancel_reason?: string;
 }
 
-export interface LearnContentViewedProps {
-  content_id: string;
-  content_type?: string;
-  read_pct?: number;
-  dwell_s?: number;
-}
 
 export interface AppAppStateProps {
   session_duration_s?: number;
@@ -849,7 +843,6 @@ export interface EventPayloadMap {
   membership_tier_changed: MembershipTierChangedProps;
   subscription_started: SubscriptionProps;
   subscription_cancelled: SubscriptionProps;
-  learn_content_viewed: LearnContentViewedProps;
   app_backgrounded: AppAppStateProps;
   app_foregrounded: AppAppStateProps;
 
@@ -1010,7 +1003,6 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   membership_tier_changed: ["PH"],
   subscription_started: ["PH", "GA", "Ads"],
   subscription_cancelled: ["PH", "GA", "Ads"],
-  learn_content_viewed: ["PH"],
   app_backgrounded: ["PH"],
   app_foregrounded: ["PH"],
 
@@ -1706,13 +1698,6 @@ export const EVENT_METADATA: Record<EventName, EventMetadata> = {
     pii: "none",
     owner: "growth",
     description: "GoGoPass subscription cancelled",
-  },
-  learn_content_viewed: {
-    source: "client",
-    destinations: ["PH"],
-    pii: "none",
-    owner: "product",
-    description: "Learn guide viewed",
   },
   app_backgrounded: {
     source: "client",

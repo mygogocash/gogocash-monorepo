@@ -1,43 +1,27 @@
 ---
 type: Policy
-title: Learn CMS
-description: Payload 3 guides hub on a dedicated Mongo. Never the money-path database.
+title: Learn CMS (retired)
+description: Payload Learn hub retired — public docs live on GitBook.
 tags: [audience:internal, content]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-27T00:00:00Z
 ---
 
-# Learn CMS
+# Learn CMS (retired)
 
-`apps/cms` (`@gogocash/cms`), Payload 3 on port 3002. Collections:
-`learn-categories`, `learn-articles`, media. It is a **guides hub** — a list page
-and article pages for marketing Learn.
+`apps/cms` (`@gogocash/cms`) and `learn.gogocash.co` were **retired in 2026-07**
+(#1029). Do not recreate the workspace or point product chrome at that host.
 
-## Database boundary
+## Where Learn lives now
 
-Use a **dedicated Learn Mongo** (e.g. `gogocash-learn`). **Never the money-path
-API database.** A CMS migration must not be able to touch wallet or point data.
+Public docs: `https://gogocash.gitbook.io/doc`.
 
-## Seeding
+The customer app footer **Learn Center** link is a hardcoded external constant
+(`LEARN_CENTER_PUBLIC_HREF` in `@gogocash/brand-shell`) — no
+`EXPO_PUBLIC_LEARN_URL` override.
 
-Seed from `https://gogocash.gitbook.io/doc` via:
+Cookie Settings stay on-app at `/privacy-center`.
 
-```
-npm run seed:learn-from-gitbook -w @gogocash/cms
-```
+## Landing repo
 
-Add `:dry` for a preview run. The workspace also ships `seed:seo-pillars`.
-
-Prefer the **GitBook API** over scraping `llms.txt`. Store the stable
-`gitbookPageId` — Thai pages otherwise produce `/undefined` slugs.
-
-## What Learn is not
-
-The monorepo footer **Learn** link stays **external**, pointing at
-`https://gogocash.co/learn`. Do not bolt Payload or Learn into the Expo app.
-
-The landing site (`gogocash-landing-page`) fetches Payload at **static build
-time**, not at runtime.
-
-## Runbook
-
-[learn-cms-payload.md](../../docs/learn-cms-payload.md)
+`mygogocash/gogocash-landing-page` must not fetch Payload at build time
+(`PAYLOAD_URL`). Confirm that repo before any leftover Learn infra teardown.

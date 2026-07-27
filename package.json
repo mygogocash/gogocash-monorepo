@@ -92,9 +92,6 @@
     "@nestjs/swagger@11.4.5": {
       "js-yaml": "4.3.0"
     },
-    "@payloadcms/db-mongodb@3.86.0": {
-      "mongoose@8.22.1": "8.24.1"
-    },
     "viem@2.33.1": {
       "ws": "8.21.0"
     },

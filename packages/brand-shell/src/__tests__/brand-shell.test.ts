@@ -9,6 +9,7 @@ import {
   brandSocialLinks,
   createBrandShell,
   getCustomerDestinationPath,
+  LEARN_CENTER_PUBLIC_HREF,
   resolveBrandDestination,
   resolveBrandSearchHref,
   resolveBrandShellOrigins,
@@ -18,11 +19,9 @@ describe("@gogocash/brand-shell", () => {
   it("resolves the canonical preview and production origins", () => {
     expect(resolveBrandShellOrigins({ environment: "preview" })).toEqual({
       customer: "https://preview.gogocash.co",
-      learn: "https://learn-preview.gogocash.co",
     });
     expect(resolveBrandShellOrigins({ environment: "production" })).toEqual({
       customer: "https://app.gogocash.co",
-      learn: "https://learn.gogocash.co",
     });
   });
 
@@ -31,11 +30,9 @@ describe("@gogocash/brand-shell", () => {
       resolveBrandShellOrigins({
         environment: "local",
         customerOrigin: "https://app.dev.gogocash.co/",
-        learnOrigin: "https://learn.dev.gogocash.co",
       }),
     ).toEqual({
       customer: "https://app.dev.gogocash.co",
-      learn: "https://learn.dev.gogocash.co",
     });
 
     expect(() =>
@@ -44,28 +41,25 @@ describe("@gogocash/brand-shell", () => {
         customerOrigin: "javascript:alert(1)",
       }),
     ).toThrow("customerOrigin must use http or https");
-    expect(() =>
-      resolveBrandShellOrigins({
-        environment: "preview",
-        learnOrigin: "https://learn-preview.gogocash.co/unsafe/path",
-      }),
-    ).toThrow("learnOrigin must be an origin");
   });
 
-  it("resolves destination IDs without hardcoded production links", () => {
+  it("resolves destination IDs without hardcoded production customer hosts for Learn", () => {
     const previewConfig = { environment: "preview" } as const;
 
     expect(resolveBrandDestination("customer-fashion", previewConfig)).toBe(
       "https://preview.gogocash.co/category/Fashion",
     );
-    expect(resolveBrandDestination("learn-home", previewConfig)).toBe(
-      "https://learn-preview.gogocash.co/",
+    expect(resolveBrandDestination("learn-center", previewConfig)).toBe(
+      LEARN_CENTER_PUBLIC_HREF,
     );
     expect(resolveBrandDestination("system-status", previewConfig)).toBe(
       "https://status.gogocash.co/",
     );
     expect(getCustomerDestinationPath("customer-privacy-notice")).toBe(
       "/privacy-notice",
+    );
+    expect(getCustomerDestinationPath("customer-cookie-settings")).toBe(
+      "/privacy-center",
     );
   });
 
@@ -93,8 +87,16 @@ describe("@gogocash/brand-shell", () => {
         .flatMap((section) => section.items)
         .find((item) => item.label === "Learn Center"),
     ).toMatchObject({
-      destinationId: "learn-home",
-      href: "https://learn-preview.gogocash.co/",
+      destinationId: "learn-center",
+      href: LEARN_CENTER_PUBLIC_HREF,
+    });
+    expect(
+      shell.footer.sections
+        .flatMap((section) => section.items)
+        .find((item) => item.label === "Cookie Settings"),
+    ).toMatchObject({
+      destinationId: "customer-cookie-settings",
+      href: "https://preview.gogocash.co/privacy-center",
     });
   });
 
@@ -115,23 +117,12 @@ describe("@gogocash/brand-shell", () => {
       "/privacy-notice",
     );
     expect(resolveBrandDestination("customer-home", customerConfig)).toBe("/");
-    expect(resolveBrandDestination("learn-home", customerConfig)).toBe(
-      "https://learn.gogocash.co/",
+    expect(resolveBrandDestination("learn-center", customerConfig)).toBe(
+      LEARN_CENTER_PUBLIC_HREF,
     );
-    expect(resolveBrandDestination("learn-cookie-settings", customerConfig)).toBe(
-      "https://learn.gogocash.co/#cookie-settings",
-    );
-
-    const learnConfig = {
-      environment: "production" as const,
-      currentOrigin: "https://learn.gogocash.co",
-    };
-    expect(resolveBrandDestination("learn-cookie-settings", learnConfig)).toBe(
-      "/#cookie-settings",
-    );
-    expect(resolveBrandDestination("customer-privacy-notice", learnConfig)).toBe(
-      "https://app.gogocash.co/privacy-notice",
-    );
+    expect(
+      resolveBrandDestination("customer-cookie-settings", customerConfig),
+    ).toBe("/privacy-center");
   });
 
   it("resolveBrandSearchHref > given currentOrigin on customer > then keeps query and stays relative", () => {
@@ -152,7 +143,7 @@ describe("@gogocash/brand-shell", () => {
     );
   });
 
-  it("production customer origin > given dual-host product > then prefers app.gogocash.co for session continuity with Learn SSO", () => {
+  it("production customer origin > given dual-host product > then prefers app.gogocash.co for session continuity", () => {
     expect(resolveBrandShellOrigins({ environment: "production" }).customer).toBe(
       "https://app.gogocash.co",
     );

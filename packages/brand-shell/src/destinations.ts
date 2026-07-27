@@ -2,18 +2,15 @@ export type BrandShellEnvironment = "local" | "preview" | "production";
 
 export type BrandShellOrigins = {
   readonly customer: string;
-  readonly learn: string;
 };
 
 export type BrandShellConfig = {
   readonly environment: BrandShellEnvironment;
   readonly customerOrigin?: string;
-  readonly learnOrigin?: string;
   /**
    * When set, destinations whose resolved origin matches this origin are
    * returned as root-relative paths (same-origin navigation). Cross-origin
-   * destinations stay absolute. Lets the customer app keep `/privacy-notice`
-   * while Learn gets `https://gogocash.co/privacy-notice` from one definition.
+   * destinations stay absolute.
    */
   readonly currentOrigin?: string;
 };
@@ -21,17 +18,13 @@ export type BrandShellConfig = {
 const defaultOrigins: Record<BrandShellEnvironment, BrandShellOrigins> = {
   local: {
     customer: "http://localhost:8081",
-    learn: "http://localhost:3002",
   },
   preview: {
     customer: "https://preview.gogocash.co",
-    learn: "https://learn-preview.gogocash.co",
   },
   production: {
-    // Session-bearing Expo web host. Apex gogocash.co also serves the app but
-    // origin-scoped localStorage means Learn SSO handoff must use app.*.
+    // Session-bearing Expo web host. Apex gogocash.co also serves the app.
     customer: "https://app.gogocash.co",
-    learn: "https://learn.gogocash.co",
   },
 };
 
@@ -51,22 +44,22 @@ const customerDestinationPaths = {
   "customer-privacy-notice": "/privacy-notice",
   "customer-terms-of-use": "/term-of-use",
   "customer-terms-of-service": "/terms-of-service",
+  "customer-cookie-settings": "/privacy-center",
   "customer-sitemap": "/sitemap.md",
   "customer-llms": "/llms.txt",
   "customer-skills": "/skills.md",
   "customer-rss": "/rss.xml",
 } as const;
 
-const learnDestinationPaths = {
-  "learn-home": "/",
-  "learn-search": "/search",
-  "learn-cookie-settings": "/#cookie-settings",
-} as const;
+/** Public docs (GitBook). Learn CMS retired 2026-07 — no per-env override. */
+export const LEARN_CENTER_PUBLIC_HREF =
+  "https://gogocash.gitbook.io/doc" as const;
 
 const externalDestinations = {
   "business-inquiries": "mailto:info@gogocash.co",
   careers: "https://www.linkedin.com/company/gogocash",
   cloudflare: "https://www.cloudflare.com",
+  "learn-center": LEARN_CENTER_PUBLIC_HREF,
   "line-mini-app": "https://miniapp.line.me/2008237918-mpplkp5Q",
   "line-official": "https://lin.ee/7om5sAr",
   "system-status": "https://status.gogocash.co/",
@@ -74,22 +67,15 @@ const externalDestinations = {
 } as const;
 
 export type CustomerBrandDestinationId = keyof typeof customerDestinationPaths;
-export type LearnBrandDestinationId = keyof typeof learnDestinationPaths;
 export type ExternalBrandDestinationId = keyof typeof externalDestinations;
 export type BrandDestinationId =
   | CustomerBrandDestinationId
-  | LearnBrandDestinationId
   | ExternalBrandDestinationId;
 
 export type BrandDestinationDefinition =
   | {
       readonly id: CustomerBrandDestinationId;
       readonly origin: "customer";
-      readonly path: string;
-    }
-  | {
-      readonly id: LearnBrandDestinationId;
-      readonly origin: "learn";
       readonly path: string;
     }
   | {
@@ -130,7 +116,6 @@ export function resolveBrandShellOrigins(
       config.customerOrigin ?? defaults.customer,
       "customerOrigin",
     ),
-    learn: normalizeOrigin(config.learnOrigin ?? defaults.learn, "learnOrigin"),
   };
 }
 
@@ -142,14 +127,6 @@ export function getBrandDestinationDefinition(
       id: id as CustomerBrandDestinationId,
       origin: "customer",
       path: customerDestinationPaths[id as CustomerBrandDestinationId],
-    };
-  }
-
-  if (id in learnDestinationPaths) {
-    return {
-      id: id as LearnBrandDestinationId,
-      origin: "learn",
-      path: learnDestinationPaths[id as LearnBrandDestinationId],
     };
   }
 
@@ -189,7 +166,7 @@ export function resolveBrandDestination(
   }
 
   const origins = resolveBrandShellOrigins(config);
-  const absoluteHref = `${origins[definition.origin]}${definition.path}`;
+  const absoluteHref = `${origins.customer}${definition.path}`;
   return relativizeIfSameOrigin(absoluteHref, config.currentOrigin);
 }
 

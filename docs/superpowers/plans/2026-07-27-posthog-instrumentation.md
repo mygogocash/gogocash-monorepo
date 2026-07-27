@@ -14,7 +14,7 @@ then implement the catalog in priority order — money funnels first.
 **Architecture:** Typed client bus + typed server `capture`, purpose-code unification at
 read time, consent identity linking, shadow→enforce server gate, dual SDK
 (`posthog-js` web / `posthog-react-native` native), first-party `/ingest` proxy, sampled
-masked web replay. Skip `apps/admin` / `apps/cms`.
+masked web replay. Skip `apps/admin`.
 
 ---
 
@@ -80,7 +80,7 @@ implement the catalog in priority order — money funnels first.**
 - **Full `PersonProperties` pipeline** (RFM/LTV/churn) on a schedule — own phase.
 - **Reverse proxy on the web edge** — `app-web` already serves through
   `apps/app/nginx.conf.template` (greenfield proxy blocks; not scaffolded today).
-- **Skip `apps/admin` / `apps/cms`.**
+- **Skip `apps/admin`.**
 - **Phased PR sequence**, each independently mergeable.
 
 ### Must decide before B3 freezes routing (was Open Q6)

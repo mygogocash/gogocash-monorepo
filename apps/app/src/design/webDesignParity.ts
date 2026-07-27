@@ -6,12 +6,12 @@ import {
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import {
   createBrandShell,
-  resolveBrandDestination as resolveSharedBrandDestination,
+  LEARN_CENTER_PUBLIC_HREF,
   resolveBrandShellOrigins,
   type BrandShellEnvironment as SharedBrandShellEnvironment,
 } from "@gogocash/brand-shell";
 
-// Framework-neutral brand contracts shared with the Next.js Learn Center.
+// Framework-neutral brand contracts (customer app chrome).
 // Existing Expo exports below remain source-compatible while consumers migrate
 // incrementally; parity tests prevent the two representations from drifting.
 export {
@@ -31,6 +31,7 @@ export {
   createBrandShell,
   getBrandDestinationDefinition,
   getCustomerDestinationPath,
+  LEARN_CENTER_PUBLIC_HREF,
   resolveBrandDestination,
   resolveBrandSearchHref,
   resolveBrandShellOrigins,
@@ -1325,8 +1326,8 @@ export const webTermsOfServicePage = {
 
 /**
  * Single brand-shell instance for Expo web chrome. `currentOrigin` is the
- * resolved customer origin so Privacy/Terms/Agents stay root-relative on-app
- * while Learn still gets absolute cross-origin URLs from the same definition.
+ * resolved customer origin so Privacy/Terms/Agents/Cookie Settings stay
+ * root-relative on-app while Learn Center stays absolute (GitBook).
  */
 function buildWebBrandShell() {
   const environment = resolveWebBrandShellEnvironment({
@@ -1334,11 +1335,9 @@ function buildWebBrandShell() {
     frontendUrl: process.env.EXPO_PUBLIC_FRONTEND_URL,
   });
   const frontendUrl = process.env.EXPO_PUBLIC_FRONTEND_URL?.trim();
-  const learnOrigin = process.env.EXPO_PUBLIC_LEARN_URL?.trim();
   const config = {
     environment,
     ...(frontendUrl ? { customerOrigin: frontendUrl } : {}),
-    ...(learnOrigin ? { learnOrigin } : {}),
   };
   const origins = resolveBrandShellOrigins(config);
   return createBrandShell({
@@ -1417,17 +1416,14 @@ export const webLineOfficialFab = {
   label: "LINE Official Account",
 } as const;
 
-/** Public Learn Center docs (GitBook). Footer always opens this URL. */
-export const LEARN_CENTER_PUBLIC_HREF = "https://gogocash.gitbook.io/doc" as const;
-
 export const learnCenterUrls = {
   preview: LEARN_CENTER_PUBLIC_HREF,
   production: LEARN_CENTER_PUBLIC_HREF,
 } as const;
 
-export function resolveLearnCenterHref(_args: {
+export function resolveLearnCenterHref(_args?: {
   currentHostname?: string;
-  frontendUrl: string;
+  frontendUrl?: string;
 }): typeof LEARN_CENTER_PUBLIC_HREF {
   return LEARN_CENTER_PUBLIC_HREF;
 }
@@ -1477,14 +1473,13 @@ export function resolveWebBrandShellEnvironment({
 export function getWebLearnCenterHref(_args: {
   appEnv?: string;
   frontendUrl?: string;
-  learnOrigin?: string;
 } = {}) {
   return LEARN_CENTER_PUBLIC_HREF;
 }
 
 // Source of truth: @gogocash/brand-shell. Reconciled hrefs (2026-07-27):
 // - Website → customer-home (relative `/` on-app; absolute app.gogocash.co off-app)
-// - Cookie Settings → learn-cookie-settings (Learn `#cookie-settings`, not privacy-policy)
+// - Cookie Settings → /privacy-center (customer Privacy Center)
 // - Privacy/Terms/Agents → relative via currentOrigin on the customer host
 // - Learn Center → public GitBook docs (https://gogocash.gitbook.io/doc)
 export const webDesktopFooter = {

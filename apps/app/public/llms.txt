@@ -11,18 +11,6 @@
 - Wallet: https://gogocash.co/wallet
 - Profile: https://gogocash.co/profile
 
-## Learn (marketing / SEO content)
-
-- Learn hub: https://learn.gogocash.co
-- Cashback hub (EN): https://learn.gogocash.co/cashback
-- Cashback hub (TH): https://learn.gogocash.co/cashback-th
-- Earn and save (EN): https://learn.gogocash.co/earn-and-save
-- Earn and save (TH): https://learn.gogocash.co/earn-and-save-th
-- Online shopping (EN): https://learn.gogocash.co/online-shopping
-- Online shopping (TH): https://learn.gogocash.co/online-shopping-th
-- Credit card rewards (EN): https://learn.gogocash.co/credit-card-rewards
-- Credit card rewards (TH): https://learn.gogocash.co/credit-card-rewards-th
-
 ## Legal
 
 - Privacy: https://gogocash.co/privacy-notice

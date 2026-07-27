@@ -30,13 +30,6 @@ ARG EXPO_PUBLIC_API_URL
 ARG EXPO_PUBLIC_APP_ENV
 ARG EXPO_PUBLIC_ACCOUNT_DATA_SOURCE
 ARG EXPO_PUBLIC_FRONTEND_URL
-# Learn Center origin used to validate the cross-domain SSO callback and to build
-# the Learn links. OPTIONAL — src/auth/learnSso.ts derives learn.gogocash.co /
-# learn-preview.gogocash.co / localhost:3002 from EXPO_PUBLIC_APP_ENV when it is
-# unset, so an empty value keeps that guess. The ARG exists so the documented
-# override in apps/app/.env.example can actually reach the hosted build; without
-# it Railway drops the variable and the guess becomes unoverridable.
-ARG EXPO_PUBLIC_LEARN_URL
 ARG EXPO_PUBLIC_LIFF_ID
 ARG EXPO_PUBLIC_FIREBASE_API_KEY
 ARG EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN
@@ -82,7 +75,6 @@ ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL \
     EXPO_PUBLIC_APP_ENV=$EXPO_PUBLIC_APP_ENV \
     EXPO_PUBLIC_ACCOUNT_DATA_SOURCE=$EXPO_PUBLIC_ACCOUNT_DATA_SOURCE \
     EXPO_PUBLIC_FRONTEND_URL=$EXPO_PUBLIC_FRONTEND_URL \
-    EXPO_PUBLIC_LEARN_URL=$EXPO_PUBLIC_LEARN_URL \
     EXPO_PUBLIC_LIFF_ID=$EXPO_PUBLIC_LIFF_ID \
     EXPO_PUBLIC_FIREBASE_API_KEY=$EXPO_PUBLIC_FIREBASE_API_KEY \
     EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=$EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN \

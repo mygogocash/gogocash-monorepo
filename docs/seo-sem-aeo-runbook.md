@@ -1,6 +1,7 @@
 # SEO / SEM / AEO runbook (TH + EN)
 
-Companion to the Expo OG + crawl work in `apps/app` and Learn pillars in `apps/cms`.
+Companion to the Expo OG + crawl work in `apps/app`. Long-form Learn content
+lives on GitBook at `https://gogocash.gitbook.io/doc` (Payload Learn CMS retired).
 
 ## 1. Product apex (Expo) — already in monorepo
 
@@ -14,40 +15,21 @@ After `@gogocash/mobile` production deploy:
    - [X Card Validator](https://cards-dev.twitter.com/validator) (or equivalent)
    - Re-share in iMessage / LINE (first fetch caches the image)
 
-## 2. Learn pillars (Payload direct hosting)
+## 2. Learn / docs (GitBook)
 
-```bash
-# Dry-run (no Mongo)
-npm run seed:seo-pillars:dry -w @gogocash/cms
+Public docs: `https://gogocash.gitbook.io/doc`.
 
-# Upsert drafts
-DATABASE_URI=… PAYLOAD_SECRET=… npm run seed:seo-pillars -w @gogocash/cms
-
-# Publish
-DATABASE_URI=… PAYLOAD_SECRET=… PUBLISH=1 npm run seed:seo-pillars -w @gogocash/cms
-```
-
-Pillar slugs (public under `https://learn.gogocash.co/{slug}` after publishing):
-
-| Intent | EN | TH |
-|--------|----|----|
-| Cashback | `cashback` | `cashback-th` |
-| Earn / save | `earn-and-save` | `earn-and-save-th` |
-| Shopping | `online-shopping` | `online-shopping-th` |
-| Credit card | `credit-card-rewards` | `credit-card-rewards-th` |
-
-The public Payload frontend emits **Article** JSON-LD for every article. SEO pillar helpers live in [`apps/cms/src/lib/seoPillars.ts`](../apps/cms/src/lib/seoPillars.ts) (`articleJsonLd`, `faqJsonLd`). Published content is live immediately.
+SEM landings should use the customer apex (`https://gogocash.co/`) or GitBook
+article URLs — not `learn.gogocash.co` (retired, no redirect).
 
 ## 3. Google Search Console / Bing
 
 1. Verify property `https://gogocash.co/` (DNS or HTML file).
-2. Submit sitemaps: `https://gogocash.co/sitemap.xml` and `https://learn.gogocash.co/sitemap.xml`.
-3. Request indexing for each pillar URL after the Learn deployment.
-4. Monitor Coverage + Query reports weekly; promote high-impression queries into new Learn articles.
+2. Submit sitemap: `https://gogocash.co/sitemap.xml`.
+3. Remove any retired `learn.gogocash.co/sitemap.xml` property / sitemap.
+4. Monitor Coverage + Query reports weekly.
 
 ## 4. SEM (Google Ads)
-
-Launch **after** at least EN+TH cashback + earn-and-save pillars are published on Learn.
 
 ### Campaign structure
 
@@ -55,7 +37,7 @@ Launch **after** at least EN+TH cashback + earn-and-save pillars are published o
 - **TH Search**: แคชแบ็ก, ได้เงินคืน shopee, แคชแบ็กลาซาด้า, บัตรเครดิต แคชแบ็ก, ช้อปปิ้งออนไลน์ ประหยัด
 - **EN Search**: cashback thailand, cashback shopee, cashback lazada, credit card cashback thailand, online shopping rewards
 
-Landing URLs = Learn pillars (not logged-in SPA deep links) for Quality Score.
+Landing URLs = `https://gogocash.co/` or GitBook docs (not logged-in SPA deep links) for Quality Score.
 
 ### Creative
 
@@ -71,15 +53,13 @@ Import web signup / first activation from Firebase or analytics; optimize to act
 
 ## 5. AEO / GEO hygiene
 
-- Keep [`apps/app/public/llms.txt`](../apps/app/public/llms.txt) in sync when Learn URLs change.
-- Pillar FAQs answer: What is GoGoCash?, How cashback works in Thailand?, Credit card stacking.
-- Same claim set across apex meta, Learn, and Ads.
+- Keep [`apps/app/public/llms.txt`](../apps/app/public/llms.txt) product-focused (no retired Learn host URLs).
+- FAQs answer: What is GoGoCash?, How cashback works in Thailand?, Credit card stacking.
+- Same claim set across apex meta, GitBook, and Ads.
 
 ## 6. Lighthouse SEO ~100 checklist
 
 - [ ] Unique title + description
-- [ ] `html[lang]`
-- [ ] Crawlable links / sitemap / robots Allow
-- [ ] Absolute OG image 1200×630
-- [ ] Valid JSON-LD (Rich Results Test)
-- [ ] HTTPS, no soft-404 on `/`
+- [ ] Absolute canonical + og:url
+- [ ] Crawlable `llms.txt` + `sitemap.xml`
+- [ ] No broken `learn.gogocash.co` references in shipped HTML

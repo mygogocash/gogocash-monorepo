@@ -10,9 +10,8 @@ npm workspaces + Turborepo · Node 26 · staging-first (production cutover is ga
 | `apps/admin` | Admin panel | Next.js | web | `gogocash_admin` (`staging`) |
 | `apps/api` | Backend API | NestJS | — | `gogocash_api` (`staging`) |
 | `apps/app` | Customer app | Expo | web · iOS · Android | `gogocash_app/apps/mobile` (`expo-module`) |
-| `apps/cms` | Learn CMS | Payload 3 + Next.js | web | new (`@gogocash/cms`) |
 
-> The marketing/landing site stays in its **own repo** (`mygogocash/gogocash-landing-page`) — not part of this monorepo. It consumes Payload Learn content at static build time (`PAYLOAD_URL`). See [`docs/learn-cms-payload.md`](docs/learn-cms-payload.md).
+> The marketing/landing site stays in its **own repo** (`mygogocash/gogocash-landing-page`) — not part of this monorepo. Learn/docs content lives on GitBook at [gogocash.gitbook.io/doc](https://gogocash.gitbook.io/doc) (the former Payload Learn CMS was retired).
 
 ## Packages (planned)
 - `packages/contracts` — shared API DTO/response types

@@ -6,8 +6,8 @@ import {
 } from "./theme";
 
 /**
- * Parent-domain cookie so app.gogocash.co and learn.gogocash.co share one
- * preference. Not HttpOnly — Expo web and Learn client both read it.
+ * Parent-domain cookie so app.gogocash.co and apex/www share one preference.
+ * Not HttpOnly — Expo web client reads it.
  */
 export function buildThemePreferenceCookie(
   preference: ThemePreference,

@@ -8,7 +8,7 @@ import {
 describe("theme preference cookie", () => {
   it("buildThemePreferenceCookie > given gogocash hostname > then sets Domain=.gogocash.co", () => {
     const cookie = buildThemePreferenceCookie("dark", {
-      hostname: "learn.gogocash.co",
+      hostname: "app.gogocash.co",
       secure: true,
     });
     expect(cookie).toContain("gogocash_theme=dark");

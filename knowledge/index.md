@@ -41,7 +41,7 @@ third-party agent may read it. Everything else is `audience:internal`.
 - [surfaces](./surfaces/index.md) — UI ownership
 - [identity](./identity/index.md) — auth and tokens
 - [admin](./admin/index.md) — admin conventions, Fee Structure, mock-mode trap
-- [content](./content/index.md) — Learn CMS, media, banners, curated rails
+- [content](./content/index.md) — media, banners, curated rails (Learn CMS retired)
 - [rewards](./rewards/index.md) — quests, task engine, membership tiers
 - [compliance](./compliance/index.md) — PDPA consent and data rights
 - [testing](./testing/index.md) — E2E harness, local stack, CodeQL

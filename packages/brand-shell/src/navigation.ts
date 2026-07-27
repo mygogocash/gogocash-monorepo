@@ -151,7 +151,7 @@ export const brandFooterDefinition = {
         },
         {
           label: "Learn Center",
-          destinationId: "learn-home",
+          destinationId: "learn-center",
           openInNewTab: true,
         },
         {
@@ -159,7 +159,10 @@ export const brandFooterDefinition = {
           destinationId: "system-status",
           openInNewTab: true,
         },
-        { label: "Cookie Settings", destinationId: "learn-cookie-settings" },
+        {
+          label: "Cookie Settings",
+          destinationId: "customer-cookie-settings",
+        },
       ],
     },
     {

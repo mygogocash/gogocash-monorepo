@@ -1,6 +1,6 @@
 import { Link } from "expo-router";
 import { useMemo } from "react";
-import { Image, Platform, StyleSheet, Text, View } from "react-native";
+import { Image, StyleSheet, Text, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
 
 import {
@@ -16,10 +16,8 @@ import {
   getDesktopFooterGrid,
   getDesktopShellContentWidth,
   mobileShellLayout,
-  resolveLearnCenterHref,
   webDesktopFooter,
 } from "@mobile/design/webDesignParity";
-import { getMobileEnv } from "@mobile/config/env";
 import { motion } from "@mobile/theme/motion";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { getThemeSurfaces, type ThemeSurfaces } from "@mobile/theme/themeSurfaces";
@@ -45,13 +43,6 @@ export function CustomerDesktopFooter({
   const footerGrid = getDesktopFooterGrid(viewportWidth);
   const tc = useCopy();
   const styles = useFooterStyles();
-  const learnCenterHref = resolveLearnCenterHref({
-    currentHostname:
-      Platform.OS === "web" && typeof window !== "undefined"
-        ? window.location.hostname
-        : undefined,
-    frontendUrl: getMobileEnv().frontendUrl,
-  });
   const copyright = tc(webDesktopFooter.copyrightTemplate).replace(
     "{year}",
     String(new Date().getFullYear())
@@ -91,11 +82,7 @@ export function CustomerDesktopFooter({
                   {section.items.map((item) => (
                     <FooterTextLink
                       external={item.external === true}
-                      href={
-                        item.label === "Learn Center"
-                          ? learnCenterHref
-                          : item.href
-                      }
+                      href={item.href}
                       key={`${section.title}-${item.label}-${item.href}`}
                       label={item.label}
                     />

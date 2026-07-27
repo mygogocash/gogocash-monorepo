@@ -48,15 +48,15 @@ describe("lineLogin", () => {
     ).toBe(false);
   });
 
-  it("hasLineAuthReturnParams > ignores Learn SSO state without an actual LINE return marker", () => {
+  it("hasLineAuthReturnParams > ignores unrelated state without an actual LINE return marker", () => {
     expect(
       hasLineAuthReturnParams(
-        "https://app.gogocash.co/learn-sso?state=learn-state&codeChallenge=pkce&redirectUri=https%3A%2F%2Flearn.gogocash.co%2Fauth%2Flearn%2Fcallback",
+        "https://app.gogocash.co/quest?state=other-state&codeChallenge=pkce",
       ),
     ).toBe(false);
   });
 
-  it("public bootstrap > ignores Learn SSO state without an actual LINE return marker", () => {
+  it("public bootstrap > ignores bare state without an actual LINE return marker", () => {
     const html = readFileSync(
       new URL("../../public/index.html", import.meta.url),
       "utf8",
@@ -109,10 +109,10 @@ describe("lineLogin", () => {
     ).toBeNull();
   });
 
-  it("buildLineAuthCallbackHandoffUrl > given Learn SSO state > then preserves the Learn route", () => {
+  it("buildLineAuthCallbackHandoffUrl > given unrelated state query > then returns null", () => {
     expect(
       buildLineAuthCallbackHandoffUrl(
-        "https://app.gogocash.co/learn-sso?state=learn-state&codeChallenge=pkce&redirectUri=https%3A%2F%2Flearn.gogocash.co%2Fauth%2Flearn%2Fcallback",
+        "https://app.gogocash.co/quest?state=other-state&codeChallenge=pkce",
       ),
     ).toBeNull();
   });
@@ -135,12 +135,12 @@ describe("lineLogin", () => {
     );
   });
 
-  it("redirectLineAuthReturnToCallbackRoute > Learn SSO state > does not capture or redirect as LINE", () => {
+  it("redirectLineAuthReturnToCallbackRoute > unrelated state query > does not capture or redirect as LINE", () => {
     const storage = createMemoryStorage();
     const locationReplace = vi.fn();
     vi.stubGlobal("window", {
       location: {
-        href: "https://app.gogocash.co/learn-sso?state=learn-state&codeChallenge=pkce",
+        href: "https://app.gogocash.co/quest?state=other-state&codeChallenge=pkce",
         replace: locationReplace,
       },
       sessionStorage: storage,

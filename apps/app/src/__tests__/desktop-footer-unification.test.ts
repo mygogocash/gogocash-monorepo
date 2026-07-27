@@ -85,12 +85,7 @@ describe("webDesktopFooter contract", () => {
         frontendUrl: "https://gogocash.co",
       }),
     ).toBe(gitbookDocs);
-    expect(
-      getWebLearnCenterHref({
-        appEnv: "preview",
-        learnOrigin: "https://learn.custom.gogocash.co",
-      }),
-    ).toBe(gitbookDocs);
+    expect(getWebLearnCenterHref({ appEnv: "local" })).toBe(gitbookDocs);
   });
 
   it("shared brand shell > given Expo compatibility exports > then header footer and social ordering cannot drift", () => {
