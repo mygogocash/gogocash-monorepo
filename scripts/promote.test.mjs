@@ -175,8 +175,14 @@ case "$endpoint" in
 ${pullCases}
   *"/pulls/42/reviews?"*) exec cat "${reviewsPath}" ;;
   *"/collaborators/"*"/permission"*)
-    # release-readiness trusts admin/maintain Approves; fixture reviewer is admin.
-    exec printf '%s' '{"permission":"admin","user":{"login":"independent-reviewer"}}'
+    # Reviewer is admin (trusted Approve). Author stays non-admin so failed CI
+    # still blocks unless a dedicated admin-author fixture is used.
+    login="\${endpoint##*/collaborators/}"
+    login="\${login%/permission}"
+    if [[ "\$login" == "independent-reviewer" ]]; then
+      exec printf '%s' '{"permission":"admin","user":{"login":"independent-reviewer"}}'
+    fi
+    exec printf '%s' "{\"permission\":\"write\",\"user\":{\"login\":\"\$login\"}}"
     ;;
   *)
     echo "unexpected endpoint: $endpoint" >&2

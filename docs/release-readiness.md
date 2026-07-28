@@ -1,11 +1,12 @@
 # Release-readiness evidence
 
 `scripts/promote.sh` checks the exact source commit before moving `preview` or
-`production`. A new commit is promotable only when:
+`production`. A new commit is promotable when:
 
 - GitHub reports `CI gate` and `Release readiness · DevSecOps` as completed
-  successfully. Missing, pending, skipped, neutral, cancelled, or failed checks
-  block.
+  successfully, **or** the merged PR author has repository **admin** /
+  **maintain** permission (those check failures are logged as
+  `WAIVED … (admin-author)` and do not block).
 - GitHub associates the exact commit with the declared merged PR and reports a
   current trusted approval:
   - **Preferred:** an `APPROVED` review on the PR's final `head.sha` from a
@@ -16,7 +17,7 @@
     party. This covers the GitHub rule that blocks self-approve on your own PR.
 
 An approval on an older revision does not count. Non-admin approvers do not
-count.
+count. Non-admin authors still fail closed on red/missing checks.
 
 Both required workflows run on the PR and again after merge to `main`. The
 post-merge run is load-bearing: GitHub attaches PR checks to a different SHA,

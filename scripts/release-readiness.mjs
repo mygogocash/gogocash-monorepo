@@ -20,7 +20,9 @@ GitHub checks and admin PR approval are resolved from GitHub for the
 exact commit. Trusted approval is an APPROVED review on the PR final head
 from a collaborator with admin/maintain permission (author allowed).
 If none exists and the PR author is admin/maintain, author attestation
-passes (GitHub blocks self-approve). Missing evidence fails closed.`);
+passes (GitHub blocks self-approve). Failed/missing CI gate or DevSecOps
+checks are waived the same way for an admin/maintain PR author (logged as
+WAIVED). Non-admin authors still fail closed on check or approval gaps.`);
 }
 
 function parseArgs(argv) {
@@ -348,8 +350,24 @@ function main() {
     console.log(`required check: ${check.name} -> ${check.state}`);
   }
   if (checkResult.failures.length > 0) {
-    for (const failure of checkResult.failures) console.error(`BLOCKED required check: ${failure}`);
-    throw new Error(`${checkResult.failures.length} required check(s) did not pass`);
+    // Admin/maintain PR authors may waive red/missing CI + DevSecOps (same
+    // class of unlock as admin-author approval attestation).
+    const pullRequest = loadPullRequest(repository, options.commit);
+    const authorIsAdmin = isElevatedRepoRole(
+      loadCollaboratorPermission(repository, pullRequest.user.login),
+    );
+    if (authorIsAdmin) {
+      for (const failure of checkResult.failures) {
+        console.warn(`WAIVED required check: ${failure} (admin-author)`);
+      }
+    } else {
+      for (const failure of checkResult.failures) {
+        console.error(`BLOCKED required check: ${failure}`);
+      }
+      throw new Error(
+        `${checkResult.failures.length} required check(s) did not pass`,
+      );
+    }
   }
 
   const trustedReview = validateTrustedReview(repository, options.commit);

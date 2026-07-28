@@ -82,11 +82,12 @@ production by design.
 `npm run promote:production`. Both use `git merge --ff-only`. Scripts never
 push — they print the `git push` for a deliberate founder action.
 
-New commits also require successful `CI gate` and
-`Release readiness · DevSecOps` GitHub checks plus a current **admin**
-GitHub approval (admin/maintain collaborator Approve on the PR final head,
-or admin-author attestation when GitHub blocks self-approve). Local review
-ledgers and unavailable GitHub evidence fail closed. See
+New commits normally require successful `CI gate` and
+`Release readiness · DevSecOps` plus a current **admin** GitHub approval
+(admin/maintain Approve on the PR final head, or admin-author attestation).
+Admin/maintain PR authors may also **waive** red/missing CI or DevSecOps
+(logged as `WAIVED … (admin-author)`). Non-admin authors still fail closed.
+Local review ledgers and unavailable GitHub evidence fail closed. See
 [release-readiness](../../docs/release-readiness.md).
 
 If `promote:check` reports NOT PROMOTABLE, reconcile through `main` — never

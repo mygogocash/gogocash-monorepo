@@ -173,6 +173,35 @@ test('release readiness blocks a failed included check and names it', () => {
   assert.doesNotMatch(output, /^RELEASE READY/m);
 });
 
+test('release readiness > given failed CI/DevSecOps and admin author > then waives checks', () => {
+  const result = run(
+    fixture({
+      checks: [
+        { id: 1, name: 'CI gate', status: 'completed', conclusion: 'failure' },
+        {
+          id: 2,
+          name: 'Release readiness · DevSecOps',
+          status: 'queued',
+          conclusion: null,
+        },
+      ],
+      reviews: [],
+      permissions: {
+        'implementation-author': 'admin',
+      },
+    }),
+  );
+  const output = `${result.stdout}${result.stderr}`;
+
+  assert.equal(result.status, 0, output);
+  assert.match(output, /WAIVED required check: CI gate: failure \(admin-author\)/);
+  assert.match(
+    output,
+    /WAIVED required check: Release readiness · DevSecOps: queued \(admin-author\)/,
+  );
+  assert.match(output, /RELEASE READY/);
+});
+
 test('release readiness accepts Depot/GitHub workflow-prefixed check names', () => {
   const result = run(
     fixture({
