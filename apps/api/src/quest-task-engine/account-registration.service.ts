@@ -22,6 +22,7 @@ import {
   assertRegistrationSourceEnabled,
   RegistrationSource,
 } from './registration-source.manifest';
+import { refereeQualifiesForReferralBonus } from './referral-bonus-eligibility';
 import {
   QuestAccountTransition,
   QuestAccountTransitionDocument,
@@ -172,7 +173,18 @@ export class AccountRegistrationService {
         const [user] = await this.userModel.create([userDocument], { session });
 
         let referralReconciliationRequired = false;
-        if (referrerId && writeBaseReferral) {
+        // #1060 Phase 5. Wallet-only signups (MiniPay SIWE, live on main) reach
+        // this path with no verified phone claim. We keep the transition and
+        // outbox so downstream analytics still see the account, but defer the
+        // flat 50-point base referral row until the referee proves a Firebase
+        // phone — the outbox marker below (`base_referral_reconciliation_required`)
+        // is exactly the retry lane the reconciler drains. Check `input.user`
+        // (the caller's intent, and the exact source of `userDocument`) rather
+        // than the post-create doc, so the gate can't be spoofed by projection.
+        const refereeQualifiesForBonus = refereeQualifiesForReferralBonus(
+          input.user as { verified_phone_e164?: string | null },
+        );
+        if (referrerId && writeBaseReferral && refereeQualifiesForBonus) {
           const baseKey = `referral:base:v1:referrer:${referrerId.toHexString()}:referee:${userId.toHexString()}`;
           const expected = {
             user_id: referrerId,
@@ -202,6 +214,10 @@ export class AccountRegistrationService {
             throw new BaseReferralWriteError(error);
           }
         } else if (referrerId) {
+          // Either the base write already failed once (writeBaseReferral=false
+          // on the retry pass) or the referee has not verified a phone yet.
+          // Either way, keep the outbox marker so the reconciler can settle
+          // the row once the preconditions are met.
           referralReconciliationRequired = true;
         }
 
@@ -308,7 +324,23 @@ export class AccountRegistrationService {
       },
       { upsert: true, new: true },
     );
-    if (referrerId && user?._id) {
+    if (
+      referrerId &&
+      user?._id &&
+      // #1060 Phase 5 sybil gate on the legacy path too — legacy signups still
+      // land here when task-v2 is not enabled for the source. The flat 50-point
+      // row stays behind a Firebase-verified phone even without the task-v2
+      // reconciliation outbox to fall back on. Prefer the input claim (what
+      // just got written) but fall back to the returned user document (an
+      // existing record that raced ahead of the upsert) so a real DB claim
+      // still qualifies.
+      (refereeQualifiesForReferralBonus(
+        input.user as { verified_phone_e164?: string | null },
+      ) ||
+        refereeQualifiesForReferralBonus(
+          user as unknown as { verified_phone_e164?: string | null },
+        ))
+    ) {
       const baseKey = `referral:base:v1:referrer:${referrerId.toHexString()}:referee:${String(user._id)}`;
       try {
         await this.pointModel.updateOne(

@@ -40,6 +40,7 @@ import {
   QuestTaskProgress,
   QuestTaskProgressDocument,
 } from './schemas/quest-task-progress.schema';
+import { refereeQualifiesForReferralBonus } from './referral-bonus-eligibility';
 
 type ConversionEventPayload = {
   event_type: string;
@@ -499,6 +500,15 @@ export class QuestTaskProgressService {
       throw new Error(
         'Base referral reconciliation marker has invalid referral identities.',
       );
+    }
+    // #1060 Phase 5 sybil gate. The outbox marker gets drained repeatedly
+    // (that's how the reconciler works), so a MiniPay-only referee will
+    // eventually claim the bonus IF this path doesn't gate on phone. Reload
+    // the referee inside the session and refuse until Firebase phone
+    // verification is on file — the marker stays queued for the next drain.
+    const referee = await this.userModel.findById(refereeId, null, { session });
+    if (!refereeQualifiesForReferralBonus(referee)) {
+      return;
     }
     const idempotencyKey = `referral:base:v1:referrer:${referrerId.toHexString()}:referee:${refereeId.toHexString()}`;
     const expected = {

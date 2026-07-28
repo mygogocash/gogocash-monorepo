@@ -96,6 +96,9 @@ describe('AccountRegistrationService', () => {
     };
   }
 
+  // Default input mirrors a Firebase phone-verified signup (the historical
+  // referral-eligible profile). Individual tests override `verified_phone_e164`
+  // to `undefined` when they need to prove the #1060 Phase 5 sybil gate.
   const input = () => ({
     source: 'firebase:google.com',
     user: {
@@ -103,6 +106,7 @@ describe('AccountRegistrationService', () => {
       id_firebase: 'firebase-new',
       email: 'new@example.com',
       provider: 'google.com',
+      verified_phone_e164: '+66811111111',
     },
     referral_id: referrerId.toHexString(),
     occurred_at: new Date('2026-07-17T08:00:00.000Z'),
@@ -306,6 +310,107 @@ describe('AccountRegistrationService', () => {
           }),
         }),
       ],
+      expect.anything(),
+    );
+  });
+
+  // #1060 Phase 5 sybil gate. Registration is where the 50-point base referral
+  // row is minted. The gate: a referee without a Firebase-verified phone must
+  // NOT trigger the bonus, or a MiniPay wallet farm can drain the referral
+  // budget once minipay_siwe is enabled (it is, on main). The write is deferred
+  // — the reconciliation outbox marker stays live so the row can still land the
+  // moment the referee later verifies their phone.
+  it('defers the base referral row when the referee has no verified_phone_e164 (task-v2 path)', async () => {
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+    const mocks = makeService();
+
+    await expect(
+      mocks.service.registerVerified({
+        ...input(),
+        user: { ...input().user, verified_phone_e164: undefined },
+      }),
+    ).resolves.toMatchObject({
+      created: true,
+      referral_reconciliation_required: true,
+    });
+
+    expect(mocks.pointModel.updateOne).not.toHaveBeenCalled();
+    expect(mocks.outboxModel.create).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          payload: expect.objectContaining({
+            base_referral_reconciliation_required: true,
+          }),
+        }),
+      ],
+      expect.anything(),
+    );
+  });
+
+  it('still writes the base referral row when the referee HAS verified_phone_e164 (task-v2 path)', async () => {
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+    const mocks = makeService();
+
+    await expect(
+      mocks.service.registerVerified({
+        ...input(),
+        user: { ...input().user, verified_phone_e164: '+66811111111' },
+      }),
+    ).resolves.toMatchObject({ created: true });
+
+    expect(mocks.pointModel.updateOne).toHaveBeenCalledWith(
+      {
+        idempotency_key: `referral:base:v1:referrer:${referrerId.toHexString()}:referee:${refereeId.toHexString()}`,
+      },
+      {
+        $setOnInsert: expect.objectContaining({ point: 50, action: 'referral' }),
+      },
+      expect.anything(),
+    );
+  });
+
+  it('skips the base referral row when the referee has no verified_phone_e164 (legacy path)', async () => {
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'false' };
+    const mocks = makeService();
+    mocks.userModel.findOneAndUpdate = jest.fn().mockResolvedValue({
+      _id: refereeId,
+      id_firebase: 'firebase-new',
+      // No verified phone — MiniPay-only signup profile.
+    });
+
+    await expect(
+      mocks.service.registerVerified({
+        ...input(),
+        user: { ...input().user, verified_phone_e164: undefined },
+      }),
+    ).resolves.toMatchObject({ created: true });
+
+    expect(mocks.pointModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('writes the base referral row when the referee HAS verified_phone_e164 (legacy path)', async () => {
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'false' };
+    const mocks = makeService();
+    mocks.userModel.findOneAndUpdate = jest.fn().mockResolvedValue({
+      _id: refereeId,
+      id_firebase: 'firebase-new',
+      verified_phone_e164: '+66811111111',
+    });
+
+    await expect(
+      mocks.service.registerVerified({
+        ...input(),
+        user: { ...input().user, verified_phone_e164: '+66811111111' },
+      }),
+    ).resolves.toMatchObject({ created: true });
+
+    expect(mocks.pointModel.updateOne).toHaveBeenCalledWith(
+      {
+        idempotency_key: `referral:base:v1:referrer:${referrerId.toHexString()}:referee:${refereeId.toHexString()}`,
+      },
+      expect.objectContaining({
+        $setOnInsert: expect.objectContaining({ point: 50, action: 'referral' }),
+      }),
       expect.anything(),
     );
   });

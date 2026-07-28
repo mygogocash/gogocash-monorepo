@@ -48,6 +48,7 @@ import { UserDocument } from 'src/user/schemas/user.schema';
 import { UserIdentityService } from 'src/user/user-identity.service';
 import { toIso2Server } from 'src/utils/country';
 import { AccountRegistrationService } from 'src/quest-task-engine/account-registration.service';
+import { refereeQualifiesForReferralBonus } from 'src/quest-task-engine/referral-bonus-eligibility';
 import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
 import { verifyTelegramInitData } from './telegram-initdata';
 import {
@@ -787,6 +788,20 @@ export class AuthService {
         action: 'referral',
       });
       if (!point) {
+        // #1060 Phase 5 sybil gate. MiniPay SIWE is live on main, so we now
+        // reach `updatePoint` with sessions that were minted from a wallet
+        // signature alone — no phone verification. Refuse to credit the flat
+        // 50-point referral bonus unless the referee holds a Firebase-verified
+        // phone. Fail closed if the referee cannot be loaded.
+        const referee = await this.userService.findOne({
+          _id: new Types.ObjectId(payload.user_id),
+        });
+        if (!refereeQualifiesForReferralBonus(referee)) {
+          this.logger.warn(
+            `Refusing referral bonus for referrer=${payload.referral_id}: referee=${payload.user_id} has no verified phone`,
+          );
+          return;
+        }
         const pointEntry = new this.pointModel({
           user_id: new Types.ObjectId(payload.referral_id),
           referral_id: new Types.ObjectId(payload.user_id),
