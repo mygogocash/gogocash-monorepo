@@ -204,8 +204,6 @@ export function CustomerGoLinkScreen({
 
   const openGoLinkTrackedUrl = (offer: GoLinkOfferLike, pastedUrl: string) =>
     openGoLinkTracked(offer, pastedUrl, {
-      accessToken:
-        typeof session?.access_token === "string" ? session.access_token : undefined,
       apiUrl: env.apiUrl,
       userId: typeof session?._id === "string" ? session._id : undefined,
     });

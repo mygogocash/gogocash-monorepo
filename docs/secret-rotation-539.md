@@ -17,7 +17,10 @@ schedulers while Railway owns production.
 | `secret_scanning_push_protection`                        | enabled                                       | repository owner       |
 | Gitleaks `8.30.1` full-HEAD baseline + regression canary | implemented                                   | repository             |
 | `secret_scanning_non_provider_patterns`                  | disabled; plan entitlement required           | org owner / billing    |
-| Rotate or restrict confirmed provider credentials        | pending provider-side receipts                | provider-console owner |
+| Restrict Firebase/Google API keys                        | done (referrer/package/bundle + probe)        | Founder / GCP          |
+| Involve baseline fingerprints                            | reclassified SM `NAME:latest` wiring FPs; orphaned SM versions destroyed | Engineering |
+| Split-domain JWT rotation on Railway                     | done (admin then customer; old-token 401)     | Engineering            |
+| Live Involve Asia portal API-secret reissue              | optional follow-up (git never held the value) | Founder / Involve      |
 
 The repository is private today, but repository visibility does not make a
 committed credential safe. Every confirmed credential must be

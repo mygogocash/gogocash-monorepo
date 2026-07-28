@@ -105,6 +105,21 @@ describe('mapAccesstradeConversionToConversionPayload', () => {
     expect(payload?.payout).toBe(60);
   });
 
+  it('strips postback credential fields from Conversion.raw', () => {
+    const payload = mapAccesstradeConversionToConversionPayload({
+      conversionId: 'AT-SECRET',
+      campaignId: 1,
+      status: 'success',
+      token: 'live-postback-secret',
+      reward: 1,
+    });
+    expect(payload).not.toBeNull();
+    const raw = payload?.raw as Record<string, unknown>;
+    expect(raw).not.toHaveProperty('token');
+    expect(raw.source).toBe('accesstrade_pull');
+    expect(raw.conversionId).toBe('AT-SECRET');
+  });
+
   it('returns null if conversionId/orderId is missing', () => {
     expect(mapAccesstradeConversionToConversionPayload({})).toBeNull();
   });

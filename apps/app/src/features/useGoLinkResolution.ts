@@ -178,11 +178,9 @@ export async function openGoLinkTracked(
   offer: GoLinkOfferLike,
   pastedUrl: string,
   {
-    accessToken,
     apiUrl,
     userId,
   }: {
-    accessToken: string | undefined;
     apiUrl: string;
     userId?: string | null;
   },
@@ -193,8 +191,9 @@ export async function openGoLinkTracked(
   if (offer.isXtra && offer.tracking_link) {
     const attributed = appendUserAffSub(offer.tracking_link, userId);
     // Fire-and-forget: never block the merchant redirect on bookkeeping.
+    // No accessToken snapshot: registerXtraClick re-reads auth via the shared
+    // client so an expired backend JWT cannot silently skip the evidence write.
     void registerXtraClick({
-      accessToken,
       apiUrl,
       offerId: offer.offer_id,
     }).then((recorded) => {

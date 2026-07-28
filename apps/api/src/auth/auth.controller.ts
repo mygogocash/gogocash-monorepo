@@ -8,6 +8,7 @@ import {
   Headers,
   Param,
   Post,
+  Query,
   Req,
   UnauthorizedException,
   UseGuards,
@@ -34,6 +35,7 @@ import {
   SignInAiDto,
   SignInDto,
   SignInFirebaseDto,
+  SiweNonceQueryDto,
   TelegramAuthDto,
   TelegramMiniAppDto,
   VerifyOtpDto,
@@ -336,16 +338,17 @@ export class AuthController {
   }
 
   /**
-   * Issue a single-use SIWE nonce. Client fetches this before building the
-   * EIP-4361 message. The nonce is consumed on `POST /auth/minipay-siwe` and
-   * the collection has a 5-minute TTL so unused ones are pruned.
+   * Issue a single-use SIWE nonce bound to `address`. Client fetches this
+   * before building the EIP-4361 message. The nonce is consumed on
+   * `POST /auth/minipay-siwe` only for the same wallet; the collection has a
+   * 5-minute TTL so unused ones are pruned.
    */
   @Get('siwe-nonce')
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 20 })
   @ApiResponse({ status: 200, description: 'SIWE nonce issued' })
-  async siweNonce() {
-    return this.auth.issueSiweNonce();
+  async siweNonce(@Query() query: SiweNonceQueryDto) {
+    return this.auth.issueSiweNonce(query.address);
   }
 
   /**

@@ -315,11 +315,9 @@ export function CustomerShopDetailScreen({
       // NOT awaited, deliberately: the member must never wait on bookkeeping to
       // reach the merchant, and the postback arrives long after this resolves.
       // A failure only costs attribution, so it is reported, not surfaced.
+      // No accessToken snapshot: registerXtraClick re-reads auth via the shared
+      // client so an expired backend JWT cannot silently skip the evidence write.
       void registerXtraClick({
-        accessToken:
-          typeof session?.access_token === "string"
-            ? session.access_token
-            : undefined,
         apiUrl: getMobileEnv().apiUrl,
         offerId: shop.offerId,
       }).then((recorded) => {

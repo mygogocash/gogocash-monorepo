@@ -2213,6 +2213,7 @@ describe('AuthService', () => {
       });
       expect(siweNonceModel.findOneAndDelete).toHaveBeenCalledWith({
         nonce: 'abc123nonce',
+        address: ADDRESS.toLowerCase(),
         createdAt: { $gte: expect.any(Date) },
       });
       const nonceFilter = siweNonceModel.findOneAndDelete.mock.calls[0][0] as {
@@ -2221,6 +2222,43 @@ describe('AuthService', () => {
       expect(
         Date.now() - nonceFilter.createdAt.$gte.getTime(),
       ).toBeLessThanOrEqual(5 * 60_000 + 1_000);
+    });
+
+    it('issueSiweNonce > given a nonce issued for address A > then consuming it with address B rejects', async () => {
+      const ADDRESS_B = '0x' + 'b'.repeat(40);
+      const { service, siweNonceModel } = makeService();
+      verifyMessageMock.mockReturnValue(ADDRESS_B);
+      // Consume is address-bound: a row for ADDRESS will not match ADDRESS_B.
+      siweNonceModel.findOneAndDelete.mockResolvedValue(null);
+
+      const message = [
+        'example.com wants you to sign in with your Ethereum account:',
+        ADDRESS_B,
+        '',
+        'Sign in',
+        '',
+        'URI: https://example.com',
+        'Version: 1',
+        'Chain ID: 42220',
+        'Nonce: abc123nonce',
+        `Issued At: ${new Date().toISOString()}`,
+      ].join('\n');
+
+      await expect(
+        service.signInMiniPaySiwe({
+          address: ADDRESS_B,
+          age_attested: true,
+          message,
+          signature: '0x' + '1'.repeat(130),
+        } as any),
+      ).rejects.toMatchObject({
+        message: 'Your wallet sign-in request expired.',
+      });
+      expect(siweNonceModel.findOneAndDelete).toHaveBeenCalledWith({
+        nonce: 'abc123nonce',
+        address: ADDRESS_B.toLowerCase(),
+        createdAt: { $gte: expect.any(Date) },
+      });
     });
 
     // Freshness window: a message issued well outside the 5-min window must be
@@ -2571,22 +2609,52 @@ describe('AuthService', () => {
 
   // --- issueSiweNonce -------------------------------------------------------
   describe('issueSiweNonce', () => {
-    // The issued nonce must be a non-trivial random hex string AND be persisted,
-    // otherwise the single-use replay defence has nothing to consume.
-    it('issueSiweNonce > when called > then it persists a random hex nonce and returns it', async () => {
+    const ADDRESS = '0x' + 'a'.repeat(40);
+
+    // The issued nonce must be a non-trivial random hex string AND be persisted
+    // bound to the requesting address, otherwise the single-use + address-bound
+    // replay defence has nothing to consume.
+    it('issueSiweNonce > when called with an address > then it persists a random hex nonce bound to that address', async () => {
       const { service, siweNonceModel } = makeService();
 
-      const { nonce } = await service.issueSiweNonce();
+      const { nonce } = await service.issueSiweNonce(ADDRESS);
 
       expect(nonce).toMatch(/^[0-9a-f]{32}$/);
-      expect(siweNonceModel.create).toHaveBeenCalledWith({ nonce });
+      expect(siweNonceModel.create).toHaveBeenCalledWith({
+        address: ADDRESS.toLowerCase(),
+        nonce,
+      });
+    });
+
+    it('issueSiweNonce > given a mixed-case address > then it stores the lowercase form', async () => {
+      const { service, siweNonceModel } = makeService();
+      const mixed = '0x' + 'Ab'.repeat(20);
+
+      await service.issueSiweNonce(mixed);
+
+      expect(siweNonceModel.create).toHaveBeenCalledWith({
+        address: mixed.toLowerCase(),
+        nonce: expect.stringMatching(/^[0-9a-f]{32}$/),
+      });
+    });
+
+    it('issueSiweNonce > given a missing/invalid address > then it rejects with BadRequestException', async () => {
+      const { service, siweNonceModel } = makeService();
+
+      await expect(service.issueSiweNonce('')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      await expect(
+        service.issueSiweNonce('not-an-address'),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(siweNonceModel.create).not.toHaveBeenCalled();
     });
 
     it('issueSiweNonce > given MiniPay is disabled > then it fails before persisting a nonce', async () => {
       process.env.MINIPAY_ENABLED = 'false';
       const { service, siweNonceModel } = makeService();
 
-      await expect(service.issueSiweNonce()).rejects.toBeInstanceOf(
+      await expect(service.issueSiweNonce(ADDRESS)).rejects.toBeInstanceOf(
         ServiceUnavailableException,
       );
       expect(siweNonceModel.create).not.toHaveBeenCalled();

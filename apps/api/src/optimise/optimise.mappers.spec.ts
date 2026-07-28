@@ -157,6 +157,21 @@ describe('mapOptimiseConversionToConversionPayload', () => {
     expect(payload?.payout).toBe(25);
   });
 
+  it('strips postback credential fields from Conversion.raw', () => {
+    const payload = mapOptimiseConversionToConversionPayload({
+      conversionId: 'OPT-SECRET',
+      productId: 1,
+      status: 'approved',
+      token: 'live-postback-secret',
+      commission: 1,
+    });
+    expect(payload).not.toBeNull();
+    const raw = payload?.raw as Record<string, unknown>;
+    expect(raw).not.toHaveProperty('token');
+    expect(raw.source).toBe('optimise_pull');
+    expect(raw.conversionId).toBe('OPT-SECRET');
+  });
+
   it('returns null if conversionId is missing', () => {
     expect(mapOptimiseConversionToConversionPayload({})).toBeNull();
   });

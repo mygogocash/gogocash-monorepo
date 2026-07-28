@@ -1266,15 +1266,24 @@ export class AuthService {
   }
 
   /**
-   * Issue a single-use SIWE nonce. The client embeds this in the EIP-4361
-   * `Nonce:` field before signing; the server consumes (deletes) it on
-   * verification. TTL on the collection prunes unused nonces after 5 min.
+   * Issue a single-use SIWE nonce bound to `address`. The client embeds this
+   * in the EIP-4361 `Nonce:` field before signing; the server consumes
+   * (deletes) it on verification only when the sign-in address matches.
+   * TTL on the collection prunes unused nonces after 5 min.
    */
-  async issueSiweNonce(): Promise<{ nonce: string }> {
+  async issueSiweNonce(address: string): Promise<{ nonce: string }> {
     assertMiniPayEnabled();
+    const normalised = String(address ?? '')
+      .trim()
+      .toLowerCase();
+    if (!/^0x[0-9a-f]{40}$/.test(normalised)) {
+      throw new BadRequestException(
+        'address must be a 0x-prefixed 40-char hex string',
+      );
+    }
     // 16 random bytes → 32-char hex. EIP-4361 says nonce >= 8 chars alphanum.
     const nonce = crypto.randomBytes(16).toString('hex');
-    await this.siweNonceModel.create({ nonce });
+    await this.siweNonceModel.create({ address: normalised, nonce });
     return { nonce };
   }
 
@@ -1488,8 +1497,11 @@ export class AuthService {
     const oldestAcceptedNonce = new Date(
       Date.now() - SIWE_NONCE_TTL_SECONDS * 1000,
     );
+    // Address-bound consume: a nonce issued for wallet A must not authenticate
+    // wallet B even when the SIWE message+signature for B are otherwise valid.
     const consumed = await this.siweNonceModel.findOneAndDelete({
       nonce,
+      address: address.toLowerCase(),
       createdAt: { $gte: oldestAcceptedNonce },
     });
     if (!consumed) {

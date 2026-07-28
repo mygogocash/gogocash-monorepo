@@ -30,9 +30,8 @@
       "historical_path": "src/lib/firebase.ts",
       "owner": "Founder / Google Cloud console",
       "disposition": "restrict",
-      "status": "pending",
-      "due_by": "2026-08-04",
-      "note": "pending provider-side receipt"
+      "status": "complete",
+      "receipt": "issue #1058 comment 2026-07-28: GCP Firebase API keys restricted on gogocash-7518f and gogocash-staging; browser referrer allowlists and Android package co.gogocash.app with SHA1; iOS bundle co.gogocash.app; identitytoolkit probe allow HTTP 200 deny HTTP 403; key uid prefixes 2ca8e946 1b620548 4c127eb0 02b48360 07a6a8e1"
     },
     {
       "fingerprint": "1deb91f678ed680f4aaabdaf572fed667f0e2800:src/lib/firebase.ts:gcp-api-key:7",
@@ -40,9 +39,8 @@
       "historical_path": "src/lib/firebase.ts",
       "owner": "Founder / Google Cloud console",
       "disposition": "restrict",
-      "status": "pending",
-      "due_by": "2026-08-04",
-      "note": "pending provider-side receipt"
+      "status": "complete",
+      "receipt": "issue #1058 comment 2026-07-28: GCP Firebase API keys restricted on gogocash-7518f and gogocash-staging; browser referrer allowlists and Android package co.gogocash.app with SHA1; iOS bundle co.gogocash.app; identitytoolkit probe allow HTTP 200 deny HTTP 403; key uid prefixes 2ca8e946 1b620548 4c127eb0 02b48360 07a6a8e1"
     },
     {
       "fingerprint": "3697c5a53163b2db4e20c269d6ad12cb0862a95a:lib/app-config.ts:gcp-api-key:17",
@@ -50,9 +48,8 @@
       "historical_path": "lib/app-config.ts",
       "owner": "Founder / Google Cloud console",
       "disposition": "restrict",
-      "status": "pending",
-      "due_by": "2026-08-04",
-      "note": "pending provider-side receipt"
+      "status": "complete",
+      "receipt": "issue #1058 comment 2026-07-28: GCP Firebase API keys restricted on gogocash-7518f and gogocash-staging; browser referrer allowlists and Android package co.gogocash.app with SHA1; iOS bundle co.gogocash.app; identitytoolkit probe allow HTTP 200 deny HTTP 403; key uid prefixes 2ca8e946 1b620548 4c127eb0 02b48360 07a6a8e1"
     },
     {
       "fingerprint": "3f4afb12d302ef9af8d2dbcbcfe88369fa291050:src/components/pdpa/ConsentBanner.tsx:generic-api-key:17",
@@ -112,11 +109,10 @@
       "fingerprint": "627ae61e8deb54e3b666e62c8324e7c4269d07e8:.github/workflows/deploy-staging.yml:gogocash-involve-secret:107",
       "rule": "gogocash-involve-secret",
       "historical_path": ".github/workflows/deploy-staging.yml",
-      "owner": "Founder / Involve Asia portal",
-      "disposition": "rotate",
-      "status": "pending",
-      "due_by": "2026-08-04",
-      "note": "pending active-state check and revocation receipt"
+      "owner": "Engineering",
+      "disposition": "justified false positive",
+      "status": "not applicable",
+      "rationale": "Historical match is a GCP Secret Manager resource-name wiring reference (NAME:latest) in Cloud Run deploy configs, not a credential value; .gitleaks.toml allowlist already targets this shape; orphaned gogocash-staging Involve Secret Manager versions destroyed 2026-07-28; live Railway Involve authenticate still succeeds; syncConversionOld cron is commented out so INVOLVE_SECRET_OLD is not on the active path"
     },
     {
       "fingerprint": "627ae61e8deb54e3b666e62c8324e7c4269d07e8:.github/workflows/deploy-staging.yml:gogocash-jwt-secret:107",
@@ -124,19 +120,17 @@
       "historical_path": ".github/workflows/deploy-staging.yml",
       "owner": "Founder / active and rollback secret stores",
       "disposition": "rotate",
-      "status": "pending",
-      "due_by": "2026-08-04",
-      "note": "pending split-domain rotation and old-token rejection receipt"
+      "status": "complete",
+      "receipt": "issue #1058 comment 2026-07-28: Railway preview and production JWT_ADMIN_SECRET then JWT_SECRET rotated with independent values; old admin and customer tokens HTTP 401; new tokens HTTP 200 on /admin/profile and /user/profile; analytics and media HMAC secrets unchanged; parked Cloud Run had no services; orphaned staging Secret Manager JWT versions destroyed"
     },
     {
       "fingerprint": "627ae61e8deb54e3b666e62c8324e7c4269d07e8:cloudbuild.yaml:gogocash-involve-secret:90",
       "rule": "gogocash-involve-secret",
       "historical_path": "cloudbuild.yaml",
-      "owner": "Founder / Involve Asia portal",
-      "disposition": "rotate",
-      "status": "pending",
-      "due_by": "2026-08-04",
-      "note": "pending active-state check and revocation receipt"
+      "owner": "Engineering",
+      "disposition": "justified false positive",
+      "status": "not applicable",
+      "rationale": "Historical match is a GCP Secret Manager resource-name wiring reference (NAME:latest) in Cloud Run deploy configs, not a credential value; .gitleaks.toml allowlist already targets this shape; orphaned gogocash-staging Involve Secret Manager versions destroyed 2026-07-28; live Railway Involve authenticate still succeeds; syncConversionOld cron is commented out so INVOLVE_SECRET_OLD is not on the active path"
     },
     {
       "fingerprint": "627ae61e8deb54e3b666e62c8324e7c4269d07e8:cloudbuild.yaml:gogocash-jwt-secret:88",
@@ -144,9 +138,8 @@
       "historical_path": "cloudbuild.yaml",
       "owner": "Founder / active and rollback secret stores",
       "disposition": "rotate",
-      "status": "pending",
-      "due_by": "2026-08-04",
-      "note": "pending split-domain rotation and old-token rejection receipt"
+      "status": "complete",
+      "receipt": "issue #1058 comment 2026-07-28: Railway preview and production JWT_ADMIN_SECRET then JWT_SECRET rotated with independent values; old admin and customer tokens HTTP 401; new tokens HTTP 200 on /admin/profile and /user/profile; analytics and media HMAC secrets unchanged; parked Cloud Run had no services; orphaned staging Secret Manager JWT versions destroyed"
     },
     {
       "fingerprint": "6d4d10d080e33e6e1c84fcb13a93212eb60002ed:src/lib/missingOrders/walletClaimSubmissions.ts:generic-api-key:12",
@@ -161,11 +154,10 @@
       "fingerprint": "7c46c220faf85cc5564d1aa38e72dd5a79f8b147:.github/workflows/deploy-ai-test.yml:gogocash-involve-secret:93",
       "rule": "gogocash-involve-secret",
       "historical_path": ".github/workflows/deploy-ai-test.yml",
-      "owner": "Founder / Involve Asia portal",
-      "disposition": "rotate",
-      "status": "pending",
-      "due_by": "2026-08-04",
-      "note": "pending active-state check and revocation receipt"
+      "owner": "Engineering",
+      "disposition": "justified false positive",
+      "status": "not applicable",
+      "rationale": "Historical match is a GCP Secret Manager resource-name wiring reference (NAME:latest) in Cloud Run deploy configs, not a credential value; .gitleaks.toml allowlist already targets this shape; orphaned gogocash-staging Involve Secret Manager versions destroyed 2026-07-28; live Railway Involve authenticate still succeeds; syncConversionOld cron is commented out so INVOLVE_SECRET_OLD is not on the active path"
     },
     {
       "fingerprint": "7c46c220faf85cc5564d1aa38e72dd5a79f8b147:.github/workflows/deploy-ai-test.yml:gogocash-jwt-secret:93",
@@ -173,9 +165,8 @@
       "historical_path": ".github/workflows/deploy-ai-test.yml",
       "owner": "Founder / active and rollback secret stores",
       "disposition": "rotate",
-      "status": "pending",
-      "due_by": "2026-08-04",
-      "note": "pending split-domain rotation and old-token rejection receipt"
+      "status": "complete",
+      "receipt": "issue #1058 comment 2026-07-28: Railway preview and production JWT_ADMIN_SECRET then JWT_SECRET rotated with independent values; old admin and customer tokens HTTP 401; new tokens HTTP 200 on /admin/profile and /user/profile; analytics and media HMAC secrets unchanged; parked Cloud Run had no services; orphaned staging Secret Manager JWT versions destroyed"
     },
     {
       "fingerprint": "8590e3591bf90412a512cb3b903cc0ab3c1cd1f8:src/components/pdpa/ConsentBanner.tsx:generic-api-key:8",
@@ -208,11 +199,10 @@
       "fingerprint": "b1796ee589f178c7704081f6cd792a160b0fea89:.github/workflows/deploy-beta.yml:gogocash-involve-secret:109",
       "rule": "gogocash-involve-secret",
       "historical_path": ".github/workflows/deploy-beta.yml",
-      "owner": "Founder / Involve Asia portal",
-      "disposition": "rotate",
-      "status": "pending",
-      "due_by": "2026-08-04",
-      "note": "pending active-state check and revocation receipt"
+      "owner": "Engineering",
+      "disposition": "justified false positive",
+      "status": "not applicable",
+      "rationale": "Historical match is a GCP Secret Manager resource-name wiring reference (NAME:latest) in Cloud Run deploy configs, not a credential value; .gitleaks.toml allowlist already targets this shape; orphaned gogocash-staging Involve Secret Manager versions destroyed 2026-07-28; live Railway Involve authenticate still succeeds; syncConversionOld cron is commented out so INVOLVE_SECRET_OLD is not on the active path"
     },
     {
       "fingerprint": "b1796ee589f178c7704081f6cd792a160b0fea89:.github/workflows/deploy-beta.yml:gogocash-jwt-secret:109",
@@ -220,9 +210,8 @@
       "historical_path": ".github/workflows/deploy-beta.yml",
       "owner": "Founder / active and rollback secret stores",
       "disposition": "rotate",
-      "status": "pending",
-      "due_by": "2026-08-04",
-      "note": "pending split-domain rotation and old-token rejection receipt"
+      "status": "complete",
+      "receipt": "issue #1058 comment 2026-07-28: Railway preview and production JWT_ADMIN_SECRET then JWT_SECRET rotated with independent values; old admin and customer tokens HTTP 401; new tokens HTTP 200 on /admin/profile and /user/profile; analytics and media HMAC secrets unchanged; parked Cloud Run had no services; orphaned staging Secret Manager JWT versions destroyed"
     }
   ]
 }

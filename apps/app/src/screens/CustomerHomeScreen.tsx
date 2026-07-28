@@ -201,8 +201,6 @@ export function CustomerHomeScreen() {
       return;
     }
     void openGoLinkTracked(offer, pastedUrl, {
-      accessToken:
-        typeof session?.access_token === "string" ? session.access_token : undefined,
       apiUrl: getMobileEnv().apiUrl,
       userId: typeof session?._id === "string" ? session._id : undefined,
     });

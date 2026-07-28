@@ -534,7 +534,6 @@ describe("CustomerShopDetailScreen (render)", () => {
 
     expect(couponRedirectMocks.registerXtraClick).toHaveBeenCalledWith(
       expect.objectContaining({
-        accessToken: "backend-jwt",
         offerId: 339,
       }),
     );

@@ -28,6 +28,7 @@ const emailService = { sendOtp: jest.fn() };
 const authService = {
   generateTempToken: jest.fn(),
   isPhoneLoginEligible: jest.fn(),
+  issueSiweNonce: jest.fn(),
   signIn: jest.fn(),
   signInFirebase: jest.fn(),
   signInTelegramMiniApp: jest.fn(),
@@ -458,6 +459,74 @@ describe('AuthController', () => {
 
       expect(res.status).toBe(400);
       expect(authService.signInTelegramMiniApp).not.toHaveBeenCalled();
+    });
+  });
+
+  // Address-bound SIWE nonce (#1060 Phase 1): the global ValidationPipe must
+  // 400 missing/invalid `address` before AuthService issues an unbound nonce.
+  describe('GET /auth/siwe-nonce', () => {
+    let siweApp: INestApplication;
+    const ADDRESS = '0x' + 'a'.repeat(40);
+
+    beforeEach(async () => {
+      const moduleRef: TestingModule = await Test.createTestingModule({
+        controllers: [AuthController],
+        providers: [
+          { provide: AuthService, useValue: authService },
+          { provide: OtpService, useValue: otpService },
+          { provide: EmailService, useValue: emailService },
+          { provide: AnalyticsService, useValue: analytics },
+          { provide: NotificationService, useValue: notifications },
+          { provide: PdpaConsentService, useValue: consentService },
+        ],
+      })
+        .overrideGuard(RateLimitGuard)
+        .useValue(allow)
+        .overrideGuard(FirebaseAuthGuard)
+        .useValue(allow)
+        .overrideGuard(AuthAdminGuard)
+        .useValue(allow)
+        .compile();
+
+      siweApp = moduleRef.createNestApplication();
+      siweApp.useGlobalPipes(
+        new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS),
+      );
+      await siweApp.init();
+    });
+
+    afterEach(async () => {
+      await siweApp?.close();
+    });
+
+    it('given a valid address > issues a nonce bound to that wallet', async () => {
+      authService.issueSiweNonce.mockResolvedValue({ nonce: 'abc123nonce' });
+
+      const res = await request(siweApp.getHttpServer()).get(
+        `/auth/siwe-nonce?address=${ADDRESS}`,
+      );
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ nonce: 'abc123nonce' });
+      expect(authService.issueSiweNonce).toHaveBeenCalledWith(ADDRESS);
+    });
+
+    it('given a missing address > rejects with 400 before AuthService is called', async () => {
+      const res = await request(siweApp.getHttpServer()).get(
+        '/auth/siwe-nonce',
+      );
+
+      expect(res.status).toBe(400);
+      expect(authService.issueSiweNonce).not.toHaveBeenCalled();
+    });
+
+    it('given an invalid address > rejects with 400 before AuthService is called', async () => {
+      const res = await request(siweApp.getHttpServer()).get(
+        '/auth/siwe-nonce?address=not-an-address',
+      );
+
+      expect(res.status).toBe(400);
+      expect(authService.issueSiweNonce).not.toHaveBeenCalled();
     });
   });
 

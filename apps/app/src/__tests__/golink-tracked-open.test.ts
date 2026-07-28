@@ -47,7 +47,6 @@ import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 // case. It must never reach Linking.openURL unvalidated.
 const PASTED_URL = "https://shopee.co.th/product/1";
 const CALL_ARGS = {
-  accessToken: "token-123",
   apiUrl: "https://api.example",
   userId: "660f0000abc",
 };
@@ -118,7 +117,6 @@ describe("openGoLinkTracked", () => {
       "660f0000abc",
     );
     expect(registerXtraClick).toHaveBeenCalledWith({
-      accessToken: "token-123",
       apiUrl: "https://api.example",
       offerId: 5031,
     });

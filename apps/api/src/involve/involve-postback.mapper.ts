@@ -1,3 +1,5 @@
+import { stripCredentialFields } from 'src/common/strip-credential-fields';
+
 export type InvolvePostbackQuery = Record<string, string | undefined>;
 
 const INVOLVE_DATETIME = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})$/;
@@ -100,32 +102,8 @@ function safeDecodeOfferName(value: string): string {
   }
 }
 
-/**
- * Query keys that must never be persisted with a conversion.
- *
- * The Involve postback authenticates via `?token=<shared secret>` — a
- * vendor-fixed GET format we cannot change — and `raw` stores the whole query
- * for audit. Without this strip, every conversion row holds the live secret at
- * rest. Keys are matched case-insensitively because the vendor controls casing.
- *
- * Deliberately a name denylist, unlike `sanitiseLogUrl` (which blacks out
- * every query value name-agnostically): `raw` exists so ops can audit a
- * conversion, and blacking out every value would destroy that (`aff_sub`,
- * `sale_amount`, `payout`, etc. must stay readable). That trade-off makes
- * this list the residual risk here — a new vendor auth param arriving under
- * an unlisted name (e.g. `hmac`, `apikey`, `client_secret`) would persist at
- * rest silently. Add it here the moment Involve introduces one.
- */
-const CREDENTIAL_QUERY_KEYS = new Set(['token', 'secret', 'key', 'signature']);
-
 function withoutCredentials(query: InvolvePostbackQuery): InvolvePostbackQuery {
-  const out: InvolvePostbackQuery = {};
-  for (const [key, value] of Object.entries(query)) {
-    if (!CREDENTIAL_QUERY_KEYS.has(key.toLowerCase())) {
-      out[key] = value;
-    }
-  }
-  return out;
+  return stripCredentialFields(query);
 }
 
 export function mapPostbackQueryToConversion(

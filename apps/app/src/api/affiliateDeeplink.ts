@@ -66,6 +66,13 @@ class MintTimeoutError extends Error {
   }
 }
 
+class XtraClickTimeoutError extends Error {
+  constructor() {
+    super("Xtra click registration timed out");
+    this.name = "XtraClickTimeoutError";
+  }
+}
+
 function fallbackReasonForStatus(status: number): MintFallbackReason {
   if (status === 401) return "unauthorized";
   if (status === 429) return "rate_limited";
@@ -148,6 +155,12 @@ const DEFAULT_XTRA_CLICK_TIMEOUT_MS = 10_000;
  * a client-named user would let a caller pre-authorise attribution for someone
  * else, which is the forgery the quarantine exists to stop.
  *
+ * Runtime uses the shared authenticated client (fresh session read, Firebase ID
+ * token preference on Expo web, one auth retry, session cleanup on a real 401).
+ * A frozen `accessToken` snapshot + raw fetch is the unit-test/legacy seam only —
+ * that path 401s after the backend JWT expires while the UI still looks signed
+ * in, which silently quarantines the member's cashback.
+ *
  * Resolves `false` rather than throwing on any failure: this runs unawaited
  * during a navigation, so a rejection would surface as an unhandled crash on a
  * screen already going away. `false` means attribution may be lost, which is
@@ -156,12 +169,18 @@ const DEFAULT_XTRA_CLICK_TIMEOUT_MS = 10_000;
 export async function registerXtraClick({
   accessToken,
   apiUrl,
-  fetchImpl = fetch,
+  fetchImpl,
   offerId,
   timeoutMs = DEFAULT_XTRA_CLICK_TIMEOUT_MS,
 }: {
-  accessToken: string | undefined;
+  /** Required only with the injected raw-fetch test seam. Runtime uses shared auth. */
+  accessToken?: string;
   apiUrl: string;
+  /**
+   * Unit-test/legacy seam. Production callers omit this so requests flow through
+   * the shared authenticated client (fresh session read, one auth retry, and
+   * session cleanup on a real 401).
+   */
   fetchImpl?: typeof fetch;
   offerId: number | undefined;
   /** Abort and resolve false after this many ms so the request cannot hang forever. */
@@ -169,28 +188,63 @@ export async function registerXtraClick({
 }): Promise<boolean> {
   // A logged-out click has no account to credit, so there is nothing to record —
   // the API buckets it as aff_sub=user_id:guest either way.
-  if (!accessToken || !offerId) return false;
+  if (!offerId) return false;
+  // Explicit fetch injection retains deterministic unit coverage. Runtime
+  // click-outs use getSharedMobileApiClient instead of a session snapshot, so
+  // expired tokens receive the same retry/logout behavior as every other API.
+  if (fetchImpl && !accessToken) return false;
+
   const controller = new AbortController();
-  const abortTimer = setTimeout(() => controller.abort(), timeoutMs);
+  let abortTimer: ReturnType<typeof setTimeout> | undefined;
   try {
-    const response = await fetchImpl(`${apiUrl}/involve/xtra-click`, {
-      body: JSON.stringify({ offer_id: offerId }),
-      headers: {
-        Accept: "application/json",
-        Authorization: `Bearer ${accessToken}`,
-        "Content-Type": "application/json",
-      },
-      method: "POST",
-      signal: controller.signal,
+    const registration = fetchImpl
+      ? fetchImpl(`${apiUrl}/involve/xtra-click`, {
+          body: JSON.stringify({ offer_id: offerId }),
+          headers: {
+            Accept: "application/json",
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          method: "POST",
+          signal: controller.signal,
+        }).then((response) => Boolean(response?.ok))
+      : (async () => {
+          const client = await getSharedMobileApiClient(apiUrl);
+          if (!client) return false;
+          await client.post(
+            "/involve/xtra-click",
+            { offer_id: offerId },
+            undefined,
+            { signal: controller.signal },
+          );
+          // The shared client throws ApiError on any non-2xx, so reaching here
+          // means the API accepted the evidence.
+          return true;
+        })();
+
+    // Aborting the controller alone cannot bound this. On the shared-client path
+    // the session-store read, the consent id and the Firebase token refresh all
+    // resolve *before* a fetch exists to abort, so a stall there would leave this
+    // promise pending forever and the caller's `.then` would never run — the
+    // silently-unreported lost attribution the timeout exists to prevent. Race a
+    // settling timeout instead, as mintUserTrackingLink does.
+    const timeout = new Promise<never>((_resolve, reject) => {
+      abortTimer = setTimeout(() => {
+        controller.abort();
+        reject(new XtraClickTimeoutError());
+      }, timeoutMs);
     });
-    return Boolean(response?.ok);
+
+    return await Promise.race([registration, timeout]);
   } catch {
-    // Includes AbortError on timeout. Never rethrows: this runs unawaited during
-    // a navigation, where an unhandled rejection would crash a screen already
-    // going away.
+    // Includes XtraClickTimeoutError and AbortError on timeout. Never rethrows:
+    // this runs unawaited during a navigation, where an unhandled rejection
+    // would crash a screen already going away.
     return false;
   } finally {
-    clearTimeout(abortTimer);
+    if (abortTimer) {
+      clearTimeout(abortTimer);
+    }
   }
 }
 

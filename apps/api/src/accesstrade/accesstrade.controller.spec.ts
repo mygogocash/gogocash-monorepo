@@ -1,10 +1,23 @@
+import 'reflect-metadata';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { Test, TestingModule } from '@nestjs/testing';
-import { AccesstradeController } from './accesstrade.controller';
+import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
+import { AccesstradePostbackTokenGuard } from './accesstrade-postback-token.guard';
+import {
+  ACCESSTRADE_POSTBACK_RATE_LIMIT,
+  AccesstradeController,
+} from './accesstrade.controller';
 
 describe('AccesstradeController', () => {
   let controller: AccesstradeController;
   let ingestService: jest.Mocked<Partial<ConversionIngestService>>;
+
+  const guardsOf = (method: 'handleGetPostback' | 'handlePostPostback') =>
+    Reflect.getMetadata(
+      GUARDS_METADATA,
+      AccesstradeController.prototype[method],
+    );
 
   beforeEach(async () => {
     ingestService = {
@@ -22,6 +35,32 @@ describe('AccesstradeController', () => {
     }).compile();
 
     controller = module.get<AccesstradeController>(AccesstradeController);
+  });
+
+  it('GET postback > authenticates via token before rate limit, in that order', () => {
+    expect(guardsOf('handleGetPostback')).toEqual([
+      AccesstradePostbackTokenGuard,
+      RateLimitGuard,
+    ]);
+    expect(
+      Reflect.getMetadata(
+        RATE_LIMIT_KEY,
+        AccesstradeController.prototype.handleGetPostback,
+      ),
+    ).toEqual(ACCESSTRADE_POSTBACK_RATE_LIMIT);
+  });
+
+  it('POST postback > authenticates via token before rate limit, in that order', () => {
+    expect(guardsOf('handlePostPostback')).toEqual([
+      AccesstradePostbackTokenGuard,
+      RateLimitGuard,
+    ]);
+    expect(
+      Reflect.getMetadata(
+        RATE_LIMIT_KEY,
+        AccesstradeController.prototype.handlePostPostback,
+      ),
+    ).toEqual(ACCESSTRADE_POSTBACK_RATE_LIMIT);
   });
 
   it('handles GET postback successfully', async () => {

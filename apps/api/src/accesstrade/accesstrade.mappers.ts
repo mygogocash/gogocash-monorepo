@@ -1,3 +1,4 @@
+import { stripCredentialFields } from 'src/common/strip-credential-fields';
 import type { OfferStatus } from 'src/offer/schemas/offer.schema';
 
 /**
@@ -195,6 +196,6 @@ export function mapAccesstradeConversionToConversionPayload(
       asFiniteNumber(raw.commission) ??
       asFiniteNumber(raw.payout) ??
       0,
-    raw: { ...raw, source: 'accesstrade_pull' },
+    raw: { ...stripCredentialFields(raw), source: 'accesstrade_pull' },
   };
 }

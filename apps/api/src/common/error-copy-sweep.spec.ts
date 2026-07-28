@@ -140,6 +140,26 @@ describe('error-copy standard (user-facing HttpException messages)', () => {
     );
   });
 
+  it('optimise/optimise-postback-token.guard.ts > no "postback secret" leak', () => {
+    const src = read('optimise/optimise-postback-token.guard.ts');
+    expect(src).toContain(
+      'This service is temporarily unavailable. Please try again later.',
+    );
+    expect(src).not.toContain(
+      'Endpoint disabled: postback secret not configured',
+    );
+  });
+
+  it('accesstrade/accesstrade-postback-token.guard.ts > no "postback secret" leak', () => {
+    const src = read('accesstrade/accesstrade-postback-token.guard.ts');
+    expect(src).toContain(
+      'This service is temporarily unavailable. Please try again later.',
+    );
+    expect(src).not.toContain(
+      'Endpoint disabled: postback secret not configured',
+    );
+  });
+
   it('withdraw/withdraw.service.ts > friendly, leak-free withdrawal copy', () => {
     const src = read('withdraw/withdraw.service.ts');
     expect(src).toContain(

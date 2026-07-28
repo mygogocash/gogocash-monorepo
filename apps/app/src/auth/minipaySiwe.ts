@@ -110,14 +110,17 @@ async function requestMiniPayAccounts(
 }
 
 async function fetchSiweNonce({
+  address,
   apiUrl,
   fetchImpl,
 }: {
+  address: string;
   apiUrl: string;
   fetchImpl: typeof fetch;
 }): Promise<string> {
   const baseUrl = apiUrl.replace(/\/+$/, "");
-  const response = await fetchImpl(`${baseUrl}/auth/siwe-nonce`, {
+  const url = `${baseUrl}/auth/siwe-nonce?address=${encodeURIComponent(address)}`;
+  const response = await fetchImpl(url, {
     headers: { Accept: "application/json" },
     method: "GET",
   });
@@ -232,7 +235,7 @@ export async function signInWithMiniPaySiwe(options?: {
 
   const fetchImpl = options?.fetchImpl ?? fetch;
   const address = await requestMiniPayAccounts(provider);
-  const nonce = await fetchSiweNonce({ apiUrl, fetchImpl });
+  const nonce = await fetchSiweNonce({ address, apiUrl, fetchImpl });
   const { domain, uri } = readSiweDomainAndUri();
   const message = buildMiniPaySiweMessage({
     address,

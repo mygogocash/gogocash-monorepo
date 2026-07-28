@@ -1,3 +1,4 @@
+import { stripCredentialFields } from 'src/common/strip-credential-fields';
 import type { OfferStatus } from 'src/offer/schemas/offer.schema';
 
 /**
@@ -204,6 +205,6 @@ export function mapOptimiseConversionToConversionPayload(
     sale_amount:
       asFiniteNumber(raw.orderValue) ?? asFiniteNumber(raw.sale_amount) ?? 0,
     payout: asFiniteNumber(raw.commission) ?? asFiniteNumber(raw.payout) ?? 0,
-    raw: { ...raw, source: 'optimise_pull' },
+    raw: { ...stripCredentialFields(raw), source: 'optimise_pull' },
   };
 }

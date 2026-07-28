@@ -63,6 +63,8 @@ railway variables --set 'CUSTOMER_FRONTEND_URL=https://app.gogocash.co' --servic
 railway variables --set 'FIREBASE_PROJECT_ID=<SET_ME: e.g. gogocash-staging-637d5>' --service gogocash-api
 railway variables --set 'INVOLVE_SECRET=<SET_ME>' --service gogocash-api
 railway variables --set 'INVOLVE_POSTBACK_SECRET=<SET_ME: openssl rand -hex 32 — FAILS CLOSED if empty>' --service gogocash-api
+railway variables --set 'OPTIMISE_POSTBACK_SECRET=<SET_ME: openssl rand -hex 32 — FAILS CLOSED on /optimise/postback; pull cron unaffected>' --service gogocash-api
+railway variables --set 'ACCESSTRADE_POSTBACK_SECRET=<SET_ME: openssl rand -hex 32 — FAILS CLOSED on /accesstrade/postback>' --service gogocash-api
 railway variables --set 'INVOLVE_AI_API_KEY=<SET_ME: FAILS CLOSED on /involve/create-affiliate-ai>' --service gogocash-api
 # Telegram commands are intentionally commented: replace the placeholder and
 # uncomment only after the corresponding rollout is approved.
@@ -277,6 +279,6 @@ Web `posthog-js` sets `api_host: "/ingest"`. **Do not** add an equivalent proxy 
   initData and changes the dependency graph (`app.module.ts:57-60`) by loading
   `TelegramBotModule`; exactly one deployed API instance may own it. Leave both
   unset to keep both Telegram authentication paths fail-closed.
-- **Fail-closed secrets**: `INVOLVE_POSTBACK_SECRET` and `INVOLVE_AI_API_KEY` reject every request when empty.
+- **Fail-closed secrets**: `INVOLVE_POSTBACK_SECRET`, `OPTIMISE_POSTBACK_SECRET`, `ACCESSTRADE_POSTBACK_SECRET`, and `INVOLVE_AI_API_KEY` reject every request when empty. Optimise/Accesstrade pull cron does not use the postback secrets.
 - **Admin "boots ≠ works"**: without `NEXTAUTH_SECRET` the Next.js server binds the port (looks deployed) but
   every protected route redirects to `/signin` — the admin is unusable.

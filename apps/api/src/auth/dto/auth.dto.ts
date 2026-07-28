@@ -233,11 +233,26 @@ export class LinkLineDto {
 }
 
 /**
+ * Query for `GET /auth/siwe-nonce`. The address is required so the issued
+ * nonce is bound to one wallet — consuming it with a different Address in the
+ * SIWE message must fail.
+ */
+export class SiweNonceQueryDto {
+  @ApiProperty({ example: '0x1234…40 hex chars total' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^0x[0-9a-fA-F]{40}$/, {
+    message: 'address must be a 0x-prefixed 40-char hex string',
+  })
+  address: string;
+}
+
+/**
  * MiniPay SIWE (EIP-4361) sign-in payload. The client signs a message of the
  * standard SIWE shape inside MiniPay; the server verifies the signature
  * recovers the claimed address, that `Issued At` is fresh (≤ 5 min old), and
  * that `Nonce:` matches a server-issued single-use record in the
- * `siwenonces` collection.
+ * `siwenonces` collection bound to the same address.
  */
 export class MiniPaySiweDto {
   @ApiProperty({ example: '0x1234…40 hex chars total' })
