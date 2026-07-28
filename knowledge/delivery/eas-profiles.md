@@ -30,20 +30,22 @@ Every profile sets:
 - `ORG_GRADLE_PROJECT_org.gradle.jvmargs` with `-Xmx8g`
 - `ORG_GRADLE_PROJECT_org.gradle.configuration-cache=true`
 
-Baseline artifact (pre-change):
-`apps/app/docs/native-build/eas-android-baseline-41ea3807.json`
-(17.17 min wall / 15.49 min `RUN_GRADLEW` / 1064 executed / 4 ABIs).
+**Measured Gate 1 (2026-07-28, gogocash Starter plan):**
 
-Gate 1: warm `RUN_GRADLEW` ≤ 8 min on an unchanged rebuild. Measure with
-`node scripts/deployment/eas-build-log-summary.mjs <build-id>`.
+| Run | Build | Wall | `RUN_GRADLEW` | Executed / cache | Worker |
+| --- | --- | --- | --- | --- | --- |
+| Baseline | `41ea3807` | 17.17 min | 15.49 min | 1064 / 0 | medium 4 vCPU |
+| Cold | `bb0b7147` | **8.26 min** | **6.73 min** | 922 / 130 | large 8 vCPU |
+| Warm | `addadb41` | **4.46 min** | **2.93 min** | 635 / 417 | large 8 vCPU |
+
+Gate 1 **PASS** (warm `RUN_GRADLEW` ≤ 8). Phase 2 Depot Cache challenger **SKIPPED** (EAS Gradle cache already won). Artifacts + JSON: `apps/app/docs/native-build/`.
 
 EAS workers may ship npm 10.x; root `eas-build-pre-install` upgrades to
 `npm@11.18.0` before `npm ci`, and every profile pins `node: "26.5.0"`.
 
-Depot Gradle Cache (`withDepotBuildCache`) is a **challenger** — only keep it if
-it beats `EAS_GRADLE_CACHE`. Token is `DEPOT_TOKEN` (never `EXPO_PUBLIC_*`).
-On Depot CI runners the name is reserved/auto-injected; for cloud EAS it is an
-EAS secret env.
+Depot Gradle Cache (`withDepotBuildCache`) remains available for the local
+Depot lane. Token is `DEPOT_TOKEN` (never `EXPO_PUBLIC_*`). On Depot CI runners
+the name is reserved/auto-injected; for cloud EAS it is an EAS secret env.
 
 ## SDK pin
 

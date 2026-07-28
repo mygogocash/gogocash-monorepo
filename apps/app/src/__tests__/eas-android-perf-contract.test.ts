@@ -88,6 +88,14 @@ describe("EAS Android perf contract (#1131)", () => {
     expect(readRepo("package-lock.json")).not.toContain("expo-firebase-core@");
   });
 
+  it("withReactNativeArchitectures persists store ABI trim into gradle.properties", () => {
+    const appConfig = readMobile("app.config.js");
+    const plugin = readMobile("plugins/withReactNativeArchitectures.js");
+    expect(appConfig).toContain("./plugins/withReactNativeArchitectures");
+    expect(plugin).toContain("reactNativeArchitectures");
+    expect(plugin).toContain("ORG_GRADLE_PROJECT_reactNativeArchitectures");
+  });
+
   it("withDepotBuildCache is registered and token-gated", () => {
     const appConfig = readMobile("app.config.js");
     const plugin = readMobile("plugins/withDepotBuildCache.js");

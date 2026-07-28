@@ -161,6 +161,10 @@ const mobileExpoConfig = ({ config }) => ({
   ios: {
     bundleIdentifier: appIdentity.iosBundleIdentifier,
     supportsTablet: false,
+    // Standard HTTPS / OS crypto only — export-compliance boolean for ASC.
+    infoPlist: {
+      ITSAppUsesNonExemptEncryption: false,
+    },
     ...(googleServicesIos ? { googleServicesFile: googleServicesIos } : {}),
     associatedDomains: [
       "applinks:app.gogocash.co",
@@ -281,6 +285,9 @@ const mobileExpoConfig = ({ config }) => ({
     // gototrack-detector module's library manifest would otherwise merge in
     // at Gradle time (Play FGS-declaration trigger, found on the vc42 AAB).
     ["./plugins/withGototrackUsageAccess", { enabled: enableGototrack }],
+    // Persist store ABI trim into gradle.properties when the EAS env is set
+    // (#1131) — ORG_GRADLE_PROJECT_* alone left expo-updates building x86.
+    "./plugins/withReactNativeArchitectures",
     // Depot Gradle remote cache (#1131 Phase 2). Token-gated: missing DEPOT_TOKEN
     // disables the remote layer without failing the build. Prefer EAS_GRADLE_CACHE
     // on cloud EAS until Gate 1 misses; this plugin is the challenger + local lane.

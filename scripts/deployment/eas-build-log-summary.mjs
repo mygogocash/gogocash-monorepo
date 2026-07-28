@@ -11,9 +11,12 @@
  */
 import { brotliDecompressSync } from "node:zlib";
 import { readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const buildId = process.argv[2];
 const jsonPath = process.env.EAS_BUILD_JSON;
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
 async function loadBuild() {
   if (jsonPath) {
@@ -28,6 +31,7 @@ async function loadBuild() {
   const { execFileSync } = await import("node:child_process");
   const raw = execFileSync("npx", ["eas-cli", "build:view", buildId, "--json"], {
     encoding: "utf8",
+    cwd: resolve(repoRoot, "apps/app"),
   });
   const start = raw.indexOf("{");
   if (start < 0) {
@@ -70,9 +74,9 @@ function summarize(events) {
   }
 
   const joined = messages.join("\n");
-  const actionable =
-    joined.match(/(\d+)\s+actionable tasks?:\s*(\d+)\s+executed/i) ??
-    joined.match(/(\d+)\s+actionable tasks?.*FROM-CACHE/i);
+  const actionable = joined.match(
+    /(\d+)\s+actionable tasks?:\s*(\d+)\s+executed(?:,\s*(\d+)\s+from cache)?/i,
+  );
   const fromCache = [...joined.matchAll(/FROM-CACHE/gi)].length;
   const configCache = /configuration cache/i.test(joined);
   const abis = [
@@ -94,6 +98,13 @@ function summarize(events) {
     phasesMinutes,
     totalWallMinutes: Number((totalMs / 60000).toFixed(2)),
     actionableMatch: actionable?.[0] ?? null,
+    actionable: actionable
+      ? {
+          total: Number(actionable[1]),
+          executed: Number(actionable[2]),
+          fromCache: actionable[3] ? Number(actionable[3]) : null,
+        }
+      : null,
     fromCacheMentions: fromCache,
     configurationCacheMentioned: configCache,
     abis,
@@ -127,7 +138,9 @@ const summary = {
   buildId: build.id ?? buildId ?? null,
   status: build.status ?? null,
   platform: build.platform ?? null,
-  profile: build.BUILD_PROFILE ?? build.resourceClass ?? null,
+  profile: build.buildProfile ?? build.resourceClass ?? null,
+  appBuildVersion: build.appBuildVersion ?? null,
+  metrics: build.metrics ?? null,
   measuredAt: new Date().toISOString(),
   ...summarize(parseNdjson(decoded)),
 };

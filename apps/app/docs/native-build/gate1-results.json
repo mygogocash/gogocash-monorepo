@@ -1,0 +1,67 @@
+{
+  "issue": 1131,
+  "measuredAt": "2026-07-28T15:27:00Z",
+  "easAccount": {
+    "projectOwner": "gogocash",
+    "plan": "Starter",
+    "planStatus": "active",
+    "largeResourceClass": "available (measured)"
+  },
+  "baseline": {
+    "buildId": "41ea3807-4b39-4c2c-b082-f8cceb7c5850",
+    "totalWallMin": 17.17,
+    "runGradlewMin": 15.49,
+    "executedTasks": 1064,
+    "fromCache": 0,
+    "abis": 4,
+    "worker": "AMD 4 vCPU / 15.62 GB medium"
+  },
+  "gate1Cold": {
+    "buildId": "bb0b7147-365a-44f7-82b6-c5ce67bad4ac",
+    "appBuildVersion": "61",
+    "totalWallMin": 8.26,
+    "runGradlewMin": 6.73,
+    "executedTasks": 922,
+    "fromCache": 130,
+    "appAbis": ["arm64-v8a", "armeabi-v7a"],
+    "libraryCmakeStillHadX86": true,
+    "worker": "AMD 8 vCPU / 31.35 GB large",
+    "artifact": "https://expo.dev/artifacts/eas/s7e3WlAE9tCiPQXod8CtKfTFUatTsFQLeHVbsCMcxfw.aab"
+  },
+  "gate1Warm": {
+    "buildId": "addadb41-6de5-4e90-8882-79dde5befa94",
+    "appBuildVersion": "62",
+    "totalWallMin": 4.46,
+    "runGradlewMin": 2.93,
+    "executedTasks": 635,
+    "fromCache": 417,
+    "appAbis": ["arm64-v8a", "armeabi-v7a"],
+    "libraryCmakeStillHadX86": true,
+    "worker": "AMD 8 vCPU / 31.35 GB large",
+    "artifact": "https://expo.dev/artifacts/eas/aMnqAAvHpGrSseAl9-b_1Fgwmm1iCFx--Y4nOWzxv9I.aab"
+  },
+  "gates": {
+    "gate1_runGradlew_le_8min": {
+      "result": "PASS",
+      "warmRunGradlewMin": 2.93,
+      "targetMax": 8
+    },
+    "gate1_store_app_abis_2": {
+      "result": "PASS",
+      "note": ":app CMake only arm64-v8a + armeabi-v7a. expo-updates still emitted x86 CMake on these two builds — withReactNativeArchitectures plugin added to persist gradle.properties."
+    },
+    "phase1_6_executed_under_700": {
+      "result": "PASS",
+      "warmExecuted": 635
+    },
+    "phase2_depot_cache_challenger": {
+      "result": "SKIPPED",
+      "reason": "Gate 1 already under 8 min; EAS_GRADLE_CACHE wins the tie by policy"
+    },
+    "appBuildVersion_increments": {
+      "result": "PASS",
+      "from": 61,
+      "to": 62
+    }
+  }
+}
