@@ -3,7 +3,7 @@ import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { GototrackAgentController } from './gototrack-agent.controller';
-import { ACTIVATE_RATE_LIMIT } from './gototrack-rate-limit';
+import { ACTIVATE_RATE_LIMIT, DETECT_RATE_LIMIT } from './gototrack-rate-limit';
 
 /**
  * activate-cashback delegates to the same GototrackService.activate that
@@ -43,6 +43,32 @@ describe('GototrackAgentController > merchants/search route guards', () => {
       GototrackAgentController.prototype.searchMerchants,
     );
     expect(options).toEqual({ windowMs: 60_000, max: 60 });
+  });
+});
+
+/**
+ * match-merchant → GototrackService.detect. #972 defect 2 put DETECT_RATE_LIMIT
+ * on POST /gototrack/detect and pinned an explicit shared `key` "so a later
+ * second detect surface shares this ceiling instead of silently doubling it" —
+ * but left this existing second surface on FirebaseAuthGuard alone. Without the
+ * shared budget, any JWT holder (or MCP agent looping match_merchant) can write
+ * unbounded detection events and full-read `gogosense_merchants` per call.
+ */
+describe('GototrackAgentController > match-merchant route guards', () => {
+  it('given the match-merchant handler > declares the shared detect-write budget', () => {
+    const options = Reflect.getMetadata(
+      RATE_LIMIT_KEY,
+      GototrackAgentController.prototype.matchMerchant,
+    );
+    expect(options).toEqual(DETECT_RATE_LIMIT);
+  });
+
+  it('given the match-merchant handler > authenticates before enforcing the rate limit, in that exact order', () => {
+    const guards = Reflect.getMetadata(
+      GUARDS_METADATA,
+      GototrackAgentController.prototype.matchMerchant,
+    );
+    expect(guards).toEqual([FirebaseAuthGuard, RateLimitGuard]);
   });
 });
 

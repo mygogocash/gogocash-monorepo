@@ -36,14 +36,16 @@ behavioural test rather than by asserting that this file contains a sentence —
 earlier guardrail only checked the prose, which is how the contract and the code
 drifted apart.
 
-**Only enabled-merchant packages leave the device.** The detection runner filters
-the foreground package against the enabled merchant catalogue (already fetched for
-matching) and uploads nothing outside it, so opening a banking, health or
-messaging app produces no request at all. The allowlist is a required argument and
-it **fails closed**: while the catalogue is loading, or if its fetch failed,
+**Only enabled-merchant packages leave the device.** Both detection upload paths
+filter the foreground package against the enabled merchant catalogue before
+calling the API, so opening a banking, health or messaging app produces no
+request at all. The allowlist **fails closed**: while the catalogue is loading,
+or if its fetch failed (or the native SharedPreferences allowlist is empty),
 nothing is uploaded.
 
-- `apps/app/src/gototrack/detectionRunner.ts` — the filter
+- `apps/app/src/gototrack/detectionRunner.ts` — foreground JS runner filter
+- `apps/app/modules/gototrack-detector/android/.../GototrackMonitorService.kt` —
+  background native monitor filter (synced via `syncBackgroundPromptConfig`)
 - `apps/app/src/__tests__/gototrack-detection-runner.test.ts` — non-merchant
   package ⇒ `api.detect` never called
 - `apps/app/src/__tests__/gototrack-nudge.render.test.tsx` — empty catalogue ⇒

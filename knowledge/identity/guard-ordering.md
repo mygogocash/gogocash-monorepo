@@ -55,10 +55,11 @@ traffic collapses into one shared per-route bucket.
 
 `E2E_DISABLE_RATE_LIMIT=1` is honored **only when `NODE_ENV !== 'production'`**.
 
-## Public routes
+## Authenticated catalogue search
 
-`GET /agent/v1/gototrack/merchants/search` is public and carries
-`RateLimitGuard` alone, at 60 requests per 60 seconds.
+`GET /agent/v1/gototrack/merchants/search` requires `FirebaseAuthGuard` before
+`RateLimitGuard` (60/min). It used to be public; that was #972 defect 1, not a
+product decision — see [rate-limit-budget](../gototrack/rate-limit-budget.md).
 
 ## Source
 

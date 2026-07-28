@@ -22,7 +22,7 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AgentActivateCashbackDto } from './dto/agent-activate-cashback.dto';
 import { AgentMatchMerchantDto } from './dto/agent-match-merchant.dto';
 import { GototrackAgentService } from './gototrack-agent.service';
-import { ACTIVATE_RATE_LIMIT } from './gototrack-rate-limit';
+import { ACTIVATE_RATE_LIMIT, DETECT_RATE_LIMIT } from './gototrack-rate-limit';
 
 const getRequestUserId = (req: Request) => {
   const user = req['user'] as { sub?: string; userId?: string } | undefined;
@@ -56,8 +56,15 @@ export class GototrackAgentController {
     return this.agentService.searchMerchants(query);
   }
 
+  // #972 defect 2 follow-up — match-merchant delegates to
+  // GototrackService.detect (Mongo write + full-catalogue match), the same
+  // paid-ish write path that DETECT_RATE_LIMIT closes on POST /gototrack/detect.
+  // Auth alone left this as an unthrottled second surface; the shared `key` on
+  // DETECT_RATE_LIMIT exists specifically so a second detect surface joins the
+  // ceiling instead of silently doubling it.
   @Post('match-merchant')
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @RateLimit(DETECT_RATE_LIMIT)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: AgentMatchMerchantDto })

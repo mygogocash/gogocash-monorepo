@@ -16,6 +16,7 @@ export interface GototrackNativeModule {
     enabled: boolean;
     authToken?: string | null;
     apiBaseUrl?: string | null;
+    merchantPackages?: readonly string[];
   }): Promise<void>;
   addListener?(
     eventName: "onMerchantMatch",
