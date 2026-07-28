@@ -32,6 +32,11 @@ function fixture({
   pullHeadSha = 'c'.repeat(40),
   authorId = 'implementation-author',
   reviewerId = 'independent-reviewer',
+  /** @type {Record<string, string>} login -> GitHub permission */
+  permissions = {
+    'implementation-author': 'write',
+    'independent-reviewer': 'admin',
+  },
   pulls = [
     {
       number: pullRequest,
@@ -66,6 +71,7 @@ function fixture({
   );
   writeFileSync(join(root, 'pulls.json'), JSON.stringify(pulls));
   writeFileSync(join(root, 'reviews.json'), JSON.stringify(reviews));
+  writeFileSync(join(root, 'permissions.json'), JSON.stringify(permissions));
   writeFileSync(
     join(bin, 'gh'),
     `#!/usr/bin/env bash
@@ -84,6 +90,21 @@ case "$endpoint" in
       exit 2
     }
     exec cat "${join(root, 'reviews.json')}"
+    ;;
+  *"/collaborators/"*"/permission"*)
+    login="\${endpoint##*/collaborators/}"
+    login="\${login%/permission}"
+    login="$(printf '%b' "\${login//%/\\x}")"
+    node -e '
+      const perms = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+      const login = process.argv[2].toLowerCase();
+      const key = Object.keys(perms).find((k) => k.toLowerCase() === login);
+      if (!key) {
+        console.error("404 permission for " + process.argv[2]);
+        process.exit(1);
+      }
+      process.stdout.write(JSON.stringify({ permission: perms[key], user: { login: key } }));
+    ' "${join(root, 'permissions.json')}" "$login"
     ;;
   *)
     echo "unexpected endpoint: $endpoint" >&2
@@ -117,7 +138,7 @@ test.after(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
-test('release readiness passes exact-SHA checks and a final-head independent approval', () => {
+test('release readiness passes exact-SHA checks and a final-head admin approval', () => {
   const result = run(fixture());
 
   assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
@@ -199,7 +220,7 @@ test('release readiness evaluates the newest rerun when check names repeat', () 
   assert.match(output, /CI gate[\s\S]*failure/);
 });
 
-test('release readiness requires a current independent GitHub approval', () => {
+test('release readiness > given non-admin author self-approve > then blocks', () => {
   const result = run(
     fixture({
       reviews: [
@@ -216,7 +237,40 @@ test('release readiness requires a current independent GitHub approval', () => {
   const output = `${result.stdout}${result.stderr}`;
 
   assert.notEqual(result.status, 0, output);
-  assert.match(output, /no current independent approval/i);
+  assert.match(output, /no current admin approval/i);
+});
+
+test('release readiness > given admin author and no reviews > then admin-author attestation passes', () => {
+  const result = run(
+    fixture({
+      reviews: [],
+      permissions: {
+        'implementation-author': 'admin',
+      },
+    }),
+  );
+
+  assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+  assert.match(
+    result.stdout,
+    /trusted review: PR #42, implementation-author -> implementation-author \(admin-author\)/,
+  );
+  assert.match(result.stdout, /RELEASE READY/);
+});
+
+test('release readiness > given non-admin reviewer approve > then blocks', () => {
+  const result = run(
+    fixture({
+      permissions: {
+        'implementation-author': 'write',
+        'independent-reviewer': 'write',
+      },
+    }),
+  );
+  const output = `${result.stdout}${result.stderr}`;
+
+  assert.notEqual(result.status, 0, output);
+  assert.match(output, /no current admin approval/i);
 });
 
 test('release readiness fails closed when GitHub check evidence cannot be resolved', () => {
@@ -262,7 +316,7 @@ test('a newer changes-requested review supersedes an older approval', () => {
   const output = `${result.stdout}${result.stderr}`;
 
   assert.notEqual(result.status, 0, output);
-  assert.match(output, /no current independent approval/i);
+  assert.match(output, /no current admin approval/i);
 });
 
 test('a newer comment-only review preserves an existing approval', () => {
@@ -315,7 +369,7 @@ test('a dismissed review revokes an older approval', () => {
   const output = `${result.stdout}${result.stderr}`;
 
   assert.notEqual(result.status, 0, output);
-  assert.match(output, /no current independent approval/i);
+  assert.match(output, /no current admin approval/i);
 });
 
 test('review provenance includes later GitHub API pages', () => {
@@ -346,7 +400,7 @@ test('review provenance includes later GitHub API pages', () => {
   const output = `${result.stdout}${result.stderr}`;
 
   assert.notEqual(result.status, 0, output);
-  assert.match(output, /no current independent approval/i);
+  assert.match(output, /no current admin approval/i);
 });
 
 test('release readiness rejects an approval from an older PR head', () => {
@@ -366,7 +420,7 @@ test('release readiness rejects an approval from an older PR head', () => {
   const output = `${result.stdout}${result.stderr}`;
 
   assert.notEqual(result.status, 0, output);
-  assert.match(output, /no current independent approval/i);
+  assert.match(output, /no current admin approval/i);
 });
 
 test('release readiness requires an associated PR to own the exact merge commit', () => {

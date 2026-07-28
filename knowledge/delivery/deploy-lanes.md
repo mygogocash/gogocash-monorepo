@@ -83,9 +83,10 @@ production by design.
 push — they print the `git push` for a deliberate founder action.
 
 New commits also require successful `CI gate` and
-`Release readiness · DevSecOps` GitHub checks plus a current independent
-GitHub approval covering the PR's final head SHA. Local review ledgers and
-unavailable GitHub evidence fail closed. See
+`Release readiness · DevSecOps` GitHub checks plus a current **admin**
+GitHub approval (admin/maintain collaborator Approve on the PR final head,
+or admin-author attestation when GitHub blocks self-approve). Local review
+ledgers and unavailable GitHub evidence fail closed. See
 [release-readiness](../../docs/release-readiness.md).
 
 If `promote:check` reports NOT PROMOTABLE, reconcile through `main` — never

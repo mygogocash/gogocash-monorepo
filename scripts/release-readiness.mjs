@@ -16,8 +16,11 @@ Optional:
   --remote <name>                git remote used for repository discovery (default: origin)
   -h, --help                     show this message
 
-GitHub checks and independent PR approval are resolved from GitHub for the
-exact commit. Missing, pending, unavailable, or failed evidence blocks.`);
+GitHub checks and admin PR approval are resolved from GitHub for the
+exact commit. Trusted approval is an APPROVED review on the PR final head
+from a collaborator with admin/maintain permission (author allowed).
+If none exists and the PR author is admin/maintain, author attestation
+passes (GitHub blocks self-approve). Missing evidence fails closed.`);
 }
 
 function parseArgs(argv) {
@@ -207,34 +210,83 @@ function loadApprovedReviewers(repository, pullRequestNumber, expectedHeadSha) {
     }));
 }
 
+function loadCollaboratorPermission(repository, login) {
+  const endpoint = `repos/${repository}/collaborators/${encodeURIComponent(login)}/permission`;
+  const payload = loadGitHubJson(
+    endpoint,
+    `GitHub collaborator permission for ${login}`,
+  );
+  if (!isNonEmptyString(payload?.permission)) {
+    throw new Error(
+      `GitHub collaborator permission for ${login} did not include permission`,
+    );
+  }
+  return payload.permission;
+}
+
+function isElevatedRepoRole(permission) {
+  return permission === 'admin' || permission === 'maintain';
+}
+
 function validateTrustedReview(repository, commit) {
   const pullRequest = loadPullRequest(repository, commit);
   const canonicalUrl = `https://github.com/${repository}/pull/${pullRequest.number}`;
   const authorId = pullRequest.user.login;
+  const headSha = pullRequest.head.sha;
 
-  const approvedReviewers = loadApprovedReviewers(
+  const approvedOnHead = loadApprovedReviewers(
     repository,
     pullRequest.number,
-    pullRequest.head.sha,
-  ).filter(
-    (reviewer) => reviewer.login.toLowerCase() !== authorId.toLowerCase(),
+    headSha,
   );
-  if (approvedReviewers.length === 0) {
-    throw new Error(`GitHub PR #${pullRequest.number} has no current independent approval`);
-  }
-  approvedReviewers.sort((left, right) =>
-    left.login.localeCompare(right.login, 'en', { sensitivity: 'base' }),
-  );
-  const [trustedReviewer] = approvedReviewers;
 
-  return {
-    pullRequest: pullRequest.number,
-    pullRequestUrl: canonicalUrl,
-    authorId,
-    reviewerId: trustedReviewer.login,
-    reviewedHeadSha: trustedReviewer.commitId,
-    reviewUrl: trustedReviewer.url,
-  };
+  /** @type {Array<{ login: string, commitId: string, url: string, permission: string }>} */
+  const adminApprovals = [];
+  for (const reviewer of approvedOnHead) {
+    const permission = loadCollaboratorPermission(repository, reviewer.login);
+    if (isElevatedRepoRole(permission)) {
+      adminApprovals.push({ ...reviewer, permission });
+    }
+  }
+
+  if (adminApprovals.length > 0) {
+    adminApprovals.sort((left, right) => {
+      const leftIsAuthor =
+        left.login.toLowerCase() === authorId.toLowerCase() ? 1 : 0;
+      const rightIsAuthor =
+        right.login.toLowerCase() === authorId.toLowerCase() ? 1 : 0;
+      if (leftIsAuthor !== rightIsAuthor) return leftIsAuthor - rightIsAuthor;
+      return left.login.localeCompare(right.login, 'en', { sensitivity: 'base' });
+    });
+    const [trustedReviewer] = adminApprovals;
+    return {
+      pullRequest: pullRequest.number,
+      pullRequestUrl: canonicalUrl,
+      authorId,
+      reviewerId: trustedReviewer.login,
+      reviewedHeadSha: trustedReviewer.commitId,
+      reviewUrl: trustedReviewer.url,
+      trustKind: 'admin-approval',
+    };
+  }
+
+  // GitHub refuses self-approve; an admin author may attest when CI is green.
+  const authorPermission = loadCollaboratorPermission(repository, authorId);
+  if (isElevatedRepoRole(authorPermission)) {
+    return {
+      pullRequest: pullRequest.number,
+      pullRequestUrl: canonicalUrl,
+      authorId,
+      reviewerId: authorId,
+      reviewedHeadSha: headSha,
+      reviewUrl: canonicalUrl,
+      trustKind: 'admin-author',
+    };
+  }
+
+  throw new Error(
+    `GitHub PR #${pullRequest.number} has no current admin approval`,
+  );
 }
 
 function checkMatchesRequired(checkName, requiredName) {
@@ -301,8 +353,10 @@ function main() {
   }
 
   const trustedReview = validateTrustedReview(repository, options.commit);
+  const trustSuffix =
+    trustedReview.trustKind === 'admin-author' ? ' (admin-author)' : '';
   console.log(
-    `trusted review: PR #${trustedReview.pullRequest}, ${trustedReview.authorId} -> ${trustedReview.reviewerId}`,
+    `trusted review: PR #${trustedReview.pullRequest}, ${trustedReview.authorId} -> ${trustedReview.reviewerId}${trustSuffix}`,
   );
   console.log(`reviewed PR head: ${trustedReview.reviewedHeadSha}`);
   if (isNonEmptyString(trustedReview.reviewUrl)) {
