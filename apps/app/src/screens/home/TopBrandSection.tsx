@@ -69,6 +69,20 @@ export function TopBrandSection({
     prefetchRemoteImages(topBrands.map((brand) => brand.logoUri));
   }, [topBrands]);
 
+  // When the resolved brand list is empty, collapse the whole section instead of
+  // leaving a blank block. The pager path (always on desktop) wraps its scroller in
+  // a fixed `topBrandGridHeight` View, so with zero cards it used to reserve a large
+  // empty dark area between the hero and the category buttons. Mirror the sibling
+  // BrandCategorySection, which returns null on empty tiles.
+  //
+  // Keep the section mounted while a backend request is still in flight: during that
+  // window `resolveTopBrands` reports [] with source "backend", and collapsing then
+  // popping the section back in would shift the page (CLS). Once the resource
+  // resolves empty/error/offline (any non-loading state), the section is gone for good.
+  if (topBrands.length === 0 && topBrandResource.status !== "loading") {
+    return null;
+  }
+
   return (
     <View style={styles.section} testID="home-top-brands">
       <View style={styles.sectionHeader}>
