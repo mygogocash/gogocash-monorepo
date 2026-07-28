@@ -1,4 +1,13 @@
-export type QuestTaskType = "offer" | "merchant";
+/**
+ * Task-type vocabulary of the legacy admin QuestTable UI (mock data + Quest
+ * details modal). Distinct from the canonical `QuestTaskType` in
+ * `@/types/quest` (`brand_purchase | friend_referral | spend_target`), which
+ * drives the real quest task pipeline. This rename disambiguates the two so
+ * a future importer cannot pull the legacy shape by mistake — the API-side
+ * partner-program work (#1060) is adding a `partner_action` kind and the
+ * two enums must stay separate.
+ */
+export type LegacyQuestTableTaskType = "offer" | "merchant";
 export type QuestCompletionLimit = "once" | "multiple";
 
 export interface QuestTaskCondition {
@@ -12,7 +21,7 @@ export interface QuestTaskCondition {
 export interface QuestTaskDisplay {
   /** Stable client id used as the React key while editing (reorder/remove). */
   id?: string;
-  taskType: QuestTaskType;
+  taskType: LegacyQuestTableTaskType;
   offerId?: string;
   merchantId?: string;
   offerName?: string;

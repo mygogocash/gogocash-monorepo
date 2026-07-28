@@ -76,12 +76,23 @@ export function buildQuestTaskPayloads(
         completion_rule: task.completion_rule ?? "account_created",
       };
     }
-    return {
-      ...common,
-      task_type: "spend_target",
-      spend_scope: "any_shop_via_ggc",
-      target_thb_minor: Number(task.target_thb_minor),
-    };
+    if (task.task_type === "spend_target") {
+      return {
+        ...common,
+        task_type: "spend_target",
+        spend_scope: "any_shop_via_ggc",
+        target_thb_minor: Number(task.target_thb_minor),
+      };
+    }
+    // Exhaustiveness fence: adding a new QuestTaskType (e.g. the upcoming
+    // `partner_action` from #1060) without extending this switch would
+    // silently persist it as spend_target — a partner-attested action
+    // crediting as a spend target would corrupt the leaderboard. Force a
+    // compile error until every branch is handled.
+    const _exhaustive: never = task.task_type;
+    throw new Error(
+      `Unhandled quest task_type in buildQuestTaskPayloads: ${String(_exhaustive)}`,
+    );
   });
 }
 
@@ -153,11 +164,20 @@ export function switchQuestTaskType(
   if (taskType === "friend_referral") {
     return { ...common, completion_rule: "account_created" };
   }
-  return {
-    ...common,
-    spend_scope: "any_shop_via_ggc",
-    target_thb_minor: 100_000,
-  };
+  if (taskType === "spend_target") {
+    return {
+      ...common,
+      spend_scope: "any_shop_via_ggc",
+      target_thb_minor: 100_000,
+    };
+  }
+  // Exhaustiveness fence — see buildQuestTaskPayloads for the money-path
+  // rationale. Applies here so switching the type dropdown to a future kind
+  // (`partner_action`) doesn't silently fall through to a spend-target draft.
+  const _exhaustive: never = taskType;
+  throw new Error(
+    `Unhandled quest task_type in switchQuestTaskType: ${String(_exhaustive)}`,
+  );
 }
 
 export function defaultQuestTaskPoints(

@@ -205,20 +205,30 @@ function decodeCanonicalCatalogTask(
     };
   }
 
-  const target = Number(normalized.target_thb_minor);
-  if (
-    normalized.spend_scope !== 'any_shop_via_ggc' ||
-    !Number.isSafeInteger(target) ||
-    target < 1
-  ) {
-    return invalidCatalogTask();
+  if (normalized.task_type === 'spend_target') {
+    const target = Number(normalized.target_thb_minor);
+    if (
+      normalized.spend_scope !== 'any_shop_via_ggc' ||
+      !Number.isSafeInteger(target) ||
+      target < 1
+    ) {
+      return invalidCatalogTask();
+    }
+    return {
+      ...base,
+      task_type: 'spend_target',
+      spend_scope: normalized.spend_scope,
+      target_thb_minor: target,
+    };
   }
-  return {
-    ...base,
-    task_type: 'spend_target',
-    spend_scope: normalized.spend_scope,
-    target_thb_minor: target,
-  };
+
+  // Exhaustiveness fence: if a new QuestTaskType (e.g. the upcoming
+  // `partner_action` from #1060) is added to the union without a matching
+  // branch here, TypeScript refuses to compile — silently defaulting to
+  // spend_target would credit a partner-attested action as a spend target.
+  const _exhaustive: never = normalized.task_type;
+  void _exhaustive;
+  return invalidCatalogTask();
 }
 
 @Injectable()
@@ -427,18 +437,27 @@ export class QuestTaskCatalogService {
       };
     }
 
-    return {
-      ...base,
-      ...taskWording(task, {
-        en: 'Reach the eligible spend target',
-        th: 'ใช้จ่ายให้ถึงยอดที่กำหนด',
-      }),
-      target: {
-        kind: 'spend_thb_minor',
-        spend_scope: task.spend_scope,
-        target_thb_minor: Number(task.target_thb_minor),
-      },
-    };
+    if (task.task_type === 'spend_target') {
+      return {
+        ...base,
+        ...taskWording(task, {
+          en: 'Reach the eligible spend target',
+          th: 'ใช้จ่ายให้ถึงยอดที่กำหนด',
+        }),
+        target: {
+          kind: 'spend_thb_minor',
+          spend_scope: task.spend_scope,
+          target_thb_minor: Number(task.target_thb_minor),
+        },
+      };
+    }
+
+    // Exhaustiveness fence — mirrors the one in decodeCanonicalCatalogTask.
+    // A new QuestTaskType without a branch here would silently fall back to
+    // spend_target, mis-rendering it on the customer app.
+    const _exhaustive: never = task;
+    void _exhaustive;
+    return null;
   }
 
   private async resolveLegacyCompatibilityTasks(): Promise<ResolvedTask[]> {
