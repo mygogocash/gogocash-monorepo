@@ -218,6 +218,33 @@ describe("GoGoCash mobile launch contract", () => {
     expect(easJson).not.toMatch(/\$EXPO_PUBLIC_POSTHOG_/);
   });
 
+  it("EAS launch contract > given eas.json > then Sentry stays off (no shaped fake DSN) — #1124 L1-01", () => {
+    const easJson = fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8");
+    const eas = JSON.parse(easJson) as {
+      build: Record<string, { environment?: string; env?: Record<string, string> }>;
+    };
+
+    // Founder policy: do not use Sentry. Empty/missing DSN keeps initObservability off.
+    expect(easJson).not.toMatch(/REPLACE_WITH_YOUR_SENTRY_DSN/);
+    expect(easJson).not.toMatch(/o0\.ingest\.sentry\.io/);
+    for (const [name, profile] of Object.entries(eas.build)) {
+      expect(profile.env?.EXPO_PUBLIC_SENTRY_DSN, name).toBeUndefined();
+    }
+  });
+
+  it("EAS launch contract > given store profiles > then EAS environments are bound for PostHog/Firebase secrets — #1124 L1-02", () => {
+    const eas = JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
+    ) as {
+      build: Record<string, { environment?: string }>;
+    };
+
+    expect(eas.build.preview?.environment).toBe("preview");
+    expect(eas.build.closedtest?.environment).toBe("preview");
+    expect(eas.build.beta?.environment).toBe("preview");
+    expect(eas.build.production?.environment).toBe("production");
+  });
+
   it("production env guard > given cleartext production URLs > then startup rejects the config", () => {
     expect(() =>
       validateMobileEnv({

@@ -47,6 +47,14 @@ Depot Gradle Cache (`withDepotBuildCache`) remains available for the local
 Depot lane. Token is `DEPOT_TOKEN` (never `EXPO_PUBLIC_*`). On Depot CI runners
 the name is reserved/auto-injected; for cloud EAS it is an EAS secret env.
 
+## Observability (#1124)
+
+- **Sentry:** unused. No `EXPO_PUBLIC_SENTRY_DSN` in `eas.json` (shaped fake DSNs
+  removed). See `docs/sentry-native-eas.md`.
+- **PostHog:** keys come from the EAS **environment** (`production` / `preview`),
+  never hardcoded. Runbook: `docs/eas-native-firebase-posthog.md`.
+- Store profiles bind `"environment"` so dashboard secrets actually inject.
+
 ## SDK pin
 
 The **`dev` branch is on Expo SDK 57.** Rebuild the dev client after any SDK or

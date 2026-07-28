@@ -1,45 +1,37 @@
 # Sentry on EAS native builds
 
-`@sentry/react-native` is in dependencies. `EXPO_PUBLIC_SENTRY_DSN` is **inlined at native build time** from **EAS secrets / environment variables on expo.dev** — not from GitHub Actions runner env (remote `eas build` workers do not receive runner exports) and not from `$VAR` placeholders in `eas.json` (those are passed literally).
+**Policy (2026-07-28):** GoGoCash does **not** use Sentry for the customer
+app. Leave `EXPO_PUBLIC_SENTRY_DSN` unset. `initObservability()` only calls
+`Sentry.init` when `sentryDsn` is non-empty
+(`apps/app/src/observability/client.ts`).
 
-`initObservability()` only calls `Sentry.init` when `sentryDsn` is non-empty (`apps/app/src/observability/client.ts`). An empty/missing DSN is the correct default when observability is not configured.
+Do **not** put a shaped placeholder DSN in `eas.json` (e.g.
+`REPLACE_WITH…@o0.ingest.sentry.io/0`). A well-formed fake still passes the
+non-empty gate and calls `Sentry.init` against a nonexistent project.
 
-## Required for native crash reporting
+Product analytics and crash/error signal for native go through **PostHog**
+(see `docs/posthog-native-verification.md` and #1124 L0-06).
+
+## If Sentry is ever re-enabled
 
 | Variable                 | Source                             |
 | ------------------------ | ---------------------------------- |
 | `EXPO_PUBLIC_SENTRY_DSN` | Sentry project → Client keys (DSN) |
 
-Set in EAS before native store builds:
+Set on the EAS **environment** (never inline in `eas.json`):
 
 ```bash
 cd apps/app
-eas secret:create --name EXPO_PUBLIC_SENTRY_DSN --value ... --type string
+eas env:set --name EXPO_PUBLIC_SENTRY_DSN --value 'https://…@….ingest.sentry.io/…' \
+  --visibility sensitive --environment production --non-interactive
 ```
-
-`eas.json` profiles do **not** embed the DSN.
-
-For **OTA updates** (`eas update`), GitHub Actions inlines the DSN from the
-`staging` environment in the `update` step of
-`.github/workflows/deploy-app-native-eas.yml`. A changed app on `staging`
-reaches that workflow only through the gated reusable call in
-`.github/workflows/ci-staging.yml`.
 
 ## Source maps (EAS Build)
 
-When the Sentry Expo plugin is enabled, configure `SENTRY_AUTH_TOKEN` via EAS secret (not a `$` placeholder in `eas.json`):
-
-```bash
-eas secret:create --name SENTRY_AUTH_TOKEN --value ... --type string
-```
-
-See Sentry docs for `sentry.properties` and EAS build hooks.
+Only relevant if Sentry is re-enabled. Configure `SENTRY_AUTH_TOKEN` via EAS
+secret (not a `$` placeholder in `eas.json`).
 
 ## Web
 
-Expo web export can use the same DSN via `EXPO_PUBLIC_SENTRY_DSN` in Railway `app-web` build args.
-
-## Related
-
-- [posthog-native-verification.md](./posthog-native-verification.md)
-- [store-release-checklist.md](./store-release-checklist.md)
+Railway `@gogocash/mobile` leaves `EXPO_PUBLIC_SENTRY_DSN` unset in production
+(aligned with this policy).

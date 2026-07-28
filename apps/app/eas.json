@@ -47,6 +47,7 @@
     "closedtest": {
       "autoIncrement": true,
       "channel": "staging",
+      "environment": "preview",
       "env": {
         "EXPO_PUBLIC_EAS_PROJECT_ID": "0039c25f-f88e-491d-8da9-85b8d6e66558",
         "EXPO_PUBLIC_API_URL": "https://api-staging.gogocash.co",
@@ -69,6 +70,7 @@
       "autoIncrement": true,
       "channel": "beta",
       "resourceClass": "large",
+      "environment": "preview",
       "env": {
         "EXPO_PUBLIC_EAS_PROJECT_ID": "0039c25f-f88e-491d-8da9-85b8d6e66558",
         "EXPO_PUBLIC_API_URL": "https://api-beta.gogocash.co",
@@ -76,7 +78,6 @@
         "EXPO_PUBLIC_ACCOUNT_DATA_SOURCE": "backend",
         "EXPO_PUBLIC_FRONTEND_URL": "https://beta.gogocash.co",
         "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "729804769570-jlg4fpajbbvur587dcv9qpocfhn6aots.apps.googleusercontent.com",
-        "EXPO_PUBLIC_SENTRY_DSN": "https://REPLACE_WITH_YOUR_SENTRY_DSN@o0.ingest.sentry.io/0",
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
         "EXPO_PUBLIC_ENABLE_GOTOTRACK": "0",
         "EXPO_PUBLIC_ENABLE_GOGOPASS": "0",
@@ -94,13 +95,13 @@
       "autoIncrement": true,
       "channel": "production",
       "resourceClass": "large",
+      "environment": "production",
       "env": {
         "EXPO_PUBLIC_EAS_PROJECT_ID": "0039c25f-f88e-491d-8da9-85b8d6e66558",
         "EXPO_PUBLIC_API_URL": "https://api.gogocash.co",
         "EXPO_PUBLIC_APP_ENV": "production",
         "EXPO_PUBLIC_ACCOUNT_DATA_SOURCE": "backend",
         "EXPO_PUBLIC_FRONTEND_URL": "https://app.gogocash.co",
-        "EXPO_PUBLIC_SENTRY_DSN": "https://REPLACE_WITH_YOUR_SENTRY_DSN@o0.ingest.sentry.io/0",
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
         "EXPO_PUBLIC_ENABLE_GOTOTRACK": "0",
         "EXPO_PUBLIC_GOLINK_COMING_SOON": "0",
