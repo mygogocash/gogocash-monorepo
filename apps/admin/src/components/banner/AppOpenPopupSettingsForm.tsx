@@ -352,11 +352,13 @@ export default function AppOpenPopupSettingsForm({
         </h4>
         <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
           Configure up to <strong>{MAX_APP_OPEN_POPUPS}</strong> full-screen
-          style popups shown when users open the app. Set a{" "}
-          <strong>redirect link</strong> for where taps should go (offer, shop,
-          or external URL). Order follows the list, top to bottom. Images upload
-          as soon as you pick them; the configuration is stored on the server
-          and reaches the customer app on the next cold start.
+          style popups shown when users open the app. This is the{" "}
+          <strong>only</strong> customer home modal — there is no separate
+          editable text intro. Set a <strong>redirect link</strong> for where
+          taps should go (offer, shop, or external URL). Order follows the list,
+          top to bottom. Images upload as soon as you pick them; the
+          configuration is stored on the server and reaches the customer app on
+          the next cold start. An empty or disabled set means nothing shows.
         </p>
       </div>
 

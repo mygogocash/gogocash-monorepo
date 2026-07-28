@@ -221,4 +221,25 @@ describe("firebase login > exchangeFirebaseIdToken", () => {
       }),
     ).rejects.toMatchObject({ kind: "identity-verification", status: 401 });
   });
+
+  it("maps AGE_ATTESTATION_REQUIRED to a clear age-attestation exchange kind (#1118)", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: () =>
+        Promise.resolve({
+          code: "AGE_ATTESTATION_REQUIRED",
+          message: "Age attestation is required for registration.",
+        }),
+      ok: false,
+      status: 400,
+    } as unknown as Response);
+
+    await expect(
+      exchangeFirebaseIdToken({
+        apiUrl: "https://api-staging.gogocash.co",
+        fetchImpl,
+        idToken: "firebase-id-token",
+        intent: "register",
+      }),
+    ).rejects.toMatchObject({ kind: "age-attestation", status: 400 });
+  });
 });

@@ -106,7 +106,7 @@ export function isMyCashbackLinkFlowAvailable(
 /**
  * Default post-login landing when the callback is `/` (or missing).
  *
- * Returning users go home so IntroAfterLogin + app-open popup + browse can
+ * Returning users go home so app-open popup + browse can
  * mount immediately. Only newly created accounts (`is_new_user`) enter the
  * MyCashback link → payment-setup funnel.
  *

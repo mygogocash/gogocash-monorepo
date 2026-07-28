@@ -14,6 +14,10 @@ import {
   readNativeReturnAutoStarted,
 } from "@mobile/auth/nativeReturnOAuthGuard";
 import {
+  clearPendingFirebaseSocialRedirect,
+  readPendingFirebaseSocialRedirect,
+} from "@mobile/auth/pendingFirebaseSocialRedirect";
+import {
   trackCompleteRegistration,
   trackLoginFailed,
   trackSignupStarted,
@@ -48,7 +52,6 @@ import { ToastContext } from "@mobile/hooks/useToast";
 import { authSendErrorMessages, toastErrorMessages } from "@mobile/i18n/toastMessages";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { haptics } from "@mobile/lib/haptics";
-import { markIntroModalPending } from "@mobile/features/introModal/introModalSession";
 import { toValidPhoneE164 } from "@mobile/auth/phoneE164";
 import {
   canAttemptPhoneOtpSend,
@@ -162,6 +165,27 @@ type PhoneOtpAttemptSnapshot = {
 type PhoneOtpAttempt = PhoneOtpAttemptSnapshot & {
   confirmation: PhoneOtpConfirmation | null;
 };
+
+function socialProviderLabel(providerId: string): string {
+  switch (providerId) {
+    case "google":
+      return "Google";
+    case "facebook":
+      return "Facebook";
+    case "apple":
+      return "Apple";
+    case "microsoft":
+      return "Microsoft";
+    case "x":
+      return "X";
+    case "line":
+      return "LINE";
+    case "telegram":
+      return "Telegram";
+    default:
+      return "this provider";
+  }
+}
 
 function formatOtpCountdown(totalSeconds: number) {
   const clampedSeconds = Math.max(0, totalSeconds);
@@ -792,7 +816,6 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         trackRegistrationIfNewUser(session);
         clearVerifiedPhoneAttempt();
         haptics.success();
-        markIntroModalPending();
         router.replace(postLoginPathForSession(session) as never);
       } catch (error) {
         // No session is written, no navigation happens. Record the failing
@@ -809,10 +832,19 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           failure = "code";
         } else if (step === "exchange") {
           const exchangeFailure = getFirebaseLoginExchangeErrorKind(error);
-          failure =
-            exchangeFailure === "phone-link-required"
-              ? "link-required"
-              : (exchangeFailure ?? "system");
+          if (exchangeFailure === "phone-link-required") {
+            failure = "link-required";
+          } else if (
+            exchangeFailure === "account-disabled" ||
+            exchangeFailure === "identity-verification" ||
+            exchangeFailure === "service-unavailable" ||
+            exchangeFailure === "unknown"
+          ) {
+            failure = exchangeFailure;
+          } else {
+            // age-attestation and any future kinds stay on the generic OTP path.
+            failure = "system";
+          }
         }
         setOtpFailure(failure);
         emitLoginFailed("phone", failure);
@@ -834,12 +866,10 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     const isValid = otpInput.length === 6 && otpInput === "123456";
     setOtpFailure(isValid ? null : "code");
     if (isValid) {
-      // Success haptic on a verified sign-in, then mirror the web post-login flow:
-      // queue the first-visit intro modal (shown when home mounts), persist the session
-      // so the auth guard flips to signed-in. Demo sessions are returning users
+      // Success haptic on a verified sign-in, then persist the session so the
+      // auth guard flips to signed-in. Demo sessions are returning users
       // (is_new_user: false) so they land on home, not the link/payment funnel.
       haptics.success();
-      markIntroModalPending();
       void (async () => {
         try {
           const session = buildDemoMobileSession({
@@ -934,7 +964,6 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
   const completeSocialSession = async (session: MobileSession) => {
     haptics.success();
-    markIntroModalPending();
 
     // Native app opened this web login with ?nativeReturn=1 — mint a one-time
     // code and bounce back via the app deep link instead of staying in-browser.
@@ -1336,8 +1365,23 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         ) {
           return;
         }
+        const { getFirebaseLoginExchangeErrorKind } = await import(
+          "@mobile/auth/firebaseLogin"
+        );
+        const exchangeKind = getFirebaseLoginExchangeErrorKind(error);
         const kind = toSendErrorKind(error);
-        toastCtx?.show(tc(sendErrorCopy[kind]));
+        const body =
+          error instanceof Error && error.message.trim()
+            ? error.message
+            : sendErrorCopy[kind];
+        setProviderError({
+          body,
+          kind: exchangeKind ?? kind,
+          title: `Could not sign in with ${socialProviderLabel(provider.id)}`,
+        });
+        toastCtx?.show(tc(body), {
+          durationMs: AUTH_SOCIAL_TOAST_DURATION_MS,
+        });
         emitLoginFailed(provider.id, kind);
         haptics.error();
       } finally {
@@ -1355,6 +1399,8 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   // auto-start OAuth in a sibling effect while `getRedirectResult` was still
   // pending, which discarded the token / started a second Google trip (loop).
   // Resume first; only auto-start when there is no pending redirect result.
+  // #1118 — a null resume after we left for Google must show a sticky banner,
+  // never a silent bounce back to the login form.
   useEffect(() => {
     if (Platform.OS !== "web" || !liveAuth) {
       return;
@@ -1368,16 +1414,32 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       const busyProviderId = isBrowserSocialProviderId(requestedSocialProviderId)
         ? requestedSocialProviderId
         : "google";
+      const providerLabel = socialProviderLabel(busyProviderId);
       try {
         const pending = await completeFirebaseSocialRedirect();
         if (pending?.idToken) {
+          // Wait briefly instead of discarding a recovered token (#1118).
+          const waitUntil = Date.now() + 5_000;
+          while (isAuthOperationInFlight() && Date.now() < waitUntil) {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
           if (isAuthOperationInFlight()) {
+            setProviderError({
+              body: "Sign-in is still finishing another step. Please try again in a moment.",
+              kind: "redirect-resume-busy",
+              title: `Could not sign in with ${providerLabel}`,
+            });
             return;
           }
+          clearPendingFirebaseSocialRedirect(busyProviderId);
+          clearNativeReturnAutoStarted(busyProviderId);
           authOperationInFlightRef.current = true;
           setSocialBusyProviderId(busyProviderId);
+          setProviderError(null);
           try {
-            const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
+            const { exchangeFirebaseIdToken } = await import(
+              "@mobile/auth/firebaseLogin"
+            );
             // Redirect wiped React state — recover attestation from sessionStorage.
             const resumeAgeAttested =
               ageAttested || peekPendingAgeAttestation();
@@ -1392,10 +1454,45 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
               consumePendingAgeAttestation();
             }
             await completeSocialSession(session);
+          } catch (error) {
+            const { getFirebaseLoginExchangeErrorKind } = await import(
+              "@mobile/auth/firebaseLogin"
+            );
+            const exchangeKind = getFirebaseLoginExchangeErrorKind(error);
+            const body =
+              error instanceof Error && error.message.trim()
+                ? error.message
+                : sendErrorCopy[toSendErrorKind(error)];
+            setProviderError({
+              body,
+              kind: exchangeKind ?? toSendErrorKind(error),
+              title: `Could not sign in with ${providerLabel}`,
+            });
+            toastCtx?.show(tc(body), {
+              durationMs: AUTH_SOCIAL_TOAST_DURATION_MS,
+            });
+            emitLoginFailed(busyProviderId, toSendErrorKind(error));
+            haptics.error();
           } finally {
             authOperationInFlightRef.current = false;
             setSocialBusyProviderId(null);
           }
+          return;
+        }
+
+        const expectedRedirectReturn =
+          readPendingFirebaseSocialRedirect(busyProviderId) ||
+          readNativeReturnAutoStarted(busyProviderId);
+        if (expectedRedirectReturn) {
+          clearPendingFirebaseSocialRedirect(busyProviderId);
+          clearNativeReturnAutoStarted(busyProviderId);
+          setProviderError({
+            body: "Sign-in did not finish after you chose an account. Please try again. If it keeps happening, contact support.",
+            kind: "redirect-resume-empty",
+            title: `Could not sign in with ${providerLabel}`,
+          });
+          emitLoginFailed(busyProviderId, "generic");
+          haptics.error();
           return;
         }
 
@@ -1428,7 +1525,15 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         handleSocialSignIn(provider);
       } catch (error) {
         const kind = toSendErrorKind(error);
-        toastCtx?.show(tc(sendErrorCopy[kind]));
+        const body = sendErrorCopy[kind];
+        setProviderError({
+          body,
+          kind,
+          title: `Could not sign in with ${providerLabel}`,
+        });
+        toastCtx?.show(tc(body), {
+          durationMs: AUTH_SOCIAL_TOAST_DURATION_MS,
+        });
         emitLoginFailed(busyProviderId, kind);
         haptics.error();
         authOperationInFlightRef.current = false;

@@ -66,11 +66,6 @@ vi.mock("@mobile/auth/session", () => ({
   persistMobileSession: (...args: unknown[]) => persistMobileSession(...args),
 }));
 
-const markIntroModalPending = vi.hoisted(() => vi.fn());
-vi.mock("@mobile/features/introModal/introModalSession", () => ({
-  markIntroModalPending: () => markIntroModalPending(),
-}));
-
 // `intent=link` path only: the member is already signed in, so the screen reads
 // the existing session and calls the link endpoint instead of exchanging.
 const sessionStore = vi.hoisted(() => ({ getSession: vi.fn() }));
@@ -126,7 +121,6 @@ describe("CustomerLineAuthCallbackScreen", () => {
     lineAuth.resume.mockReset();
     lineAuth.exchange.mockReset();
     persistMobileSession.mockReset();
-    markIntroModalPending.mockReset();
     hapticsSuccess.mockReset();
     hapticsError.mockReset();
     lineAuth.resume.mockResolvedValue({
@@ -174,7 +168,6 @@ describe("CustomerLineAuthCallbackScreen", () => {
       provider: "line",
       username: "LINE User",
     });
-    expect(markIntroModalPending).toHaveBeenCalledOnce();
     expect(hapticsSuccess).toHaveBeenCalledOnce();
     expect(persistMobileSession.mock.invocationCallOrder[0]).toBeLessThan(
       routerState.replace.mock.invocationCallOrder[0],

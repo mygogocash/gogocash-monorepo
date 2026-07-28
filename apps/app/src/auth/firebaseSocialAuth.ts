@@ -11,6 +11,7 @@ import { Platform } from "react-native";
 
 import { FIREBASE_NOT_CONFIGURED_CODE } from "@mobile/auth/authSendErrorKind";
 import { getClientAuth, isFirebaseConfigured } from "@mobile/auth/firebaseClient";
+import { markPendingFirebaseSocialRedirect } from "@mobile/auth/pendingFirebaseSocialRedirect";
 
 export type FirebaseSocialProviderId = "facebook" | "google" | "apple" | "x" | "microsoft";
 
@@ -157,6 +158,7 @@ export async function signInWithSocialProvider(
   const preferRedirect = options.forceRedirect === true || shouldPreferFirebaseRedirect();
 
   if (preferRedirect) {
+    markPendingFirebaseSocialRedirect(providerId);
     await signInWithRedirect(auth, provider);
     throw new FirebaseSocialRedirectStartedError();
   }
@@ -169,6 +171,7 @@ export async function signInWithSocialProvider(
     const code = (error as { code?: string } | null)?.code;
     // Popup blocked / unsupported → same redirect path iOS needs.
     if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
+      markPendingFirebaseSocialRedirect(providerId);
       await signInWithRedirect(auth, provider);
       throw new FirebaseSocialRedirectStartedError();
     }

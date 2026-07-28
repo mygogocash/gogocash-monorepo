@@ -60,7 +60,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## content
 
-- **Banners and popups** — Banners and app-open modal popups are stored on the API (Mongo). `knowledge/content/banners.md`
+- **Banners and popups** — Banners and CMS Modal popups (image) are stored on the API (Mongo); hardcoded post-login text intro retired. `knowledge/content/banners.md`
 - **Figma assets** — SVGs for Figma need flat coordinates. Brand logos sync through a script, not by hand. `knowledge/content/figma-assets.md`
 - **Learn CMS (retired)** — Payload Learn hub retired — public docs live on GitBook. `knowledge/content/learn-cms.md`
 - **Media storage** — GCS in production, a local fallback in dev, and why staging uploads fail without creds. `knowledge/content/media-storage.md`
@@ -94,7 +94,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 ## identity
 
-- **Auth providers** — What sign-in is offered, what is hidden, and how /login creates accounts. `knowledge/identity/auth-providers.md`
+- **Auth providers** — What sign-in is offered, sticky Google redirect-resume errors, and how /login creates accounts. `knowledge/identity/auth-providers.md`
 - **Guard ordering** — Authentication runs before rate limiting, deliberately. `knowledge/identity/guard-ordering.md`
 - **Token precedence** — Native sends the SecureStore backend JWT, never the Firebase ID token. `knowledge/identity/token-precedence.md`
 

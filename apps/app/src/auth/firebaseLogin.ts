@@ -29,6 +29,7 @@ export type BackendLoginResponse = {
 
 export type FirebaseLoginExchangeErrorKind =
   | "account-disabled"
+  | "age-attestation"
   | "identity-verification"
   | "phone-link-required"
   | "service-unavailable"
@@ -39,6 +40,8 @@ const firebaseLoginExchangeMessages: Record<
   string
 > = {
   "account-disabled": "This account is disabled. Contact support.",
+  "age-attestation":
+    "Confirm you are at least 20 years of age, then try Google sign-in again.",
   "identity-verification":
     "We couldn't verify this sign-in. Please sign in again.",
   "phone-link-required":
@@ -84,6 +87,12 @@ function toFirebaseLoginExchangeError(
 
   if (phoneLinkRequired) {
     return new FirebaseLoginExchangeError("phone-link-required", status);
+  }
+  if (
+    code === "AGE_ATTESTATION_REQUIRED" ||
+    (status === 400 && message.includes("age"))
+  ) {
+    return new FirebaseLoginExchangeError("age-attestation", status);
   }
   if (status === 403) {
     return new FirebaseLoginExchangeError("account-disabled", status);

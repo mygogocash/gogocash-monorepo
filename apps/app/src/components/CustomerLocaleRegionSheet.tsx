@@ -107,7 +107,7 @@ function createLocaleRegionSheetStyles(colors: ThemeColors) {
       // a ~1900px "bottom sheet" covering the page. maxWidth + centering keeps the
       // phone layout identical (width 100% is already below the cap there) while
       // making the desktop presentation a centered sheet. 640 matches the existing
-      // modal precedent in IntroAfterLoginModal.
+      // modal precedent for full-screen home overlays.
       alignSelf: "center",
       backgroundColor: colors.card,
       borderColor: colors.border,

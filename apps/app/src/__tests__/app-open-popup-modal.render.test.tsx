@@ -8,12 +8,6 @@ import type { AppOpenPopup } from "@gogocash/contracts";
 import { AppOpenPopupModal, appOpenPopupCopy } from "@mobile/components/AppOpenPopupModal";
 import { fetchActiveAppOpenPopups } from "@mobile/features/appOpenPopup/appOpenPopupApi";
 import { resetAppOpenPopupSessionForTests } from "@mobile/features/appOpenPopup/appOpenPopupSession";
-import {
-  consumeIntroModalPending,
-  markIntroModalPending,
-  resetIntroModalSessionForTests,
-  setIntroModalOnScreen,
-} from "@mobile/features/introModal/introModalSession";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 
@@ -55,7 +49,6 @@ function queryModal() {
 describe("AppOpenPopupModal", () => {
   beforeEach(() => {
     resetAppOpenPopupSessionForTests();
-    resetIntroModalSessionForTests();
     vi.mocked(useReducedMotion).mockReturnValue(false);
     // mockReset (not just a new return value): the module-mock vi.fn is created
     // once for the file, so call history would otherwise accumulate across tests.
@@ -228,27 +221,6 @@ describe("AppOpenPopupModal", () => {
 
     expect(queryModal()).toBeNull();
     expect(vi.mocked(fetchActiveAppOpenPopups)).toHaveBeenCalledTimes(1);
-  });
-
-  it("given the intro modal owns the screen > then the popup waits and shows once the intro is gone", async () => {
-    vi.mocked(fetchActiveAppOpenPopups).mockResolvedValue([popup()]);
-    markIntroModalPending();
-
-    await mountPopup();
-    expect(queryModal()).toBeNull();
-
-    // Exactly what IntroAfterLoginModal does on mount: consume the pending
-    // flag, then publish itself visible.
-    act(() => {
-      consumeIntroModalPending();
-      setIntroModalOnScreen(true);
-    });
-    expect(queryModal()).toBeNull();
-
-    act(() => {
-      setIntroModalOnScreen(false);
-    });
-    expect(queryModal()).not.toBeNull();
   });
 
   it("given reduce-motion is on > then the popup is rendered at full opacity with no entrance animation", async () => {

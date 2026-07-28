@@ -552,15 +552,6 @@ export function getCanvasFrame(viewportWidth: number): CanvasFrame {
 export const webHomeSearchPlaceholder =
   "Search brands, stores, products, or cashback";
 
-// First-visit intro modal (web parity: ModalAfterLogin "Every Purchase Pays You Back.").
-export const webIntroModal = {
-  headingLead: "Every ",
-  headingHighlight: "Purchase Pays",
-  headingTail: " You Back.",
-  closeLabel: "Close",
-  autoDismissMs: 30000,
-} as const;
-
 export const webHomeSearchPopularPanel = {
   title: "Popular right now",
   subtitle: "Hand-picked stores with standout cashback—tap a shop to explore.",

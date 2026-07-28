@@ -95,6 +95,7 @@ describe("firebaseSocialAuth", () => {
     getRedirectResult.mockReset();
     getIdToken.mockReset();
     authState.currentUser = null;
+    sessionStorage.clear();
     Object.defineProperty(window.navigator, "userAgent", {
       configurable: true,
       value:
@@ -179,6 +180,9 @@ describe("firebaseSocialAuth", () => {
     ).rejects.toBeInstanceOf(FirebaseSocialRedirectStartedError);
     expect(signInWithRedirect).toHaveBeenCalled();
     expect(signInWithPopup).not.toHaveBeenCalled();
+    expect(
+      sessionStorage.getItem("gogocash.firebaseSocial.redirectPending.google"),
+    ).toBe("1");
   });
 
   it("signInWithSocialProvider > throws when Firebase is not configured", async () => {

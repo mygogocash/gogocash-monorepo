@@ -1,7 +1,7 @@
 ---
 type: Policy
 title: Auth providers
-description: What sign-in is offered, what is hidden, and how /login creates accounts.
+description: What sign-in is offered, sticky Google redirect-resume errors, and how /login creates accounts.
 tags: [audience:internal, identity]
 timestamp: 2026-07-28T00:00:00Z
 ---
@@ -72,6 +72,34 @@ sticky banner. Social/auth failure toasts that still fire use
 
 Do not "fix" LINE errors by only lengthening a toast — the parked payload is
 what survives "Back to sign in".
+
+## Google / Firebase redirect resume (#1118)
+
+Mobile web prefers `signInWithRedirect` + `getRedirectResult` (see
+`firebaseSocialAuth.ts`, #990). Before leaving for Google the client marks
+`gogocash.firebaseSocial.redirectPending.<provider>` (and nativeReturn marks
+`gogocash.nativeReturn.autoStarted.<provider>`). On return to `/login`:
+
+1. Resume the Firebase result and exchange via `POST /auth/register`.
+2. If resume is **null** after that marker, show the same sticky provider
+   banner (do **not** silently sit on login, do **not** restart OAuth in a
+   loop).
+3. Do not discard a recovered `idToken` just because another auth op is briefly
+   in flight — wait a short window, then surface a sticky error if still busy.
+
+`AGE_ATTESTATION_REQUIRED` from register maps to a clear client exchange kind
+(`age-attestation`), not a silent bounce.
+
+### Ops — Firebase / Google API key HTTP referrers
+
+Customer session is a **localStorage JWT**, not cookies. SameSite is irrelevant
+here. After #1058 API-key referrer lockdown, Identity Toolkit calls from the
+app origin or `*.firebaseapp.com` must be allowlisted or Google account pick
+succeeds while session mint fails. Confirm browser-key HTTP referrer allowlist
+includes production/staging app hosts and `https://*.firebaseapp.com/*`, and
+that Firebase Auth authorized domains match. Probe Identity Toolkit with a
+production `Referer` (allow → 200; wrong referer → 403). No secrets in this
+doc.
 
 ## Native
 

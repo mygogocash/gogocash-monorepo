@@ -25,23 +25,14 @@ describe("CustomerHomeScreen > app-open popup wiring", () => {
     );
   });
 
-  it("given the desktop and mobile branches > then the popup is mounted in BOTH, like the intro modal", () => {
-    const intro = occurrences(homeSource, "<IntroAfterLoginModal />");
+  it("given the desktop and mobile branches > then the popup is mounted in BOTH", () => {
     const popup = occurrences(homeSource, "<AppOpenPopupModal />");
-
-    expect(intro).toHaveLength(2);
     expect(popup).toHaveLength(2);
   });
 
-  it("given both overlays in a branch > then the popup is mounted AFTER the intro modal", () => {
-    const intro = occurrences(homeSource, "<IntroAfterLoginModal />");
-    const popup = occurrences(homeSource, "<AppOpenPopupModal />");
-
-    // Mount effects fire in tree order, so the intro modal must publish its
-    // occupancy before the popup reads it — otherwise the popup could slip
-    // onto the screen underneath it on the very first frame.
-    expect(popup[0]).toBeGreaterThan(intro[0]);
-    expect(popup[1]).toBeGreaterThan(intro[1]);
+  it("given the retired hardcoded intro (#1116) > then IntroAfterLoginModal is gone", () => {
+    expect(homeSource).not.toContain("IntroAfterLoginModal");
+    expect(homeSource).not.toContain("introModalSession");
   });
 });
 
@@ -62,5 +53,11 @@ describe("AppOpenPopupModal > motion contract", () => {
   it("given the animation timing > then it comes from the shared motion tokens", () => {
     expect(modalSource).toContain("motion.duration.base");
     expect(modalSource).toContain("useNativeDriver: motion.useNativeDriver");
+  });
+
+  it("given the retired intro overlay (#1116) > then the popup no longer yields to it", () => {
+    expect(modalSource).not.toContain("isIntroModalOnScreen");
+    expect(modalSource).not.toContain("subscribeIntroModal");
+    expect(modalSource).not.toContain("introModalSession");
   });
 });

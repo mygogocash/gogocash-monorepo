@@ -222,6 +222,35 @@ describe("CustomerAuthScreen — nativeReturn web handoff", () => {
     // Give the ordered effect a tick — must stay idle for a manual tap.
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(signInWithSocialProvider).not.toHaveBeenCalled();
+    // #1118 — empty resume after leaving for Google must not be silent.
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-provider-error-banner")).toBeTruthy();
+    });
+    expect(screen.getByText("Could not sign in with Google")).toBeTruthy();
+    expect(
+      screen.getByText(/Sign-in did not finish after you chose an account/i),
+    ).toBeTruthy();
+    expect(sessionStorage.getItem("gogocash.nativeReturn.autoStarted.google")).toBeNull();
+  });
+
+  it("web > given a pending Firebase social redirect marker and empty resume > shows sticky Google failure (#1118)", async () => {
+    searchParams.nativeReturn = undefined;
+    sessionStorage.setItem("gogocash.firebaseSocial.redirectPending.google", "1");
+    sessionStorage.setItem("gogocash.pendingAgeAttestation.v1", "1");
+    completeFirebaseSocialRedirect.mockResolvedValue(null);
+
+    render(
+      createElement(ToastProvider, {}, createElement(CustomerAuthScreen, { mode: "login" })),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("auth-provider-error-banner")).toBeTruthy();
+    });
+    expect(screen.getByText("Could not sign in with Google")).toBeTruthy();
+    expect(signInWithSocialProvider).not.toHaveBeenCalled();
+    expect(
+      sessionStorage.getItem("gogocash.firebaseSocial.redirectPending.google"),
+    ).toBeNull();
   });
 
   it("web > given nativeReturn without auto provider > tapping Google still deep-links after success", async () => {

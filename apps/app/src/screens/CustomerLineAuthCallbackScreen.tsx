@@ -29,7 +29,6 @@ import {
 import { persistMobileSession } from "@mobile/auth/session";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { getMobileEnv } from "@mobile/config/env";
-import { markIntroModalPending } from "@mobile/features/introModal/introModalSession";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
 
@@ -248,7 +247,6 @@ async function completeLineCallback(apiUrl: string): Promise<void> {
     session.avatar_url = profile.pictureUrl;
   }
   await persistMobileSession(session);
-  markIntroModalPending();
 }
 
 /**

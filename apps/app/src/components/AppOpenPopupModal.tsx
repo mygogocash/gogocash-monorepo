@@ -20,10 +20,6 @@ import {
   resolveAppOpenPopupImageUri,
 } from "@mobile/features/appOpenPopup/appOpenPopupMedia";
 import { consumeAppOpenPopupSlot } from "@mobile/features/appOpenPopup/appOpenPopupSession";
-import {
-  isIntroModalOnScreen,
-  subscribeIntroModal,
-} from "@mobile/features/introModal/introModalSession";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
@@ -47,17 +43,13 @@ const ENTRANCE_SCALE_FROM = 0.96;
 /**
  * Admin-configured app-open modal, shown on cold start.
  *
- * Self-managing like `IntroAfterLoginModal` — mount it and it decides whether
- * to show anything. Three rules govern that decision:
+ * Self-managing — mount it and it decides whether to show anything. Rules:
  *
  * 1. **At most once per session.** The first mount claims the session slot
  *    (`consumeAppOpenPopupSlot`); a later mount — a desktop/mobile branch swap
  *    on the home screen, a re-navigation back to home — renders nothing and
  *    issues no second request.
- * 2. **It yields to the intro modal.** Two launch overlays at once is a broken
- *    screen, and IntroAfterLoginModal is the incumbent, so this one waits for
- *    `isIntroModalOnScreen()` to go false and then takes its turn.
- * 3. **It fails silent.** `fetchActiveAppOpenPopups` already resolves `[]` on
+ * 2. **It fails silent.** `fetchActiveAppOpenPopups` already resolves `[]` on
  *    every failure; the extra `.catch` here covers a rejection that is not the
  *    network (a mocked/patched module, a future refactor). Nothing about the
  *    home screen may depend on this component succeeding.
@@ -73,12 +65,6 @@ export function AppOpenPopupModal() {
 
   const [popups, setPopups] = useState<readonly AppOpenPopup[]>([]);
   const [index, setIndex] = useState(0);
-  const [introBlocking, setIntroBlocking] = useState(() => isIntroModalOnScreen());
-
-  useEffect(() => {
-    setIntroBlocking(isIntroModalOnScreen());
-    return subscribeIntroModal(() => setIntroBlocking(isIntroModalOnScreen()));
-  }, []);
 
   useEffect(() => {
     if (!consumeAppOpenPopupSlot()) {
@@ -97,7 +83,7 @@ export function AppOpenPopupModal() {
     };
   }, []);
 
-  const current = introBlocking ? undefined : popups[index];
+  const current = popups[index];
 
   const dismiss = useCallback(() => {
     setIndex((previous) => previous + 1);

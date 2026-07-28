@@ -1,7 +1,7 @@
 ---
 type: Entity
 title: Banners and popups
-description: Banners and app-open modal popups are stored on the API (Mongo).
+description: Banners and CMS Modal popups (image) are stored on the API (Mongo); hardcoded post-login text intro retired.
 tags: [audience:internal, content]
 timestamp: 2026-07-27T00:00:00Z
 ---
@@ -26,6 +26,14 @@ Edit on `/banner/modal-popups`; audit status on `/banner/popup-history`
 
 Enabled without artwork is rejected on Save (admin + API). Draft by leaving
 **Enabled** unchecked until images are uploaded.
+
+### Only home promo overlay (#1116)
+
+These image Modal popups are the **only** customer home promo overlay. The old
+hardcoded post-login text card ("Every Purchase Pays You Back.") was retired —
+it was never CMS-editable. An empty public feed means nothing shows after
+login. Saves must hit the real API (`NEXT_PUBLIC_API_URL` set); admin mock mode
+never reaches the customer app.
 
 ## Home promo rails
 

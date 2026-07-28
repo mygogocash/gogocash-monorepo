@@ -8,6 +8,10 @@ timestamp: 2026-07-28T00:00:00Z
 
 # Change log
 
+- **2026-07-28** — Updated [banners](./content/banners.md) (#1116: hardcoded
+  post-login text intro retired; CMS Modal popups are the only home overlay)
+  and [auth-providers](./identity/auth-providers.md) (#1118: Google/Firebase
+  redirect-resume sticky errors + API-key referrer ops note).
 - **2026-07-28** — Docs automation pass for recent subsystems: added
   [ga4-telemetry](./platform/ga4-telemetry.md) and
   [withdraw-method-identity](./ledger/withdraw-method-identity.md); updated
