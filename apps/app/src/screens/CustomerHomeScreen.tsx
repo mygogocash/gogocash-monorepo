@@ -433,19 +433,22 @@ export function CustomerHomeScreen() {
                 },
               ]}
             >
-              <MotionPressable
-                accessibilityLabel={tc(
-                  mobileTabletGoLinkCovered ? "Show GoLink banner" : "Cover GoLink banner"
-                )}
-                accessibilityRole="button"
-                onPress={() => setMobileTabletGoLinkCovered((covered) => !covered)}
-                pressScale={motion.scale.subtlePress}
-                style={styles.mobileTabletSheetToggleButton}
-              >
-                <Animated.View style={{ transform: [{ rotate: goLinkToggleChevronRotate }] }}>
-                  <ChevronUpIcon color={colors.ink} size={18} strokeWidth={homeIconStrokeWidth} />
-                </Animated.View>
-              </MotionPressable>
+              {goLinkMode !== "hidden" ? (
+                <MotionPressable
+                  accessibilityLabel={tc(
+                    mobileTabletGoLinkCovered ? "Show GoLink banner" : "Cover GoLink banner"
+                  )}
+                  accessibilityRole="button"
+                  onPress={() => setMobileTabletGoLinkCovered((covered) => !covered)}
+                  pressScale={motion.scale.subtlePress}
+                  style={styles.mobileTabletSheetToggleButton}
+                  testID="mobile-tablet-golink-sheet-toggle"
+                >
+                  <Animated.View style={{ transform: [{ rotate: goLinkToggleChevronRotate }] }}>
+                    <ChevronUpIcon color={colors.ink} size={18} strokeWidth={homeIconStrokeWidth} />
+                  </Animated.View>
+                </MotionPressable>
+              ) : null}
               {homeSections}
             </View>
           </ScrollView>

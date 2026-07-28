@@ -119,9 +119,9 @@ describe("Expo motion interaction parity", () => {
     expect(homeFile).toContain("onExited");
     expect(homeFile).toContain("searchPopoverBackdrop");
     expect(homeFile).toContain('pointerEvents: visible ? "box-none" : "none"');
-    expect(homeFile).toContain("Animated.timing");
-    expect(homeFile).toContain("motion.easing.in");
-    expect(homeFile).toContain("toValue: 0");
+    // Exit path lives in HomeSearchPopularPopover via shared fade/slide helpers.
+    expect(homeFile).toContain("runFadeSlideTiming");
+    expect(homeFile).toContain("visible: false");
   });
 
   it("golink interactions > given mobile sheet contract > then Expo has backdrop and sheet entrance animation hooks", () => {

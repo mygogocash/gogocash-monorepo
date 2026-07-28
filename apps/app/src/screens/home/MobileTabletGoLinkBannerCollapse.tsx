@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Animated, View } from "react-native";
 
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
-import { runTransformTiming } from "@mobile/theme/animatedMotion";
+import { runOpacityTiming } from "@mobile/theme/animatedMotion";
 import { motion } from "@mobile/theme/motion";
 
 import { DesktopGoLinkBanner } from "./DesktopGoLinkBanner";
@@ -15,8 +15,15 @@ type MobileTabletGoLinkBannerCollapseProps = {
   readonly comingSoon?: boolean;
 };
 
-const collapsedScaleY = 0.001;
-
+/**
+ * Collapses the header GoLink paste box when the sheet chevron covers it.
+ *
+ * #1122 — compositor scale-Y alone does **not** shrink Yoga layout height. An
+ * interrupted exit animation used to leave the wrapper mounted at ~0 opacity
+ * with the full paste-box height still reserved (large blank band above the
+ * content sheet). Cover unmounts immediately so layout height is released;
+ * expand still fades in.
+ */
 export function MobileTabletGoLinkBannerCollapse({
   isCovered,
   onOpenGuideline,
@@ -31,23 +38,10 @@ export function MobileTabletGoLinkBannerCollapse({
     expandProgress.stopAnimation();
 
     if (isCovered) {
-      if (reducedMotion) {
-        expandProgress.setValue(0);
-        setBannerMounted(false);
-        return undefined;
-      }
-
-      runTransformTiming(expandProgress, {
-        duration: motion.duration.accordionExpand,
-        easing: motion.easing.in,
-        toValue: 0,
-      }).start(({ finished }) => {
-        if (finished) {
-          setBannerMounted(false);
-        }
-      });
-
-      return () => expandProgress.stopAnimation();
+      // Unmount immediately — do not keep Yoga height for an exit animation.
+      expandProgress.setValue(0);
+      setBannerMounted(false);
+      return undefined;
     }
 
     setBannerMounted(true);
@@ -57,7 +51,7 @@ export function MobileTabletGoLinkBannerCollapse({
     }
 
     expandProgress.setValue(0);
-    runTransformTiming(expandProgress, {
+    runOpacityTiming(expandProgress, {
       duration: motion.duration.accordionExpand,
       easing: motion.easing.out,
       toValue: 1,
@@ -76,17 +70,9 @@ export function MobileTabletGoLinkBannerCollapse({
         marginBottom: 12,
         opacity: expandProgress,
         overflow: "hidden",
-        pointerEvents: isCovered ? "none" : "auto",
-        transform: [
-          {
-            scaleY: expandProgress.interpolate({
-              inputRange: [0, 1],
-              outputRange: [collapsedScaleY, 1],
-            }),
-          },
-        ],
-        transformOrigin: "top",
+        pointerEvents: "auto",
       }}
+      testID="mobile-tablet-golink-collapse"
     >
       <View>
         <DesktopGoLinkBanner

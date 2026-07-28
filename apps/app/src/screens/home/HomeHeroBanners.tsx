@@ -132,6 +132,13 @@ export function HomeHeroBanners({ homeLayout }: { homeLayout: HomeLayoutMetrics 
     syncHeroBannerScrollState(contentOffsetX);
   };
 
+  // #1122 — backend empty / failed / still loading must not reserve a 16:9 dark
+  // hole above BrowseShortcuts. Fixtures never leak on the backend path
+  // (`resolveHomeHeroBanners`); when there is nothing to show, render nothing.
+  if (mainBanners.length === 0 && sideBanners.length === 0) {
+    return null;
+  }
+
   return (
     <View style={[styles.heroStack, homeLayout.isDesktop ? styles.heroStackDesktop : null]}>
       <View
@@ -140,78 +147,86 @@ export function HomeHeroBanners({ homeLayout }: { homeLayout: HomeLayoutMetrics 
           homeLayout.isDesktop ? styles.heroBannerSectionDesktop : null,
         ]}
       >
-      <View
-        onLayout={(event) => setHeroBannerWidth(event.nativeEvent.layout.width)}
-        style={[
-          styles.mainHeroFrame,
-          { aspectRatio: homeLayout.mainBannerAspectRatio },
-          homeLayout.isDesktop ? styles.mainHeroFrameDesktop : null,
-        ]}
-      >
-        <Animated.ScrollView
-          ref={heroScrollRef}
-          contentContainerStyle={styles.heroScrollContent}
-          decelerationRate="fast"
-          disableIntervalMomentum
-          horizontal
-          onMomentumScrollEnd={(event) => {
-            handleHeroBannerMomentumEnd(event.nativeEvent.contentOffset.x);
-          }}
-          onScrollBeginDrag={() => {
-            heroInteractingRef.current = true;
-          }}
-          onScroll={Animated.event(
-            [{ nativeEvent: { contentOffset: { x: heroScrollX } } }],
-            {
-              listener: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
-                syncHeroBannerScrollState(event.nativeEvent.contentOffset.x);
-              },
-              useNativeDriver: motion.useNativeDriver,
-            },
-          )}
-          pagingEnabled
-          scrollEventThrottle={16}
-          showsHorizontalScrollIndicator={false}
-          snapToAlignment="start"
-          snapToInterval={heroBannerWidth}
-          style={styles.heroScroll}
+      {mainBanners.length > 0 ? (
+        <View
+          onLayout={(event) => setHeroBannerWidth(event.nativeEvent.layout.width)}
+          style={[
+            styles.mainHeroFrame,
+            { aspectRatio: homeLayout.mainBannerAspectRatio },
+            homeLayout.isDesktop ? styles.mainHeroFrameDesktop : null,
+          ]}
+          testID="home-hero-main-frame"
         >
-          {heroCarouselSlides.map((banner, index) => (
+          <Animated.ScrollView
+            ref={heroScrollRef}
+            contentContainerStyle={styles.heroScrollContent}
+            decelerationRate="fast"
+            disableIntervalMomentum
+            horizontal
+            onMomentumScrollEnd={(event) => {
+              handleHeroBannerMomentumEnd(event.nativeEvent.contentOffset.x);
+            }}
+            onScrollBeginDrag={() => {
+              heroInteractingRef.current = true;
+            }}
+            onScroll={Animated.event(
+              [{ nativeEvent: { contentOffset: { x: heroScrollX } } }],
+              {
+                listener: (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+                  syncHeroBannerScrollState(event.nativeEvent.contentOffset.x);
+                },
+                useNativeDriver: motion.useNativeDriver,
+              },
+            )}
+            pagingEnabled
+            scrollEventThrottle={16}
+            showsHorizontalScrollIndicator={false}
+            snapToAlignment="start"
+            snapToInterval={heroBannerWidth}
+            style={styles.heroScroll}
+          >
+            {heroCarouselSlides.map((banner, index) => (
+              <HeroBannerLink
+                banner={banner}
+                key={`${banner.id}-${index}`}
+                style={[styles.heroBannerLink, styles.heroSlide, { width: heroBannerWidth }]}
+              >
+                <HeroBannerImage banner={banner} style={styles.heroImage} />
+              </HeroBannerLink>
+            ))}
+          </Animated.ScrollView>
+          <CarouselDots
+            activeIndex={activeHeroBannerPage}
+            color={colors.white}
+            containerStyle={styles.heroDots}
+            count={mainBanners.length}
+            pageWidth={heroBannerWidth}
+            scrollX={heroDotScrollX}
+            size={8}
+          />
+        </View>
+      ) : null}
+
+      {sideBanners.length > 0 ? (
+        <View
+          style={[styles.sideHeroRow, homeLayout.isDesktop ? styles.sideHeroRowDesktop : null]}
+          testID="home-hero-side-row"
+        >
+          {sideBanners.map((banner) => (
             <HeroBannerLink
               banner={banner}
-              key={`${banner.id}-${index}`}
-              style={[styles.heroBannerLink, styles.heroSlide, { width: heroBannerWidth }]}
+              key={banner.id}
+              style={[
+                styles.sideHeroFrame,
+                styles.heroBannerLink,
+                homeLayout.isDesktop ? styles.sideHeroFrameDesktop : styles.sideHeroFrameMobile,
+              ]}
             >
               <HeroBannerImage banner={banner} style={styles.heroImage} />
             </HeroBannerLink>
           ))}
-        </Animated.ScrollView>
-        <CarouselDots
-          activeIndex={activeHeroBannerPage}
-          color={colors.white}
-          containerStyle={styles.heroDots}
-          count={mainBanners.length}
-          pageWidth={heroBannerWidth}
-          scrollX={heroDotScrollX}
-          size={8}
-        />
-      </View>
-
-      <View style={[styles.sideHeroRow, homeLayout.isDesktop ? styles.sideHeroRowDesktop : null]}>
-        {sideBanners.map((banner) => (
-          <HeroBannerLink
-            banner={banner}
-            key={banner.id}
-            style={[
-              styles.sideHeroFrame,
-              styles.heroBannerLink,
-              homeLayout.isDesktop ? styles.sideHeroFrameDesktop : styles.sideHeroFrameMobile,
-            ]}
-          >
-            <HeroBannerImage banner={banner} style={styles.heroImage} />
-          </HeroBannerLink>
-        ))}
-      </View>
+        </View>
+      ) : null}
       </View>
     </View>
   );

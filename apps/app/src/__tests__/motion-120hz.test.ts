@@ -36,12 +36,13 @@ describe("motion 120Hz compositor contract", () => {
     expect(source).toContain("useNativeDriver: config.useNativeDriver ?? motion.useNativeDriver");
   });
 
-  it("GoLink banner collapse > given accordion hide > then uses compositor-friendly scaleY and mount gate", () => {
+  it("GoLink banner collapse > given cover > then unmounts immediately and expands with opacity (#1122)", () => {
     const source = readMobileFile("src/screens/home/MobileTabletGoLinkBannerCollapse.tsx");
 
-    expect(source).toContain("scaleY");
     expect(source).toContain("bannerMounted");
-    expect(source).toContain("runTransformTiming");
+    expect(source).toContain("setBannerMounted(false)");
+    expect(source).toContain("runOpacityTiming");
+    expect(source).not.toMatch(/scaleY\s*:/);
     expect(source).not.toContain("useLayoutNativeDriver");
     expect(source).not.toContain("animatedHeight");
   });

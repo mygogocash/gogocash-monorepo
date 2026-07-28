@@ -1000,7 +1000,7 @@ describe("Expo home design parity", () => {
     expect(homeSource).toContain('pickThemed(colors, "#303846", "rgba(255, 255, 255, 0.92)")');
   });
 
-  it("mobile/tablet GoLink banner collapse > given covered state > then banner unmounts after compositor animation", () => {
+  it("mobile/tablet GoLink banner collapse > given covered state > then banner unmounts immediately (#1122)", () => {
     const collapseSource = fs.readFileSync(
       path.resolve(mobileRoot, "src/screens/home/MobileTabletGoLinkBannerCollapse.tsx"),
       "utf8"
@@ -1008,8 +1008,10 @@ describe("Expo home design parity", () => {
 
     expect(collapseSource).toContain("isCovered");
     expect(collapseSource).toContain("bannerMounted");
-    expect(collapseSource).toContain("scaleY");
-    expect(collapseSource).toContain("runTransformTiming");
+    // Cover must release Yoga height immediately (#1122).
+    expect(collapseSource).toContain("setBannerMounted(false)");
+    expect(collapseSource).not.toMatch(/scaleY\s*:/);
+    expect(collapseSource).toContain("runOpacityTiming");
   });
 
   it("mobile search screen > given suggestion cards > then it renders the shared compact BrandCard", () => {
