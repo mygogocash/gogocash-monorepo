@@ -36,17 +36,24 @@ Both are bypassable with `--no-verify`.
 
 ## Railway source containment
 
-Verified 2026-07-28: production `app-web`, `gogocash-admin`, `gogocash-api`,
-and `mongo-backup` source triggers all watch repository
+Verified 2026-07-28: production `@gogocash/mobile`, `gogocash-admin`,
+`gogocash-api`, and `mongo-backup` source triggers all watch repository
 `mygogocash/gogocash-monorepo` branch `production`. Run
 `npm run railway:lane-check` before promotion; it fails closed on auth/schema
 errors, wrong project or repository, duplicate/missing services, or a wrong
 branch.
 
-This is containment only. Exact isolation closes on the next real three-surface
-release when preview advances to the candidate SHA while production deployment
-IDs/SHAs/assets stay unchanged, then promotion advances production to that
-exact SHA.
+**Exact-SHA isolation needs dedicated preview services.** Preview is a fork of
+production and previously shared the same service IDs for api/admin/mobile —
+editing a shared service's preview trigger also moved production (#1087). The
+target map is `gogocash-api-preview` / `gogocash-admin-preview` /
+`gogocash-app-preview`, each watching branch `preview`. Run
+`npm run railway:lane-check:preview` and `npm run railway:lane-check:all` once
+those services exist. Provisioning steps:
+[docs/railway-preview-service-split.md](../../docs/railway-preview-service-split.md).
+
+Until the split is live, a green health endpoint or a branch pointer on a shared
+service is containment only — not exact-SHA isolation.
 
 ## What deploys
 
@@ -88,5 +95,6 @@ Railway health endpoint alone is not a release receipt.
 ## Runbooks
 
 [railway-execution-runbook.md](../../docs/railway-execution-runbook.md),
+[railway-preview-service-split.md](../../docs/railway-preview-service-split.md),
 [depot-railway-image-cutover.md](../../docs/depot-railway-image-cutover.md),
 [RECOVERY.md](../../docs/RECOVERY.md)

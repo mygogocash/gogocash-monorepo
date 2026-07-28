@@ -38,11 +38,17 @@ Apex `https://gogocash.co` and `www` also serve Railway `@gogocash/mobile`.
 Primary hosts pair with `webExportEnvGuard` — do **not** point preview fronts at
 `api-staging` while `FRONTEND_URL` is `preview.gogocash.co` (hosted web export fails).
 
-| Service | Host |
+| Railway service | Host |
 | --- | --- |
-| API | `https://api-preview.gogocash.co` |
-| Admin | `https://admin-preview.gogocash.co` |
-| Mini App / Expo web | `https://preview.gogocash.co` |
+| `gogocash-api-preview` | `https://api-preview.gogocash.co` |
+| `gogocash-admin-preview` | `https://admin-preview.gogocash.co` |
+| `gogocash-app-preview` | `https://preview.gogocash.co` |
+| `mongo-preview` | (preview DB only — never the production volume) |
+
+These must be **dedicated** services, not the production services forked into
+the preview environment. Shared service IDs cannot do exact-SHA isolation —
+see [deploy-lanes](./deploy-lanes.md) and
+[docs/railway-preview-service-split.md](../../docs/railway-preview-service-split.md).
 
 `*-staging` names are Cloudflare aliases onto the same preview services in some
 lanes; CI `pre-deploy-verify` smokes the `*-preview` / `preview.gogocash.co` pair.

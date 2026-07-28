@@ -1,14 +1,29 @@
 #!/usr/bin/env node
 
+/**
+ * Railway lane trigger contract.
+ *
+ * Production and preview MUST be separate Railway services. Source triggers are
+ * service-scoped in practice: pointing a shared service's preview environment
+ * at `preview` also moved production (issue #1087). A green health endpoint or
+ * a branch pointer on a shared service is not exact-SHA isolation.
+ *
+ * This script is fail-closed and value-free: it never queries variables/config.
+ */
+
 import { execFileSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
 
-export const expectedProductionLane = Object.freeze({
+export const PROJECT = Object.freeze({
   projectId: "9b10473a-2831-4115-a69d-091e41f0511f",
   projectName: "GoGoCash",
+  repository: "mygogocash/gogocash-monorepo",
+});
+
+export const expectedProductionLane = Object.freeze({
+  ...PROJECT,
   environmentId: "b24540c5-dc62-4585-9285-86485e86a399",
   environmentName: "production",
-  repository: "mygogocash/gogocash-monorepo",
   services: Object.freeze([
     "@gogocash/mobile",
     "gogocash-admin",
@@ -17,10 +32,32 @@ export const expectedProductionLane = Object.freeze({
   ]),
 });
 
+/**
+ * Preview lane — SEPARATE services from production (issue #1087).
+ * Naming follows the existing `mongo-preview` precedent: preview-only services
+ * created against the forked preview environment so they do not appear in
+ * production. Domains stay on api-preview / admin-preview / preview hosts.
+ */
+export const expectedPreviewLane = Object.freeze({
+  ...PROJECT,
+  environmentId: "477ad843-3947-4392-9ff7-817c5d2d8d52",
+  environmentName: "preview",
+  services: Object.freeze([
+    "gogocash-app-preview",
+    "gogocash-admin-preview",
+    "gogocash-api-preview",
+  ]),
+});
+
+export const LANES = Object.freeze({
+  production: expectedProductionLane,
+  preview: expectedPreviewLane,
+});
+
 // This query is deliberately narrow. Environment config and variable fields
 // are excluded because Railway can return decrypted values from those surfaces.
 export const LANE_QUERY = `
-  query ProductionLane($projectId: String!, $environmentId: String!) {
+  query LaneTriggers($projectId: String!, $environmentId: String!) {
     project(id: $projectId) {
       id
       name
@@ -115,7 +152,11 @@ export function validateLanePayload(
   return expected.services.map((serviceName) => {
     const service = servicesByName.get(serviceName);
     if (!service) {
-      throw new Error(`Railway is missing service ${serviceName}`);
+      throw new Error(
+        `Railway is missing service ${serviceName} ` +
+          `(${expected.environmentName} lane requires a dedicated service; ` +
+          `see docs/railway-preview-service-split.md)`,
+      );
     }
 
     const matchingTriggers = triggers.filter(
@@ -123,7 +164,7 @@ export function validateLanePayload(
     );
     if (matchingTriggers.length !== 1) {
       throw new Error(
-        `${serviceName}: expected exactly one deployment trigger, found ${matchingTriggers.length}`,
+        `${serviceName}: expected exactly one deployment trigger in ${expected.environmentName}, found ${matchingTriggers.length}`,
       );
     }
 
@@ -138,6 +179,7 @@ export function validateLanePayload(
     }
 
     return {
+      lane: expected.environmentName,
       service: serviceName,
       serviceId: service.id,
       repository: trigger.repository,
@@ -146,7 +188,51 @@ export function validateLanePayload(
   });
 }
 
-function readLiveLanePayload() {
+/**
+ * Production and preview must not share service IDs for deployable surfaces.
+ * Shared IDs are the root cause of #1087: a trigger edit races both lanes.
+ */
+export function assertDisjointLaneServiceIds(productionRows, previewRows) {
+  const productionIds = new Map(
+    productionRows.map((row) => [row.serviceId, row.service]),
+  );
+  const collisions = [];
+  for (const row of previewRows) {
+    const productionName = productionIds.get(row.serviceId);
+    if (productionName) {
+      collisions.push(
+        `${row.service} shares serviceId with production ${productionName}`,
+      );
+    }
+  }
+  if (collisions.length > 0) {
+    throw new Error(
+      `preview/production service maps are not unique:\n  ${collisions.join("\n  ")}`,
+    );
+  }
+}
+
+/** Evidence-name → Railway service name, per lane. Used by pre-deploy-verify. */
+export function railwayServiceContracts(lane) {
+  if (lane === "production") {
+    return Object.freeze({
+      "gogocash-api": "gogocash-api",
+      "gogocash-admin": "gogocash-admin",
+      "gogocash-app": "@gogocash/mobile",
+      "mongo-backup": "mongo-backup",
+    });
+  }
+  if (lane === "preview") {
+    return Object.freeze({
+      "gogocash-api": "gogocash-api-preview",
+      "gogocash-admin": "gogocash-admin-preview",
+      "gogocash-app": "gogocash-app-preview",
+    });
+  }
+  throw new Error(`unknown lane: ${lane}`);
+}
+
+function readLiveLanePayload(expected) {
   const output = execFileSync(
     "railway",
     [
@@ -154,8 +240,8 @@ function readLiveLanePayload() {
       LANE_QUERY,
       "--variables",
       JSON.stringify({
-        projectId: expectedProductionLane.projectId,
-        environmentId: expectedProductionLane.environmentId,
+        projectId: expected.projectId,
+        environmentId: expected.environmentId,
       }),
       "--compact",
     ],
@@ -173,14 +259,42 @@ function readLiveLanePayload() {
   }
 }
 
-export function main() {
-  const rows = validateLanePayload(readLiveLanePayload());
+function printRows(rows) {
   for (const row of rows) {
     process.stdout.write(
-      `[railway-lane] ${row.service} repository=${row.repository} branch=${row.branch}\n`,
+      `[railway-lane] ${row.lane} ${row.service} repository=${row.repository} branch=${row.branch}\n`,
     );
   }
-  process.stdout.write("[railway-lane] production trigger contract verified\n");
+}
+
+export function main(argv = process.argv.slice(2)) {
+  // Default stays production so `npm run railway:lane-check` remains the
+  // pre-promote gate while dedicated preview services are still being
+  // provisioned (issue #1087). Use `preview` or `all` explicitly for the
+  // companion / uniqueness checks.
+  const laneArg = argv[0] ?? "production";
+  if (!["production", "preview", "all"].includes(laneArg)) {
+    throw new Error("usage: railway-lane-check.mjs [production|preview|all]");
+  }
+
+  const lanes =
+    laneArg === "all" ? ["production", "preview"] : [laneArg];
+  const verified = {};
+
+  for (const lane of lanes) {
+    const expected = LANES[lane];
+    const rows = validateLanePayload(readLiveLanePayload(expected), expected);
+    printRows(rows);
+    process.stdout.write(`[railway-lane] ${lane} trigger contract verified\n`);
+    verified[lane] = rows;
+  }
+
+  if (laneArg === "all") {
+    assertDisjointLaneServiceIds(verified.production, verified.preview);
+    process.stdout.write(
+      "[railway-lane] preview/production service maps are unique\n",
+    );
+  }
 }
 
 if (

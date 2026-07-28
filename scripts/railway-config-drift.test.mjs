@@ -119,13 +119,13 @@ test("production report proves always-on replicas plus the completed backup cron
 });
 
 test("fails closed when dashboard sleep/replica state drifts from config", () => {
-  const api = service("gogocash-api", CONFIGS["apps/api/railway.json"]);
+  const api = service("gogocash-api-preview", CONFIGS["apps/api/railway.json"]);
   api.latestDeployment.meta.serviceManifest.deploy.sleepApplication = true;
   api.latestDeployment.meta.serviceManifest.deploy.numReplicas = 2;
   const nodes = [
     api,
-    service("gogocash-admin", CONFIGS["apps/admin/railway.json"]),
-    service("@gogocash/mobile", CONFIGS["apps/app/railway.json"]),
+    service("gogocash-admin-preview", CONFIGS["apps/admin/railway.json"]),
+    service("gogocash-app-preview", CONFIGS["apps/app/railway.json"]),
   ];
 
   const report = checkRailwayConfigDrift({
@@ -134,7 +134,7 @@ test("fails closed when dashboard sleep/replica state drifts from config", () =>
     readConfig,
   });
   const apiReport = report.services.find(
-    (candidate) => candidate.service === "gogocash-api",
+    (candidate) => candidate.service === "gogocash-api-preview",
   );
 
   assert.equal(report.result, "drift");
@@ -146,10 +146,10 @@ test("fails closed when dashboard sleep/replica state drifts from config", () =>
   ]);
 });
 
-test("reports missing services without serializing the raw Railway payload", () => {
+test("reports missing dedicated preview services without serializing the raw payload", () => {
   const report = checkRailwayConfigDrift({
     status: status("preview", [
-      service("gogocash-api", CONFIGS["apps/api/railway.json"]),
+      service("gogocash-api-preview", CONFIGS["apps/api/railway.json"]),
     ]),
     environment: "preview",
     readConfig,
@@ -160,8 +160,34 @@ test("reports missing services without serializing the raw Railway payload", () 
     report.services
       .filter((candidate) => candidate.status === "missing")
       .map((candidate) => candidate.service),
-    ["gogocash-admin", "@gogocash/mobile"],
+    ["gogocash-admin-preview", "gogocash-app-preview"],
   );
+});
+
+test("preview contract rejects the shared production service names", () => {
+  // Shared names are the #1087 failure mode. Drift must look for the
+  // dedicated -preview services, not the production ones still present in
+  // the forked environment.
+  const report = checkRailwayConfigDrift({
+    status: status("preview", [
+      service("gogocash-api", CONFIGS["apps/api/railway.json"]),
+      service("gogocash-admin", CONFIGS["apps/admin/railway.json"]),
+      service("@gogocash/mobile", CONFIGS["apps/app/railway.json"]),
+    ]),
+    environment: "preview",
+    readConfig,
+  });
+
+  assert.equal(report.result, "drift");
+  assert.deepEqual(
+    report.services.map((candidate) => candidate.service).sort(),
+    [
+      "gogocash-admin-preview",
+      "gogocash-api-preview",
+      "gogocash-app-preview",
+    ],
+  );
+  assert.ok(report.services.every((candidate) => candidate.status === "missing"));
 });
 
 test("cron contract detects schedule drift without requiring a running instance", () => {

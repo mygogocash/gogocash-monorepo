@@ -6,20 +6,23 @@ import { fileURLToPath } from "node:url";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
+// Preview services are dedicated (issue #1087). Shared service names across
+// environments make exact-SHA isolation impossible — see
+// docs/railway-preview-service-split.md and scripts/railway-lane-check.mjs.
 const SERVICE_CONTRACTS = {
   preview: [
     {
-      name: "gogocash-api",
+      name: "gogocash-api-preview",
       configPath: "apps/api/railway.json",
       kind: "always-on",
     },
     {
-      name: "gogocash-admin",
+      name: "gogocash-admin-preview",
       configPath: "apps/admin/railway.json",
       kind: "always-on",
     },
     {
-      name: "@gogocash/mobile",
+      name: "gogocash-app-preview",
       configPath: "apps/app/railway.json",
       kind: "always-on",
     },

@@ -117,11 +117,20 @@ jobs:
         run: |
           set -euo pipefail
           contracts=()
-          [ "$API_CHANGED" = "true" ] && contracts+=("gogocash-api|gogocash-api")
-          [ "$ADMIN_CHANGED" = "true" ] && contracts+=("gogocash-admin|gogocash-admin")
-          [ "$APP_CHANGED" = "true" ] && contracts+=("gogocash-app|@gogocash/mobile")
-          if [ "$ENVIRONMENT" = "production" ] && [ "$BACKUP_CHANGED" = "true" ]; then
-            contracts+=("mongo-backup|mongo-backup")
+          # Preview uses dedicated Railway services (issue #1087). Shared
+          # service IDs across environments cannot do exact-SHA isolation —
+          # see docs/railway-preview-service-split.md.
+          if [ "$ENVIRONMENT" = "preview" ]; then
+            [ "$API_CHANGED" = "true" ] && contracts+=("gogocash-api|gogocash-api-preview")
+            [ "$ADMIN_CHANGED" = "true" ] && contracts+=("gogocash-admin|gogocash-admin-preview")
+            [ "$APP_CHANGED" = "true" ] && contracts+=("gogocash-app|gogocash-app-preview")
+          else
+            [ "$API_CHANGED" = "true" ] && contracts+=("gogocash-api|gogocash-api")
+            [ "$ADMIN_CHANGED" = "true" ] && contracts+=("gogocash-admin|gogocash-admin")
+            [ "$APP_CHANGED" = "true" ] && contracts+=("gogocash-app|@gogocash/mobile")
+            if [ "$BACKUP_CHANGED" = "true" ]; then
+              contracts+=("mongo-backup|mongo-backup")
+            fi
           fi
 
           mkdir -p release-evidence

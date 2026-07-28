@@ -482,15 +482,38 @@ test('pre-deploy verifies production backup deployments without inventing a prev
     'the filter must mirror scripts/backup/railway.json watchPatterns',
   );
   assert.match(v, /BACKUP_CHANGED:\s*\$\{\{\s*steps\.filter\.outputs\.backup\s*\}\}/);
+  // Backup is inside the production branch of the lane split (issue #1087);
+  // the preview branch must not reference mongo-backup at all.
   assert.match(
     v,
-    /\[\s*"\$ENVIRONMENT"\s*=\s*"production"\s*\]\s*&&\s*\[\s*"\$BACKUP_CHANGED"\s*=\s*"true"\s*\]/,
-    'backup deployment evidence is production-only',
-  );
-  assert.match(
-    v,
-    /contracts\+=\("mongo-backup\|mongo-backup"\)/,
+    /BACKUP_CHANGED"\s*=\s*"true"[\s\S]*mongo-backup\|mongo-backup/,
     'backup deployment id, status, and commit must enter the release envelope',
+  );
+  // The preview contracts block must not mention mongo-backup. Match the
+  // preview-only contract lines specifically rather than a greedy span that
+  // would also see the production backup line later in the file.
+  const previewContracts = v.match(
+    /ENVIRONMENT"\s*=\s*"preview"[\s\S]*?else/,
+  )?.[0] ?? '';
+  assert.match(previewContracts, /gogocash-api-preview/);
+  assert.doesNotMatch(
+    previewContracts,
+    /mongo-backup/,
+    'preview lane must not invent a mongo-backup service',
+  );
+});
+
+test('pre-deploy preview lane waits on dedicated -preview Railway services', () => {
+  // Shared service IDs across environments cannot do exact-SHA isolation
+  // (issue #1087). The preview wait list must name the dedicated services.
+  const v = stripComments(read(VERIFY));
+  assert.match(v, /gogocash-api\|gogocash-api-preview/);
+  assert.match(v, /gogocash-admin\|gogocash-admin-preview/);
+  assert.match(v, /gogocash-app\|gogocash-app-preview/);
+  assert.match(
+    v,
+    /ENVIRONMENT"\s*=\s*"preview"/,
+    'dedicated preview service names must be gated on the preview lane',
   );
 });
 
