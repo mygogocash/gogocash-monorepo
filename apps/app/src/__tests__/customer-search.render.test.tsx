@@ -212,7 +212,14 @@ describe("CustomerSearchScreen — design feedback (source signals)", () => {
     expect(stylesSource).toMatch(
       /recentChipSelect:[\s\S]*?alignItems: "center"[\s\S]*?flexDirection: "row"/,
     );
-    expect(stylesSource).toMatch(/recentChipText:[\s\S]*?lineHeight: 18/);
+    expect(stylesSource).toMatch(/recentChipSelect:[\s\S]*?justifyContent: "center"/);
+    const recentChipTextBlock =
+      stylesSource.match(/recentChipText:\s*\{[\s\S]*?\n    \},/)?.[0] ?? "";
+    expect(recentChipTextBlock).toMatch(/lineHeight: 18/);
+    // Regression: flex:1 on the Text stretched the glyph box and floated the label (#1127).
+    expect(recentChipTextBlock).not.toMatch(/flex:\s*1/);
+    expect(stylesSource).toMatch(/recentChipLeading:[\s\S]*?height: 32/);
+    expect(recentChipsSource).toContain("styles.recentChipLeading");
     expect(stylesSource).toMatch(/trendingChip:[\s\S]*?minHeight: 44/);
   });
 });

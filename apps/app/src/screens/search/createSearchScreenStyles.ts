@@ -128,8 +128,18 @@ export function createSearchScreenStyles(colors: ThemeColors) {
       alignItems: "center",
       flex: 1,
       flexDirection: "row",
+      // Keep the label on the chip's vertical center with clock + remove (#1125).
+      // Do NOT put `flex: 1` on recentChipText — RN paints glyphs at the top of a
+      // stretched Text box, which floated brand names above the icons.
+      justifyContent: "center",
       minHeight: 44,
       minWidth: 0,
+    },
+    recentChipLeading: {
+      alignItems: "center",
+      height: 32,
+      justifyContent: "center",
+      width: 20,
     },
     recentChipText: {
       color: colors.ink,
