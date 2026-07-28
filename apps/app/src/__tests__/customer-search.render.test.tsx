@@ -208,6 +208,11 @@ describe("CustomerSearchScreen — design feedback (source signals)", () => {
     expect(stylesSource).toMatch(/clearHistoryButton:[\s\S]*?minHeight: 44/);
     expect(stylesSource).toMatch(/recentChipSelect:[\s\S]*?minHeight: 44/);
     expect(recentChipsSource).toContain("style={styles.recentChipSelect}");
+    // #1125 — label must share the vertical center line with clock + X icons.
+    expect(stylesSource).toMatch(
+      /recentChipSelect:[\s\S]*?alignItems: "center"[\s\S]*?flexDirection: "row"/,
+    );
+    expect(stylesSource).toMatch(/recentChipText:[\s\S]*?lineHeight: 18/);
     expect(stylesSource).toMatch(/trendingChip:[\s\S]*?minHeight: 44/);
   });
 });

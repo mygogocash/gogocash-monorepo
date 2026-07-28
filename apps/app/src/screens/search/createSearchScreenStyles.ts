@@ -125,8 +125,9 @@ export function createSearchScreenStyles(colors: ThemeColors) {
       paddingVertical: 0,
     },
     recentChipSelect: {
+      alignItems: "center",
       flex: 1,
-      justifyContent: "center",
+      flexDirection: "row",
       minHeight: 44,
       minWidth: 0,
     },
@@ -136,6 +137,7 @@ export function createSearchScreenStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "600",
+      lineHeight: 18,
       minWidth: 0,
     },
     recentChipRemove: {

@@ -124,6 +124,18 @@ describe("search suggestion UI wiring", () => {
     expect(gridSource).toContain('cashbackCaption="Cashback up to"');
   });
 
+  // #1126 — Popular brand cards must Link to /shop/[id] on first tap, not
+  // commitSearch → intermediate HomeSearchResultRow.
+  it("SearchSuggestionsGrid > given a brand card tap (#1126) > then navigates via href, not onSelectTerm", () => {
+    const gridSource = readMobileFile("src/screens/search/SearchSuggestionsGrid.tsx");
+    const searchScreen = readMobileFile("src/screens/CustomerSearchScreen.tsx");
+
+    expect(gridSource).toContain("href={item.href}");
+    expect(gridSource).not.toContain("onPress={() => onSelectTerm");
+    expect(gridSource).not.toContain("onSelectTerm");
+    expect(searchScreen).not.toMatch(/SearchSuggestionsGrid[\s\S]*?onSelectTerm/);
+  });
+
   it("CustomerSearchScreen > given brand catalog resource > then passes live cards to the grid", () => {
     const searchScreen = readMobileFile("src/screens/CustomerSearchScreen.tsx");
 

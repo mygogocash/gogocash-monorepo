@@ -18,18 +18,23 @@ type SearchSuggestionsGridProps = {
   readonly columnCount: number;
   readonly contentWidth: number;
   readonly liveCards?: readonly LiveCompactBrandCard[];
-  readonly onSelectTerm: (term: string) => void;
   readonly onShowAll?: () => void;
   readonly showSeeAll?: boolean;
   readonly terms: readonly string[];
   readonly title?: string;
 };
 
+/**
+ * Popular brands grid on mobile search.
+ *
+ * #1126 — cards Link straight to `/shop/[id]` (via `href`). Do not pass
+ * `onPress` that commits a search term — that forced an intermediate
+ * horizontal Shop Now row before navigation.
+ */
 export function SearchSuggestionsGrid({
   columnCount,
   contentWidth,
   liveCards = [],
-  onSelectTerm,
   onShowAll,
   showSeeAll = false,
   terms,
@@ -69,10 +74,10 @@ export function SearchSuggestionsGrid({
               cardWidth={cardWidth}
               cashback={item.cashback}
               cashbackCaption="Cashback up to"
+              href={item.href}
               key={`${term}-${index}`}
               logoFallbackText={item.logoUri ? undefined : logoFallbackText}
               logoUri={item.logoUri}
-              onPress={() => onSelectTerm(item.brand)}
               size="S"
               tint={item.logoBackground}
             />

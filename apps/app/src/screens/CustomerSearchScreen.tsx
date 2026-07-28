@@ -249,9 +249,6 @@ export function CustomerSearchScreen() {
             columnCount={columnCount}
             contentWidth={homeLayout.contentWidth}
             liveCards={liveCards}
-            onSelectTerm={(term) => {
-              void commitSearch(term);
-            }}
             onShowAll={() => setShowAllSuggestions(true)}
             showSeeAll={showSeeAll}
             terms={suggestionGridTerms}
