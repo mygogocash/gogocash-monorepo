@@ -42,7 +42,7 @@ export const OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON = 'amount_out_of_range';
  * forged.
  */
 export const FORGED_QUEST_REWARD_NAME_REASON = 'forged_quest_reward_name';
-export const QUEST_REWARD_OFFER_NAME = 'reward_conversion_quest';
+const QUEST_REWARD_OFFER_NAME = 'reward_conversion_quest';
 
 function quarantineConversion(
   payload: Record<string, unknown>,
