@@ -27,9 +27,13 @@ function makeService() {
   };
 
   const jwtService = {
-    sign: jest.fn().mockImplementation((payload: { typ?: string }) =>
-      payload?.typ === 'refresh' ? 'signed.refresh.token' : 'signed.jwt.token',
-    ),
+    sign: jest
+      .fn()
+      .mockImplementation((payload: { typ?: string }) =>
+        payload?.typ === 'refresh'
+          ? 'signed.refresh.token'
+          : 'signed.jwt.token',
+      ),
     verify: jest.fn(),
   };
 
