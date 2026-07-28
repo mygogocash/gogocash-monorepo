@@ -44,8 +44,6 @@ export type PartnerEventOutcome = (typeof PARTNER_EVENT_OUTCOMES)[number];
 
 export const PARTNER_ACTION_SOURCE_TYPE = 'partner_action' as const;
 
-export type PartnerActionSourceType = typeof PARTNER_ACTION_SOURCE_TYPE;
-
 export const MINIPAY_PARTNER_KEY = 'minipay' as const;
 
 export type PartnerIdentityPrimary =

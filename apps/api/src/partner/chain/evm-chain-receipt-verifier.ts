@@ -44,7 +44,7 @@ export interface CeloRpcProviderFactory {
  * rather than kept as a singleton so a transient RPC hiccup is not
  * cached between verifications.
  */
-export class DefaultCeloRpcProviderFactory implements CeloRpcProviderFactory {
+class DefaultCeloRpcProviderFactory implements CeloRpcProviderFactory {
   create(): CeloRpcProvider {
     const url = String(process.env.RPC_URL_CELO ?? '').trim();
     if (!url) {

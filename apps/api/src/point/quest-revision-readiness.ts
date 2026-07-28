@@ -150,7 +150,7 @@ function hasValidTask(task: Record<string, unknown>): boolean {
  * distribution cron mints against it. Extracted so the preflight and any
  * future partner-side tooling agree on the same constant.
  */
-export const PARTNER_REWARD_DISTRIBUTION_SAFETY_DAYS = 7;
+const PARTNER_REWARD_DISTRIBUTION_SAFETY_DAYS = 7;
 
 /**
  * Pure helper — evaluates whether a draft's reward-distribution settings

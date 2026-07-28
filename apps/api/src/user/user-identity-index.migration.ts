@@ -1,7 +1,5 @@
 import { USER_IDENTITY_UNIQUE_INDEX } from './schemas/user-identity.schema';
 
-export { USER_IDENTITY_UNIQUE_INDEX };
-
 type IndexRow = {
   name?: string;
   key?: Record<string, number>;

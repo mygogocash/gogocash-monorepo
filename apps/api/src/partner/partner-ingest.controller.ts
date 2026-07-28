@@ -38,7 +38,7 @@ import {
  * redeploy. See knowledge/practice/security-baseline.md for the guard-
  * ordering rationale: auth THEN rate limit, not the other way around.
  */
-export const PARTNER_INGEST_RATE_LIMIT = {
+const PARTNER_INGEST_RATE_LIMIT = {
   windowMs: 60_000,
   max: 60,
   key: 'partner:ingest',

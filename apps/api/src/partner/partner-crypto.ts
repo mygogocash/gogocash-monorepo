@@ -144,7 +144,9 @@ export function isHmacEnvelopeAvailable(): boolean {
 export function encryptHmacSecret(plaintext: string): string {
   const kek = getKek();
   const iv = randomBytes(AES_IV_BYTES);
-  const cipher = createCipheriv('aes-256-gcm', kek, iv);
+  const cipher = createCipheriv('aes-256-gcm', kek, iv, {
+    authTagLength: AES_TAG_BYTES,
+  });
   const ciphertext = Buffer.concat([
     cipher.update(plaintext, 'utf8'),
     cipher.final(),
@@ -178,7 +180,9 @@ export function decryptHmacSecret(envelope: string): string {
       `Encrypted HMAC envelope tag must be ${AES_TAG_BYTES} bytes (got ${tag.length}).`,
     );
   }
-  const decipher = createDecipheriv('aes-256-gcm', kek, iv);
+  const decipher = createDecipheriv('aes-256-gcm', kek, iv, {
+    authTagLength: AES_TAG_BYTES,
+  });
   decipher.setAuthTag(tag);
   return Buffer.concat([
     decipher.update(ciphertext),
