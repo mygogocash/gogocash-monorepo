@@ -174,6 +174,10 @@ case "$endpoint" in
   *"/check-runs?"*) exec cat "${checksPath}" ;;
 ${pullCases}
   *"/pulls/42/reviews?"*) exec cat "${reviewsPath}" ;;
+  *"/collaborators/"*"/permission"*)
+    # release-readiness trusts admin/maintain Approves; fixture reviewer is admin.
+    exec printf '%s' '{"permission":"admin","user":{"login":"independent-reviewer"}}'
+    ;;
   *)
     echo "unexpected endpoint: $endpoint" >&2
     exit 2
