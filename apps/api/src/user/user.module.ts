@@ -19,6 +19,11 @@ import {
   QuestTaskActivity,
   QuestTaskActivitySchema,
 } from 'src/point/schemas/quest-task-activity.schema';
+import {
+  UserIdentity,
+  UserIdentitySchema,
+} from './schemas/user-identity.schema';
+import { UserIdentityService } from './user-identity.service';
 
 @Module({
   imports: [
@@ -27,12 +32,18 @@ import {
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },
       { name: MyCashbackClaimOtp.name, schema: MyCashbackClaimOtpSchema },
       { name: QuestTaskActivity.name, schema: QuestTaskActivitySchema },
+      { name: UserIdentity.name, schema: UserIdentitySchema },
     ]),
     MediaModule,
     EmailModule,
   ],
   controllers: [UserController],
-  providers: [UserService, JwtService, MyCashbackClaimService],
-  exports: [UserService],
+  providers: [
+    UserService,
+    JwtService,
+    MyCashbackClaimService,
+    UserIdentityService,
+  ],
+  exports: [UserService, UserIdentityService],
 })
 export class UserModule {}

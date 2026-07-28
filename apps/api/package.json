@@ -50,6 +50,7 @@
     "migrate:mycashback-link-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-mycashback-link-index.ts",
     "migrate:telegram-id-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-telegram-id-index.ts",
     "migrate:withdraw-method-identity-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-withdraw-method-index.ts",
+    "migrate:user-identity-index": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-user-identity-index.ts",
     "operate:quest-conversion-score": "node -r ./scripts/register-swc-runtime.cjs scripts/operate-quest-conversion-score.ts",
     "operate:quest-conversion-score:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/operate-quest-conversion-score.ts --dry-run",
     "reconcile:mycashback-companions": "node -r ./scripts/register-swc-runtime.cjs scripts/reconcile-legacy-mycashback-companions.ts",

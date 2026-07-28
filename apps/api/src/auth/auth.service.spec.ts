@@ -107,6 +107,7 @@ function makeService(
     userService?: Partial<Record<string, jest.Mock>>;
     config?: Record<string, string>;
     accountRegistration?: { registerVerified: jest.Mock };
+    userIdentityService?: Partial<Record<string, jest.Mock>>;
   } = {},
 ) {
   const userService = {
@@ -194,6 +195,18 @@ function makeService(
     })),
   };
 
+  // Phase 4 (#1060) dual-write hook. Default identity service is a spyable
+  // stub so any success path can assert whether `link` was called; tests can
+  // override with their own mock to inject failures.
+  const userIdentityService = {
+    link: jest.fn().mockResolvedValue({}),
+    release: jest.fn().mockResolvedValue(undefined),
+    findByProviderExternal: jest.fn().mockResolvedValue(null),
+    listForUser: jest.fn().mockResolvedValue([]),
+    dualWriteFromUserColumns: jest.fn().mockResolvedValue(undefined),
+    ...overrides.userIdentityService,
+  };
+
   const service = new AuthService(
     config as any,
     userService as any,
@@ -203,6 +216,7 @@ function makeService(
     telegramAuthReplayModel as any,
     mobileAuthHandoffModel as any,
     accountRegistration as any,
+    userIdentityService as any,
   );
 
   return {
@@ -214,6 +228,7 @@ function makeService(
     telegramAuthReplayModel,
     config,
     accountRegistration,
+    userIdentityService,
   };
 }
 
@@ -2398,6 +2413,107 @@ describe('AuthService', () => {
       );
       expect(userService.createFromFirebase).not.toHaveBeenCalled();
       expect(jwtService.sign).toHaveBeenCalled();
+    });
+
+    // #1060 Phase 4 dual-write. The mirror row must be written AFTER the
+    // account upsert so it always points at a committed user, and it must
+    // never fail a session that already passed SIWE.
+    it('signInMiniPaySiwe > given a new wallet > then it dual-writes a minipay identity with verified_by=siwe', async () => {
+      const created = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        address: ADDRESS.toLowerCase(),
+        provider: 'minipay',
+      });
+      const registerVerified = jest.fn().mockResolvedValue({
+        created: true,
+        user: created,
+      });
+      const { service, siweNonceModel, userIdentityService } = makeService({
+        accountRegistration: { registerVerified },
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({
+        nonce: 'abc123nonce',
+      });
+
+      await service.signInMiniPaySiwe({
+        address: ADDRESS,
+        age_attested: true,
+        message: freshSiweMessage(),
+        signature: '0x' + '1'.repeat(130),
+      } as any);
+
+      expect(userIdentityService.link).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: 'minipay',
+          external_user_id: ADDRESS.toLowerCase(),
+          verified_by: 'siwe',
+        }),
+      );
+    });
+
+    it('signInMiniPaySiwe > given an existing wallet > then it also dual-writes the identity mirror row', async () => {
+      const existing = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        address: ADDRESS.toLowerCase(),
+        provider: 'minipay',
+      });
+      const { service, siweNonceModel, userIdentityService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({
+        nonce: 'abc123nonce',
+      });
+
+      await service.signInMiniPaySiwe({
+        address: ADDRESS,
+        message: freshSiweMessage(),
+        signature: '0x' + '1'.repeat(130),
+      } as any);
+
+      expect(userIdentityService.link).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: 'minipay',
+          external_user_id: ADDRESS.toLowerCase(),
+          verified_by: 'siwe',
+        }),
+      );
+    });
+
+    it('signInMiniPaySiwe > given the dual-write fails > then the session still succeeds (mirror is best-effort)', async () => {
+      const existing = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        address: ADDRESS.toLowerCase(),
+        provider: 'minipay',
+      });
+      const linkFailure = jest
+        .fn()
+        .mockRejectedValue(new Error('mirror down'));
+      const { service, siweNonceModel } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+        userIdentityService: { link: linkFailure },
+      });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({
+        nonce: 'abc123nonce',
+      });
+
+      await expect(
+        service.signInMiniPaySiwe({
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        } as any),
+      ).resolves.toMatchObject({ auth_flow: 'login', user: existing });
+      expect(linkFailure).toHaveBeenCalled();
     });
   });
 

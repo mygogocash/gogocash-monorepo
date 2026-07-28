@@ -6,6 +6,7 @@ import {
   Injectable,
   InternalServerErrorException,
   Logger,
+  Optional,
   ServiceUnavailableException,
   UnauthorizedException,
   BadRequestException,
@@ -44,6 +45,7 @@ import {
   MobileAuthHandoffDocument,
 } from './schemas/mobile-auth-handoff.schema';
 import { UserDocument } from 'src/user/schemas/user.schema';
+import { UserIdentityService } from 'src/user/user-identity.service';
 import { toIso2Server } from 'src/utils/country';
 import { AccountRegistrationService } from 'src/quest-task-engine/account-registration.service';
 import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
@@ -120,6 +122,14 @@ export class AuthService {
     @InjectModel(MobileAuthHandoff.name)
     private mobileAuthHandoffModel: Model<MobileAuthHandoffDocument>,
     private readonly accountRegistration: AccountRegistrationService,
+    // `user_identities` dual-write (#1060 Phase 4). Optional so the existing
+    // `new AuthService(...)` unit-test constructors still compile — the DI
+    // container always provides it in production because UserModule exports it.
+    // When absent, dual-write is a no-op and column-authoritative reads keep
+    // working; when present, it mirrors the MiniPay signature success into the
+    // identity registry.
+    @Optional()
+    private readonly userIdentityService?: UserIdentityService,
   ) {}
 
   async signIn(payload: SignInDto): Promise<never> {
@@ -1549,6 +1559,27 @@ export class AuthService {
       }
       user = registered;
       isNewUser = registration.created;
+    }
+
+    // #1060 Phase 4 dual-write. `User.address` remains authoritative for reads;
+    // this mirror row is the future join key downstream services (partner
+    // program, sybil scoring) will point at. Runs AFTER the user upsert so the
+    // link always points at a committed account, and swallows failures because
+    // a stale mirror never invalidates a signature that already passed SIWE —
+    // the backfill reconciles missing rows.
+    if (this.userIdentityService) {
+      try {
+        await this.userIdentityService.link({
+          user_id: user._id,
+          provider: 'minipay',
+          external_user_id: address.toLowerCase(),
+          verified_by: 'siwe',
+        });
+      } catch (error) {
+        this.logger.warn(
+          `MiniPay SIWE identity dual-write failed for user=${user._id.toString()}: ${(error as Error)?.message ?? 'unknown'}`,
+        );
+      }
     }
 
     const tokens = await this.issueSessionTokens({
