@@ -6,6 +6,7 @@ import {
   canonicalizeStoredQuestTask,
   QuestTaskProgressResponse,
 } from 'src/point/quest-task.contract';
+import { displayOnlyLedgerPrefix } from 'src/partner/partner-program.contract';
 import { assertSamePointLedgerEffect } from 'src/point/point-ledger-idempotency';
 import { Point } from 'src/point/schemas/point.schema';
 import { Quest, QuestDocument } from 'src/point/schemas/quest.schema';
@@ -70,6 +71,38 @@ export function questAwardIdentity(
   return refereeId
     ? `quest:${questId}:task:${taskKey}:referrer:${beneficiaryId}:referee:${refereeId}`
     : `quest:${questId}:task:${taskKey}:user:${beneficiaryId}`;
+}
+
+/**
+ * Progress delta for source_types that don't come through the affiliate
+ * conversion pipeline. Each of these events represents a single, atomic
+ * completion (registration = one referee onboarded; partner_action = one
+ * S2S event accepted), so the natural unit is +1.
+ *
+ * Kept as a named function so a future non-conversion source_type doesn't
+ * silently fall through to `0` and produce a phantom accepted event with
+ * no progress advance.
+ */
+export function deltaForNonConversionEvent(sourceType: string): number {
+  if (sourceType === 'account_registration') return 1;
+  if (sourceType === 'partner_action') return 1;
+  return 0;
+}
+
+/**
+ * Contribution snapshot for the non-conversion branch — see
+ * `deltaForNonConversionEvent`. Kept parallel so both facts about the event
+ * (delta + snapshot) live next to each other rather than being scattered
+ * across `applyEffect`.
+ */
+export function contributionSnapshotForNonConversionEvent(
+  sourceType: string,
+): Record<string, unknown> {
+  if (sourceType === 'account_registration') return { account_created: true };
+  if (sourceType === 'partner_action') {
+    return { partner_event_accepted: true };
+  }
+  return {};
 }
 
 function numeric(value: unknown): number {
@@ -304,6 +337,11 @@ type EffectContext = {
   target: number;
   sourceAggregateId: string;
   conversion?: ConversionEventPayload;
+  // #1060 Phase 8 — carried only for partner_action so applyEffect can pick
+  // between the rank-bearing `quest:` ledger namespace and the display-only
+  // `partnersoft:` namespace. See applyEffect for the actual routing.
+  partnerRankBearing?: boolean;
+  partnerKey?: string;
 };
 
 function canonicalTaskForQuest(
@@ -613,6 +651,42 @@ export class QuestTaskProgressService {
       };
     }
 
+    // #1060 Phase 8 — partner_action live path. This MUST land before the
+    // affiliate-only early return: a partner S2S event is not a conversion,
+    // and the source_type/source_event_id it carries (`partner_action` /
+    // `partner:<partner_key>:<event_id>:v<n>`) is what the ingest service
+    // put on the outbox.
+    if (sourceType === 'partner_action') {
+      if (task.task_type !== 'partner_action') return null;
+      const partnerKey = String(payload.partner_key ?? '').trim().toLowerCase();
+      const actionKey = String(payload.action_key ?? '').trim().toLowerCase();
+      if (!partnerKey || !actionKey) return null;
+      // (partner_key, action_key) is the composite match. A partner S2S event
+      // that names a different action_key must not mint another partner_action
+      // task on the same quest — that's how "click ≠ mint" stays honest.
+      if (task.partner_key !== partnerKey || task.action_key !== actionKey) {
+        return null;
+      }
+      const beneficiaryId = objectId(payload.user_id);
+      if (!beneficiaryId) return null;
+      // rank_bearing is authoritative from the outbox payload (ingest reads it
+      // from the frozen PartnerAction snapshot). We don't re-derive it from the
+      // partner registry here so a mid-flight registry edit can't retro-flip a
+      // display-only award onto the rank-bearing leaderboard. Missing/malformed
+      // → treat as display-only, which is the safer half of the split.
+      const rankBearing = payload.rank_bearing === true;
+      return {
+        quest,
+        task,
+        beneficiaryId,
+        scopeKey: `user:${beneficiaryId.toHexString()}`,
+        target: 1,
+        sourceAggregateId,
+        partnerRankBearing: rankBearing,
+        partnerKey,
+      };
+    }
+
     if (sourceType !== 'affiliate_conversion') return null;
     const conversion = payload as ConversionEventPayload;
     const current = conversion.current ?? {};
@@ -760,10 +834,15 @@ export class QuestTaskProgressService {
     const previousProgress = await this.progressModel.findOne(identity, null, {
       session,
     });
-    let delta = sourceType === 'account_registration' ? 1 : 0;
-    let contributionSnapshot: Record<string, unknown> = {
-      account_created: sourceType === 'account_registration',
-    };
+    // Non-conversion events (account_registration, partner_action) each move
+    // progress by exactly 1 unit per event — every downstream branch that used
+    // to hardcode `account_registration ? 1 : 0` needs partner_action here or
+    // an accepted partner event would insert a contribution with delta=0 and
+    // never advance the progress row (task_progress.current_value would stay
+    // at 0 → no completion → no ledger row = silent no-op on the money path).
+    let delta = deltaForNonConversionEvent(sourceType);
+    let contributionSnapshot: Record<string, unknown> =
+      contributionSnapshotForNonConversionEvent(sourceType);
     let activeValue = 0;
     let conversionIdentity: string | undefined;
 
@@ -949,12 +1028,23 @@ export class QuestTaskProgressService {
           ? rawCurrent
           : Math.min(1, rawCurrent);
     }
-    const awardIdentity = questAwardIdentity(
-      String(quest._id),
-      task.task_key,
-      beneficiaryId.toHexString(),
-      refereeId?.toHexString(),
-    );
+    // #1060 Phase 8 — leaderboard scans filter the ledger by the `quest:`
+    // prefix (see rankBearingLedgerPrefix). A display-only partner_action must
+    // NOT land under that prefix, or a partner-attested S2S event would sneak
+    // onto the rank-bearing leaderboard alongside on-chain confirmations.
+    // Route via displayOnlyLedgerPrefix(partnerKey) so those awards live in
+    // `partnersoft:` — same idempotency contract, different namespace.
+    const awardIdentity =
+      task.task_type === 'partner_action' &&
+      context.partnerRankBearing !== true &&
+      context.partnerKey
+        ? `${displayOnlyLedgerPrefix(context.partnerKey)}quest:${String(quest._id)}:task:${task.task_key}:user:${beneficiaryId.toHexString()}`
+        : questAwardIdentity(
+            String(quest._id),
+            task.task_key,
+            beneficiaryId.toHexString(),
+            refereeId?.toHexString(),
+          );
     let decision = transitionQuestProgress(previous, currentValue, {
       award_identity: awardIdentity,
       awards_points: task.task_type !== 'brand_purchase',
@@ -1165,7 +1255,9 @@ export class QuestTaskProgressService {
               ? task.target_thb_minor
               : task.task_type === 'brand_purchase'
                 ? 1
-                : (quest.reward_caps?.max_referrals_per_user ?? null);
+                : task.task_type === 'partner_action'
+                  ? 1
+                  : (quest.reward_caps?.max_referrals_per_user ?? null);
           return {
             task_key: task.task_key,
             task_type: task.task_type,
@@ -1186,11 +1278,24 @@ export class QuestTaskProgressService {
                 'not_started' | 'in_progress' | 'completed' | 'compensated',
               current,
               target,
+              // Kept as a discriminated string so the customer-app widget
+              // renders the "1 of 1" progress bar for partner_action tasks
+              // — same shape as friend_referral / brand_purchase completion
+              // bars. QuestTaskProgressResponse's `unit` field would ideally
+              // extend to 'partner_event'; leaving that for a follow-up so
+              // this diff stays surgical (mapper accepts it via
+              // parseProgressUnit → 'partner_event').
               unit: (task.task_type === 'spend_target'
                 ? 'thb_minor'
                 : task.task_type === 'friend_referral'
                   ? 'referral'
-                  : 'purchase') as 'purchase' | 'referral' | 'thb_minor',
+                  : task.task_type === 'partner_action'
+                    ? 'partner_event'
+                    : 'purchase') as
+                | 'purchase'
+                | 'referral'
+                | 'thb_minor'
+                | 'partner_event',
               completion_count: completed.length,
               completed_at: (() => {
                 const dates = completed

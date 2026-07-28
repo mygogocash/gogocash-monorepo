@@ -20,7 +20,14 @@ export const QUEST_TASK_TYPES = [
   'brand_purchase',
   'friend_referral',
   'spend_target',
+  'partner_action',
 ] as const;
+
+// Partner registry keys use the same pattern the partner ingest path enforces
+// on `partner_key` / `action_key`. Kept literal so the OpenAPI contract stays
+// stable across builds — the actual registry membership is validated at
+// publish preflight and again at ingest.
+const PARTNER_KEY_PATTERN = /^[a-z0-9][a-z0-9_-]*$/;
 
 export type QuestTaskType = (typeof QUEST_TASK_TYPES)[number];
 
@@ -109,10 +116,41 @@ export class SpendTargetQuestTaskDto extends BaseQuestTaskDto {
   target_thb_minor: number;
 }
 
+// Partner-attested action (#1060). Click ≠ mint: the customer opens the
+// partner via a whitelisted deeplink but the completion is only credited
+// when a partner S2S event arrives at POST /partner/v1/events with a matching
+// `partner_key` + `action_key`. Ledger source_type is `partner_action` and
+// source_event_id is `partner:<partner_key>:<event_id>:v<n>`, so a single
+// event never double-mints across quests.
+export class PartnerActionQuestTaskDto extends BaseQuestTaskDto {
+  @ApiProperty({ enum: ['partner_action'] })
+  @IsIn(['partner_action'])
+  declare task_type: 'partner_action';
+
+  @ApiProperty({ example: 'minipay', maxLength: 64 })
+  @IsString()
+  @MaxLength(64)
+  @Matches(PARTNER_KEY_PATTERN, {
+    message:
+      'partner_key must match /^[a-z0-9][a-z0-9_-]*$/ (registered PartnerAppConfig.partner_key).',
+  })
+  partner_key: string;
+
+  @ApiProperty({ example: 'signup', maxLength: 64 })
+  @IsString()
+  @MaxLength(64)
+  @Matches(PARTNER_KEY_PATTERN, {
+    message:
+      'action_key must match /^[a-z0-9][a-z0-9_-]*$/ (registered PartnerAction.action_key).',
+  })
+  action_key: string;
+}
+
 export type QuestTaskDto =
   | BrandPurchaseQuestTaskDto
   | FriendReferralQuestTaskDto
-  | SpendTargetQuestTaskDto;
+  | SpendTargetQuestTaskDto
+  | PartnerActionQuestTaskDto;
 
 export class QuestAudienceBaseDto {
   @ApiProperty({ enum: ['all', 'membership_tiers'] })
@@ -207,6 +245,7 @@ export class UpdateQuestTasksDto {
         { $ref: '#/components/schemas/BrandPurchaseQuestTaskDto' },
         { $ref: '#/components/schemas/FriendReferralQuestTaskDto' },
         { $ref: '#/components/schemas/SpendTargetQuestTaskDto' },
+        { $ref: '#/components/schemas/PartnerActionQuestTaskDto' },
       ],
     },
   })
@@ -220,6 +259,7 @@ export class UpdateQuestTasksDto {
         { name: 'brand_purchase', value: BrandPurchaseQuestTaskDto },
         { name: 'friend_referral', value: FriendReferralQuestTaskDto },
         { name: 'spend_target', value: SpendTargetQuestTaskDto },
+        { name: 'partner_action', value: PartnerActionQuestTaskDto },
       ],
     },
   })

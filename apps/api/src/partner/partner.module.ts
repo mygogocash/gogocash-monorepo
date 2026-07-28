@@ -6,6 +6,11 @@ import { AuthModule } from 'src/auth/auth.module';
 import { UserModule } from 'src/user/user.module';
 import { PARTNER_REATTRIBUTOR } from 'src/user/partner-reattributor.port';
 
+import {
+  QuestOutbox,
+  QuestOutboxSchema,
+} from 'src/quest-task-engine/schemas/quest-outbox.schema';
+
 import { CELO_ACTION_VERIFIER } from './chain/celo-action-verifier';
 import { EvmChainReceiptVerifier } from './chain/evm-chain-receipt-verifier';
 import { PartnerAdminController } from './partner.admin.controller';
@@ -84,6 +89,15 @@ import {
       {
         name: PartnerChainClaim.name,
         schema: PartnerChainClaimSchema,
+      },
+      // #1060 Phase 8 — accepted LIVE partner events emit a QuestOutbox row
+      // so the quest-task engine can process them idempotently. Declaring
+      // the model here (rather than importing QuestTaskEngineModule) keeps
+      // the dependency graph shallow and avoids a partner→quest→partner
+      // cycle if quest wiring ever imports partner services back.
+      {
+        name: QuestOutbox.name,
+        schema: QuestOutboxSchema,
       },
     ]),
   ],

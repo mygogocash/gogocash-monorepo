@@ -156,4 +156,58 @@ describe('quest task contract', () => {
       }),
     ).toBe(true);
   });
+
+  // #1060 Phase 8 — partner_action tasks must project `partner_key` AND
+  // `action_key` into the economic snapshot. Without both fields on the
+  // frozen source, `hasQuestTaskEconomicChange` returns false when admin
+  // swaps an action, and the frozen revision keeps live-scoring against
+  // the old action while the ingest path routes new events to the new key.
+  it('reports an economic change when partner_action.action_key rotates on the frozen source', () => {
+    const before = {
+      reward_model: 'task_v2' as const,
+      timezone: 'Asia/Bangkok' as const,
+      audience: { kind: 'all' as const },
+      reward_caps: { max_awards_per_user: 1, max_referrals_per_user: null },
+      tasks: [
+        {
+          task_key: 'task_partner_signup_1234',
+          task_type: 'partner_action' as const,
+          partner_key: 'minipay',
+          action_key: 'signup',
+          points: 50,
+          sort_order: 0,
+          enabled: true,
+        },
+      ],
+    };
+
+    // Wording-only edits must NOT bust the projection (mirrors the
+    // friend_referral guarantee above).
+    expect(
+      hasQuestTaskEconomicChange(before, {
+        ...before,
+        tasks: [{ ...before.tasks[0], wording_en: 'Sign up with MiniPay' } as never],
+      }),
+    ).toBe(false);
+
+    // action_key change (signup → ecosystem_interaction) must rebind. If this
+    // fires false, revisioned quests will silently keep awarding under the
+    // stale action_key while ingest routes new events to the new one.
+    expect(
+      hasQuestTaskEconomicChange(before, {
+        ...before,
+        tasks: [{ ...before.tasks[0], action_key: 'ecosystem_interaction' } as never],
+      }),
+    ).toBe(true);
+
+    // partner_key change (partner rebrand or misconfigured admin edit) is
+    // equally load-bearing: the ingest path key-namespaces receipts by
+    // partner_key.
+    expect(
+      hasQuestTaskEconomicChange(before, {
+        ...before,
+        tasks: [{ ...before.tasks[0], partner_key: 'not_minipay' } as never],
+      }),
+    ).toBe(true);
+  });
 });

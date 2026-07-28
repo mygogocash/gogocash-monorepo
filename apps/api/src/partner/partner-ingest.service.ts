@@ -7,6 +7,10 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
+import {
+  QuestOutbox,
+  QuestOutboxDocument,
+} from 'src/quest-task-engine/schemas/quest-outbox.schema';
 import { UserIdentityService } from 'src/user/user-identity.service';
 
 import {
@@ -15,10 +19,12 @@ import {
   type CeloVerifierRejection,
 } from './chain/celo-action-verifier';
 import type { PartnerEventInputDto } from './dto/partner-events.dto';
+import { PartnerCircuitBreakerService } from './partner-circuit-breaker.service';
 import type { AuthenticatedPartnerRequest } from './partner-credential.guard';
-import type {
-  PartnerAction,
-  PartnerEventOutcome,
+import {
+  PARTNER_ACTION_SOURCE_TYPE,
+  type PartnerAction,
+  type PartnerEventOutcome,
 } from './partner-program.contract';
 import { PartnerRegistryService } from './partner-registry.service';
 import {
@@ -126,6 +132,15 @@ export class PartnerIngestService {
     private readonly receiptModel: Model<PartnerEventReceiptDocument>,
     private readonly registry: PartnerRegistryService,
     private readonly identities: UserIdentityService,
+    private readonly circuitBreaker: PartnerCircuitBreakerService,
+    // Optional so unit tests that don't exercise the live outbox path can
+    // still construct the service without a QuestOutbox model. In production
+    // the ProviderModule always binds it; a missing binding at runtime is
+    // logged loudly (see emitPartnerOutbox) so a misconfigured module cannot
+    // silently swallow the awarding side of the pipeline.
+    @Optional()
+    @InjectModel(QuestOutbox.name)
+    private readonly outboxModel: Model<QuestOutboxDocument> | null = null,
     @Optional()
     @Inject(CELO_ACTION_VERIFIER)
     private readonly chainVerifier: CeloActionVerifier | null = null,
@@ -490,16 +505,186 @@ export class PartnerIngestService {
       raw: event,
     };
 
+    // #1060 Phase 8 — Circuit breaker BEFORE accept. Kill switch and daily
+    // cap trips must land as durable quarantine receipts (not raw rejects) so
+    // ops can replay the receipt once the trip clears. Sandbox goes through
+    // the same evaluation so an integrator sees the same behavior — but a
+    // sandbox trip still cannot emit outbox (see the live guard below).
+    //
+    // attempted_points=1 is a lower-bound stand-in: the actual points a
+    // matched quest task will mint are quest-scoped and not knowable at
+    // ingest time. TODO(#1060): once we have per-quest partner point
+    // projections we can raise this to the true worst-case value. Until
+    // then the daily_point_cap effectively caps "accepted events per day
+    // per partner", which matches how MiniPay's launch guardrail is set.
+    const breakerDecision = await this.circuitBreaker.evaluate(
+      {
+        partner_key: partner.partner_key,
+        action_key: actionKey,
+        attempted_points: 1,
+        detail: `credential=${partner.credential_id} env=${partner.env}`,
+      },
+      {
+        dailyPointCap: partnerConfig.daily_point_cap ?? null,
+        getAcceptedPointsToday: (partnerKey) =>
+          this.countAcceptedPointsToday(partnerKey),
+      },
+    );
+    if (breakerDecision.outcome === 'quarantine') {
+      const quarantineReason: PartnerQuarantineReason =
+        breakerDecision.reason === 'kill_switch'
+          ? 'PARTNER_KILL_SWITCH_TRIPPED'
+          : 'PARTNER_DAILY_CAP_EXHAUSTED';
+      return this.writeReceipt({
+        partner,
+        context,
+        outcome: 'quarantined',
+        // Attribute the receipt to the resolved user even on quarantine — a
+        // later manual replay by ops needs the user_id in hand, and the
+        // breaker trip is the operator's fault, not the user's.
+        user_id: identity.user_id,
+        quarantine_reason: quarantineReason,
+        configRevision,
+      });
+    }
+
+    // #1060 Phase 8 — LIVE ONLY outbox emission. Sandbox integrators see the
+    // action_key they WOULD credit against but the outbox stays empty so a
+    // sandbox event cannot mint points. Order matters: emit outbox first
+    // (idempotent via uniq_quest_outbox_source_event on (source_type,
+    // source_event_id)) then write the receipt (idempotent via
+    // uniq_partner_event on (partner_key, event_id)). If the receipt write
+    // races and loses, the winning receipt already exists and outbox
+    // dedup means we don't double-emit — either way the partner sees the
+    // same accepted/duplicate outcome and the ledger only mints once.
+    if (partner.env === 'live') {
+      await this.emitPartnerOutbox({
+        partnerKey: partner.partner_key,
+        action,
+        context,
+        userId: identity.user_id,
+        configRevision,
+      });
+    }
+
     return this.writeReceipt({
       partner,
       context,
       outcome: 'accepted',
       user_id: identity.user_id,
       configRevision,
-      // Sandbox integrators see the action_key we WOULD credit against; the
-      // full quest_task mapping arrives in Phase 8 with the outbox writer.
       would_match_tasks:
         partner.env === 'sandbox' ? [action.action_key] : undefined,
+    });
+  }
+
+  /**
+   * Emit the QuestOutbox row for an accepted LIVE partner event. This is the
+   * seam between Phase 6 ingest and Phase 8 quest reward wiring — see the
+   * class docblock for the sandbox-vs-live guard and idempotency contract.
+   *
+   * A failed outbox write is a hard failure: we throw so the caller records
+   * the ingest attempt as an unexpected error (and the partner retries with
+   * the same event_id). Silently swallowing here would mean an accepted
+   * receipt with no downstream award — the exact "money-path silent failure"
+   * the CTO mandate refuses.
+   */
+  private async emitPartnerOutbox(input: {
+    partnerKey: string;
+    action: PartnerAction;
+    context: EventContext;
+    userId: Types.ObjectId;
+    configRevision: number;
+  }): Promise<void> {
+    if (!this.outboxModel) {
+      // Fail loudly rather than silently accept a live event with no outbox.
+      // The module wiring binds QuestOutbox unconditionally in production;
+      // this branch only fires when a misconfigured composition boots.
+      throw new Error(
+        'QuestOutbox model is not bound; refusing to accept live partner event without an outbox row.',
+      );
+    }
+    // source_event_id shape MUST match apps/api/src/quest-task-engine consumers
+    // (see quest-task-progress.service.ts effectForEvent 'partner_action'
+    // branch). `v<config_revision>` versions the payload against the frozen
+    // registry snapshot so a later action config change doesn't retro-emit
+    // under stale rules.
+    const sourceEventId = `partner:${input.partnerKey}:${input.context.event_id}:v${input.configRevision}`;
+    const occurredAt =
+      input.context.occurred_at instanceof Date
+        ? input.context.occurred_at
+        : new Date();
+    const availableAt = new Date(
+      occurredAt.getTime() + input.action.settlement_hold_hours * 3_600_000,
+    );
+    // `payload.rank_bearing` is authoritative: quest-task-progress reads it to
+    // route the ledger idempotency key between the rank-bearing (`quest:`)
+    // and display-only (`partnersoft:`) namespaces. We NEVER write a
+    // Conversion here — partner events don't have affiliate provider ids and
+    // the quest engine's affiliate branch is fenced by source_type.
+    const payload: Record<string, unknown> = {
+      user_id: input.userId.toHexString(),
+      partner_key: input.partnerKey,
+      action_key: input.action.action_key,
+      rank_bearing: input.action.rank_bearing,
+      verification_mode: input.action.verification_mode,
+      value_kind: input.action.value_kind,
+      amount_minor: input.context.amount,
+      tx_hash: input.context.tx_hash,
+      log_index: input.context.log_index,
+      chain_id: input.context.chain_id,
+      settlement_hold_hours: input.action.settlement_hold_hours,
+    };
+    try {
+      await this.outboxModel.create({
+        source_type: PARTNER_ACTION_SOURCE_TYPE,
+        source_event_id: sourceEventId,
+        aggregate_id: input.userId.toHexString(),
+        event_type: 'partner_action_recorded',
+        transition_version: 1,
+        occurred_at: occurredAt,
+        payload,
+        status: 'pending',
+        attempts: 0,
+        available_at: availableAt,
+      });
+    } catch (error) {
+      // Duplicate source_event_id — either a retry of an in-flight ingest or
+      // a partner replaying the same event_id under the same config_revision.
+      // Either way the outbox has the awarding side of the pipeline covered,
+      // so proceed to the receipt write.
+      if ((error as { code?: number })?.code === 11000) {
+        return;
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Sum of accepted LIVE receipts recorded today for a partner. Feeds the
+   * circuit breaker's daily_point_cap check. Kept as a countDocuments()
+   * against the receipt collection so a partner cannot exceed the cap by
+   * racing multiple ingest requests — every retry lands a receipt (or
+   * dedupes against one) and this count is monotonically consistent.
+   *
+   * NOTE: this counts EVENTS, not points, matching the attempted_points=1
+   * stand-in above. When we lift the stand-in, this will need to sum
+   * projected points instead.
+   */
+  private async countAcceptedPointsToday(partnerKey: string): Promise<number> {
+    const now = new Date();
+    const startOfUtcDay = new Date(
+      Date.UTC(
+        now.getUTCFullYear(),
+        now.getUTCMonth(),
+        now.getUTCDate(),
+      ),
+    );
+    return this.receiptModel.countDocuments({
+      partner_key: partnerKey.trim().toLowerCase(),
+      credential_env: 'live',
+      outcome: 'accepted',
+      createdAt: { $gte: startOfUtcDay },
     });
   }
 

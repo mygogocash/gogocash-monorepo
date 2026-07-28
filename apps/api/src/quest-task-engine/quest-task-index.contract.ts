@@ -8,7 +8,34 @@ export type RequiredQuestTaskIndex = {
 
 export const QUEST_TASK_V2_CANONICAL_FENCE_ID = 'task-v2-source-config-v1';
 
-/** Every identity constraint used to make task-v2 effects exactly once. */
+/**
+ * Every identity constraint used to make task-v2 effects exactly once.
+ *
+ * ## Deploy order (partner_action Phase 8)
+ *
+ * The partner_action source_type flows through the exact same three fences
+ * as every other quest_task_engine event and therefore does NOT need a new
+ * required index. The relevant fences are:
+ *
+ *   1. `uniq_quest_outbox_source_event` on `quest_outbox`
+ *      — dedups a retried `partner:<key>:<event_id>:v<n>` at emit time.
+ *   2. `uniq_quest_contribution_transition` on `quest_task_contributions`
+ *      — a second attempt at the same source_type + aggregate_id + version
+ *        cannot double-credit progress.
+ *   3. `uniq_point_idempotency_key` on `points`
+ *      — the ledger row itself is idempotent under both `quest:*` and
+ *        `partnersoft:*` prefixes (see displayOnlyLedgerPrefix).
+ *
+ * Partner_event_receipts has its own uniqueness (`uniq_partner_event` on
+ * `(partner_key, event_id)`) declared in its schema; that is a Mongoose
+ * schema index, not a QUEST_TASK_V2 fence, because the receipt collection
+ * is owned by the partner module, not the quest-task engine.
+ *
+ * If you ever add a partner-scoped ranking index on `quest_task_progress`
+ * or `points`, add it below AND document how it composes with the
+ * `quest:` vs `partnersoft:` idempotency key prefixes so a display-only
+ * partner_action award can never land under a leaderboard-scoped scan.
+ */
 export const QUEST_TASK_V2_REQUIRED_INDEXES: ReadonlyArray<RequiredQuestTaskIndex> =
   [
     {

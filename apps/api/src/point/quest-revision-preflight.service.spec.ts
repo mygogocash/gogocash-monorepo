@@ -4,9 +4,14 @@ import { Types } from 'mongoose';
 
 import { Offer } from 'src/offer/schemas/offer.schema';
 
+import { PartnerRegistryService } from 'src/partner/partner-registry.service';
+
 import {
   QUEST_REVISION_NOT_DRAFT,
   QUEST_REVISION_OFFERS_UNAVAILABLE,
+  QUEST_REVISION_PARTNER_DISTRIBUTION_DELAY_INSUFFICIENT,
+  QUEST_REVISION_PARTNER_DISTRIBUTION_MODE_REQUIRED,
+  QUEST_REVISION_PARTNER_UNKNOWN,
   QUEST_REVISION_SOURCE_STALE,
   QUEST_REVISION_WINDOW_INVALID,
   QUEST_REVISION_WINDOW_OVERLAP,
@@ -25,6 +30,7 @@ describe('QuestRevisionPreflightService', () => {
   let service: QuestRevisionPreflightService;
   let questModel: { exists: jest.Mock };
   let offerModel: { find: jest.Mock };
+  let partnerRegistry: { getByKey: jest.Mock };
 
   const now = new Date('2099-07-01T00:00:00.000Z');
 
@@ -35,11 +41,15 @@ describe('QuestRevisionPreflightService', () => {
     offerModel = {
       find: jest.fn(),
     };
+    partnerRegistry = {
+      getByKey: jest.fn(),
+    };
     const module = await Test.createTestingModule({
       providers: [
         QuestRevisionPreflightService,
         { provide: getModelToken(Quest.name), useValue: questModel },
         { provide: getModelToken(Offer.name), useValue: offerModel },
+        { provide: PartnerRegistryService, useValue: partnerRegistry },
       ],
     }).compile();
     service = module.get(QuestRevisionPreflightService);
@@ -401,5 +411,187 @@ describe('QuestRevisionPreflightService', () => {
     await expect(service.evaluate(draft, now)).rejects.toThrow(
       'database unavailable',
     );
+  });
+
+  // #1060 Phase 8 — partner_action reward-distribution gate. The mandate is
+  // that any quest carrying a partner_action task must publish with
+  // `reward_distribution_mode='after_days'` AND a delay ≥ (max
+  // settlement_hold_hours in days) + 7. The block below pins each side of
+  // that check independently so a partial regression is visible.
+  describe('given a partner_action task in the draft', () => {
+    function partnerDraft(overrides: {
+      mode?: string;
+      delay?: number;
+      partner_key?: string;
+      action_key?: string;
+    }) {
+      const base = completeDraft();
+      return {
+        ...base,
+        tasks: [
+          {
+            task_type: 'partner_action',
+            partner_key: overrides.partner_key ?? 'minipay',
+            action_key: overrides.action_key ?? 'ecosystem_interaction',
+            enabled: true,
+          },
+        ],
+        reward_distribution_mode: overrides.mode ?? 'after_days',
+        reward_distribution_delay_days: overrides.delay ?? 8,
+      } as ReturnType<typeof completeDraft> & {
+        reward_distribution_mode: string;
+        reward_distribution_delay_days: number;
+      };
+    }
+
+    function stubLineageAndOverlap(draft: ReturnType<typeof partnerDraft>) {
+      questModel.exists
+        .mockResolvedValueOnce({ _id: draft.revision_of })
+        .mockResolvedValueOnce(null);
+      offerModel.find.mockReturnValue(query([]));
+    }
+
+    it('passes when mode=after_days and delay=8 covers a 24h settlement_hold + 7d safety pad', async () => {
+      const draft = partnerDraft({ mode: 'after_days', delay: 8 });
+      stubLineageAndOverlap(draft);
+      partnerRegistry.getByKey.mockResolvedValue({
+        partner_key: 'minipay',
+        actions: [
+          {
+            action_key: 'ecosystem_interaction',
+            settlement_hold_hours: 24,
+          },
+        ],
+      });
+
+      await expect(service.evaluate(draft, now)).resolves.toEqual({
+        checked: true,
+        blockers: [],
+      });
+      expect(partnerRegistry.getByKey).toHaveBeenCalledWith('minipay');
+    });
+
+    it('rejects a draft with reward_distribution_mode=campaign_end even when the delay would otherwise cover the hold', async () => {
+      // Mandatory Phase 8 test: publish preflight rejects partner task with
+      // mode=campaign_end. A campaign_end mode ignores delay entirely, so an
+      // accepted partner event whose settlement window lands after the
+      // campaign ends would mint under a stale (or worse, refunded) receipt.
+      const draft = partnerDraft({ mode: 'campaign_end', delay: 30 });
+      stubLineageAndOverlap(draft);
+      partnerRegistry.getByKey.mockResolvedValue({
+        partner_key: 'minipay',
+        actions: [
+          { action_key: 'ecosystem_interaction', settlement_hold_hours: 24 },
+        ],
+      });
+
+      const result = await service.evaluate(draft, now);
+      expect(result.blockers).toContain(
+        QUEST_REVISION_PARTNER_DISTRIBUTION_MODE_REQUIRED,
+      );
+    });
+
+    it('rejects an after_days draft when the delay is shorter than max(settlement_hold_days) + 7', async () => {
+      // 24h hold rounds up to 1 day; safety pad is 7; so minimum delay is 8.
+      // A 7-day delay is exactly one day short — the boundary condition
+      // ops will hit first when trying to shrink the payout window.
+      const draft = partnerDraft({ mode: 'after_days', delay: 7 });
+      stubLineageAndOverlap(draft);
+      partnerRegistry.getByKey.mockResolvedValue({
+        partner_key: 'minipay',
+        actions: [
+          { action_key: 'ecosystem_interaction', settlement_hold_hours: 24 },
+        ],
+      });
+
+      const result = await service.evaluate(draft, now);
+      expect(result.blockers).toContain(
+        QUEST_REVISION_PARTNER_DISTRIBUTION_DELAY_INSUFFICIENT,
+      );
+    });
+
+    it('takes the max settlement_hold across all referenced action_keys when the same partner_key appears more than once', async () => {
+      // Two partner_action tasks on the same partner: signup has 0h hold,
+      // ecosystem_interaction has 48h. The effective delay floor is
+      // ceil(48/24) + 7 = 9. Publishing at 8 must fail.
+      const base = completeDraft();
+      const draft = {
+        ...base,
+        tasks: [
+          {
+            task_type: 'partner_action',
+            partner_key: 'minipay',
+            action_key: 'signup',
+            enabled: true,
+          },
+          {
+            task_type: 'partner_action',
+            partner_key: 'minipay',
+            action_key: 'ecosystem_interaction',
+            enabled: true,
+          },
+        ],
+        reward_distribution_mode: 'after_days',
+        reward_distribution_delay_days: 8,
+      } as ReturnType<typeof completeDraft> & {
+        reward_distribution_mode: string;
+        reward_distribution_delay_days: number;
+      };
+      stubLineageAndOverlap(draft);
+      partnerRegistry.getByKey.mockResolvedValue({
+        partner_key: 'minipay',
+        actions: [
+          { action_key: 'signup', settlement_hold_hours: 0 },
+          { action_key: 'ecosystem_interaction', settlement_hold_hours: 48 },
+        ],
+      });
+
+      const result = await service.evaluate(draft, now);
+      expect(result.blockers).toContain(
+        QUEST_REVISION_PARTNER_DISTRIBUTION_DELAY_INSUFFICIENT,
+      );
+    });
+
+    it('refuses to publish when the partner_key is unknown to the registry rather than treating an unresolved hold as zero', async () => {
+      // Regression guard: an admin typing `min1pay` instead of `minipay` MUST
+      // NOT downgrade the settlement guard to 7 days by defaulting the hold
+      // to zero. Fail-closed is the only safe posture here — that's the
+      // whole point of the partner_action guard being on the money path.
+      const draft = partnerDraft({
+        mode: 'after_days',
+        delay: 999,
+        partner_key: 'min1pay',
+      });
+      stubLineageAndOverlap(draft);
+      partnerRegistry.getByKey.mockResolvedValue(null);
+
+      const result = await service.evaluate(draft, now);
+      expect(result.blockers).toContain(QUEST_REVISION_PARTNER_UNKNOWN);
+    });
+
+    it('does not consult the partner registry when the draft has no enabled partner_action tasks', async () => {
+      const base = completeDraft();
+      const offerId = base.tasks[0].offer;
+      const draft = {
+        ...base,
+        reward_distribution_mode: 'campaign_end',
+        reward_distribution_delay_days: 0,
+      };
+      questModel.exists
+        .mockResolvedValueOnce({ _id: draft.revision_of })
+        .mockResolvedValueOnce(null);
+      offerModel.find.mockReturnValue(
+        query([{ _id: offerId, offer_id: 10, merchant_id: 20 }]),
+      );
+
+      await expect(service.evaluate(draft, now)).resolves.toEqual({
+        checked: true,
+        blockers: [],
+      });
+      // A brand-only quest must NOT be forced into after_days mode — that
+      // guard only fires for drafts that actually carry a partner_action
+      // task, otherwise every existing offer-based quest would fail preflight.
+      expect(partnerRegistry.getByKey).not.toHaveBeenCalled();
+    });
   });
 });

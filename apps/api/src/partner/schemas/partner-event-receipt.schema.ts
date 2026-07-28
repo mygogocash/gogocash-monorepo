@@ -27,11 +27,20 @@ export const PARTNER_EVENT_RECEIPT_COLLECTION = 'partner_event_receipts';
  * `RATE_LIMITED_PER_USER` / `SETTLEMENT_HELD` are reserved for Phase 8; they
  * shape the enum now so a schema migration is not required when the ledger
  * path comes online.
+ *
+ * `PARTNER_KILL_SWITCH_TRIPPED` / `PARTNER_DAILY_CAP_EXHAUSTED` (Phase 8) are
+ * the two `PartnerCircuitBreakerService.evaluate()` verdicts we surface as
+ * receipts. Kill switch recovers when ops flips the env var; daily cap
+ * recovers at the next UTC-day rollover. Both are recorded on the receipt
+ * (with the durable breaker event id already logged in
+ * `partner_circuit_breaker_events`) so ops can pivot on either collection.
  */
 export const PARTNER_QUARANTINE_REASONS = [
   'PARTNER_IDENTITY_UNLINKED',
   'RATE_LIMITED_PER_USER',
   'SETTLEMENT_HELD',
+  'PARTNER_KILL_SWITCH_TRIPPED',
+  'PARTNER_DAILY_CAP_EXHAUSTED',
 ] as const;
 
 export type PartnerQuarantineReason =

@@ -10,7 +10,8 @@ export type QuestTaskCatalogTaskKind =
   | 'brand_purchase'
   | 'friend_referral'
   | 'spend_target'
-  | 'points_threshold_bonus';
+  | 'points_threshold_bonus'
+  | 'partner_action';
 
 export type QuestTaskCatalogTaskSource =
   'quest_task' | 'legacy_offer_fallback' | 'legacy_system_rule';
@@ -33,7 +34,17 @@ export type QuestTaskCatalogTarget =
       spend_scope: 'any_shop_via_ggc';
       target_thb_minor: number;
     }
-  | { kind: 'quest_points_threshold'; threshold_points: number };
+  | { kind: 'quest_points_threshold'; threshold_points: number }
+  | {
+      // partner_action tasks are minted by a partner S2S event, not by the
+      // click. The `required_events: 1` target keeps the customer-app widget
+      // rendering the same "1 of 1" completion bar the other single-event
+      // task kinds use.
+      kind: 'partner_action';
+      partner_key: string;
+      action_key: string;
+      required_events: 1;
+    };
 
 export type QuestTaskCatalogTask = {
   task_key: string;

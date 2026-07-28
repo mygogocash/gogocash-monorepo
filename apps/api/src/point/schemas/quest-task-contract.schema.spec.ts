@@ -12,10 +12,16 @@ describe('Quest task contract schema', () => {
   });
 
   it('stores discriminated task fields without requiring brand fields globally', () => {
+    // #1060 Phase 8 — partner_action was added as a first-class task_type. It
+    // MUST live on this enum (fail-closed on any unrecognized string in the
+    // canonicalizer) so a partner-authored task lands on the same schema
+    // fence as brand_purchase/friend_referral/spend_target — and never
+    // sneaks in under an ad-hoc string.
     expect(QuestTaskSchema.path('task_type')?.options.enum).toEqual([
       'brand_purchase',
       'friend_referral',
       'spend_target',
+      'partner_action',
     ]);
     expect(QuestTaskSchema.path('task_key')).toBeDefined();
     expect(QuestTaskSchema.path('points')).toBeDefined();

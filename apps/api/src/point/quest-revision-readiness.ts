@@ -12,6 +12,20 @@ export const QUEST_REVISION_OFFERS_UNAVAILABLE =
   'QUEST_REVISION_OFFERS_UNAVAILABLE';
 export const QUEST_REVISION_WINDOW_OVERLAP = 'QUEST_REVISION_WINDOW_OVERLAP';
 export const QUEST_REVISION_NOT_DRAFT = 'QUEST_REVISION_NOT_DRAFT';
+// #1060 Phase 8 — partner_action tasks force a delayed reward distribution so
+// the ledger never mints ahead of the partner's own settlement window. The
+// pair below is the "wrong mode" and "delay too short" split; the delta is
+// deliberately two codes so ops can distinguish "policy misconfig" (mode) from
+// "cutoff too tight" (delay) in a preflight receipt without parsing free-text.
+export const QUEST_REVISION_PARTNER_DISTRIBUTION_MODE_REQUIRED =
+  'QUEST_REVISION_PARTNER_DISTRIBUTION_MODE_REQUIRED';
+export const QUEST_REVISION_PARTNER_DISTRIBUTION_DELAY_INSUFFICIENT =
+  'QUEST_REVISION_PARTNER_DISTRIBUTION_DELAY_INSUFFICIENT';
+// A partner_action task on a draft that names a partner_key the registry
+// does not know is a hard-fail rather than "treat as zero-hold and hope" —
+// otherwise a typo silently downgrades the settlement guard.
+export const QUEST_REVISION_PARTNER_UNKNOWN =
+  'QUEST_REVISION_PARTNER_UNKNOWN';
 export const QUEST_REVISION_TASKS_REQUIRED = 'QUEST_REVISION_TASKS_REQUIRED';
 export const QUEST_REVISION_TASKS_INVALID = 'QUEST_REVISION_TASKS_INVALID';
 export const QUEST_REVISION_REWARDS_REQUIRED =
@@ -109,7 +123,104 @@ function hasValidTask(task: Record<string, unknown>): boolean {
       target >= 1
     );
   }
+  if (task.task_type === 'partner_action') {
+    // Same pattern the ingest path (`partner_key`, `action_key`) and DTO enforce.
+    // Kept literal here so a snapshot with a manually-tampered key never survives
+    // the readiness check on the way to publish preflight (see
+    // `partnerActionPublishPreflightBlockers` for the settlement-delay guard).
+    const keyPattern = /^[a-z0-9][a-z0-9_-]*$/;
+    const partnerKey = String(task.partner_key ?? '').trim();
+    const actionKey = String(task.action_key ?? '').trim();
+    return (
+      partnerKey.length > 0 &&
+      partnerKey.length <= 64 &&
+      keyPattern.test(partnerKey) &&
+      actionKey.length > 0 &&
+      actionKey.length <= 64 &&
+      keyPattern.test(actionKey)
+    );
+  }
   return false;
+}
+
+/**
+ * Number of days of safety buffer we require on top of the longest
+ * settlement hold in a partner_action quest. Rationale: MiniPay's own
+ * clearing window can slip up to 24h, and we want at least a full week of
+ * headroom for ops to intercept a wrong-side receipt before the reward
+ * distribution cron mints against it. Extracted so the preflight and any
+ * future partner-side tooling agree on the same constant.
+ */
+export const PARTNER_REWARD_DISTRIBUTION_SAFETY_DAYS = 7;
+
+/**
+ * Pure helper — evaluates whether a draft's reward-distribution settings
+ * meet the partner-action gate. Split out of the preflight service so it
+ * can be exercised as a unit and reused by the admin-side dry-run when we
+ * introduce it. The `settlementHoldHoursByPartnerKey` map is the caller's
+ * responsibility: it should be built from the partner registry AT preflight
+ * time so a partner action's hold is read from the same source of truth
+ * the ingest path uses.
+ *
+ * Returns the specific blockers ('' if none). Consumers may push the codes
+ * into their own blockers array.
+ */
+export function partnerActionPublishPreflightBlockers(input: {
+  tasks: Array<Record<string, unknown>>;
+  rewardDistributionMode: unknown;
+  rewardDistributionDelayDays: unknown;
+  settlementHoldHoursByPartnerKey: Map<string, number>;
+}): string[] {
+  const blockers: string[] = [];
+  const enabledPartnerTasks = input.tasks.filter(
+    (task) =>
+      task &&
+      typeof task === 'object' &&
+      task.enabled !== false &&
+      task.task_type === 'partner_action',
+  );
+  if (enabledPartnerTasks.length === 0) return blockers;
+
+  // Any missing/unknown partner_key is a hard fail — otherwise a typo would
+  // silently drop the settlement guard for that task.
+  let sawUnknown = false;
+  let maxHoldHours = 0;
+  for (const task of enabledPartnerTasks) {
+    const partnerKey = String(task.partner_key ?? '').trim().toLowerCase();
+    if (!partnerKey) {
+      sawUnknown = true;
+      continue;
+    }
+    const hold = input.settlementHoldHoursByPartnerKey.get(partnerKey);
+    if (hold === undefined) {
+      sawUnknown = true;
+      continue;
+    }
+    if (Number.isFinite(hold) && hold > maxHoldHours) {
+      maxHoldHours = hold;
+    }
+  }
+  if (sawUnknown) {
+    blockers.push(QUEST_REVISION_PARTNER_UNKNOWN);
+  }
+
+  if (input.rewardDistributionMode !== 'after_days') {
+    blockers.push(QUEST_REVISION_PARTNER_DISTRIBUTION_MODE_REQUIRED);
+  }
+
+  const delayDays = Number(input.rewardDistributionDelayDays);
+  // Convert settlement hold hours to whole days, rounding UP so a 25h hold
+  // still requires 2 days of settlement before the +7 safety pad kicks in.
+  const holdDays = Math.ceil(maxHoldHours / 24);
+  const requiredDelayDays = holdDays + PARTNER_REWARD_DISTRIBUTION_SAFETY_DAYS;
+  if (
+    !Number.isFinite(delayDays) ||
+    !Number.isSafeInteger(delayDays) ||
+    delayDays < requiredDelayDays
+  ) {
+    blockers.push(QUEST_REVISION_PARTNER_DISTRIBUTION_DELAY_INSUFFICIENT);
+  }
+  return blockers;
 }
 
 function hasValidRewards(rewards: Array<Record<string, unknown>>): boolean {

@@ -58,6 +58,13 @@ import {
 import { QuestTaskInsightsService } from './quest-task-insights.service';
 import { QuestTaskInsightsController } from './quest-task-insights.controller';
 import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-provisional-score.module';
+// #1060 Phase 8 — the preflight service consults PartnerRegistryService to
+// resolve settlement_hold_hours per (partner_key, action_key) so publish is
+// blocked when the draft's reward_distribution_delay_days can't cover the
+// partner's own clearing window plus a 7-day safety pad. Injection is strict
+// (no @Optional()) so a future composition that drops this import trips DI
+// at boot rather than silently downgrading the money-path partner guard.
+import { PartnerModule } from 'src/partner/partner.module';
 
 @Module({
   imports: [
@@ -66,6 +73,7 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
     MediaModule,
     QuestTaskEngineModule,
     QuestProvisionalScoreModule,
+    PartnerModule,
     // The point TasksService cron dispatches cashback/referral notifications;
     // without this import Nest fails bootstrap with UnknownDependenciesException
     // (i.e. a failed deploy health check, not a local error).

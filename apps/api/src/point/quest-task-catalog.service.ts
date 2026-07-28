@@ -222,10 +222,34 @@ function decodeCanonicalCatalogTask(
     };
   }
 
-  // Exhaustiveness fence: if a new QuestTaskType (e.g. the upcoming
-  // `partner_action` from #1060) is added to the union without a matching
-  // branch here, TypeScript refuses to compile — silently defaulting to
-  // spend_target would credit a partner-attested action as a spend target.
+  if (normalized.task_type === 'partner_action') {
+    // Same pattern as the DTO and the ingest path — reject anything that
+    // wouldn't round-trip through the partner registry so we don't render
+    // a broken task on the customer app.
+    const keyPattern = /^[a-z0-9][a-z0-9_-]*$/;
+    const partnerKey = String(normalized.partner_key ?? '').trim();
+    const actionKey = String(normalized.action_key ?? '').trim();
+    if (
+      !partnerKey ||
+      partnerKey.length > 64 ||
+      !keyPattern.test(partnerKey) ||
+      !actionKey ||
+      actionKey.length > 64 ||
+      !keyPattern.test(actionKey)
+    ) {
+      return invalidCatalogTask();
+    }
+    return {
+      ...base,
+      task_type: 'partner_action',
+      partner_key: partnerKey,
+      action_key: actionKey,
+    };
+  }
+
+  // Exhaustiveness fence: if a new QuestTaskType is added to the union without
+  // a matching branch here, TypeScript refuses to compile — silently defaulting
+  // to spend_target would credit a partner-attested action as a spend target.
   const _exhaustive: never = normalized.task_type;
   void _exhaustive;
   return invalidCatalogTask();
@@ -448,6 +472,24 @@ export class QuestTaskCatalogService {
           kind: 'spend_thb_minor',
           spend_scope: task.spend_scope,
           target_thb_minor: Number(task.target_thb_minor),
+        },
+      };
+    }
+
+    if (task.task_type === 'partner_action') {
+      // Copy is deliberately neutral — the click ≠ mint distinction is the
+      // partner-app deep link's job to communicate, not the task widget's.
+      return {
+        ...base,
+        ...taskWording(task, {
+          en: 'Complete the partner action',
+          th: 'ทำภารกิจกับพาร์ตเนอร์ให้สำเร็จ',
+        }),
+        target: {
+          kind: 'partner_action',
+          partner_key: task.partner_key,
+          action_key: task.action_key,
+          required_events: 1,
         },
       };
     }

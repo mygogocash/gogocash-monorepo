@@ -16,9 +16,13 @@ export class QuestTask {
   @Prop({
     type: String,
     required: false,
-    enum: ['brand_purchase', 'friend_referral', 'spend_target'],
+    enum: ['brand_purchase', 'friend_referral', 'spend_target', 'partner_action'],
   })
-  task_type?: 'brand_purchase' | 'friend_referral' | 'spend_target';
+  task_type?:
+    | 'brand_purchase'
+    | 'friend_referral'
+    | 'spend_target'
+    | 'partner_action';
 
   @Prop({
     type: MongooseSchema.Types.ObjectId,
@@ -32,6 +36,17 @@ export class QuestTask {
 
   @Prop({ required: false })
   merchant_id?: number;
+
+  // partner_action only — registered PartnerAppConfig.partner_key.
+  // Not enumerated at the schema level because the registry is admin-managed;
+  // validation (pattern + registry membership) happens in publish preflight
+  // and the ingest path.
+  @Prop({ type: String, required: false, maxlength: 64 })
+  partner_key?: string;
+
+  // partner_action only — the PartnerAction.action_key on that partner.
+  @Prop({ type: String, required: false, maxlength: 64 })
+  action_key?: string;
 
   /**
    * Internal revision-recovery marker. A frozen source can reference an Offer

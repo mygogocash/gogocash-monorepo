@@ -2,8 +2,10 @@ import { Types } from 'mongoose';
 
 import {
   contributionFromConversion,
+  contributionSnapshotForNonConversionEvent,
   conversionTransitionPolicy,
   customerOffer,
+  deltaForNonConversionEvent,
   matchesBrandPurchaseTask,
   memoizeQuestFxRateProviderForEvent,
   membershipQualifiesAt,
@@ -157,6 +159,39 @@ describe('QuestTaskProgressService pure contracts', () => {
     expect(questAwardIdentity('q1', 'task_ref', 'referrer', 'referee')).toBe(
       'quest:q1:task:task_ref:referrer:referrer:referee:referee',
     );
+  });
+
+  // #1060 Phase 8 — non-conversion delta helpers. These two functions replace
+  // an inline `sourceType === 'account_registration' ? 1 : 0` ternary in
+  // applyEffect. The regression they exist to prevent: adding a new
+  // non-conversion source_type (partner_action) and silently getting 0 progress
+  // because the ternary wasn't updated. The tests below pin the mapping so
+  // any drift is a compile-time signal (via the exhaustiveness fence in the
+  // service) followed by an actual assertion here.
+  describe('non-conversion event delta and snapshot helpers', () => {
+    it('advances quest progress by +1 for a partner_action event', () => {
+      expect(deltaForNonConversionEvent('partner_action')).toBe(1);
+      expect(contributionSnapshotForNonConversionEvent('partner_action')).toEqual(
+        { partner_event_accepted: true },
+      );
+    });
+
+    it('advances quest progress by +1 for an account_registration event (parity guard)', () => {
+      // Kept as a live assertion — if this ever drifts to 0, the referral
+      // flow regresses invisibly, exactly the failure mode Phase 8 is
+      // defending against for partner_action.
+      expect(deltaForNonConversionEvent('account_registration')).toBe(1);
+      expect(
+        contributionSnapshotForNonConversionEvent('account_registration'),
+      ).toEqual({ account_created: true });
+    });
+
+    it('returns 0 delta and an empty snapshot for an unknown source_type so an unrelated event never accidentally credits', () => {
+      expect(deltaForNonConversionEvent('some_new_source' as never)).toBe(0);
+      expect(
+        contributionSnapshotForNonConversionEvent('some_new_source' as never),
+      ).toEqual({});
+    });
   });
 
   it('persists THB minor-unit normalization with immutable quote evidence', async () => {

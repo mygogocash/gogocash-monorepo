@@ -11,7 +11,10 @@ export const QUEST_TASK_STATE_INSPECTOR_UNAVAILABLE =
 
 export type QuestRewardModel = 'legacy_v1' | 'task_v2';
 export type QuestTaskType =
-  'brand_purchase' | 'friend_referral' | 'spend_target';
+  | 'brand_purchase'
+  | 'friend_referral'
+  | 'spend_target'
+  | 'partner_action';
 export type QuestAudience =
   { kind: 'all' } | { kind: 'membership_tiers'; tier_ids: string[] };
 
@@ -85,10 +88,17 @@ export type CanonicalSpendTargetTask = CanonicalQuestTaskBase & {
   target_thb_minor: number;
 };
 
+export type CanonicalPartnerActionTask = CanonicalQuestTaskBase & {
+  task_type: 'partner_action';
+  partner_key: string;
+  action_key: string;
+};
+
 export type CanonicalQuestTask =
   | CanonicalBrandPurchaseTask
   | CanonicalFriendReferralTask
-  | CanonicalSpendTargetTask;
+  | CanonicalSpendTargetTask
+  | CanonicalPartnerActionTask;
 
 export type QuestTaskProgressState =
   'not_started' | 'in_progress' | 'completed' | 'compensated';
@@ -120,7 +130,7 @@ export type QuestTaskProgressResponse = {
       cap_reason: 'max_awards_per_user' | 'max_referrals_per_user' | null;
       current: number;
       target: number | null;
-      unit: 'purchase' | 'referral' | 'thb_minor';
+      unit: 'purchase' | 'referral' | 'thb_minor' | 'partner_event';
       completion_count: number;
       completed_at: string | null;
       award_epoch: number;
@@ -180,7 +190,8 @@ export function canonicalizeStoredQuestTask<T extends Record<string, unknown>>(
     taskType !== undefined &&
     taskType !== 'brand_purchase' &&
     taskType !== 'friend_referral' &&
-    taskType !== 'spend_target'
+    taskType !== 'spend_target' &&
+    taskType !== 'partner_action'
   ) {
     throw new Error(`Unknown quest task_type: ${String(taskType)}`);
   }
@@ -245,6 +256,18 @@ function taskEconomicProjection(task: Record<string, unknown>) {
   }
   if (taskType === 'friend_referral') {
     return { ...base, completion_rule: String(task.completion_rule ?? '') };
+  }
+  if (taskType === 'partner_action') {
+    // Both keys land in the economic projection so that hasQuestTaskEconomicChange
+    // returns true when either changes — same rebind guarantee brand_purchase
+    // gets from its `offer` identity. Without this, swapping `action_key` from
+    // `signup` to `first_transfer` would leave the frozen source live-scoring
+    // against the old action key.
+    return {
+      ...base,
+      partner_key: String(task.partner_key ?? ''),
+      action_key: String(task.action_key ?? ''),
+    };
   }
   return {
     ...base,

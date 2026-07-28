@@ -3,8 +3,10 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, QueryFilter, Types } from 'mongoose';
 
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { PartnerRegistryService } from 'src/partner/partner-registry.service';
 
 import {
+  partnerActionPublishPreflightBlockers,
   QUEST_REVISION_NOT_DRAFT,
   QUEST_REVISION_OFFERS_UNAVAILABLE,
   QUEST_REVISION_SOURCE_STALE,
@@ -28,6 +30,13 @@ type QuestRevisionSnapshot = {
   start_date?: unknown;
   end_date?: unknown;
   tasks?: unknown;
+  // #1060 Phase 8 — partner_action tasks require the reward distribution
+  // mode + delay to be set so the ledger cannot mint before the partner's
+  // own settlement window closes. Both fields already exist on the Quest
+  // schema; typing them as `unknown` here keeps the preflight service's
+  // shape-agnostic contract intact (see the coercers below).
+  reward_distribution_mode?: unknown;
+  reward_distribution_delay_days?: unknown;
 };
 type QuestRevisionTaskSnapshot = {
   enabled?: unknown;
@@ -36,6 +45,12 @@ type QuestRevisionTaskSnapshot = {
   offer_id?: unknown;
   merchant_id?: unknown;
   source_offer_remediation_required?: unknown;
+  // #1060 Phase 8 — partner_action tasks name a partner_key/action_key pair;
+  // the preflight resolves settlement_hold_hours per partner_key from the
+  // registry so the "delay ≥ hold + safety" gate is checked against the same
+  // source of truth the ingest path uses.
+  partner_key?: unknown;
+  action_key?: unknown;
 };
 type OfferIdentity = {
   _id?: unknown;
@@ -100,6 +115,12 @@ export class QuestRevisionPreflightService {
   constructor(
     @InjectModel(Quest.name) private readonly questModel: Model<Quest>,
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    // Strict injection: PartnerModule is imported by PointModule for the
+    // sole purpose of resolving PartnerRegistryService here. If a future
+    // composition drops the import, we WANT DI to fail loudly at boot —
+    // silently defaulting to "no registry" would downgrade the
+    // partner_action publish guard to a no-op on the money path.
+    private readonly partnerRegistry: PartnerRegistryService,
   ) {}
 
   async evaluate(
@@ -234,10 +255,97 @@ export class QuestRevisionPreflightService {
       blockers.push(QUEST_REVISION_WINDOW_OVERLAP);
     }
 
+    // #1060 Phase 8 — partner_action distribution guard. Only fires when the
+    // draft actually contains an enabled partner_action task; otherwise the
+    // registry lookup is a no-op. Resolving settlement holds through
+    // PartnerRegistryService (not a snapshot on the task) keeps the money
+    // path honest: a partner tightening or loosening its clearing window is
+    // reflected in preflight WITHOUT the admin needing to re-open the draft.
+    const enabledPartnerTasks = taskSnapshots.filter(
+      (task) => task.enabled !== false && task.task_type === 'partner_action',
+    );
+    if (enabledPartnerTasks.length > 0) {
+      const holdMap = await this.resolvePartnerSettlementHoldHours(
+        enabledPartnerTasks,
+      );
+      blockers.push(
+        ...partnerActionPublishPreflightBlockers({
+          tasks: taskSnapshots as Array<Record<string, unknown>>,
+          rewardDistributionMode: draft.reward_distribution_mode,
+          rewardDistributionDelayDays: draft.reward_distribution_delay_days,
+          settlementHoldHoursByPartnerKey: holdMap,
+        }),
+      );
+    }
+
     return {
       checked: true,
       blockers: [...new Set(blockers)],
     };
+  }
+
+  /**
+   * Build the partner_key → settlement_hold_hours map the preflight helper
+   * needs. Reads from the same PartnerRegistryService the ingest path uses
+   * so a partner cannot pass preflight against one settlement window then
+   * ingest under another. When the registry is not wired (unit-test setups
+   * that construct the preflight without PartnerModule), or a partner_key
+   * cannot be resolved, we leave the key OUT of the map so the helper's
+   * QUEST_REVISION_PARTNER_UNKNOWN blocker fires and publish is refused —
+   * we never downgrade silently to zero.
+   */
+  private async resolvePartnerSettlementHoldHours(
+    partnerActionTasks: QuestRevisionTaskSnapshot[],
+  ): Promise<Map<string, number>> {
+    const map = new Map<string, number>();
+    const uniqueKeys = new Set<string>();
+    for (const task of partnerActionTasks) {
+      const key = String(task.partner_key ?? '').trim().toLowerCase();
+      if (key) uniqueKeys.add(key);
+    }
+    for (const partnerKey of uniqueKeys) {
+      try {
+        const config = await this.partnerRegistry.getByKey(partnerKey);
+        if (!config) continue;
+        // Only the actions actually named by the draft's tasks matter. A
+        // partner may declare many actions with different holds; taking the
+        // max across ALL of them would over-constrain unrelated tasks. We
+        // key by (partner_key, action_key) via a max over the referenced
+        // action_keys instead.
+        const referencedActionKeys = new Set<string>();
+        for (const task of partnerActionTasks) {
+          const partnerOnTask = String(task.partner_key ?? '')
+            .trim()
+            .toLowerCase();
+          if (partnerOnTask !== partnerKey) continue;
+          const actionKey = String(task.action_key ?? '').trim().toLowerCase();
+          if (actionKey) referencedActionKeys.add(actionKey);
+        }
+        let maxHold = 0;
+        let anyReferenced = false;
+        for (const action of config.actions ?? []) {
+          const actionKey = String(action.action_key ?? '')
+            .trim()
+            .toLowerCase();
+          if (!referencedActionKeys.has(actionKey)) continue;
+          anyReferenced = true;
+          const hold = Number(action.settlement_hold_hours ?? 0);
+          if (Number.isFinite(hold) && hold > maxHold) {
+            maxHold = hold;
+          }
+        }
+        // Only publish a hold entry if we actually resolved at least one of
+        // the referenced action_keys — otherwise QUEST_REVISION_PARTNER_UNKNOWN
+        // stays hot for a "partner exists but action_key is unknown" typo.
+        if (anyReferenced) {
+          map.set(partnerKey, maxHold);
+        }
+      } catch {
+        // Registry lookup failure for THIS partner leaves it out of the map;
+        // the helper's UNKNOWN branch fires and publish is refused.
+      }
+    }
+    return map;
   }
 
   private async findActiveApprovedOffers(
