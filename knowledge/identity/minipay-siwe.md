@@ -70,6 +70,67 @@ to `POST /point/quest-tasks/events` with `task_type = "partner_action"` — but
 this endpoint records views/clicks only and never touches the money path. See
 `apps/app/src/api/questTaskAnalytics.ts`.
 
+## Link and unlink (SIWE-bound)
+
+An authenticated member can attach a MiniPay wallet to an existing account
+without going through the sign-in flow, and can later detach it. Both routes
+live on `AuthController` and are guarded by `FirebaseAuthGuard` +
+`RateLimitGuard`:
+
+| Route | Purpose |
+| --- | --- |
+| `POST /auth/identities/minipay/link` | Verify a fresh SIWE proof (same message shape as sign-in), then insert a row in `user_identities` and mirror `User.address`. |
+| `DELETE /auth/identities/minipay` | Release the `user_identities` row and clear `User.address`. |
+
+The link route accepts the same `MiniPaySiweDto` fields as sign-in **minus**
+`age_attested` and `referral_id` (see `MiniPaySiweLinkDto`) — those only make
+sense during account creation. It refuses with `PARTNER_IDENTITY_TAKEN` when
+the wallet is already the active identity for a different member, and is
+idempotent when the caller already owns the wallet.
+
+The unlink route runs `evaluateMiniPayUnlink` from `social-link-policy.ts`
+before touching state. Two refusal codes matter:
+
+- `PARTNER_UNLINK_NOT_LINKED` — no wallet on the profile.
+- `PARTNER_UNLINK_LAST_METHOD` — the account signs in as
+ `id_firebase = "minipay:<addr>"` and no other credential (real Firebase,
+ verified phone, linked google/facebook/line/telegram) survives the unlink.
+ Clearing the wallet would leave the account with no way back in, and this
+ is a money account.
+
+Partner providers (`minipay`, and any future partner-linked identity) are
+deliberately **not** in `LINKABLE_SOCIAL_PROVIDERS` — that constant is the
+`can_sign_in` list for social identities. Partner linking uses its own
+SIWE-verified path so the same generic `POST /auth/link-social` machinery
+cannot be repurposed to bind a wallet without SIWE.
+
+## user_identities read canary
+
+`user_identities` starts as a passive mirror written by every MiniPay sign-in
+and link, with the `User.id_firebase` / `User.address` columns still
+authoritative for reads. The switchover is gated by an exact-string env flag:
+
+```
+USER_IDENTITIES_READ_PRIMARY=true # only 'true' is ON; anything else is OFF
+```
+
+When ON, `signInMiniPaySiwe` resolves the current owner of a wallet via
+`UserIdentityService.findByProviderExternal('minipay', address)` FIRST, and
+only falls back to the synthetic `id_firebase = "minipay:<addr>"` lookup if
+the registry row is missing. Writes stay dual either way — `User.address`
+and `User.id_firebase` are still populated by the sign-in and link paths, so
+the fallback works throughout the rollout.
+
+**Fast revert:** unset the variable (or set it to anything other than
+`'true'`) and restart the API service. Because writes stayed dual, the
+columns are still coherent and no reconciliation is required. This is the
+same fail-closed shape as `assertMiniPayEnabled` — a canary that quietly
+treats an empty string as "on" would let a misconfigured Railway service
+silently flip the primary read path.
+
+The canary lives in `apps/api/src/common/identity-read-flip.ts`
+(`isUserIdentitiesReadPrimary`).
+
 ## Related
 
 [auth-providers](./auth-providers.md),

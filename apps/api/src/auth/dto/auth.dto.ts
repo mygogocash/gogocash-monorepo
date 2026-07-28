@@ -289,6 +289,36 @@ export class MiniPaySiweDto {
   referral_id?: string;
 }
 
+/**
+ * MiniPay SIWE link payload — same message + signature shape as the sign-in
+ * DTO, minus the registration-only fields (`age_attested`, `referral_id`)
+ * which do not apply when the caller already has a session. See
+ * {@link file://../auth.service.ts | linkMiniPayIdentity} (#1060 Phase 11).
+ */
+export class MiniPaySiweLinkDto {
+  @ApiProperty({ example: '0x1234…40 hex chars total' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^0x[0-9a-fA-F]{40}$/, {
+    message: 'address must be a 0x-prefixed 40-char hex string',
+  })
+  address: string;
+
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(4096)
+  message: string;
+
+  @ApiProperty({ example: '0x…130 hex chars (65-byte ECDSA)' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^0x[0-9a-fA-F]{130}$/, {
+    message: 'signature must be a 0x-prefixed 130-char hex string',
+  })
+  signature: string;
+}
+
 export class LineAuthDto {
   @ApiProperty({ description: 'LINE User ID from LIFF' })
   @IsString()

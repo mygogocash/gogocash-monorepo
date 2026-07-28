@@ -28,6 +28,7 @@ import {
   LineAuthDto,
   LinkLineDto,
   MiniPaySiweDto,
+  MiniPaySiweLinkDto,
   MobileAuthCallbackDto,
   PhoneLoginEligibilityDto,
   RefreshTokenDto,
@@ -519,6 +520,39 @@ export class AuthController {
       throw new BadRequestException('Unknown sign-in method.');
     }
     return this.auth.unlinkSocialIdentity(id, normalized);
+  }
+
+  // ── MiniPay wallet link/unlink (partner identity) ─────────────────────────
+  //
+  // Sibling to the social link routes above, but on its own SIWE-verified
+  // path. MiniPay is a PARTNER provider (see LINKABLE_SOCIAL_PROVIDERS docstring)
+  // and its proof shape is EIP-4361, not a Firebase / provider access-token —
+  // routing it through the generic link paths would bypass the SIWE nonce and
+  // domain-binding checks. See #1060 Phase 11.
+
+  @Post('identities/minipay/link')
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: MiniPaySiweLinkDto })
+  @ApiOperation({ summary: 'Link a MiniPay wallet via SIWE' })
+  @ApiResponse({ status: 201, description: 'MiniPay wallet linked' })
+  async linkMiniPay(@Req() req: Request, @Body() body: MiniPaySiweLinkDto) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    return this.auth.linkMiniPayIdentity(id, body);
+  }
+
+  @Delete('identities/minipay')
+  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Unlink the MiniPay wallet' })
+  @ApiResponse({ status: 200, description: 'MiniPay wallet unlinked' })
+  async unlinkMiniPay(@Req() req: Request) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    return this.auth.unlinkMiniPayIdentity(id);
   }
 
   /**

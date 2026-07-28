@@ -17,12 +17,14 @@ import { UserService } from 'src/user/user.service';
 import {
   LineAuthDto,
   MiniPaySiweDto,
+  MiniPaySiweLinkDto,
   SignInDto,
   SignInFirebaseDto,
   TelegramAuthDto,
 } from './dto/auth.dto';
 import { ethers } from 'ethers';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
+import { isUserIdentitiesReadPrimary } from 'src/common/identity-read-flip';
 import { validateMiniPaySiweMessage } from './minipay-siwe-message';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
@@ -52,9 +54,11 @@ import { refereeQualifiesForReferralBonus } from 'src/quest-task-engine/referral
 import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
 import { verifyTelegramInitData } from './telegram-initdata';
 import {
+  evaluateMiniPayUnlink,
   evaluateSocialUnlink,
   firebaseSocialIdentityField,
   firebaseSocialProviderFromSignInProvider,
+  isMiniPayPrimaryAccount,
   listUsableSignInMethods,
   SOCIAL_IDENTITY_FIELDS,
   type LinkableSocialProvider,
@@ -1201,6 +1205,266 @@ export class AuthService {
     return { provider, unlinked: true, ...this.socialLinkSummary(updated) };
   }
 
+  // ── MiniPay (partner) identity link/unlink ────────────────────────────────
+  //
+  // Sibling to the social-identity path above, but on its own SIWE-verified
+  // route because MiniPay is a PARTNER provider (see LINKABLE_SOCIAL_PROVIDERS
+  // docstring in social-link-policy.ts). Adding it to the generic link paths
+  // would bypass the SIWE nonce + domain-binding checks that make wallet
+  // proofs replay-safe.
+
+  private async findMiniPayIdentityOwner(address: string) {
+    if (!this.userIdentityService) return null;
+    return this.userIdentityService.findByProviderExternal(
+      'minipay',
+      address.toLowerCase(),
+    );
+  }
+
+  private miniPayLinkSummary(user: UserDocument, hasIdentity: boolean) {
+    // Kept boolean-only to match the social link shape and to avoid leaking
+    // wallet address details in an envelope that gets rendered client-side.
+    const decision = evaluateMiniPayUnlink(
+      {
+        id_firebase: user.id_firebase,
+        provider: user.provider,
+        verified_phone_e164: user.verified_phone_e164,
+        id_google: user.id_google,
+        id_facebook: user.id_facebook,
+        id_line: user.id_line,
+        id_telegram: user.id_telegram,
+        address: user.address,
+      },
+      hasIdentity,
+    );
+    const walletPresent = hasIdentity || Boolean(user.address?.trim());
+    return {
+      linked: walletPresent,
+      is_primary_sign_in: isMiniPayPrimaryAccount({
+        id_firebase: user.id_firebase,
+      }),
+      can_unlink: decision.allowed,
+    };
+  }
+
+  /**
+   * Attach a MiniPay wallet to the authenticated account.
+   *
+   * The SIWE proof is exactly what `signInMiniPaySiwe` verifies: signature
+   * recovers the address, `Issued At` is fresh, the message's domain +
+   * chain_id match this environment, and the single-use nonce is consumed
+   * atomically. Only then is the wallet mirrored into `user_identities` (the
+   * source of truth downstream partner services join on) and — as a
+   * dual-write, per Phase 11 canary policy — reflected onto `User.address`.
+   *
+   * Refuses when the wallet is currently owned by a different member: the
+   * partial unique index on `user_identities.(provider, external_user_id)`
+   * arbitrates the race, but the check-first branch returns a nicer error
+   * for the common non-racing case.
+   */
+  async linkMiniPayIdentity(userId: string, payload: MiniPaySiweLinkDto) {
+    assertMiniPayEnabled();
+    if (!this.userIdentityService) {
+      // Fail loud: the identity registry is required for the money-path
+      // guarantees this endpoint promises. A silent no-op would create the
+      // impression the wallet was linked while partner ingestion still
+      // quarantines its events.
+      throw new ServiceUnavailableException(
+        'Wallet linking is not configured on this environment.',
+      );
+    }
+
+    const user = await this.requireLinkableUser(userId);
+    const { address, message, signature } = payload;
+
+    let recovered: string;
+    try {
+      recovered = ethers.verifyMessage(message, signature);
+    } catch {
+      throw new UnauthorizedException(
+        "We couldn't verify your wallet. Please reconnect your wallet and try again.",
+      );
+    }
+    if (recovered.toLowerCase() !== address.toLowerCase()) {
+      throw new UnauthorizedException('Signature does not match address');
+    }
+
+    const expectedDomains = (process.env.SIWE_EXPECTED_DOMAIN ?? '')
+      .split(',')
+      .map((entry) => entry.trim().toLowerCase())
+      .filter((entry) => entry.length > 0);
+    if (expectedDomains.length === 0) {
+      throw new ServiceUnavailableException(
+        'Wallet linking is not configured on this environment.',
+      );
+    }
+    const expectedChainId = Number(process.env.CHAIN_ID_WITHDRAW_CELO);
+    if (!Number.isSafeInteger(expectedChainId) || expectedChainId < 1) {
+      throw new ServiceUnavailableException(
+        'Wallet linking is not configured on this environment.',
+      );
+    }
+    const { nonce } = validateMiniPaySiweMessage({
+      address,
+      expectedChainId,
+      expectedDomains,
+      message,
+    });
+
+    // Single-use nonce burn, address-bound. Same primitives as the sign-in
+    // path so a nonce issued for wallet A cannot be replayed here to link
+    // wallet B onto the authenticated account.
+    const oldestAcceptedNonce = new Date(
+      Date.now() - SIWE_NONCE_TTL_SECONDS * 1000,
+    );
+    const consumed = await this.siweNonceModel.findOneAndDelete({
+      nonce,
+      address: address.toLowerCase(),
+      createdAt: { $gte: oldestAcceptedNonce },
+    });
+    if (!consumed) {
+      throw new UnauthorizedException('Your wallet sign-in request expired.');
+    }
+
+    const normalisedAddress = address.toLowerCase();
+
+    // Refuse takeover: if this wallet is already the active identity for
+    // another user, the DB unique index would refuse the insert; we check
+    // first so the common non-racing case returns a specific error rather
+    // than "duplicate key".
+    const existingOwner = await this.findMiniPayIdentityOwner(normalisedAddress);
+    if (existingOwner) {
+      if (String(existingOwner.user_id) === String(user._id)) {
+        // Idempotent: caller already owns this wallet. Refresh the mirror
+        // column and return the current shape.
+        if (user.address?.toLowerCase() !== normalisedAddress) {
+          const refreshed = (await this.userService.update(user._id, {
+            address: normalisedAddress,
+          })) as UserDocument | null;
+          if (refreshed) {
+            return {
+              already_linked: true,
+              ...this.miniPayLinkSummary(refreshed, true),
+            };
+          }
+        }
+        return {
+          already_linked: true,
+          ...this.miniPayLinkSummary(user, true),
+        };
+      }
+      throw new ConflictException({
+        code: 'PARTNER_IDENTITY_TAKEN',
+        message:
+          'This wallet is already linked to another GoGoCash member. Sign in with that account, or unlink it there first.',
+      });
+    }
+
+    try {
+      await this.userIdentityService.link({
+        user_id: user._id,
+        provider: 'minipay',
+        external_user_id: normalisedAddress,
+        verified_by: 'siwe',
+      });
+    } catch (error) {
+      if (error instanceof ConflictException) {
+        // Race lost to a concurrent link — same shape as the check above.
+        throw new ConflictException({
+          code: 'PARTNER_IDENTITY_TAKEN',
+          message:
+            'This wallet is already linked to another GoGoCash member. Sign in with that account, or unlink it there first.',
+        });
+      }
+      throw error;
+    }
+
+    // Dual-write to the column so column-authoritative readers (including
+    // the sign-in fallback when the canary is off) resolve the wallet
+    // without waiting for the read-primary flip.
+    const updated = (await this.userService.update(user._id, {
+      address: normalisedAddress,
+    })) as UserDocument | null;
+    const finalUser = updated ?? user;
+
+    return {
+      already_linked: false,
+      ...this.miniPayLinkSummary(finalUser, true),
+    };
+  }
+
+  /**
+   * Detach the MiniPay wallet from the authenticated account.
+   *
+   * Refuses if MiniPay is the only remaining way in — this is a money
+   * account, so a self-inflicted lockout is not an inconvenience, it is a
+   * support ticket. See {@link evaluateMiniPayUnlink}.
+   *
+   * On accept, releases the `user_identities` row (partial unique index
+   * frees the pair for future re-grant) and clears the `User.address`
+   * column so column-authoritative readers agree with the registry.
+   */
+  async unlinkMiniPayIdentity(userId: string) {
+    const user = await this.requireLinkableUser(userId);
+    const identity = await this.findMiniPayIdentityOwner(user.address ?? '');
+    const hasIdentity = Boolean(identity);
+
+    const decision = evaluateMiniPayUnlink(
+      {
+        id_firebase: user.id_firebase,
+        provider: user.provider,
+        verified_phone_e164: user.verified_phone_e164,
+        id_google: user.id_google,
+        id_facebook: user.id_facebook,
+        id_line: user.id_line,
+        id_telegram: user.id_telegram,
+        address: user.address,
+      },
+      hasIdentity,
+    );
+    if (!decision.allowed) {
+      if (decision.reason === 'not-linked') {
+        throw new BadRequestException({
+          code: 'PARTNER_UNLINK_NOT_LINKED',
+          message: 'No MiniPay wallet is linked to your profile.',
+        });
+      }
+      throw new ConflictException({
+        code: 'PARTNER_UNLINK_LAST_METHOD',
+        message:
+          'MiniPay is how this account signs in, so it cannot be unlinked. Add another sign-in method first, or contact support.',
+      });
+    }
+
+    if (this.userIdentityService && user.address) {
+      try {
+        await this.userIdentityService.release({
+          user_id: user._id,
+          provider: 'minipay',
+          external_user_id: user.address,
+        });
+      } catch (error) {
+        this.logger.warn(
+          `MiniPay unlink identity release failed for user=${user._id.toString()}: ${(error as Error)?.message ?? 'unknown'}`,
+        );
+      }
+    }
+
+    // Clear the column so column-authoritative readers stop resolving this
+    // wallet on the released account. This is safe because MiniPay-primary
+    // accounts are refused above by the last-method rule; only accounts
+    // with a real Firebase/social credential reach this line.
+    const updated = (await this.userService.update(user._id, {
+      address: '',
+    })) as UserDocument | null;
+    const finalUser = updated ?? user;
+
+    return {
+      unlinked: true,
+      ...this.miniPayLinkSummary(finalUser, false),
+    };
+  }
+
   async generateToken(payload: { userId: string; firebaseId: string }) {
     const jwtSecret = process.env.JWT_SECRET;
     const token = this.jwtService.sign(payload, {
@@ -1506,9 +1770,38 @@ export class AuthService {
     });
 
     const syntheticFirebaseId = `minipay:${address.toLowerCase()}`;
-    const existing = (await this.userService.findOne({
-      id_firebase: syntheticFirebaseId,
-    })) as UserDocument | null;
+    // Canary read-flip (#1060 Phase 11). When USER_IDENTITIES_READ_PRIMARY is
+    // exactly 'true', resolve the current owner via the identity registry
+    // FIRST, then fall back to the `id_firebase` column. Writes stay dual
+    // (see below), so unsetting the env var is a safe revert with no
+    // reconciliation. The fallback matters because a legacy account that
+    // predates the dual-write migration may still be reachable only through
+    // its `id_firebase` column.
+    let existing: UserDocument | null = null;
+    if (isUserIdentitiesReadPrimary() && this.userIdentityService) {
+      try {
+        const identity = await this.userIdentityService.findByProviderExternal(
+          'minipay',
+          address.toLowerCase(),
+        );
+        if (identity) {
+          existing = (await this.userService.findOne({
+            _id: identity.user_id,
+          })) as UserDocument | null;
+        }
+      } catch (error) {
+        // A `user_identities` lookup failure never blocks sign-in: the
+        // column-authoritative path below is still the source of truth.
+        this.logger.warn(
+          `MiniPay SIWE identity read canary failed: ${(error as Error)?.message ?? 'unknown'}`,
+        );
+      }
+    }
+    if (!existing) {
+      existing = (await this.userService.findOne({
+        id_firebase: syntheticFirebaseId,
+      })) as UserDocument | null;
+    }
     if (!existing) {
       assertAgeAttestedForRegistration(payload.age_attested);
     }

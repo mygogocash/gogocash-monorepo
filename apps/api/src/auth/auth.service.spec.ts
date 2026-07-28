@@ -2515,6 +2515,434 @@ describe('AuthService', () => {
       ).resolves.toMatchObject({ auth_flow: 'login', user: existing });
       expect(linkFailure).toHaveBeenCalled();
     });
+
+    // #1060 Phase 11 canary. Default OFF must keep column-authoritative
+    // resolution — flipping the primary read path silently would defeat the
+    // canary's whole point.
+    it('signInMiniPaySiwe > given USER_IDENTITIES_READ_PRIMARY is unset > then it does NOT query user_identities', async () => {
+      const existing = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        address: ADDRESS.toLowerCase(),
+      });
+      const { service, siweNonceModel, userIdentityService, userService } =
+        makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(existing),
+            update: jest.fn().mockResolvedValue(existing),
+          },
+        });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({
+        nonce: 'abc123nonce',
+      });
+
+      await service.signInMiniPaySiwe({
+        address: ADDRESS,
+        message: freshSiweMessage(),
+        signature: '0x' + '1'.repeat(130),
+      } as any);
+
+      expect(userIdentityService.findByProviderExternal).not.toHaveBeenCalled();
+      // Column-authoritative lookup ran.
+      expect(userService.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        }),
+      );
+    });
+
+    it("signInMiniPaySiwe > given USER_IDENTITIES_READ_PRIMARY='true' > then it resolves via user_identities and skips the column lookup", async () => {
+      process.env.USER_IDENTITIES_READ_PRIMARY = 'true';
+      try {
+        const existing = makeUser({
+          id_firebase: 'real-firebase-uid',
+          address: ADDRESS.toLowerCase(),
+        });
+        const identityOwner = { user_id: existing._id };
+        const findByProviderExternal = jest
+          .fn()
+          .mockResolvedValue(identityOwner);
+        const findOne = jest.fn().mockResolvedValue(existing);
+        const { service, siweNonceModel, userService } = makeService({
+          userService: {
+            findOne,
+            update: jest.fn().mockResolvedValue(existing),
+          },
+          userIdentityService: { findByProviderExternal },
+        });
+        verifyMessageMock.mockReturnValue(ADDRESS);
+        siweNonceModel.findOneAndDelete.mockResolvedValue({
+          nonce: 'abc123nonce',
+        });
+
+        await service.signInMiniPaySiwe({
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        } as any);
+
+        expect(findByProviderExternal).toHaveBeenCalledWith(
+          'minipay',
+          ADDRESS.toLowerCase(),
+        );
+        // The user was resolved by _id from the registry — the synthetic
+        // id_firebase lookup must not have run.
+        expect(userService.findOne).toHaveBeenCalledWith({
+          _id: existing._id,
+        });
+        expect(userService.findOne).not.toHaveBeenCalledWith(
+          expect.objectContaining({
+            id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+          }),
+        );
+      } finally {
+        delete process.env.USER_IDENTITIES_READ_PRIMARY;
+      }
+    });
+
+    it("signInMiniPaySiwe > given the canary is on but the identity row is missing > then it falls back to the id_firebase column", async () => {
+      process.env.USER_IDENTITIES_READ_PRIMARY = 'true';
+      try {
+        const existing = makeUser({
+          id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+          address: ADDRESS.toLowerCase(),
+        });
+        const findByProviderExternal = jest.fn().mockResolvedValue(null);
+        const findOne = jest
+          .fn()
+          .mockImplementation(
+            async (filter: Record<string, unknown>) =>
+              filter.id_firebase === `minipay:${ADDRESS.toLowerCase()}`
+                ? existing
+                : null,
+          );
+        const { service, siweNonceModel, userService } = makeService({
+          userService: {
+            findOne,
+            update: jest.fn().mockResolvedValue(existing),
+          },
+          userIdentityService: { findByProviderExternal },
+        });
+        verifyMessageMock.mockReturnValue(ADDRESS);
+        siweNonceModel.findOneAndDelete.mockResolvedValue({
+          nonce: 'abc123nonce',
+        });
+
+        const result = await service.signInMiniPaySiwe({
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        } as any);
+
+        expect(result.auth_flow).toBe('login');
+        expect(findByProviderExternal).toHaveBeenCalled();
+        expect(userService.findOne).toHaveBeenCalledWith(
+          expect.objectContaining({
+            id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+          }),
+        );
+      } finally {
+        delete process.env.USER_IDENTITIES_READ_PRIMARY;
+      }
+    });
+  });
+
+  // --- linkMiniPayIdentity (#1060 Phase 11) ---------------------------------
+  describe('linkMiniPayIdentity', () => {
+    const ADDRESS = '0x' + 'e'.repeat(40);
+
+    beforeEach(() => {
+      process.env.SIWE_EXPECTED_DOMAIN = 'example.com';
+    });
+
+    function freshSiweMessage(domain = 'example.com', address = ADDRESS) {
+      return [
+        `${domain} wants you to sign in with your Ethereum account:`,
+        address,
+        '',
+        'Sign in',
+        '',
+        `URI: https://${domain}`,
+        'Version: 1',
+        'Chain ID: 42220',
+        'Nonce: linknonce',
+        `Issued At: ${new Date().toISOString()}`,
+      ].join('\n');
+    }
+
+    it('linkMiniPayIdentity > given MINIPAY_ENABLED is unset > then it fails closed', async () => {
+      delete process.env.MINIPAY_ENABLED;
+      const { service } = makeService();
+
+      await expect(
+        service.linkMiniPayIdentity(USER_ID, {
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        }),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+
+    it('linkMiniPayIdentity > given a valid SIWE and no prior owner > then it links and dual-writes the address column', async () => {
+      const user = makeUser({ id_firebase: 'real-uid', provider: 'google.com' });
+      const updated = { ...user, address: ADDRESS.toLowerCase() };
+      const findByProviderExternal = jest.fn().mockResolvedValue(null);
+      const link = jest.fn().mockResolvedValue({});
+      const { service, siweNonceModel, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(user),
+          update: jest.fn().mockResolvedValue(updated),
+        },
+        userIdentityService: { findByProviderExternal, link },
+      });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({ nonce: 'linknonce' });
+
+      const result = await service.linkMiniPayIdentity(USER_ID, {
+        address: ADDRESS,
+        message: freshSiweMessage(),
+        signature: '0x' + '1'.repeat(130),
+      });
+
+      expect(result).toMatchObject({
+        already_linked: false,
+        linked: true,
+        can_unlink: true,
+      });
+      expect(link).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: 'minipay',
+          external_user_id: ADDRESS.toLowerCase(),
+          verified_by: 'siwe',
+        }),
+      );
+      // Column dual-write happens after the registry row lands.
+      expect(userService.update).toHaveBeenCalledWith(
+        user._id,
+        expect.objectContaining({ address: ADDRESS.toLowerCase() }),
+      );
+    });
+
+    it('linkMiniPayIdentity > given the wallet is already owned by another user > then it throws Conflict without burning the nonce', async () => {
+      const user = makeUser({ id_firebase: 'real-uid', provider: 'google.com' });
+      const findByProviderExternal = jest.fn().mockResolvedValue({
+        user_id: 'other-user-id-42',
+      });
+      const link = jest.fn();
+      const { service, siweNonceModel } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(user) },
+        userIdentityService: { findByProviderExternal, link },
+      });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({ nonce: 'linknonce' });
+
+      await expect(
+        service.linkMiniPayIdentity(USER_ID, {
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        }),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'PARTNER_IDENTITY_TAKEN' }),
+      });
+      expect(link).not.toHaveBeenCalled();
+    });
+
+    it('linkMiniPayIdentity > given the caller already owns the wallet > then it is idempotent (no fresh link write, no error)', async () => {
+      const user = makeUser({
+        id_firebase: 'real-uid',
+        provider: 'google.com',
+        address: ADDRESS.toLowerCase(),
+      });
+      const findByProviderExternal = jest
+        .fn()
+        .mockResolvedValue({ user_id: user._id });
+      const link = jest.fn();
+      const { service, siweNonceModel } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(user),
+          update: jest.fn().mockResolvedValue(user),
+        },
+        userIdentityService: { findByProviderExternal, link },
+      });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({ nonce: 'linknonce' });
+
+      const result = await service.linkMiniPayIdentity(USER_ID, {
+        address: ADDRESS,
+        message: freshSiweMessage(),
+        signature: '0x' + '1'.repeat(130),
+      });
+
+      expect(result).toMatchObject({ already_linked: true, linked: true });
+      expect(link).not.toHaveBeenCalled();
+    });
+
+    it('linkMiniPayIdentity > given the signature does not recover the claimed address > then it throws Unauthorized before consuming the nonce', async () => {
+      const { service, siweNonceModel } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(makeUser()),
+        },
+      });
+      verifyMessageMock.mockReturnValue('0x' + 'f'.repeat(40));
+
+      await expect(
+        service.linkMiniPayIdentity(USER_ID, {
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(siweNonceModel.findOneAndDelete).not.toHaveBeenCalled();
+    });
+
+    it('linkMiniPayIdentity > given no identity service is wired > then it fails closed', async () => {
+      // Absence is a deployment error, not a silent no-op — a caller must not
+      // be told "linked" while partner ingestion still quarantines everything.
+      const { service } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(makeUser()) },
+      });
+      // Rebuild without the identity service.
+      const bare = new AuthService(
+        { get: jest.fn(() => 'test-jwt-secret') } as any,
+        { findOne: jest.fn().mockResolvedValue(makeUser()) } as any,
+        { sign: jest.fn().mockReturnValue('t') } as any,
+        {} as any,
+        { create: jest.fn(), findOneAndDelete: jest.fn() } as any,
+        { findOneAndUpdate: jest.fn() } as any,
+        { create: jest.fn(), findOneAndDelete: jest.fn() } as any,
+        { registerVerified: jest.fn() } as any,
+        undefined,
+      );
+      void service;
+      await expect(
+        bare.linkMiniPayIdentity(USER_ID, {
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        }),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
+  // --- unlinkMiniPayIdentity (#1060 Phase 11) -------------------------------
+  describe('unlinkMiniPayIdentity', () => {
+    const ADDRESS = '0x' + 'd'.repeat(40);
+
+    it('unlinkMiniPayIdentity > given the user has no wallet > then it throws PARTNER_UNLINK_NOT_LINKED', async () => {
+      const user = makeUser({ id_firebase: 'real-uid', provider: 'google.com' });
+      const { service } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(user) },
+        userIdentityService: {
+          findByProviderExternal: jest.fn().mockResolvedValue(null),
+        },
+      });
+
+      await expect(service.unlinkMiniPayIdentity(USER_ID)).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'PARTNER_UNLINK_NOT_LINKED',
+        }),
+      });
+    });
+
+    // Lockout guard: a MiniPay-registered user with no other sign-in method
+    // MUST NOT be able to strip their wallet — the wallet IS their credential.
+    it('unlinkMiniPayIdentity > given MiniPay is the only sign-in method > then it throws PARTNER_UNLINK_LAST_METHOD', async () => {
+      const user = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        provider: 'minipay',
+        address: ADDRESS.toLowerCase(),
+      });
+      const release = jest.fn();
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(user),
+          update: jest.fn(),
+        },
+        userIdentityService: {
+          findByProviderExternal: jest
+            .fn()
+            .mockResolvedValue({ user_id: user._id }),
+          release,
+        },
+      });
+
+      await expect(service.unlinkMiniPayIdentity(USER_ID)).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'PARTNER_UNLINK_LAST_METHOD',
+        }),
+      });
+      // Guard runs BEFORE we touch state — no release, no address clear.
+      expect(release).not.toHaveBeenCalled();
+      expect(userService.update).not.toHaveBeenCalled();
+    });
+
+    it('unlinkMiniPayIdentity > given MiniPay-primary account with a linked google > then it releases the registry and clears the address column', async () => {
+      const user = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        provider: 'minipay',
+        address: ADDRESS.toLowerCase(),
+        // A linked google identity survives the unlink, so the lockout guard
+        // does not trip.
+        id_google: 'g-uid',
+      } as any);
+      const release = jest.fn().mockResolvedValue(undefined);
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(user),
+          update: jest.fn().mockResolvedValue({ ...user, address: '' }),
+        },
+        userIdentityService: {
+          findByProviderExternal: jest
+            .fn()
+            .mockResolvedValue({ user_id: user._id }),
+          release,
+        },
+      });
+
+      const result = await service.unlinkMiniPayIdentity(USER_ID);
+
+      expect(result).toMatchObject({ unlinked: true, linked: false });
+      expect(release).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: 'minipay',
+          external_user_id: ADDRESS.toLowerCase(),
+        }),
+      );
+      expect(userService.update).toHaveBeenCalledWith(
+        user._id,
+        expect.objectContaining({ address: '' }),
+      );
+    });
+
+    it('unlinkMiniPayIdentity > given a firebase-primary account with a linked wallet > then unlink succeeds', async () => {
+      const user = makeUser({
+        id_firebase: 'real-uid',
+        provider: 'google.com',
+        address: ADDRESS.toLowerCase(),
+      });
+      const release = jest.fn().mockResolvedValue(undefined);
+      const { service } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(user),
+          update: jest.fn().mockResolvedValue({ ...user, address: '' }),
+        },
+        userIdentityService: {
+          findByProviderExternal: jest
+            .fn()
+            .mockResolvedValue({ user_id: user._id }),
+          release,
+        },
+      });
+
+      await expect(service.unlinkMiniPayIdentity(USER_ID)).resolves.toMatchObject(
+        {
+          unlinked: true,
+          linked: false,
+        },
+      );
+      expect(release).toHaveBeenCalled();
+    });
   });
 
   // --- signInAi -------------------------------------------------------------

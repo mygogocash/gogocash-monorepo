@@ -7,6 +7,18 @@
  * without a database.
  */
 
+/**
+ * Providers whose identity can be linked to / unlinked from an existing
+ * account via the generic `POST /auth/link/*` + `DELETE /auth/link/:provider`
+ * routes.
+ *
+ * PARTNER providers (e.g. `minipay`) are deliberately NOT on this list. A
+ * MiniPay link mints partner-program attribution and needs its own SIWE
+ * verification flow — {@link file://./auth.service.ts | linkMiniPayIdentity}
+ * — rather than the Firebase-ID-token / access-token shape the social routes
+ * expect. Adding `'minipay'` here would route it into `attachSocialIdentity`
+ * and bypass the SIWE nonce + domain checks; see #1060 Phase 11.
+ */
 export const LINKABLE_SOCIAL_PROVIDERS = [
   'google',
   'facebook',
@@ -181,6 +193,78 @@ export function evaluateSocialUnlink(
     (method) => method !== provider,
   );
   if (remaining.length === 0) {
+    return { allowed: false, reason: 'last-method' };
+  }
+  return { allowed: true, reason: null };
+}
+
+// ── MiniPay (partner) unlink policy ─────────────────────────────────────────
+//
+// MiniPay is not a `LinkableSocialProvider` because it has its own SIWE
+// verification path and lives in {@link ./auth.service.ts | linkMiniPayIdentity}.
+// The unlink decision still shares the same lockout rule as the social
+// providers: if this is the only way the account can be signed into, refuse.
+//
+// The wallet counts as a sign-in method when it is the account's primary
+// credential — i.e. `id_firebase` is the synthetic `minipay:<addr>` filler
+// that {@link ./auth.service.ts | signInMiniPaySiwe} mints. Every other
+// registered method (real firebase uid, verified phone, linked social)
+// already flows through {@link listUsableSignInMethods}; those keep working
+// when the wallet is dropped.
+
+export type MiniPaySignInSnapshot = SignInMethodSnapshot & {
+  /** Present when the account has a MiniPay wallet linked via `User.address`. */
+  address?: string | null;
+};
+
+export type MiniPayUnlinkRefusalReason = 'not-linked' | 'last-method';
+
+export type MiniPayUnlinkDecision =
+  | { allowed: true; reason: null }
+  | { allowed: false; reason: MiniPayUnlinkRefusalReason };
+
+/**
+ * True when MiniPay is the account's primary sign-in credential — i.e. its
+ * `id_firebase` is the synthetic `minipay:<addr>` filler minted by
+ * `signInMiniPaySiwe`. Such an account can only sign back in via SIWE with
+ * the linked wallet, so the wallet counts as a usable sign-in method for the
+ * lockout guard.
+ */
+export function isMiniPayPrimaryAccount(
+  user: Pick<SignInMethodSnapshot, 'id_firebase'>,
+): boolean {
+  const value = user.id_firebase?.trim() ?? '';
+  return value.startsWith('minipay:');
+}
+
+/**
+ * Decide whether the caller may unlink MiniPay from `user`.
+ *
+ * `hasLinkedIdentity` reflects the presence of an active row in
+ * `user_identities` for `(provider='minipay', external_user_id=address)`.
+ * The column and the identity row are the two writes {@link ./auth.service.ts | linkMiniPayIdentity}
+ * emits, and either one existing is enough to say "there is something to
+ * unlink" — this keeps the guard honest even mid-migration, when a legacy
+ * account may have `User.address` set but no identity row yet.
+ *
+ * The last-method rule is deliberately the same shape as {@link evaluateSocialUnlink}:
+ * MiniPay-primary + no other methods = refuse, because clearing the wallet
+ * would leave the account with no way back in and this is a money account.
+ */
+export function evaluateMiniPayUnlink(
+  user: MiniPaySignInSnapshot,
+  hasLinkedIdentity: boolean,
+): MiniPayUnlinkDecision {
+  const walletPresent = hasLinkedIdentity || hasValue(user.address);
+  if (!walletPresent) {
+    return { allowed: false, reason: 'not-linked' };
+  }
+  const primary = isMiniPayPrimaryAccount(user);
+  // Other sign-in methods that would survive the unlink. `listUsableSignInMethods`
+  // already excludes the synthetic `minipay:` `id_firebase`, so counting its
+  // return value directly is the right thing.
+  const otherMethods = listUsableSignInMethods(user);
+  if (primary && otherMethods.length === 0) {
     return { allowed: false, reason: 'last-method' };
   }
   return { allowed: true, reason: null };

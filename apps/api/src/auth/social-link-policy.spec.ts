@@ -1,9 +1,12 @@
 import {
+  evaluateMiniPayUnlink,
   evaluateSocialUnlink,
   firebaseSocialIdentityField,
   firebaseSocialProviderFromSignInProvider,
+  isMiniPayPrimaryAccount,
   isPrimarySignInProvider,
   isSyntheticFirebaseId,
+  LINKABLE_SOCIAL_PROVIDERS,
   listUsableSignInMethods,
 } from './social-link-policy';
 
@@ -189,6 +192,134 @@ describe('social-link-policy', () => {
             verified_phone_e164: '+66812345678',
           },
           'line',
+        ),
+      ).toEqual({ allowed: true, reason: null });
+    });
+  });
+
+  // The partner-program identity (`minipay`) has its own SIWE-verified
+  // link/unlink route; adding it to the generic social list would bypass
+  // those checks. Guarding this constant with a red test means adding a
+  // provider here without also thinking about the SIWE path fails loud.
+  describe('LINKABLE_SOCIAL_PROVIDERS partner-provider exclusion', () => {
+    it('does not include minipay', () => {
+      expect(LINKABLE_SOCIAL_PROVIDERS).not.toContain('minipay');
+    });
+
+    it('only lists the four social sign-in methods', () => {
+      expect([...LINKABLE_SOCIAL_PROVIDERS]).toEqual([
+        'google',
+        'facebook',
+        'line',
+        'telegram',
+      ]);
+    });
+  });
+
+  describe('isMiniPayPrimaryAccount', () => {
+    it('given a minipay-synthetic id_firebase > then true', () => {
+      expect(
+        isMiniPayPrimaryAccount({ id_firebase: 'minipay:0xabc123' }),
+      ).toBe(true);
+    });
+
+    it('given a real firebase uid > then false', () => {
+      expect(isMiniPayPrimaryAccount({ id_firebase: '7Xk2mQpLrS3tUv9wYz' })).toBe(
+        false,
+      );
+    });
+
+    it.each([undefined, '', '   ', 'line_U9', 'telegram_9'])(
+      'given %j > then false',
+      (value) => {
+        expect(
+          isMiniPayPrimaryAccount({
+            id_firebase: value as string | undefined,
+          }),
+        ).toBe(false);
+      },
+    );
+  });
+
+  describe('evaluateMiniPayUnlink', () => {
+    it('given no wallet on either the column or the registry > then not-linked', () => {
+      expect(
+        evaluateMiniPayUnlink(
+          { id_firebase: 'real-uid', provider: 'google.com' },
+          false,
+        ),
+      ).toEqual({ allowed: false, reason: 'not-linked' });
+    });
+
+    // Lockout rule: minipay-registered user with no other sign-in method
+    // MUST NOT be able to unlink their wallet — the wallet IS the credential.
+    it('given minipay is the only sign-in method > then last-method', () => {
+      expect(
+        evaluateMiniPayUnlink(
+          {
+            id_firebase: 'minipay:0xabc',
+            provider: 'minipay',
+            address: '0xabc',
+          },
+          true,
+        ),
+      ).toEqual({ allowed: false, reason: 'last-method' });
+    });
+
+    it('given minipay primary with a linked google > then allowed', () => {
+      expect(
+        evaluateMiniPayUnlink(
+          {
+            id_firebase: 'minipay:0xabc',
+            provider: 'minipay',
+            address: '0xabc',
+            id_google: 'g-uid',
+          },
+          true,
+        ),
+      ).toEqual({ allowed: true, reason: null });
+    });
+
+    it('given a firebase-primary account with a linked wallet > then allowed', () => {
+      expect(
+        evaluateMiniPayUnlink(
+          {
+            id_firebase: 'real-uid',
+            provider: 'google.com',
+            address: '0xabc',
+          },
+          true,
+        ),
+      ).toEqual({ allowed: true, reason: null });
+    });
+
+    // The registry row alone is enough to say "there is something to unlink"
+    // even if User.address has not been backfilled yet (dual-write can lag
+    // during the read-canary window).
+    it('given only the identity registry row present > then wallet counts as linked', () => {
+      expect(
+        evaluateMiniPayUnlink(
+          {
+            id_firebase: 'real-uid',
+            provider: 'google.com',
+          },
+          true,
+        ),
+      ).toEqual({ allowed: true, reason: null });
+    });
+
+    // Symmetric to the case above: a legacy address column with no registry
+    // row still means "there is something to unlink" — do not force the
+    // caller through a backfill first.
+    it('given only the User.address column present > then wallet counts as linked', () => {
+      expect(
+        evaluateMiniPayUnlink(
+          {
+            id_firebase: 'real-uid',
+            provider: 'google.com',
+            address: '0xabc',
+          },
+          false,
         ),
       ).toEqual({ allowed: true, reason: null });
     });
