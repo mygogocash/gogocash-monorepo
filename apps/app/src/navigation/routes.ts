@@ -19,6 +19,7 @@ export type MobileRouteId =
   | "linkMycashbackSignIn"
   | "profile"
   | "profileInfo"
+  | "profileMycashback"
   | "profileConfirmPhone"
   | "profileVerifyPhone"
   | "profileRating"
@@ -225,6 +226,14 @@ export const mobileParityRoutes: MobileRoute[] = [
     webPath: "/profile/info",
     nativePath: "/profile/info",
     title: "Personal information",
+    featureGroup: "profile",
+    requiresAuth: true,
+  },
+  {
+    id: "profileMycashback",
+    webPath: "/profile/mycashback",
+    nativePath: "/profile/mycashback",
+    title: "MyCashBack Setup",
     featureGroup: "profile",
     requiresAuth: true,
   },

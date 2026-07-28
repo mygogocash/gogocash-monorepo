@@ -78,12 +78,17 @@ export function isProfileSubNavItemActive(pathname: string, href: string): boole
     if (
       matchesPrefix(pathname, "/method") ||
       matchesPrefix(pathname, "/language") ||
-      matchesPrefix(pathname, "/credit-score")
+      matchesPrefix(pathname, "/credit-score") ||
+      matchesPrefix(pathname, "/profile/mycashback")
     ) {
       return false;
     }
 
     return matchesPrefix(pathname, "/profile");
+  }
+
+  if (href === "/profile/mycashback") {
+    return matchesPrefix(pathname, "/profile/mycashback");
   }
 
   if (href === "/credit-score") {

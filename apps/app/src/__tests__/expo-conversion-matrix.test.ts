@@ -91,6 +91,11 @@ const profileDetailBatchRoutes = [
     routeId: "profileInfo",
   },
   {
+    component: "CustomerMyCashbackSetupScreen",
+    file: "apps/app/app/profile/mycashback.tsx",
+    routeId: "profileMycashback",
+  },
+  {
     component: "CustomerProfilePhoneScreen",
     file: "apps/app/app/profile/cf-phone.tsx",
     routeId: "profileConfirmPhone",

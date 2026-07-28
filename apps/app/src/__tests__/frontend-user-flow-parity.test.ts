@@ -226,6 +226,23 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "Customer views and edits personal information, cashback summary, tax ID, and profile details.",
   },
   {
+    appFile: "app/profile/mycashback.tsx",
+    expectedLinks: ["/profile", "/link-mycashback"],
+    landmarks: [
+      "CustomerMyCashbackSetupScreen",
+      "ProfileMyCashbackLinkSection",
+      "MyCashBack Setup",
+    ],
+    routeId: "profileMycashback",
+    routeMarkers: ["CustomerMyCashbackSetupScreen"],
+    screenFiles: [
+      "src/screens/CustomerMyCashbackSetupScreen.tsx",
+      "src/components/ProfileMyCashbackLinkSection.tsx",
+    ],
+    userFlow:
+      "Customer opens MyCashBack Setup from Profile, links MyCashBack accounts, and recovers balance from any sign-in method.",
+  },
+  {
     appFile: "app/profile/verify-phone.tsx",
     expectedLinks: ["/profile/info", 'router.push("/profile/cf-phone")'],
     landmarks: ["Mobile Number", "Invalid phone number", "Thailand (TH)"],

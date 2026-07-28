@@ -3338,6 +3338,7 @@ export const profileHubSections = [
 
 export const profileHubSubNavItems = [
   { label: "Personal Information", href: "/profile/info" },
+  { label: "MyCashBack Setup", href: "/profile/mycashback" },
   { label: "My Rating Score", href: "/credit-score" },
   { label: "Withdraw Methods", href: "/method" },
   { label: "Account Setting", href: "/language" },

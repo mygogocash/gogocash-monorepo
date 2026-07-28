@@ -16,7 +16,6 @@ import {
   resolveProfilePhone,
 } from "@mobile/account/profileIdentity";
 import {
-  isMyCashbackLinkFlowAvailable,
   resolveLinkedMyCashbackAccounts,
 } from "@mobile/account/myCashbackSurfaces";
 import { socialLinkFailureCopy } from "@mobile/account/socialLinkOutcome";
@@ -179,19 +178,11 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
         username={username}
         zip={zip}
       />
-      <ProfileMyCashbackLinkSection />
+      <ProfileMyCashbackSetupEntry />
       <ProfileSocialLinkSection />
     </>
   );
 }
-
-// Web parity (ProfileDesktopPersonalPanel): the linked MyCashBack account(s) below the
-// personal form. Fixtures keep this demo row; live builds use
-// GET /user/balance/me/mycashback via `useLinkedMyCashbackAccountRows` (#957).
-//
-// #810: never show this fixture row on a backend build — that asserted
-// "MyCashBack ***5678 — Linked" for every user against an account nobody had linked.
-const PROFILE_LINKED_MYCASHBACK = [{ id: "mc-5678", masked: "***5678" }] as const;
 
 // Launch set matches auth: Apple / X stay dormant (founder 2026-07-12). Keep brand
 // icons + types available for when those providers are re-enabled.
@@ -207,81 +198,41 @@ const PROFILE_SOCIAL_PROVIDERS: {
 ];
 
 /**
- * "Have you ever had an account(s) with MyCashBack?" — link/unlink block (web parity).
- * Linking routes to /link-mycashback when claim is live (#957); unlink stays a
- * placeholder toast until a real unlink API ships.
+ * #1119 — prominent entry to MyCashBack Setup (full link/unlink UI lives there).
  */
-function ProfileMyCashbackLinkSection() {
+function ProfileMyCashbackSetupEntry() {
   const styles = useThemedStyles(createProfileInfoPanelStyles);
   const tc = useCopy();
-  const toast = useToast();
   const accountDataSource = getMobileEnv().accountDataSource;
-  const linkFlowAvailable = isMyCashbackLinkFlowAvailable(accountDataSource);
-  // #810 / #957 — live rows come from GET /user/balance/me/mycashback only.
   const liveLinkedAccounts = useLinkedMyCashbackAccountRows();
   const linkedAccounts = resolveLinkedMyCashbackAccounts(
     accountDataSource,
-    PROFILE_LINKED_MYCASHBACK,
+    [{ id: "mc-5678", masked: "***5678" }],
     liveLinkedAccounts,
   );
-  const linkCtaLabel = tc("Link your account here !!");
-  const unavailableToast = `${tc("This sign-in method is not available yet.")} ${tc("Try another option or check back later.")}`;
+  const statusLabel =
+    linkedAccounts.length > 0
+      ? tc("Connected")
+      : tc("Not linked yet");
+  const statusDetail =
+    linkedAccounts.length > 0
+      ? linkedAccounts.map((account) => `MyCashBack ${account.masked}`).join(", ")
+      : tc("Recover your MyCashBack balance from any sign-in method.");
+
   return (
-    <View style={styles.linkSectionCard}>
-      <View style={styles.myCashbackHeaderRow}>
-        <Text style={styles.myCashbackQuestion}>
-          {tc("Have you ever had an account(s) with MyCashBack?")}
-        </Text>
-        {linkFlowAvailable ? (
-          <Link asChild href="/link-mycashback">
-            <Pressable accessibilityRole="link" style={styles.linkInline}>
-              <Text style={styles.myCashbackLinkCta}>{linkCtaLabel}</Text>
-            </Pressable>
-          </Link>
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => toast.show(unavailableToast)}
-            style={styles.linkInline}
-          >
-            <Text style={styles.myCashbackLinkCta}>{linkCtaLabel}</Text>
-          </Pressable>
-        )}
-      </View>
-      <Text style={styles.myCashbackDescription}>
-        {tc(
-          "For users with multiple MyCashBack accounts, you may link all of them to your GoGoCash profile here to manage your balances and activities from one centralized location.",
-        )}
-      </Text>
-      {linkedAccounts.map((account) => (
-        <View key={account.id} style={styles.linkedAccountRow}>
-          <View style={styles.linkedAccountInfo}>
-            <Text numberOfLines={1} style={styles.linkedAccountName}>
-              MyCashBack
-            </Text>
-            <Text numberOfLines={1} style={styles.linkedAccountMasked}>
-              {account.masked}
-            </Text>
-          </View>
-          <View style={styles.linkedAccountActions}>
-            <View style={styles.linkedPill}>
-              <Text style={styles.linkedPillText}>{tc("Linked")}</Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() =>
-                toast.show(
-                  `${tc("This sign-in method is not available yet.")} ${tc("Try another option or check back later.")}`,
-                )
-              }
-              style={styles.linkInline}
-            >
-              <Text style={styles.unlinkText}>{tc("Unlink")}</Text>
-            </Pressable>
-          </View>
+    <Link asChild href="/profile/mycashback">
+      <Pressable
+        accessibilityHint={tc("Open MyCashBack Setup")}
+        accessibilityRole="link"
+        style={styles.linkSectionCard}
+      >
+        <View style={styles.myCashbackHeaderRow}>
+          <Text style={styles.myCashbackQuestion}>{tc("MyCashBack Setup")}</Text>
+          <Text style={styles.myCashbackLinkCta}>{statusLabel}</Text>
         </View>
-      ))}
-    </View>
+        <Text style={styles.myCashbackDescription}>{statusDetail}</Text>
+      </Pressable>
+    </Link>
   );
 }
 

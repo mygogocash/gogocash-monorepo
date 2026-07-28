@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 // toast(t("authFeatureComingSoon")). The same copy is also the fixtures/native fallback for
 // the social rows, which are otherwise live now. Locking the exact catalog copy means tc()
 // reverse-looks up the same key (so Thai resolves) instead of a bespoke English-only string.
-// The "Link your account here" CTA routes to /link-mycashback.
+// #1119: MyCashBack link CTA lives on Setup (`ProfileMyCashbackLinkSection`) → /link-mycashback.
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -16,6 +16,7 @@ const read = (rel: string): string => fs.readFileSync(path.join(mobileRoot, rel)
 
 describe("Profile link sections — same coming-soon flow as the Next.js web app", () => {
   const panel = read("src/components/ProfileInfoPanel.tsx");
+  const myCashbackSection = read("src/components/ProfileMyCashbackLinkSection.tsx");
   // Base catalogs live in the shared package since #19 (P4-2); overlays stay app-local.
   const enCatalog = JSON.parse(
     read("../../packages/i18n/messages/en.json"),
@@ -26,8 +27,10 @@ describe("Profile link sections — same coming-soon flow as the Next.js web app
     expect(comingSoon).toBeTruthy();
     // Web parity: tc(<exact authFeatureComingSoon value>) → reverse-lookup resolves key + Thai.
     expect(panel).toContain(`tc("${comingSoon}")`);
+    expect(myCashbackSection).toContain(`tc("${comingSoon}")`);
     // No bespoke/guessed string that would bypass the catalog and ship English-only.
     expect(panel).not.toContain("This feature is coming soon");
+    expect(myCashbackSection).not.toContain("This feature is coming soon");
   });
 
   // The social rows are no longer placeholders: they run the real link/unlink
@@ -40,8 +43,9 @@ describe("Profile link sections — same coming-soon flow as the Next.js web app
     expect(panel).toContain("await link(provider)");
   });
 
-  it("link flow > given the MyCashBack CTA > then routes to /link-mycashback (web parity)", () => {
-    expect(panel).toContain('href="/link-mycashback"');
+  it("link flow > given the MyCashBack CTA on Setup > then routes to /link-mycashback (web parity)", () => {
+    expect(myCashbackSection).toContain('href="/link-mycashback"');
+    expect(panel).toContain('href="/profile/mycashback"');
   });
 
   // Issue #411: Link Email / Phone must seed from session identity helpers, not hardcoded mocks.

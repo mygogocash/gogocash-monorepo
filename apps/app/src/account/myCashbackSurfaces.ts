@@ -137,3 +137,24 @@ export function resolveWalletSummaryAccessibilityLabel(
     ? fixtureLabel
     : LIVE_WALLET_SUMMARY_ACCESSIBILITY_LABEL;
 }
+
+/**
+ * #1119 — one-time home nudge toward MyCashBack Setup.
+ *
+ * Returning users (any login method) who never linked — or who skipped the
+ * new-user funnel — only had a buried Profile block. Show the nudge when the
+ * link flow is available, the user is signed in, they have zero linked
+ * accounts, and they have not dismissed the banner.
+ */
+export function shouldShowMyCashbackSetupNudge(input: {
+  signedIn: boolean;
+  linkFlowAvailable: boolean;
+  linkedAccountCount: number;
+  dismissed: boolean;
+}): boolean {
+  if (!input.signedIn) return false;
+  if (!input.linkFlowAvailable) return false;
+  if (input.dismissed) return false;
+  if (input.linkedAccountCount > 0) return false;
+  return true;
+}

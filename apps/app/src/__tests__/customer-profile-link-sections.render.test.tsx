@@ -1,5 +1,5 @@
 import { createElement, type ReactElement } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "@mobile/components/Toast";
@@ -100,59 +100,40 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
     expect(screen.getByDisplayValue("Jan")).toBeTruthy();
   });
 
-  it("profile > given the MyCashBack block > then shows the question, link CTA and description", () => {
+  it("profile > given the MyCashBack setup entry (#1119) > then links to Setup without the buried form", () => {
     renderPanel();
-    expect(screen.getByText("Have you ever had an account(s) with MyCashBack?")).toBeTruthy();
-    expect(screen.getByText("Link your account here !!")).toBeTruthy();
+    expect(screen.getByText("MyCashBack Setup")).toBeTruthy();
+    expect(screen.getByText("Not linked yet")).toBeTruthy();
     expect(
-      screen.getByText(
-        "For users with multiple MyCashBack accounts, you may link all of them to your GoGoCash profile here to manage your balances and activities from one centralized location.",
-      ),
+      screen.getByText("Recover your MyCashBack balance from any sign-in method."),
     ).toBeTruthy();
+    expect(screen.queryByText("Have you ever had an account(s) with MyCashBack?")).toBeNull();
+    expect(screen.queryByText("Link your account here !!")).toBeNull();
   });
 
-  // #810 — REGRESSION. Fixture "***5678" must not appear for every live user.
-  // #957 — when GET /user/balance/me/mycashback returns linked docs, show them.
-  it("profile > given a live backend build with no API links > then NO linked MyCashBack account is asserted", () => {
+  // #810 — REGRESSION. Fixture "***5678" must not appear for every live user on the entry card.
+  it("profile > given a live backend build with no API links > then NO linked MyCashBack account is asserted on entry", () => {
     accountDataSource.current = "backend";
     renderPanel();
     expect(screen.queryByText("***5678")).toBeNull();
-    expect(screen.queryByText("Linked")).toBeNull();
-    expect(screen.queryByText("Unlink")).toBeNull();
-    // The honest half of the section stays: the question and the link CTA.
-    expect(screen.getByText("Link your account here !!")).toBeTruthy();
+    expect(screen.getByText("Not linked yet")).toBeTruthy();
   });
 
-  it("profile > given a live backend build with API-linked rows > then shows masked Linked rows", () => {
+  it("profile > given a live backend build with API-linked rows > then entry shows Connected status", () => {
     accountDataSource.current = "backend";
     liveLinkedAccounts.current = [
       { id: "665f0a1b2c3d4e5f67890123", masked: "***5678" },
     ];
     renderPanel();
-    expect(screen.getByText("***5678")).toBeTruthy();
-    expect(screen.getByText("Linked")).toBeTruthy();
-    expect(screen.getByText("Unlink")).toBeTruthy();
+    expect(screen.getByText("Connected")).toBeTruthy();
+    expect(screen.getByText(/MyCashBack \*\*\*5678/)).toBeTruthy();
   });
 
-  it("profile > given claim client dark > then Link CTA does not navigate to the wizard", () => {
-    vi.stubEnv("EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED", "false");
-    accountDataSource.current = "backend";
-    renderPanel();
-    expect(screen.queryByRole("link", { name: "Link your account here !!" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Link your account here !!" }));
-    expect(
-      screen.getByText(
-        /This sign-in method is not available yet\.\s*Try another option or check back later\./,
-      ),
-    ).toBeTruthy();
-  });
-
-  it("profile > given the design-fixtures build > then the parity linked row still renders", () => {
+  it("profile > given the design-fixtures build > then the entry shows Connected with parity mask", () => {
     accountDataSource.current = "fixtures";
     renderPanel();
-    expect(screen.getByText("***5678")).toBeTruthy();
-    expect(screen.getByText("Linked")).toBeTruthy();
-    expect(screen.getByText("Unlink")).toBeTruthy();
+    expect(screen.getByText("Connected")).toBeTruthy();
+    expect(screen.getByText(/MyCashBack \*\*\*5678/)).toBeTruthy();
   });
 
   it("profile > given the social block > then shows the launch providers and hides Apple/X", () => {

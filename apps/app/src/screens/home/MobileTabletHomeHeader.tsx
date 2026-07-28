@@ -11,6 +11,7 @@ import { pickThemed } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { motion } from "@mobile/theme/motion";
 import { DetectedRegionBanner } from "./DetectedRegionBanner";
+import { MyCashbackSetupNudgeBanner } from "./MyCashbackSetupNudgeBanner";
 import { homeIconStrokeWidth, mobileTabletHeaderGradient } from "./homeAssets";
 import { useHomeScreenStyles } from "./homeScreenHooks";
 import { MobileTabletGoLinkBannerCollapse } from "./MobileTabletGoLinkBannerCollapse";
@@ -90,6 +91,7 @@ export function MobileTabletHomeHeader({
       </View>
 
       <DetectedRegionBanner onChangePress={() => setRegionSheetOpen(true)} />
+      <MyCashbackSetupNudgeBanner />
 
       {goLinkMode !== "hidden" ? (
         <MobileTabletGoLinkBannerCollapse

@@ -11,6 +11,7 @@ import {
   resolveMyCashbackClaimClientEnabled,
   resolveWalletSummaryAccessibilityLabel,
   shouldRenderMyCashbackFixtureSummary,
+  shouldShowMyCashbackSetupNudge,
 } from "@mobile/account/myCashbackSurfaces";
 import { webWalletAccessibleSummary } from "@mobile/design/webDesignParity";
 
@@ -122,6 +123,39 @@ describe("resolveDefaultPostLoginPath (#957)", () => {
 
   it("given a new user on fixtures > then keeps the link intro funnel", () => {
     expect(resolveDefaultPostLoginPath("fixtures", false, true)).toBe("/link-mycashback");
+  });
+});
+
+describe("shouldShowMyCashbackSetupNudge (#1119)", () => {
+  const base = {
+    signedIn: true,
+    linkFlowAvailable: true,
+    linkedAccountCount: 0,
+    dismissed: false,
+  };
+
+  it("given signed-in unlinked user with claim live > then shows nudge", () => {
+    expect(shouldShowMyCashbackSetupNudge(base)).toBe(true);
+  });
+
+  it("given guest > then hides nudge", () => {
+    expect(shouldShowMyCashbackSetupNudge({ ...base, signedIn: false })).toBe(false);
+  });
+
+  it("given claim dark > then hides nudge", () => {
+    expect(shouldShowMyCashbackSetupNudge({ ...base, linkFlowAvailable: false })).toBe(
+      false,
+    );
+  });
+
+  it("given already linked > then hides nudge", () => {
+    expect(shouldShowMyCashbackSetupNudge({ ...base, linkedAccountCount: 1 })).toBe(
+      false,
+    );
+  });
+
+  it("given dismissed > then hides nudge", () => {
+    expect(shouldShowMyCashbackSetupNudge({ ...base, dismissed: true })).toBe(false);
   });
 });
 

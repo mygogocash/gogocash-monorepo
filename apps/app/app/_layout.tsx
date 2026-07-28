@@ -52,6 +52,7 @@ void startMiniPaySiweAutoLogin();
 // `/profile` itself is a tab and is guarded inside `(tabs)/_layout.tsx`.
 const PROTECTED_SCREEN_NAMES = [
   "profile/info",
+  "profile/mycashback",
   "profile/cf-phone",
   "profile/verify-phone",
   "profile/my-rating",

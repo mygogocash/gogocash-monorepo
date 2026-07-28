@@ -41,6 +41,12 @@ export const expoConversionRouteOwnership: ExpoConversionRouteOwnership[] = [
   { webPath: "/profile", expoRouteId: "profile", status: "migrated", owner: "expo_customer" },
   { webPath: "/profile/cf-phone", expoRouteId: "profileConfirmPhone", status: "migrated", owner: "expo_customer" },
   { webPath: "/profile/info", expoRouteId: "profileInfo", status: "migrated", owner: "expo_customer" },
+  {
+    webPath: "/profile/mycashback",
+    expoRouteId: "profileMycashback",
+    status: "migrated",
+    owner: "expo_customer",
+  },
   { webPath: "/profile/my-rating", expoRouteId: "profileRating", status: "migrated", owner: "expo_customer" },
   { webPath: "/profile/offer", expoRouteId: "profileOffers", status: "migrated", owner: "expo_customer" },
   { webPath: "/profile/verify-phone", expoRouteId: "profileVerifyPhone", status: "migrated", owner: "expo_customer" },
