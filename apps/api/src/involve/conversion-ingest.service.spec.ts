@@ -496,6 +496,26 @@ describe('ConversionIngestService', () => {
         (captured[0].raw as Record<string, unknown>).original_flag_reason,
       ).toBe('amount_out_of_range');
     });
+
+    it('given a matched mint with an out-of-range payout > still quarantines (soft flag alone is not balance-safe)', async () => {
+      const { service, captured } = buildService(true);
+      await service.upsertFromPostback({ ...query, payout: '99999999999' });
+
+      expect(captured[0].conversion_status).toBe('quarantined');
+      expect(captured[0].flag_reason).toBe('amount_out_of_range');
+      expect(captured[0].conversion_status).not.toBe('approved');
+    });
+
+    it('given a matched mint with offer_name=reward_conversion_quest > quarantines forged quest reward naming', async () => {
+      const { service, captured } = buildService(true);
+      await service.upsertFromPostback({
+        ...query,
+        offer_name: 'reward_conversion_quest',
+      });
+
+      expect(captured[0].conversion_status).toBe('quarantined');
+      expect(captured[0].flag_reason).toBe('forged_quest_reward_name');
+    });
   });
 
   // ---------------------------------------------------------------------------

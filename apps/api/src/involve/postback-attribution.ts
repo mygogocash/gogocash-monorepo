@@ -28,15 +28,26 @@ export const UNATTRIBUTED_LINK_REASON = 'unattributed_manual_link';
  * brand-has-no-mintable-link signal that reason exists to raise.
  */
 export const UNATTRIBUTED_GUEST_REASON = 'unattributed_guest_click';
+/**
+ * Mapper soft-flag for absurd payout/sale magnitudes. Attribution leaves a
+ * matched mint through with only `flagged: true`; integrity must still
+ * quarantine or the row stays withdrawable.
+ */
+export const OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON = 'amount_out_of_range';
+/**
+ * Postback query strings control `offer_name`. Quest rewards are fee-exempt /
+ * uncapped on the balance path when that reserved name is present — they are
+ * never minted by Involve postbacks (admin/quest writers set
+ * `quest_synthetic_reward: true`). Treat the reserved name on this surface as
+ * forged.
+ */
+export const FORGED_QUEST_REWARD_NAME_REASON = 'forged_quest_reward_name';
+export const QUEST_REWARD_OFFER_NAME = 'reward_conversion_quest';
 
-export function applyAttributionQuarantine(
+function quarantineConversion(
   payload: Record<string, unknown>,
-  matched: boolean,
-  reason: string = UNMATCHED_ATTRIBUTION_REASON,
+  reason: string,
 ): Record<string, unknown> {
-  if (matched) {
-    return payload;
-  }
   const rawBase =
     payload.raw &&
     typeof payload.raw === 'object' &&
@@ -73,4 +84,35 @@ export function applyAttributionQuarantine(
         : {}),
     },
   };
+}
+
+export function applyAttributionQuarantine(
+  payload: Record<string, unknown>,
+  matched: boolean,
+  reason: string = UNMATCHED_ATTRIBUTION_REASON,
+): Record<string, unknown> {
+  if (matched) {
+    return payload;
+  }
+  return quarantineConversion(payload, reason);
+}
+
+/**
+ * Second gate after attribution. Soft mapper flags and forgeable offer_name
+ * values must not remain `approved` when a mint matched — balance filters only
+ * key on `conversion_status`.
+ */
+export function applyPostbackIntegrityQuarantine(
+  payload: Record<string, unknown>,
+): Record<string, unknown> {
+  if (payload.conversion_status === QUARANTINE_STATUS) {
+    return payload;
+  }
+  if (payload.flag_reason === OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON) {
+    return quarantineConversion(payload, OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON);
+  }
+  if (payload.offer_name === QUEST_REWARD_OFFER_NAME) {
+    return quarantineConversion(payload, FORGED_QUEST_REWARD_NAME_REASON);
+  }
+  return payload;
 }
