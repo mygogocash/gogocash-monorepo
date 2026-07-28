@@ -1,7 +1,17 @@
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
+import {
+  ConflictException,
+  Inject,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
+import {
+  PARTNER_REATTRIBUTOR,
+  type PartnerReattributor,
+} from './partner-reattributor.port';
 import {
   UserIdentity,
   UserIdentityDocument,
@@ -85,6 +95,15 @@ export class UserIdentityService {
   constructor(
     @InjectModel(UserIdentity.name)
     private readonly identityModel: Model<UserIdentityDocument>,
+    /**
+     * Optional partner re-attribution hook (#1060 Phase 6). PartnerModule
+     * registers a concrete implementation under `PARTNER_REATTRIBUTOR`; when
+     * absent (e.g. an isolated user test), this port is `null` and `link()`
+     * behaves as it did pre-Phase-6.
+     */
+    @Optional()
+    @Inject(PARTNER_REATTRIBUTOR)
+    private readonly partnerReattributor: PartnerReattributor | null = null,
   ) {}
 
   /**
@@ -127,8 +146,9 @@ export class UserIdentityService {
       ...(input.verified_by ? { verified_by: input.verified_by } : {}),
       ...(input.metadata ? { metadata: input.metadata } : {}),
     });
+    let saved: UserIdentityDocument;
     try {
-      return (await doc.save()) as UserIdentityDocument;
+      saved = (await doc.save()) as UserIdentityDocument;
     } catch (error) {
       if ((error as { code?: number })?.code === 11000) {
         // Concurrent grant lost the race to the unique index — same shape as
@@ -139,6 +159,28 @@ export class UserIdentityService {
       }
       throw error;
     }
+
+    // Best-effort partner re-attribution (#1060 Phase 6). Any error here is
+    // swallowed: the identity link is the primary invariant and must never
+    // fail sign-in because a downstream partner scan hiccupped. See
+    // partner-reattributor.port.ts for the contract.
+    if (this.partnerReattributor) {
+      try {
+        await this.partnerReattributor.reattributeQuarantined({
+          userId: input.user_id,
+          provider: input.provider,
+          externalUserId: external,
+        });
+      } catch (error) {
+        this.logger.warn(
+          `Partner re-attribution failed for user=${String(input.user_id)} provider=${input.provider}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    }
+
+    return saved;
   }
 
   /**
