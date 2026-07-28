@@ -4,12 +4,61 @@
 > NestJS money API, a Next.js admin console, and an Expo app that runs on
 > **iOS · Android · Web** from a single codebase.
 
+<div align="center">
+
+![release](https://img.shields.io/badge/release-v0.3.0-00B14F?style=for-the-badge)
+![node](https://img.shields.io/badge/node-%E2%89%A524-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
+![typescript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
+![tests](https://img.shields.io/badge/tests-1%2C027_files-success?style=for-the-badge)
+![CI](https://img.shields.io/badge/CI-Depot-FF6B35?style=for-the-badge)
+
+![nestjs](https://img.shields.io/badge/NestJS-11-E0234E?logo=nestjs&logoColor=white)
+![nextjs](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)
+![react](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![expo](https://img.shields.io/badge/Expo-57-000020?logo=expo&logoColor=white)
+![rn](https://img.shields.io/badge/React_Native-0.86-61DAFB?logo=react&logoColor=black)
+![mongo](https://img.shields.io/badge/Mongoose-9-47A248?logo=mongodb&logoColor=white)
+![stripe](https://img.shields.io/badge/Stripe-22-635BFF?logo=stripe&logoColor=white)
+![railway](https://img.shields.io/badge/Railway-deploy-0B0D0E?logo=railway&logoColor=white)
+![cloudflare](https://img.shields.io/badge/Cloudflare-edge-F38020?logo=cloudflare&logoColor=white)
+![turborepo](https://img.shields.io/badge/Turborepo-monorepo-EF4444?logo=turborepo&logoColor=white)
+
+</div>
+
 **217 live brands.** Real money, real users, real affiliate postbacks.
 `gogocash.co` and `app.gogocash.co` both serve `apps/app` through
 **Cloudflare → Railway → nginx**. This is the thing that actually pays people.
 
 ```
 Node ≥24 · npm 11.18 workspaces · Turborepo · TypeScript · 1,027 test files
+```
+
+---
+
+## 📊 By the numbers
+
+Counted from this tree, not vibes. Reproduce any of it with the one-liners in
+[`docs/repo-stats.md`](docs/repo-stats.md).
+
+| | | | |
+|---|---|---|---|
+| **468,101** lines TS/TSX | **279,558** source | **188,543** test | **0.67:1** test-to-source |
+| **375** HTTP handlers | **46** controllers | **33** `@Module()` | **102** Mongo schemas |
+| **60** expo-router routes | **3** platforms, 1 codebase | **6** shared packages | **139** prod deps |
+| **2,401** commits | **15** contributors | **1,146** PRs | since **2025-09-13** |
+| **217** live brands | **13** categories | **92** knowledge concepts | **13** knowledge domains |
+
+### Test-to-source ratio, per workspace
+
+The API is the money path, so it carries the heaviest coverage — nearly 1:1 with
+its own source. Admin is the thinnest, and that's a known gap, not a boast.
+
+```
+apps/api    ████████████████████████████████████████████  0.94:1   100,461 / 106,594
+apps/app    ███████████████████████████████████░░░░░░░░░  0.73:1    62,535 /  85,330
+apps/admin  ███████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  0.32:1    25,547 /  80,222
+─────────────────────────────────────────────────────────────────────────────────────
+overall     ████████████████████████████████░░░░░░░░░░░░  0.67:1   188,543 / 279,558
 ```
 
 ---
@@ -46,6 +95,49 @@ Learn CMS was retired.
 
 ## 🏗️ Architecture, no hand-waving
 
+```mermaid
+flowchart LR
+    subgraph clients["📱 Clients"]
+        IOS["iOS<br/>EAS build"]
+        AND["Android<br/>EAS + GoGoTrack"]
+        WEB["Web<br/>static export"]
+        MINI["LINE LIFF<br/>Telegram Mini App"]
+    end
+
+    CF["☁️ Cloudflare<br/>TLS · image resize · cache"]
+
+    subgraph railway["🚂 Railway"]
+        NGX["nginx<br/>apps/app shell<br/>+ /ingest proxy"]
+        API["NestJS API<br/>33 modules · 375 handlers<br/>⚠️ 1 replica"]
+        ADM["Next.js admin"]
+    end
+
+    subgraph data["💾 State"]
+        MDB[("MongoDB<br/>102 schemas")]
+        R2[("Cloudflare R2<br/>media + backups")]
+    end
+
+    subgraph ext["🔌 External"]
+        AFF["Involve · Optimise<br/>Accesstrade"]
+        STR["Stripe"]
+        PH["PostHog"]
+        FB["Firebase auth"]
+    end
+
+    IOS & AND --> CF
+    WEB & MINI --> CF
+    CF --> NGX
+    CF --> API
+    CF --> ADM
+    NGX -. "/ingest first-party" .-> PH
+    API --> MDB
+    API --> R2
+    API <--> AFF
+    API --> STR
+    API --> FB
+    ADM --> API
+```
+
 **API** — 33 `@Module()` classes across 41 top-level directories under
 `apps/api/src`. That module boundary *is* the scaling unit: money-path modules
 (`point`, `withdraw`, `involve`, `quest-task-engine`) stay out of presentation
@@ -61,6 +153,37 @@ Add `X-Frame-Options: DENY` and both Mini Apps go blank.
 **Money path is R0.** Cashback mint, withdrawal, and reconciliation corrections
 are irreversible. Tests before code, no exceptions.
 
+```mermaid
+sequenceDiagram
+    autonumber
+    participant U as 👤 User
+    participant A as 📱 App
+    participant API as ⚙️ API
+    participant N as 🔗 Affiliate network
+    participant M as 🏪 Merchant
+    participant DB as 💾 Mongo
+
+    U->>A: taps a brand
+    A->>API: mint tracking link (aff_sub)
+    API->>DB: record click + aff_sub
+    API-->>A: signed deeplink
+    A->>M: open (network-attributed)
+    U->>M: purchase
+    M->>N: conversion
+    N->>API: 🔒 signed postback
+    Note over API: verify signature · idempotency key<br/>reject replay · R0 from here
+    API->>DB: mint pending cashback
+    Note over DB: validation window<br/>(per-offer terms)
+    API->>DB: confirm → points
+    U->>API: withdraw request
+    Note over API: immutable audit trail<br/>PDPA + GDPR
+    API-->>U: 💸 payout
+```
+
+Every hop past the postback is **irreversible**. That's why the signature
+check, the idempotency key and the replay rejection are all upstream of the
+mint — a bad write here isn't recoverable without the offsite backup.
+
 ### ⚠️ One documented contradiction
 
 The API runs its money cron **in-process**, which pins API and admin to
@@ -74,6 +197,26 @@ a config change. Do **not** bump the replica count to satisfy a scaling target.
 ---
 
 ## 🚀 Delivery lanes
+
+```mermaid
+flowchart TD
+    DEV["👨‍💻 commit"] --> PC{{"🪝 pre-commit<br/>gitleaks"}}
+    PC --> PP{{"🪝 pre-push<br/>typecheck · lint · coverage<br/>security · delivery · dependency<br/>knip · md-links"}}
+    PP --> PR["📥 Pull request"]
+    PR --> DEPOT{{"🏗️ Depot CI · 8jr212srbj<br/>9 workflows"}}
+    DEPOT --> MAIN["🌿 main"]
+    MAIN --> PROMOTE{{"⏩ promote --ff-only<br/>admin approval"}}
+    PROMOTE --> DEPLOY["🚂 Railway<br/>path-matched per service"]
+    MAIN -.-> EAS["📦 EAS<br/>native builds"]
+    EAS -.-> OTA["📡 OTA<br/>JS-only fixes"]
+
+    GHA["❌ GitHub Actions"] -.->|"retired for cost"| DEPOT
+
+    style DEPOT fill:#FF6B35,color:#fff
+    style DEPLOY fill:#0B0D0E,color:#fff
+    style GHA fill:#6b7280,color:#fff
+    style PROMOTE fill:#00B14F,color:#fff
+```
 
 | Lane | Engine | Notes |
 |------|--------|-------|
