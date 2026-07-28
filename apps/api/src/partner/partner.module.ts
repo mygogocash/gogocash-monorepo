@@ -6,6 +6,8 @@ import { AuthModule } from 'src/auth/auth.module';
 import { UserModule } from 'src/user/user.module';
 import { PARTNER_REATTRIBUTOR } from 'src/user/partner-reattributor.port';
 
+import { CELO_ACTION_VERIFIER } from './chain/celo-action-verifier';
+import { EvmChainReceiptVerifier } from './chain/evm-chain-receipt-verifier';
 import { PartnerAdminController } from './partner.admin.controller';
 import { PartnerCircuitBreakerService } from './partner-circuit-breaker.service';
 import { PartnerCredentialGuard } from './partner-credential.guard';
@@ -15,6 +17,10 @@ import { PartnerIngestController } from './partner-ingest.controller';
 import { PartnerIngestService } from './partner-ingest.service';
 import { PartnerRegistryService } from './partner-registry.service';
 import { PartnerApp, PartnerAppSchema } from './schemas/partner-app.schema';
+import {
+  PartnerChainClaim,
+  PartnerChainClaimSchema,
+} from './schemas/partner-chain-claim.schema';
 import {
   PartnerCircuitBreakerEvent,
   PartnerCircuitBreakerEventSchema,
@@ -75,6 +81,10 @@ import {
         name: PartnerEventReceipt.name,
         schema: PartnerEventReceiptSchema,
       },
+      {
+        name: PartnerChainClaim.name,
+        schema: PartnerChainClaimSchema,
+      },
     ]),
   ],
   controllers: [PartnerAdminController, PartnerIngestController],
@@ -85,6 +95,15 @@ import {
     PartnerCircuitBreakerService,
     PartnerIngestService,
     PartnerIdentityReattributionService,
+    EvmChainReceiptVerifier,
+    // Bind the concrete verifier to the CELO_ACTION_VERIFIER symbol so
+    // PartnerIngestService's `@Optional() @Inject(CELO_ACTION_VERIFIER)`
+    // picks it up automatically. Phase 6 shipped with the port empty; Phase
+    // 7 (this file) plugs the concrete implementation in.
+    {
+      provide: CELO_ACTION_VERIFIER,
+      useExisting: EvmChainReceiptVerifier,
+    },
     // Bind the concrete reattributor to the port owned by user/ so
     // UserIdentityService.link() picks it up via `@Optional() @Inject()`
     // without user/ importing anything from partner/.
