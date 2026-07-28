@@ -29,6 +29,7 @@ import {
   MiniPaySiweDto,
   MobileAuthCallbackDto,
   PhoneLoginEligibilityDto,
+  RefreshTokenDto,
   RequestOtpDto,
   SignInAiDto,
   SignInDto,
@@ -243,6 +244,20 @@ export class AuthController {
     }
 
     return { message: 'Login successful!', ...user };
+  }
+
+  /**
+   * Rotate an expired backend access JWT. Native clients hit this when the
+   * 1d SecureStore token expires; web usually refreshes via Firebase instead.
+   */
+  @Post('refresh')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 30 })
+  @ApiBody({ type: RefreshTokenDto })
+  @ApiOperation({ summary: 'Refresh backend access token' })
+  @ApiResponse({ status: 201, description: 'New access + refresh tokens' })
+  async refreshSession(@Body() body: RefreshTokenDto) {
+    return this.auth.refreshSession(body.refresh_token);
   }
 
   @Post('register')

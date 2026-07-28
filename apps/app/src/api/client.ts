@@ -6,7 +6,7 @@ import {
   trackApiRequestFailed,
   trackApiSlowResponse,
 } from "@mobile/analytics/events";
-import type { MobileSessionStore } from "@mobile/auth/session";
+import type { MobileSession, MobileSessionStore } from "@mobile/auth/session";
 
 export class ApiError extends Error {
   constructor(
@@ -52,9 +52,74 @@ export type MobileApiRequestOptions = {
   signal?: AbortSignal;
 };
 
+function isAuthRefreshPath(path: string): boolean {
+  const normalized = path.startsWith("/") ? path : `/${path}`;
+  return normalized === "/auth/refresh";
+}
+
 export function createMobileApiClient(options: MobileApiClientOptions) {
   const fetchImpl = options.fetchImpl ?? fetch;
   const baseUrl = normalizeBaseUrl(options.baseUrl);
+
+  // Coalesce concurrent 401s into one /auth/refresh round-trip.
+  let refreshInFlight: Promise<string | null> | null = null;
+
+  async function rotateAccessToken(): Promise<string | null> {
+    if (refreshInFlight) {
+      return refreshInFlight;
+    }
+
+    refreshInFlight = (async () => {
+      try {
+        const session = await options.sessionStore.getSession();
+        const refreshToken =
+          typeof session?.refresh_token === "string"
+            ? session.refresh_token.trim()
+            : "";
+        if (!refreshToken) {
+          return null;
+        }
+
+        const response = await fetchImpl(buildUrl(baseUrl, "/auth/refresh"), {
+          body: JSON.stringify({ refresh_token: refreshToken }),
+          headers: {
+            Accept: "application/json",
+            "Content-Type": "application/json",
+          },
+          method: "POST",
+        });
+        const responseBody = await parseResponseBody(response);
+        if (!response.ok || !responseBody || typeof responseBody !== "object") {
+          return null;
+        }
+
+        const body = responseBody as Record<string, unknown>;
+        const nextAccess =
+          typeof body.token === "string" ? body.token.trim() : "";
+        if (!nextAccess) {
+          return null;
+        }
+        const nextRefresh =
+          typeof body.refresh_token === "string" && body.refresh_token.trim()
+            ? body.refresh_token.trim()
+            : refreshToken;
+
+        const nextSession: MobileSession = {
+          ...(session ?? {}),
+          access_token: nextAccess,
+          refresh_token: nextRefresh,
+        };
+        await options.sessionStore.setSession(nextSession);
+        return nextAccess;
+      } catch {
+        return null;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+
+    return refreshInFlight;
+  }
 
   async function request<TResponse>(
     method: MobileApiMethod,
@@ -79,6 +144,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       consentId,
       customHeaders,
       isAuthRetry: false,
+      isRefreshRetry: false,
       method,
       path,
       preferredUsed,
@@ -93,6 +159,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     consentId,
     customHeaders,
     isAuthRetry,
+    isRefreshRetry,
     method,
     path,
     preferredUsed,
@@ -104,6 +171,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     consentId: string | null;
     customHeaders: Record<string, string>;
     isAuthRetry: boolean;
+    isRefreshRetry: boolean;
     method: MobileApiMethod;
     path: string;
     preferredUsed: boolean;
@@ -165,6 +233,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
             consentId,
             customHeaders,
             isAuthRetry: true,
+            isRefreshRetry,
             method,
             path,
             preferredUsed: false,
@@ -172,6 +241,31 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
             sessionToken,
             token: sessionToken,
           });
+        }
+
+        // Native path (#1104): expired backend JWT → rotate once via refresh.
+        if (
+          response.status === 401 &&
+          !isRefreshRetry &&
+          !isAuthRefreshPath(path) &&
+          token
+        ) {
+          const rotated = await rotateAccessToken();
+          if (rotated) {
+            return executeRequest<TResponse>({
+              body,
+              consentId,
+              customHeaders,
+              isAuthRetry: true,
+              isRefreshRetry: true,
+              method,
+              path,
+              preferredUsed: false,
+              signal,
+              sessionToken: rotated,
+              token: rotated,
+            });
+          }
         }
 
         // Only an authenticated request 401-ing means the stored session is
@@ -184,7 +278,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
         emitApiRequestFailed({
           endpointGroup,
           latencyMs,
-          retryCount: isAuthRetry ? 1 : 0,
+          retryCount: isAuthRetry || isRefreshRetry ? 1 : 0,
           statusCode: response.status,
         });
         throw new ApiError(
@@ -210,7 +304,132 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       emitApiRequestFailed({
         endpointGroup,
         latencyMs: Date.now() - startedAt,
-        retryCount: isAuthRetry ? 1 : 0,
+        retryCount: isAuthRetry || isRefreshRetry ? 1 : 0,
+        statusCode: 0,
+      });
+      throw new ApiError("Network request failed", 0, "NETWORK_ERROR");
+    }
+  }
+
+  async function executeFormDataRequest<TResponse>({
+    formData,
+    consentId,
+    isAuthRetry,
+    isRefreshRetry,
+    path,
+    preferredUsed,
+    sessionToken,
+    token,
+  }: {
+    formData: FormData;
+    consentId: string | null;
+    isAuthRetry: boolean;
+    isRefreshRetry: boolean;
+    path: string;
+    preferredUsed: boolean;
+    sessionToken: string;
+    token: string;
+  }): Promise<TResponse> {
+    const headers: Record<string, string> = {
+      Accept: "application/json",
+    };
+
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
+    }
+    if (consentId) {
+      headers["X-PDPA-Consent-ID"] = consentId;
+    }
+
+    const endpointGroup = toEndpointGroup(path);
+    const startedAt = Date.now();
+
+    try {
+      const response = await fetchImpl(buildUrl(baseUrl, path), {
+        body: formData,
+        headers,
+        method: "POST",
+      });
+      const responseBody = await parseResponseBody(response);
+      const latencyMs = Date.now() - startedAt;
+
+      if (!response.ok) {
+        const errorMessage =
+          responseBody &&
+          typeof responseBody === "object" &&
+          "message" in responseBody
+            ? String(responseBody.message)
+            : `Request failed with status ${response.status}`;
+
+        if (
+          response.status === 401 &&
+          !isAuthRetry &&
+          preferredUsed &&
+          sessionToken &&
+          sessionToken !== token
+        ) {
+          return executeFormDataRequest<TResponse>({
+            formData,
+            consentId,
+            isAuthRetry: true,
+            isRefreshRetry,
+            path,
+            preferredUsed: false,
+            sessionToken,
+            token: sessionToken,
+          });
+        }
+
+        if (
+          response.status === 401 &&
+          !isRefreshRetry &&
+          !isAuthRefreshPath(path) &&
+          token
+        ) {
+          const rotated = await rotateAccessToken();
+          if (rotated) {
+            return executeFormDataRequest<TResponse>({
+              formData,
+              consentId,
+              isAuthRetry: true,
+              isRefreshRetry: true,
+              path,
+              preferredUsed: false,
+              sessionToken: rotated,
+              token: rotated,
+            });
+          }
+        }
+
+        if (response.status === 401 && token) {
+          await options.sessionStore.clearSession();
+          options.onUnauthorized?.();
+        }
+
+        emitApiRequestFailed({
+          endpointGroup,
+          latencyMs,
+          retryCount: isAuthRetry || isRefreshRetry ? 1 : 0,
+          statusCode: response.status,
+        });
+        throw new ApiError(
+          errorMessage,
+          response.status,
+          readSafeApiErrorCode(responseBody),
+        );
+      }
+
+      emitApiSlowResponseIfNeeded(endpointGroup, latencyMs);
+      return responseBody as TResponse;
+    } catch (error) {
+      if (error instanceof ApiError) {
+        throw error;
+      }
+
+      emitApiRequestFailed({
+        endpointGroup,
+        latencyMs: Date.now() - startedAt,
+        retryCount: isAuthRetry || isRefreshRetry ? 1 : 0,
         statusCode: 0,
       });
       throw new ApiError("Network request failed", 0, "NETWORK_ERROR");
@@ -243,146 +462,30 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     ) {
       return request<TResponse>("PUT", path, body, headers);
     },
-    postFormData<TResponse = unknown>(path: string, formData: FormData) {
-      return requestFormData<TResponse>(path, formData, options);
+    async postFormData<TResponse = unknown>(path: string, formData: FormData) {
+      const [session, preferredToken, consentId] = await Promise.all([
+        options.sessionStore.getSession(),
+        options.getPreferredAuthToken?.() ?? null,
+        options.getConsentId?.() ?? null,
+      ]);
+      const preferredUsed =
+        typeof preferredToken === "string" && preferredToken.length > 0;
+      const sessionToken =
+        typeof session?.access_token === "string" ? session.access_token : "";
+      const token = (preferredUsed ? preferredToken : sessionToken) ?? "";
+
+      return executeFormDataRequest<TResponse>({
+        formData,
+        consentId,
+        isAuthRetry: false,
+        isRefreshRetry: false,
+        path,
+        preferredUsed,
+        sessionToken,
+        token,
+      });
     },
   };
-}
-
-async function requestFormData<TResponse>(
-  path: string,
-  formData: FormData,
-  options: MobileApiClientOptions,
-): Promise<TResponse> {
-  const [session, preferredToken, consentId] = await Promise.all([
-    options.sessionStore.getSession(),
-    options.getPreferredAuthToken?.() ?? null,
-    options.getConsentId?.() ?? null,
-  ]);
-  const preferredUsed =
-    typeof preferredToken === "string" && preferredToken.length > 0;
-  const sessionToken =
-    typeof session?.access_token === "string" ? session.access_token : "";
-  const token = (preferredUsed ? preferredToken : sessionToken) ?? "";
-
-  return executeFormDataRequest<TResponse>({
-    formData,
-    consentId,
-    isAuthRetry: false,
-    options,
-    path,
-    preferredUsed,
-    sessionToken,
-    token,
-  });
-}
-
-async function executeFormDataRequest<TResponse>({
-  formData,
-  consentId,
-  isAuthRetry,
-  options,
-  path,
-  preferredUsed,
-  sessionToken,
-  token,
-}: {
-  formData: FormData;
-  consentId: string | null;
-  isAuthRetry: boolean;
-  options: MobileApiClientOptions;
-  path: string;
-  preferredUsed: boolean;
-  sessionToken: string;
-  token: string;
-}): Promise<TResponse> {
-  const fetchImpl = options.fetchImpl ?? fetch;
-  const baseUrl = normalizeBaseUrl(options.baseUrl);
-  const headers: Record<string, string> = {
-    Accept: "application/json",
-  };
-
-  if (token) {
-    headers.Authorization = `Bearer ${token}`;
-  }
-  if (consentId) {
-    headers["X-PDPA-Consent-ID"] = consentId;
-  }
-
-  const endpointGroup = toEndpointGroup(path);
-  const startedAt = Date.now();
-
-  try {
-    const response = await fetchImpl(buildUrl(baseUrl, path), {
-      body: formData,
-      headers,
-      method: "POST",
-    });
-    const responseBody = await parseResponseBody(response);
-    const latencyMs = Date.now() - startedAt;
-
-    if (!response.ok) {
-      const errorMessage =
-        responseBody &&
-        typeof responseBody === "object" &&
-        "message" in responseBody
-          ? String(responseBody.message)
-          : `Request failed with status ${response.status}`;
-
-      // Mirror executeRequest: a preferred (e.g. Firebase) token 401 falls back
-      // once to the stored backend JWT before the session is treated as bad.
-      if (
-        response.status === 401 &&
-        !isAuthRetry &&
-        preferredUsed &&
-        sessionToken &&
-        sessionToken !== token
-      ) {
-        return executeFormDataRequest<TResponse>({
-          formData,
-          consentId,
-          isAuthRetry: true,
-          options,
-          path,
-          preferredUsed: false,
-          sessionToken,
-          token: sessionToken,
-        });
-      }
-
-      if (response.status === 401 && token) {
-        await options.sessionStore.clearSession();
-        options.onUnauthorized?.();
-      }
-
-      emitApiRequestFailed({
-        endpointGroup,
-        latencyMs,
-        retryCount: isAuthRetry ? 1 : 0,
-        statusCode: response.status,
-      });
-      throw new ApiError(
-        errorMessage,
-        response.status,
-        readSafeApiErrorCode(responseBody),
-      );
-    }
-
-    emitApiSlowResponseIfNeeded(endpointGroup, latencyMs);
-    return responseBody as TResponse;
-  } catch (error) {
-    if (error instanceof ApiError) {
-      throw error;
-    }
-
-    emitApiRequestFailed({
-      endpointGroup,
-      latencyMs: Date.now() - startedAt,
-      retryCount: isAuthRetry ? 1 : 0,
-      statusCode: 0,
-    });
-    throw new ApiError("Network request failed", 0, "NETWORK_ERROR");
-  }
 }
 
 function emitApiRequestFailed(args: {

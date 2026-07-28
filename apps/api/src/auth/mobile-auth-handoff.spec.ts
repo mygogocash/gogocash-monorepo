@@ -21,12 +21,15 @@ function makeService() {
       address: '0xabc',
       avatar_url: 'https://cdn.example/a.png',
       membership_tier: 'free',
+      id_firebase: 'fb-uid-1',
       disabled: false,
     }),
   };
 
   const jwtService = {
-    sign: jest.fn().mockReturnValue('signed.jwt.token'),
+    sign: jest.fn().mockImplementation((payload: { typ?: string }) =>
+      payload?.typ === 'refresh' ? 'signed.refresh.token' : 'signed.jwt.token',
+    ),
     verify: jest.fn(),
   };
 
@@ -144,7 +147,8 @@ describe('AuthService mobile auth handoff', () => {
 
     expect(session).toEqual(
       expect.objectContaining({
-        access_token: 'backend.jwt.token',
+        access_token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
         _id: USER_ID,
         email: 'member@gogocash.co',
         username: 'member',

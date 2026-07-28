@@ -36,6 +36,7 @@ export const mobileSessionFields = [
   "email",
   "username",
   "access_token",
+  "refresh_token",
   "wallet",
   "region",
   "mobile",

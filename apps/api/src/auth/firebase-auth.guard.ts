@@ -59,6 +59,10 @@ export class FirebaseAuthGuard implements CanActivate {
       const decoded = this.jwtService.verify(token, {
         secret: process.env.JWT_SECRET,
       });
+      // Refresh tokens share JWT_SECRET but must never authorize API calls.
+      if (decoded?.typ === 'refresh') {
+        throw new UnauthorizedException('Invalid token');
+      }
       request['user'] = { ...decoded, sub: decoded.userId };
       return true;
     } catch {

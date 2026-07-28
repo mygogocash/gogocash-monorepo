@@ -2,11 +2,20 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMobileApiClient } from "../api/client";
 import type { MobileSessionStore } from "../auth/session";
 
-function makeStore(token = "backend-jwt"): MobileSessionStore {
+function makeStore(
+  token = "backend-jwt",
+  refreshToken?: string,
+): MobileSessionStore {
+  const session: Record<string, string> = { access_token: token };
+  if (refreshToken) {
+    session.refresh_token = refreshToken;
+  }
   return {
     clearSession: vi.fn(async () => {}),
-    getSession: vi.fn(async () => ({ access_token: token })),
-    setSession: vi.fn(async () => {}),
+    getSession: vi.fn(async () => ({ ...session })),
+    setSession: vi.fn(async (next) => {
+      Object.assign(session, next);
+    }),
   };
 }
 
@@ -247,5 +256,107 @@ describe("createMobileApiClient auth token selection", () => {
     for (const call of fetchImpl.mock.calls) {
       expect((call[1] as RequestInit).signal).toBe(controller.signal);
     }
+  });
+
+  it("given an expired backend JWT and a refresh_token > then rotates once and retries the request", async () => {
+    const fetchImpl = vi.fn(
+      async (
+        url: RequestInfo | URL,
+        init?: RequestInit,
+      ): Promise<Response> => {
+        const href = String(url);
+        if (href.endsWith("/auth/refresh")) {
+          const body = JSON.parse(String(init?.body ?? "{}")) as {
+            refresh_token?: string;
+          };
+          expect(body.refresh_token).toBe("refresh-token");
+          expect(
+            (init?.headers as Record<string, string> | undefined)?.Authorization,
+          ).toBeUndefined();
+          return {
+            ok: true,
+            status: 201,
+            text: async () =>
+              JSON.stringify({
+                token: "fresh-access",
+                refresh_token: "fresh-refresh",
+              }),
+          } as Response;
+        }
+
+        const auth = (init?.headers as Record<string, string> | undefined)
+          ?.Authorization;
+        if (auth === "Bearer backend-jwt") {
+          return {
+            ok: false,
+            status: 401,
+            text: async () => JSON.stringify({ message: "jwt expired" }),
+          } as Response;
+        }
+        if (auth === "Bearer fresh-access") {
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({ ok: true }),
+          } as Response;
+        }
+        return {
+          ok: false,
+          status: 500,
+          text: async () => JSON.stringify({ message: "unexpected" }),
+        } as Response;
+      },
+    );
+    const sessionStore = makeStore("backend-jwt", "refresh-token");
+
+    const client = createMobileApiClient({
+      baseUrl: "https://api.dev.gogocash.co",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      getPreferredAuthToken: async () => null,
+      sessionStore,
+    });
+
+    await expect(client.post("/involve/xtra-click", { id: 1 })).resolves.toEqual(
+      { ok: true },
+    );
+    expect(sessionStore.setSession).toHaveBeenCalledWith(
+      expect.objectContaining({
+        access_token: "fresh-access",
+        refresh_token: "fresh-refresh",
+      }),
+    );
+    expect(sessionStore.clearSession).not.toHaveBeenCalled();
+  });
+
+  it("given refresh also fails > then clears the session once", async () => {
+    const fetchImpl = vi.fn(
+      async (url: RequestInfo | URL): Promise<Response> => {
+        if (String(url).endsWith("/auth/refresh")) {
+          return {
+            ok: false,
+            status: 401,
+            text: async () => JSON.stringify({ message: "refresh expired" }),
+          } as Response;
+        }
+        return {
+          ok: false,
+          status: 401,
+          text: async () => JSON.stringify({ message: "jwt expired" }),
+        } as Response;
+      },
+    );
+    const sessionStore = makeStore("backend-jwt", "stale-refresh");
+
+    const client = createMobileApiClient({
+      baseUrl: "https://api.dev.gogocash.co",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      getPreferredAuthToken: async () => null,
+      sessionStore,
+    });
+
+    await expect(client.get("/point/check")).rejects.toMatchObject({
+      status: 401,
+    });
+    expect(sessionStore.clearSession).toHaveBeenCalledTimes(1);
   });
 });

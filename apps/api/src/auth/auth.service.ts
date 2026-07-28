@@ -247,13 +247,14 @@ export class AuthService {
             'This account is disabled. Contact support.',
           );
         }
-        const accessToken = await this.generateToken({
+        const tokens = await this.issueSessionTokens({
           userId: user._id.toString(),
           firebaseId: user.id_firebase,
         });
         return {
           user,
-          token: accessToken,
+          token: tokens.token,
+          refresh_token: tokens.refresh_token,
           is_new_user: false,
           auth_flow: 'login' as const,
         };
@@ -313,13 +314,14 @@ export class AuthService {
           'This account is disabled. Contact support.',
         );
       }
-      const accessToken = await this.generateToken({
+      const tokens = await this.issueSessionTokens({
         userId: user._id.toString(),
         firebaseId: user.id_firebase,
       });
       return {
         user,
-        token: accessToken,
+        token: tokens.token,
+        refresh_token: tokens.refresh_token,
         is_new_user: true,
         auth_flow: 'register' as const,
       };
@@ -643,13 +645,14 @@ export class AuthService {
       if (user?.disabled) {
         throw new Error('Your account has been disabled');
       }
-      const accessToken = await this.generateToken({
+      const tokens = await this.issueSessionTokens({
         userId: user._id.toString(),
         firebaseId: user.id_firebase,
       });
       return {
         user,
-        token: accessToken,
+        token: tokens.token,
+        refresh_token: tokens.refresh_token,
         is_new_user: false,
         auth_flow: 'login' as const,
       };
@@ -684,13 +687,14 @@ export class AuthService {
     if (user?.disabled) {
       throw new Error('Your account has been disabled');
     }
-    const accessToken = await this.generateToken({
+    const tokens = await this.issueSessionTokens({
       userId: user._id.toString(),
       firebaseId: user.id_firebase,
     });
     return {
       user,
-      token: accessToken,
+      token: tokens.token,
+      refresh_token: tokens.refresh_token,
       is_new_user: true,
       auth_flow: 'register' as const,
     };
@@ -1183,6 +1187,85 @@ export class AuthService {
   }
 
   /**
+   * Long-lived companion to {@link generateToken}. Marked `typ: 'refresh'` so
+   * FirebaseAuthGuard rejects it as an access credential — only
+   * {@link refreshSession} may consume it.
+   */
+  async generateRefreshToken(payload: {
+    userId: string;
+    firebaseId: string;
+  }): Promise<string> {
+    const jwtSecret = process.env.JWT_SECRET;
+    return this.jwtService.sign(
+      { ...payload, typ: 'refresh' },
+      {
+        secret: jwtSecret,
+        expiresIn: '30d',
+      },
+    );
+  }
+
+  /** Access (1d) + refresh (30d) pair issued on every successful login. */
+  async issueSessionTokens(payload: {
+    userId: string;
+    firebaseId: string;
+  }): Promise<{ token: string; refresh_token: string }> {
+    const [token, refresh_token] = await Promise.all([
+      this.generateToken(payload),
+      this.generateRefreshToken(payload),
+    ]);
+    return { token, refresh_token };
+  }
+
+  /**
+   * Rotate an expired backend access JWT using a refresh token.
+   * Native clients store the refresh token in SecureStore; web prefers a
+   * fresh Firebase ID token and only hits this path as a fallback.
+   */
+  async refreshSession(
+    refreshToken: string,
+  ): Promise<{ token: string; refresh_token: string }> {
+    const raw = String(refreshToken ?? '').trim();
+    if (!raw) {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
+    let decoded: {
+      userId?: string;
+      firebaseId?: string;
+      typ?: string;
+    };
+    try {
+      decoded = this.jwtService.verify(raw, {
+        secret: process.env.JWT_SECRET,
+      });
+    } catch {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
+    if (decoded.typ !== 'refresh' || !decoded.userId) {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
+    let userId: Types.ObjectId;
+    try {
+      userId = new Types.ObjectId(decoded.userId);
+    } catch {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
+    const user = await this.userService.findOne({ _id: userId });
+    if (!user || user.disabled) {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
+    return this.issueSessionTokens({
+      userId: user._id.toString(),
+      firebaseId: String(user.id_firebase ?? decoded.firebaseId ?? ''),
+    });
+  }
+
+  /**
    * Issue a single-use SIWE nonce. The client embeds this in the EIP-4361
    * `Nonce:` field before signing; the server consumes (deletes) it on
    * verification. TTL on the collection prunes unused nonces after 5 min.
@@ -1293,9 +1376,25 @@ export class AuthService {
       );
     }
 
+    // Mint a fresh access+refresh pair so native handoff always gets a
+    // rotatable session — the stored access_token only proves the mint.
+    const user = await this.userService.findOne({
+      _id: new Types.ObjectId(String(consumed.user_id)),
+    });
+    if (!user || user.disabled) {
+      throw new UnauthorizedException(
+        'This sign-in link is invalid or has expired. Please try again.',
+      );
+    }
+    const tokens = await this.issueSessionTokens({
+      userId: user._id.toString(),
+      firebaseId: String(user.id_firebase ?? ''),
+    });
+
     return {
       ...(consumed.session ?? {}),
-      access_token: consumed.access_token,
+      access_token: tokens.token,
+      refresh_token: tokens.refresh_token,
     };
   }
 
@@ -1440,14 +1539,15 @@ export class AuthService {
       isNewUser = registration.created;
     }
 
-    const token = await this.generateToken({
+    const tokens = await this.issueSessionTokens({
       userId: user._id.toString(),
       firebaseId: syntheticFirebaseId,
     });
 
     return {
       user,
-      token,
+      token: tokens.token,
+      refresh_token: tokens.refresh_token,
       is_new_user: isNewUser,
       auth_flow: (isNewUser ? 'register' : 'login') as 'register' | 'login',
     };
@@ -1606,7 +1706,7 @@ export class AuthService {
           );
         }
 
-        const jwtToken = await this.generateToken({
+        const tokens = await this.issueSessionTokens({
           userId: user._id.toString(),
           firebaseId: user.id_firebase || `line_${payload.id_line}`,
         });
@@ -1618,7 +1718,8 @@ export class AuthService {
         // they just created.
         return {
           user,
-          token: jwtToken,
+          token: tokens.token,
+          refresh_token: tokens.refresh_token,
           is_new_user: false,
           auth_flow: 'login' as const,
         };
@@ -1655,14 +1756,15 @@ export class AuthService {
         );
       }
 
-      const jwtToken = await this.generateToken({
+      const tokens = await this.issueSessionTokens({
         userId: user._id.toString(),
         firebaseId: user.id_firebase || `line_${payload.id_line}`,
       });
 
       return {
         user,
-        token: jwtToken,
+        token: tokens.token,
+        refresh_token: tokens.refresh_token,
         is_new_user: true,
         auth_flow: 'register' as const,
       };
@@ -1757,12 +1859,16 @@ export class AuthService {
           throw new Error('Your account has been disabled');
         }
 
-        const accessToken = await this.generateToken({
+        const tokens = await this.issueSessionTokens({
           userId: user._id.toString(),
           firebaseId: user.id_firebase || `email_${email}`,
         });
 
-        return { user, token: accessToken };
+        return {
+          user,
+          token: tokens.token,
+          refresh_token: tokens.refresh_token,
+        };
       }
 
       assertRegistrationSourceEnabled('email_otp');
@@ -1787,12 +1893,16 @@ export class AuthService {
         throw new Error('Your account has been disabled');
       }
 
-      const accessToken = await this.generateToken({
+      const tokens = await this.issueSessionTokens({
         userId: user._id.toString(),
         firebaseId: user.id_firebase || `email_${email}`,
       });
 
-      return { user, token: accessToken };
+      return {
+        user,
+        token: tokens.token,
+        refresh_token: tokens.refresh_token,
+      };
     } catch (error) {
       throw new Error(error?.message || 'Email OTP login failed');
     }

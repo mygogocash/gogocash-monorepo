@@ -33,6 +33,9 @@ export class OptionalFirebaseAuthGuard implements CanActivate {
       const decoded = this.jwtService.verify(token, {
         secret: process.env.JWT_SECRET,
       });
+      if (decoded?.typ === 'refresh') {
+        return true;
+      }
       request['user'] = { ...decoded, sub: decoded.userId };
       return true;
     } catch {

@@ -10,11 +10,12 @@ import {
 import { mobileSessionFields } from "@mobile/config/mobileAppConfig";
 
 // Maps the backend POST /auth/log-in envelope into the persisted mobile session.
-// The session schema is pinned to exactly 15 fields (mobile-launch-contract +
-// security-pentest), so the mapper must only ever emit keys from that list.
+// The session schema is pinned to mobileSessionFields (incl. refresh_token for
+// native JWT rotation — #1104), so the mapper must only ever emit keys from that list.
 const fullResponse = {
   message: "Login success",
   token: "backend-jwt-abc123",
+  refresh_token: "backend-refresh-xyz",
   is_new_user: false,
   auth_flow: "login" as const,
   user: {
@@ -37,6 +38,7 @@ describe("firebase login > mapLoginResponseToMobileSession", () => {
     const session = mapLoginResponseToMobileSession(fullResponse);
     expect(session).toMatchObject({
       access_token: "backend-jwt-abc123",
+      refresh_token: "backend-refresh-xyz",
       _id: "665f1c2e9b3a7d0012345678",
       email: "user@example.com",
       username: "gogo_user",
@@ -80,7 +82,7 @@ describe("firebase login > mapLoginResponseToMobileSession", () => {
     expect(session.provider).toBe("telegram");
   });
 
-  it("emits only keys from the pinned 15-field session schema", () => {
+  it("emits only keys from the pinned session schema", () => {
     const session = mapLoginResponseToMobileSession(fullResponse);
     const allowed = new Set<string>(mobileSessionFields);
     for (const key of Object.keys(session)) {

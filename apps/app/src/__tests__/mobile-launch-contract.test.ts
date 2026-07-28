@@ -256,6 +256,7 @@ describe("GoGoCash mobile launch contract", () => {
       "email",
       "username",
       "access_token",
+      "refresh_token",
       "wallet",
       "region",
       "mobile",

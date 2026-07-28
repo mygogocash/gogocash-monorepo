@@ -121,7 +121,9 @@ function makeService(
   };
 
   const jwtService = {
-    sign: jest.fn().mockReturnValue('signed.jwt.token'),
+    sign: jest.fn().mockImplementation((payload: { typ?: string }) =>
+      payload?.typ === 'refresh' ? 'signed.refresh.token' : 'signed.jwt.token',
+    ),
     verify: jest.fn(),
   };
 
@@ -498,9 +500,10 @@ describe('AuthService', () => {
       expect(result.is_new_user).toBe(true);
       expect(result.auth_flow).toBe('register');
       expect(result.token).toBe('signed.jwt.token');
+      expect(result.refresh_token).toBe('signed.refresh.token');
       expect(result.user).toBe(created);
       expect(userService.createFromFirebase).toHaveBeenCalledTimes(1);
-      expect(jwtService.sign).toHaveBeenCalledTimes(1);
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
     });
 
     it('signInFirebase > given task-v2 and a verified new provider > then it uses the central transaction only', async () => {
@@ -758,12 +761,13 @@ describe('AuthService', () => {
       expect(result.is_new_user).toBe(true);
       expect(result.auth_flow).toBe('register');
       expect(result.token).toBe('signed.jwt.token');
+      expect(result.refresh_token).toBe('signed.refresh.token');
       expect(userService.createFromFirebase).toHaveBeenCalledTimes(1);
       expect(userService.findOne).toHaveBeenCalledTimes(1);
       expect(userService.findOne).toHaveBeenCalledWith({
         id_firebase: 'fb-new',
       });
-      expect(jwtService.sign).toHaveBeenCalledTimes(1);
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
     });
 
     it('signInFirebase > given a new user and referral_id is not a valid ObjectId > then it registers without attempting referral credit', async () => {
@@ -1125,6 +1129,7 @@ describe('AuthService', () => {
       await expect(service.signInLine(payload, 'token')).resolves.toEqual({
         user: updated,
         token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
         // Every other provider returns these; LINE did not, so the caller could
         // not tell a returning member from a brand-new registration. The
         // security.new_sign_in alert needs exactly that distinction, and
@@ -1173,6 +1178,7 @@ describe('AuthService', () => {
       ).resolves.toEqual({
         user: created,
         token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
         // A fresh LINE registration. security.new_sign_in must NOT fire here —
         // the member is looking at the screen that created the account.
         is_new_user: true,
@@ -1223,6 +1229,7 @@ describe('AuthService', () => {
       ).resolves.toEqual({
         user: created,
         token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
         is_new_user: true,
         auth_flow: 'register',
       });
@@ -1448,15 +1455,16 @@ describe('AuthService', () => {
       // First redemption is a normal, successful login.
       await expect(service.signInTelegram(payload)).resolves.toMatchObject({
         token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
       });
-      expect(jwtService.sign).toHaveBeenCalledTimes(1);
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
 
       // Identical bytes, still inside the freshness window, still a valid HMAC.
       await expect(service.signInTelegram(payload)).rejects.toBeInstanceOf(
         UnauthorizedException,
       );
       // No second session, and no second write to the account.
-      expect(jwtService.sign).toHaveBeenCalledTimes(1);
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
       expect(userService.update).toHaveBeenCalledTimes(1);
     });
 
@@ -1481,7 +1489,10 @@ describe('AuthService', () => {
             auth_date: nowSec - 30,
           }),
         ),
-      ).resolves.toMatchObject({ token: 'signed.jwt.token' });
+      ).resolves.toMatchObject({
+        token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
+      });
       await expect(
         service.signInTelegram(
           signedTelegramAuthDto('login-bot-secret', {
@@ -1489,8 +1500,11 @@ describe('AuthService', () => {
             auth_date: nowSec,
           }),
         ),
-      ).resolves.toMatchObject({ token: 'signed.jwt.token' });
-      expect(jwtService.sign).toHaveBeenCalledTimes(2);
+      ).resolves.toMatchObject({
+        token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
+      });
+      expect(jwtService.sign).toHaveBeenCalledTimes(4);
     });
 
     it('signInTelegram > given the burn is a single conditional write > then it never reads before writing', async () => {
@@ -1909,13 +1923,16 @@ describe('AuthService', () => {
 
       await expect(
         service.signInTelegramMiniApp(initData),
-      ).resolves.toMatchObject({ token: 'signed.jwt.token' });
-      expect(jwtService.sign).toHaveBeenCalledTimes(1);
+      ).resolves.toMatchObject({
+        token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
+      });
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
 
       await expect(
         service.signInTelegramMiniApp(initData),
       ).rejects.toBeInstanceOf(UnauthorizedException);
-      expect(jwtService.sign).toHaveBeenCalledTimes(1);
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
       expect(userService.update).toHaveBeenCalledTimes(1);
     });
 
@@ -2411,7 +2428,7 @@ describe('AuthService', () => {
     });
   });
 
-  // --- generateToken / verifyTempToken --------------------------------------
+  // --- generateToken / refresh / verifyTempToken ---------------------------
   describe('generateToken', () => {
     // Sessions must be signed with the configured secret and expire — a missing
     // secret or non-expiring token is an auth defect.
@@ -2428,6 +2445,91 @@ describe('AuthService', () => {
         { userId: USER_ID, firebaseId: 'fb-uid-1' },
         expect.objectContaining({ secret: 'test-jwt-secret', expiresIn: '1d' }),
       );
+    });
+  });
+
+  describe('issueSessionTokens', () => {
+    it('issueSessionTokens > given a user payload > then it returns access + refresh tokens', async () => {
+      const { service, jwtService } = makeService();
+
+      const tokens = await service.issueSessionTokens({
+        userId: USER_ID,
+        firebaseId: 'fb-uid-1',
+      });
+
+      expect(tokens).toEqual({
+        token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
+      });
+      expect(jwtService.sign).toHaveBeenCalledWith(
+        { userId: USER_ID, firebaseId: 'fb-uid-1', typ: 'refresh' },
+        expect.objectContaining({
+          secret: 'test-jwt-secret',
+          expiresIn: '30d',
+        }),
+      );
+    });
+  });
+
+  describe('refreshSession', () => {
+    it('refreshSession > given a valid refresh token > then it returns a new access + refresh pair', async () => {
+      const existing = makeUser();
+      const { service, jwtService, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        userId: USER_ID,
+        firebaseId: 'fb-uid-1',
+        typ: 'refresh',
+      });
+
+      await expect(service.refreshSession('old.refresh')).resolves.toEqual({
+        token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
+      });
+      expect(userService.findOne).toHaveBeenCalled();
+    });
+
+    it('refreshSession > given an access token (wrong typ) > then it throws UnauthorizedException', async () => {
+      const { service, jwtService } = makeService();
+      jwtService.verify.mockReturnValue({
+        userId: USER_ID,
+        firebaseId: 'fb-uid-1',
+      });
+
+      await expect(service.refreshSession('access.jwt')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+    });
+
+    it('refreshSession > given an expired/forged refresh token > then it throws UnauthorizedException', async () => {
+      const { service, jwtService } = makeService();
+      jwtService.verify.mockImplementation(() => {
+        throw new Error('jwt expired');
+      });
+
+      await expect(
+        service.refreshSession('expired.refresh'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('refreshSession > given a disabled user > then it throws UnauthorizedException', async () => {
+      const { service, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(makeUser({ disabled: true })),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        userId: USER_ID,
+        firebaseId: 'fb-uid-1',
+        typ: 'refresh',
+      });
+
+      await expect(
+        service.refreshSession('refresh.for.disabled'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
     });
   });
 

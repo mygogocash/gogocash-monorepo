@@ -7,6 +7,7 @@ import type { MobileSession } from "@mobile/auth/session";
 export type BackendLoginResponse = {
   message?: string;
   token?: string;
+  refresh_token?: string;
   is_new_user?: boolean;
   auth_flow?: "login" | "register";
   user?: {
@@ -108,6 +109,9 @@ export function mapLoginResponseToMobileSession(response: BackendLoginResponse):
     access_token: token,
     provider: typeof user.provider === "string" && user.provider.trim() ? user.provider : "firebase",
   };
+
+  const refreshToken = response.refresh_token?.trim();
+  if (refreshToken) session.refresh_token = refreshToken;
 
   if (user._id) session._id = user._id;
   if (user.email) session.email = user.email;
