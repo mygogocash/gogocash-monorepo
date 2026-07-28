@@ -18,15 +18,19 @@ and the server persisted it forever, whether or not it matched a merchant.
 
 ## The three limits
 
-**1. Only enabled-merchant packages are uploaded.** The runner filters the
+**1. Only enabled-merchant packages are uploaded.** Both upload paths filter the
 foreground package against the enabled merchant catalogue before calling the API,
-so opening a banking, health or messaging app produces no request at all.
+so opening a banking, health or messaging app produces no request at all:
 
-The predicate is a **required** argument
-(`apps/app/src/gototrack/detectionRunner.ts`) and it **fails closed** — while the
-catalogue is loading, or if its fetch failed, nothing is uploaded. Detecting no
+- Foreground JS runner — required `isMerchantPackage` predicate
+  (`apps/app/src/gototrack/detectionRunner.ts`)
+- Background native monitor — SharedPreferences allowlist synced from JS
+  (`GototrackMonitorService` + `syncBackgroundPromptConfig`)
+
+Both **fail closed** — empty / missing allowlist uploads nothing. Detecting no
 merchant is a recoverable product gap; uploading an unbounded app-usage log is
-not.
+not. The native path used to POST every foreground package; that residual of
+#973 is closed alongside the JS runner.
 
 **2. An unmatched observation keeps no identifying fields.** When the server does
 not match a merchant it stores no `package_name`, no `url` and no

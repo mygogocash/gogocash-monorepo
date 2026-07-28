@@ -32,6 +32,17 @@ export const ACTIVATE_RATE_LIMIT = {
 } as const;
 ```
 
+## Detect writes share the same pattern
+
+Two routes reach `GototrackService.detect` (Mongo write + full-catalogue match):
+
+- `POST /gototrack/detect` (app / native monitor)
+- `POST /agent/v1/gototrack/match-merchant` (agent / MCP)
+
+Both share `DETECT_RATE_LIMIT` (`key: 'gototrack:detect-write'`, 30/min). The
+agent route previously carried auth alone, which reopened the #972.2 unbounded
+write after the detect surface was hardened.
+
 ## Rule
 
 If you add a third route to the same provider call, it joins the existing

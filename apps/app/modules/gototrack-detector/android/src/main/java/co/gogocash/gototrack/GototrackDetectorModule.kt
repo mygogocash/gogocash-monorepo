@@ -110,6 +110,20 @@ class GototrackDetectorModule : Module() {
       prefs.setAuthToken(config["authToken"] as? String)
       prefs.setApiBaseUrl(config["apiBaseUrl"] as? String)
 
+      // #973 — persist the enabled-merchant package allowlist when JS supplies
+      // it. Omit the key to leave the prior allowlist alone (toggle-only syncs);
+      // pass an empty list to clear (logout / fail-closed).
+      if (config.containsKey("merchantPackages")) {
+        val rawPackages = config["merchantPackages"]
+        val packages =
+          when (rawPackages) {
+            is List<*> -> rawPackages.filterIsInstance<String>()
+            is Array<*> -> rawPackages.filterIsInstance<String>()
+            else -> emptyList()
+          }
+        prefs.setMerchantPackages(packages)
+      }
+
       // F3 — a foreground service with no way to notify is a shrieking
       // permanent monitor notification and no prompts. Self-disarm here
       // instead of shipping that experience.

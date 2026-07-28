@@ -26,6 +26,20 @@ describe("syncBackgroundPromptMonitorConfig", () => {
       enabled: true,
       authToken: "jwt-abc",
       apiBaseUrl: "https://api.example.test",
+      merchantPackages: [],
+    });
+  });
+
+  it("resolveBackgroundPromptMonitorConfig > forwards the merchant package allowlist", async () => {
+    await expect(
+      resolveBackgroundPromptMonitorConfig(true, {
+        merchantPackages: ["com.shopee.th", "com.lazada.android"],
+      }),
+    ).resolves.toEqual({
+      enabled: true,
+      authToken: "jwt-abc",
+      apiBaseUrl: "https://api.example.test",
+      merchantPackages: ["com.shopee.th", "com.lazada.android"],
     });
   });
 
@@ -33,12 +47,13 @@ describe("syncBackgroundPromptMonitorConfig", () => {
     const syncBackgroundPromptConfig = vi.fn(async () => undefined);
     const detector = { syncBackgroundPromptConfig } as unknown as GoGoTrackDetector;
 
-    await syncBackgroundPromptMonitorConfig(detector, true);
+    await syncBackgroundPromptMonitorConfig(detector, true, ["com.shopee.th"]);
 
     expect(syncBackgroundPromptConfig).toHaveBeenCalledWith({
       enabled: true,
       authToken: "jwt-abc",
       apiBaseUrl: "https://api.example.test",
+      merchantPackages: ["com.shopee.th"],
     });
   });
 });

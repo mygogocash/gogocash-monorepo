@@ -96,6 +96,20 @@ class GototrackMonitorService : Service() {
       return
     }
 
+    // #973 — only enabled-merchant packages may leave the device. The JS runner
+    // already filters; this native background path used to POST every foreground
+    // package to /gototrack/detect, which made the store privacy contract
+    // ("No broad installed-app inventory upload") untrue for background prompts
+    // and burned the shared DETECT_RATE_LIMIT budget on unmatched app switches.
+    // Empty allowlist fails closed — detecting nothing beats uploading a usage log.
+    val merchantPackages = prefs.getMerchantPackages()
+    if (merchantPackages.isEmpty()) {
+      return
+    }
+    if (!merchantPackages.contains(packageName.lowercase(Locale.US))) {
+      return
+    }
+
     val now = System.currentTimeMillis()
     if (packageName == lastPackage) {
       if (now - lastDetectAtMs < SAME_PACKAGE_REDETECT_MS) {

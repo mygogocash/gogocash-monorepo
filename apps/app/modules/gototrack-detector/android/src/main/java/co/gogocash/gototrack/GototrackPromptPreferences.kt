@@ -1,8 +1,10 @@
 package co.gogocash.gototrack
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
+import java.util.Locale
 
 /**
  * Wrapper over SharedPreferences for the GoGoTrack native monitor.
@@ -13,6 +15,10 @@ import org.json.JSONObject
  * again — a plain bool would either mute forever (wrong) or forget on the
  * very next poll (also wrong). The JSON map + TTL gives us per-merchant
  * expiry with one flat SharedPreferences key.
+ *
+ * #973 — `merchant_packages_json` is the enabled-merchant Android package
+ * allowlist the JS layer syncs down. The monitor must not POST /detect for a
+ * package outside this set; an empty set fails closed (upload nothing).
  */
 class GototrackPromptPreferences(context: Context) {
   private val prefs =
@@ -40,6 +46,34 @@ class GototrackPromptPreferences(context: Context) {
 
   fun setApiBaseUrl(url: String?) {
     prefs.edit().putString(KEY_API_BASE_URL, url).apply()
+  }
+
+  /** Lowercased Android package names of enabled merchants. Empty = fail closed. */
+  fun getMerchantPackages(): Set<String> {
+    val raw = prefs.getString(KEY_MERCHANT_PACKAGES, null) ?: return emptySet()
+    return try {
+      val array = JSONArray(raw)
+      buildSet {
+        for (index in 0 until array.length()) {
+          val value = array.optString(index, "").trim().lowercase(Locale.US)
+          if (value.isNotEmpty()) {
+            add(value)
+          }
+        }
+      }
+    } catch (_: JSONException) {
+      emptySet()
+    }
+  }
+
+  fun setMerchantPackages(packages: Collection<String>) {
+    val array = JSONArray()
+    packages
+      .map { it.trim().lowercase(Locale.US) }
+      .filter { it.isNotEmpty() }
+      .distinct()
+      .forEach { array.put(it) }
+    prefs.edit().putString(KEY_MERCHANT_PACKAGES, array.toString()).apply()
   }
 
   /**
@@ -87,6 +121,7 @@ class GototrackPromptPreferences(context: Context) {
     const val KEY_ENABLED = "background_prompts_enabled"
     const val KEY_AUTH_TOKEN = "auth_token"
     const val KEY_API_BASE_URL = "api_base_url"
+    const val KEY_MERCHANT_PACKAGES = "merchant_packages_json"
     const val KEY_DISMISS_MAP = "dismiss_until_json"
     // F4 — 24h TTL. Long enough that a "not now" doesn't nag the user on
     // the same shopping session, short enough that tomorrow's shop still

@@ -11,6 +11,8 @@ export type GoGoTrackDetector = {
     enabled: boolean;
     authToken?: string | null;
     apiBaseUrl?: string | null;
+    /** #973 — enabled-merchant packages; empty fails closed on the native monitor. */
+    merchantPackages?: readonly string[];
   }): Promise<void>;
 };
 
