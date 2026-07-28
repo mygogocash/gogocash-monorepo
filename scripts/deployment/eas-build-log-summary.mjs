@@ -26,12 +26,14 @@ async function loadBuild() {
     process.exit(2);
   }
   const { execFileSync } = await import("node:child_process");
-  const raw = execFileSync(
-    "npx",
-    ["eas-cli", "build:view", buildId, "--json", "--non-interactive"],
-    { encoding: "utf8" },
-  );
-  return JSON.parse(raw);
+  const raw = execFileSync("npx", ["eas-cli", "build:view", buildId, "--json"], {
+    encoding: "utf8",
+  });
+  const start = raw.indexOf("{");
+  if (start < 0) {
+    throw new Error(`eas build:view returned no JSON for ${buildId}`);
+  }
+  return JSON.parse(raw.slice(start));
 }
 
 function parseNdjson(buffer) {

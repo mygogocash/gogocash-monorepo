@@ -37,8 +37,13 @@ Baseline artifact (pre-change):
 Gate 1: warm `RUN_GRADLEW` ≤ 8 min on an unchanged rebuild. Measure with
 `node scripts/deployment/eas-build-log-summary.mjs <build-id>`.
 
+EAS workers may ship npm 10.x; root `eas-build-pre-install` upgrades to
+`npm@11.18.0` before `npm ci`, and every profile pins `node: "26.5.0"`.
+
 Depot Gradle Cache (`withDepotBuildCache`) is a **challenger** — only keep it if
 it beats `EAS_GRADLE_CACHE`. Token is `DEPOT_TOKEN` (never `EXPO_PUBLIC_*`).
+On Depot CI runners the name is reserved/auto-injected; for cloud EAS it is an
+EAS secret env.
 
 ## SDK pin
 

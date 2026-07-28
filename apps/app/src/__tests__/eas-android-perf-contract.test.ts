@@ -19,7 +19,7 @@ describe("EAS Android perf contract (#1131)", () => {
   const eas = JSON.parse(readMobile("eas.json")) as {
     build: Record<
       string,
-      { resourceClass?: string; env?: Record<string, string> }
+      { resourceClass?: string; node?: string; env?: Record<string, string> }
     >;
   };
   const profiles = Object.keys(eas.build);
@@ -58,6 +58,21 @@ describe("EAS Android perf contract (#1131)", () => {
     }
     expect(eas.build.development?.resourceClass).toBeUndefined();
     expect(eas.build.preview?.resourceClass).toBeUndefined();
+  });
+
+  it("EAS pins Node 26 and upgrades npm before ci (devEngines)", () => {
+    for (const name of profiles) {
+      expect(eas.build[name]?.node, name).toBe("26.5.0");
+    }
+    const rootPkg = JSON.parse(readRepo("package.json")) as {
+      scripts?: Record<string, string>;
+      packageManager?: string;
+    };
+    expect(rootPkg.packageManager).toBe("npm@11.18.0");
+    expect(rootPkg.scripts?.["eas-build-pre-install"]).toContain(
+      "eas-build-pre-install.mjs",
+    );
+    expect(readRepo("scripts/eas-build-pre-install.mjs")).toContain("11.18.0");
   });
 
   it("dead expo-firebase-core postinstall is gone", () => {
