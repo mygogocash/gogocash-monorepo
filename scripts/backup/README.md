@@ -175,6 +175,10 @@ being scheduled looks identical to one that is working — which is exactly how
 the last gap went unnoticed. **Do not mark the offsite gap closed until this
 pings.**
 
+Full closure for [#1088](https://github.com/mygogocash/gogocash-monorepo/issues/1088)
+(read-only Depot R2 token + backup **and** restore dead-mans + alert proof):
+[ISSUE-1088-CLOSURE.md](./ISSUE-1088-CLOSURE.md).
+
 ---
 
 ## Design notes

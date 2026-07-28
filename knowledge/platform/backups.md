@@ -58,7 +58,8 @@ digest differs. Throwaway Mongo is authenticated and bound to
 **Gap stays open** until a newly produced oplog-backed archive restores with
 `--oplogReplay`, the Railway-only 24h/2h backup dead-man has pinged, the
 restore-only 7d/2h dead-man has pinged, and a controlled alert reaches a real
-escalation destination.
+escalation destination. Operator steps:
+[ISSUE-1088-CLOSURE.md](../../scripts/backup/ISSUE-1088-CLOSURE.md).
 
 ## Which database is actually protected
 
@@ -77,4 +78,5 @@ R2 bucket.
 
 [production-cutover-status](../delivery/production-cutover-status.md),
 [mongo-ops](./mongo-ops.md),
-[GITHUB-ACTIONS-RETIREMENT.md](../../docs/GITHUB-ACTIONS-RETIREMENT.md)
+[GITHUB-ACTIONS-RETIREMENT.md](../../docs/GITHUB-ACTIONS-RETIREMENT.md),
+[ISSUE-1088-CLOSURE.md](../../scripts/backup/ISSUE-1088-CLOSURE.md)
