@@ -4,7 +4,6 @@ import {
   Interface,
   JsonRpcProvider,
   isAddress,
-  type Log,
   type TransactionReceipt,
 } from 'ethers';
 import { Model } from 'mongoose';

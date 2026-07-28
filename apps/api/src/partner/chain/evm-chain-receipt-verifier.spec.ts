@@ -20,7 +20,6 @@ const PARTNER_HOT_WALLET = '0xdef0000000000000000000000000000000000099';
 const ERC20 = new Interface([
   'event Transfer(address indexed from, address indexed to, uint256 value)',
 ]);
-const TRANSFER_TOPIC = ERC20.getEvent('Transfer')!.topicHash;
 
 /**
  * Encode a Transfer log in the exact shape ethers' provider hands back for
