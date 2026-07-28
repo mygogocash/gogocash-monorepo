@@ -1836,12 +1836,12 @@ export class AuthService {
    * This method handles email-based authentication after OTP verification
    * @param email - User's verified email address
    * @param ageAttested - Thai majority attestation; required when minting a new account
-   * @returns Object with user and JWT access token
+   * @returns Object with user, JWT access token, and refresh token
    */
   async signInWithEmailOtp(
     email: string,
     ageAttested?: boolean,
-  ): Promise<{ user: any; token: string }> {
+  ): Promise<{ user: any; token: string; refresh_token: string }> {
     try {
       // Find existing user by email
       const userExist = await this.userService.findOne({
