@@ -22,6 +22,19 @@ Step 6 amounts are **not** raw affiliate `payout`. Display and withdrawable
 balance apply [conversion-net](./conversion-net.md) (system fee; Max cap only
 after disclosure).
 
+## Ingest integrity (after attribution)
+
+`ConversionIngestService.upsertFromPostback` runs attribution quarantine, then
+`applyPostbackIntegrityQuarantine`:
+
+- `amount_out_of_range` — mapper soft-flag alone is not enough; matched mints
+  still quarantine so absurd payouts never stay `approved`.
+- `offer_name === reward_conversion_quest` — reserved for admin/quest writers
+  with `quest_synthetic_reward: true`. Postback query strings cannot mint a
+  fee-exempt quest reward.
+
+Already-quarantined attribution rows keep their primary reason.
+
 ## Where it breaks
 
 Steps 3–4 are outside our control and are the usual failure point. A user who

@@ -25,6 +25,7 @@ import {
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import {
   applyAttributionQuarantine,
+  applyPostbackIntegrityQuarantine,
   QUARANTINE_STATUS,
   UNATTRIBUTED_GUEST_REASON,
   UNATTRIBUTED_LINK_REASON,
@@ -159,7 +160,7 @@ export class ConversionIngestService {
     // interesting: an explicit guest sentinel is expected anonymous traffic; no
     // parsable user is the hand-pasted-link signature; a parsable user with no
     // mint is the forgery/mismatch signature.
-    const guarded = applyAttributionQuarantine(
+    const attributed = applyAttributionQuarantine(
       payload,
       matched,
       claimedUserId === null
@@ -168,6 +169,10 @@ export class ConversionIngestService {
           : UNATTRIBUTED_LINK_REASON
         : UNMATCHED_ATTRIBUTION_REASON,
     );
+    // Soft mapper flags (amount_out_of_range) and forgeable offer_name values
+    // must still leave conversion_status != approved — attribution alone keeps
+    // a matched mint through with flagged:true, which balance queries ignore.
+    const guarded = applyPostbackIntegrityQuarantine(attributed);
 
     await this.upsertConversion(guarded, {
       adapter: 'postback',
