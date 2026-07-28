@@ -98,6 +98,14 @@ server {
         return 301 /privacy-notice;
     }
 
+    # Source maps must never be public. Without this, bare paths like
+    # /index.js.map hit location / try_files and return the SPA shell as 200.
+    # Regex beats the prefix /_expo/ and /assets/ locations, so missing maps
+    # under those trees also stay hard 404s (not HTML).
+    location ~* \.map$ {
+        return 404;
+    }
+
   location / {
         add_header Cache-Control "no-cache";
 

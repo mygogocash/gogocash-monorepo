@@ -182,13 +182,19 @@ test("source-map contracts are part of the local and Depot delivery gates", () =
     packageJson.scripts["test:delivery-scripts"],
     /scripts\/posthog-web-sourcemaps\.test\.mjs/,
   );
+  assert.match(
+    packageJson.scripts["test:delivery-scripts"],
+    /scripts\/probe-public-sourcemaps\.test\.mjs/,
+  );
   for (const expectedPath of [
     "package.json",
     ".githooks/pre-push",
     ".depot/workflows/ci.yml",
     "scripts/posthog-web-sourcemaps.test.mjs",
+    "scripts/probe-public-sourcemaps.test.mjs",
     "apps/app/Dockerfile.web.railway",
     "apps/app/Dockerfile.web.depot",
+    "apps/app/nginx.conf.template",
     "docker-bake.hcl",
     ".depot/workflows/images.yml",
     "docs/posthog-web-sourcemaps.md",
@@ -203,8 +209,10 @@ test("source-map contracts are part of the local and Depot delivery gates", () =
     String.raw`\^\\\.githooks/pre-push\$`,
     String.raw`\^\\\.depot/workflows/ci\\\.yml\$`,
     String.raw`\^scripts/posthog-web-sourcemaps\\\.test\\\.mjs\$`,
+    String.raw`\^scripts/probe-public-sourcemaps\\\.test\\\.mjs\$`,
     String.raw`\^apps/app/Dockerfile\\\.web\\\.railway\$`,
     String.raw`\^apps/app/Dockerfile\\\.web\\\.depot\$`,
+    String.raw`\^apps/app/nginx\\\.conf\\\.template\$`,
     String.raw`\^docker-bake\\\.hcl\$`,
     String.raw`\^\\\.depot/workflows/images\\\.yml\$`,
     String.raw`\^docs/posthog-web-sourcemaps\\\.md\$`,
@@ -235,4 +243,25 @@ test("runbook pins the exact-artifact and provider-console acceptance boundary",
   assert.match(runbook, /Dockerfile\.web\.depot/);
   assert.match(runbook, /Dockerfile\.web\.railway/);
   assert.match(runbook, /does not enable BuildKit/i);
+});
+
+test("customer nginx returns 404 for every .map before the SPA try_files fallback", () => {
+  const nginx = read("apps/app/nginx.conf.template");
+  const mapLoc = nginx.search(/location\s+~\*?\s+\\?\.map\$\s*\{/);
+  const spaLoc = nginx.search(/location\s+\/\s*\{/);
+
+  assert.notEqual(mapLoc, -1, "nginx must declare an explicit .map location");
+  assert.notEqual(spaLoc, -1, "SPA location / must remain");
+  assert.ok(
+    mapLoc < spaLoc,
+    ".map → 404 location must appear before location / try_files fallback",
+  );
+
+  const mapBlockEnd = nginx.indexOf("}", mapLoc);
+  const mapBlock = nginx.slice(mapLoc, mapBlockEnd === -1 ? undefined : mapBlockEnd);
+  assert.match(mapBlock, /return\s+404\s*;/);
+
+  assert.match(nginx, /location\s+\/_expo\s*\/\s*\{/);
+  assert.match(nginx, /location\s+\/assets\s*\/\s*\{/);
+  assert.match(nginx, /Cache-Control "public, immutable"/);
 });
