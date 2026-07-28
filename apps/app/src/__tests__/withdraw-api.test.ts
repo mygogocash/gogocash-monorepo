@@ -75,6 +75,9 @@ describe("createWithdrawApi", () => {
     ["0012345678", "0012345678"],
     [42, "42"],
     [1e3, "1000"],
+    ["12-34", "1234"],
+    [" 1234 ", "1234"],
+    ["0012 3456 7890", "001234567890"],
   ])(
     "account-number boundary > accepts %p as exact string %s",
     (input, expected) => {
@@ -89,8 +92,10 @@ describe("createWithdrawApi", () => {
     Number.NaN,
     Number.POSITIVE_INFINITY,
     "1e3",
-    "12-34",
-    " 1234",
+    "****7890",
+    "****3210",
+    "abc123",
+    "",
   ])("account-number boundary > rejects invalid input %p", (input) => {
     expect(() => parseAccountNumberForApi(input as never)).toThrow(
       /account number/i,

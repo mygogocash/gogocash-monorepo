@@ -486,8 +486,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const displayDiscount = feePreview?.discount ?? 0;
   const effectiveMinWithdraw = appliedFeePreview?.min_withdraw ?? minWithdraw;
 
-  // Prefill the form when editing an existing method. The mock fixture only carries bank methods and a
-  // MASKED account number, so the account-number field shows the masked value until it is re-entered.
+  // Prefill with the full account number from the API — never the masked display
+  // (****7890). Saving a mask would fail digits-only validation (#1134).
   useEffect(() => {
     if (!editMethod) {
       return;
@@ -495,7 +495,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     setCreateTab("bank");
     setBankName(editMethod.bankName);
     setBankAccountName(editMethod.accountName);
-    setBankAccountNo(editMethod.maskedAccount ?? editMethod.accountNo);
+    setBankAccountNo(editMethod.accountNo);
     setBankIsDefault(editMethod.isDefault);
   }, [editMethod]);
 
@@ -612,7 +612,10 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       } catch (error) {
         haptics.error();
         const isDuplicateMethod = isDuplicateWithdrawMethodError(error);
-        if (!isDuplicateMethod) {
+        const isClientAccountValidation =
+          error instanceof Error && /account number/i.test(error.message);
+        // Validation noise (duplicate / digits-only) — show in UI, skip PostHog (#1134).
+        if (!isDuplicateMethod && !isClientAccountValidation) {
           captureHandledException(error, {
             surface: "CustomerMoneyActionScreen.saveMethod",
           });

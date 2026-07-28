@@ -53,10 +53,17 @@ export function resolveBankCode(bankName: string): string {
 
 export function parseAccountNumberForApi(accountNo: string | number): string {
   if (typeof accountNo === "string") {
-    if (!/^[0-9]+$/.test(accountNo)) {
+    const trimmed = accountNo.trim();
+    // Masked display values (****7890) must not be stripped into a wrong suffix.
+    if (/[*xX•●]/.test(trimmed)) {
+      throw new Error("Enter the full account number (digits only).");
+    }
+    // Allow spaces / hyphens from paste or bank formatting; reject anything else.
+    const digits = trimmed.replace(/[\s-]/g, "");
+    if (!digits || !/^[0-9]+$/.test(digits)) {
       throw new Error("Account number must contain digits only.");
     }
-    return accountNo;
+    return digits;
   }
 
   if (
