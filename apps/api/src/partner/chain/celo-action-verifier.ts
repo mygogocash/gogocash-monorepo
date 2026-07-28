@@ -83,8 +83,7 @@ export interface CeloActionVerifierRejectedResult {
 }
 
 export type CeloActionVerifierResult =
-  | CeloActionVerifierAcceptedResult
-  | CeloActionVerifierRejectedResult;
+  CeloActionVerifierAcceptedResult | CeloActionVerifierRejectedResult;
 
 /**
  * DI token for the verifier. The service is optional in Phase 6 (nothing

@@ -69,7 +69,9 @@ function makeReceipt(input: {
   } as unknown as TransactionReceipt;
 }
 
-function makeProviderFactory(provider: CeloRpcProvider): CeloRpcProviderFactory {
+function makeProviderFactory(
+  provider: CeloRpcProvider,
+): CeloRpcProviderFactory {
   return { create: () => provider };
 }
 
@@ -239,9 +241,7 @@ describe('EvmChainReceiptVerifier', () => {
       const model = new InMemoryClaimModel();
       const provider: CeloRpcProvider = {
         getBlockNumber: jest.fn().mockRejectedValue(new Error('boom')),
-        getTransactionReceipt: jest
-          .fn()
-          .mockRejectedValue(new Error('boom')),
+        getTransactionReceipt: jest.fn().mockRejectedValue(new Error('boom')),
       };
       const verifier = await makeVerifier(model, provider);
       const result = await verifier.verify(baseInput());
@@ -261,9 +261,7 @@ describe('EvmChainReceiptVerifier', () => {
         getTransactionReceipt: jest.fn(),
       };
       const verifier = await makeVerifier(model, provider);
-      const result = await verifier.verify(
-        baseInput({ chain_id: 999_999 }),
-      );
+      const result = await verifier.verify(baseInput({ chain_id: 999_999 }));
       expect(result.ok).toBe(false);
       if (result.ok === false) {
         expect(result.reason).toBe('CHAIN_ID_MISMATCH');

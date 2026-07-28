@@ -186,7 +186,9 @@ describe('quest task contract', () => {
     expect(
       hasQuestTaskEconomicChange(before, {
         ...before,
-        tasks: [{ ...before.tasks[0], wording_en: 'Sign up with MiniPay' } as never],
+        tasks: [
+          { ...before.tasks[0], wording_en: 'Sign up with MiniPay' } as never,
+        ],
       }),
     ).toBe(false);
 
@@ -196,7 +198,9 @@ describe('quest task contract', () => {
     expect(
       hasQuestTaskEconomicChange(before, {
         ...before,
-        tasks: [{ ...before.tasks[0], action_key: 'ecosystem_interaction' } as never],
+        tasks: [
+          { ...before.tasks[0], action_key: 'ecosystem_interaction' } as never,
+        ],
       }),
     ).toBe(true);
 

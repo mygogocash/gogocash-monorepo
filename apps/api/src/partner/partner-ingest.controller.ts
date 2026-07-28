@@ -7,11 +7,7 @@ import {
   Req,
   UseGuards,
 } from '@nestjs/common';
-import {
-  ApiOperation,
-  ApiSecurity,
-  ApiTags,
-} from '@nestjs/swagger';
+import { ApiOperation, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 
 import { RateLimit } from 'src/auth/rate-limit.decorator';
@@ -87,8 +83,9 @@ export class PartnerIngestController {
     // `req.partner` is attached by PartnerCredentialGuard above. Casting
     // here rather than augmenting Express's Request keeps the seam narrow —
     // the controller is the only place that reaches for it.
-    const partner = (req as unknown as { partner?: AuthenticatedPartnerRequest })
-      .partner;
+    const partner = (
+      req as unknown as { partner?: AuthenticatedPartnerRequest }
+    ).partner;
     if (!partner) {
       // Defensive: if the guard chain is misconfigured (e.g. someone moves
       // PartnerCredentialGuard off this route in a future refactor), fail

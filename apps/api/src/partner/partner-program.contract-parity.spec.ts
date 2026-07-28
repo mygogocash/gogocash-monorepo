@@ -104,13 +104,50 @@ describe('partner-program contract parity', () => {
     const rejections: unknown[] = [
       null,
       'not-an-object',
-      { action_key: '', verification_mode: 'chain_receipt', value_kind: 'count', settlement_hold_hours: 0 },
-      { action_key: 'x', verification_mode: 'nope', value_kind: 'count', settlement_hold_hours: 0 },
-      { action_key: 'x', verification_mode: 'chain_receipt', value_kind: 'nope', settlement_hold_hours: 0 },
-      { action_key: 'x', verification_mode: 'partner_attested', rank_bearing: true, value_kind: 'count', settlement_hold_hours: 0 },
-      { action_key: 'x', verification_mode: 'chain_receipt', value_kind: 'count', settlement_hold_hours: -1 },
-      { action_key: 'BadCase', verification_mode: 'chain_receipt', value_kind: 'count', settlement_hold_hours: 0 },
-      { action_key: 'x', verification_mode: 'chain_receipt', value_kind: 'count', settlement_hold_hours: 0, per_user_cap: 0 },
+      {
+        action_key: '',
+        verification_mode: 'chain_receipt',
+        value_kind: 'count',
+        settlement_hold_hours: 0,
+      },
+      {
+        action_key: 'x',
+        verification_mode: 'nope',
+        value_kind: 'count',
+        settlement_hold_hours: 0,
+      },
+      {
+        action_key: 'x',
+        verification_mode: 'chain_receipt',
+        value_kind: 'nope',
+        settlement_hold_hours: 0,
+      },
+      {
+        action_key: 'x',
+        verification_mode: 'partner_attested',
+        rank_bearing: true,
+        value_kind: 'count',
+        settlement_hold_hours: 0,
+      },
+      {
+        action_key: 'x',
+        verification_mode: 'chain_receipt',
+        value_kind: 'count',
+        settlement_hold_hours: -1,
+      },
+      {
+        action_key: 'BadCase',
+        verification_mode: 'chain_receipt',
+        value_kind: 'count',
+        settlement_hold_hours: 0,
+      },
+      {
+        action_key: 'x',
+        verification_mode: 'chain_receipt',
+        value_kind: 'count',
+        settlement_hold_hours: 0,
+        per_user_cap: 0,
+      },
     ];
     for (const raw of rejections) {
       let canonicalThrew = false;
@@ -152,17 +189,63 @@ describe('partner-program contract parity', () => {
   it('agrees on canonicalizePartnerApp rejection cases', () => {
     const rejections: unknown[] = [
       null,
-      { partner_key: '', status: 'draft', actions: [], auth_mode: 'hmac', identity: { primary: 'wallet_address' }, deeplink_key: 'x', config_revision: 0 },
-      { partner_key: 'minipay', status: 'nope', actions: [], auth_mode: 'hmac', identity: { primary: 'wallet_address' }, deeplink_key: 'x', config_revision: 0 },
-      { partner_key: 'minipay', status: 'draft', actions: [], auth_mode: '', identity: { primary: 'wallet_address' }, deeplink_key: 'x', config_revision: 0 },
-      { partner_key: 'minipay', status: 'draft', actions: [], auth_mode: 'hmac', identity: { primary: 'weird' }, deeplink_key: 'x', config_revision: 0 },
+      {
+        partner_key: '',
+        status: 'draft',
+        actions: [],
+        auth_mode: 'hmac',
+        identity: { primary: 'wallet_address' },
+        deeplink_key: 'x',
+        config_revision: 0,
+      },
+      {
+        partner_key: 'minipay',
+        status: 'nope',
+        actions: [],
+        auth_mode: 'hmac',
+        identity: { primary: 'wallet_address' },
+        deeplink_key: 'x',
+        config_revision: 0,
+      },
+      {
+        partner_key: 'minipay',
+        status: 'draft',
+        actions: [],
+        auth_mode: '',
+        identity: { primary: 'wallet_address' },
+        deeplink_key: 'x',
+        config_revision: 0,
+      },
+      {
+        partner_key: 'minipay',
+        status: 'draft',
+        actions: [],
+        auth_mode: 'hmac',
+        identity: { primary: 'weird' },
+        deeplink_key: 'x',
+        config_revision: 0,
+      },
       {
         partner_key: 'minipay',
         status: 'draft',
         // Duplicate action_key across the array.
         actions: [
-          { action_key: 'topup', verification_mode: 'partner_attested', value_kind: 'count', settlement_hold_hours: 0, per_user_cap: 1, enabled: true },
-          { action_key: 'topup', verification_mode: 'partner_attested', value_kind: 'count', settlement_hold_hours: 0, per_user_cap: 1, enabled: true },
+          {
+            action_key: 'topup',
+            verification_mode: 'partner_attested',
+            value_kind: 'count',
+            settlement_hold_hours: 0,
+            per_user_cap: 1,
+            enabled: true,
+          },
+          {
+            action_key: 'topup',
+            verification_mode: 'partner_attested',
+            value_kind: 'count',
+            settlement_hold_hours: 0,
+            per_user_cap: 1,
+            enabled: true,
+          },
         ],
         auth_mode: 'hmac',
         identity: { primary: 'wallet_address' },
@@ -192,7 +275,10 @@ describe('partner-program contract parity', () => {
   });
 
   it('agrees on assertRankBearingAllowed', () => {
-    const allowed = { verification_mode: 'chain_receipt' as const, rank_bearing: true };
+    const allowed = {
+      verification_mode: 'chain_receipt' as const,
+      rank_bearing: true,
+    };
     expect(() => contracts.assertRankBearingAllowed(allowed)).not.toThrow();
     expect(() => apiContract.assertRankBearingAllowed(allowed)).not.toThrow();
 

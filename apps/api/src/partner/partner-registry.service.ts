@@ -94,8 +94,8 @@ function toSummary(doc: PartnerAppDocument | PartnerApp): PartnerAppSummary {
             (chainConfig as { confirmations: number }).confirmations ?? 1,
           ),
           token_allowlist: [
-            ...((chainConfig as { token_allowlist?: string[] }).token_allowlist ??
-              []),
+            ...((chainConfig as { token_allowlist?: string[] })
+              .token_allowlist ?? []),
           ],
         }
       : null,
@@ -112,10 +112,8 @@ function toSummary(doc: PartnerAppDocument | PartnerApp): PartnerAppSummary {
           ?.replay_window_hours ?? 24,
       ),
     },
-    created_at:
-      createdAt instanceof Date ? createdAt.toISOString() : undefined,
-    updated_at:
-      updatedAt instanceof Date ? updatedAt.toISOString() : undefined,
+    created_at: createdAt instanceof Date ? createdAt.toISOString() : undefined,
+    updated_at: updatedAt instanceof Date ? updatedAt.toISOString() : undefined,
   };
 }
 
@@ -203,7 +201,7 @@ export class PartnerRegistryService {
       config_revision: (doc.config_revision ?? 0) + 1,
       daily_point_cap:
         dto.daily_point_cap === undefined
-          ? doc.daily_point_cap ?? null
+          ? (doc.daily_point_cap ?? null)
           : dto.daily_point_cap,
       actions: dto.actions ?? doc.actions,
     };
@@ -380,7 +378,8 @@ export class PartnerRegistryService {
 }
 
 function normalizeKey(partnerKey: unknown): string {
-  const key = typeof partnerKey === 'string' ? partnerKey.trim().toLowerCase() : '';
+  const key =
+    typeof partnerKey === 'string' ? partnerKey.trim().toLowerCase() : '';
   if (!key) {
     throw new BadRequestException('partner_key is required.');
   }

@@ -28,8 +28,7 @@ class InMemoryReceiptModel {
 
   create = jest.fn(async (arg: Record<string, unknown>) => {
     const clash = this.rows.find(
-      (r) =>
-        r.partner_key === arg.partner_key && r.event_id === arg.event_id,
+      (r) => r.partner_key === arg.partner_key && r.event_id === arg.event_id,
     );
     if (clash) {
       const err = new Error('E11000 duplicate key error') as Error & {
@@ -45,7 +44,9 @@ class InMemoryReceiptModel {
 
   findOne = jest.fn((filter: Record<string, unknown>) => {
     const match = this.rows.find((r) =>
-      Object.entries(filter).every(([k, v]) => (r as Record<string, unknown>)[k] === v),
+      Object.entries(filter).every(
+        ([k, v]) => (r as Record<string, unknown>)[k] === v,
+      ),
     );
     return {
       lean: jest.fn().mockResolvedValue(match ?? null),
@@ -61,7 +62,9 @@ class InMemoryReceiptModel {
  * forbidden, chain provenance required).
  */
 function makeRegistry(
-  overrides: Partial<Awaited<ReturnType<PartnerRegistryService['getByKey']>>> = {},
+  overrides: Partial<
+    Awaited<ReturnType<PartnerRegistryService['getByKey']>>
+  > = {},
 ): PartnerRegistryService {
   const base = {
     partner_key: 'minipay',
@@ -226,15 +229,21 @@ describe('PartnerIngestService', () => {
   describe('POST /partner/v1/events > given a mixed batch > then each event resolves independently', () => {
     it('accepts a valid signup, dedupes on repeat, quarantines an unknown wallet, and rejects a malformed event without breaking the batch', async () => {
       const model = new InMemoryReceiptModel();
-      const findIdentity = jest.fn(async (_provider: string, external: string) => {
-        // Only the known wallet resolves to a user; every other wallet is
-        // unlinked and should quarantine rather than 400.
-        if (external === KNOWN_WALLET) {
-          return { user_id: RESOLVED_USER_ID } as never;
-        }
-        return null;
-      });
-      const { service } = await makeService(model, makeRegistry(), findIdentity);
+      const findIdentity = jest.fn(
+        async (_provider: string, external: string) => {
+          // Only the known wallet resolves to a user; every other wallet is
+          // unlinked and should quarantine rather than 400.
+          if (external === KNOWN_WALLET) {
+            return { user_id: RESOLVED_USER_ID } as never;
+          }
+          return null;
+        },
+      );
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
 
       // Pre-seed a duplicate so the second event with the same event_id
       // arrives on-top of an existing receipt.
@@ -299,10 +308,17 @@ describe('PartnerIngestService', () => {
   describe('POST /partner/v1/events > given a chain_receipt event > then amount-in-body is a per-event reject', () => {
     it('rejects amount on chain_receipt without touching neighboring events', async () => {
       const model = new InMemoryReceiptModel();
-      const findIdentity = jest.fn(async () => ({
-        user_id: RESOLVED_USER_ID,
-      } as never));
-      const { service } = await makeService(model, makeRegistry(), findIdentity);
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
 
       const result = await service.ingestBatch({
         partner: LIVE_PARTNER,
@@ -339,9 +355,12 @@ describe('PartnerIngestService', () => {
   describe('POST /partner/v1/events > given a sandbox credential > then no outbox is written', () => {
     it('records the receipt with credential_env=sandbox and surfaces would_match_tasks', async () => {
       const model = new InMemoryReceiptModel();
-      const findIdentity = jest.fn(async () => ({
-        user_id: RESOLVED_USER_ID,
-      } as never));
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
       const { service, outboxModel } = await makeService(
         model,
         makeRegistry(),
@@ -381,10 +400,17 @@ describe('PartnerIngestService', () => {
 
     it('omits would_match_tasks for live credentials so integrators do not confuse a preview with a settled reward', async () => {
       const model = new InMemoryReceiptModel();
-      const findIdentity = jest.fn(async () => ({
-        user_id: RESOLVED_USER_ID,
-      } as never));
-      const { service } = await makeService(model, makeRegistry(), findIdentity);
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
 
       const result = await service.ingestBatch({
         partner: LIVE_PARTNER,
@@ -406,10 +432,17 @@ describe('PartnerIngestService', () => {
   describe('POST /partner/v1/events > given disabled or misconfigured actions > then rejection codes are stable', () => {
     it('rejects disabled actions with ACTION_DISABLED', async () => {
       const model = new InMemoryReceiptModel();
-      const findIdentity = jest.fn(async () => ({
-        user_id: RESOLVED_USER_ID,
-      } as never));
-      const { service } = await makeService(model, makeRegistry(), findIdentity);
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
 
       const result = await service.ingestBatch({
         partner: LIVE_PARTNER,
@@ -427,10 +460,17 @@ describe('PartnerIngestService', () => {
 
     it('rejects chain_receipt without tx_hash/log_index/chain_id as CHAIN_PROVENANCE_MISSING', async () => {
       const model = new InMemoryReceiptModel();
-      const findIdentity = jest.fn(async () => ({
-        user_id: RESOLVED_USER_ID,
-      } as never));
-      const { service } = await makeService(model, makeRegistry(), findIdentity);
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
 
       const result = await service.ingestBatch({
         partner: LIVE_PARTNER,
@@ -451,9 +491,12 @@ describe('PartnerIngestService', () => {
 
     it('rejects amount_minor partner_attested actions with no amount as AMOUNT_REQUIRED', async () => {
       const model = new InMemoryReceiptModel();
-      const findIdentity = jest.fn(async () => ({
-        user_id: RESOLVED_USER_ID,
-      } as never));
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
       // ecosystem_interaction is partner_attested count in the default
       // registry — override to amount_minor to force the AMOUNT_REQUIRED
       // path without touching chain_receipt semantics.
@@ -491,14 +534,19 @@ describe('PartnerIngestService', () => {
   describe('POST /partner/v1/events > given a replayed occurred_at > then REPLAY_WINDOW_EXCEEDED', () => {
     it('rejects an event whose occurred_at is older than the partner replay window', async () => {
       const model = new InMemoryReceiptModel();
-      const findIdentity = jest.fn(async () => ({
-        user_id: RESOLVED_USER_ID,
-      } as never));
-      const { service } = await makeService(model, makeRegistry(), findIdentity);
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
 
-      const twoDaysAgo = new Date(
-        Date.now() - 48 * 3_600_000,
-      ).toISOString();
+      const twoDaysAgo = new Date(Date.now() - 48 * 3_600_000).toISOString();
       const result = await service.ingestBatch({
         partner: LIVE_PARTNER,
         events: [
@@ -510,9 +558,7 @@ describe('PartnerIngestService', () => {
           },
         ],
       });
-      expect(result.outcomes[0]!.rejection_code).toBe(
-        'REPLAY_WINDOW_EXCEEDED',
-      );
+      expect(result.outcomes[0]!.rejection_code).toBe('REPLAY_WINDOW_EXCEEDED');
     });
   });
 
@@ -520,7 +566,11 @@ describe('PartnerIngestService', () => {
     it('rejects a wallet-primary partner event that carries neither wallet nor external_user_id', async () => {
       const model = new InMemoryReceiptModel();
       const findIdentity = jest.fn(async () => null as never);
-      const { service } = await makeService(model, makeRegistry(), findIdentity);
+      const { service } = await makeService(
+        model,
+        makeRegistry(),
+        findIdentity,
+      );
 
       const result = await service.ingestBatch({
         partner: LIVE_PARTNER,
@@ -544,9 +594,12 @@ describe('PartnerIngestService', () => {
   describe('POST /partner/v1/events > given a LIVE accepted event > then a QuestOutbox row is emitted', () => {
     it('writes a partner_action outbox row with the honored settlement_hold_hours and rank_bearing flag from the frozen registry', async () => {
       const model = new InMemoryReceiptModel();
-      const findIdentity = jest.fn(async () => ({
-        user_id: RESOLVED_USER_ID,
-      } as never));
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
       const { service, outboxModel } = await makeService(
         model,
         makeRegistry(),
@@ -604,9 +657,12 @@ describe('PartnerIngestService', () => {
       // outbox row — otherwise the money-path processes the same event
       // twice.
       const model = new InMemoryReceiptModel();
-      const findIdentity = jest.fn(async () => ({
-        user_id: RESOLVED_USER_ID,
-      } as never));
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
       const { service, outboxModel } = await makeService(
         model,
         makeRegistry(),
@@ -643,9 +699,12 @@ describe('PartnerIngestService', () => {
       // idempotency prefix. If this field flips to `true`, a display-only
       // action starts landing under `quest:` — and onto the leaderboard.
       const model = new InMemoryReceiptModel();
-      const findIdentity = jest.fn(async () => ({
-        user_id: RESOLVED_USER_ID,
-      } as never));
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
       const { service, outboxModel } = await makeService(
         model,
         makeRegistry(),
@@ -674,9 +733,12 @@ describe('PartnerIngestService', () => {
   describe('POST /partner/v1/events > given a LIVE event with the kill switch tripped > then the event is quarantined with no outbox', () => {
     it('records PARTNER_KILL_SWITCH_TRIPPED and does not enqueue a QuestOutbox row', async () => {
       const model = new InMemoryReceiptModel();
-      const findIdentity = jest.fn(async () => ({
-        user_id: RESOLVED_USER_ID,
-      } as never));
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
       const trippingBreaker = {
         evaluate: jest.fn().mockResolvedValue({
           outcome: 'quarantine' as const,
@@ -716,9 +778,12 @@ describe('PartnerIngestService', () => {
 
     it('records PARTNER_DAILY_CAP_EXHAUSTED when the breaker returns daily_point_cap_exhausted', async () => {
       const model = new InMemoryReceiptModel();
-      const findIdentity = jest.fn(async () => ({
-        user_id: RESOLVED_USER_ID,
-      } as never));
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
       const trippingBreaker = {
         evaluate: jest.fn().mockResolvedValue({
           outcome: 'quarantine' as const,

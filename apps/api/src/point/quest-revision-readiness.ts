@@ -24,8 +24,7 @@ export const QUEST_REVISION_PARTNER_DISTRIBUTION_DELAY_INSUFFICIENT =
 // A partner_action task on a draft that names a partner_key the registry
 // does not know is a hard-fail rather than "treat as zero-hold and hope" —
 // otherwise a typo silently downgrades the settlement guard.
-export const QUEST_REVISION_PARTNER_UNKNOWN =
-  'QUEST_REVISION_PARTNER_UNKNOWN';
+export const QUEST_REVISION_PARTNER_UNKNOWN = 'QUEST_REVISION_PARTNER_UNKNOWN';
 export const QUEST_REVISION_TASKS_REQUIRED = 'QUEST_REVISION_TASKS_REQUIRED';
 export const QUEST_REVISION_TASKS_INVALID = 'QUEST_REVISION_TASKS_INVALID';
 export const QUEST_REVISION_REWARDS_REQUIRED =
@@ -186,7 +185,9 @@ export function partnerActionPublishPreflightBlockers(input: {
   let sawUnknown = false;
   let maxHoldHours = 0;
   for (const task of enabledPartnerTasks) {
-    const partnerKey = String(task.partner_key ?? '').trim().toLowerCase();
+    const partnerKey = String(task.partner_key ?? '')
+      .trim()
+      .toLowerCase();
     if (!partnerKey) {
       sawUnknown = true;
       continue;

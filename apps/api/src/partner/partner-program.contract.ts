@@ -49,9 +49,7 @@ export type PartnerActionSourceType = typeof PARTNER_ACTION_SOURCE_TYPE;
 export const MINIPAY_PARTNER_KEY = 'minipay' as const;
 
 export type PartnerIdentityPrimary =
-  | 'wallet_address'
-  | 'partner_user_id'
-  | 'phone_hash';
+  'wallet_address' | 'partner_user_id' | 'phone_hash';
 
 export interface PartnerIdentityModel {
   primary: PartnerIdentityPrimary;

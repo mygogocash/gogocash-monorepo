@@ -298,9 +298,10 @@ export class EvmChainReceiptVerifier implements CeloActionVerifier {
 
     return {
       ok: true,
-      amount_minor: decoded.value <= Number.MAX_SAFE_INTEGER
-        ? Number(decoded.value)
-        : Number.MAX_SAFE_INTEGER,
+      amount_minor:
+        decoded.value <= Number.MAX_SAFE_INTEGER
+          ? Number(decoded.value)
+          : Number.MAX_SAFE_INTEGER,
       token_address: tokenAddress,
       recipient: decoded.to,
       confirmations,
@@ -312,7 +313,11 @@ function reject(
   reason: CeloActionVerifierRejectedResult['reason'],
   extras: { detail?: string } = {},
 ): CeloActionVerifierRejectedResult {
-  return { ok: false, reason, ...(extras.detail ? { detail: extras.detail } : {}) };
+  return {
+    ok: false,
+    reason,
+    ...(extras.detail ? { detail: extras.detail } : {}),
+  };
 }
 
 /**

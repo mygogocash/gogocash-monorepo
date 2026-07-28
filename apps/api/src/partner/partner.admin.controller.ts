@@ -129,8 +129,7 @@ export class PartnerAdminController {
     @Param('key') key: string,
     @Query('env') env?: string,
   ): Promise<PartnerCredentialMetadata[]> {
-    const normalized =
-      env === 'sandbox' || env === 'live' ? env : undefined;
+    const normalized = env === 'sandbox' || env === 'live' ? env : undefined;
     return this.credentials.listForPartner(key, normalized);
   }
 

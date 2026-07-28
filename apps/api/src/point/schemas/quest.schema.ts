@@ -16,13 +16,15 @@ export class QuestTask {
   @Prop({
     type: String,
     required: false,
-    enum: ['brand_purchase', 'friend_referral', 'spend_target', 'partner_action'],
+    enum: [
+      'brand_purchase',
+      'friend_referral',
+      'spend_target',
+      'partner_action',
+    ],
   })
   task_type?:
-    | 'brand_purchase'
-    | 'friend_referral'
-    | 'spend_target'
-    | 'partner_action';
+    'brand_purchase' | 'friend_referral' | 'spend_target' | 'partner_action';
 
   @Prop({
     type: MongooseSchema.Types.ObjectId,

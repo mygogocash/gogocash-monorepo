@@ -38,11 +38,7 @@ export type UserIdentityIndexDatabase = {
 };
 
 type UserIdentityIndexAction =
-  | 'ready'
-  | 'missing'
-  | 'created'
-  | 'conflict'
-  | 'blocked';
+  'ready' | 'missing' | 'created' | 'conflict' | 'blocked';
 
 export type UserIdentityConflict = {
   provider: string;
@@ -186,7 +182,8 @@ export async function migrateUserIdentityIndex(
     await collection.createIndex(USER_IDENTITY_UNIQUE_INDEX.key, {
       name: USER_IDENTITY_UNIQUE_INDEX.name,
       unique: true,
-      partialFilterExpression: USER_IDENTITY_UNIQUE_INDEX.partialFilterExpression,
+      partialFilterExpression:
+        USER_IDENTITY_UNIQUE_INDEX.partialFilterExpression,
     });
   } catch (error) {
     createError = error;

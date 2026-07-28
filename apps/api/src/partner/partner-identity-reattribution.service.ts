@@ -36,7 +36,9 @@ import {
  */
 @Injectable()
 export class PartnerIdentityReattributionService {
-  private readonly logger = new Logger(PartnerIdentityReattributionService.name);
+  private readonly logger = new Logger(
+    PartnerIdentityReattributionService.name,
+  );
 
   constructor(
     @InjectModel(PartnerEventReceipt.name)

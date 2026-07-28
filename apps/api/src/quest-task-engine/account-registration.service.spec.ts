@@ -363,7 +363,10 @@ describe('AccountRegistrationService', () => {
         idempotency_key: `referral:base:v1:referrer:${referrerId.toHexString()}:referee:${refereeId.toHexString()}`,
       },
       {
-        $setOnInsert: expect.objectContaining({ point: 50, action: 'referral' }),
+        $setOnInsert: expect.objectContaining({
+          point: 50,
+          action: 'referral',
+        }),
       },
       expect.anything(),
     );
@@ -409,7 +412,10 @@ describe('AccountRegistrationService', () => {
         idempotency_key: `referral:base:v1:referrer:${referrerId.toHexString()}:referee:${refereeId.toHexString()}`,
       },
       expect.objectContaining({
-        $setOnInsert: expect.objectContaining({ point: 50, action: 'referral' }),
+        $setOnInsert: expect.objectContaining({
+          point: 50,
+          action: 'referral',
+        }),
       }),
       expect.anything(),
     );

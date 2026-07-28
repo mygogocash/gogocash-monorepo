@@ -79,7 +79,13 @@ describe('partner-program constants', () => {
     expect(eco!.rank_bearing).toBe(false);
     expect(eco!.value_kind).toBe('count');
 
-    for (const key of ['transfer', 'withdraw', 'deposit', 'pay', 'stake'] as const) {
+    for (const key of [
+      'transfer',
+      'withdraw',
+      'deposit',
+      'pay',
+      'stake',
+    ] as const) {
       const action = byKey.get(key);
       expect(action).toBeDefined();
       expect(action!.verification_mode).toBe('chain_receipt');
@@ -87,18 +93,16 @@ describe('partner-program constants', () => {
       expect(action!.value_kind).toBe('amount_minor');
     }
 
-    expect(MINIPAY_DRAFT_ACTIONS.map((a) => a.action_key).sort()).toEqual(
-      [
-        'deposit',
-        'ecosystem_interaction',
-        'login',
-        'pay',
-        'signup',
-        'stake',
-        'transfer',
-        'withdraw',
-      ],
-    );
+    expect(MINIPAY_DRAFT_ACTIONS.map((a) => a.action_key).sort()).toEqual([
+      'deposit',
+      'ecosystem_interaction',
+      'login',
+      'pay',
+      'signup',
+      'stake',
+      'transfer',
+      'withdraw',
+    ]);
   });
 });
 
@@ -161,7 +165,8 @@ describe('canonicalizePartnerAction > given unknown enums > then throws', () => 
     expect(() =>
       canonicalizePartnerAction(
         validAction({
-          verification_mode: 'blockchain' as unknown as PartnerAction['verification_mode'],
+          verification_mode:
+            'blockchain' as unknown as PartnerAction['verification_mode'],
         }),
       ),
     ).toThrow(/Unknown PartnerAction\.verification_mode/);

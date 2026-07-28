@@ -265,9 +265,8 @@ export class QuestRevisionPreflightService {
       (task) => task.enabled !== false && task.task_type === 'partner_action',
     );
     if (enabledPartnerTasks.length > 0) {
-      const holdMap = await this.resolvePartnerSettlementHoldHours(
-        enabledPartnerTasks,
-      );
+      const holdMap =
+        await this.resolvePartnerSettlementHoldHours(enabledPartnerTasks);
       blockers.push(
         ...partnerActionPublishPreflightBlockers({
           tasks: taskSnapshots as Array<Record<string, unknown>>,
@@ -300,7 +299,9 @@ export class QuestRevisionPreflightService {
     const map = new Map<string, number>();
     const uniqueKeys = new Set<string>();
     for (const task of partnerActionTasks) {
-      const key = String(task.partner_key ?? '').trim().toLowerCase();
+      const key = String(task.partner_key ?? '')
+        .trim()
+        .toLowerCase();
       if (key) uniqueKeys.add(key);
     }
     for (const partnerKey of uniqueKeys) {
@@ -318,7 +319,9 @@ export class QuestRevisionPreflightService {
             .trim()
             .toLowerCase();
           if (partnerOnTask !== partnerKey) continue;
-          const actionKey = String(task.action_key ?? '').trim().toLowerCase();
+          const actionKey = String(task.action_key ?? '')
+            .trim()
+            .toLowerCase();
           if (actionKey) referencedActionKeys.add(actionKey);
         }
         let maxHold = 0;

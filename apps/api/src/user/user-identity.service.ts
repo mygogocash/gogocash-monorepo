@@ -115,7 +115,10 @@ export class UserIdentityService {
    * on `released: false` guarantees they don't collide.
    */
   async link(input: LinkUserIdentityInput): Promise<UserIdentityDocument> {
-    const external = canonicalizeExternal(input.provider, input.external_user_id);
+    const external = canonicalizeExternal(
+      input.provider,
+      input.external_user_id,
+    );
     if (!external) {
       throw new ConflictException(
         'Cannot link an empty external identity to a user account.',
@@ -189,7 +192,10 @@ export class UserIdentityService {
    * caller does not own is intentionally silent — the state matches).
    */
   async release(input: ReleaseUserIdentityInput): Promise<void> {
-    const external = canonicalizeExternal(input.provider, input.external_user_id);
+    const external = canonicalizeExternal(
+      input.provider,
+      input.external_user_id,
+    );
     if (!external) return;
     await this.identityModel.updateOne(
       {

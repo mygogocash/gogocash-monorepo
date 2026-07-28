@@ -59,8 +59,7 @@ function toMetadata(doc: PartnerCredential): PartnerCredentialMetadata {
         : typeof createdAt === 'string'
           ? createdAt
           : new Date(0).toISOString(),
-    last_used_at:
-      lastUsed instanceof Date ? lastUsed.toISOString() : null,
+    last_used_at: lastUsed instanceof Date ? lastUsed.toISOString() : null,
   };
 }
 

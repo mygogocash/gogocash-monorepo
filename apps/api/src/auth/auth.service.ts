@@ -1332,7 +1332,8 @@ export class AuthService {
     // another user, the DB unique index would refuse the insert; we check
     // first so the common non-racing case returns a specific error rather
     // than "duplicate key".
-    const existingOwner = await this.findMiniPayIdentityOwner(normalisedAddress);
+    const existingOwner =
+      await this.findMiniPayIdentityOwner(normalisedAddress);
     if (existingOwner) {
       if (String(existingOwner.user_id) === String(user._id)) {
         // Idempotent: caller already owns this wallet. Refresh the mirror

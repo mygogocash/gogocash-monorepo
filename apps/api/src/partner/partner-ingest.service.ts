@@ -1,9 +1,4 @@
-import {
-  Inject,
-  Injectable,
-  Logger,
-  Optional,
-} from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
@@ -155,7 +150,9 @@ export class PartnerIngestService {
     // every event in the batch legitimately fails identity resolution
     // upstream; we still record a rejection per event rather than a
     // batch-level 5xx.
-    const partnerConfig = await this.loadPartnerOrNull(input.partner.partner_key);
+    const partnerConfig = await this.loadPartnerOrNull(
+      input.partner.partner_key,
+    );
 
     const perPartnerMax =
       partnerConfig?.ingest_limits?.max_batch ?? Number.MAX_SAFE_INTEGER;
@@ -354,8 +351,8 @@ export class PartnerIngestService {
     // matches on — for MiniPay that is `'minipay'`, keyed off partner_key.
     const rawExternal =
       partnerConfig.identity.primary === 'wallet_address'
-        ? event.wallet ?? event.external_user_id
-        : event.external_user_id ?? event.wallet;
+        ? (event.wallet ?? event.external_user_id)
+        : (event.external_user_id ?? event.wallet);
     const externalUserId = trimOrEmpty(rawExternal);
     if (!externalUserId) {
       return this.recordRejection({
@@ -674,11 +671,7 @@ export class PartnerIngestService {
   private async countAcceptedPointsToday(partnerKey: string): Promise<number> {
     const now = new Date();
     const startOfUtcDay = new Date(
-      Date.UTC(
-        now.getUTCFullYear(),
-        now.getUTCMonth(),
-        now.getUTCDate(),
-      ),
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
     );
     return this.receiptModel.countDocuments({
       partner_key: partnerKey.trim().toLowerCase(),
@@ -840,7 +833,9 @@ function parseOccurredAt(value: unknown): Date | null {
  * partner_key (rare), extend this map — do NOT read it from the DTO.
  */
 function partnerIdentityProvider(partnerKey: string): string {
-  const key = String(partnerKey ?? '').trim().toLowerCase();
+  const key = String(partnerKey ?? '')
+    .trim()
+    .toLowerCase();
   // Default: the provider string in `user_identities` matches the partner
   // key. For MiniPay this yields `'minipay'`, which is exactly what
   // `UserIdentityService.link()` writes for a MiniPay-linked wallet.

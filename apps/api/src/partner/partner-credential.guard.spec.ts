@@ -51,9 +51,7 @@ describe('PartnerCredentialGuard', () => {
       makeService(jest.fn().mockResolvedValue(null)),
     );
     await expect(
-      guard.canActivate(
-        makeContext({ 'x-partner-credential-id': 'pk_abc' }),
-      ),
+      guard.canActivate(makeContext({ 'x-partner-credential-id': 'pk_abc' })),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
@@ -83,9 +81,9 @@ describe('PartnerCredentialGuard', () => {
       authorization: 'Bearer sk_right',
     });
     await expect(guard.canActivate(context)).resolves.toBe(true);
-    const request = (context.switchToHttp().getRequest() as {
+    const request = context.switchToHttp().getRequest() as {
       partner?: unknown;
-    });
+    };
     expect(request.partner).toEqual({
       partner_key: 'minipay',
       credential_id: 'pk_abc',

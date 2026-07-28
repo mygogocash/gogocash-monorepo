@@ -171,9 +171,9 @@ describe('QuestTaskProgressService pure contracts', () => {
   describe('non-conversion event delta and snapshot helpers', () => {
     it('advances quest progress by +1 for a partner_action event', () => {
       expect(deltaForNonConversionEvent('partner_action')).toBe(1);
-      expect(contributionSnapshotForNonConversionEvent('partner_action')).toEqual(
-        { partner_event_accepted: true },
-      );
+      expect(
+        contributionSnapshotForNonConversionEvent('partner_action'),
+      ).toEqual({ partner_event_accepted: true });
     });
 
     it('advances quest progress by +1 for an account_registration event (parity guard)', () => {

@@ -2491,9 +2491,7 @@ describe('AuthService', () => {
         address: ADDRESS.toLowerCase(),
         provider: 'minipay',
       });
-      const linkFailure = jest
-        .fn()
-        .mockRejectedValue(new Error('mirror down'));
+      const linkFailure = jest.fn().mockRejectedValue(new Error('mirror down'));
       const { service, siweNonceModel } = makeService({
         userService: {
           findOne: jest.fn().mockResolvedValue(existing),
@@ -2600,7 +2598,7 @@ describe('AuthService', () => {
       }
     });
 
-    it("signInMiniPaySiwe > given the canary is on but the identity row is missing > then it falls back to the id_firebase column", async () => {
+    it('signInMiniPaySiwe > given the canary is on but the identity row is missing > then it falls back to the id_firebase column', async () => {
       process.env.USER_IDENTITIES_READ_PRIMARY = 'true';
       try {
         const existing = makeUser({
@@ -2610,11 +2608,10 @@ describe('AuthService', () => {
         const findByProviderExternal = jest.fn().mockResolvedValue(null);
         const findOne = jest
           .fn()
-          .mockImplementation(
-            async (filter: Record<string, unknown>) =>
-              filter.id_firebase === `minipay:${ADDRESS.toLowerCase()}`
-                ? existing
-                : null,
+          .mockImplementation(async (filter: Record<string, unknown>) =>
+            filter.id_firebase === `minipay:${ADDRESS.toLowerCase()}`
+              ? existing
+              : null,
           );
         const { service, siweNonceModel, userService } = makeService({
           userService: {
@@ -2684,7 +2681,10 @@ describe('AuthService', () => {
     });
 
     it('linkMiniPayIdentity > given a valid SIWE and no prior owner > then it links and dual-writes the address column', async () => {
-      const user = makeUser({ id_firebase: 'real-uid', provider: 'google.com' });
+      const user = makeUser({
+        id_firebase: 'real-uid',
+        provider: 'google.com',
+      });
       const updated = { ...user, address: ADDRESS.toLowerCase() };
       const findByProviderExternal = jest.fn().mockResolvedValue(null);
       const link = jest.fn().mockResolvedValue({});
@@ -2724,7 +2724,10 @@ describe('AuthService', () => {
     });
 
     it('linkMiniPayIdentity > given the wallet is already owned by another user > then it throws Conflict without burning the nonce', async () => {
-      const user = makeUser({ id_firebase: 'real-uid', provider: 'google.com' });
+      const user = makeUser({
+        id_firebase: 'real-uid',
+        provider: 'google.com',
+      });
       const findByProviderExternal = jest.fn().mockResolvedValue({
         user_id: 'other-user-id-42',
       });
@@ -2830,7 +2833,10 @@ describe('AuthService', () => {
     const ADDRESS = '0x' + 'd'.repeat(40);
 
     it('unlinkMiniPayIdentity > given the user has no wallet > then it throws PARTNER_UNLINK_NOT_LINKED', async () => {
-      const user = makeUser({ id_firebase: 'real-uid', provider: 'google.com' });
+      const user = makeUser({
+        id_firebase: 'real-uid',
+        provider: 'google.com',
+      });
       const { service } = makeService({
         userService: { findOne: jest.fn().mockResolvedValue(user) },
         userIdentityService: {
@@ -2838,7 +2844,9 @@ describe('AuthService', () => {
         },
       });
 
-      await expect(service.unlinkMiniPayIdentity(USER_ID)).rejects.toMatchObject({
+      await expect(
+        service.unlinkMiniPayIdentity(USER_ID),
+      ).rejects.toMatchObject({
         response: expect.objectContaining({
           code: 'PARTNER_UNLINK_NOT_LINKED',
         }),
@@ -2867,7 +2875,9 @@ describe('AuthService', () => {
         },
       });
 
-      await expect(service.unlinkMiniPayIdentity(USER_ID)).rejects.toMatchObject({
+      await expect(
+        service.unlinkMiniPayIdentity(USER_ID),
+      ).rejects.toMatchObject({
         response: expect.objectContaining({
           code: 'PARTNER_UNLINK_LAST_METHOD',
         }),
@@ -2935,12 +2945,12 @@ describe('AuthService', () => {
         },
       });
 
-      await expect(service.unlinkMiniPayIdentity(USER_ID)).resolves.toMatchObject(
-        {
-          unlinked: true,
-          linked: false,
-        },
-      );
+      await expect(
+        service.unlinkMiniPayIdentity(USER_ID),
+      ).resolves.toMatchObject({
+        unlinked: true,
+        linked: false,
+      });
       expect(release).toHaveBeenCalled();
     });
   });

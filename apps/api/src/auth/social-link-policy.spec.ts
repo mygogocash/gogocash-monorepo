@@ -218,15 +218,15 @@ describe('social-link-policy', () => {
 
   describe('isMiniPayPrimaryAccount', () => {
     it('given a minipay-synthetic id_firebase > then true', () => {
-      expect(
-        isMiniPayPrimaryAccount({ id_firebase: 'minipay:0xabc123' }),
-      ).toBe(true);
+      expect(isMiniPayPrimaryAccount({ id_firebase: 'minipay:0xabc123' })).toBe(
+        true,
+      );
     });
 
     it('given a real firebase uid > then false', () => {
-      expect(isMiniPayPrimaryAccount({ id_firebase: '7Xk2mQpLrS3tUv9wYz' })).toBe(
-        false,
-      );
+      expect(
+        isMiniPayPrimaryAccount({ id_firebase: '7Xk2mQpLrS3tUv9wYz' }),
+      ).toBe(false);
     });
 
     it.each([undefined, '', '   ', 'line_U9', 'telegram_9'])(

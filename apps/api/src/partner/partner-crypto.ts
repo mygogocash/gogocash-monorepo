@@ -180,7 +180,8 @@ export function decryptHmacSecret(envelope: string): string {
   }
   const decipher = createDecipheriv('aes-256-gcm', kek, iv);
   decipher.setAuthTag(tag);
-  return Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString(
-    'utf8',
-  );
+  return Buffer.concat([
+    decipher.update(ciphertext),
+    decipher.final(),
+  ]).toString('utf8');
 }

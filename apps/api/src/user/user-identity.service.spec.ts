@@ -52,9 +52,7 @@ describe('UserIdentityService', () => {
       ) => {
         const idx = store.findIndex(
           (row) =>
-            (filter._id
-              ? String(row._id) === String(filter._id)
-              : true) &&
+            (filter._id ? String(row._id) === String(filter._id) : true) &&
             (filter.provider ? row.provider === filter.provider : true) &&
             (filter.external_user_id
               ? row.external_user_id === filter.external_user_id

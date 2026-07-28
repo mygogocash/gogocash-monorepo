@@ -23,7 +23,11 @@ describe('PartnerIngestController > POST /partner/v1/events', () => {
     ingest = {
       ingestBatch: jest.fn().mockResolvedValue({
         outcomes: [
-          { event_id: 'evt-1', outcome: 'accepted', would_match_tasks: ['signup'] },
+          {
+            event_id: 'evt-1',
+            outcome: 'accepted',
+            would_match_tasks: ['signup'],
+          },
         ],
       }),
     };
@@ -57,7 +61,9 @@ describe('PartnerIngestController > POST /partner/v1/events', () => {
       .compile();
 
     app = moduleRef.createNestApplication();
-    app.useGlobalPipes(new ValidationPipe({ transform: true, whitelist: true }));
+    app.useGlobalPipes(
+      new ValidationPipe({ transform: true, whitelist: true }),
+    );
     await app.init();
   });
 

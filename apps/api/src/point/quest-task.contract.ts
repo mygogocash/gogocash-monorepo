@@ -11,10 +11,7 @@ export const QUEST_TASK_STATE_INSPECTOR_UNAVAILABLE =
 
 export type QuestRewardModel = 'legacy_v1' | 'task_v2';
 export type QuestTaskType =
-  | 'brand_purchase'
-  | 'friend_referral'
-  | 'spend_target'
-  | 'partner_action';
+  'brand_purchase' | 'friend_referral' | 'spend_target' | 'partner_action';
 export type QuestAudience =
   { kind: 'all' } | { kind: 'membership_tiers'; tier_ids: string[] };
 

@@ -21,9 +21,7 @@ describe('partner-crypto', () => {
       expect(verifySecret(plaintext, secretHash, secretSalt)).toBe(true);
       expect(verifySecret('', secretHash, secretSalt)).toBe(false);
       expect(verifySecret('sk_other', secretHash, secretSalt)).toBe(false);
-      expect(
-        verifySecret(plaintext + 'x', secretHash, secretSalt),
-      ).toBe(false);
+      expect(verifySecret(plaintext + 'x', secretHash, secretSalt)).toBe(false);
     });
 
     it('produces different (hash, salt) pairs for the same plaintext', () => {
@@ -84,8 +82,7 @@ describe('partner-crypto', () => {
     it('round-trips plaintext through encrypt/decrypt when a valid KEK is set', () => {
       // 32-byte hex KEK — the accepted "ergonomic" form documented in
       // partner-crypto.getKek().
-      process.env.PARTNER_SIGNING_KEK =
-        'a'.repeat(64); // 64 hex chars = 32 bytes
+      process.env.PARTNER_SIGNING_KEK = 'a'.repeat(64); // 64 hex chars = 32 bytes
       expect(isHmacEnvelopeAvailable()).toBe(true);
       const envelope = encryptHmacSecret('hmac-signing-secret');
       expect(envelope.split('.').length).toBe(3);

@@ -69,7 +69,9 @@ class InMemoryModel {
   }
 }
 
-async function makeService(model: InMemoryModel): Promise<PartnerCredentialService> {
+async function makeService(
+  model: InMemoryModel,
+): Promise<PartnerCredentialService> {
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
       PartnerCredentialService,

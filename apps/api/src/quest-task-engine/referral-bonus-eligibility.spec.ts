@@ -24,9 +24,9 @@ describe('refereeQualifiesForReferralBonus', () => {
   });
 
   it('given a referee with an empty string phone > then it does not qualify', () => {
-    expect(
-      refereeQualifiesForReferralBonus({ verified_phone_e164: '' }),
-    ).toBe(false);
+    expect(refereeQualifiesForReferralBonus({ verified_phone_e164: '' })).toBe(
+      false,
+    );
   });
 
   it('given a referee with a whitespace-only phone > then it does not qualify', () => {
