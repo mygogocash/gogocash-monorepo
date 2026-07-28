@@ -196,4 +196,34 @@ describe("startLineMiniAppAutoLogin", () => {
       }),
     ).resolves.toBe(false);
   });
+
+  it("startLineMiniAppAutoLogin > given a newer session completes during LIFF exchange > then does not clobber it", async () => {
+    // TOCTOU: empty-session check runs before LIFF init + /auth/line-login.
+    // Phone/Telegram can finish in that window; unconditional persistMobileSession
+    // would swap the user onto the LINE account for every subsequent money call.
+    const fetchImpl = vi.fn(async () => okLoginResponse());
+    stubWindow(createLiffStub({ isLoggedIn: true }));
+    const setSession = vi.fn();
+    const setSessionIfEmpty = vi.fn().mockReturnValue(false);
+    const sessionStore = {
+      clearSession: vi.fn(),
+      getSession: vi.fn().mockResolvedValueOnce(null),
+      setSession,
+      setSessionIfEmpty,
+    };
+
+    await expect(
+      startLineMiniAppAutoLogin({
+        apiUrl: "https://api.gogocash.co",
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        liffId: "2008237918-mpplkp5Q",
+        sessionStore,
+        userAgent: LINE_UA,
+      }),
+    ).resolves.toBe(false);
+    expect(setSessionIfEmpty).toHaveBeenCalledWith(
+      expect.objectContaining({ access_token: "backend-jwt" }),
+    );
+    expect(setSession).not.toHaveBeenCalled();
+  });
 });

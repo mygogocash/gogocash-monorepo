@@ -2,11 +2,8 @@ import { Platform } from "react-native";
 
 import type { BackendLoginResponse } from "@mobile/auth/firebaseLogin";
 import { mapLoginResponseToMobileSession } from "@mobile/auth/firebaseLogin";
-import type { MobileSession } from "@mobile/auth/session";
-import {
-  createAvailableSessionStore,
-  persistMobileSession,
-} from "@mobile/auth/session";
+import type { MobileSession, MobileSessionStore } from "@mobile/auth/session";
+import { createAvailableSessionStore } from "@mobile/auth/session";
 
 /**
  * Telegram Mini App (Web App) auto-login.
@@ -213,7 +210,7 @@ export async function exchangeTelegramMiniAppAuth({
  *
  * Strictly a no-op unless this is a real Mini App launch, so it cannot affect the
  * normal web/native app. Never rejects: a failed exchange just leaves the user on
- * the standard auth screen. `persistMobileSession` fires
+ * the standard auth screen. `setSessionIfEmpty` / `setSession` fire
  * `notifyMobileSessionChange()`, so the auth guard picks the session up reactively
  * — no reload, and the signed launch fragment is left untouched for the Telegram
  * SDK (theme/viewport).
@@ -222,6 +219,7 @@ export function startTelegramMiniAppAutoLogin(options?: {
   apiUrl?: string;
   fetchImpl?: typeof fetch;
   href?: string;
+  sessionStore?: MobileSessionStore | null;
 }): Promise<boolean> {
   if (Platform.OS !== "web") {
     return Promise.resolve(false);
@@ -250,7 +248,10 @@ export function startTelegramMiniAppAutoLogin(options?: {
   return (async () => {
     try {
       // Never clobber an existing session (e.g. a returning Mini App user).
-      const store = await createAvailableSessionStore();
+      // Mirror MiniPay/LINE: setSessionIfEmpty closes the TOCTOU between the
+      // empty check and the auth exchange.
+      const store =
+        options?.sessionStore ?? (await createAvailableSessionStore());
       const existing = await store?.getSession();
       if (existing?.access_token) {
         return false;
@@ -261,7 +262,14 @@ export function startTelegramMiniAppAutoLogin(options?: {
         fetchImpl: options?.fetchImpl,
         initData,
       });
-      await persistMobileSession(session);
+      if (store?.setSessionIfEmpty) {
+        return await store.setSessionIfEmpty(session);
+      }
+      const current = await store?.getSession();
+      if (current?.access_token) {
+        return false;
+      }
+      await store?.setSession(session);
       return true;
     } catch {
       // Fall through to the normal auth screen.

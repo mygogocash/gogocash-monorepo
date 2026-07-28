@@ -157,6 +157,33 @@ describe("telegram mini app auth exchange", () => {
     ).resolves.toBe(false);
   });
 
+  it("startTelegramMiniAppAutoLogin > given a newer session completes during exchange > then does not clobber it", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue(
+      okResponse({ token: "jwt-telegram", user: { _id: "tg-user" } }),
+    );
+    const setSession = vi.fn();
+    const setSessionIfEmpty = vi.fn().mockReturnValue(false);
+    const sessionStore = {
+      clearSession: vi.fn(),
+      getSession: vi.fn().mockResolvedValueOnce(null),
+      setSession,
+      setSessionIfEmpty,
+    };
+
+    await expect(
+      startTelegramMiniAppAutoLogin({
+        apiUrl: "https://api.gogocash.co",
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        href: LAUNCH_HREF,
+        sessionStore,
+      }),
+    ).resolves.toBe(false);
+    expect(setSessionIfEmpty).toHaveBeenCalledWith(
+      expect.objectContaining({ access_token: "jwt-telegram" }),
+    );
+    expect(setSession).not.toHaveBeenCalled();
+  });
+
   it("exchangeTelegramMiniAppAuth > given a rejected exchange > then it surfaces the API message", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       ok: false,
