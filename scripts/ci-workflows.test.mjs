@@ -35,7 +35,14 @@ const jobBlock = (body, job) => {
 const gateDependencies = (block) => {
   const match = /^\s+needs:\s*\[([^\]]+)\]\s*$/m.exec(block);
   assert.ok(match, 'gate must declare an inline needs list');
-  return match[1].split(',').map((job) => job.trim());
+  const jobs = match[1].split(',').map((job) => job.trim());
+  if (jobs.at(-1) === '') jobs.pop();
+  assert.ok(jobs.length > 0, 'gate must declare at least one dependency');
+  assert.ok(
+    jobs.every(Boolean),
+    'gate dependencies may only have one trailing comma',
+  );
+  return jobs;
 };
 const gateResultReferences = (block) =>
   [...block.matchAll(/needs\.([a-zA-Z0-9_-]+)\.result/g)].map((match) => match[1]);
@@ -192,9 +199,24 @@ test('ci.yml exposes a single ci-gate aggregation job', () => {
 });
 
 test('aggregate gates enumerate every dependency explicitly and fail closed', () => {
-  for (const [path, gate] of [
-    [CI, 'ci-gate'],
-    [DEVSECOPS, 'devsecops-gate'],
+  for (const [path, gate, expected] of [
+    [
+      CI,
+      'ci-gate',
+      [
+        'changes',
+        'api',
+        'app',
+        'admin',
+        'mcp',
+        'knowledge',
+        'delivery',
+        'workflows',
+        'repo-wide',
+        'secrets',
+      ],
+    ],
+    [DEVSECOPS, 'devsecops-gate', ['gitleaks', 'semgrep', 'trivy-fs']],
   ]) {
     const block = jobBlock(read(path), gate);
     assert.doesNotMatch(
@@ -202,10 +224,16 @@ test('aggregate gates enumerate every dependency explicitly and fail closed', ()
       /join\(needs\.\*\.result/,
       `${path} must not rely on Depot wildcard needs expansion`,
     );
+    const required = [...expected].sort();
     assert.deepEqual(
       gateResultReferences(block).sort(),
-      gateDependencies(block).sort(),
+      required,
       `${gate} must inspect every declared dependency exactly once`,
+    );
+    assert.deepEqual(
+      gateDependencies(block).sort(),
+      required,
+      `${gate} must depend on every required job exactly once`,
     );
   }
 });
