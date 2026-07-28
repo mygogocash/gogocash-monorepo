@@ -6,7 +6,10 @@ import {
   loadLineSdk,
   type LineProfilePayload,
 } from "@mobile/auth/lineLogin";
-import { createAvailableSessionStore, persistMobileSession } from "@mobile/auth/session";
+import {
+  createAvailableSessionStore,
+  type MobileSessionStore,
+} from "@mobile/auth/session";
 
 /**
  * LINE's in-app browser (and therefore every LIFF / Mini App webview) tags its
@@ -84,6 +87,7 @@ export function startLineMiniAppAutoLogin(options?: {
   apiUrl?: string;
   fetchImpl?: typeof fetch;
   liffId?: string;
+  sessionStore?: MobileSessionStore | null;
   userAgent?: string;
 }): Promise<boolean> {
   if (Platform.OS !== "web") {
@@ -104,8 +108,10 @@ export function startLineMiniAppAutoLogin(options?: {
   return (async () => {
     try {
       // Never clobber a session the user already has (including one minted by the
-      // interactive flow moments ago).
-      const store = await createAvailableSessionStore();
+      // interactive flow moments ago). Mirror MiniPay: setSessionIfEmpty closes the
+      // TOCTOU window between this empty check and LIFF + /auth/line-login.
+      const store =
+        options?.sessionStore ?? (await createAvailableSessionStore());
       const existing = await store?.getSession();
       if (existing?.access_token) {
         return false;
@@ -131,9 +137,17 @@ export function startLineMiniAppAutoLogin(options?: {
         fetchImpl: options?.fetchImpl,
         profile,
       });
-      // persistMobileSession fires notifyMobileSessionChange(), so the auth guard
-      // picks this up reactively — no reload needed.
-      await persistMobileSession(session);
+      if (store?.setSessionIfEmpty) {
+        return await store.setSessionIfEmpty(session);
+      }
+      // Another provider can finish while LIFF init / line-login is in flight.
+      // Re-read immediately before the fallback write so injected/test stores
+      // without setSessionIfEmpty still refuse to clobber.
+      const current = await store?.getSession();
+      if (current?.access_token) {
+        return false;
+      }
+      await store?.setSession(session);
       return true;
     } catch {
       // A failed silent refresh must be invisible: the user just lands on the
