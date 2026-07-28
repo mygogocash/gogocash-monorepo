@@ -98,3 +98,13 @@ Railway health endpoint alone is not a release receipt.
 [railway-preview-service-split.md](../../docs/railway-preview-service-split.md),
 [depot-railway-image-cutover.md](../../docs/depot-railway-image-cutover.md),
 [RECOVERY.md](../../docs/RECOVERY.md)
+
+## Squash merges and promote ancestry
+
+Squash-merging a lane-reconcile PR collapses multi-parent merges into a single
+parent. Content lands on `main`, but `preview` / `production` tip SHAs are no
+longer ancestors, so `git merge --ff-only` promote stays blocked.
+
+When a reconcile PR must restore orphan commits from those lanes, merge with a
+**true merge commit** (or push true merges onto `main` after a squash), never
+rely on squash alone for ancestry.
