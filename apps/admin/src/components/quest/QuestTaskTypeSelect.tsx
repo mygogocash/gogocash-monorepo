@@ -6,6 +6,7 @@ const TASK_TYPE_OPTIONS: Array<{ value: QuestTaskType; label: string }> = [
   { value: "friend_referral", label: "Friend referral" },
   { value: "spend_target", label: "Reach spend amount" },
   { value: "brand_purchase", label: "Push on brand" },
+  { value: "partner_action", label: "Partner action (S2S attested)" },
 ];
 
 export function QuestTaskTypeSelect({

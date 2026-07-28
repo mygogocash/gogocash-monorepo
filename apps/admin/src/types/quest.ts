@@ -1,7 +1,7 @@
 import type { Offer } from "@/types/api";
 
 export type QuestTaskType =
-  "brand_purchase" | "friend_referral" | "spend_target";
+  "brand_purchase" | "friend_referral" | "spend_target" | "partner_action";
 
 export type QuestRewardModel = "legacy_v1" | "task_v2";
 
@@ -31,6 +31,10 @@ export interface QuestTask {
   completion_rule?: "account_created" | "first_earning_conversion";
   spend_scope?: "any_shop_via_ggc";
   target_thb_minor?: number;
+  /** Only meaningful when task_type === "partner_action". See {@link PartnerActionQuestTaskPayload}. */
+  partner_key?: string;
+  /** Only meaningful when task_type === "partner_action". See {@link PartnerActionQuestTaskPayload}. */
+  action_key?: string;
   wording?: string;
   wording_en?: string;
   wording_th?: string;
@@ -64,10 +68,25 @@ export interface SpendTargetQuestTaskPayload extends QuestTaskPayloadBase {
   target_thb_minor: number;
 }
 
+/**
+ * Partner-attested action (#1060). The customer opens the partner via a
+ * whitelisted deeplink; completion is minted ONLY by a partner S2S event
+ * arriving at `POST /partner/v1/events`, never by the click itself. The
+ * admin editor collects `partner_key` (registered `PartnerAppConfig`) and
+ * `action_key` (one of that partner's `PartnerAction.action_key`s) so the
+ * task engine can join client progress to that partner event source.
+ */
+export interface PartnerActionQuestTaskPayload extends QuestTaskPayloadBase {
+  task_type: "partner_action";
+  partner_key: string;
+  action_key: string;
+}
+
 export type QuestTaskPayload =
   | BrandPurchaseQuestTaskPayload
   | FriendReferralQuestTaskPayload
-  | SpendTargetQuestTaskPayload;
+  | SpendTargetQuestTaskPayload
+  | PartnerActionQuestTaskPayload;
 
 export interface QuestTaskConfigSavePayload {
   reward_model: QuestRewardModel;

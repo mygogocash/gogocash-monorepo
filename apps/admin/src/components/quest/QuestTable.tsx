@@ -104,6 +104,7 @@ import {
   switchQuestTaskType,
 } from "./questTaskEditor";
 import { QuestTaskBrandSelect } from "./QuestTaskBrandSelect";
+import { QuestTaskPartnerActionFields } from "./QuestTaskPartnerActionFields";
 import { QuestTaskTypeSelect } from "./QuestTaskTypeSelect";
 import { QuestTaskWordingFields } from "./QuestTaskWordingFields";
 import {
@@ -468,6 +469,12 @@ function makeTaskDrafts(quest?: ResponseQuestDate | null): TaskDraft[] {
           ? {
               spend_scope: "any_shop_via_ggc" as const,
               target_thb_minor: Number(task.target_thb_minor ?? 0),
+            }
+          : {}),
+        ...(task.task_type === "partner_action"
+          ? {
+              partner_key: task.partner_key ?? "",
+              action_key: task.action_key ?? "",
             }
           : {}),
         ...(task.task_type === "brand_purchase" || !task.task_type
@@ -2651,6 +2658,33 @@ export default function QuestTable({
                                   </option>
                                 </select>
                               </div>
+                            )}
+                            {task.task_type === "partner_action" && (
+                              // Self-contained field group so the partner
+                              // surface can evolve independently — see
+                              // QuestTaskPartnerActionFields for the
+                              // click ≠ mint completion-rule copy.
+                              <QuestTaskPartnerActionFields
+                                idPrefix={taskFieldPrefix}
+                                disabled={!canEditTaskEconomics}
+                                value={{
+                                  partner_key: task.partner_key ?? "",
+                                  action_key: task.action_key ?? "",
+                                }}
+                                onChange={(next) =>
+                                  setTaskDrafts((current) =>
+                                    current.map((row, i) =>
+                                      i === index
+                                        ? {
+                                            ...row,
+                                            partner_key: next.partner_key,
+                                            action_key: next.action_key,
+                                          }
+                                        : row,
+                                    ),
+                                  )
+                                }
+                              />
                             )}
                             {task.task_type === "spend_target" && (
                               <div>

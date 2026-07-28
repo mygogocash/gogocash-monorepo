@@ -2,6 +2,7 @@ import { resolveOfferMediaUrl } from "@mobile/api/mediaUrl";
 import { BRAND_LOGO_IMAGE_WIDTH } from "@mobile/api/optimizedImageUrl";
 import { getMobileEnv } from "@mobile/config/env";
 import type { Locale } from "@mobile/i18n/locales";
+import { resolvePartnerDeeplinkUrl } from "@mobile/partner/partnerDeeplinkMap";
 
 import type {
   QuestTaskProgressUnit,
@@ -25,7 +26,13 @@ type QuestTaskCatalogTarget =
       spend_scope: "any_shop_via_ggc";
       target_thb_minor: number;
     }
-  | { kind: "quest_points_threshold"; threshold_points: number };
+  | { kind: "quest_points_threshold"; threshold_points: number }
+  | {
+      kind: "partner_action";
+      partner_key: string;
+      action_key: string;
+      required_events: 1;
+    };
 
 type QuestTaskCatalogOffer = {
   href?: string;
@@ -65,6 +72,7 @@ const iconByTaskType: Record<QuestTaskType, QuestTaskRow["icon"]> = {
   friend_referral: "glow",
   points_threshold_bonus: "go",
   spend_target: "orbit",
+  partner_action: "pixel",
 };
 
 export function mapQuestTaskCatalog(
@@ -122,7 +130,7 @@ function mapCatalogTask(
         width: BRAND_LOGO_IMAGE_WIDTH,
       })
     : undefined;
-  const href = resolveTaskHref(task.task_kind, task.offer);
+  const href = resolveTaskHref(task.task_kind, task.offer, task.target);
 
   return {
     current: 0,
@@ -147,11 +155,16 @@ function unitForTask(task: QuestTaskCatalogTask): QuestTaskProgressUnit {
   if (task.task_kind === "friend_referral") return "referral";
   if (task.task_kind === "spend_target") return "thb_minor";
   if (task.task_kind === "points_threshold_bonus") return "quest_points";
+  if (task.task_kind === "partner_action") return "partner_event";
   return "purchase";
 }
 
 function targetForTask(task: QuestTaskCatalogTask): number | null {
-  if (!task.target) return task.task_kind === "brand_purchase" ? 1 : null;
+  if (!task.target) {
+    if (task.task_kind === "brand_purchase") return 1;
+    if (task.task_kind === "partner_action") return 1;
+    return null;
+  }
   if (task.target.kind === "purchase") return task.target.required_purchases;
   if (task.target.kind === "spend_thb_minor") {
     return task.target.target_thb_minor;
@@ -159,6 +172,7 @@ function targetForTask(task: QuestTaskCatalogTask): number | null {
   if (task.target.kind === "quest_points_threshold") {
     return task.target.threshold_points;
   }
+  if (task.target.kind === "partner_action") return task.target.required_events;
   return null;
 }
 
@@ -171,6 +185,7 @@ const QUEST_TASK_DESTINATION = {
 function resolveTaskHref(
   taskKind: QuestTaskType,
   offer: QuestTaskCatalogOffer | undefined,
+  target: QuestTaskCatalogTarget | undefined,
 ): string | undefined {
   switch (taskKind) {
     case "brand_purchase":
@@ -181,6 +196,16 @@ function resolveTaskHref(
       return QUEST_TASK_DESTINATION.spend_target;
     case "points_threshold_bonus":
       return undefined;
+    case "partner_action":
+      // The catalog never carries the destination URL — the partner
+      // deeplink is resolved LOCALLY by the client whitelist
+      // (`partnerDeeplinkMap.ts`). An unknown `partner_key` returns null
+      // there and the widget stays inert, so a compromised registry row
+      // cannot make the customer app open an arbitrary URL. See
+      // `knowledge/identity/minipay-siwe.md` for why the resolution
+      // stays on the client for MiniPay.
+      if (target?.kind !== "partner_action") return undefined;
+      return resolvePartnerDeeplinkUrl(target.partner_key) ?? undefined;
     default: {
       const _exhaustive: never = taskKind;
       return _exhaustive;
@@ -261,6 +286,7 @@ function targetMatchesTask(
   }
   if (taskKind === "friend_referral") return target?.kind === "referral";
   if (taskKind === "spend_target") return target?.kind === "spend_thb_minor";
+  if (taskKind === "partner_action") return target?.kind === "partner_action";
   return target?.kind === "quest_points_threshold";
 }
 
@@ -310,6 +336,19 @@ function parseTarget(raw: unknown): QuestTaskCatalogTarget | null {
       threshold_points: raw.threshold_points,
     };
   }
+  if (
+    raw.kind === "partner_action" &&
+    isNonEmptyText(raw.partner_key) &&
+    isNonEmptyText(raw.action_key) &&
+    raw.required_events === 1
+  ) {
+    return {
+      kind: "partner_action",
+      partner_key: raw.partner_key.trim(),
+      action_key: raw.action_key.trim(),
+      required_events: 1,
+    };
+  }
   return null;
 }
 
@@ -336,7 +375,8 @@ function isTaskType(value: unknown): value is QuestTaskType {
     value === "brand_purchase" ||
     value === "friend_referral" ||
     value === "spend_target" ||
-    value === "points_threshold_bonus"
+    value === "points_threshold_bonus" ||
+    value === "partner_action"
   );
 }
 

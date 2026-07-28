@@ -96,6 +96,7 @@ Money-path concepts. Getting these wrong costs real money.
 
 - **Auth providers** — What sign-in is offered, sticky Google redirect-resume errors, and how /login creates accounts. `knowledge/identity/auth-providers.md`
 - **Guard ordering** — Authentication runs before rate limiting, deliberately. `knowledge/identity/guard-ordering.md`
+- **MiniPay SIWE UX** — Where the MiniPay SIWE flow lives on the client, and how partner deeplinks stay opaque. `knowledge/identity/minipay-siwe.md`
 - **Token precedence** — Native sends the SecureStore backend JWT, never the Firebase ID token. `knowledge/identity/token-precedence.md`
 
 ## ledger

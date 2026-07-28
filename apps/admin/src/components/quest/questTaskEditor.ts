@@ -19,6 +19,10 @@ export type TaskDraft = {
   completion_rule?: "account_created" | "first_earning_conversion";
   spend_scope?: "any_shop_via_ggc";
   target_thb_minor?: number;
+  /** partner_action only — registered `PartnerAppConfig.partner_key`. */
+  partner_key?: string;
+  /** partner_action only — one of the partner's `PartnerAction.action_key`s. */
+  action_key?: string;
 };
 
 // A brand_purchase task may rely on the brand's default wording — the editor's wording
@@ -84,11 +88,22 @@ export function buildQuestTaskPayloads(
         target_thb_minor: Number(task.target_thb_minor),
       };
     }
-    // Exhaustiveness fence: adding a new QuestTaskType (e.g. the upcoming
-    // `partner_action` from #1060) without extending this switch would
-    // silently persist it as spend_target — a partner-attested action
-    // crediting as a spend target would corrupt the leaderboard. Force a
-    // compile error until every branch is handled.
+    if (task.task_type === "partner_action") {
+      // partner_key + action_key are both required — see validateQuestTasks
+      // for the guard that stops a save with either one blank. Emit them
+      // trimmed so a stray space in the admin input never collides with the
+      // registry's `[a-z0-9][a-z0-9_-]*` key pattern.
+      return {
+        ...common,
+        task_type: "partner_action",
+        partner_key: task.partner_key?.trim() ?? "",
+        action_key: task.action_key?.trim() ?? "",
+      };
+    }
+    // Exhaustiveness fence: adding a new QuestTaskType without extending
+    // this switch would silently persist it as spend_target — a
+    // partner-attested action crediting as a spend target would corrupt the
+    // leaderboard. Force a compile error until every branch is handled.
     const _exhaustive: never = task.task_type;
     throw new Error(
       `Unhandled quest task_type in buildQuestTaskPayloads: ${String(_exhaustive)}`,
@@ -171,9 +186,12 @@ export function switchQuestTaskType(
       target_thb_minor: 100_000,
     };
   }
+  if (taskType === "partner_action") {
+    return { ...common, partner_key: "", action_key: "" };
+  }
   // Exhaustiveness fence — see buildQuestTaskPayloads for the money-path
   // rationale. Applies here so switching the type dropdown to a future kind
-  // (`partner_action`) doesn't silently fall through to a spend-target draft.
+  // doesn't silently fall through to a spend-target draft.
   const _exhaustive: never = taskType;
   throw new Error(
     `Unhandled quest task_type in switchQuestTaskType: ${String(_exhaustive)}`,
@@ -233,6 +251,21 @@ export function validateQuestTasks(
         Number(task.target_thb_minor) < 1)
     ) {
       return "Reach-spend tasks need a positive spend target.";
+    }
+    if (task.task_type === "partner_action") {
+      // Same key pattern the partner registry (`PartnerAppConfig.partner_key`,
+      // `PartnerAction.action_key`) enforces — reject blanks and any character
+      // outside `[a-z0-9][a-z0-9_-]*` so the save round-trips to the API
+      // instead of failing a schema check we never surface to the admin.
+      const keyPattern = /^[a-z0-9][a-z0-9_-]*$/;
+      const partnerKey = task.partner_key?.trim() ?? "";
+      const actionKey = task.action_key?.trim() ?? "";
+      if (!partnerKey || !keyPattern.test(partnerKey)) {
+        return "Partner-action tasks need a valid partner key (lowercase letters, digits, - or _).";
+      }
+      if (!actionKey || !keyPattern.test(actionKey)) {
+        return "Partner-action tasks need a valid action key (lowercase letters, digits, - or _).";
+      }
     }
     const hasExplicitWording = Boolean(
       task.wording?.trim() ||

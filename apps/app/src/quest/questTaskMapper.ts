@@ -11,10 +11,15 @@ export type QuestTaskType =
   | "brand_purchase"
   | "friend_referral"
   | "spend_target"
-  | "points_threshold_bonus";
+  | "points_threshold_bonus"
+  | "partner_action";
 type CanonicalQuestTaskType = Exclude<QuestTaskType, "points_threshold_bonus">;
 export type QuestTaskProgressUnit =
-  "purchase" | "referral" | "thb_minor" | "quest_points";
+  | "purchase"
+  | "referral"
+  | "thb_minor"
+  | "quest_points"
+  | "partner_event";
 
 export type QuestTaskRow = {
   capLabel?: string;
@@ -65,6 +70,7 @@ const taskIconByType: Record<CanonicalQuestTaskType, QuestTaskIcon> = {
   brand_purchase: "go",
   friend_referral: "glow",
   spend_target: "orbit",
+  partner_action: "pixel",
 };
 
 export function mapBackendQuestTasks(
@@ -182,6 +188,12 @@ function resolveProgressTaskHref(
       return PROGRESS_TASK_DESTINATION.friend_referral;
     case "spend_target":
       return PROGRESS_TASK_DESTINATION.spend_target;
+    case "partner_action":
+      // Partner deeplinks are minted per-user by the partner app rail (see
+      // apps/app partner surface), not by string interpolation here. Returning
+      // undefined leaves the widget tappable-but-inert, matching the
+      // brand_purchase behavior when an offer id is missing.
+      return undefined;
     default: {
       const _exhaustive: never = taskType;
       return _exhaustive;
@@ -225,18 +237,30 @@ function formatProgress(
   const targetText =
     target == null ? noCapLabel(locale) : formatNumber(target, locale);
   if (locale === "th") {
-    return `${formatNumber(current, locale)} / ${targetText} ${
-      unit === "purchase" ? "รายการซื้อ" : "คนที่แนะนำ"
-    }`;
+    const nounTh =
+      unit === "purchase"
+        ? "รายการซื้อ"
+        : unit === "referral"
+          ? "คนที่แนะนำ"
+          : unit === "partner_event"
+            ? "รายการพาร์ตเนอร์"
+            : "คะแนนเควสต์";
+    return `${formatNumber(current, locale)} / ${targetText} ${nounTh}`;
   }
   const noun =
     unit === "purchase"
       ? target === 1
         ? "purchase"
         : "purchases"
-      : target === 1
-        ? "referral"
-        : "referrals";
+      : unit === "referral"
+        ? target === 1
+          ? "referral"
+          : "referrals"
+        : unit === "partner_event"
+          ? target === 1
+            ? "event"
+            : "events"
+          : "quest points";
   return `${formatNumber(current, locale)} / ${targetText} ${noun}`;
 }
 
@@ -278,7 +302,8 @@ function formatQuestPoints(value: number): string {
 function parseTaskType(value: unknown): CanonicalQuestTaskType | null {
   return value === "brand_purchase" ||
     value === "friend_referral" ||
-    value === "spend_target"
+    value === "spend_target" ||
+    value === "partner_action"
     ? value
     : null;
 }
@@ -293,7 +318,10 @@ function parseProgressState(value: unknown): QuestTaskProgressState | null {
 }
 
 function parseProgressUnit(value: unknown): QuestTaskProgressUnit | null {
-  return value === "purchase" || value === "referral" || value === "thb_minor"
+  return value === "purchase" ||
+    value === "referral" ||
+    value === "thb_minor" ||
+    value === "partner_event"
     ? value
     : null;
 }

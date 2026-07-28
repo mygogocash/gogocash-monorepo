@@ -303,6 +303,86 @@ describe("QuestTable task helpers", () => {
     ).toContain("positive spend target");
   });
 
+  it("buildQuestTaskPayloads > given partner_action > then it emits trimmed lowercase partner_key + action_key", () => {
+    const payload = buildQuestTaskPayloads([
+      {
+        clientId: "p",
+        task_type: "partner_action",
+        partner_key: "minipay",
+        action_key: "signup",
+        points: 50,
+        sort_order: 0,
+        enabled: true,
+        wording_en: "Sign up on MiniPay",
+        wording_th: "",
+        notes: "",
+      },
+    ]);
+    expect(payload[0]).toEqual({
+      task_type: "partner_action",
+      partner_key: "minipay",
+      action_key: "signup",
+      points: 50,
+      enabled: true,
+      wording: "Sign up on MiniPay",
+      wording_en: "Sign up on MiniPay",
+      wording_th: "",
+      notes: "",
+    });
+  });
+
+  it("validateQuestTasks > given partner_action with blank keys > then it rejects the save", () => {
+    expect(
+      validateQuestTasks([
+        {
+          clientId: "p",
+          task_type: "partner_action",
+          partner_key: "",
+          action_key: "signup",
+          points: 50,
+          enabled: true,
+          wording_en: "Do partner thing",
+          wording_th: "",
+          notes: "",
+        },
+      ]),
+    ).toContain("partner key");
+
+    expect(
+      validateQuestTasks([
+        {
+          clientId: "p",
+          task_type: "partner_action",
+          partner_key: "minipay",
+          action_key: "  ",
+          points: 50,
+          enabled: true,
+          wording_en: "Do partner thing",
+          wording_th: "",
+          notes: "",
+        },
+      ]),
+    ).toContain("action key");
+  });
+
+  it("validateQuestTasks > given partner_action with a bad key pattern > then it rejects the save", () => {
+    expect(
+      validateQuestTasks([
+        {
+          clientId: "p",
+          task_type: "partner_action",
+          partner_key: "MiniPay!",
+          action_key: "signup",
+          points: 50,
+          enabled: true,
+          wording_en: "Do partner thing",
+          wording_th: "",
+          notes: "",
+        },
+      ]),
+    ).toContain("partner key");
+  });
+
   it("switchQuestTaskType clears incompatible fields and keeps presentation copy", () => {
     const brand = {
       clientId: "draft",
@@ -341,6 +421,19 @@ describe("QuestTable task helpers", () => {
       }),
     );
     expect(spend).not.toHaveProperty("completion_rule");
+
+    const partner = switchQuestTaskType(spend, "partner_action");
+    expect(partner).toEqual(
+      expect.objectContaining({
+        task_type: "partner_action",
+        partner_key: "",
+        action_key: "",
+      }),
+    );
+    // Switching AWAY from spend_target must strip its scope so the payload
+    // builder cannot later mistake a partner draft for a spend one.
+    expect(partner).not.toHaveProperty("spend_scope");
+    expect(partner).not.toHaveProperty("target_thb_minor");
   });
 
   it("defaultQuestTaskPoints > given catalog extra_point 1 > then uses fallback bonus", () => {
