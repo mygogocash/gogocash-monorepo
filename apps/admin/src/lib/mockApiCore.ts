@@ -99,6 +99,298 @@ export function __resetCouponArchivesForTest() {
   archivedMockCouponIds.clear();
 }
 
+// ─── Partner Program mock store (#1060 Phase 3) ──────────────────────────────
+//
+// A tiny in-memory registry backing `/admin/partners*` in mock mode. This is
+// deliberately minimal — the real registry lives on the API and is what the
+// admin UI hits when NEXT_PUBLIC_API_URL is set. The mock exists purely so
+// the UI can be built and reviewed offline without an API running.
+//
+// The seed matches what `/admin/partners/seed/minipay` writes on the API side
+// (see partner-program.contract.MINIPAY_DRAFT_ACTIONS) so an admin viewing
+// the page in mock mode sees a shape that reflects production reality.
+
+type MockPartnerActionShape = {
+  action_key: string;
+  verification_mode: "first_party" | "partner_attested" | "chain_receipt";
+  rank_bearing: boolean;
+  value_kind: "count" | "amount_minor";
+  settlement_hold_hours: number;
+  per_user_cap: number | null;
+  enabled: boolean;
+};
+
+type MockPartnerAppShape = {
+  partner_key: string;
+  display_name: string;
+  status: "draft" | "sandbox" | "live" | "suspended";
+  identity: { primary: "wallet_address" | "partner_user_id" | "phone_hash" };
+  auth_mode: string;
+  actions: MockPartnerActionShape[];
+  chain_config: {
+    chain_id: number;
+    confirmations: number;
+    token_allowlist: string[];
+  } | null;
+  ingest_limits: {
+    max_batch: number;
+    max_body_bytes: number;
+    replay_window_hours: number;
+  };
+  deeplink_key: string;
+  daily_point_cap: number | null;
+  config_revision: number;
+  created_at: string;
+  updated_at: string;
+};
+
+const MOCK_MINIPAY_ACTIONS: MockPartnerActionShape[] = [
+  {
+    action_key: "signup",
+    verification_mode: "first_party",
+    rank_bearing: false,
+    value_kind: "count",
+    settlement_hold_hours: 0,
+    per_user_cap: 1,
+    enabled: true,
+  },
+  {
+    action_key: "login",
+    verification_mode: "first_party",
+    rank_bearing: false,
+    value_kind: "count",
+    settlement_hold_hours: 0,
+    per_user_cap: 1,
+    enabled: true,
+  },
+  {
+    action_key: "ecosystem_interaction",
+    verification_mode: "partner_attested",
+    rank_bearing: false,
+    value_kind: "count",
+    settlement_hold_hours: 24,
+    per_user_cap: null,
+    enabled: true,
+  },
+  ...(["transfer", "withdraw", "deposit", "pay", "stake"] as const).map(
+    (key): MockPartnerActionShape => ({
+      action_key: key,
+      verification_mode: "chain_receipt",
+      rank_bearing: true,
+      value_kind: "amount_minor",
+      settlement_hold_hours: 0,
+      per_user_cap: null,
+      enabled: true,
+    }),
+  ),
+];
+
+const mockPartners: MockPartnerAppShape[] = [
+  {
+    partner_key: "minipay",
+    display_name: "MiniPay",
+    status: "draft",
+    identity: { primary: "wallet_address" },
+    auth_mode: "hmac",
+    actions: MOCK_MINIPAY_ACTIONS,
+    chain_config: null,
+    ingest_limits: {
+      max_batch: 100,
+      max_body_bytes: 262_144,
+      replay_window_hours: 24,
+    },
+    deeplink_key: "minipay",
+    daily_point_cap: null,
+    config_revision: 0,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  },
+];
+
+type MockPartnerCredentialShape = {
+  partner_key: string;
+  credential_id: string;
+  env: "sandbox" | "live";
+  status: "active" | "revoked";
+  created_at: string;
+  last_used_at: string | null;
+};
+
+const mockPartnerCredentials: MockPartnerCredentialShape[] = [];
+
+export function __resetPartnersForTest() {
+  mockPartners.length = 0;
+  mockPartners.push({
+    partner_key: "minipay",
+    display_name: "MiniPay",
+    status: "draft",
+    identity: { primary: "wallet_address" },
+    auth_mode: "hmac",
+    actions: MOCK_MINIPAY_ACTIONS,
+    chain_config: null,
+    ingest_limits: {
+      max_batch: 100,
+      max_body_bytes: 262_144,
+      replay_window_hours: 24,
+    },
+    deeplink_key: "minipay",
+    daily_point_cap: null,
+    config_revision: 0,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  });
+  mockPartnerCredentials.length = 0;
+}
+
+function mintMockCredential(
+  partnerKey: string,
+  env: "sandbox" | "live",
+): { credential: MockPartnerCredentialShape; plaintext: string } {
+  const credentialId = `pk_mock_${Math.random().toString(36).slice(2, 10)}`;
+  const plaintext = `sk_mock_${Math.random().toString(36).slice(2, 24)}`;
+  const credential: MockPartnerCredentialShape = {
+    partner_key: partnerKey,
+    credential_id: credentialId,
+    env,
+    status: "active",
+    created_at: new Date().toISOString(),
+    last_used_at: null,
+  };
+  mockPartnerCredentials.push(credential);
+  return { credential, plaintext };
+}
+
+/**
+ * Handle `/admin/partners*` request paths in mock mode. Returns `null` when
+ * the path does not belong to the partner program so the main dispatcher can
+ * continue as before. The permission gates come from `requiredWritePermission`
+ * — this function trusts that pre-check.
+ */
+function tryMockPartnersRequest(input: MockApiInput): MockApiResult | null {
+  const { method, path, body } = input;
+  if (path[0] !== "admin" || path[1] !== "partners") return null;
+  const m = method.toUpperCase();
+  const p2 = path[2];
+  const p3 = path[3];
+  const p4 = path[4];
+
+  // GET /admin/partners
+  if (m === "GET" && path.length === 2) {
+    return ok([...mockPartners]);
+  }
+
+  // POST /admin/partners/seed/minipay
+  if (m === "POST" && p2 === "seed" && p3 === "minipay") {
+    const existing = mockPartners.find((p) => p.partner_key === "minipay");
+    if (existing) return ok({ partner: existing, created: false });
+    __resetPartnersForTest();
+    return ok({ partner: mockPartners[0]!, created: true });
+  }
+
+  // POST /admin/partners
+  if (m === "POST" && path.length === 2) {
+    const patch = (body ?? {}) as Partial<MockPartnerAppShape> & {
+      partner_key?: string;
+      display_name?: string;
+    };
+    const key = String(patch.partner_key ?? "").trim().toLowerCase();
+    if (!key) return jsonErr(400, { message: "partner_key required" });
+    if (mockPartners.some((p) => p.partner_key === key)) {
+      return jsonErr(409, { message: `Partner "${key}" already exists.` });
+    }
+    const now = new Date().toISOString();
+    const created: MockPartnerAppShape = {
+      partner_key: key,
+      display_name: String(patch.display_name ?? key),
+      status: (patch.status as MockPartnerAppShape["status"]) ?? "draft",
+      identity: patch.identity ?? { primary: "wallet_address" },
+      auth_mode: patch.auth_mode ?? "hmac",
+      actions: patch.actions ?? [],
+      chain_config: patch.chain_config ?? null,
+      ingest_limits: patch.ingest_limits ?? {
+        max_batch: 100,
+        max_body_bytes: 262_144,
+        replay_window_hours: 24,
+      },
+      deeplink_key: patch.deeplink_key ?? key,
+      daily_point_cap: patch.daily_point_cap ?? null,
+      config_revision: 0,
+      created_at: now,
+      updated_at: now,
+    };
+    mockPartners.push(created);
+    return ok(created);
+  }
+
+  // Routes with a partner key at path[2]
+  if (p2 && path.length >= 3) {
+    const idx = mockPartners.findIndex((p) => p.partner_key === p2);
+    if (idx < 0) {
+      return jsonErr(404, { message: `Partner "${p2}" not found.` });
+    }
+    const partner = mockPartners[idx]!;
+
+    // GET /admin/partners/:key
+    if (m === "GET" && path.length === 3) return ok(partner);
+
+    // PATCH /admin/partners/:key
+    if (m === "PATCH" && path.length === 3) {
+      const patch = (body ?? {}) as Partial<MockPartnerAppShape>;
+      Object.assign(partner, patch, {
+        partner_key: partner.partner_key, // immutable
+        config_revision: partner.config_revision + 1,
+        updated_at: new Date().toISOString(),
+      });
+      return ok(partner);
+    }
+
+    // GET /admin/partners/:key/credentials
+    if (m === "GET" && p3 === "credentials" && path.length === 4) {
+      return ok(
+        mockPartnerCredentials.filter((c) => c.partner_key === p2),
+      );
+    }
+
+    // POST /admin/partners/:key/credentials
+    if (m === "POST" && p3 === "credentials" && path.length === 4) {
+      const env =
+        (body as { env?: string })?.env === "live" ? "live" : "sandbox";
+      const activeCount = mockPartnerCredentials.filter(
+        (c) =>
+          c.partner_key === p2 && c.env === env && c.status === "active",
+      ).length;
+      if (activeCount >= 2) {
+        return jsonErr(409, {
+          message: `Partner "${p2}" already has ${activeCount} active ${env} credentials. Revoke one before issuing another.`,
+        });
+      }
+      const { credential, plaintext } = mintMockCredential(p2, env);
+      return ok({ ...credential, plaintext_secret: plaintext });
+    }
+
+    // POST /admin/partners/:key/credentials/:id/revoke
+    if (
+      m === "POST" &&
+      p3 === "credentials" &&
+      p4 &&
+      path[5] === "revoke"
+    ) {
+      const cred = mockPartnerCredentials.find(
+        (c) => c.partner_key === p2 && c.credential_id === p4,
+      );
+      if (!cred) {
+        return jsonErr(404, {
+          message: `Credential "${p4}" not found for partner "${p2}".`,
+        });
+      }
+      cred.status = "revoked";
+      return ok(cred);
+    }
+  }
+
+  return null;
+}
+
 function resolveMockSpecificPageBanner(
   path: string[],
   joined: string,
@@ -3860,6 +4152,14 @@ function requiredWritePermission(
     return "brands:manage";
   }
 
+  // Partner Program (#1060). Credential mint/revoke is separately gated
+  // by `partner:credentials` because it hands out the shared secret; every
+  // other partner write goes through `partner:manage`.
+  if (p0 === "admin" && p1 === "partners") {
+    if (path[3] === "credentials") return "partner:credentials";
+    return "partner:manage";
+  }
+
   // Fail closed for any other admin mutation; let unknown non-admin writes 404.
   if (p0 === "admin") return "adminUsers:manage";
   return null;
@@ -3898,6 +4198,9 @@ export async function handleMockApiRequest(
 
   const rolesHit = tryRolesRequest(input);
   if (rolesHit) return rolesHit;
+
+  const partnersHit = tryMockPartnersRequest(input);
+  if (partnersHit) return partnersHit;
 
   switch (m) {
     case "GET":

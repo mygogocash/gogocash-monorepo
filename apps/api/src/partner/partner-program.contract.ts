@@ -308,22 +308,81 @@ export function displayOnlyLedgerPrefix(partnerKey: string): string {
   return `partnersoft:${cleaned}:`;
 }
 
+/**
+ * See packages/contracts/src/partner-program.ts for the full rationale on
+ * why three verification modes coexist here — this file is a runtime mirror
+ * and the parity spec pins the two seeds together.
+ */
 export const MINIPAY_DRAFT_ACTIONS: readonly PartnerAction[] = Object.freeze([
   Object.freeze({
-    action_key: 'verify',
-    verification_mode: 'partner_attested',
+    action_key: 'signup',
+    verification_mode: 'first_party',
     rank_bearing: false,
     value_kind: 'count',
-    settlement_hold_hours: 24,
+    settlement_hold_hours: 0,
     per_user_cap: 1,
     enabled: true,
   }),
   Object.freeze({
-    action_key: 'topup',
+    action_key: 'login',
+    verification_mode: 'first_party',
+    rank_bearing: false,
+    value_kind: 'count',
+    settlement_hold_hours: 0,
+    per_user_cap: 1,
+    enabled: true,
+  }),
+  Object.freeze({
+    action_key: 'ecosystem_interaction',
     verification_mode: 'partner_attested',
     rank_bearing: false,
-    value_kind: 'amount_minor',
+    value_kind: 'count',
     settlement_hold_hours: 24,
+    per_user_cap: null,
+    enabled: true,
+  }),
+  Object.freeze({
+    action_key: 'transfer',
+    verification_mode: 'chain_receipt',
+    rank_bearing: true,
+    value_kind: 'amount_minor',
+    settlement_hold_hours: 0,
+    per_user_cap: null,
+    enabled: true,
+  }),
+  Object.freeze({
+    action_key: 'withdraw',
+    verification_mode: 'chain_receipt',
+    rank_bearing: true,
+    value_kind: 'amount_minor',
+    settlement_hold_hours: 0,
+    per_user_cap: null,
+    enabled: true,
+  }),
+  Object.freeze({
+    action_key: 'deposit',
+    verification_mode: 'chain_receipt',
+    rank_bearing: true,
+    value_kind: 'amount_minor',
+    settlement_hold_hours: 0,
+    per_user_cap: null,
+    enabled: true,
+  }),
+  Object.freeze({
+    action_key: 'pay',
+    verification_mode: 'chain_receipt',
+    rank_bearing: true,
+    value_kind: 'amount_minor',
+    settlement_hold_hours: 0,
+    per_user_cap: null,
+    enabled: true,
+  }),
+  Object.freeze({
+    action_key: 'stake',
+    verification_mode: 'chain_receipt',
+    rank_bearing: true,
+    value_kind: 'amount_minor',
+    settlement_hold_hours: 0,
     per_user_cap: null,
     enabled: true,
   }),

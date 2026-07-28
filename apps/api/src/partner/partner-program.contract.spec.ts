@@ -53,20 +53,52 @@ describe('partner-program constants', () => {
     expect(MINIPAY_PARTNER_KEY).toBe('minipay');
   });
 
-  it('seeds MiniPay with two partner_attested draft actions', () => {
-    // The seed is the whole point of Phase 2: MiniPay onboards display-only
-    // and only earns chain_receipt promotion in a later phase. If a rank-
-    // bearing action lands in this list, the money path can be minted before
-    // the settlement side exists.
-    expect(MINIPAY_DRAFT_ACTIONS).toHaveLength(2);
-    for (const action of MINIPAY_DRAFT_ACTIONS) {
-      expect(action.verification_mode).toBe('partner_attested');
-      expect(action.rank_bearing).toBe(false);
+  it('seeds MiniPay with the three-mode Phase 3 action set', () => {
+    // The seed is what /admin/partners/seed/minipay writes into partner_apps.
+    // Locking these exact shapes here is what stops a well-meaning refactor
+    // from silently promoting an ecosystem_interaction to chain_receipt (which
+    // would mint leaderboard points before the settlement side of the ledger
+    // exists) or demoting a chain_receipt action to partner_attested (which
+    // would strip real money-path settlements of the rank weight they carry).
+    expect(MINIPAY_DRAFT_ACTIONS).toHaveLength(8);
+
+    const byKey = new Map(MINIPAY_DRAFT_ACTIONS.map((a) => [a.action_key, a]));
+
+    for (const key of ['signup', 'login'] as const) {
+      const action = byKey.get(key);
+      expect(action).toBeDefined();
+      expect(action!.verification_mode).toBe('first_party');
+      expect(action!.rank_bearing).toBe(false);
+      expect(action!.value_kind).toBe('count');
+      expect(action!.per_user_cap).toBe(1);
     }
-    expect(MINIPAY_DRAFT_ACTIONS.map((a) => a.action_key).sort()).toEqual([
-      'topup',
-      'verify',
-    ]);
+
+    const eco = byKey.get('ecosystem_interaction');
+    expect(eco).toBeDefined();
+    expect(eco!.verification_mode).toBe('partner_attested');
+    expect(eco!.rank_bearing).toBe(false);
+    expect(eco!.value_kind).toBe('count');
+
+    for (const key of ['transfer', 'withdraw', 'deposit', 'pay', 'stake'] as const) {
+      const action = byKey.get(key);
+      expect(action).toBeDefined();
+      expect(action!.verification_mode).toBe('chain_receipt');
+      expect(action!.rank_bearing).toBe(true);
+      expect(action!.value_kind).toBe('amount_minor');
+    }
+
+    expect(MINIPAY_DRAFT_ACTIONS.map((a) => a.action_key).sort()).toEqual(
+      [
+        'deposit',
+        'ecosystem_interaction',
+        'login',
+        'pay',
+        'signup',
+        'stake',
+        'transfer',
+        'withdraw',
+      ],
+    );
   });
 });
 
@@ -183,10 +215,14 @@ describe('canonicalizePartnerApp > then', () => {
   });
 
   it('accepts the MiniPay draft shape', () => {
+    // Length is intentionally pinned to MINIPAY_DRAFT_ACTIONS.length rather
+    // than a magic number so the Phase 3 expansion (2 first_party + 1
+    // partner_attested + 5 chain_receipt = 8) doesn't need this test edited
+    // again the next time the seed grows.
     const app = canonicalizePartnerApp(validApp());
     expect(app.partner_key).toBe('minipay');
     expect(app.status).toBe('draft');
-    expect(app.actions).toHaveLength(2);
+    expect(app.actions).toHaveLength(MINIPAY_DRAFT_ACTIONS.length);
     expect(app.identity.primary).toBe('wallet_address');
   });
 

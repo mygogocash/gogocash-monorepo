@@ -56,6 +56,12 @@ export const navItems: NavItem[] = [
     permission: "activity:view",
   },
   {
+    icon: <LockIcon />,
+    name: "Partner Program",
+    path: "/partners",
+    permission: "partner:view",
+  },
+  {
     icon: <GroupIcon />,
     name: "Users Management",
     subItems: [

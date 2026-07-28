@@ -21,10 +21,19 @@ export const RESOURCES = [
   "payments",
   "coupon",
   "quest",
+  // Partner Program (issue #1060). `partner:credentials` is high-risk and
+  // gated separately from `partner:manage`: a partner-manage caller can
+  // shape actions/config; only a `partner:credentials` caller can mint or
+  // revoke the shared secrets used at ingest-time.
+  "partner",
 ] as const;
 export type Resource = (typeof RESOURCES)[number];
 export type Action = "view" | "manage";
-export type Permission = `${Resource}:${Action}` | "withdraw:approve" | "payments:refund";
+export type Permission =
+  | `${Resource}:${Action}`
+  | "withdraw:approve"
+  | "payments:refund"
+  | "partner:credentials";
 
 const allView = RESOURCES.map((r) => `${r}:view` as Permission);
 const allManage = RESOURCES.map((r) => `${r}:manage` as Permission);
@@ -34,16 +43,24 @@ export const ALL_PERMISSIONS: Permission[] = [
   ...RESOURCES.flatMap((r) => [`${r}:view`, `${r}:manage`] as Permission[]),
   "withdraw:approve",
   "payments:refund",
+  "partner:credentials",
 ];
 
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
-  super_admin: [...allView, ...allManage, "withdraw:approve", "payments:refund"],
+  super_admin: [
+    ...allView,
+    ...allManage,
+    "withdraw:approve",
+    "payments:refund",
+    "partner:credentials",
+  ],
   // Full operational access, but cannot manage other admins / their roles.
   admin: [
     ...allView,
     ...allManage.filter((p) => p !== "adminUsers:manage"),
     "withdraw:approve",
     "payments:refund",
+    "partner:credentials",
   ],
   // Content operations only; read everything else.
   editor: [
@@ -90,6 +107,7 @@ const ROUTE_VIEW_PERMISSION: { prefix: string; permission: Permission }[] = [
   { prefix: "/points", permission: "quest:view" },
   { prefix: "/dashboard", permission: "dashboard:view" },
   { prefix: "/activity", permission: "activity:view" },
+  { prefix: "/partners", permission: "partner:view" },
 ];
 
 export function can(

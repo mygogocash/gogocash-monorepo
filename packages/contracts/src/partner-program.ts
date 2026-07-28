@@ -418,26 +418,99 @@ export function displayOnlyLedgerPrefix(partnerKey: string): string {
 }
 
 /**
- * Draft action seed for the MiniPay integration. Both actions are
- * partner-attested (display-only). No rank-bearing rows here — that's a
- * Phase 6+ chain-receipt upgrade.
+ * Draft action seed for the MiniPay integration.
+ *
+ * Three verification modes coexist here on purpose, because the epic maps
+ * different real-world events to different levels of trust:
+ *
+ * - `signup` / `login` — first-party GoGoCash telemetry. The customer app
+ *   knows when the account was created or authenticated; there is no partner
+ *   attestation and no chain settlement. Rank-bearing is FORCED to false by
+ *   the contract, and per_user_cap=1 makes them lifetime-once (they never
+ *   accrue day-over-day).
+ * - `ecosystem_interaction` — MiniPay telling us the user did something
+ *   inside its own UI that we cannot independently verify. Display-only
+ *   credit; never rank-bearing.
+ * - `transfer`, `withdraw`, `deposit`, `pay`, `stake` — real on-chain
+ *   money-moving actions. The postback carries a chain receipt we
+ *   independently verify (Phase 6+), so these are the ONLY rank-bearing
+ *   entries in the seed. `amount_minor` is the value_kind because we credit
+ *   proportional to the settled amount in minor units, not per event.
+ *
+ * If a later phase adds new actions here, the same rule applies — rank
+ * weight only ever attaches to a `chain_receipt` action, and the contract's
+ * `canonicalizePartnerAction` refuses to load anything else.
  */
 export const MINIPAY_DRAFT_ACTIONS: readonly PartnerAction[] = Object.freeze([
   Object.freeze({
-    action_key: "verify",
-    verification_mode: "partner_attested",
+    action_key: "signup",
+    verification_mode: "first_party",
     rank_bearing: false,
     value_kind: "count",
-    settlement_hold_hours: 24,
+    settlement_hold_hours: 0,
     per_user_cap: 1,
     enabled: true,
   }),
   Object.freeze({
-    action_key: "topup",
+    action_key: "login",
+    verification_mode: "first_party",
+    rank_bearing: false,
+    value_kind: "count",
+    settlement_hold_hours: 0,
+    per_user_cap: 1,
+    enabled: true,
+  }),
+  Object.freeze({
+    action_key: "ecosystem_interaction",
     verification_mode: "partner_attested",
     rank_bearing: false,
-    value_kind: "amount_minor",
+    value_kind: "count",
     settlement_hold_hours: 24,
+    per_user_cap: null,
+    enabled: true,
+  }),
+  Object.freeze({
+    action_key: "transfer",
+    verification_mode: "chain_receipt",
+    rank_bearing: true,
+    value_kind: "amount_minor",
+    settlement_hold_hours: 0,
+    per_user_cap: null,
+    enabled: true,
+  }),
+  Object.freeze({
+    action_key: "withdraw",
+    verification_mode: "chain_receipt",
+    rank_bearing: true,
+    value_kind: "amount_minor",
+    settlement_hold_hours: 0,
+    per_user_cap: null,
+    enabled: true,
+  }),
+  Object.freeze({
+    action_key: "deposit",
+    verification_mode: "chain_receipt",
+    rank_bearing: true,
+    value_kind: "amount_minor",
+    settlement_hold_hours: 0,
+    per_user_cap: null,
+    enabled: true,
+  }),
+  Object.freeze({
+    action_key: "pay",
+    verification_mode: "chain_receipt",
+    rank_bearing: true,
+    value_kind: "amount_minor",
+    settlement_hold_hours: 0,
+    per_user_cap: null,
+    enabled: true,
+  }),
+  Object.freeze({
+    action_key: "stake",
+    verification_mode: "chain_receipt",
+    rank_bearing: true,
+    value_kind: "amount_minor",
+    settlement_hold_hours: 0,
     per_user_cap: null,
     enabled: true,
   }),

@@ -16,6 +16,10 @@ export const PERMISSION_CATEGORIES = [
   "money",
   "commerce",
   "engagement",
+  // Partner Program surface (#1060). Own category because a partner is
+  // neither a brand (no offer catalog) nor commerce (no orders) — it's a
+  // registered integrator that ingests attested events into the leaderboard.
+  "partner_program",
 ] as const;
 export type PermissionCategory = (typeof PERMISSION_CATEGORIES)[number];
 
@@ -27,6 +31,7 @@ export const PERMISSION_CATEGORY_LABELS: Record<PermissionCategory, string> = {
   money: "Money & payouts",
   commerce: "Commerce catalog",
   engagement: "Coupons & quests",
+  partner_program: "Partner Program",
 };
 
 export type PermissionEnforcementStatus =
@@ -467,6 +472,52 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
     routes: ["/quest", "/reward", "/points"],
     implies: [viewOf("quest")],
     status: "partial",
+  }),
+
+  "partner:view": entry({
+    id: "partner:view",
+    label: "View partner apps",
+    description:
+      "Browse registered partner apps (issue #1060), their action set, and credential metadata (never the secrets themselves).",
+    risk: "low",
+    category: "partner_program",
+    resource: "partner",
+    routes: ["/partners"],
+  }),
+  "partner:manage": entry({
+    id: "partner:manage",
+    label: "Manage partner apps",
+    description:
+      "Create, edit, and seed partner apps (config, identity, actions, ingest limits). Shapes what the partner may ingest — a bad config here can mint rank-bearing points.",
+    includes: [
+      "Create partner app",
+      "Edit partner actions and chain config",
+      "Seed the MiniPay draft",
+    ],
+    risk: "high",
+    category: "partner_program",
+    resource: "partner",
+    routes: ["/partners"],
+    implies: [viewOf("partner")],
+  }),
+  "partner:credentials": entry({
+    // High-risk on purpose: minting a credential is minting the shared
+    // secret a partner uses to sign every ingest call. Kept separate from
+    // `partner:manage` so a support tier can shape config without ever
+    // being able to hand out (or revoke) production keys.
+    id: "partner:credentials",
+    label: "Issue partner credentials",
+    description:
+      "Mint, list, and revoke API credentials for a partner. The plaintext secret is shown exactly once at issue time.",
+    includes: [
+      "Issue new credential (returns plaintext once)",
+      "Revoke a credential",
+    ],
+    risk: "critical",
+    category: "partner_program",
+    resource: "partner",
+    routes: ["/partners"],
+    implies: [viewOf("partner")],
   }),
 };
 

@@ -27,6 +27,7 @@ import { GolinkModule } from './golink/golink.module';
 import { QuestTaskEngineModule } from './quest-task-engine/quest-task-engine.module';
 import { NotificationModule } from './notification/notification.module';
 import { AppOpenPopupModule } from './app-open-popup/app-open-popup.module';
+import { PartnerModule } from './partner/partner.module';
 
 @Module({
   imports: [
@@ -67,6 +68,7 @@ import { AppOpenPopupModule } from './app-open-popup/app-open-popup.module';
     InvolveModule,
     InvolveXtraModule,
     TasksModule,
+    PartnerModule,
   ],
   controllers: [AppController],
   providers: [AppService],
