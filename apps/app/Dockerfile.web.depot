@@ -181,4 +181,3 @@ COPY --from=build /app/apps/app/dist /usr/share/nginx/html
 EXPOSE 8080
 
 # nginx:alpine's default CMD runs the envsubst entrypoint then `nginx -g daemon off`.
-USER nginx

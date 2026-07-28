@@ -19,6 +19,8 @@ test("Railway web image strips maps without BuildKit secret mounts", () => {
     dockerfile,
     /npm run export:web -w @gogocash\/mobile -- --source-maps/,
   );
+  // Railway Metal rejects RUN --mount=type=secret at parse time.
+  assert.doesNotMatch(dockerfile, /--mount=type=secret/);
   assert.doesNotMatch(dockerfile, /^RUN --mount=type=secret/m);
   assert.doesNotMatch(dockerfile, /^# syntax=docker\/dockerfile:/m);
   assert.doesNotMatch(dockerfile, /@posthog\/cli/);
@@ -33,6 +35,10 @@ test("Railway web image strips maps without BuildKit secret mounts", () => {
     dockerfile,
     /Railway's Dockerfile builder does not enable BuildKit/,
   );
+  assert.doesNotMatch(dockerfile, /ARG POSTHOG_CLI_API_KEY/);
+  assert.doesNotMatch(dockerfile, /ENV POSTHOG_CLI_API_KEY/);
+  // Preview/production healthy runtime: envsubst must run as root.
+  assert.doesNotMatch(dockerfile, /^USER nginx/m);
 });
 
 test("Depot web image generates, injects, uploads, then removes exact source maps", () => {

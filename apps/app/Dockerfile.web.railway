@@ -143,5 +143,7 @@ COPY --from=build /app/apps/app/dist /usr/share/nginx/html
 
 EXPOSE 8080
 
+# Run as root so nginx's envsubst entrypoint can write /etc/nginx/conf.d/default.conf.
+# Railway's runtime rejects the non-root USER nginx path (Permission denied on
+# conf.d). Last healthy production image (afa6dfe4) also ran the entrypoint as root.
 # nginx:alpine's default CMD runs the envsubst entrypoint then `nginx -g daemon off`.
-USER nginx
