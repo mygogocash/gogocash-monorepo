@@ -132,11 +132,11 @@ export function createSearchScreenStyles(colors: ThemeColors) {
     },
     recentChipText: {
       color: colors.ink,
-      flex: 1,
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "600",
       minWidth: 0,
+      textAlignVertical: "center",
     },
     recentChipRemove: {
       alignItems: "center",
