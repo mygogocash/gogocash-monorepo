@@ -78,7 +78,7 @@ function headerGet(headers, name) {
  * @param {{ fetchImpl?: typeof fetch }} [opts]
  * @returns {Promise<{ status: number, contentType: string | null, body: string, requestId: string | null, bytes: number }>}
  */
-export async function fetchProbe(url, opts = {}) {
+async function fetchProbe(url, opts = {}) {
   const fetchImpl = opts.fetchImpl || fetch;
   const res = await fetchImpl(url, {
     redirect: "follow",
