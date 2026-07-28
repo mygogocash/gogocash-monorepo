@@ -43,4 +43,17 @@ describe("useMobileLogout (render)", () => {
       clearMobileAppSession.mock.invocationCallOrder[0],
     );
   });
+
+  it("logout > given session teardown throws > then clears pending so the control is not stuck", async () => {
+    clearMobileAppSession.mockRejectedValueOnce(new Error("secure store unavailable"));
+    const { result } = renderHook(() => useMobileLogout());
+
+    await expect(
+      act(async () => {
+        await result.current.logout();
+      }),
+    ).rejects.toThrow("secure store unavailable");
+
+    expect(result.current.pending).toBe(false);
+  });
 });

@@ -77,4 +77,14 @@ describe("otpSendCooldown", () => {
       }),
     ).toBe(false);
   });
+
+  it("canAttemptPhoneOtpSend > given privacy not accepted > then false", () => {
+    expect(
+      canAttemptPhoneOtpSend({
+        cooldownSecondsRemaining: 0,
+        phoneIsValid: true,
+        privacyAccepted: false,
+      }),
+    ).toBe(false);
+  });
 });

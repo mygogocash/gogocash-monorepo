@@ -44,4 +44,15 @@ describe("toValidPhoneE164", () => {
     expect(toValidPhoneE164("TH", "not-a-phone")).toBeNull();
     expect(toValidPhoneE164("TH", "12345")).toBeNull();
   });
+
+  it("toValidPhoneE164 > given an unsupported country code > then rejects before Firebase", () => {
+    expect(toValidPhoneE164("ZZ", "0812346789")).toBeNull();
+    expect(toValidPhoneE164("", "0812346789")).toBeNull();
+  });
+
+  it("toValidPhoneE164 > given a number valid for another country > then rejects the selected-country mismatch", () => {
+    // Singapore mobile is valid as +65, but must not pass when the picker is TH.
+    expect(toValidPhoneE164("TH", "+6581234567")).toBeNull();
+    expect(toValidPhoneE164("SG", "+66812346789")).toBeNull();
+  });
 });
