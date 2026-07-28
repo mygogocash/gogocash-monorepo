@@ -65,6 +65,9 @@ railway variables --set 'INVOLVE_SECRET=<SET_ME>' --service gogocash-api
 railway variables --set 'INVOLVE_POSTBACK_SECRET=<SET_ME: openssl rand -hex 32 — FAILS CLOSED if empty>' --service gogocash-api
 railway variables --set 'OPTIMISE_POSTBACK_SECRET=<SET_ME: openssl rand -hex 32 — FAILS CLOSED on /optimise/postback; pull cron unaffected>' --service gogocash-api
 railway variables --set 'ACCESSTRADE_POSTBACK_SECRET=<SET_ME: openssl rand -hex 32 — FAILS CLOSED on /accesstrade/postback>' --service gogocash-api
+# Partner Program (#1060): AES-256-GCM KEK for optional partner HMAC signing-secret envelopes.
+# Credential issue still works without it; encryptHmacSecret / decryptHmacSecret fail closed.
+railway variables --set 'PARTNER_SIGNING_KEK=<SET_ME: openssl rand -hex 32 — 32-byte hex or base64url>' --service gogocash-api
 railway variables --set 'INVOLVE_AI_API_KEY=<SET_ME: FAILS CLOSED on /involve/create-affiliate-ai>' --service gogocash-api
 # Telegram commands are intentionally commented: replace the placeholder and
 # uncomment only after the corresponding rollout is approved.
@@ -280,5 +283,6 @@ Web `posthog-js` sets `api_host: "/ingest"`. **Do not** add an equivalent proxy 
   `TelegramBotModule`; exactly one deployed API instance may own it. Leave both
   unset to keep both Telegram authentication paths fail-closed.
 - **Fail-closed secrets**: `INVOLVE_POSTBACK_SECRET`, `OPTIMISE_POSTBACK_SECRET`, `ACCESSTRADE_POSTBACK_SECRET`, and `INVOLVE_AI_API_KEY` reject every request when empty. Optimise/Accesstrade pull cron does not use the postback secrets.
+- **Partner Program**: after setting `OPTIMISE_POSTBACK_SECRET` / `ACCESSTRADE_POSTBACK_SECRET`, append `?token=<secret>` (or `&token=`) on the vendor postback URL in each network's portal. `PARTNER_SIGNING_KEK` is required only for HMAC signing-secret envelope encrypt/decrypt; leave unset to keep that path unavailable. Per-partner kill switch is exact-string `PARTNER_<KEY>_ENABLED=false` (e.g. `PARTNER_MINIPAY_ENABLED=false`).
 - **Admin "boots ≠ works"**: without `NEXTAUTH_SECRET` the Next.js server binds the port (looks deployed) but
   every protected route redirects to `/signin` — the admin is unusable.
