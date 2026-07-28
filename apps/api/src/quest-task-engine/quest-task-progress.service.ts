@@ -658,8 +658,12 @@ export class QuestTaskProgressService {
     // put on the outbox.
     if (sourceType === 'partner_action') {
       if (task.task_type !== 'partner_action') return null;
-      const partnerKey = String(payload.partner_key ?? '').trim().toLowerCase();
-      const actionKey = String(payload.action_key ?? '').trim().toLowerCase();
+      const partnerKey = String(payload.partner_key ?? '')
+        .trim()
+        .toLowerCase();
+      const actionKey = String(payload.action_key ?? '')
+        .trim()
+        .toLowerCase();
       if (!partnerKey || !actionKey) return null;
       // (partner_key, action_key) is the composite match. A partner S2S event
       // that names a different action_key must not mint another partner_action
@@ -717,6 +721,11 @@ export class QuestTaskProgressService {
         conversion,
       };
     }
+    // partner_action never arrives via affiliate_conversion; friend_referral
+    // is the only remaining conversion-driven task type that carries
+    // completion_rule. Narrow before reading so CanonicalPartnerActionTask
+    // cannot widen the access and break tsc.
+    if (task.task_type !== 'friend_referral') return null;
     if (task.completion_rule !== 'first_earning_conversion') return null;
     const referee = (await this.userModel.findById(userId, null, {
       session,
@@ -1292,10 +1301,7 @@ export class QuestTaskProgressService {
                   : task.task_type === 'partner_action'
                     ? 'partner_event'
                     : 'purchase') as
-                | 'purchase'
-                | 'referral'
-                | 'thb_minor'
-                | 'partner_event',
+                'purchase' | 'referral' | 'thb_minor' | 'partner_event',
               completion_count: completed.length,
               completed_at: (() => {
                 const dates = completed

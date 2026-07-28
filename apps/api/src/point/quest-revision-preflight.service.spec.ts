@@ -428,6 +428,8 @@ describe('QuestRevisionPreflightService', () => {
       const base = completeDraft();
       return {
         ...base,
+        // Partner-action drafts are a Phase 8 shape; cast past the brand/
+        // referral fixtures that `completeDraft` was typed against.
         tasks: [
           {
             task_type: 'partner_action',
@@ -435,10 +437,11 @@ describe('QuestRevisionPreflightService', () => {
             action_key: overrides.action_key ?? 'ecosystem_interaction',
             enabled: true,
           },
-        ],
+        ] as Array<Record<string, unknown>>,
         reward_distribution_mode: overrides.mode ?? 'after_days',
         reward_distribution_delay_days: overrides.delay ?? 8,
       } as ReturnType<typeof completeDraft> & {
+        tasks: Array<Record<string, unknown>>;
         reward_distribution_mode: string;
         reward_distribution_delay_days: number;
       };
@@ -530,10 +533,11 @@ describe('QuestRevisionPreflightService', () => {
             action_key: 'ecosystem_interaction',
             enabled: true,
           },
-        ],
+        ] as Array<Record<string, unknown>>,
         reward_distribution_mode: 'after_days',
         reward_distribution_delay_days: 8,
       } as ReturnType<typeof completeDraft> & {
+        tasks: Array<Record<string, unknown>>;
         reward_distribution_mode: string;
         reward_distribution_delay_days: number;
       };
