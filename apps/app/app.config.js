@@ -281,6 +281,10 @@ const mobileExpoConfig = ({ config }) => ({
     // gototrack-detector module's library manifest would otherwise merge in
     // at Gradle time (Play FGS-declaration trigger, found on the vc42 AAB).
     ["./plugins/withGototrackUsageAccess", { enabled: enableGototrack }],
+    // Depot Gradle remote cache (#1131 Phase 2). Token-gated: missing DEPOT_TOKEN
+    // disables the remote layer without failing the build. Prefer EAS_GRADLE_CACHE
+    // on cloud EAS until Gate 1 misses; this plugin is the challenger + local lane.
+    "./plugins/withDepotBuildCache",
     // Native Google Sign-In (dormant until EXPO_PUBLIC_GOOGLE_*_CLIENT_ID are set).
     // Always registered so the native module ships; iosUrlScheme only when iOS client id is set.
     googleSignInPlugin,

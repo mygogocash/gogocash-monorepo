@@ -1,0 +1,39 @@
+{
+  "issue": 1131,
+  "buildId": "41ea3807-4b39-4c2c-b082-f8cceb7c5850",
+  "platform": "android",
+  "profile": "production",
+  "capturedAt": "2026-07-27",
+  "source": "eas build:view + brotli-decoded NDJSON phase timestamps",
+  "worker": {
+    "cpu": "AMD, 4 vCPUs",
+    "memoryGiB": 15.62,
+    "resourceClass": "medium (default — unset in eas.json)"
+  },
+  "buildQueueTimeSeconds": 4.7,
+  "phasesMinutes": {
+    "RUN_GRADLEW": 15.49,
+    "INSTALL_DEPENDENCIES": 0.89,
+    "EAGER_BUNDLE": 0.45,
+    "everythingElse": 0.32,
+    "totalWall": 17.17
+  },
+  "gradle": {
+    "version": "9.3.1",
+    "jvmargs": "-Xmx4g",
+    "actionableTasks": 1064,
+    "executedTasks": 1064,
+    "fromCache": 0,
+    "configurationCache": false
+  },
+  "abis": ["arm64-v8a", "armeabi-v7a", "x86", "x86_64"],
+  "gate1Target": {
+    "warmRunGradlewMinutesMax": 8,
+    "storeAbis": ["arm64-v8a", "armeabi-v7a"]
+  },
+  "notes": [
+    "Compute-bound, not queue-bound.",
+    "Zero FROM-CACHE / configuration-cache on this baseline.",
+    "x86 / x86_64 are emulator-only — dropped on store profiles in Phase 1."
+  ]
+}

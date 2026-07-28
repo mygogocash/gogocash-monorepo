@@ -1,0 +1,104 @@
+name: Native Android (EAS local on Depot)
+
+# #1131 Phase 3 — Android compute on Depot. EAS still owns credentials,
+# versioning (appVersionSource: remote), and submit. This workflow only
+# supplies 8-vCPU Linux compute + optional Depot Cache / sccache.
+#
+# Manual-first: local builds forfeit EAS cache servers, so wall-clock is a Gate 3
+# measurement — not assumed faster than Phase 1/2 cloud EAS.
+#
+# Secrets (Depot CI): EXPO_TOKEN (EAS), DEPOT_TOKEN (Gradle remote cache; optional).
+# Never EXPO_PUBLIC_DEPOT_TOKEN.
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: EAS build profile
+        required: true
+        default: preview
+        type: choice
+        options:
+          - preview
+          - closedtest
+          - beta
+          - production
+      enable_sccache:
+        description: Spike sccache for NDK/C++ (kill-switch if hit rate stays 0)
+        required: true
+        default: true
+        type: boolean
+
+concurrency:
+  group: native-android-${{ github.ref }}-${{ inputs.profile }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # --local ignores eas.json image/ndk/node pins — keep toolchain explicit here.
+  JAVA_VERSION: "17"
+  EAS_LOCAL_BUILD_SKIP_CLEANUP: "1"
+
+jobs:
+  android:
+    name: EAS local Android (${{ inputs.profile }})
+    runs-on: depot-ubuntu-24.04-8
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node monorepo
+        uses: ./.depot/actions/setup-node-monorepo
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "tools platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.1.12297006 cmake;3.22.1"
+
+      - name: Install EAS CLI
+        run: npm install -g eas-cli@latest
+
+      - name: Install sccache (optional NDK spike)
+        if: ${{ inputs.enable_sccache }}
+        run: |
+          set -euo pipefail
+          SCCACHE_VERSION=0.10.0
+          curl -fsSL "https://github.com/mozilla/sccache/releases/download/v${SCCACHE_VERSION}/sccache-v${SCCACHE_VERSION}-x86_64-unknown-linux-musl.tar.gz" \
+            | tar -xz -C /tmp
+          sudo install -m 755 "/tmp/sccache-v${SCCACHE_VERSION}-x86_64-unknown-linux-musl/sccache" /usr/local/bin/sccache
+          sccache --version
+          echo "CMAKE_C_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
+          echo "CMAKE_CXX_COMPILER_LAUNCHER=sccache" >> "$GITHUB_ENV"
+          echo "SCCACHE_DIRECT=true" >> "$GITHUB_ENV"
+
+      - name: EAS build --local (Android)
+        working-directory: apps/app
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          # Optional — withDepotBuildCache disables remote cache when empty.
+          DEPOT_TOKEN: ${{ secrets.DEPOT_TOKEN }}
+          # Local builds do not use EAS cloud cache servers; keep Gradle/ccache
+          # env aligned with eas.json Phase 1 knobs where they still apply.
+          EAS_USE_CACHE: "1"
+          EAS_GRADLE_CACHE: "1"
+          ORG_GRADLE_PROJECT_org.gradle.jvmargs: "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8"
+          ORG_GRADLE_PROJECT_org.gradle.configuration-cache: "true"
+        run: |
+          set -euo pipefail
+          if [ -z "${EXPO_TOKEN:-}" ]; then
+            echo "::error::EXPO_TOKEN secret is required for eas build --local"
+            exit 1
+          fi
+          eas build --local --non-interactive --platform android --profile "${{ inputs.profile }}"
+
+      - name: sccache stats (build 2 must show hits to claim the layer)
+        if: ${{ always() && inputs.enable_sccache }}
+        run: sccache --show-stats || true

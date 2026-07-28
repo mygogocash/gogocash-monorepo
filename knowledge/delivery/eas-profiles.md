@@ -1,20 +1,44 @@
 ---
 type: Environment
 title: EAS build profiles
-description: Which profile targets which API, the SDK pin on dev, and the iOS credentials blocker.
+description: Which profile targets which API, Android perf knobs, and the iOS credentials blocker.
 tags: [audience:internal, delivery, mobile]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-28T00:00:00Z
 ---
 
 # EAS build profiles
 
-Native iOS and Android ship through **EAS Build**, never Railway.
+Native iOS and Android ship through **EAS Build** (cloud by default). Optional
+Android compute on Depot uses `eas build --local` — see
+[docs/depot.md](../../docs/depot.md) and
+[deploy-lanes](./deploy-lanes.md).
 
 | Profile | Targets |
 | --- | --- |
-| `development` | `api.dev.gogocash.co` |
-| `preview` | staging — the profile whose APK must carry `GototrackMonitorService` |
-| `production` | production API |
+| `development` | `api.dev.gogocash.co` (4 ABIs, internal) |
+| `preview` | staging — the profile whose APK must carry `GototrackMonitorService` (4 ABIs) |
+| `closedtest` | staging store AAB — **2 ABIs** (`arm64-v8a,armeabi-v7a`) |
+| `beta` | beta API store AAB — **2 ABIs** + `resourceClass: large` |
+| `production` | production API store AAB — **2 ABIs** + `resourceClass: large` |
+
+## Android build perf (#1131)
+
+Every profile sets:
+
+- `EAS_USE_CACHE=1` — ccache for native C/C++ (helps Android **and** iOS)
+- `EAS_GRADLE_CACHE=1` — EAS remote Gradle cache (~50% claim; prefer before Depot Cache)
+- `ORG_GRADLE_PROJECT_org.gradle.jvmargs` with `-Xmx8g`
+- `ORG_GRADLE_PROJECT_org.gradle.configuration-cache=true`
+
+Baseline artifact (pre-change):
+`apps/app/docs/native-build/eas-android-baseline-41ea3807.json`
+(17.17 min wall / 15.49 min `RUN_GRADLEW` / 1064 executed / 4 ABIs).
+
+Gate 1: warm `RUN_GRADLEW` ≤ 8 min on an unchanged rebuild. Measure with
+`node scripts/deployment/eas-build-log-summary.mjs <build-id>`.
+
+Depot Gradle Cache (`withDepotBuildCache`) is a **challenger** — only keep it if
+it beats `EAS_GRADLE_CACHE`. Token is `DEPOT_TOKEN` (never `EXPO_PUBLIC_*`).
 
 ## SDK pin
 
@@ -22,15 +46,16 @@ The **`dev` branch is on Expo SDK 57.** Rebuild the dev client after any SDK or
 native plugin bump — a stale dev client against a bumped SDK fails in ways that
 look like application bugs.
 
-SDK 57 is also why native phone OTP is blocked: `expo-firebase-recaptcha` pulls
-`expo-firebase-core`, which breaks Gradle there. See
-[auth-providers](../identity/auth-providers.md).
+Native phone OTP uses `@react-native-firebase/*` when Google services files are
+present. The old `expo-firebase-core` Gradle patch/`postinstall` was removed
+(#1131) — that package is no longer in the lockfile.
 
 ## ⚠️ iOS is blocked on an interactive step
 
 **iOS internal distribution needs `eas credentials` run interactively** before
-any CI iOS build can succeed. This cannot be automated away — a human has to sit
-through it once. Plan iOS work around that, rather than discovering it mid-release.
+any CI iOS build can succeed. `submit.production.ios.ascAppId` is still a
+placeholder until App Store Connect setup (#1131 Phase 4). This cannot be
+automated away — a human has to sit through it once.
 
 ## Inlined at build time
 

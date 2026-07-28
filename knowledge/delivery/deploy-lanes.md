@@ -23,6 +23,8 @@ burn Actions minutes. Canonical workflows live in `.depot/workflows/`. See
 | `pre-deploy-verify.yml` | push → `preview` / `production` | Railway acceptance smoke bound to exact deployment identity. |
 | `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest and restore proof; Depot never produces dumps. |
 | `posthog-control-plane.yml` | manual | Protected analytics plan/apply/re-plan; personal keys never enter Railway. |
+| `railway-config-drift.yml` | schedule + manual (main) | Read-only Railway config/availability drift. |
+| `native-android.yml` | manual | `eas build --local` Android on Depot 8-CPU (#1131). EAS still owns credentials + remote versioning. |
 
 **Advisory only** on GitHub Free (no branch protection). Hooks remain
 load-bearing:
@@ -61,7 +63,8 @@ service is containment only — not exact-SHA isolation.
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Push to `preview`    | Railway preview hosts (Dockerfile build today; GHCR pull after [image cutover](../../docs/depot-railway-image-cutover.md)) + Depot `images.yml` publish |
 | Push to `production` | Railway canonical production + Depot `images.yml` publish                                                                                               |
-| EAS Build            | Native iOS / Android binaries                                                                                                                           |
+| EAS Build (cloud)    | Default native iOS / Android binaries. Phase 1 knobs: `EAS_USE_CACHE`, `EAS_GRADLE_CACHE`, store ABI trim, `resourceClass: large` on beta/production ([#1131](https://github.com/mygogocash/gogocash-monorepo/issues/1131)). |
+| Depot `native-android.yml` | Optional Android compute via `eas build --local` on `depot-ubuntu-24.04-8`. Credentials stay on EAS. Gate 3 must beat cloud EAS before this becomes default. |
 
 ⚠️ **This promote chain is the only API deploy lane for real users.** Cloud Run
 is parked rollback. See [production-cutover-status](./production-cutover-status.md).

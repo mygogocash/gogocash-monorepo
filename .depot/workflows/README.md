@@ -15,6 +15,8 @@ directory's README). Project: `8jr212srbj` (`depot.json`).
 | `pre-deploy-verify.yml` | push → `preview` / `production` | Prove exact Railway deployment identity for API/admin/app and production backup, then run acceptance smoke. | environment-scoped Railway read token |
 | `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest, restore with oplog replay, and assert collection/schema floors in throwaway Mongo. | read-only `MONGO_BACKUP_R2_*` + `RESTORE_DRILL_DEADMAN_URL` |
 | `posthog-control-plane.yml` | manual | Read-only plan, or protected main-only plan/apply/re-plan. | environment-scoped PostHog personal keys |
+| `railway-config-drift.yml` | manual (main only) | Compare Railway service config drift. | environment-scoped Railway token |
+| `native-android.yml` | manual | `eas build --local` Android on `depot-ubuntu-24.04-8` (#1131 Phase 3). EAS still owns credentials/versioning. | `EXPO_TOKEN`; optional `DEPOT_TOKEN` |
 
 ## Runner sizing
 
@@ -36,6 +38,11 @@ container exposed only on runner loopback.
 
 Image publish: set `GHCR_TOKEN` (PAT with `write:packages`) if the default
 `GITHUB_TOKEN` cannot publish to the `mygogocash` GHCR namespace.
+
+Native Android (`native-android.yml`): set `EXPO_TOKEN` (EAS access token) so
+`eas build --local` can fetch signing credentials. Optional `DEPOT_TOKEN` enables
+Gradle remote cache via `apps/app/plugins/withDepotBuildCache.js`. Never name a
+client env `EXPO_PUBLIC_DEPOT_*` — that prefix is inlined into the JS bundle.
 
 PostHog control plane: create protected Depot/GitHub environments named
 `posthog-preview-plan`, `posthog-production-plan`, `posthog-preview-apply`, and

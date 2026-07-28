@@ -1,0 +1,106 @@
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const testDir = path.dirname(fileURLToPath(import.meta.url));
+const mobileRoot = path.resolve(testDir, "../..");
+const repoRoot = path.resolve(mobileRoot, "../..");
+
+function readMobile(rel: string) {
+  return fs.readFileSync(path.join(mobileRoot, rel), "utf8");
+}
+
+function readRepo(rel: string) {
+  return fs.readFileSync(path.join(repoRoot, rel), "utf8");
+}
+
+describe("EAS Android perf contract (#1131)", () => {
+  const eas = JSON.parse(readMobile("eas.json")) as {
+    build: Record<
+      string,
+      { resourceClass?: string; env?: Record<string, string> }
+    >;
+  };
+  const profiles = Object.keys(eas.build);
+  const storeProfiles = ["closedtest", "beta", "production"] as const;
+  const largeProfiles = ["beta", "production"] as const;
+
+  it("every profile enables EAS ccache + Gradle remote cache", () => {
+    for (const name of profiles) {
+      const env = eas.build[name]?.env ?? {};
+      expect(env.EAS_USE_CACHE, name).toBe("1");
+      expect(env.EAS_GRADLE_CACHE, name).toBe("1");
+      expect(env["ORG_GRADLE_PROJECT_org.gradle.configuration-cache"], name).toBe(
+        "true",
+      );
+      expect(env["ORG_GRADLE_PROJECT_org.gradle.jvmargs"], name).toMatch(/-Xmx8g/);
+    }
+  });
+
+  it("store profiles drop emulator ABIs; development/preview keep default 4-ABI", () => {
+    for (const name of storeProfiles) {
+      expect(
+        eas.build[name]?.env?.ORG_GRADLE_PROJECT_reactNativeArchitectures,
+      ).toBe("arm64-v8a,armeabi-v7a");
+    }
+    expect(
+      eas.build.development?.env?.ORG_GRADLE_PROJECT_reactNativeArchitectures,
+    ).toBeUndefined();
+    expect(
+      eas.build.preview?.env?.ORG_GRADLE_PROJECT_reactNativeArchitectures,
+    ).toBeUndefined();
+  });
+
+  it("beta/production use EAS large resource class", () => {
+    for (const name of largeProfiles) {
+      expect(eas.build[name]?.resourceClass).toBe("large");
+    }
+    expect(eas.build.development?.resourceClass).toBeUndefined();
+    expect(eas.build.preview?.resourceClass).toBeUndefined();
+  });
+
+  it("dead expo-firebase-core postinstall is gone", () => {
+    const pkg = JSON.parse(readMobile("package.json")) as {
+      scripts?: Record<string, string>;
+    };
+    expect(pkg.scripts?.postinstall).toBeUndefined();
+    expect(
+      fs.existsSync(
+        path.join(mobileRoot, "scripts/patch-expo-firebase-core-gradle.mjs"),
+      ),
+    ).toBe(false);
+    expect(readRepo("package-lock.json")).not.toContain("expo-firebase-core@");
+  });
+
+  it("withDepotBuildCache is registered and token-gated", () => {
+    const appConfig = readMobile("app.config.js");
+    const plugin = readMobile("plugins/withDepotBuildCache.js");
+    expect(appConfig).toContain("./plugins/withDepotBuildCache");
+    expect(plugin).toContain("cache.depot.dev");
+    expect(plugin).toContain('System.getenv("DEPOT_TOKEN")');
+    expect(plugin).toContain("enabled = !gogocashDepotToken.empty");
+    expect(plugin).not.toMatch(/EXPO_PUBLIC_.*DEPOT/);
+  });
+
+  it("baseline artifact records the pre-Phase-1 numbers Gate 1 diffs against", () => {
+    const baseline = JSON.parse(
+      readMobile("docs/native-build/eas-android-baseline-41ea3807.json"),
+    ) as {
+      phasesMinutes: { RUN_GRADLEW: number; totalWall: number };
+      gradle: { executedTasks: number };
+      abis: string[];
+      gate1Target: { warmRunGradlewMinutesMax: number };
+    };
+    expect(baseline.phasesMinutes.RUN_GRADLEW).toBe(15.49);
+    expect(baseline.phasesMinutes.totalWall).toBe(17.17);
+    expect(baseline.gradle.executedTasks).toBe(1064);
+    expect(baseline.abis).toEqual([
+      "arm64-v8a",
+      "armeabi-v7a",
+      "x86",
+      "x86_64",
+    ]);
+    expect(baseline.gate1Target.warmRunGradlewMinutesMax).toBe(8);
+  });
+});

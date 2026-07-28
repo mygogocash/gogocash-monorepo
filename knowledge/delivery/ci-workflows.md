@@ -27,6 +27,8 @@ builds and DevSecOps live in separate lanes so the PR gate stays lean.
 | `pre-deploy-verify.yml` | push → `preview` / `production` | Waits for exact-SHA Railway deployments across API/admin/app and production `mongo-backup`, then runs `scripts/railway-acceptance.sh`. |
 | `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest, restore with oplog replay, and assert collection/schema floors in throwaway Mongo. |
 | `posthog-control-plane.yml` | manual | Protected PostHog plan/apply/re-plan without placing personal keys in Railway. |
+| `railway-config-drift.yml` | schedule + manual (main) | Read-only Railway config/availability drift. |
+| `native-android.yml` | manual | Android `eas build --local` on `depot-ubuntu-24.04-8` (#1131 Phase 3). |
 | `.depot/actions/setup-node-monorepo` | — | Composite: Node 26 + node_modules/turbo caching. |
 
 Advisory merge gate on GitHub Free (no branch protection). `.githooks/` remain

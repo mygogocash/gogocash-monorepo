@@ -3,7 +3,7 @@ type: Policy
 title: OTA versus native rebuild
 description: What an Expo OTA update can ship, and what forces an EAS rebuild.
 tags: [audience:internal, delivery, mobile]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-28T00:00:00Z
 ---
 
 # OTA versus native rebuild
@@ -21,6 +21,8 @@ updates are enabled.
 | New native modules | Not present in the installed APK |
 | `EXPO_PUBLIC_*` value changes | **Inlined at EAS build time** |
 | Expo SDK or native plugin bumps | Rebuild the dev client |
+| `EAS_USE_CACHE` / `EAS_GRADLE_CACHE` / ABI env / `resourceClass` | Native build inputs in `eas.json` — not OTA ([#1131](https://github.com/mygogocash/gogocash-monorepo/issues/1131)) |
+| `withDepotBuildCache` / other config plugins | Regenerated into `android/` / `ios/` at prebuild |
 
 ## The silent-failure trap
 

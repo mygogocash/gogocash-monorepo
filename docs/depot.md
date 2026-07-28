@@ -8,9 +8,11 @@ no active `.github/workflows/*.yml` (retired under `_retired/`).
 | Surface | Where | What you get |
 | --- | --- | --- |
 | Native Depot CI | `.depot/workflows/*` | PR gate, DevSecOps, bake, image publish, pre-deploy verify, backup break-glass |
+| Native Android (EAS local) | `.depot/workflows/native-android.yml` | Manual `eas build --local` on `depot-ubuntu-24.04-8` (#1131). Credentials stay on EAS. |
 | Container builds | `docker-bake.hcl` | `cache-warm` + `preview` + `production` groups |
 | Project link | `depot.json` → `8jr212srbj` | Local `depot build` / bake share the same cache |
 | Deploy registry | `ghcr.io/mygogocash/*` | Durable tags Railway can pull (Depot Registry stays the build cache) |
+| Gradle remote cache (challenger) | `apps/app/plugins/withDepotBuildCache.js` | `HttpBuildCache` → `cache.depot.dev` when `DEPOT_TOKEN` is set; no-op when unset |
 
 ## Local builds (warm the same cache)
 
@@ -43,6 +45,8 @@ npm run depot:bake
 - **OIDC** for Depot builds: project `8jr212srbj` → trust GitHub `mygogocash` / `gogocash-monorepo`.
 - **GHCR push**: Depot CI `packages:write` + optional `GHCR_TOKEN` secret.
 - **Depot CI secrets**: `depot ci secrets list` — backup must use `MONGO_BACKUP_R2_*`, not app `R2_*`.
+- **Native Android local lane**: `EXPO_TOKEN` (required) + optional `DEPOT_TOKEN` for Gradle Cache. Never `EXPO_PUBLIC_DEPOT_TOKEN`.
+- Prefer **`EAS_GRADLE_CACHE`** on cloud EAS builds (#1131 Phase 1). Depot Cache is a measured challenger / local-lane replacement, not the default.
 
 ## Railway image cutover
 

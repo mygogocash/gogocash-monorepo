@@ -60,6 +60,7 @@ const TRIVY_EXCEPTIONS = '.trivyignore.yaml';
 const IMAGES = '.depot/workflows/images.yml';
 const POSTHOG_CONTROL_PLANE = '.depot/workflows/posthog-control-plane.yml';
 const RAILWAY_DRIFT = '.depot/workflows/railway-config-drift.yml';
+const NATIVE_ANDROID = '.depot/workflows/native-android.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
 const GH_WORKFLOWS_DIR = '.github/workflows';
@@ -75,6 +76,7 @@ const ACTIVE_DEPOT = [
   IMAGES,
   POSTHOG_CONTROL_PLANE,
   RAILWAY_DRIFT,
+  NATIVE_ANDROID,
 ];
 
 test('all native Depot workflow files exist', () => {
@@ -323,6 +325,7 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
     IMAGES,
     POSTHOG_CONTROL_PLANE,
     RAILWAY_DRIFT,
+    NATIVE_ANDROID,
   ]) {
     const body = stripComments(read(file));
     assert.match(body, depotRunner, `${file} must use a depot-ubuntu-24.04* runner`);
@@ -332,6 +335,17 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
       `${file} must not use GitHub-hosted ubuntu-24.04`,
     );
   }
+});
+
+test('native-android.yml runs eas build --local on 8-CPU Depot without leaking tokens', () => {
+  const body = stripComments(read(NATIVE_ANDROID));
+  assert.match(body, /runs-on:\s*depot-ubuntu-24\.04-8/, 'native Android needs 8-CPU Depot');
+  assert.match(body, /eas build --local/, 'must use eas build --local');
+  assert.match(body, /workflow_dispatch:/, 'native Android stays manual until Gate 3');
+  assert.match(body, /secrets\.EXPO_TOKEN/, 'needs EXPO_TOKEN for EAS credentials');
+  assert.match(body, /secrets\.DEPOT_TOKEN/, 'optional DEPOT_TOKEN for Gradle cache');
+  assert.doesNotMatch(body, /EXPO_PUBLIC_.*DEPOT/, 'never inline DEPOT_TOKEN into the client bundle');
+  assert.match(body, /enable_sccache/, 'sccache spike must be kill-switchable');
 });
 
 test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () => {
