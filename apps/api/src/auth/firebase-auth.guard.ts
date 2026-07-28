@@ -61,7 +61,9 @@ export class FirebaseAuthGuard implements CanActivate {
       });
       // Refresh tokens share JWT_SECRET but must never authorize API calls.
       if (decoded?.typ === 'refresh') {
-        throw new UnauthorizedException('Invalid token');
+        throw new UnauthorizedException(
+          'Your session has expired. Please sign in again.',
+        );
       }
       request['user'] = { ...decoded, sub: decoded.userId };
       return true;
