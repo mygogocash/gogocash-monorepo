@@ -383,13 +383,15 @@ export class GototrackService {
     request: DetectionRequestDto,
   ): Promise<DetectionResponse> {
     assertGototrackEnabled();
+    const validatedUserId = this.validatedUserId(userId);
     const detectionRequest = sanitizeDetectionRequest(request);
     // Load the raw row (or null). Opt-in is fail-closed (`enabled !== true`);
     // detection subflags are fail-open — only an explicit `false` blocks
     // (missing doc / missing field behave the same). Do not use getSettings()
     // here: that materializes UI defaults and would falsely disable detect.
+    // Query the canonical hex user id — same key activate()/updateSettings use.
     const settings = await this.userSettingsModel
-      .findOne({ user_id: userId })
+      .findOne({ user_id: validatedUserId })
       .lean();
     if (settings?.enabled !== true) {
       throw new BadRequestException('GoGoTrack tracking is disabled');
@@ -423,7 +425,7 @@ export class GototrackService {
     const match = await this.matchMerchant(detectionRequest);
     if (detectionRequest.screenshotJobId) {
       const screenshotJob = await this.getScreenshotJob(
-        userId,
+        validatedUserId,
         detectionRequest.screenshotJobId,
       );
       if (!screenshotJob) {
@@ -451,7 +453,7 @@ export class GototrackService {
         }
       : {};
     const event = await this.detectionEventModel.create({
-      user_id: userId,
+      user_id: validatedUserId,
       detection_method: request.method,
       merchant_id: match.merchantId,
       merchant_name: match.merchantName,
@@ -478,7 +480,7 @@ export class GototrackService {
     if (match.matched) {
       await this.analytics.capture(
         'gototrack_merchant_detected',
-        { platform: 'api', userId },
+        { platform: 'api', userId: validatedUserId },
         {
           merchant_id: match.merchantId ?? 'unknown',
           detection_method: request.method,
@@ -845,14 +847,15 @@ export class GototrackService {
   }
 
   async getTimeline(userId: string) {
+    const validatedUserId = this.validatedUserId(userId);
     const [detections, activations] = await Promise.all([
       this.detectionEventModel
-        .find({ user_id: userId })
+        .find({ user_id: validatedUserId })
         .sort({ observed_at: -1 })
         .limit(50)
         .lean(),
       this.activationEventModel
-        .find({ user_id: userId })
+        .find({ user_id: validatedUserId })
         .sort({ createdAt: -1 })
         .limit(50)
         .lean(),
@@ -862,18 +865,20 @@ export class GototrackService {
   }
 
   async createScreenshotJob(userId: string) {
+    const validatedUserId = this.validatedUserId(userId);
     const settings = await this.userSettingsModel
-      .findOne({ user_id: userId })
+      .findOne({ user_id: validatedUserId })
       .lean();
+    // #953 — fail-closed: missing row / missing field / explicit false all
+    // refuse. Pre-fix `settings && (...)` let null skip the gate entirely.
     if (
-      settings &&
-      (settings.enabled === false ||
-        settings.screenshot_recovery_enabled === false)
+      settings?.enabled !== true ||
+      settings.screenshot_recovery_enabled === false
     ) {
       throw new BadRequestException('Screenshot recovery is disabled');
     }
     return this.screenshotJobModel.create({
-      user_id: userId,
+      user_id: validatedUserId,
       status: 'pending',
       expires_at: new Date(Date.now() + SCREENSHOT_JOB_TTL_MS),
     });
@@ -892,8 +897,9 @@ export class GototrackService {
   }
 
   async getSettings(userId: string) {
+    const validatedUserId = this.validatedUserId(userId);
     const settings = await this.userSettingsModel
-      .findOne({ user_id: userId })
+      .findOne({ user_id: validatedUserId })
       .lean();
     // #A1 — `feature_enabled` mirrors the server kill-switch so the
     // mobile client can render a "paused" surface without needing to
@@ -905,7 +911,7 @@ export class GototrackService {
     // detect/activate fail-closed identically (`enabled !== true`).
     const feature_enabled = isGototrackEnabled();
     return {
-      user_id: userId,
+      user_id: validatedUserId,
       enabled: false,
       usage_stats_enabled: false,
       notification_listener_enabled: false,
@@ -918,6 +924,7 @@ export class GototrackService {
 
   async updateSettings(userId: string, settings: GototrackSettingsDto) {
     assertGototrackEnabled();
+    const validatedUserId = this.validatedUserId(userId);
     const update: Record<string, boolean> = {};
 
     if (settings.enabled !== undefined) {
@@ -957,7 +964,7 @@ export class GototrackService {
 
     return this.userSettingsModel
       .findOneAndUpdate(
-        { user_id: userId },
+        { user_id: validatedUserId },
         {
           $set: update,
         },

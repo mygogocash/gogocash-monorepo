@@ -101,4 +101,28 @@ describe("gototrack manifest gate", () => {
     );
     expect(appConfig).not.toMatch(/enableGototrack \? \["\.\/plugins\/withGototrackUsageAccess"\] : \[\]/);
   });
+
+  it("module library manifest > given specialUse FGS > then service + subtype match the Play checklist", () => {
+    // Play rejects missing PROPERTY_SPECIAL_USE_FGS_SUBTYPE. The string must
+    // stay byte-identical to docs/gototrack-play-internal-checklist.md.
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const manifestPath = path.resolve(
+      __dirname,
+      "../../modules/gototrack-detector/android/src/main/AndroidManifest.xml",
+    );
+    const manifest = fs.readFileSync(manifestPath, "utf8");
+    const checklist = fs.readFileSync(
+      path.resolve(__dirname, "../../../../docs/gototrack-play-internal-checklist.md"),
+      "utf8",
+    );
+    const subtype =
+      "GoGoTrack merchant cashback detection while the customer shops in supported apps.";
+    expect(manifest).toContain(MONITOR_SERVICE);
+    expect(manifest).toContain('android:foregroundServiceType="specialUse"');
+    expect(manifest).toContain("android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE");
+    expect(manifest).toContain(subtype);
+    expect(checklist).toContain(subtype);
+  });
+
 });

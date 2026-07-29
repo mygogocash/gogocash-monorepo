@@ -109,3 +109,24 @@ describe('buildMerchantUpdate — A2 footgun fix', () => {
     expect(update.$setOnInsert).toMatchObject({ enabled: merchant.enabled });
   });
 });
+
+describe('defaultGototrackMerchants — #953 v1 launch catalog', () => {
+  it('Shopee is the v1 launch merchant > enabled with real Involve ids; others stay disabled', () => {
+    const shopee = defaultGototrackMerchants.find(
+      (m) => m.brand_slug === 'shopee',
+    );
+    expect(shopee).toBeDefined();
+    expect(shopee?.enabled).toBe(true);
+    expect(shopee?.offer_id).toBe(5030);
+    expect(shopee?.network_merchant_id).toBe(103876);
+    expect(shopee?.android_packages).toContain('com.shopee.th');
+
+    const others = defaultGototrackMerchants.filter(
+      (m) => m.brand_slug !== 'shopee',
+    );
+    expect(others.length).toBeGreaterThan(0);
+    for (const merchant of others) {
+      expect(merchant.enabled).toBe(false);
+    }
+  });
+});

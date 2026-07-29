@@ -1328,6 +1328,67 @@ describe('GototrackService settings and timeline', () => {
     expect(screenshotJobModel.create).not.toHaveBeenCalled();
   });
 
+  it('screenshot recovery > given missing settings row > then rejects (fail-closed)', async () => {
+    // #953 Phase 2 — createScreenshotJob previously failed OPEN on null
+    // settings (`settings && (...)`), opposite of detect/activate.
+    const { service } = makeService();
+    const screenshotJobModel = (service as any).screenshotJobModel;
+    const userSettingsModel = (service as any).userSettingsModel;
+    userSettingsModel.findOne.mockReturnValueOnce(makeQueryResult(null));
+
+    await expect(service.createScreenshotJob(TEST_USER_ID)).rejects.toThrow(
+      'Screenshot recovery is disabled',
+    );
+
+    expect(screenshotJobModel.create).not.toHaveBeenCalled();
+  });
+
+  it('detect > given mixed-case user id > then settings lookup uses canonical hex', async () => {
+    // activate() already canonicalizes; detect() used the raw JWT sub and
+    // could miss the settings row (null → fail-closed false-negative).
+    const { service } = makeService();
+    const userSettingsModel = (service as any).userSettingsModel;
+    const mixed = '507F1F77BCF86CD799439011';
+
+    await service.detect(mixed, {
+      ...baseDetectionRequest,
+      packageName: 'com.shopee.th',
+    });
+
+    expect(userSettingsModel.findOne).toHaveBeenCalledWith({
+      user_id: TEST_USER_ID,
+    });
+  });
+
+  it('updateSettings > given mixed-case user id > then upserts under canonical hex', async () => {
+    const { service } = makeService();
+    const userSettingsModel = (service as any).userSettingsModel;
+    const mixed = '507F1F77BCF86CD799439011';
+
+    await service.updateSettings(mixed, { enabled: true });
+
+    expect(userSettingsModel.findOneAndUpdate).toHaveBeenCalledWith(
+      { user_id: TEST_USER_ID },
+      expect.any(Object),
+      expect.objectContaining({ upsert: true }),
+    );
+  });
+
+  it('timeline > given mixed-case user id > then queries canonical hex', async () => {
+    const { activationEventModel, detectionEventModel, service } =
+      makeService();
+    const mixed = '507F1F77BCF86CD799439011';
+
+    await service.getTimeline(mixed);
+
+    expect(detectionEventModel.find).toHaveBeenCalledWith({
+      user_id: TEST_USER_ID,
+    });
+    expect(activationEventModel.find).toHaveBeenCalledWith({
+      user_id: TEST_USER_ID,
+    });
+  });
+
   it('screenshot recovery > given job lookup > then requires owner and unexpired job', async () => {
     const { service } = makeService();
     const screenshotJobModel = (service as any).screenshotJobModel;
@@ -1595,8 +1656,16 @@ describe('GoGoTrack merchant seed catalog', () => {
         }),
       ]),
     );
+    // #953 v1 — Shopee is the sole launch-ready seed; others stay off until
+    // ops maps Involve ids.
+    const shopee = defaultGototrackMerchants.find(
+      (merchant) => merchant.brand_slug === 'shopee',
+    );
+    expect(shopee?.enabled).toBe(true);
     expect(
-      defaultGototrackMerchants.every((merchant) => merchant.enabled === false),
+      defaultGototrackMerchants
+        .filter((merchant) => merchant.brand_slug !== 'shopee')
+        .every((merchant) => merchant.enabled === false),
     ).toBe(true);
   });
 });
