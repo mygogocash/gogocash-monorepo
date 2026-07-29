@@ -161,7 +161,7 @@ describe("Expo auth design parity", () => {
       "lineHeight: 16",
     ]);
     expectStyleBlock(authFile, "otpIntro", [
-      'color: "#555555"',
+      "color: colors.ink",
       "fontSize: 14",
       'fontWeight: "400"',
       "lineHeight: 21",

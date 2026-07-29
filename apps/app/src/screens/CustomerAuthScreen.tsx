@@ -1882,7 +1882,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                           onFocus={() => setPhoneFocused(true)}
                           onSubmitEditing={handlePhoneSubmit}
                           placeholder={tc(webAuthPage.phonePlaceholder)}
-                          placeholderTextColor="#B9B9B9"
+                          placeholderTextColor={colors.muted}
                           returnKeyType="done"
                           style={[
                             styles.phoneInput,
@@ -2832,7 +2832,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     width: 80,
   },
   dialCodeText: {
-    color: "#B5B5B5",
+    color: colors.muted,
     fontFamily: typography.family,
     fontSize: 16,
     fontWeight: "400",
@@ -2972,7 +2972,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   primaryAction: {
     alignItems: "center",
     alignSelf: "stretch",
-    backgroundColor: "#55C99E",
+    backgroundColor: colors.primary,
     borderRadius: radii.chip,
     height: 48,
     justifyContent: "center",
@@ -3007,7 +3007,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     width: "100%",
   },
   otpIntro: {
-    color: "#555555",
+    color: colors.ink,
     fontFamily: typography.family,
     fontSize: 14,
     fontWeight: "400",
@@ -3019,7 +3019,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     gap: 4,
   },
   otpSentTo: {
-    color: "#777777",
+    color: colors.muted,
     fontFamily: typography.family,
     fontSize: 13,
     fontWeight: "600",
@@ -3033,14 +3033,14 @@ function createAuthScreenStyles(colors: ThemeColors) {
   changePhoneButton: {
     // Centered like the rest of the auth card — pinned by mobile-nav-coverage.
     alignSelf: "center",
-    minHeight: 28,
     justifyContent: "center",
+    minHeight: 44,
   },
   phoneOtpTransitionDisabled: {
     opacity: 0.45,
   },
   changePhoneText: {
-    color: "#55C99E",
+    color: colors.primary,
     fontFamily: typography.family,
     fontSize: 13,
     fontWeight: "400",
@@ -3107,7 +3107,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     justifyContent: "center",
   },
   resendText: {
-    color: "#55C99E",
+    color: colors.primary,
     fontFamily: typography.family,
     fontSize: 13,
     fontWeight: "400",
@@ -3116,7 +3116,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     opacity: 0.45,
   },
   resendCountdown: {
-    color: "#8D8D8D",
+    color: colors.textSoft,
     fontFamily: typography.family,
     fontSize: 13,
     fontVariant: ["tabular-nums"],
