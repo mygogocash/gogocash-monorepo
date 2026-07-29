@@ -17,8 +17,10 @@ import {
 } from './common/cors-origins';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from './common/validation-pipe.options';
 import { describeSchedulerOwnership } from './common/scheduler-ownership';
+import { assertProductionClosedWithdrawalContainment } from './withdraw/withdraw-gate';
 
 async function bootstrap() {
+  assertProductionClosedWithdrawalContainment();
   // Single-owner audit line: which of the shared-DB singleton resources this
   // instance holds (see scheduler-ownership.ts). Must stay one greppable line.
   Logger.log(describeSchedulerOwnership(), 'Bootstrap');

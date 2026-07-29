@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { amountBand } from '@gogocash/analytics-schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { WITHDRAW_FAILURE_REASON } from 'src/withdraw/withdraw-analytics';
+import { assertWithdrawalSettlementsEnabled } from 'src/withdraw/withdraw-gate';
 import { CreateAdminDto } from './dto/create-admin.dto';
 import {
   ProductTypeDto,
@@ -437,6 +438,9 @@ export class AdminService {
       WITHDRAW_ADMIN_STATUSES,
       'withdraw status',
     );
+    if (nextStatus === 'approved' || nextStatus === 'paid') {
+      assertWithdrawalSettlementsEnabled();
+    }
     const actorId = requireTrimmedString(actor.id, 128, 'admin actor id');
     const actorLabel = requireTrimmedString(
       actor.label || actor.id,

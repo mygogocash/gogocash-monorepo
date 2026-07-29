@@ -68,10 +68,10 @@ describe("createPostHogClient (native)", () => {
     expect(PostHog.lastInstance?.apiKey).toBe("phc_test_key");
   });
 
-  // PH-2.4: the native SDK's automatic `Application *` lifecycle events must
-  // stay off — AppLifecycleTracker is the ONLY source of typed
-  // app_installed/app_opened/app_backgrounded/app_foregrounded.
-  it("disables the SDK's automatic Application * lifecycle capture", async () => {
+  // PH-2.4: automatic lifecycle events stay off because AppLifecycleTracker is
+  // the typed source. PH-4.2 uses reactive UI flags, so preload remains enabled;
+  // batching is explicit for mobile radio efficiency.
+  it("uses the reviewed launch-safe native SDK options", async () => {
     const { createPostHogClient, PostHog } = await loadNativeFactory();
 
     createPostHogClient(
@@ -81,6 +81,9 @@ describe("createPostHogClient (native)", () => {
 
     expect(PostHog.lastInstance?.options).toMatchObject({
       captureAppLifecycleEvents: false,
+      preloadFeatureFlags: true,
+      flushAt: 20,
+      flushInterval: 30_000,
     });
   });
 

@@ -21,6 +21,7 @@ describe("native firebase config > app.config.js", () => {
     delete process.env.GOOGLE_SERVICES_JSON;
     delete process.env.GOOGLE_SERVICE_INFO_PLIST;
     delete process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
+    delete process.env.EXPO_PUBLIC_APP_ENV;
   });
 
   it("pins the canonical EAS project id so eas-cli resolves the org project without build-profile env", () => {
@@ -86,6 +87,15 @@ describe("native firebase config > app.config.js", () => {
     // file must ship alongside the android one.
     expect(config.ios.googleServicesFile).toBe("./GoogleService-Info.plist");
     expect(config.plugins).toContain("@react-native-firebase/app");
+  });
+
+  it("given production without file secrets > then never falls back to committed staging Firebase files", () => {
+    process.env.EXPO_PUBLIC_APP_ENV = "production";
+    const config = loadConfig()({ config: {} });
+
+    expect(config.android.googleServicesFile).toBeUndefined();
+    expect(config.ios.googleServicesFile).toBeUndefined();
+    expect(config.plugins).not.toContain("@react-native-firebase/app");
   });
 
   it("always builds iOS with static frameworks — the RNFB pods install via autolinking regardless", () => {

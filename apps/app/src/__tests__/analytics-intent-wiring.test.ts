@@ -242,5 +242,8 @@ describe("typed app lifecycle wiring (AppLifecycleTracker)", () => {
 
   it("native PostHog client disables automatic Application * capture", () => {
     expect(nativeClient).toContain("captureAppLifecycleEvents: false");
+    expect(nativeClient).toContain("preloadFeatureFlags: true");
+    expect(nativeClient).toContain("flushAt: 20");
+    expect(nativeClient).toContain("flushInterval: 30_000");
   });
 });

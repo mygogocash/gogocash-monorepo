@@ -22,21 +22,10 @@ eas secret:create --name EXPO_PUBLIC_FIREBASE_API_KEY --value ... --type string
 `eas.json` profiles do **not** embed Firebase keys.
 
 For **OTA updates** (`eas update --environment preview`), Firebase is also
-inlined from the EAS `preview` environment. A staging push reaches that publisher
-only through the gated reusable call in `.github/workflows/ci-staging.yml`, and
-only when runtime payload paths changed without any native-sensitive path.
-Manual OTA uses the same exact `ci-staging` run and must find its successful
-`OTA-safe runtime payload` job, so dispatch inputs cannot override that decision.
-
-The hardened staging workflow validates both credential stores without printing
-values. GitHub `staging` secrets are written to an ephemeral, runner-owned 0600
-expectations file, so variables loaded by EAS cannot replace the canonical side
-of the comparison. Before either a native build or an OTA, the authenticated
-workflow clears its local release variables, enters the remote EAS `preview`
-environment, and requires all four Firebase values to match the private file. It
-also pins the EAS project, API URL, app environment, account data source, and
-frontend URL to the staging targets. A missing, blank, or mismatched value is a
-hard failure before the provider write; the file is deleted by an exit trap.
+inlined from the EAS `preview` environment. The former
+`.github/workflows/ci-staging.yml` publisher is retired. An operator must use
+the reviewed EAS environment and record the source/runtime/build-channel
+contract; source tests reject staging profiles that point at production.
 
 ## Authorized domains
 
@@ -84,6 +73,13 @@ both feed the same `POST /auth/log-in` exchange.
 Until the file is present, prebuild deliberately omits the
 `@react-native-firebase/app` plugin (see `app.config.js`) and that binary
 reports "Native phone sign-in is unavailable in this build." — nothing breaks.
+
+Production additionally requires independently reviewed SHA-256 fingerprints:
+`ANDROID_FIREBASE_API_FINGERPRINT_SHA256` for the Android file's native API key
+and `IOS_FIREBASE_API_FINGERPRINT_SHA256` for the plist API key. Store the
+fingerprints in the EAS production environment. The build gate compares them
+without logging either raw API key; production never falls back to the
+committed staging files.
 
 **Test numbers:** Firebase console → Authentication → Sign-in method → Phone →
 "Phone numbers for testing". `+66 999999999` / `654321` is registered; test

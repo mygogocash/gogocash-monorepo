@@ -1,5 +1,6 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import {
+  assertProductionClosedWithdrawalContainment,
   assertWithdrawalRequestsEnabled,
   assertWithdrawalSettlementsEnabled,
   assertWithdrawalsEnabled,
@@ -63,5 +64,62 @@ describe('split withdrawal controls', () => {
   it('given split flags are unset > then existing default-enabled behavior is preserved', () => {
     expect(isWithdrawalRequestsEnabled(undefined, undefined)).toBe(true);
     expect(isWithdrawalSettlementsEnabled(undefined, undefined)).toBe(true);
+  });
+});
+
+describe('assertProductionClosedWithdrawalContainment', () => {
+  it('given closed testing is not explicitly enabled > then preserves normal runtime defaults', () => {
+    expect(() =>
+      assertProductionClosedWithdrawalContainment({
+        PRODUCTION_CLOSED_TEST_MODE: 'false',
+      }),
+    ).not.toThrow();
+    expect(() => assertProductionClosedWithdrawalContainment({})).not.toThrow();
+  });
+
+  it('given a malformed closed-test mode > then startup fails instead of silently ignoring it', () => {
+    expect(() =>
+      assertProductionClosedWithdrawalContainment({
+        PRODUCTION_CLOSED_TEST_MODE: 'TRUE',
+      }),
+    ).toThrow(
+      'PRODUCTION_CLOSED_TEST_MODE must equal the literal true or false',
+    );
+  });
+
+  it('given closed testing has the required explicit posture > then startup is allowed', () => {
+    expect(() =>
+      assertProductionClosedWithdrawalContainment({
+        PRODUCTION_CLOSED_TEST_MODE: 'true',
+        WITHDRAWALS_ENABLED: 'true',
+        WITHDRAWAL_REQUESTS_ENABLED: 'true',
+        WITHDRAWAL_SETTLEMENTS_ENABLED: 'false',
+      }),
+    ).not.toThrow();
+  });
+
+  it('given closed testing leaves settlement implicit > then startup fails closed', () => {
+    expect(() =>
+      assertProductionClosedWithdrawalContainment({
+        PRODUCTION_CLOSED_TEST_MODE: 'true',
+        WITHDRAWALS_ENABLED: 'true',
+        WITHDRAWAL_REQUESTS_ENABLED: 'true',
+      }),
+    ).toThrow(
+      'PRODUCTION_CLOSED_TEST_MODE requires WITHDRAWAL_SETTLEMENTS_ENABLED=false',
+    );
+  });
+
+  it('given closed testing uses any non-exact control value > then startup reports every required correction', () => {
+    expect(() =>
+      assertProductionClosedWithdrawalContainment({
+        PRODUCTION_CLOSED_TEST_MODE: 'true',
+        WITHDRAWALS_ENABLED: 'TRUE',
+        WITHDRAWAL_REQUESTS_ENABLED: '1',
+        WITHDRAWAL_SETTLEMENTS_ENABLED: ' false',
+      }),
+    ).toThrow(
+      'PRODUCTION_CLOSED_TEST_MODE requires WITHDRAWALS_ENABLED=true, WITHDRAWAL_REQUESTS_ENABLED=true, WITHDRAWAL_SETTLEMENTS_ENABLED=false',
+    );
   });
 });

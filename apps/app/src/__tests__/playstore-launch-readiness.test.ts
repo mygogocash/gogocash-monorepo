@@ -45,7 +45,10 @@ describe("Play Store launch readiness", () => {
     expect(productionClosed.extends).toBe("production");
     expect(productionClosed.channel).toBe("production-closed");
     expect(productionClosed.distribution).toBeUndefined();
-    expect(productionClosed.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe("false");
+    expect(productionClosed.env).toBeUndefined();
+    expect(easJson.build.production.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe(
+      "true",
+    );
     expect(easJson.submit["production-closed"].android).toMatchObject({
       track: "alpha",
       releaseStatus: "completed",
@@ -69,6 +72,13 @@ describe("Play Store launch readiness", () => {
     // the usage-access rejection risk and testers exercise a flow production
     // won't have. GoGoTrack dogfooding → a separate internal-testing build.
     expect(ct.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+    expect(ct.env.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
+    expect(easJson.submit.closedtest.ios).toEqual({});
+  });
+
+  it("production submit > given store approval > then routes only to final store tracks without fake identifiers", () => {
+    expect(easJson.submit.production.android.track).toBe("production");
+    expect(easJson.submit.production.ios).toEqual({});
   });
 
   it("beta profile > given the Railway beta rollout > then it builds a store AAB on the beta channel against api-beta", () => {
@@ -103,15 +113,11 @@ describe("Play Store launch readiness", () => {
     expect(appConfig).toMatch(/host: "app\.gogocash\.co"/);
   });
 
-  it("assetlinks > given App Links verification > then the web export serves a statement for co.gogocash.app", () => {
-    const assetlinks = JSON.parse(read("public/.well-known/assetlinks.json"));
-    expect(assetlinks[0].relation).toContain(
-      "delegate_permission/common.handle_all_urls",
-    );
-    expect(assetlinks[0].target.package_name).toBe("co.gogocash.app");
-    expect(Array.isArray(assetlinks[0].target.sha256_cert_fingerprints)).toBe(
-      true,
-    );
+  it("assetlinks > given signing is not configured > then the web export fails closed without a fake association", () => {
+    const assetlinks = JSON.parse(
+      read("public/.well-known/assetlinks.json"),
+    ) as unknown[];
+    expect(assetlinks).toEqual([]);
   });
 
   it("gototrack usage-access > given a store build > then the plugin actively strips the module-manifest permissions", () => {
@@ -141,7 +147,7 @@ describe("Play Store launch readiness", () => {
       "utf8",
     );
     expect(doc).toContain("Data safety");
-    expect(doc).toContain("account deletion");
+    expect(doc.toLowerCase()).toContain("account deletion");
     expect(doc).toContain("google-services");
   });
 });

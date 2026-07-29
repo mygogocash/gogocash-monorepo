@@ -20,6 +20,7 @@ Android compute on Depot uses `eas build --local` — see
 | `closedtest` | staging store AAB — **2 ABIs** (`arm64-v8a,armeabi-v7a`) |
 | `beta` | beta API store AAB — **2 ABIs** + `resourceClass: large` |
 | `production` | production API store AAB — **2 ABIs** + `resourceClass: large` |
+| `production-closed` | inherits production config, isolated OTA channel, Play closed track |
 
 ## Android build perf (#1131)
 
@@ -67,9 +68,9 @@ present. The old `expo-firebase-core` Gradle patch/`postinstall` was removed
 
 ## ⚠️ iOS is blocked on an interactive step
 
-**iOS internal distribution needs `eas credentials` run interactively** before
-any CI iOS build can succeed. `submit.production.ios.ascAppId` is still a
-placeholder until App Store Connect setup (#1131 Phase 4). This cannot be
+**iOS distribution needs `eas credentials` run interactively** before any iOS
+build can succeed. `submit.production.ios` intentionally omits `ascAppId` until
+App Store Connect setup supplies a real numeric identifier. This cannot be
 automated away — a human has to sit through it once.
 
 ## Inlined at build time

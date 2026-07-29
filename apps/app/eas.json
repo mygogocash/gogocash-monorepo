@@ -57,6 +57,7 @@
         "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID": "729804769570-jlg4fpajbbvur587dcv9qpocfhn6aots.apps.googleusercontent.com",
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
         "EXPO_PUBLIC_ENABLE_GOTOTRACK": "0",
+        "EXPO_PUBLIC_ENABLE_GOGOPASS": "0",
         "EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED": "true",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
@@ -118,10 +119,7 @@
     },
     "production-closed": {
       "extends": "production",
-      "channel": "production-closed",
-      "env": {
-        "SENTRY_DISABLE_AUTO_UPLOAD": "false"
-      }
+      "channel": "production-closed"
     }
   },
   "submit": {
@@ -132,6 +130,7 @@
       }
     },
     "closedtest": {
+      "ios": {},
       "android": {
         "track": "GoGoCash Alpha",
         "releaseStatus": "completed"
@@ -145,11 +144,9 @@
       }
     },
     "production": {
-      "ios": {
-        "ascAppId": "SET_VIA_EAS_CREDENTIALS_OR_eas.json_AFTER_APP_STORE_CONNECT_SETUP"
-      },
+      "ios": {},
       "android": {
-        "track": "internal"
+        "track": "production"
       }
     },
     "production-closed": {

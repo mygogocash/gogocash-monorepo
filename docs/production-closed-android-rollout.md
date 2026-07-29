@@ -35,6 +35,7 @@ production-closed builds stop before dependency installation unless all of the
 following are available through the EAS production environment:
 
 - `GOOGLE_SERVICES_JSON`
+- `ANDROID_FIREBASE_API_FINGERPRINT_SHA256`
 - `EXPO_PUBLIC_FIREBASE_API_KEY`
 - `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`
 - `EXPO_PUBLIC_FIREBASE_PROJECT_ID`
@@ -42,16 +43,20 @@ following are available through the EAS production environment:
 - `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`
 - `EXPO_PUBLIC_POSTHOG_KEY`
 - `EXPO_PUBLIC_POSTHOG_HOST`
-- `EXPO_PUBLIC_SENTRY_DSN`
-- `SENTRY_AUTH_TOKEN`
-- `SENTRY_ORG`
-- `SENTRY_PROJECT`
 
-The validator compares the native Firebase project, package, app ID, API key,
-and web OAuth client against the public runtime configuration. The
-production-closed profile enables Sentry's automatic source-map upload, so its
-three build credentials are mandatory. The validator never prints credential
-values.
+The validator pins the production Firebase project, validates the native
+package/app identity, compares the native API key to its independently reviewed
+SHA-256 fingerprint, compares the web OAuth client against the public runtime
+configuration, and never prints credential values. Native and web Firebase app
+IDs/API keys are intentionally different app registrations.
+The PostHog host and SHA-256 fingerprint of the approved public project key are
+pinned without committing the key itself.
+Founder policy disables Sentry: the DSN must stay unset and
+`SENTRY_DISABLE_AUTO_UPLOAD=true`.
+
+The committed Digital Asset Links response is deliberately empty until Play
+provides the real app-signing SHA-256. Do not replace it with placeholder text.
+A build may proceed without App Links, but rollout acceptance cannot.
 
 ## Withdrawal containment
 
@@ -66,6 +71,7 @@ The API has three independent controls:
 Start closed testing with:
 
 ```text
+PRODUCTION_CLOSED_TEST_MODE=true
 WITHDRAWALS_ENABLED=true
 WITHDRAWAL_REQUESTS_ENABLED=true
 WITHDRAWAL_SETTLEMENTS_ENABLED=false
@@ -74,10 +80,12 @@ WITHDRAWAL_SETTLEMENTS_ENABLED=false
 This allows bank-transfer and MiniPay requests to enter the pending queue while
 preventing settlement. The legacy on-chain `POST /withdraw` route performs a
 chain broadcast in the same call, so it fails before reservation while
-settlement is paused. An explicitly named approver may enable settlement only
-after the cohort cap, total budget, rollback owner, and evidence destination
-are recorded in the release issue. Set the master brake to `false` for any
-unexplained money-path behavior.
+settlement is paused. In closed-test mode the API refuses to boot unless all
+three withdrawal values above are explicit and exact. An explicitly named
+approver may exit closed-test mode and enable settlement only after the cohort
+cap, total budget, rollback owner, and evidence destination are recorded in the
+release issue. Set the master brake to `false` for any unexplained money-path
+behavior.
 
 ## Required human gates
 
@@ -87,12 +95,14 @@ Before a build:
    only the intended primary/secondary project IDs.
 2. Name the release owner, triage owner, and withdrawal approver.
 3. Record the per-tester withdrawal cap and total cohort budget.
-4. Remove tester email addresses from public issue text; keep the list in the
+4. Set and restart the API with the exact closed-test withdrawal posture above;
+   record the successful startup and a blocked settlement probe.
+5. Remove tester email addresses from public issue text; keep the list in the
    access-controlled Play Console or approved CRM.
-5. Confirm Play data-safety, financial-feature, app-access, content-rating,
+6. Confirm Play data-safety, financial-feature, app-access, content-rating,
    privacy, and terms declarations.
-6. Run the preflight tests and verify a Sentry test event from the installed
-   artifact before inviting the cohort.
+7. Run the preflight tests and verify consent-allowed and consent-denied
+   PostHog behavior from the installed artifact before inviting the cohort.
 
 Stopping Play distribution prevents new installs only. Installed binaries can
 still reach production; withdrawal switches and server-side authorization are

@@ -22,19 +22,25 @@ const workspaceRoot =
 
 // Native Firebase (phone OTP via @react-native-firebase/auth) needs the
 // platform config files at prebuild. They come from an EAS file secret
-// (GOOGLE_SERVICES_JSON / GOOGLE_SERVICE_INFO_PLIST) or a local file next to
-// this config; when neither exists the plugin + field are omitted so prebuild
-// keeps working — that binary then reports native phone sign-in unavailable.
+// (GOOGLE_SERVICES_JSON / GOOGLE_SERVICE_INFO_PLIST) or, outside production,
+// a local file next to this config. Production must never fall back to the
+// committed staging files; when its EAS file secret is missing the plugin and
+// field are omitted, while the production pre-install gate fails the build.
 const nodeFs = typeof require === "function" ? require("node:fs") : null;
 const localConfigFile = (name) =>
   typeof __dirname === "string" && nodeFs?.existsSync(`${__dirname}/${name}`)
     ? `./${name}`
     : null;
+const allowLocalFirebaseFiles =
+  process.env.EXPO_PUBLIC_APP_ENV?.trim() !== "production";
 const googleServicesAndroid =
-  process.env.GOOGLE_SERVICES_JSON ?? localConfigFile("google-services.json");
+  process.env.GOOGLE_SERVICES_JSON ??
+  (allowLocalFirebaseFiles ? localConfigFile("google-services.json") : null);
 const googleServicesIos =
   process.env.GOOGLE_SERVICE_INFO_PLIST ??
-  localConfigFile("GoogleService-Info.plist");
+  (allowLocalFirebaseFiles
+    ? localConfigFile("GoogleService-Info.plist")
+    : null);
 const nativeFirebaseEnabled = Boolean(
   googleServicesAndroid || googleServicesIos,
 );

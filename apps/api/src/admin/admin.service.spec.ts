@@ -562,6 +562,37 @@ describe('AdminService', () => {
       ...overrides,
     });
 
+    it('given settlement is paused > rejects approval before uploads or database work', async () => {
+      const previousFlag = process.env.WITHDRAWAL_SETTLEMENTS_ENABLED;
+      process.env.WITHDRAWAL_SETTLEMENTS_ENABLED = 'false';
+      const file = { originalname: 'slip.png' } as Express.Multer.File;
+
+      try {
+        await expect(
+          service.updateRequestWithdraw(
+            { id: new Types.ObjectId().toString(), status: 'approved' },
+            file,
+            { id: 'admin-1', label: 'Approver' },
+          ),
+        ).rejects.toMatchObject({
+          status: 503,
+          message:
+            'Withdrawal settlement is temporarily paused. Please try again shortly.',
+        });
+      } finally {
+        if (previousFlag === undefined) {
+          delete process.env.WITHDRAWAL_SETTLEMENTS_ENABLED;
+        } else {
+          process.env.WITHDRAWAL_SETTLEMENTS_ENABLED = previousFlag;
+        }
+      }
+
+      expect(storedMediaService.upload).not.toHaveBeenCalled();
+      expect(connection.startSession).not.toHaveBeenCalled();
+      expect(withdrawModel.findById).not.toHaveBeenCalled();
+      expect(withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
     // The withdraw id arrives as a string from the request; it must be cast to an
     // ObjectId or the update silently matches nothing.
     it('given stored payout evidence > approves the bank withdrawal and its companions atomically', async () => {

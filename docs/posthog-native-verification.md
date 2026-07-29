@@ -12,6 +12,11 @@ eas secret:create --name EXPO_PUBLIC_POSTHOG_HOST --value https://us.i.posthog.c
 
 `eas.json` profiles do **not** embed PostHog keys.
 
+The native client explicitly disables automatic lifecycle capture and session
+replay. Feature-flag preload stays enabled because the app now has a real
+reactive UI-flag consumer; disabling preload without adding a lazy reload would
+silently strand that consumer.
+
 For **OTA updates**, PostHog keys are inlined by `eas update` from the EAS
 environment / secrets on expo.dev (same names as above). The old GitHub Actions
 lanes that did this (`deploy-app-native-eas.yml`, `ci-staging.yml`) were
@@ -24,6 +29,9 @@ by `apps/app/nginx.conf.template` to PostHog US. Native still talks to
 
 ## Verification
 
-1. Build with secrets set on expo.dev.
-2. Launch app, trigger a tracked screen/event.
-3. Confirm event in PostHog project dashboard.
+1. Build with the reviewed EAS environment and record the exact build ID.
+2. Accept analytics consent, launch the app, and trigger a tracked screen/event.
+3. Confirm the event in the expected production project.
+4. Deny analytics consent on a clean install and confirm no event is emitted.
+5. Record device/OS, source SHA, build ID, consent state, event name, and
+   dashboard evidence in `docs/store-release-checklist.md`.

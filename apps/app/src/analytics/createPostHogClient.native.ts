@@ -169,9 +169,16 @@ export function createPostHogClient(
     // disabled — AppLifecycleTracker emits typed app_installed/app_opened/
     // app_backgrounded/app_foregrounded instead, so lifecycle telemetry stays
     // on the reviewed schema contract rather than the SDK's own event names.
+    // PH-4.2 has a real reactive UI-flag consumer, so preload stays explicit;
+    // turning it off would strand the initial onFeatureFlags subscription.
+    // Keep the default 20-event batch size but flush at most every 30s to reduce
+    // mobile radio wakeups without changing the UI-flag correctness contract.
     const client = new PostHog(config.posthogKey, {
       host: config.posthogHost || undefined,
       captureAppLifecycleEvents: false,
+      preloadFeatureFlags: true,
+      flushAt: 20,
+      flushInterval: 30_000,
     });
     liveClient = client;
     const ph = client as unknown as PostHogClientSurface & {

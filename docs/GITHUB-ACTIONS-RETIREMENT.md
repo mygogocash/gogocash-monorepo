@@ -98,14 +98,14 @@ the real deploy route, restore from `e80ee652` or port before the next release.
 
 ## Test guards removed with the workflows
 
-Four test cases asserted on workflow file contents and became unrunnable. Each
-was a real guard — **re-establish these if you port the workflow**, because
-nothing checks them now:
+The workflow-file assertions became unrunnable when those files were retired.
+Their surviving product contracts now run as source tests under the canonical
+Depot/mobile test lane:
 
 | Removed case                                                                                        | What it guaranteed                                                                                                                                                                                                                                                           |
 | --------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `playstore-launch-readiness` → _"staging EAS workflow cannot target production or submit"_          | The manual staging dispatch could not be pointed at production or submit to the store — pinned `environment: staging`, `EAS_PROFILE: preview`, `EAS_CHANNEL: staging`, and asserted the absence of `submit` and of `api.gogocash.co`. **The highest-value guard lost here.** |
-| `native-oauth-config-parity` → _"hardened staging EAS workflow carries the social activation envs"_ | `eas update` inlines `EXPO_PUBLIC_*` at export time and does NOT read eas.json build-profile env, so without those workflow lines an OTA could never activate native Google/Facebook/Apple sign-in.                                                                          |
+| `store-launch-config-contract.test.ts`                                                             | Every staging-channel EAS profile rejects production API/frontend targets and the production Play track. It also rejects shaped placeholders, nonnumeric ASC IDs, and malformed signing fingerprints.                                                                        |
+| `native-oauth-config-parity.test.ts`                                                               | Store-distributed non-production profiles carry the Google web client ID; production iOS requires the platform client ID and matching plist through `validate-production-mobile-build-env.mjs`.                                                                                |
 | `line-login-deployment-config` → _"staging GitHub variable through the retained GCP build path"_    | `_build-push.yml` passed `EXPO_PUBLIC_LIFF_ID` through.                                                                                                                                                                                                                      |
 | `featureFlags.buildWiring` → _"`_build-push.yml` passes `--build-arg <flag>=0`"_                    | Pre-launch flags (credit score, GoGoPass) shipped **off** in staging builds. **Not lost** — the same suite asserts it against `cloudbuild/build-staging.yaml`, which survives.                                                                                               |
 
@@ -123,9 +123,10 @@ surviving half is still covered by `test:dependency-hygiene`.
 
 ## What replaces CI
 
-`.githooks/pre-push`, wired via `core.hooksPath` by the root `prepare` script, so
-it activates on `npm install`. Path-filtered like `ci.yml`'s `changes` job: a
-change under `apps/api` runs only the api gates; root config fans out to all.
+Depot CI is the canonical remote gate. `.githooks/pre-push`, wired via
+`core.hooksPath` by the root `prepare` script, adds a local fast-fail layer after
+`npm install`. Path-filtering keeps both lanes focused: a change under
+`apps/api` runs API gates; root config fans out to all.
 
 Per workspace: typecheck, lint, tests (with coverage thresholds), plus a
 repo-wide `knip`.

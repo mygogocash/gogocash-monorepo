@@ -139,14 +139,15 @@ describe("GoGoPass hidden surfaces (wiring)", () => {
     ).toContain("isGoGoPassEnabled");
   });
 
-  it('eas.json > given store rollouts > then beta and production pin the flag to "0"', () => {
+  it('eas.json > given store rollouts > then every store profile pins the flag to "0"', () => {
     const easJson = JSON.parse(readMobileFile("eas.json")) as {
       build: Record<string, { extends?: string; env?: Record<string, string> }>;
     };
+    expect(easJson.build.closedtest.env?.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
     expect(easJson.build.beta.env?.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
     expect(easJson.build.production.env?.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
     expect(easJson.build["production-closed"].extends).toBe("production");
-    for (const profile of ["development", "preview", "closedtest"]) {
+    for (const profile of ["development", "preview"]) {
       expect(
         easJson.build[profile].env?.EXPO_PUBLIC_ENABLE_GOGOPASS,
       ).toBeUndefined();

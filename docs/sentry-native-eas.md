@@ -1,39 +1,17 @@
 # Sentry on EAS native builds
 
-**Policy (2026-07-29):** production-backed closed testing requires Sentry
-runtime crash reporting and source-map upload. Preview/staging may remain
-disabled. `initObservability()` calls `Sentry.init` only when `sentryDsn` is
-non-empty (`apps/app/src/observability/client.ts`).
+**Founder policy (2026-07-28): Sentry is not used for the v1 store launch.**
 
-Do **not** put a shaped placeholder DSN in `eas.json` (e.g.
-`REPLACE_WITH…@o0.ingest.sentry.io/0`). A well-formed fake still passes the
-non-empty gate and calls `Sentry.init` against a nonexistent project.
+- Keep `EXPO_PUBLIC_SENTRY_DSN` unset in EAS and Railway.
+- Keep `SENTRY_DISABLE_AUTO_UPLOAD=true` in every EAS profile.
+- Do not configure Sentry auth tokens or source-map upload credentials.
+- Production build preflight rejects a DSN or enabled upload.
 
-Product analytics and handled-exception correlation continue through
-**PostHog** (see `docs/posthog-native-verification.md` and #1124 L0-06).
+The dependency remains dormant because `initObservability()` only calls
+`Sentry.init()` when a non-empty DSN is present. Product analytics and handled
+error correlation continue through consent-gated PostHog; see
+`docs/posthog-native-verification.md`.
 
-## Runtime configuration
-
-| Variable                 | Source                             |
-| ------------------------ | ---------------------------------- |
-| `EXPO_PUBLIC_SENTRY_DSN` | Sentry project → Client keys (DSN) |
-
-Set on the EAS **environment** (never inline in `eas.json`):
-
-```bash
-cd apps/app
-eas env:set --name EXPO_PUBLIC_SENTRY_DSN --value 'https://…@….ingest.sentry.io/…' \
-  --visibility sensitive --environment production --non-interactive
-```
-
-## Source maps (EAS Build)
-
-The `production-closed` profile sets `SENTRY_DISABLE_AUTO_UPLOAD=false`.
-Configure `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, and `SENTRY_PROJECT` through the
-EAS production environment (never as `$` placeholders in `eas.json`). The
-production mobile preflight refuses the build when any are missing.
-
-## Web
-
-Railway `@gogocash/mobile` leaves `EXPO_PUBLIC_SENTRY_DSN` unset in production
-(aligned with this policy).
+Changing this policy requires a reviewed follow-up that updates runtime
+configuration, privacy declarations, payload-redaction tests, source-map
+handling, and installed-artifact acceptance together.
