@@ -660,6 +660,7 @@ function WalletMetricCard({ compact, metric }: { compact: boolean; metric: Walle
     metric.label === "Total Accumulated" || metric.label === "Total Cashback"
       ? WalletCardsIcon
       : metric.label === "Withdrawable — GoGoCash" ||
+          metric.label === "Withdrawable — MyCashback" ||
           metric.label === "Pending Cashback"
         ? HourglassIcon
         : BanknoteIcon;

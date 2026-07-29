@@ -545,8 +545,8 @@ function CashbackMetricTile({ metric, primary }: { metric: WalletMetric; primary
   const { colors } = useTheme();
   const Icon = primary
     ? WalletCardsIcon
-    : metric.label === "Pending Cashback" ||
-        metric.label === "Withdrawable — GoGoCash"
+    : metric.label === "Withdrawable — GoGoCash" ||
+        metric.label === "Withdrawable — MyCashback"
       ? HourglassIcon
       : BanknoteIcon;
 

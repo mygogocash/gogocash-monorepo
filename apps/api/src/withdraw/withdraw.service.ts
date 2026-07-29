@@ -3102,7 +3102,9 @@ export class WithdrawService {
             );
           }
           let autoRecord: { _id: Types.ObjectId } | undefined;
-          if (shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)) {
+          if (
+            shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)
+          ) {
             const myCashback = await this.checkWithdrawMyCashback(id);
             const autoFields = buildAutoMyCashbackWithdrawFields(
               {
