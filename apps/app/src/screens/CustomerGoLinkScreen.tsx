@@ -289,7 +289,7 @@ export function CustomerGoLinkScreen({
                   pressScale={motion.scale.subtlePress}
                   style={styles.closeButton}
                 >
-                  <CloseIcon color="#3D524C" size={24} strokeWidth={typography.iconStrokeWidth} />
+                  <CloseIcon color={colors.ink} size={24} strokeWidth={typography.iconStrokeWidth} />
                 </MotionPressable>
               </View>
             </View>
@@ -362,7 +362,7 @@ export function CustomerGoLinkScreen({
                         onFocus={() => setInputFocused(true)}
                         onSubmitEditing={handlePasteAndGo}
                         placeholder={tc(webGoLinkFeature.inputPlaceholder)}
-                        placeholderTextColor="#93A8B5"
+                        placeholderTextColor={colors.muted}
                         returnKeyType="go"
                         style={styles.input}
                         value={goLinkInput}
@@ -949,7 +949,7 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
     flex: 1,
   },
   handle: {
-    backgroundColor: "#C9CFCB",
+    backgroundColor: colors.borderStrong,
     borderRadius: radii.chip,
     height: 4,
     width: 40,
@@ -1036,7 +1036,7 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
     paddingHorizontal: spacing.md,
   },
   inputShellError: {
-    borderColor: "#EF4444",
+    borderColor: colors.danger,
   },
   input: {
     color: colors.ink,
@@ -1053,7 +1053,7 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
     borderColor: colors.primary,
   },
   errorText: {
-    color: "#B91C1C",
+    color: colors.danger,
     fontSize: typography.caption,
     fontWeight: typography.bodyWeight,
     marginTop: -spacing.sm,
@@ -1211,7 +1211,7 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
   },
   resultTermsButton: {
     alignItems: "center",
-    backgroundColor: "#D8F8EF",
+    backgroundColor: colors.primarySoft,
     flexDirection: "row",
     justifyContent: "space-between",
     minHeight: 44,

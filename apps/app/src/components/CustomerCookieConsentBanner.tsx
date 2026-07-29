@@ -15,7 +15,7 @@ import {
   writeGranularConsent,
 } from "@mobile/pdpa/cookieConsentStorage";
 import { motion } from "@mobile/theme/motion";
-import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { darkColors, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, typography } from "@mobile/theme/tokens";
 
@@ -241,8 +241,9 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
 function createCookieConsentBannerStyles(colors: ThemeColors) {
   return StyleSheet.create({
   cookieBanner: {
-    backgroundColor: "#1D1929",
-    borderColor: "rgba(255,255,255,0.06)",
+    // Intentional legal overlay: always the dark palette card, not the active theme.
+    backgroundColor: darkColors.card,
+    borderColor: darkColors.border,
     borderTopWidth: 1,
     bottom: 0,
     left: 0,
@@ -304,7 +305,7 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     minWidth: 0,
   },
   cookieTitle: {
-    color: colors.white,
+    color: darkColors.ink,
     fontFamily: typography.family,
     fontSize: 16,
     fontWeight: "700",
@@ -317,7 +318,7 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     marginBottom: 4,
   },
   cookieBody: {
-    color: "#D1D1D4",
+    color: darkColors.muted,
     fontFamily: typography.family,
     fontSize: 16,
     fontWeight: typography.bodyWeight,
@@ -328,7 +329,7 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     lineHeight: 19,
   },
   cookiePrivacyLink: {
-    color: "#F3F3F5",
+    color: darkColors.ink,
     fontFamily: typography.family,
     fontWeight: "700",
     textDecorationLine: "underline",
