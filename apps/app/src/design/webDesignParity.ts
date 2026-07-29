@@ -929,21 +929,28 @@ export const webWalletCashbackSummary = {
     "A simple snapshot of your rewards — what we’re tracking, what’s still confirming, and what you’ve already received.",
   metrics: [
     {
-      label: "Total Cashback",
+      label: "Total Accumulated",
       hint: "Every purchase we’re tracking for cashback, all in one place.",
       amount: "3,504.60",
       currency: "THB",
       primary: true,
     },
     {
-      label: "Pending Cashback",
-      hint: "Usually updates after the store confirms your order.",
+      label: "Withdrawable — GoGoCash",
+      hint: "Approved GoGoCash balance you can withdraw now.",
       amount: "633.60",
       currency: "THB",
       primary: false,
     },
     {
-      label: "Withdrawn",
+      label: "Withdrawable — MyCashback",
+      hint: "Linked MyCashback balance you can withdraw with the toggle.",
+      amount: "0.00",
+      currency: "THB",
+      primary: false,
+    },
+    {
+      label: "Already Withdrawn",
       hint: "Already sent to your bank or crypto wallet.",
       amount: "0.00",
       currency: "THB",
@@ -954,19 +961,25 @@ export const webWalletCashbackSummary = {
 
 export const webWalletSummaryMetrics = [
   {
-    label: "Total Cashback",
+    label: "Total Accumulated",
     hint: "A simple snapshot of your rewards.",
     amount: "0.00",
     currency: "USD",
   },
   {
-    label: "Pending Cashback",
-    hint: "Rewards that are still confirming.",
+    label: "Withdrawable — GoGoCash",
+    hint: "Approved GoGoCash balance you can withdraw now.",
     amount: "0.00",
     currency: "USD",
   },
   {
-    label: "Withdrawn",
+    label: "Withdrawable — MyCashback",
+    hint: "Linked MyCashback balance you can withdraw with the toggle.",
+    amount: "0.00",
+    currency: "USD",
+  },
+  {
+    label: "Already Withdrawn",
     hint: "Cashback already paid out.",
     amount: "0.00",
     currency: "USD",

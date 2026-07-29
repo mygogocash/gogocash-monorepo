@@ -56,7 +56,10 @@ import { FeeRate } from './schemas/feeRate.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { WithdrawMethod } from './schemas/withdrawMethod.schema';
 import { rateCurrencyUSD, thaiBanks } from 'src/utils/helper';
-import { buildAutoMyCashbackWithdrawFields } from './withdraw-mycashback-auto';
+import {
+  buildAutoMyCashbackWithdrawFields,
+  shouldAutoIncludeMyCashback,
+} from './withdraw-mycashback-auto';
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Conversion } from './schemas/conversion.schema';
 import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
@@ -3098,21 +3101,27 @@ export class WithdrawService {
               'The signed withdrawal changed before it could be submitted.',
             );
           }
-          const myCashback = await this.checkWithdrawMyCashback(id);
-          const autoFields = buildAutoMyCashbackWithdrawFields(
-            {
-              ...createWithdrawDto,
-              amount_total: amountNet,
-              method,
-              tx_hash: transactionHash,
-            },
-            new Types.ObjectId(user._id),
-            myCashback,
-            promoted._id,
-          );
-          const [autoRecord] = autoFields
-            ? await this.withdrawModel.create([autoFields], { session })
-            : [undefined];
+          let autoRecord: { _id: Types.ObjectId } | undefined;
+          if (shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)) {
+            const myCashback = await this.checkWithdrawMyCashback(id);
+            const autoFields = buildAutoMyCashbackWithdrawFields(
+              {
+                ...createWithdrawDto,
+                amount_total: amountNet,
+                method,
+                tx_hash: transactionHash,
+              },
+              new Types.ObjectId(user._id),
+              myCashback,
+              promoted._id,
+            );
+            if (autoFields) {
+              const [created] = await this.withdrawModel.create([autoFields], {
+                session,
+              });
+              autoRecord = created;
+            }
+          }
           return {
             record: promoted,
             autoRecordId: autoRecord?._id,
@@ -3200,22 +3209,28 @@ export class WithdrawService {
           ],
           { session },
         );
-        const myCashback = await this.checkWithdrawMyCashback(id);
-        const autoFields = buildAutoMyCashbackWithdrawFields(
-          {
-            ...createWithdrawDto,
-            amount_total: amountNet,
-            method,
-            tx_hash: transactionHash,
-          },
-          new Types.ObjectId(user._id),
-          myCashback,
-          record._id,
-        );
-        const [autoRecord] = autoFields
-          ? await this.withdrawModel.create([autoFields], { session })
-          : [undefined];
-        return { record, autoRecordId: autoRecord?._id, replayed: false };
+        let autoRecordId: Types.ObjectId | undefined;
+        if (shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)) {
+          const myCashback = await this.checkWithdrawMyCashback(id);
+          const autoFields = buildAutoMyCashbackWithdrawFields(
+            {
+              ...createWithdrawDto,
+              amount_total: amountNet,
+              method,
+              tx_hash: transactionHash,
+            },
+            new Types.ObjectId(user._id),
+            myCashback,
+            record._id,
+          );
+          if (autoFields) {
+            const [autoRecord] = await this.withdrawModel.create([autoFields], {
+              session,
+            });
+            autoRecordId = autoRecord?._id;
+          }
+        }
+        return { record, autoRecordId, replayed: false };
       });
     } catch (err: unknown) {
       this.rethrowAfterWithdrawBlock(id, err);
@@ -4554,19 +4569,21 @@ export class WithdrawService {
             { session },
           );
         }
-        const myCashback = await this.checkWithdrawMyCashback(id);
-        const autoFields = buildAutoMyCashbackWithdrawFields(
-          {
-            ...createWithdrawDto,
-            amount_total: amountNet,
-            method: 'bank_transfer',
-          },
-          new Types.ObjectId(user._id),
-          myCashback,
-          record._id,
-        );
-        if (autoFields) {
-          await this.withdrawModel.create([autoFields], { session });
+        if (shouldAutoIncludeMyCashback(createWithdrawDto.include_mycashback)) {
+          const myCashback = await this.checkWithdrawMyCashback(id);
+          const autoFields = buildAutoMyCashbackWithdrawFields(
+            {
+              ...createWithdrawDto,
+              amount_total: amountNet,
+              method: 'bank_transfer',
+            },
+            new Types.ObjectId(user._id),
+            myCashback,
+            record._id,
+          );
+          if (autoFields) {
+            await this.withdrawModel.create([autoFields], { session });
+          }
         }
 
         const actorLabel = user.username || user.email || String(user._id);

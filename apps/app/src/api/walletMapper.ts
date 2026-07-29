@@ -26,6 +26,8 @@ export type WalletMetricExtras = {
   pendingAmountTHB?: number;
   /** Approved/paid withdrawals converted to THB (from list-check). */
   withdrawnAmountTHB?: number;
+  /** #1158 — linked MyCashback withdrawable THB (POST /withdraw/check-my-cashback). */
+  myCashbackWithdrawableTHB?: number;
 };
 
 function formatThb(amount: number): string {
@@ -98,33 +100,51 @@ export function resolveWalletListCheckMetricExtras(
  * Money rule: in live mode every amount is backend-derived or zero — fixture
  * demo numbers must never render as a real balance.
  *
- * - Total Cashback → list-check approved `totalTHB` when present (admin
- *   "GoGoCash Wallet" parity, #964); else `/withdraw/check` `netAmountTHB`
- * - Pending Cashback → list-check `totalsByStatusAndCurrency` pending `totalTHB`
- * - Withdrawn → list-check `withdrawSumThbApproved.netAmount`
- *
- * Profile "AVAILABLE TO WITHDRAW" still uses `netAmountTHB` only — do not wire
- * approved lifetime into the withdraw gate.
+ * #1158 order:
+ * 1. Total Accumulated → list-check approved `totalTHB` (else netAmountTHB)
+ * 2. Withdrawable — GoGoCash → `/withdraw/check` `netAmountTHB`
+ * 3. Withdrawable — MyCashback → extras.myCashbackWithdrawableTHB
+ * 4. Already Withdrawn → list-check `withdrawSumThbApproved.netAmount`
  */
 export function mapCheckWithdrawToWalletMetrics(
   response: CheckWithdrawResponse,
   fixtureMetrics: WalletMetricFixture,
   extras: WalletMetricExtras = {},
 ): WalletMetricView[] {
-  const pending = extras.pendingAmountTHB ?? 0;
   const withdrawn = extras.withdrawnAmountTHB ?? 0;
-  const totalCashback =
+  const totalAccumulated =
     extras.approvedAmountTHB !== undefined
       ? extras.approvedAmountTHB
       : response.netAmountTHB;
+  const gogocashWithdrawable = response.netAmountTHB;
+  const myCashbackWithdrawable =
+    extras.myCashbackWithdrawableTHB != null &&
+    Number.isFinite(extras.myCashbackWithdrawableTHB) &&
+    extras.myCashbackWithdrawableTHB > 0
+      ? extras.myCashbackWithdrawableTHB
+      : 0;
 
   return fixtureMetrics.map((metric, index) => {
     let amount = "0.00";
-    if (index === 0 || /total\s*cashback/i.test(metric.label)) {
-      amount = formatThb(totalCashback);
-    } else if (index === 1 || /pending\s*cashback/i.test(metric.label)) {
-      amount = formatThb(pending);
-    } else if (index === 2 || /withdrawn/i.test(metric.label)) {
+    if (
+      index === 0 ||
+      /total\s*(cashback|accumulated)/i.test(metric.label)
+    ) {
+      amount = formatThb(totalAccumulated);
+    } else if (
+      index === 1 ||
+      /withdrawable.*gogocash|pending\s*cashback/i.test(metric.label)
+    ) {
+      amount = formatThb(gogocashWithdrawable);
+    } else if (
+      index === 2 ||
+      /withdrawable.*mycashback/i.test(metric.label)
+    ) {
+      amount = formatThb(myCashbackWithdrawable);
+    } else if (
+      index === 3 ||
+      /withdrawn|already\s*withdrawn/i.test(metric.label)
+    ) {
       amount = formatThb(withdrawn);
     }
 

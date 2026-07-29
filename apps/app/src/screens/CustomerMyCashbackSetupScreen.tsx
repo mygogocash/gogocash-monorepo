@@ -4,7 +4,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ChevronLeft as ChevronLeftIcon } from "@mobile/theme/icons";
 
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { ProfileCashbackSummaryCard } from "@mobile/components/ProfileInfoPanel";
 import { ProfileMyCashbackLinkSection } from "@mobile/components/ProfileMyCashbackLinkSection";
+import { useLinkedMyCashbackAccountRows } from "@mobile/account/useLinkedMyCashbackAccountRows";
+import { resolveLinkedMyCashbackAccounts } from "@mobile/account/myCashbackSurfaces";
+import { getMobileEnv } from "@mobile/config/env";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
@@ -14,6 +18,7 @@ import { spacing, typography } from "@mobile/theme/tokens";
 /**
  * Dedicated MyCashBack Setup (#1119) — link/manage MCB accounts outside the
  * buried Personal Information form. Reuses ProfileMyCashbackLinkSection.
+ * #1158 — financial frame appears here only after an account is linked.
  */
 export function CustomerMyCashbackSetupScreen() {
   const styles = useThemedStyles(createMyCashbackSetupStyles);
@@ -21,6 +26,14 @@ export function CustomerMyCashbackSetupScreen() {
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
+  const accountDataSource = getMobileEnv().accountDataSource;
+  const liveLinkedAccounts = useLinkedMyCashbackAccountRows();
+  const linkedAccounts = resolveLinkedMyCashbackAccounts(
+    accountDataSource,
+    [{ id: "mc-5678", masked: "***5678" }],
+    liveLinkedAccounts,
+  );
+  const showFinancialFrame = linkedAccounts.length > 0;
 
   return (
     <AccountPageShell activeRouteId="profile" showTitle={false} title={tc("Profile")}>
@@ -45,6 +58,7 @@ export function CustomerMyCashbackSetupScreen() {
               "Link your MyCashBack account to recover your cashback balance in GoGoCash — works for every sign-in method.",
             )}
           </Text>
+          {showFinancialFrame ? <ProfileCashbackSummaryCard /> : null}
           <ProfileMyCashbackLinkSection />
         </ScrollView>
       </View>

@@ -173,8 +173,31 @@ describe("createWithdrawApi", () => {
         conversion_ids: [],
         currency: "THB",
         percent_fee: 0,
+        include_mycashback: false,
       },
       { "Idempotency-Key": "idem-123" },
+    );
+  });
+
+  it("submitBankTransfer > given includeMyCashback true > posts include_mycashback true (#1159)", async () => {
+    const client = createBaseClient();
+    const api = createWithdrawApi(client);
+
+    await api.submitBankTransfer(
+      {
+        accountName: "Kunanon Jarat",
+        accountNumber: "0891234567",
+        amountNet: 80,
+        bankName: "PromptPay",
+        includeMyCashback: true,
+      },
+      "idem-mcb-on",
+    );
+
+    expect(client.post).toHaveBeenCalledWith(
+      "/withdraw/bank-transfer",
+      expect.objectContaining({ include_mycashback: true, amount_net: 80 }),
+      { "Idempotency-Key": "idem-mcb-on" },
     );
   });
 

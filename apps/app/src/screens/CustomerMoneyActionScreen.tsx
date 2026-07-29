@@ -44,6 +44,7 @@ import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountRes
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { invalidateCustomerWalletQueries } from "@mobile/account/invalidateCustomerWalletQueries";
 import { shouldRenderMyCashbackFixtureSummary } from "@mobile/account/myCashbackSurfaces";
+import { useLinkedMyCashbackAvailableTHB } from "@mobile/account/useProfileWalletAmount";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import { getMobileEnv } from "@mobile/config/env";
@@ -76,6 +77,10 @@ import {
   resolveWithdrawAvailableBalanceUsd,
   shouldBlockWithdrawForm,
 } from "@mobile/withdraw/withdrawWalletGate";
+import {
+  resolveMyCashbackInclusionAmount,
+  resolveWithdrawReceiveTotalTHB,
+} from "@mobile/withdraw/mycashbackWithdrawInclusion";
 import { WalletSkeleton } from "@mobile/components/Skeleton";
 
 export { resolveWithdrawFeeAndMin } from "@mobile/withdraw/resolveWithdrawFeeAndMin";
@@ -208,6 +213,9 @@ const withdrawCopy = {
   couponDiscountLabel: "Coupon discount",
   remainingLabel: "Remaining cashback",
   receiveLabel: "You will receive",
+  myCashbackToggleLabel: "Withdraw from MyCashback",
+  myCashbackSummaryLabel: "MyCashback included",
+  gogocashAmountLabel: "GoGoCash amount",
   withdrawCta: "Withdraw",
   backToWallet: "Back to Wallet",
   helpAria: "Explain total, pending, and withdrawn cashback",
@@ -347,6 +355,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     useState<WithdrawFeePreviewResponse | null>(null);
   const [couponError, setCouponError] = useState<string | null>(null);
   const [couponApplying, setCouponApplying] = useState(false);
+  /** #1159 — opt-in; default OFF so MCB is never invisible. */
+  const [includeMyCashback, setIncludeMyCashback] = useState(false);
   const couponApplyGenerationRef = useRef(0);
   const withdrawCommandRef = useRef<{
     effectFingerprint: string;
@@ -358,6 +368,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     resourceId: "wallet",
     enabled: mode === "withdraw" && env.accountDataSource === "backend",
   });
+  const linkedMyCashbackTHB = useLinkedMyCashbackAvailableTHB();
   const balance = useMemo(() => {
     // Empty wallet resource = legitimate zero (same as Wallet screen), not "unknown".
     if (
@@ -483,7 +494,24 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   // Once a coupon is applied, its server preview is the complete, immutable quote shown to
   // the customer. Recomputing from only `discount` can disagree with changed fees or balances.
   const feePreview = appliedFeePreview ?? localFeePreview;
-  const youWillReceive = feePreview?.you_will_receive ?? null;
+  const gogocashYouWillReceive = feePreview?.you_will_receive ?? null;
+  const myCashbackIncludedTHB = resolveMyCashbackInclusionAmount(
+    Number.isNaN(parsedWithdrawAmount) ? 0 : parsedWithdrawAmount,
+    linkedMyCashbackTHB,
+    includeMyCashback && !isMiniPayWithdraw,
+  );
+  const showMyCashbackToggle =
+    mode === "withdraw" &&
+    !isMiniPayWithdraw &&
+    linkedMyCashbackTHB != null &&
+    linkedMyCashbackTHB > 0;
+  const youWillReceive =
+    gogocashYouWillReceive === null
+      ? null
+      : resolveWithdrawReceiveTotalTHB(
+          gogocashYouWillReceive,
+          myCashbackIncludedTHB,
+        );
   const remainingCashback = feePreview?.remaining_cashback ?? null;
   const displayFee = feePreview?.final_fee ?? withdrawFee;
   const displayBaseFee = feePreview?.base_fee ?? withdrawFee;
@@ -925,6 +953,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             amount: decision.amount,
             bankName: selectedMethod.bankName.trim(),
             couponCode: appliedCouponCode ?? null,
+            includeMyCashback:
+              includeMyCashback && myCashbackIncludedTHB > 0,
           });
           const effectFingerprint = fingerprintWithdrawEffect(effect);
           const persistedCommand = await readPendingWithdrawCommand(
@@ -969,6 +999,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               amountNet: decision.amount,
               bankName: selectedMethod.bankName,
               couponCode: appliedCouponCode ?? undefined,
+              includeMyCashback:
+                includeMyCashback && myCashbackIncludedTHB > 0,
             },
             idempotencyKey,
           );
@@ -1143,6 +1175,47 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                   {formatThb(displayBalance)} THB
                 </Text>
               </View>
+
+              {showMyCashbackToggle ? (
+                <View style={styles.fieldBlock}>
+                  <Pressable
+                    accessibilityRole="switch"
+                    accessibilityState={{ checked: includeMyCashback }}
+                    accessibilityLabel={tc(withdrawCopy.myCashbackToggleLabel)}
+                    onPress={() => setIncludeMyCashback((on) => !on)}
+                    style={{
+                      alignItems: "center",
+                      flexDirection: "row",
+                      justifyContent: "space-between",
+                      gap: 12,
+                    }}
+                    testID="withdraw-mycashback-toggle"
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.fieldLabel}>
+                        {tc(withdrawCopy.myCashbackToggleLabel)}
+                      </Text>
+                      <Text style={styles.availableCaption}>
+                        {formatThb(linkedMyCashbackTHB ?? 0)} THB{" "}
+                        {tc("available")}
+                      </Text>
+                    </View>
+                    <View
+                      style={[
+                        styles.switchOuter,
+                        includeMyCashback && styles.switchOuterOn,
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.switchInner,
+                          includeMyCashback && styles.switchInnerOn,
+                        ]}
+                      />
+                    </View>
+                  </Pressable>
+                </View>
+              ) : null}
 
               {/* Withdrawal method + bank selectors */}
               <View style={styles.fieldBlock}>
@@ -1329,6 +1402,27 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                     {formatThb(displayBalance)} THB
                   </Text>
                 </View>
+                {Number.isFinite(parsedWithdrawAmount) &&
+                parsedWithdrawAmount > 0 ? (
+                  <View style={styles.totalRow}>
+                    <Text style={styles.totalRowLabel}>
+                      {tc(withdrawCopy.gogocashAmountLabel)}
+                    </Text>
+                    <Text style={styles.totalRowValue}>
+                      {formatThb(parsedWithdrawAmount)} THB
+                    </Text>
+                  </View>
+                ) : null}
+                {myCashbackIncludedTHB > 0 ? (
+                  <View style={styles.totalRow} testID="withdraw-mycashback-line">
+                    <Text style={styles.totalRowLabel}>
+                      {tc(withdrawCopy.myCashbackSummaryLabel)}
+                    </Text>
+                    <Text style={styles.totalRowValue}>
+                      {formatThb(myCashbackIncludedTHB)} THB
+                    </Text>
+                  </View>
+                ) : null}
                 <View style={styles.totalRow}>
                   <Text style={styles.totalRowLabel}>
                     {tc(withdrawCopy.feeLabel)}

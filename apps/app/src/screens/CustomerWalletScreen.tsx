@@ -32,6 +32,7 @@ import { trackWalletViewed } from "@mobile/analytics/events";
 import { WalletSkeleton } from "@mobile/components/Skeleton";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { resolveWalletSummaryAccessibilityLabel } from "@mobile/account/myCashbackSurfaces";
+import { useLinkedMyCashbackAvailableTHB } from "@mobile/account/useProfileWalletAmount";
 import { getMobileEnv } from "@mobile/config/env";
 import {
   mapCheckWithdrawToWalletMetrics,
@@ -87,11 +88,16 @@ export function CustomerWalletScreen() {
   const txRows: readonly WalletTxRow[] = Array.isArray(txResource.data)
     ? (txResource.data as readonly WalletTxRow[])
     : mapListCheckToWalletTxRows(txResource.data);
+  const linkedMyCashbackTHB = useLinkedMyCashbackAvailableTHB();
   // Money rule: live amounts are backend-derived or zero — the fixture's demo
   // balances must never render as real money. Fixtures mode rejects the guard
-  // and stays byte-identical. Pending/Withdrawn come from list-check THB
-  // aggregates (FX applied server-side), not from summing tx row strings.
-  const metricExtras = resolveWalletListCheckMetricExtras(txResource.data);
+  // and stays byte-identical. #1158 — withdrawable GGC/MCB + withdrawn.
+  const metricExtras = {
+    ...resolveWalletListCheckMetricExtras(txResource.data),
+    ...(linkedMyCashbackTHB != null && linkedMyCashbackTHB > 0
+      ? { myCashbackWithdrawableTHB: linkedMyCashbackTHB }
+      : {}),
+  };
   const liveMetrics = isCheckWithdrawResponse(walletResource.data)
     ? mapCheckWithdrawToWalletMetrics(
         walletResource.data,
@@ -581,11 +587,11 @@ function WalletSupportBanner({ compact }: { compact: boolean }) {
   );
 }
 
-// Same explanation copy as the withdraw screen's help panel — these English
-// values are en.json keys (withdrawHelpTooltipLine1-3) with Thai translations.
+// #1158 — help lines match the four wallet metric rows.
 const cashbackHelpLines = [
-  "Total cashback you've earned from all transactions.",
-  "Cashback waiting for approval before you can use it.",
+  "Total accumulated cashback from all confirmed transactions.",
+  "GoGoCash balance you can withdraw now.",
+  "Linked MyCashback balance you can withdraw with the toggle.",
   "Cashback you've already withdrawn to your wallet or bank.",
 ] as const;
 
@@ -618,7 +624,7 @@ function WalletCashbackSummary({
           <Text style={styles.cashbackSubtitle}>{tc(webWalletCashbackSummary.subtitle)}</Text>
         </View>
         <MotionPressable
-          accessibilityLabel={tc("Explain total, pending, and withdrawn cashback")}
+          accessibilityLabel={tc("Explain total, withdrawable, and withdrawn cashback")}
           accessibilityRole="button"
           hitSlop={8}
           onPress={() => setHelpOpen((isOpen) => !isOpen)}
@@ -651,9 +657,10 @@ function WalletMetricCard({ compact, metric }: { compact: boolean; metric: Walle
   const tc = useCopy();
   // Icon selection keys off the raw English label (a stable discriminant), not the translated copy.
   const Icon =
-    metric.label === "Total Cashback"
+    metric.label === "Total Accumulated" || metric.label === "Total Cashback"
       ? WalletCardsIcon
-      : metric.label === "Pending Cashback"
+      : metric.label === "Withdrawable — GoGoCash" ||
+          metric.label === "Pending Cashback"
         ? HourglassIcon
         : BanknoteIcon;
 

@@ -69,9 +69,10 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("All Transactions");
     expect(designFile).toContain("Earning Transactions");
     expect(designFile).toContain("Withdraw Transactions");
-    expect(designFile).toContain("Total Cashback");
-    expect(designFile).toContain("Pending Cashback");
-    expect(designFile).toContain("Withdrawn");
+    expect(designFile).toContain("Total Accumulated");
+    expect(designFile).toContain("Withdrawable — GoGoCash");
+    expect(designFile).toContain("Withdrawable — MyCashback");
+    expect(designFile).toContain("Already Withdrawn");
     expect(shellFile).toContain("CustomerMobileBottomNav");
     expect(shellFile).toContain("bottomInset={insets.bottom}");
     expect(walletFile).toContain('activeRouteId="wallet"');

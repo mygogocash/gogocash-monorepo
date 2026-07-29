@@ -1332,6 +1332,7 @@ describe('WithdrawService', () => {
           amount_net: 500,
           bank_name: 'KBANK',
           currency: 'THB',
+          include_mycashback: true,
         } as never,
         VALID_USER_ID,
         'idem-bank-mcb',
@@ -1792,7 +1793,7 @@ describe('WithdrawService', () => {
       });
     };
 
-    it('create > given client omits mycashback_id and amount_total > then auto MCB record uses server ids', async () => {
+    it('create > given include_mycashback true and client omits mycashback_id > then auto MCB record uses server ids', async () => {
       setupCreateWithMcb();
 
       await mocks.service.create(
@@ -1801,6 +1802,7 @@ describe('WithdrawService', () => {
           currency: 'USDT',
           chain: 137,
           conversion_ids: [1],
+          include_mycashback: true,
         } as never,
         VALID_USER_ID,
         'idem-mcb',
@@ -1815,6 +1817,25 @@ describe('WithdrawService', () => {
       expect(String(autoRecord.parent_withdraw_id)).toBe('w-main');
       expect(autoRecord.mycashback_id.map(String)).toEqual([MCB_DOC_ID]);
       expect(autoRecord.mycashback_id).not.toBeUndefined();
+    });
+
+    it('create > given include_mycashback omitted > then does not book MyCashback companion (#1159)', async () => {
+      setupCreateWithMcb();
+      const mcbSpy = jest.spyOn(mocks.service, 'checkWithdrawMyCashback');
+
+      await mocks.service.create(
+        {
+          amount_net: 10,
+          currency: 'USDT',
+          chain: 137,
+          conversion_ids: [1],
+        } as never,
+        VALID_USER_ID,
+        'idem-mcb-off',
+      );
+
+      expect(mocks.withdrawModel.create).toHaveBeenCalledTimes(1);
+      expect(mcbSpy).not.toHaveBeenCalled();
     });
   });
 

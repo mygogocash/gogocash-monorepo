@@ -6,6 +6,16 @@ export type MyCashbackWithdrawSnapshot = {
   conversionIdMyCashback: Array<Types.ObjectId | string>;
 };
 
+/**
+ * #1159 — MyCashback companion withdraw is opt-in. Silent auto-include was the
+ * bug; only an explicit `include_mycashback: true` books the companion row.
+ */
+export function shouldAutoIncludeMyCashback(
+  includeMyCashback: boolean | undefined,
+): boolean {
+  return includeMyCashback === true;
+}
+
 export function resolveAutoMyCashbackWithdrawAmount(
   currency: string | undefined,
   amountTotal: number | undefined,

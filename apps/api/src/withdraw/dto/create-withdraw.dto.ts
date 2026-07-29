@@ -4,6 +4,7 @@ import {
   ArrayMaxSize,
   ArrayNotEmpty,
   IsArray,
+  IsBoolean,
   IsIn,
   IsInt,
   IsNotEmpty,
@@ -131,6 +132,16 @@ export class CreateWithdrawDto {
     message: 'coupon_code must be alphanumeric',
   })
   coupon_code?: string;
+
+  /**
+   * #1159 — opt-in MyCashback companion withdraw. Default/omitted = false so
+   * MCB is never deducted unless the client explicitly requests it (and the UI
+   * shows the line item). Server still owns account ids.
+   */
+  @ApiProperty({ required: false, default: false })
+  @IsOptional()
+  @IsBoolean()
+  include_mycashback?: boolean;
 }
 
 export class PreviewWithdrawFeeDto {

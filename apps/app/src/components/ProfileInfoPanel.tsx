@@ -138,7 +138,6 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   return (
     <>
       <ProfileHeroCard session={session} />
-      <ProfileCashbackSummaryCard />
       <ProfilePersonalInformationPanel
         address={address}
         birthdate={birthdate}
@@ -351,7 +350,8 @@ function ProfileSocialLinkSection() {
   );
 }
 
-function ProfileCashbackSummaryCard() {
+/** #1158 — financial frame lives on MyCashBack Setup (not Personal Information). */
+export function ProfileCashbackSummaryCard() {
   const styles = useThemedStyles(createProfileInfoPanelStyles);
   const { colors } = useTheme();
   const tc = useCopy();

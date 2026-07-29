@@ -4,9 +4,21 @@ import {
   buildAutoMyCashbackWithdrawFields,
   resolveAutoMyCashbackWithdrawAmount,
   resolveAutoMyCashbackWithdrawIds,
+  shouldAutoIncludeMyCashback,
 } from './withdraw-mycashback-auto';
 
 describe('withdraw-mycashback-auto', () => {
+  describe('shouldAutoIncludeMyCashback', () => {
+    it('given include_mycashback true > then allows companion withdraw', () => {
+      expect(shouldAutoIncludeMyCashback(true)).toBe(true);
+    });
+
+    it('given include_mycashback false or omitted > then blocks companion withdraw', () => {
+      expect(shouldAutoIncludeMyCashback(false)).toBe(false);
+      expect(shouldAutoIncludeMyCashback(undefined)).toBe(false);
+    });
+  });
+
   const MCB_ID_A = new Types.ObjectId().toString();
   const MCB_ID_B = new Types.ObjectId().toString();
 

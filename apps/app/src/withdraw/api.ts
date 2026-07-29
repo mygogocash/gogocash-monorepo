@@ -35,6 +35,8 @@ export type WithdrawBankTransferRequest = {
   bankName: string;
   currency?: "THB" | "USD";
   couponCode?: string;
+  /** #1159 — opt-in MyCashback companion; omitted/false = GGC only. */
+  includeMyCashback?: boolean;
 };
 
 export {
@@ -157,6 +159,7 @@ export function createWithdrawApi(client: WithdrawBaseClient) {
           conversion_ids: [],
           currency: request.currency ?? "THB",
           percent_fee: 0,
+          include_mycashback: request.includeMyCashback === true,
           ...(request.couponCode?.trim()
             ? { coupon_code: request.couponCode.trim().toUpperCase() }
             : {}),

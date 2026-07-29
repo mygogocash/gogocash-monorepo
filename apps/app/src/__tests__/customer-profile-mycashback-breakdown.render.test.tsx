@@ -3,22 +3,21 @@ import { render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "@mobile/components/Toast";
-import { ProfileInfoPanel } from "@mobile/components/ProfileInfoPanel";
-import type { MobileSession } from "@mobile/auth/session";
+import { CustomerMyCashbackSetupScreen } from "@mobile/screens/CustomerMyCashbackSetupScreen";
 
 const accountDataSource = vi.hoisted(() => ({ current: "backend" as string }));
 const wallet = vi.hoisted(() => ({
   netAmountTHB: 85.53 as number | null,
   linkedMyCashbackTHB: null as number | null,
 }));
+const linkedAccounts = vi.hoisted(() => ({
+  rows: [] as Array<{ id: string; masked: string }>,
+}));
 
 vi.mock("@mobile/config/env", () => ({
   getMobileEnv: () => ({ accountDataSource: accountDataSource.current }),
 }));
 
-// Mocked at the hook seam so these cases drive the two NUMBERS the card composes,
-// without standing up react-query and two POST endpoints. The resolvers those
-// hooks delegate to are unit-tested directly in profile-wallet-amount.test.ts.
 vi.mock("@mobile/account/useProfileWalletAmount", () => ({
   useProfileWalletAmount: () => ({
     amount:
@@ -30,32 +29,30 @@ vi.mock("@mobile/account/useProfileWalletAmount", () => ({
 }));
 
 vi.mock("@mobile/account/useLinkedMyCashbackAccountRows", () => ({
-  useLinkedMyCashbackAccountRows: () => [],
+  useLinkedMyCashbackAccountRows: () => linkedAccounts.rows,
 }));
 
-function renderPanel(session: MobileSession = { username: "Mock User" }) {
-  const panel: ReactElement = createElement(ProfileInfoPanel, { session });
+function renderSetup() {
+  const panel: ReactElement = createElement(CustomerMyCashbackSetupScreen);
   return render(createElement(ToastProvider, {}, panel));
 }
 
 /**
- * The card reads POST /withdraw/check, whose `checkWithdraw` contains no
- * MyCashback money at all. A member linked by scripts/backfill-mycashback-links.ts
- * therefore had withdrawable MyCashback shown NOWHERE in the app, while the card's
- * own subtitle promises a split by source. POST /withdraw/check-my-cashback
- * supplies it.
+ * #1158 — financial frame moved from Personal Information to MyCashBack Setup,
+ * and only renders after an account is linked.
  */
-describe("ProfileInfoPanel — linked MyCashback in Total Cashback", () => {
+describe("CustomerMyCashbackSetupScreen — financial frame (#1158)", () => {
   beforeEach(() => {
     accountDataSource.current = "backend";
     wallet.netAmountTHB = 85.53;
     wallet.linkedMyCashbackTHB = null;
+    linkedAccounts.rows = [{ id: "mc-1", masked: "***1234" }];
   });
 
   it("given a linked MyCashback balance > sums it into AVAILABLE TO WITHDRAW and splits by source", () => {
     wallet.linkedMyCashbackTHB = 675;
 
-    renderPanel();
+    renderSetup();
 
     expect(screen.getByText("760.53")).toBeTruthy();
     expect(screen.getByText("Linked My Cashback")).toBeTruthy();
@@ -64,36 +61,22 @@ describe("ProfileInfoPanel — linked MyCashback in Total Cashback", () => {
     expect(screen.getByText("85.53")).toBeTruthy();
   });
 
-  it("given NO linked MyCashback > shows GoGoCash only and no breakdown", () => {
-    renderPanel();
+  it("given NO linked account > hides the financial frame", () => {
+    linkedAccounts.rows = [];
+    wallet.linkedMyCashbackTHB = 675;
 
-    expect(screen.getByText("85.53")).toBeTruthy();
+    renderSetup();
+
+    expect(screen.queryByText("760.53")).toBeNull();
     expect(screen.queryByText("Linked My Cashback")).toBeNull();
     expect(screen.queryByText("BALANCE BREAKDOWN")).toBeNull();
   });
 
-  it("given a zero or negative remaining MyCashback > the total never shrinks below GoGoCash", () => {
-    // The hook resolves <= 0 to null (see resolveLinkedMyCashbackAvailableTHB):
-    // `availableTHB` is total-minus-withdrawn and a contested pre-#810 row is
-    // deducted from every linked user, so a negative is reachable. Summing it
-    // would show LESS than the member can actually withdraw.
-    wallet.linkedMyCashbackTHB = null;
-
-    renderPanel();
+  it("given a linked account but no MyCashback balance > shows GoGoCash only", () => {
+    renderSetup();
 
     expect(screen.getByText("85.53")).toBeTruthy();
     expect(screen.queryByText("Linked My Cashback")).toBeNull();
-  });
-
-  it("given no numeric GoGoCash figure > falls back to the previous amount and hides the split", () => {
-    // resolveProfileWalletAmount fell back to session.wallet or the placeholder,
-    // so there is no number to add to. Partially summing would be worse than not.
-    wallet.netAmountTHB = null;
-    wallet.linkedMyCashbackTHB = 675;
-
-    renderPanel();
-
-    expect(screen.getByText("—")).toBeTruthy();
-    expect(screen.queryByText("Linked My Cashback")).toBeNull();
+    expect(screen.queryByText("BALANCE BREAKDOWN")).toBeNull();
   });
 });

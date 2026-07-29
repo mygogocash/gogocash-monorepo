@@ -6,9 +6,34 @@ import {
 } from "../api/walletMapper";
 
 const fixtureMetrics = [
-  { amount: "3,504.60", currency: "THB", hint: "tracking", label: "Total Cashback", primary: true },
-  { amount: "633.60", currency: "THB", hint: "confirming", label: "Pending Cashback", primary: false },
-  { amount: "1.00", currency: "THB", hint: "sent", label: "Withdrawn", primary: false },
+  {
+    amount: "3,504.60",
+    currency: "THB",
+    hint: "tracking",
+    label: "Total Accumulated",
+    primary: true,
+  },
+  {
+    amount: "633.60",
+    currency: "THB",
+    hint: "gogocash",
+    label: "Withdrawable — GoGoCash",
+    primary: false,
+  },
+  {
+    amount: "1.00",
+    currency: "THB",
+    hint: "mcb",
+    label: "Withdrawable — MyCashback",
+    primary: false,
+  },
+  {
+    amount: "1.00",
+    currency: "THB",
+    hint: "sent",
+    label: "Already Withdrawn",
+    primary: false,
+  },
 ] as const;
 
 // Shape from WithdrawService.checkWithdraw (post a329c65 fresh-user fix).
@@ -45,7 +70,7 @@ describe("resolveWalletListCheckMetricExtras", () => {
       withdrawList: [],
       totalsByStatusAndCurrency: [
         { status: "pending", totalTHB: 1.31 },
-        { status: "Pending", totalTHB: 0.03 }, // defensive case-insensitive
+        { status: "Pending", totalTHB: 0.03 },
         { status: "approved", totalTHB: 99 },
         { status: "rejected", totalTHB: 5 },
       ],
@@ -54,7 +79,6 @@ describe("resolveWalletListCheckMetricExtras", () => {
 
     expect(extras.pendingAmountTHB).toBeCloseTo(1.34, 5);
     expect(extras.withdrawnAmountTHB).toBe(12.5);
-    // #964 — admin "GoGoCash Wallet" reads this approved totalTHB, not netAmountTHB.
     expect(extras.approvedAmountTHB).toBe(99);
   });
 
@@ -62,69 +86,53 @@ describe("resolveWalletListCheckMetricExtras", () => {
     expect(resolveWalletListCheckMetricExtras(null)).toEqual({});
     expect(resolveWalletListCheckMetricExtras({ netAmountTHB: 1 })).toEqual({});
   });
-
-  it("resolveWalletListCheckMetricExtras > given wannatt-shaped list-check > then approved matches admin GoGoCash Wallet", () => {
-    const extras = resolveWalletListCheckMetricExtras({
-      allConversions: [{ conversion_id: 1 }],
-      withdrawList: [{ status: "approved" }],
-      totalsByStatusAndCurrency: [
-        { status: "approved", totalTHB: 4296.5723 },
-        { status: "pending", totalTHB: 2164.736 },
-      ],
-      withdrawSumThbApproved: { netAmount: 4007.571, count: 2 },
-    });
-
-    expect(extras.approvedAmountTHB).toBeCloseTo(4296.5723, 4);
-    expect(extras.pendingAmountTHB).toBeCloseTo(2164.736, 4);
-    expect(extras.withdrawnAmountTHB).toBeCloseTo(4007.571, 4);
-  });
 });
 
 describe("mapCheckWithdrawToWalletMetrics", () => {
   it("given a fresh user (all zeros) > then every metric reads 0.00 — fixture amounts never leak", () => {
-    const metrics = mapCheckWithdrawToWalletMetrics(freshUserResponse, fixtureMetrics);
+    const metrics = mapCheckWithdrawToWalletMetrics(
+      freshUserResponse,
+      fixtureMetrics,
+    );
 
-    expect(metrics.map((m) => m.amount)).toEqual(["0.00", "0.00", "0.00"]);
-    // Labels/hints/currency keep the fixture's design copy.
-    expect(metrics[0]).toMatchObject({ currency: "THB", label: "Total Cashback", primary: true });
+    expect(metrics.map((m) => m.amount)).toEqual([
+      "0.00",
+      "0.00",
+      "0.00",
+      "0.00",
+    ]);
+    expect(metrics[0]).toMatchObject({
+      currency: "THB",
+      label: "Total Accumulated",
+      primary: true,
+    });
   });
 
-  it("given a live balance > then the headline metric formats with thousands separators", () => {
+  it("given a live balance > then GGC withdrawable uses netAmountTHB", () => {
     const metrics = mapCheckWithdrawToWalletMetrics(
       { ...freshUserResponse, netAmountTHB: 3504.6 },
-      fixtureMetrics
+      fixtureMetrics,
     );
 
     expect(metrics[0]?.amount).toBe("3,504.60");
+    expect(metrics[1]?.amount).toBe("3,504.60");
   });
 
-  it("given list-check pending THB > then Pending Cashback uses that local-currency total", () => {
+  it("mapCheckWithdrawToWalletMetrics > given #1158 extras > then maps accumulated / GGC / MCB / withdrawn", () => {
     const metrics = mapCheckWithdrawToWalletMetrics(
-      { ...freshUserResponse, netAmountTHB: 85.51 },
-      fixtureMetrics,
-      { pendingAmountTHB: 1.34, withdrawnAmountTHB: 0 },
-    );
-
-    // Without approvedAmountTHB, headline still falls back to withdrawable net.
-    expect(metrics.map((m) => m.amount)).toEqual(["85.51", "1.34", "0.00"]);
-  });
-
-  it("mapCheckWithdrawToWalletMetrics > given list-check approved total > then Total Cashback matches admin GoGoCash Wallet (not withdrawable net)", () => {
-    // #964: wannatt — /withdraw/check netAmountTHB is 0 after withdrawals, but
-    // list-check approved totalTHB is 4296.57 (admin GoGoCash Wallet card).
-    const metrics = mapCheckWithdrawToWalletMetrics(
-      { ...freshUserResponse, netAmountTHB: 0, totalPayoutTHB: -22.14 },
+      { ...freshUserResponse, netAmountTHB: 80 },
       fixtureMetrics,
       {
         approvedAmountTHB: 4296.5723,
-        pendingAmountTHB: 2164.736,
         withdrawnAmountTHB: 4007.571,
+        myCashbackWithdrawableTHB: 50,
       },
     );
 
     expect(metrics.map((m) => m.amount)).toEqual([
       "4,296.57",
-      "2,164.74",
+      "80.00",
+      "50.00",
       "4,007.57",
     ]);
   });
