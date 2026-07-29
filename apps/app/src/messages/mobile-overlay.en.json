@@ -480,6 +480,8 @@
   "mobileWithdrawCouponMethodChanged": "Withdrawal method changed — re-apply your coupon code.",
   "mobileWithdrawSuccessBank": "Cashback withdrawal of {amount} THB to {bank} submitted successfully!",
   "mobileWithdrawSuccessMiniPay": "Cashback withdrawal of {amount} {currency} to MiniPay submitted successfully!",
+  "mobileHomeCatalogEmptyTitle": "Nothing to explore yet",
+  "mobileHomeCatalogEmptyBody": "No partner brands are available right now.",
   "mobileNavExploreBrand": "Explore Brand",
   "mobileNavExploreShops": "Explore Shops",
   "mobileNavExploreProducts": "Explore Products",

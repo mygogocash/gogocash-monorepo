@@ -480,6 +480,8 @@
   "mobileWithdrawCouponMethodChanged": "วิธีถอนเงินเปลี่ยนแปลง กรุณาใช้รหัสคูปองอีกครั้ง",
   "mobileWithdrawSuccessBank": "ส่งคำขอถอนแคชแบ็ก {amount} THB ไปยัง {bank} สำเร็จแล้ว!",
   "mobileWithdrawSuccessMiniPay": "ส่งคำขอถอนแคชแบ็ก {amount} {currency} ไปยัง MiniPay สำเร็จแล้ว!",
+  "mobileHomeCatalogEmptyTitle": "ยังไม่มีแบรนด์ให้สำรวจ",
+  "mobileHomeCatalogEmptyBody": "ขณะนี้ยังไม่มีแบรนด์พาร์ทเนอร์",
   "mobileNavExploreBrand": "เลือกชมแบรนด์",
   "mobileNavExploreShops": "เลือกชมร้านค้า",
   "mobileNavExploreProducts": "เลือกชมสินค้า",
