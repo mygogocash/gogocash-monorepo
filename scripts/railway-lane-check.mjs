@@ -20,6 +20,9 @@ export const PROJECT = Object.freeze({
   repository: "mygogocash/gogocash-monorepo",
 });
 
+export const APP_WEB_IMAGE_REF_PATTERN =
+  /^ghcr\.io\/mygogocash\/gogocash-app-web@sha256:[0-9a-f]{64}$/;
+
 export const expectedProductionLane = Object.freeze({
   ...PROJECT,
   environmentId: "b24540c5-dc62-4585-9285-86485e86a399",
@@ -47,6 +50,12 @@ export const expectedPreviewLane = Object.freeze({
     "gogocash-admin-preview",
     "gogocash-api-preview",
   ]),
+  imageSources: Object.freeze({
+    "gogocash-app-preview": Object.freeze({
+      pattern: APP_WEB_IMAGE_REF_PATTERN,
+      expectedEnv: "RAILWAY_EXPECTED_PREVIEW_APP_IMAGE",
+    }),
+  }),
 });
 
 export const LANES = Object.freeze({
@@ -56,6 +65,8 @@ export const LANES = Object.freeze({
 
 // This query is deliberately narrow. Environment config and variable fields
 // are excluded because Railway can return decrypted values from those surfaces.
+// Service instance source contains only the repository/image selector required
+// to prove that app preview is pinned to an immutable, injected GHCR artifact.
 export const LANE_QUERY = `
   query LaneTriggers($projectId: String!, $environmentId: String!) {
     project(id: $projectId) {
@@ -79,6 +90,17 @@ export const LANE_QUERY = `
             branch
             repository
             serviceId
+          }
+        }
+      }
+      serviceInstances {
+        edges {
+          node {
+            serviceId
+            source {
+              image
+              repo
+            }
           }
         }
       }
@@ -109,6 +131,7 @@ function requireEdges(connection, label) {
 export function validateLanePayload(
   payload,
   expected = expectedProductionLane,
+  { expectedImages = {} } = {},
 ) {
   const root = requireRecord(payload, "root");
   if (Array.isArray(root.errors) && root.errors.length > 0) {
@@ -148,6 +171,10 @@ export function validateLanePayload(
     environment.deploymentTriggers,
     "environment.deploymentTriggers",
   );
+  const serviceInstances = requireEdges(
+    environment.serviceInstances,
+    "environment.serviceInstances",
+  );
 
   return expected.services.map((serviceName) => {
     const service = servicesByName.get(serviceName);
@@ -162,6 +189,64 @@ export function validateLanePayload(
     const matchingTriggers = triggers.filter(
       (trigger) => trigger.serviceId === service.id,
     );
+    const imageContract = expected.imageSources?.[serviceName];
+    if (imageContract) {
+      if (matchingTriggers.length !== 0) {
+        throw new Error(
+          `${serviceName}: expected no deployment triggers for immutable image delivery, found ${matchingTriggers.length}`,
+        );
+      }
+
+      const matchingInstances = serviceInstances.filter(
+        (instance) => instance.serviceId === service.id,
+      );
+      if (matchingInstances.length !== 1) {
+        throw new Error(
+          `${serviceName}: expected exactly one service instance in ${expected.environmentName}, found ${matchingInstances.length}`,
+        );
+      }
+
+      const source = requireRecord(
+        matchingInstances[0].source,
+        `${serviceName}.source`,
+      );
+      if (source.repo != null) {
+        throw new Error(
+          `${serviceName}: immutable image delivery must not retain a GitHub repository source`,
+        );
+      }
+      if (
+        typeof source.image !== "string" ||
+        !imageContract.pattern.test(source.image)
+      ) {
+        throw new Error(
+          `${serviceName}: expected immutable gogocash-app-web GHCR digest`,
+        );
+      }
+      const authorizedImage = expectedImages[serviceName];
+      if (
+        typeof authorizedImage !== "string" ||
+        !imageContract.pattern.test(authorizedImage)
+      ) {
+        throw new Error(
+          `${serviceName}: missing authorized exact image from ${imageContract.expectedEnv}`,
+        );
+      }
+      if (source.image !== authorizedImage) {
+        throw new Error(
+          `${serviceName}: configured image does not match the authorized exact digest`,
+        );
+      }
+
+      return {
+        lane: expected.environmentName,
+        service: serviceName,
+        serviceId: service.id,
+        delivery: "image",
+        image: source.image,
+      };
+    }
+
     if (matchingTriggers.length !== 1) {
       throw new Error(
         `${serviceName}: expected exactly one deployment trigger in ${expected.environmentName}, found ${matchingTriggers.length}`,
@@ -182,10 +267,27 @@ export function validateLanePayload(
       lane: expected.environmentName,
       service: serviceName,
       serviceId: service.id,
+      delivery: "github",
       repository: trigger.repository,
       branch: trigger.branch,
     };
   });
+}
+
+export function resolveExpectedImages(expected, environment = process.env) {
+  const expectedImages = {};
+  for (const [serviceName, imageContract] of Object.entries(
+    expected.imageSources ?? {},
+  )) {
+    const image = environment[imageContract.expectedEnv];
+    if (typeof image !== "string" || !imageContract.pattern.test(image)) {
+      throw new Error(
+        `${serviceName}: ${imageContract.expectedEnv} must contain the authorized exact GHCR digest`,
+      );
+    }
+    expectedImages[serviceName] = image;
+  }
+  return expectedImages;
 }
 
 /**
@@ -261,6 +363,12 @@ function readLiveLanePayload(expected) {
 
 function printRows(rows) {
   for (const row of rows) {
+    if (row.delivery === "image") {
+      process.stdout.write(
+        `[railway-lane] ${row.lane} ${row.service} image=${row.image}\n`,
+      );
+      continue;
+    }
     process.stdout.write(
       `[railway-lane] ${row.lane} ${row.service} repository=${row.repository} branch=${row.branch}\n`,
     );
@@ -277,13 +385,14 @@ export function main(argv = process.argv.slice(2)) {
     throw new Error("usage: railway-lane-check.mjs [production|preview|all]");
   }
 
-  const lanes =
-    laneArg === "all" ? ["production", "preview"] : [laneArg];
+  const lanes = laneArg === "all" ? ["production", "preview"] : [laneArg];
   const verified = {};
 
   for (const lane of lanes) {
     const expected = LANES[lane];
-    const rows = validateLanePayload(readLiveLanePayload(expected), expected);
+    const rows = validateLanePayload(readLiveLanePayload(expected), expected, {
+      expectedImages: resolveExpectedImages(expected),
+    });
     printRows(rows);
     process.stdout.write(`[railway-lane] ${lane} trigger contract verified\n`);
     verified[lane] = rows;
