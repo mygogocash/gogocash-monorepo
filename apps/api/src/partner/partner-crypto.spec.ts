@@ -93,9 +93,13 @@ describe('partner-crypto', () => {
       process.env.PARTNER_SIGNING_KEK = 'a'.repeat(64);
       const envelope = encryptHmacSecret('trusted-secret');
       const [iv, ct, tag] = envelope.split('.');
-      // Flip a byte in the ciphertext — GCM's auth tag MUST reject it.
-      const lastChar = ct!.charAt(ct!.length - 1);
-      const tampered = `${iv}.${ct!.slice(0, -1)}${lastChar === 'A' ? 'B' : 'A'}.${tag}`;
+      // Flip a decoded ciphertext byte — flipping a single base64url glyph can
+      // be a no-op on the trailing quantum (padding bits), which left CI
+      // intermittently green while GCM never actually saw a tamper.
+      const ctBuf = Buffer.from(ct!, 'base64url');
+      expect(ctBuf.length).toBeGreaterThan(0);
+      ctBuf[0] = ctBuf[0]! ^ 0x01;
+      const tampered = `${iv}.${ctBuf.toString('base64url')}.${tag}`;
       expect(() => decryptHmacSecret(tampered)).toThrow();
     });
 
