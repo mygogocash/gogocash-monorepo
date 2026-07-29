@@ -28,6 +28,35 @@ export type CreateWithdrawMethodResponse = {
   status: string;
 };
 
+/**
+ * Both POST /withdraw/methods and PATCH /withdraw/methods/:id are meant to
+ * return the { message, data, status } envelope, but a shape drift on either
+ * (e.g. a bare Mongo document with no `data` wrapper) must never crash the
+ * save/edit flow. Accept the envelope or a bare record, and return null when
+ * neither carries a usable record so callers can fail loudly instead of
+ * dereferencing `undefined.account_no`.
+ */
+export function unwrapWithdrawMethodRecord(
+  response: unknown,
+): WithdrawMethodRecord | null {
+  if (!response || typeof response !== "object") {
+    return null;
+  }
+  const envelope = response as { data?: unknown };
+  const candidate =
+    envelope.data && typeof envelope.data === "object"
+      ? envelope.data
+      : response;
+  if (
+    !candidate ||
+    typeof candidate !== "object" ||
+    (candidate as { _id?: unknown })._id === undefined
+  ) {
+    return null;
+  }
+  return candidate as WithdrawMethodRecord;
+}
+
 export type WithdrawBankTransferRequest = {
   accountName: string;
   accountNumber: string;

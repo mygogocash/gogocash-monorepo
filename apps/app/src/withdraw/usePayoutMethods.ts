@@ -5,7 +5,10 @@ import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
-import { createWithdrawApi } from "@mobile/withdraw/api";
+import {
+  createWithdrawApi,
+  unwrapWithdrawMethodRecord,
+} from "@mobile/withdraw/api";
 import {
   buildFixturePayoutMethods,
   mapWithdrawMethodRecordToPayoutMethod,
@@ -113,7 +116,14 @@ export function usePayoutMethods(): UsePayoutMethodsResult {
         ? await withdrawApi.updateMethod(existingId, payload)
         : await withdrawApi.createMethod(payload);
 
-      const saved = mapWithdrawMethodRecordToPayoutMethod(response.data);
+      // Tolerate both the { message, data, status } envelope and a bare record,
+      // and fail loudly on neither — the PATCH edit path used to return a bare
+      // document, leaving response.data undefined and crashing the mapper.
+      const record = unwrapWithdrawMethodRecord(response);
+      if (!record) {
+        throw new Error("The server did not return the saved payout method.");
+      }
+      const saved = mapWithdrawMethodRecordToPayoutMethod(record);
       const { methods: nextMethods } = mergePayoutMethodSave(current, saved, existingId);
       queryClient.setQueryData(queryKey, nextMethods);
       return saved;

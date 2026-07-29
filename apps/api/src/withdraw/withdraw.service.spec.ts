@@ -3169,7 +3169,10 @@ describe('WithdrawService', () => {
     });
 
     it('updateMethodData > given a method id + caller > then updates only the caller-owned row (scoped findOneAndUpdate, not findByIdAndUpdate)', async () => {
-      mocks.withdrawMethodModel.findOneAndUpdate.mockResolvedValue(null);
+      mocks.withdrawMethodModel.findOneAndUpdate.mockResolvedValue({
+        _id: METHOD_ID,
+        account_no: '00123',
+      });
 
       await mocks.service.updateMethodData(METHOD_ID, VALID_USER_ID, {
         account_no: '00123',
@@ -3188,6 +3191,47 @@ describe('WithdrawService', () => {
         mocks.withdrawMethodModel.findOneAndUpdate.mock.calls[0][1].$set
           .account_no,
       ).toBe('00123');
+    });
+
+    it('updateMethodData > given a matching owned row > then returns the same { message, data, status } envelope as create (so the client reads response.data on an edit)', async () => {
+      const updatedDoc = {
+        _id: METHOD_ID,
+        account_no: '00999',
+        account_name: 'Demo Shopper',
+        bank_name: 'Kasikorn Bank',
+      };
+      mocks.withdrawMethodModel.findOneAndUpdate.mockResolvedValue(updatedDoc);
+
+      const result = await mocks.service.updateMethodData(
+        METHOD_ID,
+        VALID_USER_ID,
+        { account_no: '00999' } as never,
+      );
+
+      expect(result).toEqual({
+        message: 'Withdraw method updated',
+        data: updatedDoc,
+        status: 'success',
+      });
+    });
+
+    it('updateMethodData > given a foreign or deleted id (scoped filter returns null) > then throws NotFound instead of a bare null the client would crash on', async () => {
+      mocks.withdrawMethodModel.findOneAndUpdate.mockResolvedValue(null);
+
+      await expect(
+        mocks.service.updateMethodData(METHOD_ID, VALID_USER_ID, {
+          account_no: '00123',
+        } as never),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('updateMethodData > given a malformed method id > then throws NotFound without touching the database', async () => {
+      await expect(
+        mocks.service.updateMethodData('not-an-objectid', VALID_USER_ID, {
+          account_no: '00123',
+        } as never),
+      ).rejects.toMatchObject({ status: 404 });
+      expect(mocks.withdrawMethodModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('updateMethodData > given a duplicate-key race > then returns the stable duplicate conflict', async () => {

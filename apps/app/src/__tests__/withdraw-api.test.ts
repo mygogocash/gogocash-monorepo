@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   createWithdrawApi,
+  unwrapWithdrawMethodRecord,
   type WithdrawBaseClient,
 } from "@mobile/withdraw/api";
 import {
@@ -134,6 +135,41 @@ describe("createWithdrawApi", () => {
       }),
     ).toThrow(/account number/i);
   });
+
+  it("unwrapWithdrawMethodRecord > given the { message, data, status } envelope > returns the inner record", () => {
+    const record = {
+      _id: "method-1",
+      account_name: "Demo",
+      account_no: "1",
+      bank_name: "SCB",
+    };
+    expect(
+      unwrapWithdrawMethodRecord({
+        message: "Withdraw method updated",
+        data: record,
+        status: "success",
+      }),
+    ).toBe(record);
+  });
+
+  it("unwrapWithdrawMethodRecord > given a bare Mongo document (no data wrapper) > returns it directly", () => {
+    // The PATCH edit endpoint historically returned the bare document; the
+    // client must still recover the record rather than read a missing .data.
+    const bare = {
+      _id: "method-1",
+      account_name: "Demo",
+      account_no: "1",
+      bank_name: "SCB",
+    };
+    expect(unwrapWithdrawMethodRecord(bare)).toBe(bare);
+  });
+
+  it.each([undefined, null, {}, { message: "ok", data: null }, "nope"])(
+    "unwrapWithdrawMethodRecord > given an unusable response %p > returns null instead of a crashing record",
+    (response) => {
+      expect(unwrapWithdrawMethodRecord(response as never)).toBeNull();
+    },
+  );
 
   it("updateMethod > patches /withdraw/methods/:id", async () => {
     const client = createBaseClient();

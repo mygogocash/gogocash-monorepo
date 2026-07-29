@@ -4962,7 +4962,13 @@ export class WithdrawService {
     userId: string,
     updateData: Partial<CreateWithdrawMethod>,
   ) {
-    if (!isValidObjectId(id)) return null;
+    // A malformed id can never match an owned method — same 404 the scoped
+    // filter yields below, so the client sees one consistent not-found shape.
+    if (!isValidObjectId(id)) {
+      throw new NotFoundException({
+        message: 'The payout method you tried to edit was not found.',
+      });
+    }
     const patch: Partial<CreateWithdrawMethod> = {};
     if (updateData.account_no !== undefined) {
       patch.account_no = updateData.account_no;
@@ -4979,8 +4985,9 @@ export class WithdrawService {
     if (updateData.is_default !== undefined) {
       patch.is_default = updateData.is_default;
     }
+    let updated: unknown;
     try {
-      return await this.withdrawMethodModel.findOneAndUpdate(
+      updated = await this.withdrawMethodModel.findOneAndUpdate(
         mongoFilter({
           _id: requireObjectId(id),
           user_id: requireObjectId(userId, 'user id'),
@@ -4994,6 +5001,22 @@ export class WithdrawService {
       }
       throw error;
     }
+    // The scoped filter returns null when no row is both this id AND owned by
+    // the caller (foreign or deleted method). A 404 is the honest answer — and
+    // it keeps the client off the `response.data` crash path.
+    if (!updated) {
+      throw new NotFoundException({
+        message: 'The payout method you tried to edit was not found.',
+      });
+    }
+    // Match createWithdrawMethod's { message, data, status } envelope exactly:
+    // the client reads `response.data` for both create and edit, so a bare
+    // document here left `response.data` undefined and crashed the edit flow.
+    return {
+      message: 'Withdraw method updated',
+      data: updated,
+      status: 'success',
+    };
   }
 
   private async assertLegacyRankPayoutWinner(
