@@ -8,13 +8,13 @@ mobile, admin, and API. Shared services cannot do it.
 Verified 2026-07-28 against project `GoGoCash`
 (`9b10473a-2831-4115-a69d-091e41f0511f`):
 
-| Fact | Evidence |
-| --- | --- |
-| Preview is a fork of production | `environment.preview.sourceEnvironment = production` |
-| api / admin / mobile share service IDs across both envs | same `serviceId` in both `serviceInstances` lists |
-| Both envs' triggers watch `production` | `npm run railway:lane-check:production` passes; preview triggers also report `branch=production` |
-| Preview deployments arrive from production pushes | latest preview SUCCESS rows carry `branch=production` |
-| Editing a shared service's preview trigger moved production | incident that opened #1087; source restored immediately |
+| Fact                                                        | Evidence                                                                                         |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Preview is a fork of production                             | `environment.preview.sourceEnvironment = production`                                             |
+| api / admin / mobile share service IDs across both envs     | same `serviceId` in both `serviceInstances` lists                                                |
+| Both envs' triggers watch `production`                      | `npm run railway:lane-check:production` passes; preview triggers also report `branch=production` |
+| Preview deployments arrive from production pushes           | latest preview SUCCESS rows carry `branch=production`                                            |
+| Editing a shared service's preview trigger moved production | incident that opened #1087; source restored immediately                                          |
 
 A green health endpoint or a branch pointer on a shared service is containment
 at best. It is not exact-SHA isolation.
@@ -24,17 +24,17 @@ at best. It is not exact-SHA isolation.
 Follow the existing `mongo-preview` precedent: preview-only services created
 against the forked preview environment so they do **not** appear in production.
 
-| Lane | Railway service | Watches | Hosts (unchanged) |
-| --- | --- | --- | --- |
-| production | `gogocash-api` | `production` | `api.gogocash.co` (+ `api-beta`) |
-| production | `gogocash-admin` | `production` | `admin.gogocash.co` (+ `admin-beta`) |
-| production | `@gogocash/mobile` | `production` | `app.gogocash.co` (+ `beta`, apex) |
-| production | `mongo-backup` | `production` | (cron) |
-| production | `MongoDB` | — | Railway `rs0` |
-| preview | `gogocash-api-preview` **NEW** | `preview` | `api-preview.gogocash.co` (+ `api-staging`) |
-| preview | `gogocash-admin-preview` **NEW** | `preview` | `admin-preview.gogocash.co` (+ `admin-staging`) |
-| preview | `gogocash-app-preview` **NEW** | `preview` | `preview.gogocash.co` (+ `app-staging`) |
-| preview | `mongo-preview` | — | already dedicated |
+| Lane       | Railway service                  | Watches                                                                               | Hosts (unchanged)                               |
+| ---------- | -------------------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| production | `gogocash-api`                   | `production`                                                                          | `api.gogocash.co` (+ `api-beta`)                |
+| production | `gogocash-admin`                 | `production`                                                                          | `admin.gogocash.co` (+ `admin-beta`)            |
+| production | `@gogocash/mobile`               | `production`                                                                          | `app.gogocash.co` (+ `beta`, apex)              |
+| production | `mongo-backup`                   | `production`                                                                          | (cron)                                          |
+| production | `MongoDB`                        | —                                                                                     | Railway `rs0`                                   |
+| preview    | `gogocash-api-preview` **NEW**   | `preview`                                                                             | `api-preview.gogocash.co` (+ `api-staging`)     |
+| preview    | `gogocash-admin-preview` **NEW** | `preview`                                                                             | `admin-preview.gogocash.co` (+ `admin-staging`) |
+| preview    | `gogocash-app-preview` **NEW**   | exact scanned `ghcr.io/mygogocash/gogocash-app-web@sha256:…` image; no GitHub trigger | `preview.gogocash.co` (+ `app-staging`)         |
+| preview    | `mongo-preview`                  | —                                                                                     | already dedicated                               |
 
 Database/volume identities stay environment-specific. Do not point preview
 services at the production Mongo volume.
@@ -56,13 +56,11 @@ Use the Railway dashboard or CLI. Preview is a fork, so
 `serviceCreate` with `environmentId = preview` creates the service **only in
 preview** (same mechanism that produced `mongo-preview`).
 
-For each of `gogocash-api-preview`, `gogocash-admin-preview`,
-`gogocash-app-preview`:
+For `gogocash-api-preview` and `gogocash-admin-preview`:
 
 1. Create the service in the **preview** environment only.
 2. Point its source at `mygogocash/gogocash-monorepo` with the same Dockerfile /
-   root directory as its production counterpart
-   (`apps/api`, `apps/admin`, `apps/app`).
+   root directory as its production counterpart (`apps/api`, `apps/admin`).
 3. Create a deployment trigger: provider `github`, repository
    `mygogocash/gogocash-monorepo`, branch **`preview`**.
 4. Copy non-secret config from the existing preview instances of the shared
@@ -76,17 +74,35 @@ For each of `gogocash-api-preview`, `gogocash-admin-preview`,
    production services (so a production push can no longer mutate preview).
    Do **not** delete the production services themselves.
 
+For `gogocash-app-preview`, use the source-map-injected image lane instead:
+
+1. Create the service in the **preview** environment only.
+2. Download `image-evidence-preview-<sha>` from the successful Depot
+   `images.yml` run.
+3. Read `preview-exact-image-refs.tsv` and set the service source to its exact
+   `ghcr.io/mygogocash/gogocash-app-web@sha256:<64 hex>` reference.
+4. Configure Railway with a GHCR pull credential scoped to `read:packages`.
+   The PostHog CLI key remains Depot-only.
+5. Remove every GitHub deployment trigger for this service. A simultaneous
+   repository trigger and image source is ambiguous and fails the lane check.
+6. Keep the existing preview domains, healthcheck, and public build
+   configuration. Deploy and run preview acceptance.
+
 ## Repo contracts that become green after provisioning
 
 ```bash
 npm run railway:lane-check              # production only — already green; pre-promote gate
-npm run railway:lane-check:preview      # green only after the three services exist
-npm run railway:lane-check:all          # both lanes + disjoint service-ID check
+RAILWAY_EXPECTED_PREVIEW_APP_IMAGE='ghcr.io/mygogocash/gogocash-app-web@sha256:<64 hex>' \
+  npm run railway:lane-check:preview     # exact authorized image + three services
+RAILWAY_EXPECTED_PREVIEW_APP_IMAGE='ghcr.io/mygogocash/gogocash-app-web@sha256:<64 hex>' \
+  npm run railway:lane-check:all         # both lanes + disjoint service-ID check
 ```
 
 `scripts/railway-config-drift.mjs` and `.depot/workflows/pre-deploy-verify.yml`
-already expect the dedicated `-preview` service names. Until the services
-exist, preview drift / pre-deploy waits fail closed on purpose.
+already expect the dedicated `-preview` service names. The lane guard also
+requires the exact authorized digest as a non-secret input; a different digest
+from the same package fails closed. Until the services and digest are live,
+preview drift / pre-deploy waits fail closed on purpose.
 
 ## Exact-SHA acceptance proof (after provisioning)
 
@@ -94,7 +110,8 @@ Value-free receipts only:
 
 1. Record production deployment IDs + SHAs + mobile asset hash.
 2. Push an exact candidate SHA to `preview`.
-3. Confirm only preview deployment IDs/SHAs and the preview mobile asset move.
+3. Confirm only preview deployment IDs/image digest and the preview mobile
+   asset move.
 4. Confirm production IDs/SHAs/asset hash are unchanged.
 5. Fast-forward that exact SHA to `production`.
 6. Confirm only the intended production services advance.
