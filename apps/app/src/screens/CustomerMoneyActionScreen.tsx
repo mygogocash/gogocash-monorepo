@@ -896,7 +896,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             // here too would double-count every MiniPay withdrawal. Pinned by
             // analytics-intent-wiring.test.ts.
             setSuccessMsg(
-              `Cashback withdrawal of ${decision.amount.toFixed(2)} ${manualCurrency} to MiniPay submitted successfully!`,
+              tc(
+                "Cashback withdrawal of {amount} {currency} to MiniPay submitted successfully!",
+              )
+                .replace("{amount}", decision.amount.toFixed(2))
+                .replace("{currency}", manualCurrency),
             );
             return;
           }
@@ -974,7 +978,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
           // withdraw_requested + cashback_withdraw_success are server-owned
           // (API withdraw.service). Do not dual-emit from the client confirm path.
           setSuccessMsg(
-            `Cashback withdrawal of ${decision.amount.toFixed(2)} THB to ${selectedMethod.bankName} submitted successfully!`,
+            tc(
+              "Cashback withdrawal of {amount} THB to {bank} submitted successfully!",
+            )
+              .replace("{amount}", decision.amount.toFixed(2))
+              .replace("{bank}", selectedMethod.bankName),
           );
         } catch (error) {
           haptics.error();
@@ -1010,7 +1018,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       setErrors([]);
       setFixturesWithdrawn((current) => current + decision.amount);
       setSuccessMsg(
-        `Cashback withdrawal of ${decision.amount.toFixed(2)} ${manualCurrency} to MiniPay submitted successfully!`,
+        tc(
+          "Cashback withdrawal of {amount} {currency} to MiniPay submitted successfully!",
+        )
+          .replace("{amount}", decision.amount.toFixed(2))
+          .replace("{currency}", manualCurrency),
       );
       return;
     }
@@ -1021,7 +1033,11 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     setErrors([]);
     setFixturesWithdrawn((current) => current + decision.amount);
     setSuccessMsg(
-      `Cashback withdrawal of ${decision.amount.toFixed(2)} THB to ${selectedMethod.bankName} submitted successfully!`,
+      tc(
+        "Cashback withdrawal of {amount} THB to {bank} submitted successfully!",
+      )
+        .replace("{amount}", decision.amount.toFixed(2))
+        .replace("{bank}", selectedMethod.bankName),
     );
   };
 
@@ -1048,7 +1064,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                 {tc(withdrawCopy.cardHeading)}
               </Text>
               <Pressable
-                accessibilityLabel={withdrawCopy.helpAria}
+                accessibilityLabel={tc(withdrawCopy.helpAria)}
                 accessibilityRole="button"
                 hitSlop={8}
                 onPress={() => setHelpOpen((isOpen) => !isOpen)}
@@ -1076,6 +1092,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                 </Text>
                 <View style={styles.amountInputWrap}>
                   <TextInput
+                    accessibilityLabel={tc(withdrawCopy.amountLabel)}
                     // @ts-expect-error RN Web dataSet → data-ph-block (D8 DOM backstop)
                     dataSet={{ phBlock: "true" }}
                     inputMode="decimal"

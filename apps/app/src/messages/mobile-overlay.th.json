@@ -478,6 +478,8 @@
   "mobileWithdrawValidAmountRequiredForCoupon": "กรุณากรอกจำนวนเงินถอนที่ถูกต้องก่อน",
   "mobileWithdrawCouponAmountChanged": "จำนวนเงินเปลี่ยนแปลง กรุณาใช้รหัสคูปองอีกครั้ง",
   "mobileWithdrawCouponMethodChanged": "วิธีถอนเงินเปลี่ยนแปลง กรุณาใช้รหัสคูปองอีกครั้ง",
+  "mobileWithdrawSuccessBank": "ส่งคำขอถอนแคชแบ็ก {amount} THB ไปยัง {bank} สำเร็จแล้ว!",
+  "mobileWithdrawSuccessMiniPay": "ส่งคำขอถอนแคชแบ็ก {amount} {currency} ไปยัง MiniPay สำเร็จแล้ว!",
   "mobileNavExploreBrand": "เลือกชมแบรนด์",
   "mobileNavExploreShops": "เลือกชมร้านค้า",
   "mobileNavExploreProducts": "เลือกชมสินค้า",

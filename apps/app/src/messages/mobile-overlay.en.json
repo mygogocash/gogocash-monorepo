@@ -478,6 +478,8 @@
   "mobileWithdrawValidAmountRequiredForCoupon": "Enter a valid withdrawal amount first.",
   "mobileWithdrawCouponAmountChanged": "Amount changed — re-apply your coupon code.",
   "mobileWithdrawCouponMethodChanged": "Withdrawal method changed — re-apply your coupon code.",
+  "mobileWithdrawSuccessBank": "Cashback withdrawal of {amount} THB to {bank} submitted successfully!",
+  "mobileWithdrawSuccessMiniPay": "Cashback withdrawal of {amount} {currency} to MiniPay submitted successfully!",
   "mobileNavExploreBrand": "Explore Brand",
   "mobileNavExploreShops": "Explore Shops",
   "mobileNavExploreProducts": "Explore Products",
