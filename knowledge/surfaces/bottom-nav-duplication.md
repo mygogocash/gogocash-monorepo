@@ -1,22 +1,22 @@
 ---
 type: Policy
 title: Bottom nav duplication
-description: Two mobile bottom-nav implementations exist and must stay in sync.
+description: Mobile bottom nav is a single shared component; home re-exports it.
 tags: [audience:internal, surfaces]
-timestamp: 2026-07-26T00:00:00Z
+timestamp: 2026-07-29T00:00:00Z
 ---
 
-# Bottom nav duplication
+# Bottom nav (single implementation)
 
-The customer app has **two** mobile bottom-nav implementations:
+The customer app has **one** mobile bottom-nav implementation:
 
-| File | Used by |
+| File | Role |
 | --- | --- |
-| `apps/app/src/components/CustomerMobileBottomNav.tsx` | `AccountPageShell` pages |
-| `apps/app/src/screens/home/CustomerMobileBottomNav.tsx` | Home |
+| `apps/app/src/components/CustomerMobileBottomNav.tsx` | Canonical chrome (AccountPageShell, Home, discovery, shop, auth) |
+| `apps/app/src/screens/home/CustomerMobileBottomNav.tsx` | Thin re-export of the shared component (compat for older imports) |
 
-**Guards must be kept in sync across both.** Fixing one and not the other is a
-recurring bug.
+Do **not** reintroduce a second implementation. Auth guards, GoLink
+coming-soon, a11y labels, and motion must live only in the shared file.
 
 ## Auth guarding
 
@@ -32,7 +32,7 @@ logged-out 401 noise.
 
 ## GoGoLink
 
-Both bottom-nav implementations must stay wired to the same helpers:
+The shared bottom nav must stay wired to:
 
 - `filterHiddenBottomNavItems()` — drops the tab only when mode is `hidden`
 - `isGoLinkComingSoonTab()` — keeps the tab visible but disabled + "Soon" badge
@@ -45,6 +45,12 @@ the live screen when `isGoLinkEnabled()` is true — otherwise it redirects home
 (`app/golink.tsx`).
 
 Mode resolution: [golink](../cashback/golink.md).
+
+## Accessibility
+
+Every tab pressable must set `accessibilityLabel={tc(item.label)}` and
+`accessibilityState.selected`. Thai labels may wrap to two lines — do not
+reintroduce a hard `maxWidth: 96` clip.
 
 ## Related
 

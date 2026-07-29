@@ -121,13 +121,12 @@ describe("Remaining customer route parity", () => {
     // dead until the next tap — push the protected href so the route self-guard can run.
     expect(bottomNav).not.toMatch(/if\s*\(\s*!ready\s*\)\s*\{\s*return;\s*\}/);
 
-    // Home uses its own bottom nav chrome; it must intercept wallet/profile the same way
-    // as AccountPageShell — `<Link href="/profile">` mounts the tab and leaves a blank scene.
+    // Home re-exports the shared bottom nav — no second implementation to drift (#1148).
     const homeBottomNav = readMobileFile("src/screens/home/CustomerMobileBottomNav.tsx");
-    expect(homeBottomNav).toContain("queueProtectedBottomNavWhileSessionHydrates");
-    expect(homeBottomNav).toContain("handleBottomNavPress");
-    expect(homeBottomNav).not.toMatch(/<Link[^>]+href=\{item\.href/);
-    expect(homeBottomNav).not.toMatch(/if\s*\(\s*!ready\s*\)\s*\{\s*return;\s*\}/);
+    expect(homeBottomNav).toContain(
+      'from "@mobile/components/CustomerMobileBottomNav"',
+    );
+    expect(homeBottomNav).not.toContain("queueProtectedBottomNavWhileSessionHydrates");
     // Profile tab must not paint a blank scene while the login redirect settles.
     expect(profileRoute).toContain('variant="unauthenticated"');
     expect(profileRoute).toContain("Sign in required");

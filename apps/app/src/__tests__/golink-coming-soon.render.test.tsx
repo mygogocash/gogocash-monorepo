@@ -2,8 +2,7 @@ import { createElement, useMemo } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { CustomerMobileBottomNav as HomeBottomNav } from "@mobile/screens/home/CustomerMobileBottomNav";
-import { CustomerMobileBottomNav as ShellBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { MobileTabletHomeHeader } from "@mobile/screens/home/MobileTabletHomeHeader";
 import { createHomeScreenStyles } from "@mobile/screens/home/customerHomeStyles";
 import { HomeScreenThemeProvider } from "@mobile/screens/home/homeScreenHooks";
@@ -19,19 +18,16 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 // default. The enabled-mode describes below are the launch receipt.
 // useCopy is stubbed to a passthrough by the render harness, so tc("X")
 // renders "X" verbatim here.
+// Home and shell both use the shared CustomerMobileBottomNav (#1148 Phase 2).
 
 function findButton(el: HTMLElement | null): HTMLElement | null {
   return (el?.closest('[role="button"]') as HTMLElement | null) ?? null;
 }
 
-function HomeNavHarness({ onGoLinkPress }: { onGoLinkPress: () => void }) {
-  const { colors, resolved } = useTheme();
-  const surfaces = getThemeSurfaces(colors, resolved);
-  const styles = useThemedStyles((palette) => createHomeScreenStyles(palette, surfaces));
-  const homeTheme = useMemo(() => ({ styles, colors, surfaces }), [styles, colors, surfaces]);
-  return createElement(HomeScreenThemeProvider, {
-    value: homeTheme,
-    children: createElement(HomeBottomNav, { bottomInset: 0, onGoLinkPress }),
+function NavHarness({ onGoLinkPress }: { onGoLinkPress?: () => void }) {
+  return createElement(CustomerMobileBottomNav, {
+    bottomInset: 0,
+    onGoLinkPress,
   });
 }
 
@@ -67,28 +63,18 @@ describe("GoLink coming-soon (mobile bottom-nav tab)", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("home bottom nav > given coming-soon > then the GoGoLink tab is visible, badged 'Soon', and disabled", () => {
+  it("shared bottom nav > given coming-soon > then the GoGoLink tab is visible, badged 'Soon', and disabled", () => {
     const spy = vi.fn();
-    render(createElement(HomeNavHarness, { onGoLinkPress: spy }));
+    render(createElement(NavHarness, { onGoLinkPress: spy }));
 
-    expect(screen.getByText("GoGoLink")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "GoGoLink" })).toBeTruthy();
     expect(screen.getByText("Soon")).toBeTruthy();
 
-    const tab = findButton(screen.getByText("GoGoLink"));
-    expect(tab?.getAttribute("aria-disabled")).toBe("true");
+    const tab = screen.getByRole("button", { name: "GoGoLink" });
+    expect(tab.getAttribute("aria-disabled")).toBe("true");
 
-    fireEvent.click(tab as HTMLElement);
+    fireEvent.click(tab);
     expect(spy).not.toHaveBeenCalled();
-  });
-
-  it("shell bottom nav > given coming-soon > then the GoGoLink tab is visible, badged 'Soon', and disabled", () => {
-    render(createElement(ShellBottomNav, { bottomInset: 0 }));
-
-    expect(screen.getByText("GoGoLink")).toBeTruthy();
-    expect(screen.getByText("Soon")).toBeTruthy();
-
-    const tab = findButton(screen.getByText("GoGoLink"));
-    expect(tab?.getAttribute("aria-disabled")).toBe("true");
   });
 });
 
@@ -135,32 +121,28 @@ describe("GoLink enabled (mobile bottom-nav tab)", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("home bottom nav > given enabled > then the GoGoLink tab has no Soon badge and calls onGoLinkPress", () => {
+  it("shared bottom nav > given enabled > then the GoGoLink tab has no Soon badge and calls onGoLinkPress", () => {
     const spy = vi.fn();
-    render(createElement(HomeNavHarness, { onGoLinkPress: spy }));
+    render(createElement(NavHarness, { onGoLinkPress: spy }));
 
-    expect(screen.getByText("GoGoLink")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "GoGoLink" })).toBeTruthy();
     expect(screen.queryByText("Soon")).toBeNull();
 
-    const tab = findButton(screen.getByText("GoGoLink"));
-    expect(tab?.getAttribute("aria-disabled")).not.toBe("true");
+    const tab = screen.getByRole("button", { name: "GoGoLink" });
+    expect(tab.getAttribute("aria-disabled")).not.toBe("true");
 
-    fireEvent.click(tab as HTMLElement);
+    fireEvent.click(tab);
     expect(spy).toHaveBeenCalledTimes(1);
   });
 
-  it("shell bottom nav > given enabled > then the GoGoLink tab has no Soon badge and calls onGoLinkPress", () => {
-    const spy = vi.fn();
-    render(createElement(ShellBottomNav, { bottomInset: 0, onGoLinkPress: spy }));
+  it("shared bottom nav > given enabled without onGoLinkPress prop > then tab stays enabled", () => {
+    render(createElement(NavHarness, {}));
 
-    expect(screen.getByText("GoGoLink")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "GoGoLink" })).toBeTruthy();
     expect(screen.queryByText("Soon")).toBeNull();
 
-    const tab = findButton(screen.getByText("GoGoLink"));
-    expect(tab?.getAttribute("aria-disabled")).not.toBe("true");
-
-    fireEvent.click(tab as HTMLElement);
-    expect(spy).toHaveBeenCalledTimes(1);
+    const tab = screen.getByRole("button", { name: "GoGoLink" });
+    expect(tab.getAttribute("aria-disabled")).not.toBe("true");
   });
 });
 

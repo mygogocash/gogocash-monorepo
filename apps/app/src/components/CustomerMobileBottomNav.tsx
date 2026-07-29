@@ -3,7 +3,6 @@ import { type ComponentType, useState } from "react";
 import {
   Modal,
   Platform,
-  Pressable,
   StyleSheet,
   Text,
   View,
@@ -18,6 +17,7 @@ import {
 } from "@mobile/theme/icons";
 
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
+import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { queueProtectedBottomNavWhileSessionHydrates } from "@mobile/auth/protectedBottomNavPress";
 import { mobileShellLayout, webMobileBottomNavItems } from "@mobile/design/webDesignParity";
@@ -36,6 +36,7 @@ import {
 } from "@mobile/navigation/bottomNavActiveRoute";
 import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { motion } from "@mobile/theme/motion";
 import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -112,62 +113,73 @@ export function CustomerMobileBottomNav({
 
   return (
     <>
-    <View
-      style={[
-        styles.bottomNavWrap,
-        {
-          paddingBottom: Math.max(10, bottomInset + 8),
-        },
-        webScrollContainerChild ? webFixedBottomNavStyle : null,
-      ]}
-    >
       <View
         style={[
-          styles.bottomNav,
+          styles.bottomNavWrap,
           {
-            backgroundColor: surfaces.bottomNavBackground,
-            borderColor: surfaces.bottomNavBorder,
+            paddingBottom: Math.max(10, bottomInset + 8),
           },
+          webScrollContainerChild ? webFixedBottomNavStyle : null,
         ]}
       >
-        {filterHiddenBottomNavItems(webMobileBottomNavItems).map((item) => {
-          const routeId = bottomNavRouteIdFromHref(item.href);
-          const active = routeId === activeRouteId;
-          const emphasized = "emphasized" in item && item.emphasized;
-          const comingSoon = isGoLinkComingSoonTab(item.href);
-          // Soft rect wash is for flat tabs only — Wallet FAB uses a circular ring (#992).
-          const showActivePill = active && !emphasized;
+        <View
+          style={[
+            styles.bottomNav,
+            {
+              backgroundColor: surfaces.bottomNavBackground,
+              borderColor: surfaces.bottomNavBorder,
+            },
+          ]}
+        >
+          {filterHiddenBottomNavItems(webMobileBottomNavItems).map((item) => {
+            const routeId = bottomNavRouteIdFromHref(item.href);
+            const active = routeId === activeRouteId;
+            const emphasized = "emphasized" in item && item.emphasized;
+            const comingSoon = isGoLinkComingSoonTab(item.href);
+            // Soft rect wash is for flat tabs only — Wallet FAB uses a circular ring (#992).
+            const showActivePill = active && !emphasized;
+            const label = tc(item.label);
+            const webSelectedProps =
+              Platform.OS === "web" ? ({ "aria-selected": active } as const) : null;
 
-          return (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{
-                disabled: comingSoon || undefined,
-                selected: active,
-              }}
-              // RN web often drops accessibilityState.selected → aria-selected; pin it (#992).
-              {...(Platform.OS === "web" ? { "aria-selected": active } : null)}
-              disabled={comingSoon}
-              key={item.label}
-              onPress={comingSoon ? undefined : () => handleBottomNavPress(item.href)}
-              style={StyleSheet.flatten([
-                styles.bottomNavItem,
-                emphasized ? styles.bottomNavItemEmphasized : null,
-                showActivePill ? styles.bottomNavItemActive : null,
-                comingSoon ? { opacity: GOLINK_COMING_SOON_OPACITY } : null,
-              ])}
-            >
+            return (
+              <MotionPressable
+                accessibilityLabel={label}
+                accessibilityRole="button"
+                accessibilityState={{
+                  disabled: comingSoon || undefined,
+                  selected: active,
+                }}
+                {...webSelectedProps}
+                disabled={comingSoon}
+                key={item.label}
+                onPress={
+                  comingSoon
+                    ? undefined
+                    : () => handleBottomNavPress(item.href)
+                }
+                pressScale={motion.scale.subtlePress}
+                style={StyleSheet.flatten([
+                  styles.bottomNavItem,
+                  emphasized ? styles.bottomNavItemEmphasized : null,
+                  showActivePill ? styles.bottomNavItemActive : null,
+                  comingSoon ? { opacity: GOLINK_COMING_SOON_OPACITY } : null,
+                ])}
+              >
                 <View
                   style={[
                     styles.bottomNavIcon,
                     emphasized ? styles.bottomNavIconEmphasized : null,
-                    emphasized && active ? styles.bottomNavIconEmphasizedActive : null,
+                    emphasized && active
+                      ? styles.bottomNavIconEmphasizedActive
+                      : null,
                   ]}
                 >
                   <BottomNavIcon
                     active={active}
                     avatarUrl={
-                      typeof session?.avatar_url === "string" && session.avatar_url.trim()
+                      typeof session?.avatar_url === "string" &&
+                      session.avatar_url.trim()
                         ? session.avatar_url.trim()
                         : null
                     }
@@ -177,19 +189,19 @@ export function CustomerMobileBottomNav({
                   {comingSoon ? <GoLinkSoonBadge /> : null}
                 </View>
                 <Text
-                  numberOfLines={1}
+                  numberOfLines={2}
                   style={[
                     styles.bottomNavLabel,
                     active ? styles.bottomNavTextActive : null,
                   ]}
                 >
-                  {tc(item.label)}
+                  {label}
                 </Text>
-              </Pressable>
-          );
-        })}
+              </MotionPressable>
+            );
+          })}
+        </View>
       </View>
-    </View>
       {goLinkSheetOpen ? (
         <Modal animationType="none" statusBarTranslucent transparent visible>
           <CustomerGoLinkScreen
@@ -221,7 +233,11 @@ function BottomNavIcon({
   const { colors } = useTheme();
   const styles = useThemedStyles(createBottomNavStyles);
   const Icon = bottomNavIcons[name] ?? HomeIcon;
-  const color = emphasized ? colors.white : active ? colors.primaryDark : colors.muted;
+  const color = emphasized
+    ? colors.white
+    : active
+      ? colors.primaryDark
+      : colors.muted;
 
   if (name === "profile" && active) {
     return (
@@ -235,7 +251,11 @@ function BottomNavIcon({
   }
 
   return (
-    <Icon color={color} size={emphasized ? 28 : 24} strokeWidth={typography.iconStrokeWidth} />
+    <Icon
+      color={color}
+      size={emphasized ? 28 : 24}
+      strokeWidth={typography.iconStrokeWidth}
+    />
   );
 }
 
@@ -264,7 +284,7 @@ function createBottomNavStyles(colors: ThemeColors) {
       alignItems: "center",
       borderRadius: radii.lg,
       flex: 1,
-      gap: spacing.xs,
+      gap: 2,
       justifyContent: "center",
       minHeight: 62,
       paddingHorizontal: 2,
@@ -307,9 +327,10 @@ function createBottomNavStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: typography.caption,
       fontWeight: typography.navLabelWeight,
-      // Thai labels like กระเป๋าเงิน need more than 74px (#992).
-      maxWidth: 96,
+      // Thai labels (e.g. กระเป๋าเงิน) wrap to two lines instead of clipping (#1148).
+      lineHeight: typography.caption + 2,
       textAlign: "center",
+      width: "100%",
     },
     bottomNavTextActive: {
       color: colors.primaryDark,
