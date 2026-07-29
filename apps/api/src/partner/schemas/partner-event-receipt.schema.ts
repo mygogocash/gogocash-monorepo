@@ -79,7 +79,7 @@ export type PartnerRejectionCode = (typeof PARTNER_REJECTION_CODES)[number];
  * enough to reconstruct the decision without re-parsing the original event.
  *
  * `autoIndex: false` matches the rest of the partner collections; the
- * indexes below are created out-of-band by the migration.
+ * indexes below are created by `npm run migrate:partner-indexes`.
  */
 @Schema({
   timestamps: true,

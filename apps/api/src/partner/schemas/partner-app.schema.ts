@@ -149,9 +149,10 @@ export const PartnerIngestLimitsSchema =
  *
  * `autoIndex: false` matches the convention used elsewhere in the API for
  * high-volume collections; the unique index is declared explicitly below and
- * created out-of-band. For a low-volume collection like `partner_apps` this
- * mostly matters for consistency — the same code path (explicit index
- * declaration) is used everywhere in the repo.
+ * created by `npm run migrate:partner-indexes` (`partner-index.migration.ts`).
+ * For a low-volume collection like `partner_apps` this mostly matters for
+ * consistency — the same code path (explicit index declaration) is used
+ * everywhere in the repo.
  */
 @Schema({
   timestamps: true,

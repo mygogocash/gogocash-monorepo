@@ -22,7 +22,7 @@ export const PARTNER_CHAIN_CLAIM_COLLECTION = 'partner_chain_claims';
  * credit" before enqueuing.
  *
  * `autoIndex: false` matches the other partner collections; the unique
- * index below is created out-of-band by the migration.
+ * index below is created by `npm run migrate:partner-indexes`.
  */
 @Schema({
   timestamps: true,
