@@ -281,8 +281,8 @@ test('ci.yml runs targeted GoGoTrack suites (#953 Phase 6)', () => {
   );
   assert.match(
     ci,
-    /npm run test:gototrack:api/,
-    'gototrack job must run the api gototrack suite',
+    /npm run test:gototrack:api -w @gogocash\/mobile/,
+    'gototrack job must run the api gototrack suite via the mobile workspace script',
   );
   assert.match(
     ci,

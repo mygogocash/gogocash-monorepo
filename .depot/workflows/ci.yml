@@ -188,7 +188,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run test:gototrack -w @gogocash/mobile
-      - run: npm run test:gototrack:api
+      - run: npm run test:gototrack:api -w @gogocash/mobile
 
   knowledge:
     name: knowledge · drift guard
