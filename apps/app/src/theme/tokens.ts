@@ -25,7 +25,11 @@ export const spacing = {
   xl: 32,
 } as const;
 
-export const typography = {
+/**
+ * Static scale tokens stay `as const` so RN `fontWeight` literals stay narrow.
+ * `family` is a getter — LocaleProvider syncs Anuphan vs DM Sans via uiFontFamily.
+ */
+const typographyScale = {
   action: 15,
   actionLineHeight: 20,
   actionWeight: "700",
@@ -35,10 +39,6 @@ export const typography = {
   caption: 12,
   captionLineHeight: 16,
   captionWeight: "400",
-  /** Locale-reactive UI face — synced by LocaleProvider via `syncUiFontFamily`. */
-  get family() {
-    return getUiFontFamily();
-  },
   thaiFamily: THAI_UI_FONT_FAMILY,
   /** Stable Latin stack for tests / explicit Latin-only surfaces. */
   latinFamily: LATIN_UI_FONT_FAMILY,
@@ -57,6 +57,13 @@ export const typography = {
   title: 20,
   titleLineHeight: 28,
   titleWeight: "600",
+} as const;
+
+export const typography = {
+  ...typographyScale,
+  get family(): string {
+    return getUiFontFamily();
+  },
 };
 
 export const shadows = {

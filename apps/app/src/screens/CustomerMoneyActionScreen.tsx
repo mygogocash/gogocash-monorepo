@@ -671,7 +671,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       }
       const preview = localWithdrawFeePreview({
         amount: parsedWithdrawAmount,
-        availableBalance: balance,
+        availableBalance: knownBalance,
         baseFee: withdrawFee,
         minWithdraw,
         discount: withdrawFee,

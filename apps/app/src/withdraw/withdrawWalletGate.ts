@@ -14,7 +14,7 @@ export function resolveWithdrawAvailableBalance(
   accountDataSource: AccountDataSource,
   walletData: unknown,
   fixturesDeduction = 0,
-  fixtureNetAmountTHB: number,
+  fixtureNetAmountTHB = 0,
 ): number | null {
   if (accountDataSource === "backend") {
     return isCheckWithdrawResponse(walletData) ? walletData.netAmountTHB : null;
