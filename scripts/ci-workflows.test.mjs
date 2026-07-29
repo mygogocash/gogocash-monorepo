@@ -37,10 +37,7 @@ const gateDependencies = (block) => {
   assert.ok(match, 'gate must declare an inline needs list');
   const jobs = match[1].split(',').map((job) => job.trim());
   if (jobs.at(-1) === '') jobs.pop();
-  assert.ok(
-    jobs.length > 0 && jobs.every(Boolean),
-    'gate needs list must contain only named jobs',
-  );
+  assert.ok(jobs.length > 0 && jobs.every(Boolean), 'gate needs list must contain only named jobs');
   return jobs;
 };
 const gateResultReferences = (block) =>
@@ -51,6 +48,7 @@ const SETUP = '.depot/actions/setup-node-monorepo/action.yml';
 const RETIRED_GITHUB_SETUP = '.github/actions/setup-node-monorepo/action.yml';
 const CLOUD_BUILD = 'cloudbuild/build-staging.yaml';
 const VERIFY = '.depot/workflows/pre-deploy-verify.yml';
+const RAILWAY_DEPLOYMENT_IDENTITY = 'scripts/railway-deployment-identity.mjs';
 const BACKUP = '.depot/workflows/mongo-r2-backup.yml';
 const DRILL = '.depot/workflows/mongo-restore-drill.yml';
 const DOCKER_CACHE = '.depot/workflows/docker-cache.yml';
@@ -85,47 +83,35 @@ test('all native Depot workflow files exist', () => {
   }
 });
 
-test("delivery source-map contract stays registered in the delivery suite", () => {
-  const manifest = JSON.parse(read("package.json"));
+test('delivery source-map contract stays registered in the delivery suite', () => {
+  const manifest = JSON.parse(read('package.json'));
   const ci = stripComments(read(CI));
-  const deliveryFilterStart = ci.indexOf("\n            delivery:");
-  const deliveryFilterEnd = ci.indexOf(
-    "\n            workflows:",
-    deliveryFilterStart,
-  );
+  const deliveryFilterStart = ci.indexOf('\n            delivery:');
+  const deliveryFilterEnd = ci.indexOf('\n            workflows:', deliveryFilterStart);
   const deliveryFilter = ci.slice(deliveryFilterStart, deliveryFilterEnd);
-  const workflowFilterStart = ci.indexOf("\n            workflows:");
-  const workflowFilterEnd = ci.indexOf("\n\n  api:", workflowFilterStart);
+  const workflowFilterStart = ci.indexOf('\n            workflows:');
+  const workflowFilterEnd = ci.indexOf('\n\n  api:', workflowFilterStart);
   const workflowFilter = ci.slice(workflowFilterStart, workflowFilterEnd);
   const prePush = stripComments(read(PRE_PUSH));
-  const prePushDeliveryStart = prePush.indexOf("\nDELIVERY_SCRIPTS=0");
-  const prePushDeliveryEnd = prePush.indexOf(
-    "\n\nKNOWLEDGE=0",
-    prePushDeliveryStart,
-  );
-  const prePushDelivery = prePush.slice(
-    prePushDeliveryStart,
-    prePushDeliveryEnd,
-  );
+  const prePushDeliveryStart = prePush.indexOf('\nDELIVERY_SCRIPTS=0');
+  const prePushDeliveryEnd = prePush.indexOf('\n\nKNOWLEDGE=0', prePushDeliveryStart);
+  const prePushDelivery = prePush.slice(prePushDeliveryStart, prePushDeliveryEnd);
 
-  assert.match(
-    manifest.scripts["test:delivery-scripts"],
-    /scripts\/posthog-web-sourcemaps\.test\.mjs/,
-  );
+  assert.match(manifest.scripts['test:delivery-scripts'], /scripts\/posthog-web-sourcemaps\.test\.mjs/);
   for (const path of [
-    "package.json",
-    ".githooks/pre-push",
-    ".depot/workflows/ci.yml",
-    "scripts/posthog-web-sourcemaps.test.mjs",
-    "apps/app/Dockerfile.web.railway",
-    "apps/app/Dockerfile.web.depot",
-    "docker-bake.hcl",
-    ".depot/workflows/images.yml",
-    "docs/posthog-web-sourcemaps.md",
+    'package.json',
+    '.githooks/pre-push',
+    '.depot/workflows/ci.yml',
+    'scripts/posthog-web-sourcemaps.test.mjs',
+    'apps/app/Dockerfile.web.railway',
+    'apps/app/Dockerfile.web.depot',
+    'docker-bake.hcl',
+    '.depot/workflows/images.yml',
+    'docs/posthog-web-sourcemaps.md',
   ]) {
     assert.match(
       deliveryFilter,
-      new RegExp(`^\\s+- '${path.replaceAll(".", "\\.")}'\\s*$`, "m"),
+      new RegExp(`^\\s+- '${path.replaceAll('.', '\\.')}'\\s*$`, 'm'),
       `${path} must trigger the Depot delivery contract`,
     );
   }
@@ -142,21 +128,21 @@ test("delivery source-map contract stays registered in the delivery suite", () =
   ]) {
     assert.match(
       prePushDelivery,
-      new RegExp(`^touched '${pattern}' && DELIVERY_SCRIPTS=1\\s*$`, "m"),
+      new RegExp(`^touched '${pattern}' && DELIVERY_SCRIPTS=1\\s*$`, 'm'),
       `${pattern} must trigger the local delivery contract`,
     );
   }
-  for (const path of ["package.json", ".githooks/pre-push"]) {
+  for (const path of ['package.json', '.githooks/pre-push']) {
     assert.match(
       workflowFilter,
-      new RegExp(`^\\s+- '${path.replaceAll(".", "\\.")}'\\s*$`, "m"),
+      new RegExp(`^\\s+- '${path.replaceAll('.', '\\.')}'\\s*$`, 'm'),
       `${path} must trigger the independent workflow contract`,
     );
   }
   assert.match(
     prePush,
     /^touched '\^package\\\.json\$' && CI_WORKFLOWS=1\s*$/m,
-    "package.json must trigger the independent local workflow contract",
+    'package.json must trigger the independent local workflow contract',
   );
 });
 
@@ -169,28 +155,13 @@ test('the security rotation contract runs in a gate, not only by hand', () => {
   const manifest = JSON.parse(read('package.json'));
   const securityScript = manifest.scripts['test:security'];
   assert.ok(securityScript, 'package.json must expose a test:security script');
-  for (const file of [
-    'scripts/security-issue-1058.test.mjs',
-    'scripts/gitleaks-baseline.test.mjs',
-  ]) {
-    assert.match(
-      securityScript,
-      new RegExp(file.replaceAll('.', '\\.')),
-      `test:security must run ${file}`,
-    );
+  for (const file of ['scripts/security-issue-1058.test.mjs', 'scripts/gitleaks-baseline.test.mjs']) {
+    assert.match(securityScript, new RegExp(file.replaceAll('.', '\\.')), `test:security must run ${file}`);
   }
 
   const prePush = stripComments(read(PRE_PUSH));
-  assert.match(
-    prePush,
-    /npm run test:security/,
-    'pre-push must run the security contract locally',
-  );
-  assert.match(
-    prePush,
-    /^SECURITY=0$/m,
-    'pre-push must scope the security contract to touched paths',
-  );
+  assert.match(prePush, /npm run test:security/, 'pre-push must run the security contract locally');
+  assert.match(prePush, /^SECURITY=0$/m, 'pre-push must scope the security contract to touched paths');
   for (const pattern of [
     String.raw`\^\\\.gitleaks`,
     String.raw`\^scripts/security-issue-1058`,
@@ -240,11 +211,7 @@ test('ci.yml gates pull requests into main', () => {
   const ci = read(CI);
   assert.match(ci, /pull_request:/, 'ci.yml must trigger on pull_request');
   assert.match(ci, /push:/, 'ci.yml must re-run on the exact main merge SHA');
-  assert.match(
-    ci,
-    /branches:\s*\[\s*main\s*\]|branches:[\s\S]*?-\s*main/,
-    'ci.yml must target the main branch',
-  );
+  assert.match(ci, /branches:\s*\[\s*main\s*\]|branches:[\s\S]*?-\s*main/, 'ci.yml must target the main branch');
 });
 
 test('exact-SHA promotion checks are produced on main after merge', () => {
@@ -260,25 +227,13 @@ test('exact-SHA promotion checks are produced on main after merge', () => {
 });
 
 test('ci.yml exposes a single ci-gate aggregation job', () => {
-  assert.match(
-    read(CI),
-    /^\s{2}ci-gate:/m,
-    'ci.yml must define a ci-gate job (the one status check to require)',
-  );
+  assert.match(read(CI), /^\s{2}ci-gate:/m, 'ci.yml must define a ci-gate job (the one status check to require)');
 });
 
 test('ci.yml runs targeted GoGoTrack suites (#953 Phase 6)', () => {
   const ci = read(CI);
-  assert.match(
-    ci,
-    /^\s{2}gototrack:/m,
-    'ci.yml must define a gototrack targeted-suites job',
-  );
-  assert.match(
-    ci,
-    /npm run test:gototrack -w @gogocash\/mobile/,
-    'gototrack job must run the mobile gototrack suite',
-  );
+  assert.match(ci, /^\s{2}gototrack:/m, 'ci.yml must define a gototrack targeted-suites job');
+  assert.match(ci, /npm run test:gototrack -w @gogocash\/mobile/, 'gototrack job must run the mobile gototrack suite');
   assert.match(
     ci,
     /npm run test:gototrack:api -w @gogocash\/mobile/,
@@ -297,11 +252,7 @@ test('aggregate gates enumerate every dependency explicitly and fail closed', ()
     [DEVSECOPS, 'devsecops-gate'],
   ]) {
     const block = jobBlock(read(path), gate);
-    assert.doesNotMatch(
-      block,
-      /join\(needs\.\*\.result/,
-      `${path} must not rely on Depot wildcard needs expansion`,
-    );
+    assert.doesNotMatch(block, /join\(needs\.\*\.result/, `${path} must not rely on Depot wildcard needs expansion`);
     assert.deepEqual(
       gateResultReferences(block).sort(),
       gateDependencies(block).sort(),
@@ -313,11 +264,7 @@ test('aggregate gates enumerate every dependency explicitly and fail closed', ()
 test('ci.yml uses non-mutating lint:ci, never the auto-fixing lint', () => {
   const ci = read(CI);
   assert.match(ci, /lint:ci/, 'ci.yml must use lint:ci');
-  assert.doesNotMatch(
-    ci,
-    /run:\s*npm run lint(?!:ci)\b/,
-    'ci.yml must not run the mutating `npm run lint`',
-  );
+  assert.doesNotMatch(ci, /run:\s*npm run lint(?!:ci)\b/, 'ci.yml must not run the mutating `npm run lint`');
 });
 
 test('ci.yml stays lean — none of the heavy jobs that made CI too expensive', () => {
@@ -353,11 +300,7 @@ test('Depot workflows run on depot-ubuntu-24.04* runners', () => {
   ]) {
     const body = stripComments(read(file));
     assert.match(body, depotRunner, `${file} must use a depot-ubuntu-24.04* runner`);
-    assert.doesNotMatch(
-      body,
-      /runs-on:\s*ubuntu-24\.04\b/,
-      `${file} must not use GitHub-hosted ubuntu-24.04`,
-    );
+    assert.doesNotMatch(body, /runs-on:\s*ubuntu-24\.04\b/, `${file} must not use GitHub-hosted ubuntu-24.04`);
   }
 });
 
@@ -391,11 +334,7 @@ test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () =>
 test('setup-node composite pins Node 26 and installs with npm ci', () => {
   const s = read(SETUP);
   assert.match(s, /node-version:\s*["']?26["']?/, 'composite must pin Node 26');
-  assert.match(
-    s,
-    new RegExp(escapeRegExp(repositoryPackageManager)),
-    'composite must use the repository npm version',
-  );
+  assert.match(s, new RegExp(escapeRegExp(repositoryPackageManager)), 'composite must use the repository npm version');
   assert.match(
     s,
     new RegExp(`node26-npm${escapeRegExp(repositoryNpmVersion)}-`),
@@ -448,17 +387,9 @@ test('retained build lanes use npm 11 with release-age support', () => {
 
 test('local push gates execute tools through the enforced npm binary', () => {
   const hook = read(PRE_PUSH);
-  assert.doesNotMatch(
-    hook,
-    /\bnpx\b/,
-    'a stale standalone npx can bypass or conflict with devEngines',
-  );
+  assert.doesNotMatch(hook, /\bnpx\b/, 'a stale standalone npx can bypass or conflict with devEngines');
   for (const tool of ['tsc', 'turbo', 'knip']) {
-    assert.match(
-      hook,
-      new RegExp(`npm exec -- ${tool}\\b`),
-      `${tool} must resolve through the repository npm`,
-    );
+    assert.match(hook, new RegExp(`npm exec -- ${tool}\\b`), `${tool} must resolve through the repository npm`);
   }
 });
 
@@ -502,19 +433,52 @@ test('pre-deploy-verify production lane smokes canonical hosts after Railway cut
   assert.match(v, /LEGACY_API_URL:.*legacy_api_url/);
 });
 
-test('pre-deploy acceptance binds passes to exact Railway deployment identity', () => {
+test('pre-deploy acceptance binds GitHub services to exact Railway commit identity', () => {
   const v = stripComments(read(VERIFY));
+  const identity = stripComments(read(RAILWAY_DEPLOYMENT_IDENTITY));
   assert.match(v, /railway status/, 'must resolve live Railway deployment metadata');
   assert.match(v, /\.latestDeployment/, 'must inspect the latest deployment');
   assert.match(v, /\.meta\.commitHash/, 'must bind deployment evidence to the source SHA');
-  assert.match(v, /deployment_status.*SUCCESS/, 'must require terminal deployment success');
-  assert.match(v, /commit_sha.*EXPECTED_SHA/, 'must require the exact source commit');
+  assert.match(identity, /deployment\.status\s*!==\s*["']SUCCESS["']/, 'must require terminal deployment success');
+  assert.match(
+    v,
+    /RAILWAY_DEPLOYMENT_KIND="\$identity_kind"/,
+    'must pass the delivery contract kind to the identity validator',
+  );
+  assert.match(
+    v,
+    /RAILWAY_EXPECTED_DEPLOYMENT_IDENTITY="\$expected_identity"/,
+    'must pass the exact source commit or image digest to the validator',
+  );
+  assert.match(v, /railway-deployment-identity\.mjs/, 'must use the fixture-tested deployment identity validator');
   assert.match(v, /RAILWAY_DEPLOYMENT_ID/, 'acceptance envelope must carry deployment id');
   assert.match(v, /RAILWAY_DEPLOYMENT_STATUS/, 'acceptance envelope must carry deployment status');
   assert.match(
     v,
     /RAILWAY_(?:PRODUCTION|PREVIEW)_READ_TOKEN/,
     'deployment provenance must use environment-scoped read tokens',
+  );
+});
+
+test('pre-deploy manually verifies the preview app exact image and release marker', () => {
+  const v = stripComments(read(VERIFY));
+  assert.match(v, /workflow_dispatch:/, 'exact-image acceptance must be dispatchable after image publication');
+  assert.match(v, /expected_sha:/, 'manual acceptance must require the release SHA');
+  assert.match(v, /app_image_ref:/, 'manual acceptance must require the authorized image reference');
+  assert.match(
+    v,
+    /ghcr\\\.io\/mygogocash\/gogocash-app-web@sha256:\[0-9a-f\]\{64\}/,
+    'manual input must be constrained to the immutable app-web package digest',
+  );
+  assert.match(v, /configuredImage:\s*\.node\.source\.image/);
+  assert.match(v, /deployedImage:\s*\.node\.latestDeployment\.meta\.image/);
+  assert.match(v, /gogocash-app\|gogocash-app-preview\|image/);
+  assert.match(v, /EXPECTED_APP_IMAGE_REF/, 'image delivery must compare against the explicit authorized digest');
+  assert.match(v, /env-manifest\.json/, 'image delivery must bind the served runtime back to the release SHA');
+  assert.match(
+    v,
+    /EXPECTED_SHA:.*steps\.env\.outputs\.expected_sha/,
+    'manual release identity must not silently fall back to workflow-code SHA',
   );
 });
 
@@ -536,15 +500,9 @@ test('pre-deploy verifies production backup deployments without inventing a prev
   // The preview contracts block must not mention mongo-backup. Match the
   // preview-only contract lines specifically rather than a greedy span that
   // would also see the production backup line later in the file.
-  const previewContracts = v.match(
-    /ENVIRONMENT"\s*=\s*"preview"[\s\S]*?else/,
-  )?.[0] ?? '';
+  const previewContracts = v.match(/ENVIRONMENT"\s*=\s*"preview"[\s\S]*?else/)?.[0] ?? '';
   assert.match(previewContracts, /gogocash-api-preview/);
-  assert.doesNotMatch(
-    previewContracts,
-    /mongo-backup/,
-    'preview lane must not invent a mongo-backup service',
-  );
+  assert.doesNotMatch(previewContracts, /mongo-backup/, 'preview lane must not invent a mongo-backup service');
 });
 
 test('pre-deploy preview lane waits on dedicated -preview Railway services', () => {
@@ -554,19 +512,11 @@ test('pre-deploy preview lane waits on dedicated -preview Railway services', () 
   assert.match(v, /gogocash-api\|gogocash-api-preview/);
   assert.match(v, /gogocash-admin\|gogocash-admin-preview/);
   assert.match(v, /gogocash-app\|gogocash-app-preview/);
-  assert.match(
-    v,
-    /ENVIRONMENT"\s*=\s*"preview"/,
-    'dedicated preview service names must be gated on the preview lane',
-  );
+  assert.match(v, /ENVIRONMENT"\s*=\s*"preview"/, 'dedicated preview service names must be gated on the preview lane');
 });
 
 test('Railway stays the sole backup producer — Depot dump workflow is retired', () => {
-  assert.equal(
-    exists(BACKUP),
-    false,
-    `${BACKUP} must not imply an external runner can reach private Railway Mongo`,
-  );
+  assert.equal(exists(BACKUP), false, `${BACKUP} must not imply an external runner can reach private Railway Mongo`);
 });
 
 test('restore drill is scheduled and accepts an exact manual archive key', () => {
@@ -613,11 +563,7 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
     /ref:\s*\$\{\{\s*github\.event\.pull_request\.head\.sha\s*\|\|\s*github\.sha\s*\}\}/,
     'PR history scans must use the real head SHA, not GitHub synthetic merge SHA',
   );
-  assert.doesNotMatch(
-    w,
-    /--baseline-path/,
-    'PII-bearing JSON reports must not be committed as scanner baselines',
-  );
+  assert.doesNotMatch(w, /--baseline-path/, 'PII-bearing JSON reports must not be committed as scanner baselines');
   assert.match(w, /--log-opts=HEAD/, 'history scope must be commits reachable from HEAD');
   assert.match(w, /--redact=100/, 'history findings must be fully redacted');
   assert.match(w, /gitleaks-baseline\.test\.mjs/, 'baseline validator and canary must run');
@@ -646,11 +592,7 @@ test('Trivy has one exact, expiring no-fix exception', () => {
 
 test('devsecops scanners are pinned, executable, blocking, and do not hide findings', () => {
   const w = stripComments(read(DEVSECOPS));
-  assert.doesNotMatch(
-    w,
-    /continue-on-error:\s*true/,
-    'security findings must not be downgraded to advisory success',
-  );
+  assert.doesNotMatch(w, /continue-on-error:\s*true/, 'security findings must not be downgraded to advisory success');
   assert.match(
     w,
     /pipx run --spec semgrep==1\.171\.0 semgrep scan/,
@@ -663,16 +605,8 @@ test('devsecops scanners are pinned, executable, blocking, and do not hide findi
     /trivy fs[\s\S]*--scanners vuln,misconfig[\s\S]*--severity CRITICAL,HIGH[\s\S]*--exit-code 1/,
     'Trivy HIGH/CRITICAL findings must fail the job',
   );
-  assert.match(
-    w,
-    /--ignorefile\s+\.trivyignore\.yaml/,
-    'Trivy must use the exact reviewed, expiring exception policy',
-  );
-  assert.doesNotMatch(
-    w,
-    /--ignore-unfixed/,
-    'Trivy must report unfixed HIGH/CRITICAL findings instead of hiding them',
-  );
+  assert.match(w, /--ignorefile\s+\.trivyignore\.yaml/, 'Trivy must use the exact reviewed, expiring exception policy');
+  assert.doesNotMatch(w, /--ignore-unfixed/, 'Trivy must report unfixed HIGH/CRITICAL findings instead of hiding them');
 });
 
 test('trivy DB availability is a retried prerequisite, not a security verdict', () => {
@@ -687,11 +621,7 @@ test('trivy DB availability is a retried prerequisite, not a security verdict', 
   ]) {
     const w = stripComments(read(path));
 
-    assert.match(
-      w,
-      /--download-db-only/,
-      `${label} must warm the Trivy DB in its own step`,
-    );
+    assert.match(w, /--download-db-only/, `${label} must warm the Trivy DB in its own step`);
     assert.match(
       w,
       /--db-repository\s+mirror\.gcr\.io\/aquasec\/trivy-db:2/,
@@ -702,26 +632,14 @@ test('trivy DB availability is a retried prerequisite, not a security verdict', 
       /--db-repository\s+ghcr\.io\/aquasecurity\/trivy-db:2/,
       `${label} must declare the ghcr.io fallback Trivy DB repository`,
     );
-    assert.match(
-      w,
-      /--cache-dir\s+\S+/,
-      `${label} must pin an explicit cache dir so warm and scan share one cache`,
-    );
-    assert.match(
-      w,
-      /--skip-db-update/,
-      `${label} scans must read the warmed cache so a non-zero exit means findings`,
-    );
+    assert.match(w, /--cache-dir\s+\S+/, `${label} must pin an explicit cache dir so warm and scan share one cache`);
+    assert.match(w, /--skip-db-update/, `${label} scans must read the warmed cache so a non-zero exit means findings`);
     assert.match(
       w,
       /::error::[^\n]*vulnerability database/i,
       `${label} must report an exhausted DB fetch as an infrastructure error`,
     );
-    assert.doesNotMatch(
-      w,
-      /continue-on-error:\s*true/,
-      `${label} must not downgrade any step to advisory success`,
-    );
+    assert.doesNotMatch(w, /continue-on-error:\s*true/, `${label} must not downgrade any step to advisory success`);
   }
 
   // The misconfig scanner is the last mirror.gcr.io dependency in the gate: it
@@ -760,16 +678,8 @@ test('devsecops.yml exposes one fail-closed release-readiness aggregate', () => 
     /needs\.gitleaks\.result[\s\S]*needs\.semgrep\.result[\s\S]*needs\.trivy-fs\.result/,
     'release-readiness must inspect every included job result explicitly',
   );
-  assert.match(
-    w,
-    /success\)\s*:/,
-    'release-readiness must accept only successful scanner jobs',
-  );
-  assert.doesNotMatch(
-    w,
-    /success\|skipped/,
-    'a skipped security scanner must not produce a release-ready signal',
-  );
+  assert.match(w, /success\)\s*:/, 'release-readiness must accept only successful scanner jobs');
+  assert.doesNotMatch(w, /success\|skipped/, 'a skipped security scanner must not produce a release-ready signal');
 });
 
 test('images.yml publishes env-tagged images to GHCR after bake', () => {
@@ -777,21 +687,9 @@ test('images.yml publishes env-tagged images to GHCR after bake', () => {
   assert.match(w, /depot\/bake-action@/, 'images must use depot/bake-action');
   assert.match(w, /ghcr\.io/, 'images must target GHCR');
   assert.match(w, /trivy/i, 'images must scan with Trivy before/with publish');
-  assert.match(
-    w,
-    /VERSION=0\.72\.0/,
-    'images must pin a live Trivy release (0.58.x 404s)',
-  );
-  assert.match(
-    w,
-    /branches:\s*\[preview,\s*production\]|-\s*preview/,
-    'images must trigger on preview',
-  );
-  assert.match(
-    w,
-    /branches:\s*\[preview,\s*production\]|-\s*production/,
-    'images must trigger on production',
-  );
+  assert.match(w, /VERSION=0\.72\.0/, 'images must pin a live Trivy release (0.58.x 404s)');
+  assert.match(w, /branches:\s*\[preview,\s*production\]|-\s*preview/, 'images must trigger on preview');
+  assert.match(w, /branches:\s*\[preview,\s*production\]|-\s*production/, 'images must trigger on production');
   assert.doesNotMatch(w, /schedule:/, 'images must not be on a cron (deploy-tied only)');
 });
 
@@ -810,40 +708,20 @@ test('images scan immutable candidates before exact-digest lane promotion', () =
     /if\s+!\s+trivy|advisory until baselined|::warning::Trivy/,
     'HIGH/CRITICAL image findings must block lane-tag promotion',
   );
-  assert.match(
-    w,
-    /trivy image[\s\S]*--exit-code 1/,
-    'image scan must fail closed before promotion',
-  );
+  assert.match(w, /trivy image[\s\S]*--exit-code 1/, 'image scan must fail closed before promotion');
   assert.match(
     w,
     /trivy image[\s\S]*--ignorefile\s+\.trivyignore\.yaml/,
     'image and filesystem scans must share the exact reviewed exception policy',
   );
-  assert.doesNotMatch(
-    w,
-    /--ignore-unfixed/,
-    'unfixed HIGH/CRITICAL base-image findings must still block promotion',
-  );
+  assert.doesNotMatch(w, /--ignore-unfixed/, 'unfixed HIGH/CRITICAL base-image findings must still block promotion');
 });
 
 test('image publication cannot bypass the fast-forward promotion chain', () => {
   const w = stripComments(read(IMAGES));
-  assert.match(
-    w,
-    /fetch-depth:\s*0/,
-    'image provenance must fetch the upstream promotion branch',
-  );
-  assert.match(
-    w,
-    /REF.*refs\/heads\/\$lane/s,
-    'manual dispatch must run from the lane branch it mutates',
-  );
-  assert.match(
-    w,
-    /preview\)\s+source_branch=main/,
-    'preview images must be sourced from the exact main SHA',
-  );
+  assert.match(w, /fetch-depth:\s*0/, 'image provenance must fetch the upstream promotion branch');
+  assert.match(w, /REF.*refs\/heads\/\$lane/s, 'manual dispatch must run from the lane branch it mutates');
+  assert.match(w, /preview\)\s+source_branch=main/, 'preview images must be sourced from the exact main SHA');
   assert.match(
     w,
     /production\)\s+source_branch=preview/,
@@ -854,11 +732,7 @@ test('image publication cannot bypass the fast-forward promotion chain', () => {
     /COMMIT_SHA.*source_sha/s,
     'lane image publication must compare the exact commit to its source branch',
   );
-  assert.match(
-    w,
-    /images=\(gogocash-app-web\)/,
-    'issue #1112 exact-image evidence must include app-web',
-  );
+  assert.match(w, /images=\(gogocash-app-web\)/, 'issue #1112 exact-image evidence must include app-web');
   assert.doesNotMatch(
     w.match(/Resolve and scan immutable candidate digests[\s\S]*?Promote exact scanned digests/)?.[0] ?? '',
     /images=\([^)]*(?:gogocash-api|gogocash-admin|gogocash-mongo-backup)/,
@@ -876,11 +750,7 @@ test('Railway drift lane is read-only and never exports raw status', () => {
     /railway (?:up|redeploy|restart|scale|delete|down)\b/,
     'drift workflow must not mutate Railway',
   );
-  assert.doesNotMatch(
-    w,
-    /path:\s*\$\{?status_file/,
-    'raw status payload must never be uploaded',
-  );
+  assert.doesNotMatch(w, /path:\s*\$\{?status_file/, 'raw status payload must never be uploaded');
 });
 
 test('secret-bearing manual workflows execute only immutable main code', () => {
@@ -979,17 +849,8 @@ for (const [name, file] of [['restore-drill', DRILL]]) {
       /mongo_password="\$\(openssl rand -hex 32\)"/,
       `${name} must generate its throwaway Mongo credential per run`,
     );
-    assert.match(
-      w,
-      /secrets\.MONGO_BACKUP_R2_/,
-      `${name} must use dedicated MONGO_BACKUP_R2_* secrets`,
-    );
-    for (const publicName of [
-      'R2_BUCKET',
-      'R2_ACCESS_KEY_ID',
-      'R2_SECRET_ACCESS_KEY',
-      'R2_ACCOUNT_ID',
-    ]) {
+    assert.match(w, /secrets\.MONGO_BACKUP_R2_/, `${name} must use dedicated MONGO_BACKUP_R2_* secrets`);
+    for (const publicName of ['R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_ACCOUNT_ID']) {
       assert.doesNotMatch(
         w,
         new RegExp(`secrets\\.${publicName}\\b`),
