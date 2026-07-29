@@ -164,7 +164,9 @@ describe("canonicalWebOrigin", () => {
       "utf8",
     );
 
-    expect(nginx).toContain("if ($host = beta.gogocash.co)");
+    expect(nginx).toContain("server_name  beta.gogocash.co;");
     expect(nginx).toContain("return 308 https://app.gogocash.co$request_uri;");
+    expect(nginx).toContain("listen       ${PORT} default_server;");
+    expect(nginx).not.toContain("if ($host");
   });
 });
