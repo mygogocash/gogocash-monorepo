@@ -78,9 +78,10 @@ vi.mock("@mobile/auth/emailPasswordAuth", () => ({
   signInWithEmail: (...args: unknown[]) => signInWithEmail(...args),
 }));
 
-// Issue #250: every OTP failure must be logged with the step that failed —
-// mock the redacting telemetry client so the assertions can see the calls
-// (and keep the real Sentry SDK out of the render suite).
+// Issue #250: genuine OTP-flow failures must be logged with the step that
+// failed. Issue #1162: expected invalid/expired code outcomes must not become
+// application exceptions. Mock the redacting telemetry client so both sides
+// of that boundary stay testable (and keep Sentry out of the render suite).
 const captureHandledException = vi.fn();
 vi.mock("@mobile/observability/client", () => ({
   captureHandledException: (...args: unknown[]) =>
@@ -651,6 +652,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
       expect(screen.getByText(/verification code is incorrect/i)).toBeTruthy();
     });
     expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
+    expect(captureHandledException).not.toHaveBeenCalled();
     expect(readStoredSession()).toBeNull();
     expect(routerPush).not.toHaveBeenCalled();
   });
@@ -667,6 +669,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     });
     expect(screen.queryByText(/verification code is incorrect/i)).toBeNull();
     expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
+    expect(captureHandledException).not.toHaveBeenCalled();
   });
 
   it("backend mode > given SMS autofill pastes 6 digits > confirms without tapping Next", async () => {

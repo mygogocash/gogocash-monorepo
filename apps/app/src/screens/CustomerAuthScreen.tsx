@@ -1,5 +1,6 @@
 import { Link, useLocalSearchParams, useRouter } from "expo-router";
 import {
+  isOtpCodeError,
   isOtpCodeExpiredError,
   isOtpInvalidCodeError,
   sendErrorCopy,
@@ -821,8 +822,14 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         // No session is written, no navigation happens. Record the failing
         // step (token/phone fields are redacted by the telemetry client) and
         // only blame the entered code when Firebase actually rejected it.
-        const { captureHandledException } = await import("@mobile/observability/client");
-        captureHandledException(error, { feature: "phone-otp-login", step });
+        // Invalid/missing/expired codes are expected user-correctable outcomes,
+        // not application exceptions; genuine confirm/exchange/persist
+        // failures must remain observable.
+        if (step !== "confirm" || !isOtpCodeError(error)) {
+          const { captureHandledException } =
+            await import("@mobile/observability/client");
+          captureHandledException(error, { feature: "phone-otp-login", step });
+        }
         const { getFirebaseLoginExchangeErrorKind } =
           await import("@mobile/auth/firebaseLogin");
         let failure: OtpFailureKind = "system";

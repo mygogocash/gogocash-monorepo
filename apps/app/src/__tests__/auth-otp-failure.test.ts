@@ -56,9 +56,10 @@ describe("OTP failure handling (source signals)", () => {
     "utf8",
   );
 
-  it("the live OTP submit tracks which step failed and logs it via the redacting telemetry client", () => {
+  it("the live OTP submit tracks genuine system-failure steps through the redacting telemetry client", () => {
     expect(authSource).toContain('step = "exchange"');
     expect(authSource).toContain('step = "persist"');
+    expect(authSource).toContain('step !== "confirm" || !isOtpCodeError(error)');
     expect(authSource).toContain("captureHandledException(");
     expect(authSource).toContain('feature: "phone-otp-login"');
   });
