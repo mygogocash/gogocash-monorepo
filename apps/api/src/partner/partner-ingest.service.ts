@@ -575,6 +575,28 @@ export class PartnerIngestService {
     // dedup means we don't double-emit — either way the partner sees the
     // same accepted/duplicate outcome and the ledger only mints once.
     if (partner.env === 'live') {
+      // Re-read the operator brake at the last safe point. A batch can spend
+      // significant time in chain verification, so the snapshot loaded at
+      // batch start is not authoritative enough for a live money-path write.
+      const currentPartnerConfig = await this.loadPartnerOrNull(
+        partner.partner_key,
+      );
+      const currentStatusGate = evaluatePartnerIngestStatus(
+        currentPartnerConfig?.status,
+        partner.env,
+      );
+      if (currentStatusGate.allowed === false) {
+        return this.recordRejection({
+          partner,
+          event_id: eventId,
+          action_key: actionKey,
+          code: 'PARTNER_STATUS_BLOCKED',
+          message: currentStatusGate.message,
+          configRevision:
+            currentPartnerConfig?.config_revision ?? configRevision,
+        });
+      }
+
       await this.emitPartnerOutbox({
         partnerKey: partner.partner_key,
         action,
