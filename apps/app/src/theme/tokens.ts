@@ -1,6 +1,9 @@
 import { lightColors } from "@mobile/theme/colorPalettes";
-
-const isNativeRuntime = process.env.EXPO_OS === "ios" || process.env.EXPO_OS === "android";
+import {
+  getUiFontFamily,
+  LATIN_UI_FONT_FAMILY,
+  THAI_UI_FONT_FAMILY,
+} from "@mobile/theme/uiFontFamily";
 
 /** @deprecated Prefer `useThemeColors()` for theme-aware UI. Static light palette for legacy imports. */
 export const colors = lightColors;
@@ -32,8 +35,13 @@ export const typography = {
   caption: 12,
   captionLineHeight: 16,
   captionWeight: "400",
-  family: isNativeRuntime ? "DM Sans" : '"DM Sans", Anuphan, system-ui, sans-serif',
-  thaiFamily: isNativeRuntime ? "Anuphan" : 'Anuphan, "DM Sans", system-ui, sans-serif',
+  /** Locale-reactive UI face — synced by LocaleProvider via `syncUiFontFamily`. */
+  get family() {
+    return getUiFontFamily();
+  },
+  thaiFamily: THAI_UI_FONT_FAMILY,
+  /** Stable Latin stack for tests / explicit Latin-only surfaces. */
+  latinFamily: LATIN_UI_FONT_FAMILY,
   headline: 28,
   iconStrokeWidth: 1.75,
   label: 14,
@@ -49,7 +57,7 @@ export const typography = {
   title: 20,
   titleLineHeight: 28,
   titleWeight: "600",
-} as const;
+};
 
 export const shadows = {
   bottomNavCss: "0 -8px 30px rgba(16, 34, 23, 0.14)",
