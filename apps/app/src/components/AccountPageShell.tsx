@@ -282,8 +282,9 @@ function DesktopProfileRail({ onLogoutPress }: { onLogoutPress: () => void }) {
           return (
             <View key={item.label} style={styles.railAccordion}>
               <MotionPressable
+                accessibilityLabel={label}
                 accessibilityRole="button"
-                accessibilityState={{ expanded: profileSubOpen }}
+                accessibilityState={{ expanded: profileSubOpen, selected: active }}
                 onPress={() => setProfileSubOpen((open) => !open)}
                 pressScale={0.98}
                 style={StyleSheet.flatten([styles.railRow, active ? styles.railRowActive : null])}
@@ -303,6 +304,9 @@ function DesktopProfileRail({ onLogoutPress }: { onLogoutPress: () => void }) {
                     return (
                       <Link asChild href={sub.href as never} key={sub.href}>
                         <MotionPressable
+                          accessibilityLabel={tc(sub.label)}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: subActive }}
                           pressScale={0.98}
                           style={StyleSheet.flatten([
                             styles.railSubRow,
@@ -332,7 +336,12 @@ function DesktopProfileRail({ onLogoutPress }: { onLogoutPress: () => void }) {
               rel="noopener noreferrer"
               target="_blank"
             >
-              <MotionPressable pressScale={0.98} style={styles.railRow}>
+              <MotionPressable
+                accessibilityLabel={label}
+                accessibilityRole="link"
+                pressScale={0.98}
+                style={styles.railRow}
+              >
                 <Icon color={colors.primaryDark} size={22} strokeWidth={typography.iconStrokeWidth} />
                 <Text style={styles.railLabel}>{label}</Text>
                 <ExternalLinkIcon
@@ -348,6 +357,9 @@ function DesktopProfileRail({ onLogoutPress }: { onLogoutPress: () => void }) {
         return (
           <Link asChild href={item.href as never} key={item.label}>
             <MotionPressable
+              accessibilityLabel={label}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
               pressScale={0.98}
               style={StyleSheet.flatten([styles.railRow, active ? styles.railRowActive : null])}
             >

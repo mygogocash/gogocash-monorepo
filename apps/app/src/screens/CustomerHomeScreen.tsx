@@ -60,7 +60,7 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { motion } from "@mobile/theme/motion";
 
 import { createHomeScreenStyles } from "./home/customerHomeStyles";
-import { CustomerMobileBottomNav } from "./home/CustomerMobileBottomNav";
+import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { resolveGoLinkMode } from "@mobile/config/featureFlags";
 import { DesktopGoLinkBanner } from "./home/DesktopGoLinkBanner";
 import { homeGoLinkShopNowRoute, homeIconStrokeWidth, webSearchInputFocusReset } from "./home/homeAssets";

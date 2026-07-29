@@ -164,15 +164,13 @@ describe("hide wiring across surfaces (source-pinned)", () => {
     );
   });
 
-  it("both bottom-nav components route GoLink through the shared coming-soon helper", () => {
-    for (const f of [
-      "src/components/CustomerMobileBottomNav.tsx",
-      "src/screens/home/CustomerMobileBottomNav.tsx",
-    ]) {
-      const s = readMobileFile(f);
-      expect(s).toContain("filterHiddenBottomNavItems");
-      expect(s).toContain("isGoLinkComingSoonTab");
-    }
+  it("shared bottom-nav routes GoLink through the coming-soon helper (home re-exports it)", () => {
+    const shared = readMobileFile("src/components/CustomerMobileBottomNav.tsx");
+    expect(shared).toContain("filterHiddenBottomNavItems");
+    expect(shared).toContain("isGoLinkComingSoonTab");
+    expect(
+      readMobileFile("src/screens/home/CustomerMobileBottomNav.tsx"),
+    ).toContain('from "@mobile/components/CustomerMobileBottomNav"');
   });
 
   it("the mobile/tablet home header renders the GoLink box unless hidden, flagged coming-soon", () => {
