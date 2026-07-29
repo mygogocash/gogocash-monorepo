@@ -85,3 +85,7 @@ export type {
   AdminNotificationReadResponse,
   AdminNotificationUnreadCountResponse,
 } from "./admin-notifications";
+export {
+  LEGACY_PRODUCTION_ORIGINS,
+  PRODUCTION_ORIGINS,
+} from "./production-domains";

@@ -21,6 +21,11 @@
  */
 export const ENV_MANIFEST_SCHEMA = "gogocash.env-manifest/1";
 export const ENV_MANIFEST_FILENAME = "env-manifest.json";
+const LEGACY_PRODUCTION_OUTPUT_HOSTS = new Set([
+  "beta.gogocash.co",
+  "api-beta.gogocash.co",
+  "admin-beta.gogocash.co",
+]);
 
 /** Non-empty trimmed string, or null — JSON `null` reads better than `""`. */
 function orNull(value) {
@@ -28,8 +33,44 @@ function orNull(value) {
   return text === "" ? null : text;
 }
 
+function hostname(value) {
+  try {
+    return new URL(value).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+export function findAdminEnvProblems(env) {
+  const outputUrls = [
+    env.NEXT_PUBLIC_API_URL,
+    env.NEXT_PUBLIC_APP_URL,
+    env.NEXTAUTH_URL,
+  ];
+  const legacyHosts = outputUrls
+    .map(hostname)
+    .filter((host) => LEGACY_PRODUCTION_OUTPUT_HOSTS.has(host));
+
+  return legacyHosts.length === 0
+    ? []
+    : [
+        `Legacy beta hosts are inbound compatibility aliases only and cannot be emitted by an admin build: ${[
+          ...new Set(legacyHosts),
+        ].join(", ")}.`,
+      ];
+}
+
+export function assertAdminEnv(env) {
+  const problems = findAdminEnvProblems(env);
+  if (problems.length > 0) {
+    throw new Error(problems.join("\n"));
+  }
+}
+
 export function buildAdminEnvManifest(env, builtAt = new Date()) {
-  const commit = orNull(env.RAILWAY_GIT_COMMIT_SHA ?? env.GITHUB_SHA ?? env.GIT_COMMIT_SHA);
+  const commit = orNull(
+    env.RAILWAY_GIT_COMMIT_SHA ?? env.GITHUB_SHA ?? env.GIT_COMMIT_SHA,
+  );
 
   return {
     schema: ENV_MANIFEST_SCHEMA,

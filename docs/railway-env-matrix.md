@@ -61,7 +61,7 @@ railway variables --set 'MEDIA_MAX_UPLOAD_BYTES=10485760' --service gogocash-api
 railway variables --set 'OPTIMISE_CONTACT_ID=2442123' --service gogocash-api
 railway variables --set 'OPTIMISE_API_BASE=https://api.optimisemedia.com' --service gogocash-api
 railway variables --set 'STRIPE_BILLING_ENABLED=false' --service gogocash-api
-railway variables --set 'CUSTOMER_FRONTEND_URL=https://app.gogocash.co' --service gogocash-api
+railway variables --set 'CUSTOMER_FRONTEND_URL=https://app-staging.gogocash.co' --service gogocash-api
 
 # secrets for full functionality (user-entered)
 railway variables --set 'FIREBASE_PROJECT_ID=<SET_ME: e.g. gogocash-staging-637d5>' --service gogocash-api
@@ -90,6 +90,24 @@ railway variables --set 'POSTHOG_KEY=<SET_ME: empty disables analytics>' --servi
 railway variables --set 'R2_ACCESS_KEY_ID=<SET_ME: Cloudflare R2 S3 API token access key>' --service gogocash-api
 railway variables --set 'R2_SECRET_ACCESS_KEY=<SET_ME: Cloudflare R2 S3 API token secret>' --service gogocash-api
 ```
+
+### Production URL producers
+
+Production must override every outbound URL producer below. These values create
+email links, checkout returns, Telegram/Mini App links, billing callbacks, and
+branded email assets; no new output may contain a `*-beta` hostname.
+
+| Variable | Production value |
+| --- | --- |
+| `ADMIN_APP_URL` | `https://admin.gogocash.co` |
+| `WEB_APP_URL` | `https://app.gogocash.co` |
+| `CUSTOMER_APP_URL` | `https://app.gogocash.co` |
+| `CUSTOMER_FRONTEND_URL` | `https://app.gogocash.co` |
+| `API_BASE_URL` | `https://api.gogocash.co` |
+| `EMAIL_LOGO_URL` | `https://media.gogocash.co/email/gogocash-logo.png` |
+
+The production env template and `scripts/railway-apply-secrets.sh` carry and
+forward this exact set without logging their values.
 
 ### Quest task-v2 flag (RUNTIME-LAZY)
 
@@ -160,11 +178,12 @@ railway variables --set 'NEXTAUTH_SECRET=<SET_ME: openssl rand -base64 32>' --se
 railway variables --set 'NEXTAUTH_URL=https://admin-staging.gogocash.co' --service gogocash-admin   # exact public HTTPS, no trailing slash
 ```
 
-| Variable              | Staging                                     | Production (beta)                           | Notes                                        |
+| Variable              | Staging                                     | Production                                  | Notes                                        |
 | --------------------- | ------------------------------------------- | ------------------------------------------- | -------------------------------------------- |
-| `NEXT_PUBLIC_API_URL` | `https://api-staging.gogocash.co`           | `https://api-beta.gogocash.co`              | Build-time — browser/BFF mode signal         |
+| `NEXT_PUBLIC_API_URL` | `https://api-staging.gogocash.co`           | `https://api.gogocash.co`                   | Build-time — browser/BFF mode signal         |
+| `NEXT_PUBLIC_APP_URL` | `https://app-staging.gogocash.co`           | `https://app.gogocash.co`                   | Build-time — customer deep-link origin       |
 | `API_URL`             | `http://gogocash-api.railway.internal:8080` | `http://gogocash-api.railway.internal:8080` | Runtime — Nest upstream for `/api/backend/*` |
-| `NEXTAUTH_URL`        | `https://admin-staging.gogocash.co`         | `https://admin-beta.gogocash.co`            | Exact public HTTPS, no trailing slash        |
+| `NEXTAUTH_URL`        | `https://admin-staging.gogocash.co`         | `https://admin.gogocash.co`                 | Exact public HTTPS, no trailing slash        |
 
 **Do not** point `API_URL` at `https://gogocash-api-*.up.railway.app` or the public custom domain.
 That path was the residual #407 admin-beta failure mode after Atlas integrity was
@@ -182,50 +201,11 @@ railway ssh -s gogocash-admin -e production -- \
   'node -e "fetch(\"http://gogocash-api.railway.internal:8080/health\").then(r=>r.text().then(t=>console.log(r.status,t)))"'
 ```
 
-Railway **staging / production (beta)** use the private `API_URL` pattern above.
-Legacy GCP hosts (`admin.gogocash.co` / `api.gogocash.co`) are a separate path —
-still set an explicit server upstream if that admin uses `/api/backend`.
-
-> **The Railway admin does NOT replace `admin.gogocash.co`.** It is beta only.
->
-> `admin-beta.gogocash.co` (Railway, production environment) and
-> `admin-staging.gogocash.co` (Railway, staging) are the beta deployments of
-> `apps/admin`. **`admin.gogocash.co` remains the admin the operators actually
-> use**, and it is not on this promote chain — nothing merged to `main`,
-> `staging` or `production` reaches it.
->
-> Measured 2026-07-25:
->
-> |                      | `admin.gogocash.co`    | `admin-beta.gogocash.co`              |
-> | -------------------- | ---------------------- | ------------------------------------- |
-> | DNS                  | `ghs.googlehosted.com` | Railway edge                          |
-> | Server header        | `Google Frontend`      | `cloudflare` + `x-railway-request-id` |
-> | `/api/backend/*`     | **404** (route absent) | 401 (route present, auth-gated)       |
-> | `/api/mock/*`        | **404**                | 401                                   |
-> | `/env-manifest.json` | **404**                | 200                                   |
->
-> Same codebase (next-auth dependency, TailAdmin template `<title>`), but a build
-> predating those routes — so the Firebase/Cloud Run deployment is behind current
-> source. `apps/admin/.firebaserc` pins project `gogocash-staging` and
-> `apps/admin/apphosting.yaml` sets `NEXTAUTH_URL=https://admin-staging.gogocash.co`,
-> yet the live host serves `admin.gogocash.co` with matching nextauth callbacks —
-> so its env was configured in the Firebase console and has diverged from this repo.
->
-> Consequence worth stating plainly: **admin fixes shipped through Railway do not
-> reach the operators.** The 2026-07-25 promote changed `FormOffer.tsx`
-> (auto-commission) and `WithdrawDetail.tsx` (MyCashback subject); `admin-beta`
-> got them, `admin.gogocash.co` did not.
->
-> **Unresolved:** which API `admin.gogocash.co` writes to. The value is
-> `API_URL`/`NEXT_PUBLIC_API_URL` on the Firebase App Hosting backend and is not
-> readable from outside (constant-folded out of the public bundle). Check
-> Firebase Console → App Hosting → backend → environment. Brand-count fingerprint
-> to tell the APIs apart: `api.gogocash.co` = 0 (its `/offer/top-brands` 500s),
-> `api-beta` = 12, `api-staging` = 4.
->
-> This also bounds `REQUIRE_ENV_MANIFEST`: all four **Railway** fronts now serve
-> `env-manifest.json`, but `admin.gogocash.co` never will, so the guard cannot
-> cover it.
+Railway staging and production both use the private `API_URL` pattern above.
+Canonical `admin.gogocash.co` is the Railway production admin and is covered by
+the `main → preview → production` promote chain. `admin-beta.gogocash.co` is
+inbound compatibility only and redirects to the canonical host; never use it in
+build variables, authentication configuration, invitations, or callbacks.
 
 Do **not** set `ALLOW_MOCK_ADMIN_PASSWORD`, `BUILD_FOR_FIREBASE`, or `NEXT_PUBLIC_FIREBASE_STATIC` on Railway
 (the last two switch on the Firebase static-export path, which disables the API routes the Node server needs).
@@ -261,6 +241,16 @@ railway variables --set 'EXPO_PUBLIC_EAS_PROJECT_ID=0039c25f-f88e-491d-8da9-85b8
 ```
 
 The nginx runtime reads no env except `$PORT`; all `EXPO_PUBLIC_*` must be present when the build runs the export.
+
+| Variable                          | Staging                           | Production                |
+| --------------------------------- | --------------------------------- | ------------------------- |
+| `EXPO_PUBLIC_API_URL`             | `https://api-staging.gogocash.co` | `https://api.gogocash.co` |
+| `EXPO_PUBLIC_APP_ENV`             | `staging`                         | `production`              |
+| `EXPO_PUBLIC_ACCOUNT_DATA_SOURCE` | `backend`                         | `backend`                 |
+| `EXPO_PUBLIC_FRONTEND_URL`        | `https://app-staging.gogocash.co` | `https://app.gogocash.co` |
+
+`beta.gogocash.co` and `api-beta.gogocash.co` are not valid values for a new
+hosted build. The build guards fail closed if either appears.
 
 ### PostHog first-party `/ingest` proxy (app-web only)
 

@@ -14,11 +14,10 @@
 #   a build runs.
 #
 # BUILD-TIME vs RUNTIME (read before running)
-#   - gogocash-admin: NEXT_PUBLIC_API_URL is inlined by Next at build time. The
-#     Dockerfile (apps/admin/Dockerfile:32) declares `ARG NEXT_PUBLIC_API_URL`
-#     with a STAGING default, so Railway forwards the service var as a build-arg.
-#     Setting/changing it triggers a rebuild. NEXTAUTH_SECRET / NEXTAUTH_URL are
-#     RUNTIME (read by the Node server), no rebuild needed for those.
+#   - gogocash-admin: NEXT_PUBLIC_API_URL and NEXT_PUBLIC_APP_URL are inlined by
+#     Next at build time. Railway forwards the service vars as build args.
+#     Setting/changing either triggers a rebuild. NEXTAUTH_SECRET / NEXTAUTH_URL
+#     are RUNTIME (read by the Node server), no rebuild needed for those.
 #   - app-web (@gogocash/mobile): every EXPO_PUBLIC_* is inlined at `expo export`
 #     (Dockerfile.web.railway:23-46 declares matching ARGs). They MUST exist
 #     before the build; changing any of them triggers a rebuild.
@@ -254,6 +253,12 @@ set_var gogocash-api TELEGRAM_LOGIN_BOT_TOKEN
 set_var gogocash-api TELEGRAM_BOT_TOKEN
 set_var gogocash-api OPTIMISE_API_KEY
 set_var gogocash-api CORS_EXTRA_ORIGINS
+set_var gogocash-api ADMIN_APP_URL
+set_var gogocash-api WEB_APP_URL
+set_var gogocash-api CUSTOMER_APP_URL
+set_var gogocash-api CUSTOMER_FRONTEND_URL
+set_var gogocash-api API_BASE_URL
+set_var gogocash-api EMAIL_LOGO_URL
 # optional media (GCS JSON one-liner or R2 — see runbook)
 set_var gogocash-api MEDIA_MAX_UPLOAD_BYTES
 set_var gogocash-api R2_BUCKET
@@ -266,6 +271,7 @@ set_var gogocash-api R2_SECRET_ACCESS_KEY
 # gogocash-admin  (Next.js standalone)
 # ───────────────────────────────────────────────────────────────────────────
 set_var gogocash-admin NEXT_PUBLIC_API_URL
+set_var gogocash-admin NEXT_PUBLIC_APP_URL
 set_var gogocash-admin NEXTAUTH_SECRET
 set_var gogocash-admin NEXTAUTH_URL
 

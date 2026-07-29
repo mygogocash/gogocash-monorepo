@@ -15,9 +15,9 @@ describe("canonicalWebOrigin", () => {
   });
 
   it("getConfiguredFrontendOrigin > given EXPO_PUBLIC_FRONTEND_URL > returns origin", () => {
-    expect(getConfiguredFrontendOrigin("https://app-staging.gogocash.co/")).toBe(
-      "https://app-staging.gogocash.co",
-    );
+    expect(
+      getConfiguredFrontendOrigin("https://app-staging.gogocash.co/"),
+    ).toBe("https://app-staging.gogocash.co");
   });
 
   it("resolveLineLoginOrigin > prefers configured frontend over the current alias host", () => {
@@ -68,6 +68,15 @@ describe("canonicalWebOrigin", () => {
     ).toBeNull();
   });
 
+  it("shouldRedirectToCanonicalWebOrigin > redirects every legacy beta path to the canonical production app host", () => {
+    expect(
+      shouldRedirectToCanonicalWebOrigin(
+        "https://beta.gogocash.co/shop/offer-1?ref=email#terms",
+        "https://app.gogocash.co",
+      ),
+    ).toBe("https://app.gogocash.co/shop/offer-1?ref=email#terms");
+  });
+
   it("shouldRedirectToCanonicalWebOrigin > does not redirect unrelated hosts", () => {
     expect(
       shouldRedirectToCanonicalWebOrigin(
@@ -95,10 +104,7 @@ describe("canonicalWebOrigin", () => {
     (currentHref) => {
       const current = new URL(currentHref);
       expect(
-        shouldRedirectToCanonicalWebOrigin(
-          currentHref,
-          "https://gogocash.co",
-        ),
+        shouldRedirectToCanonicalWebOrigin(currentHref, "https://gogocash.co"),
       ).toBe(
         `https://app.gogocash.co${current.pathname}${current.search}${current.hash}`,
       );
@@ -143,10 +149,7 @@ describe("canonicalWebOrigin", () => {
       "utf8",
     );
     const redirect = readFileSync(
-      path.resolve(
-        __dirname,
-        "../auth/CanonicalWebHostRedirect.tsx",
-      ),
+      path.resolve(__dirname, "../auth/CanonicalWebHostRedirect.tsx"),
       "utf8",
     );
 
@@ -154,5 +157,14 @@ describe("canonicalWebOrigin", () => {
     expect(redirect).toContain("usePathname");
     expect(redirect).toContain("redirectWebAliasToCanonicalHost");
   });
-});
 
+  it("nginx > redirects the legacy beta hostname before serving the static app", () => {
+    const nginx = readFileSync(
+      path.resolve(__dirname, "../../nginx.conf.template"),
+      "utf8",
+    );
+
+    expect(nginx).toContain("if ($host = beta.gogocash.co)");
+    expect(nginx).toContain("return 308 https://app.gogocash.co$request_uri;");
+  });
+});

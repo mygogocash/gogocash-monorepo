@@ -20,6 +20,14 @@ server {
     absolute_redirect off;
     port_in_redirect off;
 
+    # Legacy customer alias: preserve old bookmarks and email paths, but never
+    # leave a production browser displaying the beta hostname. `$request_uri`
+    # keeps both the path and query string. API compatibility is handled on the
+    # API service separately and is deliberately not redirected here.
+    if ($host = beta.gogocash.co) {
+        return 308 https://app.gogocash.co$request_uri;
+    }
+
     root   /usr/share/nginx/html;
     index  index.html;
 

@@ -22,7 +22,7 @@ const BCRYPT_ROUNDS = 10;
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
 const INVITE_LEASE_MS = 2 * 60 * 1000; // 2 minutes
 const RESET_TTL_MS = 60 * 60 * 1000; // 1 hour
-const DEFAULT_ADMIN_APP_URL = 'https://admin-staging.gogocash.co';
+const DEFAULT_ADMIN_APP_URL = 'https://admin.gogocash.co';
 const INVITE_IN_PROGRESS_MESSAGE =
   'An invitation is already being sent for this email. Please wait a moment and try again.';
 

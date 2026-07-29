@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  assertAdminEnv,
   buildAdminEnvManifest,
   ENV_MANIFEST_FILENAME,
   serializeEnvManifest,
@@ -11,9 +12,13 @@ import {
 // Runs before `next build` (see the build / build:standalone scripts). Writes
 // the cross-environment build-reuse manifest (#646) into public/ so the built
 // image serves it at /env-manifest.json.
-const adminRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const adminRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  "..",
+);
 const publicDir = path.join(adminRoot, "public");
 
+assertAdminEnv(process.env);
 fs.mkdirSync(publicDir, { recursive: true });
 fs.writeFileSync(
   path.join(publicDir, ENV_MANIFEST_FILENAME),

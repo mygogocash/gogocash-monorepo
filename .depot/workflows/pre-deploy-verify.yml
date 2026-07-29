@@ -88,6 +88,9 @@ jobs:
               echo "api_url=https://api-preview.gogocash.co"
               echo "admin_url=https://admin-preview.gogocash.co"
               echo "app_web_url=https://preview.gogocash.co"
+              echo "legacy_app_url="
+              echo "legacy_admin_url="
+              echo "legacy_api_url="
               # Canonical prod API (builds inline this). api-beta is only an alias.
               echo "foreign_api_hosts=api.gogocash.co"
               echo "proof=1"
@@ -98,6 +101,9 @@ jobs:
               echo "api_url=https://api.gogocash.co"
               echo "admin_url=https://admin.gogocash.co"
               echo "app_web_url=https://app.gogocash.co"
+              echo "legacy_app_url=https://beta.gogocash.co"
+              echo "legacy_admin_url=https://admin-beta.gogocash.co"
+              echo "legacy_api_url=https://api-beta.gogocash.co"
               echo "foreign_api_hosts=api-staging.gogocash.co"
               echo "proof=0"
             } >> "$GITHUB_OUTPUT"
@@ -266,6 +272,9 @@ jobs:
           API_URL: ${{ steps.env.outputs.api_url }}
           ADMIN_URL: ${{ steps.env.outputs.admin_url }}
           APP_WEB_URL: ${{ steps.env.outputs.app_web_url }}
+          LEGACY_APP_URL: ${{ steps.env.outputs.legacy_app_url }}
+          LEGACY_ADMIN_URL: ${{ steps.env.outputs.legacy_admin_url }}
+          LEGACY_API_URL: ${{ steps.env.outputs.legacy_api_url }}
           # Per railway-acceptance.sh: the API host that belongs to the OTHER
           # environment, so the cross-env build-reuse guard (#646) can fail closed.
           FOREIGN_API_HOSTS: ${{ steps.env.outputs.foreign_api_hosts }}

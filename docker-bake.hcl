@@ -64,7 +64,7 @@ target "admin" {
   tags       = ["gogocash-admin-depot"]
   args = {
     NEXT_PUBLIC_API_URL             = "https://api-preview.gogocash.co"
-    NEXT_PUBLIC_APP_URL             = "https://admin-preview.gogocash.co"
+    NEXT_PUBLIC_APP_URL             = "https://preview.gogocash.co"
     NEXT_PUBLIC_ENABLE_CREDIT_SCORE = "false"
     NEXT_PUBLIC_ENABLE_GOGOPASS     = "true"
     RAILWAY_GIT_COMMIT_SHA          = "${COMMIT_SHA}"
@@ -139,7 +139,7 @@ target "admin-preview" {
   ]
   args = {
     NEXT_PUBLIC_API_URL             = "https://api-preview.gogocash.co"
-    NEXT_PUBLIC_APP_URL             = "https://admin-preview.gogocash.co"
+    NEXT_PUBLIC_APP_URL             = "https://preview.gogocash.co"
     NEXT_PUBLIC_ENABLE_CREDIT_SCORE = "false"
     NEXT_PUBLIC_ENABLE_GOGOPASS     = "true"
     RAILWAY_GIT_COMMIT_SHA          = "${COMMIT_SHA}"
@@ -213,7 +213,7 @@ target "admin-production" {
   ]
   args = {
     NEXT_PUBLIC_API_URL             = "https://api.gogocash.co"
-    NEXT_PUBLIC_APP_URL             = "https://admin.gogocash.co"
+    NEXT_PUBLIC_APP_URL             = "https://app.gogocash.co"
     NEXT_PUBLIC_ENABLE_CREDIT_SCORE = "false"
     NEXT_PUBLIC_ENABLE_GOGOPASS     = "true"
     RAILWAY_GIT_COMMIT_SHA          = "${COMMIT_SHA}"

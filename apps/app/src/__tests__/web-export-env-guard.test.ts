@@ -76,9 +76,10 @@ function bakeAppWebEnvs(): Array<[string, Record<string, string>]> {
     path.join(REPO_ROOT, "apps/app/Dockerfile.web.railway"),
     "utf8",
   );
-  const hosted = new RegExp(`^ENV\\s+${HOSTED_BUILD_ENV_NAME}=(\\S+)`, "m").exec(
-    dockerfile,
-  );
+  const hosted = new RegExp(
+    `^ENV\\s+${HOSTED_BUILD_ENV_NAME}=(\\S+)`,
+    "m",
+  ).exec(dockerfile);
 
   return [...targets.keys()]
     .filter((name) => name.startsWith("app-web"))
@@ -99,7 +100,7 @@ const BROKEN_BETA_BUILD = {
   [HOSTED_BUILD_ENV_NAME]: "1",
 } as Record<string, string>;
 
-const CORRECT_BETA_BUILD = {
+const LEGACY_BETA_BUILD = {
   EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
   EXPO_PUBLIC_API_URL: "https://api-beta.gogocash.co",
   EXPO_PUBLIC_APP_ENV: "staging",
@@ -114,8 +115,10 @@ describe("web export env guard", () => {
     );
   });
 
-  it("given a correct beta build > allows the export", () => {
-    expect(() => assertWebExportEnv(CORRECT_BETA_BUILD)).not.toThrow();
+  it("given a legacy beta build > refuses to generate new beta URLs", () => {
+    expect(() => assertWebExportEnv(LEGACY_BETA_BUILD)).toThrowError(
+      /inbound compatibility aliases only/,
+    );
   });
 
   it("given a beta frontend pointed at the staging API > refuses the build", () => {
@@ -168,14 +171,14 @@ describe("web export env guard", () => {
     // Staging+staging is a legitimate staging build, so it must still pass...
     expect(problems).toEqual([]);
 
-    // ...but the beta front-end must never accept a non-beta API.
+    // ...but the legacy beta front-end is no longer valid production output.
     expect(
       findWebExportEnvProblems({
         EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
         EXPO_PUBLIC_API_URL: "https://api-staging.gogocash.co",
         EXPO_PUBLIC_FRONTEND_URL: "https://beta.gogocash.co",
       }).join(" "),
-    ).toMatch(/must be https:\/\/api-beta\.gogocash\.co/);
+    ).toMatch(/inbound compatibility aliases only/);
   });
 
   // Correct URLs but fixtures mode still ships an app that never calls the API —
@@ -194,12 +197,21 @@ describe("web export env guard", () => {
     }
   });
 
-  // APP_ENV only labels the build, so a mismatch must never block a recovery
-  // rebuild — it is reported instead.
-  it("given a mislabelled APP_ENV > warns but still allows the export", () => {
+  // APP_ENV only labels the build, so a mismatch on canonical hosts must not
+  // block a recovery rebuild — it is reported instead.
+  it("given a canonical build with a mislabelled APP_ENV > warns but still allows the export", () => {
     const warnings: string[] = [];
+    const mislabelledCanonicalBuild = {
+      EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
+      EXPO_PUBLIC_API_URL: "https://api.gogocash.co",
+      EXPO_PUBLIC_APP_ENV: "staging",
+      EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
+      [HOSTED_BUILD_ENV_NAME]: "1",
+    } as Record<string, string>;
     expect(() =>
-      assertWebExportEnv(CORRECT_BETA_BUILD, (m: string) => warnings.push(m)),
+      assertWebExportEnv(mislabelledCanonicalBuild, (m: string) =>
+        warnings.push(m),
+      ),
     ).not.toThrow();
     expect(warnings.join(" ")).toMatch(/APP_ENV is "staging"/);
   });
@@ -207,7 +219,9 @@ describe("web export env guard", () => {
   it("given a local export > stays out of the way", () => {
     // No hosted marker: `expo start` / a local export must keep working with the
     // envDefaults fallback and no env file.
-    expect(() => assertWebExportEnv({} as Record<string, string>)).not.toThrow();
+    expect(() =>
+      assertWebExportEnv({} as Record<string, string>),
+    ).not.toThrow();
   });
 
   // Path A (day-1 recommended): Expo on app.gogocash.co ↔ api.gogocash.co

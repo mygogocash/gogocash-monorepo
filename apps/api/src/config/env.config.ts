@@ -67,10 +67,9 @@ export default registerAs('env', () => {
     // bucket (R2_PUBLIC_BASE_URL) path where the logo is published.
     EMAIL_LOGO_URL:
       process.env.EMAIL_LOGO_URL ||
-      'https://media-staging.gogocash.co/email/gogocash-logo.png',
+      'https://media.gogocash.co/email/gogocash-logo.png',
     LINE_CHANNEL_ID: process.env.LINE_CHANNEL_ID,
-    ADMIN_APP_URL:
-      process.env.ADMIN_APP_URL || 'https://admin-staging.gogocash.co',
+    ADMIN_APP_URL: process.env.ADMIN_APP_URL || 'https://admin.gogocash.co',
     WEB_URL: process.env.WEB_APP_URL,
   };
 });

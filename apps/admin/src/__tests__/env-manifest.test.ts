@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildAdminEnvManifest,
   ENV_MANIFEST_SCHEMA,
+  findAdminEnvProblems,
   serializeEnvManifest,
 } from "../../scripts/envManifest.mjs";
 
@@ -16,7 +17,7 @@ import {
 const BUILT_AT = new Date("2026-07-25T09:00:00.000Z");
 
 describe("admin env manifest", () => {
-  it("given a beta build > records the API host that was inlined", () => {
+  it("given a historical beta build > records the API host for incident evidence", () => {
     const manifest = buildAdminEnvManifest(
       {
         NEXT_PUBLIC_API_URL: "https://api-beta.gogocash.co",
@@ -33,6 +34,24 @@ describe("admin env manifest", () => {
       commit: null,
       builtAt: "2026-07-25T09:00:00.000Z",
     });
+  });
+
+  it("rejects beta hosts as new admin build output", () => {
+    expect(
+      findAdminEnvProblems({
+        NEXT_PUBLIC_API_URL: "https://api-beta.gogocash.co",
+        NEXT_PUBLIC_APP_URL: "https://beta.gogocash.co",
+        NEXTAUTH_URL: "https://admin-beta.gogocash.co",
+      }).join(" "),
+    ).toMatch(/inbound compatibility aliases only/);
+
+    expect(
+      findAdminEnvProblems({
+        NEXT_PUBLIC_API_URL: "https://api.gogocash.co",
+        NEXT_PUBLIC_APP_URL: "https://app.gogocash.co",
+        NEXTAUTH_URL: "https://admin.gogocash.co",
+      }),
+    ).toEqual([]);
   });
 
   it("given a staging-built image > records the staging API host, which is what makes reuse detectable", () => {
