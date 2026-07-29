@@ -21,6 +21,7 @@ import {
   type RegionCode,
   type RegionSource,
 } from "@mobile/i18n/regionTypes";
+import { syncUiFontFamily } from "@mobile/theme/uiFontFamily";
 
 type LocaleContextValue = {
   readonly locale: Locale;
@@ -148,6 +149,9 @@ export function LocaleProvider({ children }: PropsWithChildren) {
   // Sync bus ambient locale before children mount/effects so page_view super
   // properties never ship the hardcoded "en" default (D1).
   setAnalyticsLocale(value.locale);
+  // Locale-reactive UI typeface (Phase 4 #1148) — rematerialize StyleSheets via
+  // useThemedStyles / useUiFontFamilyVersion when th ↔ en flips.
+  syncUiFontFamily(value.locale);
 
   return (
     <LocaleContext.Provider value={value}>

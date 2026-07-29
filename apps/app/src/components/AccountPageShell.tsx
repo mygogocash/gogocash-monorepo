@@ -55,6 +55,7 @@ import { useMemo } from "react";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { getThemeSurfaces, type ThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
+import { useUiFontFamilyVersion } from "@mobile/theme/uiFontFamily";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 
 export type AccountRouteId = "wallet" | "quest" | "profile";
@@ -567,9 +568,10 @@ function CashbackMetricTile({ metric, primary }: { metric: WalletMetric; primary
 
 function useAccountPageShellStyles() {
   const { colors, resolved } = useTheme();
+  const fontVersion = useUiFontFamilyVersion();
   return useMemo(
     () => createAccountPageShellStyles(colors, getThemeSurfaces(colors, resolved)),
-    [colors, resolved]
+    [colors, fontVersion, resolved],
   );
 }
 
