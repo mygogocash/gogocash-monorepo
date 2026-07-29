@@ -7,6 +7,7 @@ import {
   expectedPreviewLane,
   expectedProductionLane,
   railwayServiceContracts,
+  resolveExpectedImages,
   validateLanePayload,
 } from "./railway-lane-check.mjs";
 
@@ -23,8 +24,17 @@ const previewServiceIds = {
   "gogocash-api-preview": "api-preview-id",
 };
 
+const previewAppImage =
+  "ghcr.io/mygogocash/gogocash-app-web@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const previewValidation = {
+  expectedImages: {
+    "gogocash-app-preview": previewAppImage,
+  },
+};
+
 function payloadFor(expected, serviceIds, { branch } = {}) {
   const watchBranch = branch ?? expected.environmentName;
+  const imageServiceNames = new Set(Object.keys(expected.imageSources ?? {}));
   return {
     data: {
       project: {
@@ -43,11 +53,23 @@ function payloadFor(expected, serviceIds, { branch } = {}) {
         id: expected.environmentId,
         name: expected.environmentName,
         deploymentTriggers: {
-          edges: Object.entries(serviceIds).map(([, serviceId]) => ({
+          edges: Object.entries(serviceIds)
+            .filter(([name]) => !imageServiceNames.has(name))
+            .map(([, serviceId]) => ({
+              node: {
+                serviceId,
+                repository: expected.repository,
+                branch: watchBranch,
+              },
+            })),
+        },
+        serviceInstances: {
+          edges: Object.entries(serviceIds).map(([name, serviceId]) => ({
             node: {
               serviceId,
-              repository: expected.repository,
-              branch: watchBranch,
+              source: imageServiceNames.has(name)
+                ? { image: previewAppImage, repo: null }
+                : { image: null, repo: expected.repository },
             },
           })),
         },
@@ -64,18 +86,24 @@ function validPreviewPayload() {
   return payloadFor(expectedPreviewLane, previewServiceIds);
 }
 
+function validatePreview(payload = validPreviewPayload()) {
+  return validateLanePayload(payload, expectedPreviewLane, previewValidation);
+}
+
 test("lane query > selects trigger metadata without variables or config", () => {
   assert.match(LANE_QUERY, /deploymentTriggers/);
+  assert.match(LANE_QUERY, /serviceInstances/);
+  assert.match(LANE_QUERY, /\bimage\b/);
+  assert.match(LANE_QUERY, /\brepo\b/);
   assert.doesNotMatch(LANE_QUERY, /\bconfig\b/);
   assert.doesNotMatch(LANE_QUERY, /\bvariables\b/);
 });
 
 test("lane contracts > preview services are dedicated and disjoint from production names", () => {
-  assert.deepEqual([...expectedPreviewLane.services], [
-    "gogocash-app-preview",
-    "gogocash-admin-preview",
-    "gogocash-api-preview",
-  ]);
+  assert.deepEqual(
+    [...expectedPreviewLane.services],
+    ["gogocash-app-preview", "gogocash-admin-preview", "gogocash-api-preview"],
+  );
   for (const name of expectedPreviewLane.services) {
     assert.equal(
       expectedProductionLane.services.includes(name),
@@ -106,28 +134,33 @@ test("lane validation > correct production map passes with safe rows", () => {
 });
 
 test("lane validation > correct preview map passes with dedicated services", () => {
-  const rows = validateLanePayload(
-    validPreviewPayload(),
-    expectedPreviewLane,
-  );
+  const rows = validatePreview();
 
   assert.deepEqual(
-    rows.map(({ service, branch, lane }) => ({ service, branch, lane })),
+    rows.map(({ service, branch, lane, delivery }) => ({
+      service,
+      branch,
+      lane,
+      delivery,
+    })),
     [
       {
         service: "gogocash-app-preview",
-        branch: "preview",
+        branch: undefined,
         lane: "preview",
+        delivery: "image",
       },
       {
         service: "gogocash-admin-preview",
         branch: "preview",
         lane: "preview",
+        delivery: "github",
       },
       {
         service: "gogocash-api-preview",
         branch: "preview",
         lane: "preview",
+        delivery: "github",
       },
     ],
   );
@@ -147,10 +180,7 @@ test("lane validation > secret-shaped payload fields are never returned", () => 
 
 test("lane uniqueness > disjoint service IDs pass", () => {
   const productionRows = validateLanePayload(validProductionPayload());
-  const previewRows = validateLanePayload(
-    validPreviewPayload(),
-    expectedPreviewLane,
-  );
+  const previewRows = validatePreview();
 
   assert.doesNotThrow(() =>
     assertDisjointLaneServiceIds(productionRows, previewRows),
@@ -161,10 +191,7 @@ test("lane uniqueness > shared service ID fails closed", () => {
   const productionRows = validateLanePayload(validProductionPayload());
   // Simulate the #1087 failure mode: preview "dedicated" name still points at
   // the production API service ID.
-  const collidingPreview = validateLanePayload(
-    validPreviewPayload(),
-    expectedPreviewLane,
-  ).map((row) =>
+  const collidingPreview = validatePreview().map((row) =>
     row.service === "gogocash-api-preview"
       ? { ...row, serviceId: productionServiceIds["gogocash-api"] }
       : row,
@@ -177,7 +204,10 @@ test("lane uniqueness > shared service ID fails closed", () => {
 });
 
 test("service contracts > pre-deploy evidence maps differ per lane", () => {
-  assert.equal(railwayServiceContracts("production")["gogocash-api"], "gogocash-api");
+  assert.equal(
+    railwayServiceContracts("production")["gogocash-api"],
+    "gogocash-api",
+  );
   assert.equal(
     railwayServiceContracts("preview")["gogocash-api"],
     "gogocash-api-preview",
@@ -228,9 +258,10 @@ for (const [name, mutate, expected] of [
   [
     "missing service",
     (payload) => {
-      payload.data.project.services.edges = payload.data.project.services.edges.filter(
-        (edge) => edge.node.name !== "gogocash-api",
-      );
+      payload.data.project.services.edges =
+        payload.data.project.services.edges.filter(
+          (edge) => edge.node.name !== "gogocash-api",
+        );
     },
     /missing service gogocash-api/,
   ],
@@ -275,21 +306,110 @@ test("lane validation > preview still watching production branch fails closed", 
     branch: "production",
   });
 
+  assert.throws(() => validatePreview(payload), /expected branch preview/);
+});
+
+test("lane validation > preview app floating image tag fails closed", () => {
+  const payload = validPreviewPayload();
+  const app = payload.data.environment.serviceInstances.edges.find(
+    (edge) => edge.node.serviceId === previewServiceIds["gogocash-app-preview"],
+  );
+  app.node.source.image = "ghcr.io/mygogocash/gogocash-app-web:preview";
+
   assert.throws(
-    () => validateLanePayload(payload, expectedPreviewLane),
-    /expected branch preview/,
+    () => validatePreview(payload),
+    /expected immutable gogocash-app-web GHCR digest/,
+  );
+});
+
+test("lane validation > preview app dual GitHub and image sources fail closed", () => {
+  const payload = validPreviewPayload();
+  payload.data.environment.deploymentTriggers.edges.push({
+    node: {
+      serviceId: previewServiceIds["gogocash-app-preview"],
+      repository: expectedPreviewLane.repository,
+      branch: "preview",
+    },
+  });
+
+  assert.throws(
+    () => validatePreview(payload),
+    /expected no deployment triggers for immutable image delivery/,
+  );
+});
+
+test("lane validation > preview app wrong GHCR repository fails closed", () => {
+  const payload = validPreviewPayload();
+  const app = payload.data.environment.serviceInstances.edges.find(
+    (edge) => edge.node.serviceId === previewServiceIds["gogocash-app-preview"],
+  );
+  app.node.source.image =
+    "ghcr.io/attacker/gogocash-app-web@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+  assert.throws(
+    () => validatePreview(payload),
+    /expected immutable gogocash-app-web GHCR digest/,
+  );
+});
+
+test("lane validation > preview app missing service instance fails closed", () => {
+  const payload = validPreviewPayload();
+  payload.data.environment.serviceInstances.edges =
+    payload.data.environment.serviceInstances.edges.filter(
+      (edge) =>
+        edge.node.serviceId !== previewServiceIds["gogocash-app-preview"],
+    );
+
+  assert.throws(
+    () => validatePreview(payload),
+    /expected exactly one service instance/,
   );
 });
 
 test("lane validation > preview missing dedicated services fails with runbook pointer", () => {
   const payload = validPreviewPayload();
-  payload.data.project.services.edges = Object.entries(productionServiceIds).map(
-    ([name, id]) => ({ node: { id, name } }),
-  );
+  payload.data.project.services.edges = Object.entries(
+    productionServiceIds,
+  ).map(([name, id]) => ({ node: { id, name } }));
 
   assert.throws(
-    () => validateLanePayload(payload, expectedPreviewLane),
+    () => validatePreview(payload),
     /railway-preview-service-split/,
+  );
+});
+
+test("lane validation > preview app requires an authorized exact digest", () => {
+  assert.throws(
+    () => validateLanePayload(validPreviewPayload(), expectedPreviewLane),
+    /missing authorized exact image/,
+  );
+});
+
+test("lane validation > another digest from the same package fails closed", () => {
+  const differentImage =
+    "ghcr.io/mygogocash/gogocash-app-web@sha256:" + "b".repeat(64);
+
+  assert.throws(
+    () =>
+      validateLanePayload(validPreviewPayload(), expectedPreviewLane, {
+        expectedImages: {
+          "gogocash-app-preview": differentImage,
+        },
+      }),
+    /does not match the authorized exact digest/,
+  );
+});
+
+test("lane validation > authorized image environment resolves fail closed", () => {
+  assert.deepEqual(
+    resolveExpectedImages(expectedPreviewLane, {
+      RAILWAY_EXPECTED_PREVIEW_APP_IMAGE: previewAppImage,
+    }),
+    previewValidation.expectedImages,
+  );
+  assert.throws(
+    () => resolveExpectedImages(expectedPreviewLane, {}),
+    /RAILWAY_EXPECTED_PREVIEW_APP_IMAGE must contain/,
   );
 });
 
