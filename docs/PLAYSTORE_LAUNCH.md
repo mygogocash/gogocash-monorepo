@@ -66,11 +66,22 @@ intent via toast (needs a PDPA export backend); consider surfacing a
 
 `PACKAGE_USAGE_STATS` is a restricted permission: Play demands a declaration
 form with core-functionality justification and rejects most apps that carry it.
-This PR gates the plugin: production builds ship **without** it; dev/staging
-keep it. To ship GoGoTrack in the store build later: set
-`EXPO_PUBLIC_ENABLE_GOTOTRACK=1` on the production profile **and** complete the
-Play permissions declaration (in-app prominent disclosure + demo video), plus a
-`FOREGROUND_SERVICE_SPECIAL_USE` service declaration the plugin doesn't add yet.
+Store builds (`production` / `closedtest` / `beta`) pin
+`EXPO_PUBLIC_ENABLE_GOTOTRACK=0` so the config plugin strips Usage Access + FGS
+via `tools:node="remove"`. Dev / the Route C `gototrack` EAS profile keep the
+native surface.
+
+The `FOREGROUND_SERVICE` / `specialUse` service is **already declared** in the
+native module library manifest
+(`apps/app/modules/gototrack-detector/android/src/main/AndroidManifest.xml`) as
+`co.gogocash.gototrack.GototrackMonitorService` with
+`PROPERTY_SPECIAL_USE_FGS_SUBTYPE` matching
+`docs/gototrack-play-internal-checklist.md`. It merges at Gradle time — do not
+re-add it in the config plugin (store-privacy tests forbid a raw `<service>`
+string there). To ship GoGoTrack in a store build later: use a dedicated track,
+set `EXPO_PUBLIC_ENABLE_GOTOTRACK=1` only on that profile, and complete Play's
+restricted-permission + Data safety paperwork (prominent disclosure + demo
+video). **Never** arm the flag on profiles that submit to `GoGoCash Alpha`.
 
 ## 4. Android App Links
 

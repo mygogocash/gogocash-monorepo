@@ -52,6 +52,7 @@ jobs:
       admin: ${{ steps.filter.outputs.admin }}
       packages: ${{ steps.filter.outputs.packages }}
       mcp: ${{ steps.filter.outputs.mcp }}
+      gototrack: ${{ steps.filter.outputs.gototrack }}
       knowledge: ${{ steps.filter.outputs.knowledge }}
       delivery: ${{ steps.filter.outputs.delivery }}
       workflows: ${{ steps.filter.outputs.workflows }}
@@ -82,6 +83,16 @@ jobs:
             packages:
               - 'packages/**'
             mcp:
+              - 'packages/gototrack-mcp/**'
+            gototrack:
+              - 'apps/api/src/gototrack/**'
+              - 'apps/api/scripts/seed-gototrack-merchants.ts'
+              - 'apps/app/src/**/gototrack*/**'
+              - 'apps/app/src/__tests__/gototrack-*.ts'
+              - 'apps/app/src/__tests__/gototrack-*.tsx'
+              - 'apps/app/src/__tests__/customer-gototrack*.tsx'
+              - 'apps/app/modules/gototrack-detector/**'
+              - 'apps/app/plugins/withGototrackUsageAccess.js'
               - 'packages/gototrack-mcp/**'
             knowledge:
               - 'knowledge/**'
@@ -162,6 +173,22 @@ jobs:
       - uses: actions/checkout@v7
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run test -w @gogocash/gototrack-mcp
+
+  # #953 Phase 6 — explicit GoGoTrack receipt. Full api/app coverage already
+  # exercises most of these files, but the named scripts are what preflight
+  # and the issue DoD call out; keep them as a path-filtered gate so a
+  # gototrack-only change cannot green solely on MCP.
+  gototrack:
+    name: gototrack · targeted suites
+    needs: changes
+    if: needs.changes.outputs.gototrack == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-8
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run test:gototrack -w @gogocash/mobile
+      - run: npm run test:gototrack:api
 
   knowledge:
     name: knowledge · drift guard
@@ -250,6 +277,7 @@ jobs:
         app,
         admin,
         mcp,
+        gototrack,
         knowledge,
         delivery,
         workflows,
@@ -267,6 +295,7 @@ jobs:
             "${{ needs.app.result }}"
             "${{ needs.admin.result }}"
             "${{ needs.mcp.result }}"
+            "${{ needs.gototrack.result }}"
             "${{ needs.knowledge.result }}"
             "${{ needs.delivery.result }}"
             "${{ needs.workflows.result }}"

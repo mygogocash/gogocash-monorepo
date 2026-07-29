@@ -267,6 +267,30 @@ test('ci.yml exposes a single ci-gate aggregation job', () => {
   );
 });
 
+test('ci.yml runs targeted GoGoTrack suites (#953 Phase 6)', () => {
+  const ci = read(CI);
+  assert.match(
+    ci,
+    /^\s{2}gototrack:/m,
+    'ci.yml must define a gototrack targeted-suites job',
+  );
+  assert.match(
+    ci,
+    /npm run test:gototrack -w @gogocash\/mobile/,
+    'gototrack job must run the mobile gototrack suite',
+  );
+  assert.match(
+    ci,
+    /npm run test:gototrack:api/,
+    'gototrack job must run the api gototrack suite',
+  );
+  assert.match(
+    ci,
+    /gototrack:\s*\n(?:[^\n]*\n)*?\s+- 'apps\/api\/src\/gototrack\/\*\*'/,
+    'changes filter must include apps/api/src/gototrack/**',
+  );
+});
+
 test('aggregate gates enumerate every dependency explicitly and fail closed', () => {
   for (const [path, gate] of [
     [CI, 'ci-gate'],

@@ -163,4 +163,16 @@ describe("Play Store launch readiness", () => {
     expect(doc).toContain("account deletion");
     expect(doc).toContain("google-services");
   });
+
+  it("launch runbook > given specialUse FGS > then PLAYSTORE_LAUNCH does not claim the service is missing", () => {
+    // #953 Phase 6 — the module library manifest already declares
+    // GototrackMonitorService + PROPERTY_SPECIAL_USE_FGS_SUBTYPE; the old
+    // "plugin doesn't add yet" line was a stale rejection risk.
+    const doc = fs.readFileSync(
+      path.join(repoRoot, "docs/PLAYSTORE_LAUNCH.md"),
+      "utf8",
+    );
+    expect(doc).not.toMatch(/plugin doesn't add yet/i);
+    expect(doc).toMatch(/GototrackMonitorService|module library manifest/i);
+  });
 });

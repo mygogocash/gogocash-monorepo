@@ -80,7 +80,7 @@ Kotlin, so an EAS rebuild is required and OTA cannot deliver it. See
 
 [gototrack-android-acceptance-plan.md](../../docs/gototrack-android-acceptance-plan.md)
 
-> `AGENTS.md` points device handoff at `docs/android-bug-hunt-2026-07-09.md`.
-> **That file does not exist in the repo.** The validator caught it during the
-> coverage pass. Either it was never committed or it was deleted; the acceptance
-> plan above is the surviving document.
+Device handoff lives in the acceptance plan above. The historical
+`docs/android-bug-hunt-2026-07-09.md` note was removed from the tree
+(`916e72f5`); recover with
+`git show 916e72f5^:docs/android-bug-hunt-2026-07-09.md` if needed.
