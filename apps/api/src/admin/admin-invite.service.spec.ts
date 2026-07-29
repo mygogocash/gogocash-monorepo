@@ -21,6 +21,7 @@ function makeService(over: {
   append?: jest.Mock;
   appendRequired?: jest.Mock;
   connection?: Partial<Record<string, jest.Mock>>;
+  adminAppUrl?: string | null;
 }) {
   const sendEmail = over.sendEmail ?? jest.fn().mockResolvedValue(undefined);
   const append = over.append ?? jest.fn().mockResolvedValue(undefined);
@@ -53,7 +54,9 @@ function makeService(over: {
   const config = {
     get: (k: string) =>
       k === 'env.ADMIN_APP_URL'
-        ? 'https://admin-staging.gogocash.co'
+        ? over.adminAppUrl === undefined
+          ? 'https://admin-staging.gogocash.co'
+          : over.adminAppUrl
         : undefined,
   } as unknown as never;
   const session = {
@@ -97,6 +100,17 @@ const sendEmailService = (sendEmail: jest.Mock) =>
 
 describe('AdminInviteService', () => {
   describe('invite', () => {
+    it('uses the canonical production admin origin when ADMIN_APP_URL is absent', async () => {
+      const { service, sendEmail } = makeService({ adminAppUrl: null });
+
+      await service.invite('new@gogocash.co', 'editor', actor);
+
+      const mail = sendEmail.mock.calls[0][0];
+      expect(`${mail.html} ${mail.text}`).toContain(
+        'https://admin.gogocash.co/accept-invite?token=',
+      );
+    });
+
     it('holds a per-email lease, then atomically promotes the acknowledged token as authoritative', async () => {
       const { service, sendEmail, tokenModel, inviteStateModel } = makeService(
         {},

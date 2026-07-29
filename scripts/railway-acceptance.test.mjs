@@ -34,3 +34,17 @@ test("railway-acceptance > staging probe gated on non-empty STAGING_API_URL", ()
     "staging custom-domain checks must run only when STAGING_API_URL is set",
   );
 });
+
+test("railway-acceptance > legacy web/admin aliases must 308 while API stays directly available", () => {
+  assert.match(script, /check_legacy_redirect/);
+  assert.match(
+    script,
+    /\[ "\$status" = "308" \] && \[ "\$redirect" = "\$expected" \]/,
+    "legacy web/admin aliases must preserve path and query on a 308",
+  );
+  assert.match(
+    script,
+    /http_status "\$LEGACY_API_URL\/health"/,
+    "the old-client API bridge must remain a direct health-checked alias",
+  );
+});

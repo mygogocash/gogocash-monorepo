@@ -72,3 +72,7 @@ export type {
   ValueKind,
   VerificationMode,
 } from "./partner-program";
+export {
+  LEGACY_PRODUCTION_ORIGINS,
+  PRODUCTION_ORIGINS,
+} from "./production-domains";

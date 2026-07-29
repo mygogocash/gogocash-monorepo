@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
+import {
+  LEGACY_PRODUCTION_ORIGINS,
+  PRODUCTION_ORIGINS,
+} from "@gogocash/contracts";
 import { can, isRole, permissionForRoute } from "@/lib/rbac";
 
 const PUBLIC_PREFIXES = [
@@ -41,6 +45,17 @@ export function isPublicPath(pathname: string): boolean {
 }
 
 export async function proxy(req: NextRequest) {
+  if (
+    req.nextUrl.hostname === new URL(LEGACY_PRODUCTION_ORIGINS.admin).hostname
+  ) {
+    const canonicalUrl = req.nextUrl.clone();
+    const canonicalOrigin = new URL(PRODUCTION_ORIGINS.admin);
+    canonicalUrl.protocol = canonicalOrigin.protocol;
+    canonicalUrl.hostname = canonicalOrigin.hostname;
+    canonicalUrl.port = "";
+    return NextResponse.redirect(canonicalUrl, 308);
+  }
+
   const { pathname } = req.nextUrl;
 
   if (isPublicPath(pathname)) {

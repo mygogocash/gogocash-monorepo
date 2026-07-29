@@ -16,6 +16,11 @@ export const HOSTED_BUILD_ENV_NAME = "EXPO_PUBLIC_WEB_BUILD_HOSTED";
 
 const STAGING_DEFAULT_API_URL = "https://api-staging.gogocash.co";
 const STAGING_DEFAULT_FRONTEND_URL = "https://app-staging.gogocash.co";
+const LEGACY_PRODUCTION_OUTPUT_HOSTS = new Set([
+  "beta.gogocash.co",
+  "api-beta.gogocash.co",
+  "admin-beta.gogocash.co",
+]);
 
 /**
  * The one place that says which API host belongs to which front-end host.
@@ -37,11 +42,6 @@ const ENVIRONMENT_PAIRS = [
     appEnv: "staging",
     frontendHost: "app-staging.gogocash.co",
     apiHost: "api-staging.gogocash.co",
-  },
-  {
-    appEnv: "production",
-    frontendHost: "beta.gogocash.co",
-    apiHost: "api-beta.gogocash.co",
   },
   {
     appEnv: "production",
@@ -78,6 +78,16 @@ export function findWebExportEnvProblems(env) {
   const problems = [];
   const apiUrl = env.EXPO_PUBLIC_API_URL?.trim() ?? "";
   const frontendUrl = env.EXPO_PUBLIC_FRONTEND_URL?.trim() ?? "";
+  const legacyOutputHosts = [host(apiUrl), host(frontendUrl)].filter((value) =>
+    LEGACY_PRODUCTION_OUTPUT_HOSTS.has(value),
+  );
+
+  if (legacyOutputHosts.length > 0) {
+    problems.push(
+      `Legacy beta hosts are inbound compatibility aliases only and cannot be emitted by a hosted build: ` +
+        `${[...new Set(legacyOutputHosts)].join(", ")}. Use api.gogocash.co and app.gogocash.co.`,
+    );
+  }
 
   if (!apiUrl) {
     problems.push(
@@ -96,7 +106,11 @@ export function findWebExportEnvProblems(env) {
   const frontendIsStaging =
     !frontendUrl || host(frontendUrl) === host(STAGING_DEFAULT_FRONTEND_URL);
 
-  if (apiUrl && !frontendIsStaging && host(apiUrl) === host(STAGING_DEFAULT_API_URL)) {
+  if (
+    apiUrl &&
+    !frontendIsStaging &&
+    host(apiUrl) === host(STAGING_DEFAULT_API_URL)
+  ) {
     problems.push(
       `EXPO_PUBLIC_FRONTEND_URL is ${frontendUrl} but EXPO_PUBLIC_API_URL is the staging API ` +
         `(${apiUrl}) — every request would be cross-origin and the app would render empty.`,

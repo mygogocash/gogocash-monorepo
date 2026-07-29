@@ -167,23 +167,23 @@ See [railway-mongo-replica-set.md](railway-mongo-replica-set.md). Summary: stop 
 
 ## 5. Acceptance test table
 
-| ID  | Criterion                      | Verify                                                                              | Expected                                             |
-| --- | ------------------------------ | ----------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| A1  | DB route returns data          | `curl -sS $API/gototrack/merchants`                                                 | 200 + JSON array (`[]`+200 still proves DB up)       |
-| A2  | Admin login mints token        | `curl -i -X POST $API/admin/login -d '{"email","password"}'`                        | 200 + non-empty `token`; needs admin doc in Mongo    |
-| A3  | Admin bundle calls prod API    | grep built chunks for the API URL                                                   | only `gogocash-api-production.up.railway.app`        |
-| B1  | `rs.status()` PRIMARY          | `rs.status().set` / `members[].stateStr` / `rs.conf().members[0].host`              | `rs0` / `PRIMARY` / exact host from API `MONGO_URI`  |
-| B2  | Transaction commits in mongosh | startSession→txn→commit (snippet in mongo doc)                                      | `2`, no RS error                                     |
-| B3  | Withdrawal exercises txn       | `POST /withdraw/bank-transfer` (Firebase token, funded user)                        | 200/201, logs show no `Transaction numbers…`         |
-| B4  | Restore counts match           | per-collection `countDocuments()` both sides                                        | identical map                                        |
-| C1  | Media upload round-trips       | `PATCH /admin/update-category/:id -F image=@test.png` (admin token, `support` role) | 200 (not 503) + bucket object                        |
-| C2  | R2 object publicly served      | `curl -sI "$R2_PUBLIC_BASE_URL/categories/<key>"`                                  | 200 image/png                                        |
-| D1  | API doesn't sleep              | status Active; `sleep 900; curl $API/health`                                        | Active; 200 no cold start                            |
-| D2  | Cron fires / force-trigger     | trigger route, then `railway logs --service gogocash-api \| grep '<event>'`         | matched log line                                     |
-| D3  | Exactly 1 replica              | `railway status --json` numReplicas                                                 | `1`                                                  |
-| E1  | Custom domains HTTPS + CORS    | per-host curl + OPTIONS preflight (allowed vs forged origin)                        | 200; ACAO for allowed; none for forged               |
-| E2  | Involve postback survives flip | wrong token vs correct token                                                        | 401 vs OK 200 (guard checks only `?token=`)          |
-| E3  | Scratch gone, others intact    | status of all three projects                                                        | scratch services gone; urban-radio + prod Online     |
+| ID  | Criterion                      | Verify                                                                              | Expected                                            |
+| --- | ------------------------------ | ----------------------------------------------------------------------------------- | --------------------------------------------------- |
+| A1  | DB route returns data          | `curl -sS $API/gototrack/merchants`                                                 | 200 + JSON array (`[]`+200 still proves DB up)      |
+| A2  | Admin login mints token        | `curl -i -X POST $API/admin/login -d '{"email","password"}'`                        | 200 + non-empty `token`; needs admin doc in Mongo   |
+| A3  | Admin bundle calls prod API    | inspect `/env-manifest.json` and built chunks                                       | only `https://api.gogocash.co`                      |
+| B1  | `rs.status()` PRIMARY          | `rs.status().set` / `members[].stateStr` / `rs.conf().members[0].host`              | `rs0` / `PRIMARY` / exact host from API `MONGO_URI` |
+| B2  | Transaction commits in mongosh | startSession→txn→commit (snippet in mongo doc)                                      | `2`, no RS error                                    |
+| B3  | Withdrawal exercises txn       | `POST /withdraw/bank-transfer` (Firebase token, funded user)                        | 200/201, logs show no `Transaction numbers…`        |
+| B4  | Restore counts match           | per-collection `countDocuments()` both sides                                        | identical map                                       |
+| C1  | Media upload round-trips       | `PATCH /admin/update-category/:id -F image=@test.png` (admin token, `support` role) | 200 (not 503) + bucket object                       |
+| C2  | R2 object publicly served      | `curl -sI "$R2_PUBLIC_BASE_URL/categories/<key>"`                                   | 200 image/png                                       |
+| D1  | API doesn't sleep              | status Active; `sleep 900; curl $API/health`                                        | Active; 200 no cold start                           |
+| D2  | Cron fires / force-trigger     | trigger route, then `railway logs --service gogocash-api \| grep '<event>'`         | matched log line                                    |
+| D3  | Exactly 1 replica              | `railway status --json` numReplicas                                                 | `1`                                                 |
+| E1  | Custom domains HTTPS + CORS    | per-host curl + OPTIONS preflight (allowed vs forged origin)                        | 200; ACAO for allowed; none for forged              |
+| E2  | Involve postback survives flip | wrong token vs correct token                                                        | 401 vs OK 200 (guard checks only `?token=`)         |
+| E3  | Scratch gone, others intact    | status of all three projects                                                        | scratch services gone; urban-radio + prod Online    |
 
 ## 6. Execution queue — `[CLAUDE-CAN-DO]` only (in order)
 
@@ -209,15 +209,15 @@ See [railway-mongo-replica-set.md](railway-mongo-replica-set.md). Summary: stop 
 
 ## 8. Cross-environment build reuse — force-rebuild recovery & permanent setting (#646)
 
-**Symptom.** A front-end serves *another* environment's API host: production
-`beta.gogocash.co` / `admin-beta.gogocash.co` call `api-staging.gogocash.co`
-(customer Quest fails with CORS; admin-beta can read/write the staging API), or
-`app-staging.gogocash.co` / `admin-staging.gogocash.co` call `api-beta.gogocash.co`.
+**Symptom.** A front-end serves _another_ environment's API host: production
+`app.gogocash.co` / `admin.gogocash.co` call `api-staging.gogocash.co`
+(customer Quest fails with CORS; admin can read/write the staging API), or
+`app-staging.gogocash.co` / `admin-staging.gogocash.co` call `api.gogocash.co`.
 
 **Root cause.** Railway [Skipped Builds](https://docs.railway.com/builds/skipped-builds)
 deployed a **cached image built in another environment**. `NEXT_PUBLIC_API_URL`
 (admin) and `EXPO_PUBLIC_API_URL` (app-web) are inlined at **build** time, so the
-reused bundle keeps the *other* env's API host even though this env's service
+reused bundle keeps the _other_ env's API host even though this env's service
 variables are correct — variable changes are applied at runtime and do **not**
 re-trigger a build. Observed 2026-07-24 after production PR #641.
 
@@ -236,11 +236,12 @@ by itself guarantee a fresh build). Use an action Railway **always** rebuilds.
 
 - **8a.1** `[CLAUDE-CAN-DO]` Confirm this env's build-time vars are correct FIRST
   — a rebuild bakes in whatever is set at build time:
-  - production (beta): `NEXT_PUBLIC_API_URL=https://api-beta.gogocash.co` on
-    `gogocash-admin`; `EXPO_PUBLIC_API_URL=https://api-beta.gogocash.co` on app-web.
+  - production: `NEXT_PUBLIC_API_URL=https://api.gogocash.co` on
+    `gogocash-admin`; `EXPO_PUBLIC_API_URL=https://api.gogocash.co` on app-web.
   - staging: both `…=https://api-staging.gogocash.co`.
 
-  Full set: `docs/railway-env-matrix.md` (Staging vs Production (beta) column).
+  Full set: `docs/railway-env-matrix.md` (Staging vs Production column).
+
 - **8a.2** `[USER-ONLY: dashboard]` Force a full rebuild of **both**
   `gogocash-admin` and `@gogocash/mobile` (app-web) in the affected environment.
   Each of these **always** rebuilds even with Skipped Builds enabled:
@@ -249,6 +250,7 @@ by itself guarantee a fresh build). Use an action Railway **always** rebuilds.
 
   This is the recovery the owner ran on 2026-07-24 (production customer deploy
   `e065ad11-9c54-42b7-a26a-4406f4a4fad6`, admin `47bb5977-defc-406e-bd2b-010c45cc7328`).
+
 - **8a.3** `[CLAUDE-CAN-DO]` CLI equivalent, from a checkout with the service
   linked — `railway up` **always uploads and builds** (never reuses a cached
   image); prefer this over `railway redeploy` for this recovery:
@@ -265,14 +267,14 @@ by itself guarantee a fresh build). Use an action Railway **always** rebuilds.
   expected host comes from `API_URL`; `FOREIGN_API_HOSTS` names the other env's
   API host and is used only by that fallback:
   ```bash
-  # production (beta): expected api-beta, foreign = staging
-  API_URL=https://api-beta.gogocash.co ADMIN_URL=https://admin-beta.gogocash.co \
-  APP_WEB_URL=https://beta.gogocash.co FOREIGN_API_HOSTS=api-staging.gogocash.co \
+  # production: canonical hosts only; beta aliases are never release targets
+  API_URL=https://api.gogocash.co ADMIN_URL=https://admin.gogocash.co \
+  APP_WEB_URL=https://app.gogocash.co FOREIGN_API_HOSTS=api-staging.gogocash.co \
     ./scripts/railway-acceptance.sh
 
-  # staging: expected api-staging, foreign = beta
+  # staging: expected api-staging, foreign = canonical production
   API_URL=https://api-staging.gogocash.co ADMIN_URL=https://admin-staging.gogocash.co \
-  APP_WEB_URL=https://app-staging.gogocash.co FOREIGN_API_HOSTS=api-beta.gogocash.co \
+  APP_WEB_URL=https://app-staging.gogocash.co FOREIGN_API_HOSTS=api.gogocash.co \
     ./scripts/railway-acceptance.sh
   ```
   Exit is non-zero (and the guard prints `FAIL … serves a FOREIGN environment API
@@ -283,9 +285,9 @@ by itself guarantee a fresh build). Use an action Railway **always** rebuilds.
 - **8b.1** `[USER-ONLY: dashboard]` **Disable Skipped Builds** for the two
   build-time-inlined front-ends. Per service: **Settings → Feature Flags →
   Skipped Builds → OFF** for `gogocash-admin` and `@gogocash/mobile` (app-web).
-  Railway's own guidance: *only enable skipped builds when the build output is
+  Railway's own guidance: _only enable skipped builds when the build output is
   independent of environment variables; if the build inlines variables
-  (`NEXT_PUBLIC_*`, `EXPO_PUBLIC_*`, `VITE_*`), keep skipped builds disabled.*
+  (`NEXT_PUBLIC_*`, `EXPO_PUBLIC_*`, `VITE_*`), keep skipped builds disabled._
   Leave it enabled only for env-independent services (e.g. `gogocash-api`) so
   their unrelated builds still skip normally — matching the issue's "keep
   API-only watch patterns" intent.
@@ -302,14 +304,14 @@ by itself guarantee a fresh build). Use an action Railway **always** rebuilds.
 Each front-end writes `public/env-manifest.json` at build time, so the deployed
 artifact states its own build inputs and the release guard never has to guess:
 
-| Front-end | Written by | Served at |
-| --- | --- | --- |
-| app-web | `apps/app/scripts/webEnvManifest.mjs` (via `prepare:web-metadata`, before `expo export`) | `https://<front>/env-manifest.json` |
-| admin | `apps/admin/scripts/write-env-manifest.mjs` (via `prepare:env-manifest`, before `next build`) | `https://<admin>/env-manifest.json` |
+| Front-end | Written by                                                                                    | Served at                           |
+| --------- | --------------------------------------------------------------------------------------------- | ----------------------------------- |
+| app-web   | `apps/app/scripts/webEnvManifest.mjs` (via `prepare:web-metadata`, before `expo export`)      | `https://<front>/env-manifest.json` |
+| admin     | `apps/admin/scripts/write-env-manifest.mjs` (via `prepare:env-manifest`, before `next build`) | `https://<admin>/env-manifest.json` |
 
 ```bash
-curl -s https://beta.gogocash.co/env-manifest.json
-curl -s https://admin-beta.gogocash.co/env-manifest.json
+curl -s https://app.gogocash.co/env-manifest.json
+curl -s https://admin.gogocash.co/env-manifest.json
 ```
 
 Read it as follows:
@@ -331,10 +333,10 @@ bundle contains `api-staging` once (the `envDefaults` fallback in
 literals are inert, and with them present the scan reports **PASS for a swapped
 bundle in either direction**. The manifest comparison is exact and symmetric.
 
-The admin arm of the guard was also inert before this: `admin-beta.gogocash.co/`
-answers `307` to `/signin`, so the old reachability probe warned and returned
-without inspecting anything. `/env-manifest.json` is an unauthenticated path
-(`apps/admin/src/proxy.ts`), so the admin front-end is now actually checked.
+The admin arm of the guard was also inert before this: the historical production
+admin root answered `307` to `/signin`, so the old reachability probe warned and
+returned without inspecting anything. `/env-manifest.json` is an unauthenticated
+path (`apps/admin/src/proxy.ts`), so the canonical admin front-end is now checked.
 
 - **8c.1** `[USER-ONLY: dashboard]` After **both** front-ends have been rebuilt
   once in **both** environments (so every live deploy serves a manifest), set

@@ -36,10 +36,12 @@ different message would fail server verification.
 
 `readSiweDomainAndUri` uses the live `window.location.host` and `origin`, so
 each customer surface signs with **its own** origin — never a hardcoded one.
-For production that resolves to `app.gogocash.co`; for beta and preview it
-resolves to `beta.gogocash.co` / `preview.gogocash.co` respectively, matching
-`SIWE_EXPECTED_DOMAIN` on the API. Never write a bare `gogocash.app` domain
-into any SIWE URI — that domain is not ours and would fail domain binding.
+For production that resolves to `app.gogocash.co`; preview resolves to
+`preview.gogocash.co`. The former `beta.gogocash.co` entrance redirects before
+the client signs, while the API temporarily accepts its domain only for
+in-flight compatibility. Never generate a new SIWE message on the beta host,
+and never write a bare `gogocash.app` domain into any SIWE URI — that domain is
+not ours and would fail domain binding.
 
 ## Partner deeplinks are opaque
 

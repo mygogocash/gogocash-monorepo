@@ -7,9 +7,9 @@ live here** — every credential is referenced by env-var name or dashboard loca
 
 |              | Railway (live prod)                                                 | Google Cloud (parked rollback)                    |
 | ------------ | ------------------------------------------------------------------- | ------------------------------------------------- |
-| Customer web | `app.gogocash.co` (+ `beta.gogocash.co`) (`@gogocash/mobile`)       | parked (`gogocash-web` / `web-new`)               |
-| API          | `api.gogocash.co` (+ `api-beta.gogocash.co`) (`gogocash-api`)       | parked (`gogocash`)                               |
-| Admin        | `admin.gogocash.co` (+ `admin-beta.gogocash.co`) (`gogocash-admin`) | parked (`admin`)                                  |
+| Customer web | `app.gogocash.co` (`beta` redirects inbound) (`@gogocash/mobile`)   | parked (`gogocash-web` / `web-new`)               |
+| API          | `api.gogocash.co` (`api-beta` old-client bridge) (`gogocash-api`)   | parked (`gogocash`)                               |
+| Admin        | `admin.gogocash.co` (`admin-beta` redirects inbound) (`gogocash-admin`) | parked (`admin`)                               |
 | Database     | Railway **MongoDB** service (`rs0`, internal)                       | MongoDB **Atlas** (`gogocash` DB) — rollback copy |
 | DNS          | Cloudflare (proxied)                                                | Cloudflare (proxied)                              |
 
@@ -19,8 +19,9 @@ edge.
 
 > **Status as of 2026-07-27: DNS cutover is done.** Canonical
 > `api` / `app` / `admin.gogocash.co` are ACTIVE Railway custom domains
-> (responses include `x-railway-*`). `*-beta` hosts are aliases on the same
-> Railway services. Live API `MONGO_URI` is Railway internal `rs0`.
+> (responses include `x-railway-*`). Customer/admin beta hosts redirect to
+> canonical production; `api-beta` remains a temporary direct old-client bridge.
+> Live API `MONGO_URI` is Railway internal `rs0`.
 >
 > Cloud Run project `cogent-coyote-472808-m1` is parked (`minScale` 0,
 > `maxScale` 1 — `maxScale` 0 rejected by API) with API kill switches off

@@ -49,7 +49,7 @@ L2 does **not** block click tracking — task identity comes from the public cat
 
 | Item | Answer |
 | --- | --- |
-| Production database | **Real prod = GCP + Atlas.** Railway `production` env = beta Railway Mongo. See [production-cutover-status](../knowledge/delivery/production-cutover-status.md). |
+| Production database | **Real prod = Railway Mongo `rs0`.** Atlas is the parked rollback copy. See [production-cutover-status](../knowledge/delivery/production-cutover-status.md). |
 | Rate-limit when `CF_EDGE_SECRET` unset | Returns **client IP / `unknown`**, not `edge-unverified`. `edge-unverified` only when secret **is set** and the edge header is missing/wrong ([rate-limit.guard.ts](../apps/api/src/auth/rate-limit.guard.ts)). |
 | Social → money path | Social inflates the leaderboard total. Real THB is via **rank manifests** (`legacy-reward-evidence-generator`), not `getSpacialPointNextRound` (that path pays **points**). |
 
@@ -469,7 +469,7 @@ Unique `dedupe_key` on schema (new collection). Non-unique read indexes in `DASH
 
 **API + ops —** Execute `QUEST_TASK_V2_ENABLED` production gates per [quest-task-v2-rollout.md](./quest-task-v2-rollout.md) **only if**:
 
-1. Week 1 L1 is **deployed to the stack that will flip** (Atlas-backed real prod and/or Railway beta — name which).
+1. Week 1 L1 is **deployed to the stack that will flip** (Railway live production backed by Mongo `rs0`).
 2. Q4 dry backfill reviewed (zero-quest result drops flip urgency).
 3. Backup, change window, rollback owner named.
 4. Readiness alert rehearsed on staging (conflicting same-name index → alert fires).
@@ -604,8 +604,8 @@ npm run migrate:dashboard-indexes -w gogocash-api   # inspect dry-run first
 
 | # | Question | Status | Action |
 |---|---|---|---|
-| 1 | Which DB is production? | **ANSWERED** | Real prod = Atlas (GCP). Railway Mongo = beta only. |
-| 2 | Is `CF_EDGE_SECRET` set on the stack that will take telemetry traffic? | **OPEN** | Railway MCP unauthorized (2026-07-27). Telemetry + public leaderboard use conservative budgets (spoofable IP). Re-check Cloud Run prod + Railway beta before raising caps. |
+| 1 | Which DB is production? | **ANSWERED** | Real prod = Railway Mongo `rs0`; Atlas is rollback only. |
+| 2 | Is `CF_EDGE_SECRET` set on the stack that will take telemetry traffic? | **OPEN** | Railway MCP unauthorized (2026-07-27). Telemetry + public leaderboard use conservative budgets (spoofable IP). Re-check Railway production before raising caps. |
 | 3 | PDPA sign-off + deletion path for `quest_task_activities`? | **PARTIAL** | Deletion path shipped: HMAC recompute + `deleteMany` on account purge. Formal PDPA RoP / privacy-notice sign-off still needed from founder. |
 | 4 | How many quests in production? | **OPEN** | `npm run backfill:quest-tasks:dry` before committing to W2 flip. |
 | 5 | Do conversions/deeplinks carry a quest id? | **OPEN** | Keep `attribution.*` dashed until proven. |

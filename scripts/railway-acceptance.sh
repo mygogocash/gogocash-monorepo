@@ -51,6 +51,12 @@ MAX_TIME="${MAX_TIME:-30}"
 # Empty (the default) leaves the guard inert and preserves the prior warn-only
 # behavior. The "expected" host for this env is derived from $API_URL below.
 FOREIGN_API_HOSTS="${FOREIGN_API_HOSTS:-}"
+# Production-only compatibility probes. Web/admin aliases must redirect to the
+# canonical hostname; the API alias stays direct until supported old app
+# versions stop using it. Preview leaves all three empty.
+LEGACY_APP_URL="${LEGACY_APP_URL:-}"
+LEGACY_ADMIN_URL="${LEGACY_ADMIN_URL:-}"
+LEGACY_API_URL="${LEGACY_API_URL:-}"
 # Bounds for how much of each front-end we fetch when hunting for an inlined API
 # host (the literal usually lives in a JS chunk, not the root HTML). Kept small
 # so the guard stays fast and can never hang a smoke run.
@@ -211,11 +217,10 @@ check_frontend_hosts() {
   local status hay f hit="" manifest_api_url manifest_host
 
   # ── Preferred path: ask the artifact. ───────────────────────────────────────
-  # Tried BEFORE the root-reachability probe on purpose. admin-beta.gogocash.co
-  # answers 307 at `/` (its proxy redirects anonymous requests to /signin), so
-  # the old order made the admin arm of this guard permanently inert — it warned
-  # "not reachable" and returned without inspecting anything. Verified live on
-  # 2026-07-25. The manifest is an unauthenticated path, so it works there.
+  # Tried BEFORE the root-reachability probe on purpose. Historically the admin
+  # root answered 307 to `/signin`, so the old order made this guard permanently
+  # inert — it warned "not reachable" and returned without inspecting anything.
+  # The manifest is an unauthenticated path, so it works on the canonical host.
   # Substring search over the bundle cannot answer "which API was this built
   # against?" — verified against the live bundles on 2026-07-25, the production
   # bundle carries one inert `api-staging` literal (envDefaults) and the staging
@@ -286,8 +291,8 @@ check_frontend_hosts() {
     # We fetched a real bundle and it names NEITHER this environment's API host
     # nor a known foreign one. That is not ambiguity — a front-end that never
     # references its own API cannot be correctly configured. Warning here is what
-    # let beta.gogocash.co serve a staging-wired bundle behind a green run, so
-    # this fails closed.
+    # let the production customer host serve a staging-wired bundle behind a
+    # green run, so this fails closed.
     fail "$label front-end never references its own API host ($expected)" \
          "url=$url harvested_bytes=${#hay} — the bundle is wired to some other environment (#646); force a source rebuild"
   else
@@ -295,6 +300,25 @@ check_frontend_hosts() {
     # or the page ships no JS), so there is nothing to judge.
     warn "$label front-end assets could not be inspected" \
          "url=$url harvested_bytes=${#hay} expected_host=$expected"
+  fi
+}
+
+check_legacy_redirect() {
+  local label="$1" legacy_base="$2" canonical_base="$3" probe_path="$4"
+  local result status redirect expected
+  result="$(curl -sS -o /dev/null \
+    --connect-timeout "$CONNECT_TIMEOUT" --max-time "$MAX_TIME" \
+    -w '%{http_code}\t%{redirect_url}' \
+    "${legacy_base%/}${probe_path}" 2>/dev/null || true)"
+  IFS=$'\t' read -r status redirect <<< "$result"
+  expected="${canonical_base%/}${probe_path}"
+
+  if [ "$status" = "308" ] && [ "$redirect" = "$expected" ]; then
+    pass "$label redirects to the canonical production hostname" \
+         "status=$status target=$redirect"
+  else
+    fail "$label did not preserve path/query on its canonical redirect" \
+         "status=${status:-000} target=${redirect:-none} expected=$expected"
   fi
 }
 
@@ -419,6 +443,32 @@ check_frontend_hosts "app-web" "$APP_WEB_URL" "$EXPECTED_API_HOST" "$FOREIGN_API
 # time, so it is subject to the identical cross-env reuse failure — guard it too.
 ADMIN_WEB_URL="${ADMIN_WEB_URL:-$ADMIN_URL}"
 check_frontend_hosts "admin" "$ADMIN_WEB_URL" "$EXPECTED_API_HOST" "$FOREIGN_API_HOSTS"
+
+if [ -n "$LEGACY_APP_URL" ] || [ -n "$LEGACY_ADMIN_URL" ] || [ -n "$LEGACY_API_URL" ]; then
+  if [ -n "$LEGACY_APP_URL" ]; then
+    check_legacy_redirect \
+      "Legacy customer alias" "$LEGACY_APP_URL" "$APP_WEB_URL" \
+      "/login?source=canonical-host-smoke"
+  fi
+  if [ -n "$LEGACY_ADMIN_URL" ]; then
+    check_legacy_redirect \
+      "Legacy admin alias" "$LEGACY_ADMIN_URL" "$ADMIN_URL" \
+      "/signin?source=canonical-host-smoke"
+  fi
+  if [ -n "$LEGACY_API_URL" ]; then
+    legacy_api_health="$(http_status "$LEGACY_API_URL/health")"
+    if [ "$legacy_api_health" = "200" ]; then
+      pass "Legacy API alias remains available for installed old clients" \
+           "url=$LEGACY_API_URL/health"
+    else
+      fail "Legacy API compatibility alias is unavailable" \
+           "url=$LEGACY_API_URL/health status=$legacy_api_health"
+    fi
+  fi
+else
+  printf '[%s] Legacy production-host probes skipped (not a production lane)\n' \
+    "$(c_dim SKIP)"
+fi
 
 echo "----------------------------------------------------------------"
 printf 'RESULT: %s passed, %s failed, %s warnings\n' \

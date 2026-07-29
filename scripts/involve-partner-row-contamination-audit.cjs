@@ -21,19 +21,19 @@
  * Repairing the affected documents is a separate, explicitly-approved step
  * (re-sync from the partner — never hand-edit money fields).
  *
- * TARGET (as of 2026-07-25): `admin-beta.gogocash.co` is the Railway
- * **`production`** environment — the beta TEST stack, not real users. Real users
- * are on Google Cloud + Atlas. See docs/RECOVERY.md "Two stacks". The database is
- * the Railway `MongoDB` service, whose URI usually has NO database path, so pass
- * MONGODB_DB explicitly or the driver silently reads `test` (guarded: exit 3).
+ * TARGET: Railway **`production`** is the live stack behind
+ * `admin.gogocash.co`; `admin-beta` is only a redirecting compatibility alias.
+ * The database is the Railway `MongoDB` service, whose URI usually has NO
+ * database path, so pass MONGODB_DB explicitly or the driver silently reads
+ * `test` (guarded: exit 3).
  *
  * USAGE
  *   MONGODB_DB=gogocash MONGODB_URI='mongodb://…' node scripts/involve-partner-row-contamination-audit.cjs
  *   MONGODB_DB=gogocash MONGODB_URI='…' node scripts/involve-partner-row-contamination-audit.cjs --json
  *
- * RUNNING IT AGAINST BETA FROM A LAPTOP — three non-obvious details, each of
+ * RUNNING IT AGAINST PRODUCTION FROM A LAPTOP — three non-obvious details, each of
  * which produced a confusing failure the first time:
- *   1. The Railway environment is `production` (NOT `beta`) — see TARGET above.
+ *   1. The Railway environment is `production` — see TARGET above.
  *   2. `MONGO_PUBLIC_URL` on the MongoDB service points at the PRIVATE domain
  *      (`mongodb.railway.internal`), unresolvable off-platform. Compose the
  *      public URI from MONGOUSER / MONGOPASSWORD / RAILWAY_TCP_PROXY_DOMAIN /

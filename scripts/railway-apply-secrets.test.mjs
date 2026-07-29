@@ -91,6 +91,50 @@ test("template > .env.railway.production.example > carries PRODUCTION media valu
   assert.equal(value("R2_PUBLIC_BASE_URL"), "https://media.gogocash.co");
 });
 
+test("template > .env.railway.production.example > emits only canonical production hosts", () => {
+  const text = readFileSync(examplePath, "utf8");
+
+  for (const expected of [
+    "ADMIN_APP_URL=https://admin.gogocash.co",
+    "WEB_APP_URL=https://app.gogocash.co",
+    "CUSTOMER_APP_URL=https://app.gogocash.co",
+    "CUSTOMER_FRONTEND_URL=https://app.gogocash.co",
+    "API_BASE_URL=https://api.gogocash.co",
+    "EMAIL_LOGO_URL=https://media.gogocash.co/email/gogocash-logo.png",
+    "NEXT_PUBLIC_API_URL=https://api.gogocash.co",
+    "NEXT_PUBLIC_APP_URL=https://app.gogocash.co",
+    "NEXTAUTH_URL=https://admin.gogocash.co",
+    "EXPO_PUBLIC_API_URL=https://api.gogocash.co",
+    "EXPO_PUBLIC_FRONTEND_URL=https://app.gogocash.co",
+  ]) {
+    assert.match(text, new RegExp(`^${expected.replaceAll(".", "\\.")}$`, "m"));
+  }
+  assert.doesNotMatch(
+    text,
+    /^[A-Z0-9_]+=.*(?:api-beta|admin-beta|beta)\.gogocash\.co/m,
+    "legacy production aliases must never be emitted by the production template",
+  );
+});
+
+test("apply contract > forwards every canonical URL producer to its owning service", () => {
+  const scriptText = readFileSync(script, "utf8");
+
+  for (const name of [
+    "ADMIN_APP_URL",
+    "WEB_APP_URL",
+    "CUSTOMER_APP_URL",
+    "CUSTOMER_FRONTEND_URL",
+    "API_BASE_URL",
+    "EMAIL_LOGO_URL",
+  ]) {
+    assert.match(scriptText, new RegExp(`set_var gogocash-api ${name}(?:\\n|$)`));
+  }
+  assert.match(
+    scriptText,
+    /set_var gogocash-admin NEXT_PUBLIC_APP_URL(?:\n|$)/,
+  );
+});
+
 test("template > .env.railway.production.example > is sourceable by the script", () => {
   // An unquoted <PLACEHOLDER> is a shell redirection, not a literal, so an
   // unfilled template used to abort with a bogus "No such file or directory".

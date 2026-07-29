@@ -124,11 +124,16 @@ The server feature is fail-closed: only literal `MINIPAY_ENABLED=true` enables
 nonce issuance, SIWE, and new manual payout requests. Existing pending manual
 requests remain settleable by an approver; bank and PromptPay are unaffected.
 
-SIWE domain binding uses exact customer aliases:
+SIWE domain binding uses exact customer origins:
 
-- production:
+- production compatibility window:
   `app.gogocash.co,beta.gogocash.co,gogocash.co,www.gogocash.co`
 - preview: `preview.gogocash.co,app-staging.gogocash.co`
+
+`beta.gogocash.co` is inbound-only during retirement. New SIWE messages,
+provider callbacks, and application links use `app.gogocash.co`; remove the
+legacy SIWE entry only after host-level traffic proves no in-flight or supported
+client still depends on it.
 
 The signed message requires a canonical first line, the same permitted domain
 in an HTTPS URI, one unambiguous Version/Chain ID/Nonce/Issued At field, the

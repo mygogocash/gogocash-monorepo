@@ -1,4 +1,8 @@
 import { Platform } from "react-native";
+import {
+  LEGACY_PRODUCTION_ORIGINS,
+  PRODUCTION_ORIGINS,
+} from "@gogocash/contracts";
 
 /**
  * Staging previously served the same Railway app on both
@@ -15,8 +19,11 @@ const STAGING_WEB_HOST_ALIASES = new Set(["staging.gogocash.co"]);
  */
 const APEX_WEB_HOST = "gogocash.co";
 const APEX_WEB_HOST_ALIASES = new Set(["www.gogocash.co"]);
-const PRODUCTION_APP_ORIGIN = "https://app.gogocash.co";
-const PRODUCTION_APP_HOST = "app.gogocash.co";
+const PRODUCTION_APP_ORIGIN = PRODUCTION_ORIGINS.customerApp;
+const PRODUCTION_APP_HOST = new URL(PRODUCTION_APP_ORIGIN).hostname;
+const LEGACY_PRODUCTION_APP_HOST = new URL(
+  LEGACY_PRODUCTION_ORIGINS.customerApp,
+).hostname;
 const PRODUCTION_AUTH_CANONICAL_HOSTS = new Set([
   APEX_WEB_HOST,
   PRODUCTION_APP_HOST,
@@ -47,6 +54,7 @@ function isKnownWebHostAlias(
 ): boolean {
   if (
     STAGING_WEB_HOST_ALIASES.has(hostname) ||
+    hostname === LEGACY_PRODUCTION_APP_HOST ||
     hostname.endsWith(RAILWAY_GENERATED_HOST_SUFFIX)
   ) {
     return true;
@@ -102,8 +110,7 @@ export function shouldRedirectToCanonicalWebOrigin(
   // Apex and www also serve the customer bundle, but LINE's Endpoint URL and
   // Telegram's BotFather domain are registered on app.gogocash.co. Redirect
   // only provider-auth routes; non-auth Path B traffic can remain on apex.
-  const normalizedPathname =
-    current.pathname.replace(/\/+$/, "") || "/";
+  const normalizedPathname = current.pathname.replace(/\/+$/, "") || "/";
   if (
     PROVIDER_AUTH_PATHS.has(normalizedPathname) &&
     PRODUCTION_AUTH_ALIAS_HOSTS.has(current.hostname) &&

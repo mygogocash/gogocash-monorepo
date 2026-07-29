@@ -494,6 +494,12 @@ test('pre-deploy-verify production lane smokes canonical hosts after Railway cut
     /echo "api_url=https:\/\/api-beta\.gogocash\.co"/,
     'production lane must not treat api-beta as its own API host',
   );
+  assert.match(v, /echo "legacy_app_url=https:\/\/beta\.gogocash\.co"/);
+  assert.match(v, /echo "legacy_admin_url=https:\/\/admin-beta\.gogocash\.co"/);
+  assert.match(v, /echo "legacy_api_url=https:\/\/api-beta\.gogocash\.co"/);
+  assert.match(v, /LEGACY_APP_URL:.*legacy_app_url/);
+  assert.match(v, /LEGACY_ADMIN_URL:.*legacy_admin_url/);
+  assert.match(v, /LEGACY_API_URL:.*legacy_api_url/);
 });
 
 test('pre-deploy acceptance binds passes to exact Railway deployment identity', () => {
@@ -931,6 +937,25 @@ test('docker-bake.hcl app-web uses backend account data source for hosted export
     bake,
     /EXPO_PUBLIC_ACCOUNT_DATA_SOURCE\s*=\s*"api"/,
     'bake must not use the illegal "api" data-source value',
+  );
+});
+
+test('docker-bake.hcl admin links target the customer app in each lane', () => {
+  const bake = stripComments(read(DOCKER_BAKE));
+  assert.match(
+    bake,
+    /target\s+"admin-preview"[\s\S]*?NEXT_PUBLIC_APP_URL\s*=\s*"https:\/\/preview\.gogocash\.co"/,
+    'preview admin links must open the preview customer app',
+  );
+  assert.match(
+    bake,
+    /target\s+"admin-production"[\s\S]*?NEXT_PUBLIC_APP_URL\s*=\s*"https:\/\/app\.gogocash\.co"/,
+    'production admin links must open the canonical production customer app',
+  );
+  assert.doesNotMatch(
+    bake,
+    /NEXT_PUBLIC_APP_URL\s*=\s*"https:\/\/(?:admin|admin-preview)\.gogocash\.co"/,
+    'admin must never generate customer links back to itself',
   );
 });
 

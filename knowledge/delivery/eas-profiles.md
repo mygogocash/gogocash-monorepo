@@ -13,14 +13,18 @@ Android compute on Depot uses `eas build --local` — see
 [docs/depot.md](../../docs/depot.md) and
 [deploy-lanes](./deploy-lanes.md).
 
-| Profile | Targets |
-| --- | --- |
-| `development` | `api.dev.gogocash.co` (4 ABIs, internal) |
-| `preview` | staging — the profile whose APK must carry `GototrackMonitorService` (4 ABIs) |
-| `closedtest` | staging store AAB — **2 ABIs** (`arm64-v8a,armeabi-v7a`) |
-| `beta` | beta API store AAB — **2 ABIs** + `resourceClass: large` |
-| `production` | production API store AAB — **2 ABIs** + `resourceClass: large` |
-| `production-closed` | inherits production config, isolated OTA channel, Play closed track |
+| Profile             | Targets                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------- |
+| `development`       | `api.dev.gogocash.co` (4 ABIs, internal)                                                        |
+| `preview`           | staging — the profile whose APK must carry `GototrackMonitorService` (4 ABIs)                   |
+| `closedtest`        | staging store AAB — **2 ABIs** (`arm64-v8a,armeabi-v7a`)                                        |
+| `beta`              | legacy isolated beta-channel AAB; never promote or relabel it as production                     |
+| `production`        | canonical `api.gogocash.co` / `app.gogocash.co` store AAB — **2 ABIs** + `resourceClass: large` |
+| `production-closed` | inherits production config, isolated OTA channel, Play closed track                             |
+
+The `beta` profile exists only for rollback/reproduction of the former lane.
+New closed-track and store submissions use `production-closed` or `production`;
+production output must never contain a `*-beta` hostname.
 
 ## Android build perf (#1131)
 
@@ -33,11 +37,11 @@ Every profile sets:
 
 **Measured Gate 1 (2026-07-28, gogocash Starter plan):**
 
-| Run | Build | Wall | `RUN_GRADLEW` | Executed / cache | Worker |
-| --- | --- | --- | --- | --- | --- |
-| Baseline | `41ea3807` | 17.17 min | 15.49 min | 1064 / 0 | medium 4 vCPU |
-| Cold | `bb0b7147` | **8.26 min** | **6.73 min** | 922 / 130 | large 8 vCPU |
-| Warm | `addadb41` | **4.46 min** | **2.93 min** | 635 / 417 | large 8 vCPU |
+| Run      | Build      | Wall         | `RUN_GRADLEW` | Executed / cache | Worker        |
+| -------- | ---------- | ------------ | ------------- | ---------------- | ------------- |
+| Baseline | `41ea3807` | 17.17 min    | 15.49 min     | 1064 / 0         | medium 4 vCPU |
+| Cold     | `bb0b7147` | **8.26 min** | **6.73 min**  | 922 / 130        | large 8 vCPU  |
+| Warm     | `addadb41` | **4.46 min** | **2.93 min**  | 635 / 417        | large 8 vCPU  |
 
 Gate 1 **PASS** (warm `RUN_GRADLEW` ≤ 8). Phase 2 Depot Cache challenger **SKIPPED** (EAS Gradle cache already won). Artifacts + JSON: `apps/app/docs/native-build/`.
 
