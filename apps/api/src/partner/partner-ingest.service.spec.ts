@@ -782,6 +782,53 @@ describe('PartnerIngestService', () => {
       expect(result.outcomes[0]!.rejection_code).toBe('PARTNER_STATUS_BLOCKED');
       expect(outboxModel.rows).toHaveLength(0);
     });
+
+    it('given status changes to suspended during a live batch > then rechecks before outbox emission', async () => {
+      const model = new InMemoryReceiptModel();
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const initialRegistry = makeRegistry();
+      const liveConfig = await initialRegistry.getByKey('minipay');
+      const registry = {
+        getByKey: jest
+          .fn()
+          .mockResolvedValueOnce(liveConfig)
+          .mockResolvedValueOnce({
+            ...liveConfig,
+            status: 'suspended',
+            config_revision: liveConfig.config_revision + 1,
+          }),
+      } as unknown as PartnerRegistryService;
+      const { service, outboxModel } = await makeService(
+        model,
+        registry,
+        findIdentity,
+      );
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-suspended-during-batch',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+
+      expect(result.outcomes[0]).toMatchObject({
+        event_id: 'evt-suspended-during-batch',
+        outcome: 'rejected',
+        rejection_code: 'PARTNER_STATUS_BLOCKED',
+      });
+      expect(registry.getByKey).toHaveBeenCalledTimes(2);
+      expect(outboxModel.rows).toHaveLength(0);
+    });
   });
 
   // #1060 Phase 8 — LIVE outbox emission + circuit-breaker gating. The
