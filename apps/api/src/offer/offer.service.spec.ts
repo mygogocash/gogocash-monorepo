@@ -95,7 +95,7 @@ describe('OfferService', () => {
   let analytics: { capture: jest.Mock };
 
   beforeEach(async () => {
-    analytics = { capture: jest.fn() };
+    analytics = { capture: jest.fn().mockResolvedValue(undefined) };
     offerModel = {
       find: jest.fn().mockReturnValue(makeQuery([])),
       findById: jest.fn(),

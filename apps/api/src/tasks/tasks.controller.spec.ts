@@ -5,6 +5,7 @@ import { TasksService } from './tasks.service';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
 import { PointService } from 'src/point/point.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
+import { OfferPendingReviewAlertService } from 'src/ops-alert/offer-pending-review-alert.service';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
@@ -39,6 +40,7 @@ describe('TasksController', () => {
   let pointService: { addPointsToUser: jest.Mock };
   let jobService: { syncConversion: jest.Mock };
   let withdrawService: { adminAddRewardConversionForQuest: jest.Mock };
+  let pendingReviewAlerts: { sweepAndAlert: jest.Mock };
   let conversionModel: { find: jest.Mock; updateOne: jest.Mock };
   let leanQuery: LeanQuery;
   const rateCurrencyUSD = helper.rateCurrencyUSD as jest.Mock;
@@ -73,6 +75,11 @@ describe('TasksController', () => {
     withdrawService = {
       adminAddRewardConversionForQuest: jest.fn().mockResolvedValue(undefined),
     };
+    pendingReviewAlerts = {
+      sweepAndAlert: jest
+        .fn()
+        .mockResolvedValue({ alerted: 0, status: 'noop' }),
+    };
     rateCurrencyUSD.mockResolvedValue({ THB: 35 });
 
     const moduleRef: TestingModule = await Test.createTestingModule({
@@ -83,6 +90,10 @@ describe('TasksController', () => {
         { provide: PointService, useValue: pointService },
         { provide: JobService, useValue: jobService },
         { provide: WithdrawService, useValue: withdrawService },
+        {
+          provide: OfferPendingReviewAlertService,
+          useValue: pendingReviewAlerts,
+        },
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
       ],
     })

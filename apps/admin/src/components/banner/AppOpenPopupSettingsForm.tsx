@@ -438,7 +438,7 @@ export default function AppOpenPopupSettingsForm({
                         onChange={(e) =>
                           void handleImagePicked(item.key, field, e.target)
                         }
-                        className="block w-full rounded-lg border border-gray-200 bg-white text-xs text-gray-800 file:mr-2 file:rounded file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-900 dark:file:bg-gray-800"
+                        className="block w-full rounded-lg border border-gray-200 bg-white text-xs text-gray-800 file:mr-2 file:rounded file:border-0 file:bg-gray-100 file:px-3 file:py-1.5 disabled:opacity-50 dark:border-gray-600 dark:bg-gray-900 dark:text-gray-200 dark:file:bg-gray-800"
                       />
                       {busy ? (
                         <p

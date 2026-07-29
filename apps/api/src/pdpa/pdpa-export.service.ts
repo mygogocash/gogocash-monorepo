@@ -3,6 +3,7 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  Logger,
   Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -30,6 +31,8 @@ export type PdpaDataExportResult = {
 
 @Injectable()
 export class PdpaExportService {
+  /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
+  private readonly logger = new Logger(PdpaExportService.name);
   constructor(
     @InjectModel(DataExportRequest.name)
     private readonly requestModel: Model<DataExportRequest>,
@@ -121,11 +124,19 @@ export class PdpaExportService {
 
     // After durable audit row (status sent) — never on the failed path.
     if (this.analytics) {
-      void this.analytics.capture(
-        'data_export_requested',
-        { userId, distinctId: userId, platform: 'api' },
-        { request_id: String(audit._id) },
-      );
+      this.analytics
+        .capture(
+          'data_export_requested',
+          { userId, distinctId: userId, platform: 'api' },
+          { request_id: String(audit._id) },
+        )
+        .catch((error: unknown) =>
+          this.logger.error(
+            `Analytics emit failed for data_export_requested: ${
+              error instanceof Error ? error.name : 'unknown error'
+            }`,
+          ),
+        );
     }
 
     return {

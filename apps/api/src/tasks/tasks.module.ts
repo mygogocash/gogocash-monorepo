@@ -54,6 +54,7 @@ import {
 import { PointModule } from 'src/point/point.module';
 import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
 import { NotificationModule } from 'src/notification/notification.module';
+import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import {
   WalletAdjustment,
   WalletAdjustmentSchema,
@@ -84,6 +85,7 @@ import {
     // cashback reconciliation) dispatch member notifications, so the provider
     // must be resolvable here too or boot fails.
     NotificationModule,
+    OpsAlertModule,
     // TasksController is guarded by AuthAdminGuard, which injects JwtService.
     // Without this registration Nest cannot resolve the guard's dependency and
     // the whole app fails to boot (UnknownDependenciesException). Mirrors the

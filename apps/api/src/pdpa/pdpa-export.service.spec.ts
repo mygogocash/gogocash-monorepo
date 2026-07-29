@@ -83,7 +83,7 @@ function makeExportService(
     }),
   });
   const requestModel = { create, findOne };
-  const analytics = { capture: jest.fn() };
+  const analytics = { capture: jest.fn().mockResolvedValue(undefined) };
 
   const gatherForUser = jest.fn().mockResolvedValue({
     ...minimalBundle(),

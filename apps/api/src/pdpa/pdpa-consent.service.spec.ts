@@ -95,7 +95,7 @@ describe('PdpaConsentService.recordConsent', () => {
   });
 
   it('recordConsent > given deny-ish IN_APP_ONBOARDING dto > then emits banner_shown + consent_denied after commit', async () => {
-    const analytics = { capture: jest.fn() };
+    const analytics = { capture: jest.fn().mockResolvedValue(undefined) };
     const { service, consentModel } = build(analytics);
 
     await service.recordConsent(dto);

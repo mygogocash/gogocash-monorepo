@@ -234,6 +234,8 @@ function isSuperadminRole(role: unknown): boolean {
 
 @Injectable()
 export class AdminService {
+  /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
+  private readonly logger = new Logger(AdminService.name);
   constructor(
     @InjectModel(UserAdmin.name) private userAdminModel: Model<UserAdmin>,
     @InjectModel(Withdraw.name) private withdrawModel: Model<Withdraw>,
@@ -751,23 +753,39 @@ export class AdminService {
       const amount = Number(updated.amount_net ?? 0);
       const withdrawMethod = String(updated.method || 'bank_transfer');
       if (nextStatus === 'approved' || nextStatus === 'paid') {
-        void this.analytics.capture(
-          'cashback_withdraw_success',
-          { userId, platform: 'api' },
-          {
-            withdraw_method: withdrawMethod,
-            amount_band: amountBand(amount),
-          },
-        );
+        this.analytics
+          .capture(
+            'cashback_withdraw_success',
+            { userId, platform: 'api' },
+            {
+              withdraw_method: withdrawMethod,
+              amount_band: amountBand(amount),
+            },
+          )
+          .catch((error: unknown) =>
+            this.logger.error(
+              `Analytics emit failed for cashback_withdraw_success: ${
+                error instanceof Error ? error.name : 'unknown error'
+              }`,
+            ),
+          );
       } else if (nextStatus === 'rejected') {
-        void this.analytics.capture(
-          'withdraw_failed',
-          { userId, platform: 'api' },
-          {
-            failure_reason: WITHDRAW_FAILURE_REASON.ADMIN_REJECTED,
-            amount_band: amountBand(amount),
-          },
-        );
+        this.analytics
+          .capture(
+            'withdraw_failed',
+            { userId, platform: 'api' },
+            {
+              failure_reason: WITHDRAW_FAILURE_REASON.ADMIN_REJECTED,
+              amount_band: amountBand(amount),
+            },
+          )
+          .catch((error: unknown) =>
+            this.logger.error(
+              `Analytics emit failed for withdraw_failed: ${
+                error instanceof Error ? error.name : 'unknown error'
+              }`,
+            ),
+          );
       }
     }
 

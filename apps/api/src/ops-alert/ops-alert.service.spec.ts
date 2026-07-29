@@ -1,0 +1,290 @@
+import { ConfigService } from '@nestjs/config';
+import { getModelToken } from '@nestjs/mongoose';
+import { Test, TestingModule } from '@nestjs/testing';
+import { Types } from 'mongoose';
+
+import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
+import { EmailService } from 'src/email/email.service';
+import { OpsAlertService } from './ops-alert.service';
+import { OpsAlertDelivery } from './schemas/ops-alert-delivery.schema';
+
+const OPS_MAILBOX = 'info@gogocash.co';
+
+interface Harness {
+  service: OpsAlertService;
+  deliveryModel: { create: jest.Mock; updateOne: jest.Mock };
+  emailService: { sendEmail: jest.Mock };
+}
+
+async function buildHarness(opts?: {
+  recipient?: string | undefined;
+}): Promise<Harness> {
+  const recipient = opts && 'recipient' in opts ? opts.recipient : OPS_MAILBOX;
+
+  const deliveryModel = {
+    create: jest.fn().mockResolvedValue([{ _id: new Types.ObjectId() }]),
+    updateOne: jest.fn().mockResolvedValue({ modifiedCount: 1 }),
+  };
+  const emailService = {
+    sendEmail: jest.fn().mockResolvedValue({ providerMessageId: 'msg-ops-1' }),
+  };
+
+  const moduleRef: TestingModule = await Test.createTestingModule({
+    providers: [
+      OpsAlertService,
+      {
+        provide: getModelToken(OpsAlertDelivery.name),
+        useValue: deliveryModel,
+      },
+      { provide: EmailService, useValue: emailService },
+      {
+        // Real renderer, so the asserted html is the actual branded body.
+        provide: BrandedEmailRenderer,
+        useValue: new BrandedEmailRenderer({
+          get: () => 'https://logo.test/gogocash-logo.png',
+        } as never),
+      },
+      {
+        provide: ConfigService,
+        useValue: {
+          get: (key: string) =>
+            key === 'env.OPS_ALERT_EMAIL' ? recipient : undefined,
+        },
+      },
+    ],
+  }).compile();
+
+  return {
+    service: moduleRef.get(OpsAlertService),
+    deliveryModel,
+    emailService,
+  };
+}
+
+describe('OpsAlertService', () => {
+  it('sends to the configured ops mailbox and records the provider id', async () => {
+    const { service, emailService, deliveryModel } = await buildHarness();
+
+    const result = await service.dispatch({
+      event: 'ops.withdrawal.requested',
+      occurrenceId: 'withdrawal-1',
+      vars: { amount: '1,500.00', currency: 'THB', method: 'bank_transfer' },
+    });
+
+    expect(result.status).toBe('sent');
+    expect(emailService.sendEmail).toHaveBeenCalledTimes(1);
+    const payload = emailService.sendEmail.mock.calls[0][0];
+    expect(payload.to).toBe(OPS_MAILBOX);
+    expect(payload.subject).toContain('1,500.00 THB');
+    expect(payload.html).toContain('New withdrawal request');
+    expect(deliveryModel.updateOne).toHaveBeenCalledWith(
+      { idempotency_key: 'ops.withdrawal.requested:email:withdrawal-1' },
+      expect.objectContaining({
+        $set: expect.objectContaining({
+          status: 'sent',
+          provider_message_id: 'msg-ops-1',
+        }),
+      }),
+    );
+  });
+
+  it('claims the ledger row BEFORE calling the provider, so a crash cannot double-send', async () => {
+    const { service, deliveryModel, emailService } = await buildHarness();
+    const order: string[] = [];
+    deliveryModel.create.mockImplementation(() => {
+      order.push('claim');
+      return Promise.resolve([{}]);
+    });
+    emailService.sendEmail.mockImplementation(() => {
+      order.push('send');
+      return Promise.resolve({ providerMessageId: 'msg-ops-2' });
+    });
+
+    await service.dispatch({
+      event: 'ops.withdrawal.requested',
+      occurrenceId: 'withdrawal-2',
+    });
+
+    expect(order).toEqual(['claim', 'send']);
+  });
+
+  it('skips a duplicate occurrence without sending twice', async () => {
+    const { service, emailService, deliveryModel } = await buildHarness();
+    deliveryModel.create.mockRejectedValueOnce({ code: 11000 });
+
+    const result = await service.dispatch({
+      event: 'ops.withdrawal.requested',
+      occurrenceId: 'withdrawal-3',
+    });
+
+    expect(result.status).toBe('skipped_duplicate');
+    expect(emailService.sendEmail).not.toHaveBeenCalled();
+  });
+
+  it('records batch_size on the ledger for batched alerts', async () => {
+    const { service, deliveryModel } = await buildHarness();
+
+    await service.dispatch({
+      event: 'ops.offers.pending_review_batch',
+      occurrenceId: 'batch-digest-1',
+      vars: { count: '12' },
+      batchSize: 12,
+    });
+
+    expect(deliveryModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({ batch_size: 12, status: 'claimed' }),
+    );
+  });
+
+  it('omits batch_size entirely for single-subject alerts', async () => {
+    const { service, deliveryModel } = await buildHarness();
+
+    await service.dispatch({
+      event: 'ops.withdrawal.requested',
+      occurrenceId: 'withdrawal-4',
+    });
+
+    expect(deliveryModel.create.mock.calls[0][0]).not.toHaveProperty(
+      'batch_size',
+    );
+  });
+
+  describe('never throws, because every caller is a money path', () => {
+    it('resolves to failed when the transport rejects, and marks the row failed', async () => {
+      const { service, emailService, deliveryModel } = await buildHarness();
+      emailService.sendEmail.mockRejectedValueOnce(
+        new Error('provider unavailable'),
+      );
+
+      const result = await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-5',
+      });
+
+      expect(result.status).toBe('failed');
+      // The claim is retained on purpose: re-alerting is worse than losing one.
+      expect(deliveryModel.updateOne).toHaveBeenCalledWith(
+        { idempotency_key: 'ops.withdrawal.requested:email:withdrawal-5' },
+        { $set: { status: 'failed' } },
+      );
+    });
+
+    it('resolves to failed when the ledger write itself explodes', async () => {
+      const { service, deliveryModel, emailService } = await buildHarness();
+      // A non-duplicate mongo error must not be mistaken for a duplicate and
+      // must not propagate into the withdrawal transaction that called us.
+      deliveryModel.create.mockRejectedValueOnce(new Error('mongo down'));
+
+      const result = await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-6',
+      });
+
+      expect(result.status).toBe('failed');
+      expect(emailService.sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('resolves to failed when rendering explodes, without leaving the row claimed-only', async () => {
+      const { service, deliveryModel } = await buildHarness();
+      const branded = { renderOpsAlert: jest.fn() };
+      // Reach into the constructed service to fail the render step specifically:
+      // it happens after the claim, so the row must end up `failed`, not stuck.
+      Object.assign(service as unknown as Record<string, unknown>, {
+        branded,
+      });
+      branded.renderOpsAlert.mockRejectedValueOnce(new Error('render broke'));
+
+      const result = await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-6b',
+      });
+
+      expect(result.status).toBe('failed');
+      expect(deliveryModel.updateOne).toHaveBeenCalledWith(
+        { idempotency_key: 'ops.withdrawal.requested:email:withdrawal-6b' },
+        { $set: { status: 'failed' } },
+      );
+    });
+  });
+
+  describe('recipient configuration', () => {
+    it.each([
+      ['unset', undefined],
+      ['blank', '   '],
+      ['not an address', 'info'],
+      [
+        'a comma-separated list Resend would reject as one `to`',
+        'a@b.co,c@d.co',
+      ],
+    ])('skips when OPS_ALERT_EMAIL is %s', async (_label, recipient) => {
+      const { service, emailService, deliveryModel } = await buildHarness({
+        recipient,
+      });
+
+      const result = await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId: 'withdrawal-7',
+      });
+
+      expect(result.status).toBe('skipped_not_configured');
+      expect(emailService.sendEmail).not.toHaveBeenCalled();
+      // No ledger row either: nothing was attempted, so nothing is claimed and a
+      // later run with a fixed mailbox can still deliver this occurrence.
+      expect(deliveryModel.create).not.toHaveBeenCalled();
+    });
+  });
+
+  it('refuses to send without an occurrenceId, since there would be no fence', async () => {
+    const { service, emailService } = await buildHarness();
+
+    const result = await service.dispatch({
+      event: 'ops.withdrawal.requested',
+      occurrenceId: '   ',
+    });
+
+    expect(result.status).toBe('failed');
+    expect(emailService.sendEmail).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The structural reason this service exists rather than a flag on
+   * NotificationService: it must be impossible to aim an ops alert at a member.
+   *
+   * `OpsAlertInput` has no `userId` field, so the type blocks it at compile time;
+   * `ops-alert.module.spec.ts` proves the module cannot even resolve the `User`
+   * model. This asserts the runtime half — the recipient comes only from config,
+   * so no per-call value can redirect it.
+   */
+  it('always addresses the configured mailbox, never a per-call recipient', async () => {
+    const { service, emailService } = await buildHarness();
+
+    for (const occurrenceId of ['withdrawal-8a', 'withdrawal-8b']) {
+      await service.dispatch({
+        event: 'ops.withdrawal.requested',
+        occurrenceId,
+        vars: { amount: '1', currency: 'THB', userRef: '439011' },
+      });
+    }
+
+    const recipients = emailService.sendEmail.mock.calls.map(
+      (call: [{ to: string }]) => call[0].to,
+    );
+    expect(recipients).toEqual([OPS_MAILBOX, OPS_MAILBOX]);
+  });
+
+  it('renders no member opt-out instruction into an internal alert', async () => {
+    const { service, emailService } = await buildHarness();
+
+    await service.dispatch({
+      event: 'ops.withdrawal.requested',
+      occurrenceId: 'withdrawal-9',
+    });
+
+    const { html, text } = emailService.sendEmail.mock.calls[0][0];
+    for (const body of [html, text]) {
+      expect(body).not.toMatch(/account settings/i);
+      expect(body).not.toMatch(/turn them off/i);
+    }
+    expect(text).toContain('automated internal GoGoCash operations alert');
+  });
+});

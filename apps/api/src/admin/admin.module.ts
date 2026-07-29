@@ -55,6 +55,7 @@ import { CommissionManagementService } from './commission-management/commission-
 import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fee-coupons.controller';
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons/withdraw-fee-coupons.service';
 import { AdminActivityModule } from './activity/admin-activity.module';
+import { AdminNotificationModule } from './notifications/admin-notification.module';
 import {
   WithdrawFeeCoupon,
   WithdrawFeeCouponSchema,
@@ -184,6 +185,7 @@ import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
 import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 import { NotificationModule } from 'src/notification/notification.module';
+import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 
 @Module({
   imports: [
@@ -209,6 +211,7 @@ import { NotificationModule } from 'src/notification/notification.module';
     // fails at bootstrap with UnknownDependenciesException on WithdrawService
     // (index 16, NotificationService), which took the staging api down.
     NotificationModule,
+    OpsAlertModule,
     MongooseModule.forFeature([
       { name: UserAdmin.name, schema: UserAdminSchema },
       { name: AdminToken.name, schema: AdminTokenSchema },
@@ -272,6 +275,7 @@ import { NotificationModule } from 'src/notification/notification.module';
       signOptions: { expiresIn: '7d' },
     }),
     AdminActivityModule,
+    AdminNotificationModule,
   ],
   controllers: [
     AdminController,

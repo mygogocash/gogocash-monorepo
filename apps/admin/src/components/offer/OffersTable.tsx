@@ -14,15 +14,8 @@ import { apiClient } from "@/lib/api";
 import { appLinks } from "@/lib/appLinks";
 import { isUpsizeActiveNow } from "@/lib/upsizeStatus";
 import { fetchOffersList, offersListQueryKey } from "@/lib/query/offersQueries";
-import {
-  Offer,
-  OfferRequestForm,
-  OffersQuery,
-} from "@/types/api";
-import {
-  emptyOfferRequestForm,
-  offerToEditForm,
-} from "@/lib/offerEditForm";
+import { Offer, OfferRequestForm, OffersQuery } from "@/types/api";
+import { emptyOfferRequestForm, offerToEditForm } from "@/lib/offerEditForm";
 import { pathImage } from "@/utils/helper";
 import { resolveAdminOfferLogoPath } from "@/lib/offerDisplay";
 import { getOfferAvailabilityDisplay } from "@/lib/offerAvailabilityDisplay";
@@ -322,10 +315,16 @@ export default function OffersTable({
                   <option value="" disabled hidden>
                     {updateListMutation.isPending ? "Syncing…" : "New Brand"}
                   </option>
-                  <option value="create" className="bg-white text-gray-800">
+                  <option
+                    value="create"
+                    className="bg-white text-gray-800 dark:bg-gray-900 dark:text-white/90"
+                  >
                     Create brand
                   </option>
-                  <option value="sync" className="bg-white text-gray-800">
+                  <option
+                    value="sync"
+                    className="bg-white text-gray-800 dark:bg-gray-900 dark:text-white/90"
+                  >
                     Sync brand list
                   </option>
                 </select>
@@ -470,7 +469,9 @@ export default function OffersTable({
                   </thead>
                   <tbody className="divide-y divide-gray-200 bg-white dark:divide-gray-700 dark:bg-gray-900">
                     {offers.map((offer, index) => {
-                      const logoDesktopSrc = pathImage(resolveAdminOfferLogoPath(offer));
+                      const logoDesktopSrc = pathImage(
+                        resolveAdminOfferLogoPath(offer),
+                      );
                       const availability = getOfferAvailabilityDisplay(offer);
                       const has = (s: string) =>
                         typeof s === "string" && s.length > 0;

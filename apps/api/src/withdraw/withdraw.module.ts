@@ -7,6 +7,7 @@ import { CacheModule } from '@nestjs/cache-manager';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { EmailModule } from 'src/email/email.module';
 import { NotificationModule } from 'src/notification/notification.module';
+import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { InvolveModule } from 'src/involve/involve.module';
 import { OptimiseModule } from 'src/optimise/optimise.module';
 import { AccesstradeModule } from 'src/accesstrade/accesstrade.module';
@@ -71,6 +72,7 @@ import { QuestProvisionalScoreReconciliationService } from './quest-provisional-
     AdminActivityModule,
     EmailModule,
     NotificationModule,
+    OpsAlertModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },

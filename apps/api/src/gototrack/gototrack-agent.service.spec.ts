@@ -4,7 +4,7 @@ import type { GototrackService } from './gototrack.service';
 const TEST_USER_ID = '507f1f77bcf86cd799439011';
 
 function makeAgentService(gototrackService: Partial<GototrackService>) {
-  const analytics = { capture: jest.fn() };
+  const analytics = { capture: jest.fn().mockResolvedValue(undefined) };
   const service = new GototrackAgentService(
     gototrackService as GototrackService,
     analytics as never,

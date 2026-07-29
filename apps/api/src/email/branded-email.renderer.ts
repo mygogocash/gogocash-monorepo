@@ -14,6 +14,7 @@ import {
   NotificationEmail,
   type NotificationCategoryTag,
 } from './templates/notification-email';
+import { OpsAlertEmail } from './templates/ops-alert-email';
 import { OtpEmail, LoginOtpEmail } from './templates/otp-emails';
 import type { EmailLocale } from './theme';
 
@@ -64,6 +65,22 @@ export class BrandedEmailRenderer {
   }): Promise<string> {
     return renderEmailHtml(
       createElement(NotificationEmail, { logoUrl: this.logoUrl, ...opts }),
+    );
+  }
+
+  /**
+   * Internal operations alert (graphite admin variant, no member opt-out line).
+   * Kept distinct from `renderNotification` because that template hardcodes a
+   * "turn these off in Account settings" line that makes no sense in an email to
+   * an ops mailbox.
+   */
+  renderOpsAlert(opts: {
+    subject: string;
+    lines: readonly string[];
+    tag: string;
+  }): Promise<string> {
+    return renderEmailHtml(
+      createElement(OpsAlertEmail, { logoUrl: this.logoUrl, ...opts }),
     );
   }
 

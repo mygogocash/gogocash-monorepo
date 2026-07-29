@@ -47,7 +47,7 @@ describe('UserService account deletion', () => {
       .fn()
       .mockResolvedValue({ deletedCount: 0 });
     deleteFirebaseUser = jest.fn().mockResolvedValue(undefined);
-    analytics = { capture: jest.fn() };
+    analytics = { capture: jest.fn().mockResolvedValue(undefined) };
     posthogPersonDeletion = {
       enqueueDeletion: jest.fn().mockResolvedValue({ status: 'pending' }),
     };

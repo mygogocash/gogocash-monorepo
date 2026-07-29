@@ -9,7 +9,7 @@ import {
   affiliateNetworkName,
   resolveAffiliateNetworkIdForOffer,
 } from "@/data/affiliateNetworks";
-import type { PendingOfferRow } from "@/data/mockPendingOffers";
+import type { PendingOfferRow } from "@/types/pendingOffer";
 import type { Offer } from "@/types/api";
 import { pathImage } from "@/utils/helper";
 import { hasNonEmptyString, OFFER_REVIEW_MEDIA_SIZES } from "./offerMedia";
@@ -25,13 +25,15 @@ const PENDING_OFFER_JUMP_LINKS = [
 
 const PENDING_OFFER_SCROLL_CLASS = "scroll-mt-24";
 
-export function displayAffiliatePartner(offer: Offer): string {
+// Both were exported for the notification bell, which now renders from the
+// server-formatted `AdminNotificationItem` instead. Local-only again.
+function displayAffiliatePartner(offer: Offer): string {
   const raw = offer.affiliate_partner?.trim();
   if (raw) return raw;
   return affiliateNetworkName(resolveAffiliateNetworkIdForOffer(offer));
 }
 
-export function formatSubmitted(iso: string): string {
+function formatSubmitted(iso: string): string {
   return formatDateTime(iso, { seconds: false, fallback: iso });
 }
 
@@ -145,6 +147,8 @@ function PendingOfferDetailBody({ offer }: { offer: PendingOfferRow }) {
             <span className="text-xs text-gray-500 dark:text-gray-400">
               Main logo
             </span>
+            {/* dark-ok: merchant logos are commonly dark ink on transparency,
+                so the plate behind them stays white in both themes. */}
             <div className="h-20 w-20 overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-700">
               {offer.logo ? (
                 <RemoteOrBlobImage
@@ -176,6 +180,7 @@ function PendingOfferDetailBody({ offer }: { offer: PendingOfferRow }) {
               <span className="text-xs text-gray-500 dark:text-gray-400">
                 {label}
               </span>
+              {/* dark-ok: same white plate rationale as the main logo above. */}
               <div className="h-20 w-20 overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-700">
                 {hasNonEmptyString(src) ? (
                   <RemoteOrBlobImage

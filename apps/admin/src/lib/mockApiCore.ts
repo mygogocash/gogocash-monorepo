@@ -26,7 +26,7 @@ import {
   isValidDeeplinkStoreId,
   resolveDeeplinkStoreId,
 } from "@/data/deeplinkStores";
-import { COUNTRY_FILTER_TO_CODES } from "@/data/mockPendingOffers";
+import { COUNTRY_FILTER_TO_CODES } from "@/lib/offerCountryFilter";
 import {
   AFFILIATE_NETWORKS,
   affiliateNetworkIdForOfferId,
@@ -293,7 +293,9 @@ function tryMockPartnersRequest(input: MockApiInput): MockApiResult | null {
       partner_key?: string;
       display_name?: string;
     };
-    const key = String(patch.partner_key ?? "").trim().toLowerCase();
+    const key = String(patch.partner_key ?? "")
+      .trim()
+      .toLowerCase();
     if (!key) return jsonErr(400, { message: "partner_key required" });
     if (mockPartners.some((p) => p.partner_key === key)) {
       return jsonErr(409, { message: `Partner "${key}" already exists.` });
@@ -346,9 +348,7 @@ function tryMockPartnersRequest(input: MockApiInput): MockApiResult | null {
 
     // GET /admin/partners/:key/credentials
     if (m === "GET" && p3 === "credentials" && path.length === 4) {
-      return ok(
-        mockPartnerCredentials.filter((c) => c.partner_key === p2),
-      );
+      return ok(mockPartnerCredentials.filter((c) => c.partner_key === p2));
     }
 
     // POST /admin/partners/:key/credentials
@@ -356,8 +356,7 @@ function tryMockPartnersRequest(input: MockApiInput): MockApiResult | null {
       const env =
         (body as { env?: string })?.env === "live" ? "live" : "sandbox";
       const activeCount = mockPartnerCredentials.filter(
-        (c) =>
-          c.partner_key === p2 && c.env === env && c.status === "active",
+        (c) => c.partner_key === p2 && c.env === env && c.status === "active",
       ).length;
       if (activeCount >= 2) {
         return jsonErr(409, {
@@ -369,12 +368,7 @@ function tryMockPartnersRequest(input: MockApiInput): MockApiResult | null {
     }
 
     // POST /admin/partners/:key/credentials/:id/revoke
-    if (
-      m === "POST" &&
-      p3 === "credentials" &&
-      p4 &&
-      path[5] === "revoke"
-    ) {
+    if (m === "POST" && p3 === "credentials" && p4 && path[5] === "revoke") {
       const cred = mockPartnerCredentials.find(
         (c) => c.partner_key === p2 && c.credential_id === p4,
       );
@@ -836,6 +830,102 @@ type MockPolicyCategory = (typeof mockCategories)[number] & {
   revision?: number;
 };
 const createdCategories: MockPolicyCategory[] = [];
+
+/**
+ * Read state for the mock notification inbox. Module-level (not per-session) on
+ * purpose: the real API shares read state across all admins, and local dev should
+ * reproduce that rather than a more convenient per-tab behaviour.
+ */
+const mockReadNotificationKeys = new Set<string>();
+
+/**
+ * Offers the mock catalogue presents as awaiting review. `mockOffers` generates
+ * everything as approved, so without this the offers half of the bell would always
+ * be empty in mock mode. Fabricating rows is the documented purpose of `/api/mock`
+ * — it is only reachable when `NEXT_PUBLIC_API_URL` is unset, and the admin carries
+ * an "ALL DATA IS MOCK" banner in that mode. NOT the same as the fixtures deleted
+ * from the bell itself, which rendered in production.
+ */
+const MOCK_PENDING_REVIEW_OFFER_COUNT = 2;
+
+/**
+ * Derives the notification inbox the way the real service does — pending
+ * withdrawals plus pending-review offers, merged newest-first — so local dev
+ * exercises the real code shape instead of a bespoke payload.
+ */
+function buildMockAdminNotificationInbox(
+  filter: "unread" | "all",
+  limit: number,
+) {
+  const BUCKET = 50;
+  const safeLimit =
+    Number.isFinite(limit) && limit > 0 ? Math.min(limit, 100) : 50;
+
+  const pendingWithdrawals = mockWithdraws
+    .filter((w) => w.status === "pending")
+    .slice(0, BUCKET);
+  const pendingOffers = mockOffers.slice(0, MOCK_PENDING_REVIEW_OFFER_COUNT);
+
+  const iso = (value: unknown): string => {
+    const date = value instanceof Date ? value : new Date(String(value ?? ""));
+    return Number.isNaN(date.getTime())
+      ? new Date(0).toISOString()
+      : date.toISOString();
+  };
+
+  const items = [
+    ...pendingWithdrawals.map((w) => {
+      const entityId = String(w._id);
+      const amount = Number(w.amount_net ?? Number.NaN);
+      const currency = String(w.currency ?? "").trim();
+      return {
+        key: `w:${entityId}`,
+        kind: "withdrawal_pending" as const,
+        entityId,
+        title: "New withdrawal request",
+        primary:
+          (typeof w.user_id === "object" && w.user_id
+            ? String((w.user_id as { username?: string }).username ?? "")
+            : "") || "Unknown member",
+        secondary: Number.isFinite(amount)
+          ? `${amount.toLocaleString("en-US", { maximumFractionDigits: 2 })}${currency ? ` ${currency}` : ""}`
+          : "Amount unavailable",
+        occurredAt: iso(w.createdAt),
+        href: "/withdraw",
+        read: mockReadNotificationKeys.has(`w:${entityId}`),
+      };
+    }),
+    ...pendingOffers.map((o) => {
+      const entityId = String(o._id);
+      return {
+        key: `o:${entityId}`,
+        kind: "offer_pending_review" as const,
+        entityId,
+        title: "New brand pending review",
+        primary:
+          String(
+            (o as { offer_name_display?: string }).offer_name_display ?? "",
+          ).trim() ||
+          String((o as { offer_name?: string }).offer_name ?? "").trim() ||
+          "Untitled offer",
+        secondary:
+          String((o as { source?: string }).source ?? "").trim() ||
+          "unknown source",
+        occurredAt: iso((o as { createdAt?: unknown }).createdAt),
+        href: `/brands/pending/${entityId}`,
+        read: mockReadNotificationKeys.has(`o:${entityId}`),
+      };
+    }),
+  ].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+
+  const unreadCount = items.filter((i) => !i.read).length;
+  const visible = filter === "unread" ? items.filter((i) => !i.read) : items;
+  return {
+    items: visible.slice(0, safeLimit),
+    unreadCount,
+    hasMore: pendingWithdrawals.length >= BUCKET || visible.length > safeLimit,
+  };
+}
 const policyAggregateCommands = new Map<
   string,
   { signature: string; response: Record<string, unknown> }
@@ -1737,6 +1827,22 @@ function handleMockGET(
     return offer ? ok(offer) : jsonErr(404, { message: "Not found" });
   }
 
+  // Admin notification inbox, derived from the same sources the real API uses.
+  if (
+    joined === "admin/notifications" ||
+    joined === "admin/notifications/unread-count"
+  ) {
+    const inbox = buildMockAdminNotificationInbox(
+      searchParams.get("filter") === "all" ? "all" : "unread",
+      Number(searchParams.get("limit") ?? 50),
+    );
+    return ok(
+      joined === "admin/notifications"
+        ? inbox
+        : { unreadCount: inbox.unreadCount, hasMore: inbox.hasMore },
+    );
+  }
+
   if (joined === "admin/withdraw-all") {
     let filtered = mockWithdraws;
     if (search) {
@@ -1931,6 +2037,34 @@ async function handleMockPOST(
   body: unknown,
 ): Promise<MockApiResult> {
   const specificPageBanner = resolveMockSpecificPageBanner(path, joined);
+
+  // Notification inbox read-state. Shared across admins, exactly as the real API
+  // behaves, so a module-level Set is the correct model rather than per-session.
+  if (joined === "admin/notifications/read") {
+    const b = body as { keys?: unknown } | null;
+    const keys = Array.isArray(b?.keys) ? b.keys : [];
+    let marked = 0;
+    for (const key of keys) {
+      if (typeof key !== "string") continue;
+      if (!/^[wo]:[0-9a-zA-Z_-]{1,64}$/.test(key)) continue;
+      if (!mockReadNotificationKeys.has(key)) {
+        mockReadNotificationKeys.add(key);
+        marked += 1;
+      }
+    }
+    return ok({ marked });
+  }
+  if (joined === "admin/notifications/read-all") {
+    const { items } = buildMockAdminNotificationInbox("unread", 200);
+    let marked = 0;
+    for (const item of items) {
+      if (!mockReadNotificationKeys.has(item.key)) {
+        mockReadNotificationKeys.add(item.key);
+        marked += 1;
+      }
+    }
+    return ok({ marked });
+  }
   // Mirrors POST /admin/create-category (PolicyTable's "New category" flow).
   if (joined === "admin/create-category") {
     const b = body as { data?: { name?: string }; name?: string } | null;
@@ -3407,8 +3541,7 @@ async function handleMockPATCH(
       });
     }
 
-    quest.start_date =
-      mockBodyField(body, "start_date") || quest.start_date;
+    quest.start_date = mockBodyField(body, "start_date") || quest.start_date;
     quest.end_date = mockBodyField(body, "end_date") || quest.end_date;
     quest.facebook_page = mockBodyField(body, "facebook_page");
     quest.facebook_post = mockBodyField(body, "facebook_post");
@@ -4086,6 +4219,12 @@ function requiredWritePermission(
   }
 
   // Withdrawals: PII edits, deletes, contact-OTP, payouts.
+  // Notification inbox read-state. Shared across admins, so it is a real
+  // mutation — but it clears a queue, it does not manage admin users. Without
+  // this the fail-closed `admin` rule below would demand "adminUsers:manage",
+  // over-restricting a route the API itself gates at `support`.
+  if (p0 === "admin" && p1 === "notifications") return "withdraw:manage";
+
   if (p0 === "withdraw") return "withdraw:manage";
 
   // End-user data & lifecycle (incl. credit score, membership, subscription,

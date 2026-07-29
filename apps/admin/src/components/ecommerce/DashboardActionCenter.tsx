@@ -7,19 +7,9 @@ import {
   DASHBOARD_INSIGHTS_QUERY_KEY,
   fetchDashboardInsights,
 } from "@/lib/query/dashboardQueries";
-import type { DashboardAlert, DashboardInsightRangeValue } from "@/types/api";
+import type { DashboardInsightRangeValue } from "@/types/api";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-
-function severityStyles(severity: DashboardAlert["severity"]): string {
-  switch (severity) {
-    case "high":
-      return "border-error-200 bg-error-50 text-error-800";
-    case "medium":
-      return "border-warning-200 bg-warning-50 text-warning-800";
-    default:
-      return "border-gray-200 bg-gray-50 text-gray-800";
-  }
-}
+import { dashboardAlertSeverityClass } from "@/lib/dashboardAlertSeverity";
 
 export function DashboardActionCenter({
   range = "30d",
@@ -34,7 +24,7 @@ export function DashboardActionCenter({
 
   if (isLoading) {
     return (
-      <div className="h-24 animate-pulse rounded-2xl border border-gray-200 bg-white" />
+      <div className="h-24 animate-pulse rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]" />
     );
   }
 
@@ -42,7 +32,7 @@ export function DashboardActionCenter({
     return (
       <p
         role="alert"
-        className="border-error-200 bg-error-50 text-error-800 rounded-xl border px-4 py-3 text-sm"
+        className="border-error-200 bg-error-50 text-error-800 dark:border-error-800 dark:bg-error-950/30 dark:text-error-200 rounded-xl border px-4 py-3 text-sm"
       >
         {getApiErrorMessage(error, "Could not load operational alerts.")}
       </p>
@@ -50,23 +40,23 @@ export function DashboardActionCenter({
   }
 
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6">
+    <div className="rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-semibold tracking-tight text-gray-900 sm:text-2xl">
+          <h2 className="text-xl font-semibold tracking-tight text-gray-900 sm:text-2xl dark:text-white">
             Action center
           </h2>
-          <p className="mt-1 text-sm text-gray-500">
+          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
             Conservative alerts backed by current database evidence.
           </p>
         </div>
-        <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-700">
+        <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-700 dark:bg-gray-800 dark:text-gray-300">
           {data.alerts.length} active
         </span>
       </div>
 
       {data.alerts.length === 0 ? (
-        <p className="border-success-200 bg-success-50 text-success-800 mt-4 rounded-xl border px-4 py-3 text-sm">
+        <p className="border-success-200 bg-success-50 text-success-800 dark:border-success-800 dark:bg-success-950/30 dark:text-success-200 mt-4 rounded-xl border px-4 py-3 text-sm">
           No threshold-based action is required for this window.
         </p>
       ) : (
@@ -75,7 +65,7 @@ export function DashboardActionCenter({
             <li key={alert.id}>
               <Link
                 href={alert.href}
-                className={`flex h-full items-start justify-between gap-3 rounded-xl border p-4 transition-opacity hover:opacity-90 ${severityStyles(alert.severity)}`}
+                className={`flex h-full items-start justify-between gap-3 rounded-xl border p-4 transition-opacity hover:opacity-90 ${dashboardAlertSeverityClass(alert.severity)}`}
               >
                 <div className="min-w-0">
                   <p className="text-xs font-semibold tracking-wide uppercase">

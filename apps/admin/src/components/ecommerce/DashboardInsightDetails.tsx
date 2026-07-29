@@ -28,9 +28,13 @@ function Panel({
   children: ReactNode;
 }) {
   return (
-    <section className="min-w-0 rounded-2xl border border-gray-200 bg-white p-5 sm:p-6">
-      <h3 className="text-lg font-semibold text-gray-900">{title}</h3>
-      <p className="mt-1 text-sm text-gray-500">{description}</p>
+    <section className="min-w-0 rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
+      <h3 className="text-lg font-semibold text-gray-900 dark:text-white/90">
+        {title}
+      </h3>
+      <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        {description}
+      </p>
       <div className="mt-4">{children}</div>
     </section>
   );
@@ -38,9 +42,11 @@ function Panel({
 
 function Metric({ label, value }: { label: string; value: ReactNode }) {
   return (
-    <div className="rounded-xl bg-gray-50 p-3">
-      <dt className="text-xs font-medium text-gray-500">{label}</dt>
-      <dd className="mt-1 text-base font-semibold text-gray-900 tabular-nums">
+    <div className="rounded-xl bg-gray-50 p-3 dark:bg-white/[0.04]">
+      <dt className="text-xs font-medium text-gray-500 dark:text-gray-400">
+        {label}
+      </dt>
+      <dd className="mt-1 text-base font-semibold text-gray-900 tabular-nums dark:text-white">
         {value}
       </dd>
     </div>
@@ -49,7 +55,7 @@ function Metric({ label, value }: { label: string; value: ReactNode }) {
 
 function EmptyUpgrade({ children }: { children: ReactNode }) {
   return (
-    <p className="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-600">
+    <p className="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-600 dark:border-gray-800 dark:bg-white/[0.04] dark:text-gray-400">
       {children}
     </p>
   );
@@ -69,11 +75,13 @@ function RankedList({
           key={row.key}
           className="flex items-center justify-between gap-3 text-sm"
         >
-          <span className="min-w-0 truncate text-gray-700">
-            <span className="mr-2 text-xs text-gray-400">{index + 1}</span>
+          <span className="min-w-0 truncate text-gray-700 dark:text-gray-300">
+            <span className="mr-2 text-xs text-gray-400 dark:text-gray-500">
+              {index + 1}
+            </span>
             {row.label}
           </span>
-          <span className="shrink-0 font-semibold text-gray-900 tabular-nums">
+          <span className="shrink-0 font-semibold text-gray-900 tabular-nums dark:text-white">
             {row.value}
           </span>
         </li>
@@ -99,7 +107,7 @@ export function DashboardInsightDetails({
         {[1, 2, 3, 4].map((key) => (
           <div
             key={key}
-            className="h-64 animate-pulse rounded-2xl border border-gray-200 bg-white"
+            className="h-64 animate-pulse rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]"
           />
         ))}
       </div>
@@ -110,7 +118,7 @@ export function DashboardInsightDetails({
     return (
       <p
         role="alert"
-        className="border-error-200 bg-error-50 text-error-800 rounded-xl border px-4 py-3 text-sm"
+        className="border-error-200 bg-error-50 text-error-800 dark:border-error-800 dark:bg-error-950/30 dark:text-error-200 rounded-xl border px-4 py-3 text-sm"
       >
         {getApiErrorMessage(
           error,
@@ -157,7 +165,7 @@ export function DashboardInsightDetails({
               </dl>
               <div className="mt-5 grid gap-5 sm:grid-cols-2">
                 <div>
-                  <h4 className="mb-2 text-sm font-semibold text-gray-800">
+                  <h4 className="mb-2 text-sm font-semibold text-gray-800 dark:text-white/90">
                     Sign-in providers
                   </h4>
                   <RankedList
@@ -169,7 +177,7 @@ export function DashboardInsightDetails({
                   />
                 </div>
                 <div>
-                  <h4 className="mb-2 text-sm font-semibold text-gray-800">
+                  <h4 className="mb-2 text-sm font-semibold text-gray-800 dark:text-white/90">
                     Countries
                   </h4>
                   <RankedList
@@ -221,7 +229,7 @@ export function DashboardInsightDetails({
           </dl>
           <div className="mt-5 grid gap-5 sm:grid-cols-2">
             <div>
-              <h4 className="mb-2 text-sm font-semibold text-gray-800">
+              <h4 className="mb-2 text-sm font-semibold text-gray-800 dark:text-white/90">
                 Conversion status
               </h4>
               <RankedList
@@ -233,7 +241,7 @@ export function DashboardInsightDetails({
               />
             </div>
             <div>
-              <h4 className="mb-2 text-sm font-semibold text-gray-800">
+              <h4 className="mb-2 text-sm font-semibold text-gray-800 dark:text-white/90">
                 Currency mix
               </h4>
               {data.currencyBreakdown ? (
@@ -287,7 +295,7 @@ export function DashboardInsightDetails({
               </dl>
               <div className="mt-5 grid gap-5 sm:grid-cols-2">
                 <div>
-                  <h4 className="mb-2 text-sm font-semibold text-gray-800">
+                  <h4 className="mb-2 text-sm font-semibold text-gray-800 dark:text-white/90">
                     Most clicked
                   </h4>
                   <RankedList
@@ -299,7 +307,7 @@ export function DashboardInsightDetails({
                   />
                 </div>
                 <div>
-                  <h4 className="mb-2 text-sm font-semibold text-gray-800">
+                  <h4 className="mb-2 text-sm font-semibold text-gray-800 dark:text-white/90">
                     Most favorited
                   </h4>
                   <RankedList
@@ -352,7 +360,7 @@ export function DashboardInsightDetails({
                   value={queue.pendingAgeBuckets.over48h.toLocaleString()}
                 />
               </dl>
-              <p className="mt-4 text-sm text-gray-600">
+              <p className="mt-4 text-sm text-gray-600 dark:text-gray-400">
                 Pending gross:{" "}
                 <strong>{money(queue.pendingGross, data.currency)}</strong>
                 {queue.oldestPendingAt
@@ -366,18 +374,18 @@ export function DashboardInsightDetails({
             </EmptyUpgrade>
           )}
           {quality ? (
-            <div className="mt-4 rounded-xl border border-gray-200 p-4">
-              <p className="text-sm font-semibold text-gray-900">
+            <div className="mt-4 rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+              <p className="text-sm font-semibold text-gray-900 dark:text-white">
                 Data confidence: {quality.level}
               </p>
               {quality.notices.length > 0 ? (
-                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-600">
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-600 dark:text-gray-400">
                   {quality.notices.map((notice) => (
                     <li key={notice}>{notice}</li>
                   ))}
                 </ul>
               ) : (
-                <p className="mt-1 text-sm text-gray-600">
+                <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
                   No quality caveats triggered for this window.
                 </p>
               )}
@@ -387,7 +395,7 @@ export function DashboardInsightDetails({
       </div>
 
       <section className="min-w-0" aria-label="Quest analytics">
-        <h3 className="mb-4 text-xl font-semibold tracking-tight text-gray-900 sm:text-2xl">
+        <h3 className="mb-4 text-xl font-semibold tracking-tight text-gray-900 sm:text-2xl dark:text-white">
           Quest schedule
         </h3>
         <DashboardQuestAnalyticsSection
@@ -398,11 +406,11 @@ export function DashboardInsightDetails({
       </section>
 
       {!data.availability.commissionHealth.available ? (
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <p className="text-sm font-semibold text-gray-900">
+        <div className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]">
+          <p className="text-sm font-semibold text-gray-900 dark:text-white/90">
             Commission analytics unavailable
           </p>
-          <p className="mt-1 text-sm text-gray-500">
+          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
             {data.availability.commissionHealth.reason}
           </p>
         </div>

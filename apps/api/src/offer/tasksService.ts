@@ -4,6 +4,7 @@ import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { OfferService } from './offer.service';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
 import { syncEnabledAffiliateProviders } from 'src/affiliate/affiliate-sync.util';
+import { OfferPendingReviewAlertService } from 'src/ops-alert/offer-pending-review-alert.service';
 
 @Injectable()
 export class TasksService {
@@ -12,6 +13,7 @@ export class TasksService {
   constructor(
     private readonly offerService: OfferService,
     private readonly registry: AffiliateProviderRegistry,
+    private readonly pendingReviewAlerts: OfferPendingReviewAlertService,
   ) {}
   // @Cron('45 * * * * *')
   // @Cron(CronExpression.EVERY_.10_SECONDS)
@@ -35,6 +37,11 @@ export class TasksService {
     );
     // Sync every enabled affiliate network through the seam. Error-isolated per
     // provider so one network being down never blocks the others.
-    await syncEnabledAffiliateProviders(this.registry, this.logger);
+    // One batched ops alert follows the whole run, not one per provider.
+    await syncEnabledAffiliateProviders(
+      this.registry,
+      this.logger,
+      this.pendingReviewAlerts,
+    );
   }
 }

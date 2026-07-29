@@ -27,6 +27,7 @@ import { AdminActivityService } from 'src/admin/activity/admin-activity.service'
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { InvolveService } from 'src/involve/involve.service';
 import { NotificationService } from 'src/notification/notification.service';
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { PointService } from 'src/point/point.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { thaiBanks } from 'src/utils/helper';
@@ -91,6 +92,7 @@ interface Mocks {
   involveService: { getConversionAll: jest.Mock };
   pointService: { getQuestRankListOfPoint: jest.Mock };
   notifications: { dispatch: jest.Mock };
+  opsAlerts: { dispatch: jest.Mock };
   analytics: { capture: jest.Mock };
   legacyManifestCollection: { findOne: jest.Mock; updateOne: jest.Mock };
 }
@@ -127,6 +129,9 @@ async function buildService(): Promise<Mocks> {
     appendRequired: jest.fn().mockResolvedValue(undefined),
   };
   const notifications = {
+    dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+  };
+  const opsAlerts = {
     dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
   };
   const analytics = {
@@ -181,6 +186,7 @@ async function buildService(): Promise<Mocks> {
         useValue: adminActivity,
       },
       { provide: NotificationService, useValue: notifications },
+      { provide: OpsAlertService, useValue: opsAlerts },
       { provide: AnalyticsService, useValue: analytics },
     ],
   }).compile();
@@ -203,6 +209,7 @@ async function buildService(): Promise<Mocks> {
     involveService,
     pointService,
     notifications,
+    opsAlerts,
     analytics,
     legacyManifestCollection,
   };
@@ -4271,6 +4278,276 @@ describe('WithdrawService notification dispatch', () => {
         method: 'minipay_manual',
         reference: VALID_WITHDRAW_ID,
       },
+    });
+  });
+
+  /**
+   * Ops alerts to the internal mailbox. These are R0 additions on a money path,
+   * so the assertions cover both halves: the alert fires exactly once per real
+   * request, and a broken mail transport cannot fail the withdrawal.
+   */
+  describe('ops alert on new withdrawal requests', () => {
+    it('createManualWithdrawRequest > given a persisted request > then alerts ops with a masked member ref', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+        email: 'member@gogocash.co',
+        username: 'alice',
+      });
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 100 } as never);
+      mocks.withdrawModel.create.mockResolvedValue([
+        {
+          _id: VALID_WITHDRAW_ID,
+          amount_net: 50,
+          currency: 'USDT',
+          method: 'minipay_manual',
+        },
+      ]);
+
+      await mocks.service.createManualWithdrawRequest(
+        { address: VALID_ADDRESS, amount: 50, currency: 'USDT' } as never,
+        VALID_USER_ID,
+        'ops-alert-idem-1',
+      );
+
+      expect(mocks.opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+      const alert = mocks.opsAlerts.dispatch.mock.calls[0][0];
+      expect(alert.event).toBe('ops.withdrawal.requested');
+      // The withdrawal id is the occurrence identity, so a retry cannot re-alert.
+      expect(alert.occurrenceId).toBe(VALID_WITHDRAW_ID);
+      expect(alert.vars).toMatchObject({
+        amount: '50.00',
+        currency: 'USDT',
+        method: 'minipay_manual',
+        userRef: VALID_USER_ID.slice(-6),
+      });
+      // PDPA: an ops distribution mailbox must never receive member contact data.
+      const serialised = JSON.stringify(alert);
+      expect(serialised).not.toContain('member@gogocash.co');
+      expect(serialised).not.toContain('alice');
+      expect(serialised).not.toContain(VALID_ADDRESS);
+      // The full user id is not a contact detail, but it is not needed either.
+      expect(serialised).not.toContain(VALID_USER_ID);
+    });
+
+    it('createBankTransfer > given a persisted request > then alerts ops once', async () => {
+      const userId = new Types.ObjectId(VALID_USER_ID);
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: userId,
+        username: 'alice',
+      });
+      mocks.feeRateModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          minimum_withdraw_thb: 100,
+          minimum_withdraw_usd: 5,
+          fee_withdraw_thb: 20,
+          fee_withdraw_usd: 1,
+        }),
+      });
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 1_000, netAmountTHB: 35_000 } as never);
+      jest
+        .spyOn(mocks.service, 'checkWithdrawMyCashback')
+        .mockResolvedValue({ availableTHB: 0, availableUSD: 0 } as never);
+      mocks.withdrawModel.findOne.mockReturnValue(queryResult(null));
+      const createdWithdrawId = new Types.ObjectId();
+      mocks.withdrawModel.create.mockResolvedValue([
+        { _id: createdWithdrawId, amount_net: 500, withdraw_fee_final: 1 },
+      ]);
+
+      await mocks.service.createBankTransfer(
+        {
+          account_name: 'Alice',
+          account_number: '0012345678',
+          amount_net: 500,
+          amount_total: 500,
+          bank_name: 'KBANK',
+          currency: 'USD',
+        } as never,
+        VALID_USER_ID,
+        'idem-ops-alert-bank',
+      );
+
+      expect(mocks.opsAlerts.dispatch).toHaveBeenCalledTimes(1);
+      const alert = mocks.opsAlerts.dispatch.mock.calls[0][0];
+      expect(alert.event).toBe('ops.withdrawal.requested');
+      expect(alert.occurrenceId).toBe(createdWithdrawId.toString());
+      expect(alert.vars).toMatchObject({
+        method: 'bank_transfer',
+        currency: 'USD',
+      });
+      // Bank details are the highest-sensitivity field on this path.
+      const serialised = JSON.stringify(alert);
+      for (const banned of ['0012345678', 'KBANK', 'Alice']) {
+        expect(serialised).not.toContain(banned);
+      }
+    });
+
+    it('given the balance gate rejects > then no ops alert is sent', async () => {
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+        email: 'member@gogocash.co',
+      });
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 1 } as never);
+
+      await expect(
+        mocks.service.createManualWithdrawRequest(
+          { address: VALID_ADDRESS, amount: 50, currency: 'USDT' } as never,
+          VALID_USER_ID,
+          'ops-alert-idem-2',
+        ),
+      ).rejects.toMatchObject({ status: 400 });
+
+      expect(mocks.opsAlerts.dispatch).not.toHaveBeenCalled();
+    });
+
+    /**
+     * The load-bearing R0 assertion: this is a new call on the money path, and
+     * the withdrawal must still succeed if the ops mailbox is broken.
+     */
+    it('given the ops alert reports failure > then the withdrawal still succeeds', async () => {
+      mocks.opsAlerts.dispatch.mockResolvedValue({ status: 'failed' });
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+        email: 'member@gogocash.co',
+        username: 'alice',
+      });
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 100 } as never);
+      mocks.withdrawModel.create.mockResolvedValue([
+        {
+          _id: VALID_WITHDRAW_ID,
+          amount_net: 50,
+          currency: 'USDT',
+          method: 'minipay_manual',
+        },
+      ]);
+
+      await expect(
+        mocks.service.createManualWithdrawRequest(
+          { address: VALID_ADDRESS, amount: 50, currency: 'USDT' } as never,
+          VALID_USER_ID,
+          'ops-alert-idem-3',
+        ),
+      ).resolves.toMatchObject({ success: true });
+    });
+
+    /**
+     * Analytics is fire-and-forget on the money path. A bare `void` on a
+     * rejecting promise is an unhandled rejection, and on Node 26 that terminates
+     * the process — so this asserts both that the withdrawal survives AND that no
+     * unhandled rejection escapes. Without the guard the second assertion crashes
+     * the jest worker rather than failing.
+     */
+    it('given the analytics capture rejects > then the withdrawal still succeeds and nothing crashes', async () => {
+      mocks.analytics.capture.mockRejectedValue(new Error('posthog exploded'));
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+        email: 'member@gogocash.co',
+        username: 'alice',
+      });
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 100 } as never);
+      mocks.withdrawModel.create.mockResolvedValue([
+        {
+          _id: VALID_WITHDRAW_ID,
+          amount_net: 50,
+          currency: 'USDT',
+          method: 'minipay_manual',
+        },
+      ]);
+
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => unhandled.push(reason);
+      process.on('unhandledRejection', onUnhandled);
+
+      try {
+        await expect(
+          mocks.service.createManualWithdrawRequest(
+            { address: VALID_ADDRESS, amount: 50, currency: 'USDT' } as never,
+            VALID_USER_ID,
+            'ops-alert-idem-4',
+          ),
+        ).resolves.toMatchObject({ success: true });
+
+        // Let the rejected fire-and-forget promise settle.
+        await new Promise((resolve) => setImmediate(resolve));
+        await new Promise((resolve) => setImmediate(resolve));
+      } finally {
+        process.off('unhandledRejection', onUnhandled);
+      }
+
+      expect(mocks.analytics.capture).toHaveBeenCalled();
+      expect(unhandled).toEqual([]);
+    });
+
+    it('given the analytics capture rejects on a BLOCKED withdrawal > then the 400 is preserved', async () => {
+      // The blocked path emits too, and it is reached via a thrown domain error —
+      // a stray unhandled rejection there would mask a legitimate 400.
+      mocks.analytics.capture.mockRejectedValue(new Error('posthog exploded'));
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+        email: 'member@gogocash.co',
+      });
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 1 } as never);
+
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => unhandled.push(reason);
+      process.on('unhandledRejection', onUnhandled);
+
+      try {
+        await expect(
+          mocks.service.createManualWithdrawRequest(
+            { address: VALID_ADDRESS, amount: 50, currency: 'USDT' } as never,
+            VALID_USER_ID,
+            'ops-alert-idem-5',
+          ),
+        ).rejects.toMatchObject({ status: 400 });
+        await new Promise((resolve) => setImmediate(resolve));
+        await new Promise((resolve) => setImmediate(resolve));
+      } finally {
+        process.off('unhandledRejection', onUnhandled);
+      }
+
+      expect(unhandled).toEqual([]);
+    });
+
+    it('given the ops alert rejects outright > then the withdrawal still succeeds', async () => {
+      // OpsAlertService is documented never to throw, but this asserts the call
+      // site does not depend on that promise — the `void` is the contract.
+      mocks.opsAlerts.dispatch.mockRejectedValue(new Error('mailer exploded'));
+      mocks.userModel.findOne.mockResolvedValue({
+        _id: new Types.ObjectId(VALID_USER_ID),
+        email: 'member@gogocash.co',
+        username: 'alice',
+      });
+      jest
+        .spyOn(mocks.service, 'checkWithdraw')
+        .mockResolvedValue({ netAmount: 100 } as never);
+      mocks.withdrawModel.create.mockResolvedValue([
+        {
+          _id: VALID_WITHDRAW_ID,
+          amount_net: 50,
+          currency: 'USDT',
+          method: 'minipay_manual',
+        },
+      ]);
+
+      await expect(
+        mocks.service.createManualWithdrawRequest(
+          { address: VALID_ADDRESS, amount: 50, currency: 'USDT' } as never,
+          VALID_USER_ID,
+          'ops-alert-idem-6',
+        ),
+      ).resolves.toMatchObject({ success: true });
     });
   });
 

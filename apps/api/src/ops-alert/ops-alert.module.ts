@@ -1,0 +1,47 @@
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { MongooseModule } from '@nestjs/mongoose';
+
+import { EmailModule } from 'src/email/email.module';
+import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import { OfferPendingReviewAlertService } from './offer-pending-review-alert.service';
+import { OpsAlertService } from './ops-alert.service';
+import {
+  OpsAlertDelivery,
+  OpsAlertDeliverySchema,
+} from './schemas/ops-alert-delivery.schema';
+
+/**
+ * Internal operations alerts (email to the ops mailbox).
+ *
+ * Note what this module does NOT import: no `User` model and no
+ * `NotificationPreference` model. An ops alert therefore cannot look up a member
+ * or consult anyone's opt-out row — the wiring itself makes misuse impossible
+ * rather than relying on a code review to catch it.
+ *
+ * Reuses the single Resend transport via EmailModule; there is no second mailer
+ * and no second API key.
+ */
+@Module({
+  imports: [
+    EmailModule,
+    // Required explicitly: `ConfigModule.forRoot` in app.module.ts is NOT
+    // registered with `isGlobal: true`, and EmailModule imports ConfigModule
+    // without re-exporting it. Omitting this resolves fine in unit tests that
+    // stub ConfigService but fails Nest bootstrap with
+    // UnknownDependenciesException on OpsAlertService — i.e. a failed Railway
+    // health check, not a local error.
+    ConfigModule,
+    MongooseModule.forFeature([
+      { name: OpsAlertDelivery.name, schema: OpsAlertDeliverySchema },
+      // Read-mostly: the sweep reads pending_review offers and stamps
+      // ops_alerted_at. Re-registering a model name in a feature module is the
+      // established pattern here (Withdraw is registered in both WithdrawModule
+      // and TasksModule).
+      { name: Offer.name, schema: OfferSchema },
+    ]),
+  ],
+  providers: [OpsAlertService, OfferPendingReviewAlertService],
+  exports: [OpsAlertService, OfferPendingReviewAlertService],
+})
+export class OpsAlertModule {}

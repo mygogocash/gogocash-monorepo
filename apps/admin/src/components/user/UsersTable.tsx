@@ -231,9 +231,7 @@ export default function UsersTable() {
                 Sort by
                 <SortByDropdown
                   value={filterDim}
-                  onChange={(e) =>
-                    handleDimChange(e.target.value as FilterDim)
-                  }
+                  onChange={(e) => handleDimChange(e.target.value as FilterDim)}
                   aria-label="Filter dimension"
                 >
                   {availableDims.map((dim) => (
@@ -271,7 +269,7 @@ export default function UsersTable() {
             {error}
             <button
               onClick={clearError}
-              className="ml-2 text-red-800 hover:text-red-900"
+              className="ml-2 text-red-800 hover:text-red-900 dark:text-red-300 dark:hover:text-red-200"
             >
               ×
             </button>
@@ -332,8 +330,8 @@ export default function UsersTable() {
                         <td className="px-6 py-4 whitespace-nowrap">
                           <div className="flex items-center">
                             <div className="h-10 w-10 flex-shrink-0">
-                              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300">
-                                <span className="text-sm font-medium text-gray-700">
+                              <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-gray-700">
+                                <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
                                   {user?.username &&
                                     user.username.charAt(0).toUpperCase()}
                                 </span>

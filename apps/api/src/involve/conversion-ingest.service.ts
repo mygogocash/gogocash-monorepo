@@ -262,36 +262,52 @@ export class ConversionIngestService {
           : isGuestAffSub(affSub)
             ? UNATTRIBUTED_GUEST_REASON
             : UNATTRIBUTED_LINK_REASON;
-      void this.analytics.capture(
-        'conversion_orphaned',
-        {
-          requestDistinctId: ANALYTICS_SYSTEM_DISTINCT_ID,
-          platform: 'api',
-        },
-        {
-          network: 'involve',
-          reason,
-        },
-      );
+      this.analytics
+        .capture(
+          'conversion_orphaned',
+          {
+            requestDistinctId: ANALYTICS_SYSTEM_DISTINCT_ID,
+            platform: 'api',
+          },
+          {
+            network: 'involve',
+            reason,
+          },
+        )
+        .catch((error: unknown) =>
+          this.logger.error(
+            `Analytics emit failed for conversion_orphaned: ${
+              error instanceof Error ? error.name : 'unknown error'
+            }`,
+          ),
+        );
       return;
     }
-    void this.analytics.capture(
-      'conversion_recorded',
-      { userId, platform: 'api' },
-      {
-        source: 'involve',
-        status: String(payload.conversion_status ?? 'unknown'),
-        offer_id:
-          typeof payload.offer_id === 'string' ||
-          typeof payload.offer_id === 'number'
-            ? payload.offer_id
-            : undefined,
-        amount_band: amountBand(
-          typeof payload.payout === 'number' ? payload.payout : undefined,
+    this.analytics
+      .capture(
+        'conversion_recorded',
+        { userId, platform: 'api' },
+        {
+          source: 'involve',
+          status: String(payload.conversion_status ?? 'unknown'),
+          offer_id:
+            typeof payload.offer_id === 'string' ||
+            typeof payload.offer_id === 'number'
+              ? payload.offer_id
+              : undefined,
+          amount_band: amountBand(
+            typeof payload.payout === 'number' ? payload.payout : undefined,
+          ),
+          has_user: true,
+        },
+      )
+      .catch((error: unknown) =>
+        this.logger.error(
+          `Analytics emit failed for conversion_recorded: ${
+            error instanceof Error ? error.name : 'unknown error'
+          }`,
         ),
-        has_user: true,
-      },
-    );
+      );
   }
 
   /**
@@ -311,36 +327,52 @@ export class ConversionIngestService {
         typeof payload.flag_reason === 'string' && payload.flag_reason
           ? payload.flag_reason
           : 'unresolvable_aff_sub';
-      void this.analytics.capture(
-        'conversion_orphaned',
-        {
-          requestDistinctId: ANALYTICS_SYSTEM_DISTINCT_ID,
-          platform: 'api',
-        },
-        {
-          network: String(payload.source ?? 'involve'),
-          reason,
-        },
-      );
+      this.analytics
+        .capture(
+          'conversion_orphaned',
+          {
+            requestDistinctId: ANALYTICS_SYSTEM_DISTINCT_ID,
+            platform: 'api',
+          },
+          {
+            network: String(payload.source ?? 'involve'),
+            reason,
+          },
+        )
+        .catch((error: unknown) =>
+          this.logger.error(
+            `Analytics emit failed for conversion_orphaned: ${
+              error instanceof Error ? error.name : 'unknown error'
+            }`,
+          ),
+        );
       return;
     }
-    void this.analytics.capture(
-      'conversion_recorded',
-      { userId, platform: 'api' },
-      {
-        source: String(payload.source ?? 'involve'),
-        status: String(payload.conversion_status ?? 'unknown'),
-        offer_id:
-          typeof payload.offer_id === 'string' ||
-          typeof payload.offer_id === 'number'
-            ? payload.offer_id
-            : undefined,
-        amount_band: amountBand(
-          typeof payload.payout === 'number' ? payload.payout : undefined,
+    this.analytics
+      .capture(
+        'conversion_recorded',
+        { userId, platform: 'api' },
+        {
+          source: String(payload.source ?? 'involve'),
+          status: String(payload.conversion_status ?? 'unknown'),
+          offer_id:
+            typeof payload.offer_id === 'string' ||
+            typeof payload.offer_id === 'number'
+              ? payload.offer_id
+              : undefined,
+          amount_band: amountBand(
+            typeof payload.payout === 'number' ? payload.payout : undefined,
+          ),
+          has_user: true,
+        },
+      )
+      .catch((error: unknown) =>
+        this.logger.error(
+          `Analytics emit failed for conversion_recorded: ${
+            error instanceof Error ? error.name : 'unknown error'
+          }`,
         ),
-        has_user: true,
-      },
-    );
+      );
   }
 
   async upsertConversion(

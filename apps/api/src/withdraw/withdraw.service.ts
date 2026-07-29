@@ -70,6 +70,7 @@ import type { AdminActor } from 'src/admin/activity/admin-activity.actor';
 import { WalletAdjustment } from 'src/admin/wallets/schemas/wallet-adjustment.schema';
 import { RewardList } from './schemas/rewardList.schema';
 import { NotificationService } from 'src/notification/notification.service';
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import { PointService } from 'src/point/point.service';
 import { Quest } from 'src/point/schemas/quest.schema';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
@@ -198,6 +199,11 @@ export class WithdrawService {
     @InjectConnection() private readonly connection: Connection,
     private readonly adminActivity: AdminActivityService,
     private readonly notifications: NotificationService,
+    // Required, not @Optional(): an ops alert that silently never fires is worse
+    // than a loud boot failure, because nothing anywhere would say so. Nest
+    // raising UnknownDependenciesException on a missing OpsAlertModule import is
+    // caught by `ops-alert.module.spec.ts` before it can reach a deploy.
+    private readonly opsAlerts: OpsAlertService,
     @Optional() private readonly analytics?: AnalyticsService,
   ) {}
 
@@ -214,23 +220,81 @@ export class WithdrawService {
     withdrawalId?: string;
   }): void {
     if (!this.analytics) return;
-    void this.analytics.capture(
-      'withdraw_requested',
-      { userId: input.userId, platform: 'api' },
-      {
-        withdraw_method: input.withdrawMethod,
-        amount_band: amountBand(input.amount),
-        currency: input.currency,
-        ...(input.withdrawalId
-          ? {
-              withdrawal_id_hash: hashAnalyticsId(
-                'withdrawal',
-                input.withdrawalId,
-              ),
-            }
-          : {}),
-      },
-    );
+    this.analytics
+      .capture(
+        'withdraw_requested',
+        { userId: input.userId, platform: 'api' },
+        {
+          withdraw_method: input.withdrawMethod,
+          amount_band: amountBand(input.amount),
+          currency: input.currency,
+          ...(input.withdrawalId
+            ? {
+                withdrawal_id_hash: hashAnalyticsId(
+                  'withdrawal',
+                  input.withdrawalId,
+                ),
+              }
+            : {}),
+        },
+      )
+      .catch((error: unknown) =>
+        this.logger.error(
+          `Analytics emit failed for withdraw_requested: ${
+            error instanceof Error ? error.name : 'unknown error'
+          }`,
+        ),
+      );
+  }
+
+  /**
+   * Internal ops alert for a new withdrawal request.
+   *
+   * Same discipline as `captureWithdrawRequested`: called only AFTER the
+   * reservation transaction has durably committed, never inside
+   * `session.withTransaction` (Mongo may retry the callback), and never on an
+   * idempotent replay.
+   *
+   * Fire-and-forget with an explicit `.catch()` rather than a bare `void`.
+   * `OpsAlertService.dispatch` is documented never to throw — but a bare `void`
+   * on a promise that rejects anyway is an UNHANDLED REJECTION, which terminates
+   * the Node process. Staking API liveness on another class keeping a
+   * documentation promise is not a trade worth making for an internal alert.
+   *
+   * PDPA: the member is identified only by the last 6 hex of their id. An ops
+   * distribution mailbox is a wider audience than one inbox, so no email, phone,
+   * bank account, or wallet address may cross this boundary.
+   */
+  private alertOpsWithdrawRequested(input: {
+    userId: string;
+    withdrawMethod: string;
+    amount: number | undefined;
+    currency?: string;
+    withdrawalId: string;
+  }): void {
+    const amount = Number(input.amount ?? Number.NaN);
+    this.opsAlerts
+      .dispatch({
+        event: 'ops.withdrawal.requested',
+        // The withdrawal id is the occurrence identity, so a retried request that
+        // resolves to the same record cannot produce a second alert.
+        occurrenceId: input.withdrawalId,
+        vars: {
+          amount: Number.isFinite(amount) ? amount.toFixed(2) : '',
+          currency: input.currency ?? '',
+          method: input.withdrawMethod,
+          reference: input.withdrawalId,
+          userRef: input.userId.slice(-6),
+          occurredAt: new Date().toISOString(),
+        },
+      })
+      .catch(() => {
+        // Recipient and provider detail must not reach the logs; the event name
+        // plus the ops ledger is enough to correlate.
+        this.logger.error(
+          'Ops alert for a new withdrawal request could not be dispatched.',
+        );
+      });
   }
 
   private captureWithdrawBlocked(input: {
@@ -239,14 +303,22 @@ export class WithdrawService {
     amount?: number;
   }): void {
     if (!this.analytics) return;
-    void this.analytics.capture(
-      'withdraw_blocked',
-      { userId: input.userId, platform: 'api' },
-      {
-        block_reason: input.blockReason,
-        amount_band: amountBand(input.amount),
-      },
-    );
+    this.analytics
+      .capture(
+        'withdraw_blocked',
+        { userId: input.userId, platform: 'api' },
+        {
+          block_reason: input.blockReason,
+          amount_band: amountBand(input.amount),
+        },
+      )
+      .catch((error: unknown) =>
+        this.logger.error(
+          `Analytics emit failed for withdraw_blocked: ${
+            error instanceof Error ? error.name : 'unknown error'
+          }`,
+        ),
+      );
   }
 
   private captureCashbackWithdrawSuccess(input: {
@@ -265,25 +337,33 @@ export class WithdrawService {
           Math.round(((Date.now() - createdMs) / 3_600_000) * 100) / 100;
       }
     }
-    void this.analytics.capture(
-      'cashback_withdraw_success',
-      { userId: input.userId, platform: 'api' },
-      {
-        withdraw_method: input.withdrawMethod,
-        amount_band: amountBand(input.amount),
-        ...(processing_duration_h !== undefined
-          ? { processing_duration_h }
-          : {}),
-        ...(input.withdrawalId
-          ? {
-              withdrawal_id_hash: hashAnalyticsId(
-                'withdrawal',
-                input.withdrawalId,
-              ),
-            }
-          : {}),
-      },
-    );
+    this.analytics
+      .capture(
+        'cashback_withdraw_success',
+        { userId: input.userId, platform: 'api' },
+        {
+          withdraw_method: input.withdrawMethod,
+          amount_band: amountBand(input.amount),
+          ...(processing_duration_h !== undefined
+            ? { processing_duration_h }
+            : {}),
+          ...(input.withdrawalId
+            ? {
+                withdrawal_id_hash: hashAnalyticsId(
+                  'withdrawal',
+                  input.withdrawalId,
+                ),
+              }
+            : {}),
+        },
+      )
+      .catch((error: unknown) =>
+        this.logger.error(
+          `Analytics emit failed for cashback_withdraw_success: ${
+            error instanceof Error ? error.name : 'unknown error'
+          }`,
+        ),
+      );
   }
 
   private captureWithdrawFailed(input: {
@@ -293,22 +373,30 @@ export class WithdrawService {
     withdrawalId?: string;
   }): void {
     if (!this.analytics) return;
-    void this.analytics.capture(
-      'withdraw_failed',
-      { userId: input.userId, platform: 'api' },
-      {
-        failure_reason: input.failureReason,
-        amount_band: amountBand(input.amount),
-        ...(input.withdrawalId
-          ? {
-              withdrawal_id_hash: hashAnalyticsId(
-                'withdrawal',
-                input.withdrawalId,
-              ),
-            }
-          : {}),
-      },
-    );
+    this.analytics
+      .capture(
+        'withdraw_failed',
+        { userId: input.userId, platform: 'api' },
+        {
+          failure_reason: input.failureReason,
+          amount_band: amountBand(input.amount),
+          ...(input.withdrawalId
+            ? {
+                withdrawal_id_hash: hashAnalyticsId(
+                  'withdrawal',
+                  input.withdrawalId,
+                ),
+              }
+            : {}),
+        },
+      )
+      .catch((error: unknown) =>
+        this.logger.error(
+          `Analytics emit failed for withdraw_failed: ${
+            error instanceof Error ? error.name : 'unknown error'
+          }`,
+        ),
+      );
   }
 
   /**
@@ -3255,6 +3343,13 @@ export class WithdrawService {
         currency: createWithdrawDto.currency,
         withdrawalId: String(reservation.record._id),
       });
+      this.alertOpsWithdrawRequested({
+        userId: id,
+        withdrawMethod: method,
+        amount: amountNet,
+        currency: createWithdrawDto.currency,
+        withdrawalId: String(reservation.record._id),
+      });
     }
     const dt = reservation.record;
 
@@ -3773,6 +3868,13 @@ export class WithdrawService {
           userId,
           withdrawMethod: 'minipay_manual',
           amount: dto.amount,
+          currency,
+          withdrawalId: String(command.record._id),
+        });
+        this.alertOpsWithdrawRequested({
+          userId,
+          withdrawMethod: 'minipay_manual',
+          amount: command.record.amount_net ?? dto.amount,
           currency,
           withdrawalId: String(command.record._id),
         });
@@ -4648,6 +4750,13 @@ export class WithdrawService {
     }
     if (!command.replayed) {
       this.captureWithdrawRequested({
+        userId: id,
+        withdrawMethod: 'bank_transfer',
+        amount: amountNet,
+        currency,
+        withdrawalId: String(command.record._id),
+      });
+      this.alertOpsWithdrawRequested({
         userId: id,
         withdrawMethod: 'bank_transfer',
         amount: amountNet,

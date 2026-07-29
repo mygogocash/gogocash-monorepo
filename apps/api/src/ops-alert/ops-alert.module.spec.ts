@@ -1,0 +1,138 @@
+import { MODULE_METADATA } from '@nestjs/common/constants';
+import { getModelToken } from '@nestjs/mongoose';
+import { Test, TestingModule } from '@nestjs/testing';
+
+import { AdminModule } from 'src/admin/admin.module';
+import { EmailService } from 'src/email/email.service';
+import { NotificationPreference } from 'src/notification/schemas/notification-preference.schema';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import { TasksModule } from 'src/tasks/tasks.module';
+import { User } from 'src/user/schemas/user.schema';
+import { WithdrawModule } from 'src/withdraw/withdraw.module';
+import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { OpsAlertModule } from './ops-alert.module';
+import { OpsAlertService } from './ops-alert.service';
+import { OpsAlertDelivery } from './schemas/ops-alert-delivery.schema';
+
+const importsOf = (mod: unknown): unknown[] =>
+  (Reflect.getMetadata(MODULE_METADATA.IMPORTS, mod) as unknown[]) ?? [];
+
+const providersOf = (mod: unknown): unknown[] =>
+  (Reflect.getMetadata(MODULE_METADATA.PROVIDERS, mod) as unknown[]) ?? [];
+
+describe('OpsAlertModule wiring', () => {
+  it('resolves OpsAlertService with the model and mail transport stubbed', async () => {
+    const moduleRef: TestingModule = await Test.createTestingModule({
+      imports: [OpsAlertModule],
+    })
+      .overrideProvider(getModelToken(OpsAlertDelivery.name))
+      .useValue({ create: jest.fn(), updateOne: jest.fn() })
+      .overrideProvider(getModelToken(Offer.name))
+      .useValue({ find: jest.fn(), updateMany: jest.fn() })
+      .overrideProvider(EmailService)
+      .useValue({ sendEmail: jest.fn() })
+      .compile();
+
+    expect(moduleRef.get(OpsAlertService)).toBeInstanceOf(OpsAlertService);
+  });
+
+  /**
+   * The wiring is the enforcement. If this module could resolve a User or a
+   * NotificationPreference, an ops alert could grow a member recipient or become
+   * silenceable by a member's opt-out row — the two things separating it from
+   * NotificationService in the first place.
+   */
+  it.each([
+    ['User', User.name],
+    ['NotificationPreference', NotificationPreference.name],
+  ])(
+    'cannot resolve the %s model, so it cannot target a member',
+    async (_label, modelName) => {
+      const moduleRef: TestingModule = await Test.createTestingModule({
+        imports: [OpsAlertModule],
+      })
+        .overrideProvider(getModelToken(OpsAlertDelivery.name))
+        .useValue({ create: jest.fn(), updateOne: jest.fn() })
+        .overrideProvider(getModelToken(Offer.name))
+        .useValue({ find: jest.fn(), updateMany: jest.fn() })
+        .overrideProvider(EmailService)
+        .useValue({ sendEmail: jest.fn() })
+        .compile();
+
+      expect(() => moduleRef.get(getModelToken(modelName))).toThrow();
+    },
+  );
+
+  it('declares no controller, because ops alerts have no HTTP surface', () => {
+    const controllers =
+      (Reflect.getMetadata(
+        MODULE_METADATA.CONTROLLERS,
+        OpsAlertModule,
+      ) as unknown[]) ?? [];
+    expect(controllers).toEqual([]);
+  });
+
+  it('exports OpsAlertService so money paths can dispatch', () => {
+    const exports =
+      (Reflect.getMetadata(MODULE_METADATA.EXPORTS, OpsAlertModule) as
+        unknown[] | undefined) ?? [];
+    expect(exports).toContain(OpsAlertService);
+    expect(providersOf(OpsAlertModule)).toContain(OpsAlertService);
+  });
+
+  it('reuses the shared Resend transport instead of a second mailer', () => {
+    // Asserted structurally: a second mail provider would show up as another
+    // import here, and would mean a second API key to rotate.
+    const named = importsOf(OpsAlertModule)
+      .map((i) => (typeof i === 'function' ? i.name : ''))
+      .filter(Boolean);
+
+    expect(named).toContain('EmailModule');
+    expect(named.filter((n) => n !== 'EmailModule' && /mail/i.test(n))).toEqual(
+      [],
+    );
+  });
+
+  /**
+   * WithdrawService injects OpsAlertService NON-optionally, so any module that
+   * provides WithdrawService and forgets this import fails Nest bootstrap with
+   * UnknownDependenciesException — a failed Railway health check, not a local
+   * error. This is the exact outage `notification.module.spec.ts` documents:
+   * AdminModule provides WithdrawService directly, was missed, and took staging
+   * down.
+   *
+   * Derived from the provider metadata rather than a hand-kept list, so a newly
+   * added module cannot slip through the way AdminModule did.
+   */
+  it('every module providing WithdrawService imports OpsAlertModule', () => {
+    const candidates: ReadonlyArray<readonly [string, unknown]> = [
+      ['AdminModule', AdminModule],
+      ['WithdrawModule', WithdrawModule],
+      ['TasksModule', TasksModule],
+    ];
+
+    // Guard the guard: if none of the candidates provides WithdrawService, the
+    // assertion below would pass vacuously after a refactor.
+    const providing = candidates.filter(([, mod]) =>
+      providersOf(mod).includes(WithdrawService),
+    );
+    expect(providing.length).toBeGreaterThan(0);
+
+    const offenders = providing
+      .filter(([, mod]) => !importsOf(mod).includes(OpsAlertModule))
+      .map(([name]) => name);
+
+    expect(offenders).toEqual([]);
+  });
+
+  it('imports ConfigModule, because ConfigModule.forRoot is not global', () => {
+    // app.module.ts registers ConfigModule.forRoot({ load: [envConfig] }) with no
+    // isGlobal, and EmailModule imports ConfigModule without re-exporting it. A
+    // unit test that stubs ConfigService would still pass with this missing;
+    // bootstrap would not.
+    const named = importsOf(OpsAlertModule).map((i) =>
+      typeof i === 'function' ? i.name : '',
+    );
+    expect(named).toContain('ConfigModule');
+  });
+});

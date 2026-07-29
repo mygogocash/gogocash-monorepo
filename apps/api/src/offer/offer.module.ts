@@ -32,6 +32,7 @@ import {
   LandingRailConfigSchema,
 } from './schemas/landing-rail-config.schema';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
+import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { CacheModule } from '@nestjs/cache-manager';
 import {
   Conversion,
@@ -75,6 +76,8 @@ import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
     CategoryIntegrityModule,
     // The offer-sync cron (TasksService) dispatches through the affiliate seam.
     AffiliateModule,
+    // TasksService (the offer-sync cron) injects OfferPendingReviewAlertService.
+    OpsAlertModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       {

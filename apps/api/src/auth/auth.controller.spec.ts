@@ -34,7 +34,7 @@ const authService = {
   signInTelegramMiniApp: jest.fn(),
   signInLine: jest.fn(),
 };
-const analytics = { capture: jest.fn() };
+const analytics = { capture: jest.fn().mockResolvedValue(undefined) };
 const notifications = {
   dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
 };

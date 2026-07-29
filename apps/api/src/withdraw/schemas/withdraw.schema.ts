@@ -239,6 +239,12 @@ export const WithdrawSchema = SchemaFactory.createForClass(Withdraw);
 
 /** Supports the admin "Pending manual" filter in O(log n). */
 WithdrawSchema.index({ withdraw_mode: 1, status: 1 });
+/**
+ * Newest-first pending list for the admin notification inbox
+ * (`GET /admin/notifications`). No existing index leads on `status` alone, so
+ * without this the bell collscans the money collection on every poll.
+ */
+WithdrawSchema.index({ status: 1, createdAt: -1 });
 WithdrawSchema.index({ parent_withdraw_id: 1, status: 1 });
 WithdrawSchema.index({ chain_record_state: 1, chain_record_lease_until: 1 });
 WithdrawSchema.index({

@@ -149,6 +149,20 @@ export class AnalyticsService implements OnModuleDestroy {
     });
   }
 
+  /**
+   * CAN REJECT — deliberately. Two paths below are outside the PostHog
+   * try/catch:
+   *  - `projectEventPayload` throws on catalog drift (an event fired before its
+   *    lifecycle flips to "active"). That is a programmer error and must stay
+   *    loud, so tests and CI catch an unreviewed event before it ships.
+   *  - `resolveAllowedDestinations` awaits `consentService.getGrantedPurposes`,
+   *    a database call, so a Mongo blip surfaces here too.
+   *
+   * Because of that, EVERY call site must attach a `.catch()` and must never use
+   * a bare `void`: `void` on a rejecting promise is an unhandled rejection, and
+   * on Node 26 that TERMINATES the process. Enforced by
+   * `analytics-fire-and-forget.spec.ts`.
+   */
   async capture<TName extends EventName>(
     event: TName,
     context: AnalyticsContext,
@@ -241,7 +255,16 @@ export class AnalyticsService implements OnModuleDestroy {
       allowedDestinations.includes('GA') ||
       allowedDestinations.includes('Ads')
     ) {
-      void this.sendMarketingEvent(distinctId, event, payload);
+      // Explicit `.catch()`, not a bare `void`: this promise escapes the
+      // enclosing await chain, so no call site could ever catch it, and an
+      // unhandled rejection would terminate the process.
+      this.sendMarketingEvent(distinctId, event, payload).catch((error) => {
+        this.logger.warn(
+          `Marketing destination dispatch failed for ${event}: ${
+            error instanceof Error ? error.name : 'unknown error'
+          }`,
+        );
+      });
     }
   }
 

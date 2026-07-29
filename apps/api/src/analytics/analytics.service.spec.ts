@@ -647,4 +647,47 @@ describe('AnalyticsService', () => {
       );
     });
   });
+  /**
+   * `capture()` can reject on purpose (catalog drift must stay loud, and the
+   * consent lookup is a database call). The safety property therefore lives at
+   * the CALL SITES: none may use a bare `void`, because an unhandled rejection
+   * terminates the Node process on Node 26 — verified empirically when a
+   * rejecting fire-and-forget promise killed a jest worker outright.
+   */
+  describe('capture > rejection contract', () => {
+    it('given the consent lookup rejects > then the rejection surfaces to the caller', async () => {
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'enforce';
+      mockGetGrantedPurposes.mockRejectedValue(new Error('mongo down'));
+      const service = createService();
+
+      await expect(
+        service.capture('withdraw_requested', baseContext, {
+          withdraw_method: 'bank_transfer',
+        } as never),
+      ).rejects.toThrow('mongo down');
+    });
+
+    it('given the marketing destination rejects > then no unhandled rejection escapes', async () => {
+      // sendMarketingEvent is dispatched without awaiting from INSIDE capture, so
+      // no call site could ever catch it — it must be caught there.
+      mockGa4Send.mockRejectedValue(new Error('ga4 unreachable'));
+      jest.spyOn(Logger.prototype, 'error').mockImplementation(() => undefined);
+      const service = createService();
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown) => unhandled.push(reason);
+      process.on('unhandledRejection', onUnhandled);
+
+      try {
+        await service.capture('withdraw_requested', baseContext, {
+          withdraw_method: 'bank_transfer',
+        } as never);
+        await flushBackgroundSend();
+        await flushBackgroundSend();
+      } finally {
+        process.off('unhandledRejection', onUnhandled);
+      }
+
+      expect(unhandled).toEqual([]);
+    });
+  });
 });

@@ -95,6 +95,8 @@ function pickSelfEditableFields(
 
 @Injectable()
 export class UserService {
+  /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
+  private readonly logger = new Logger(UserService.name);
   constructor(
     @InjectModel(User.name) private userModel: Model<User>,
     @InjectModel(UserMyCashback.name)
@@ -341,14 +343,22 @@ export class UserService {
     );
     if (updated) {
       if (this.analytics) {
-        void this.analytics.capture(
-          'data_deletion_requested',
-          { userId: id, distinctId: id, platform: 'api' },
-          {
-            request_id: String(updated._id ?? id),
-            scope: 'account',
-          },
-        );
+        this.analytics
+          .capture(
+            'data_deletion_requested',
+            { userId: id, distinctId: id, platform: 'api' },
+            {
+              request_id: String(updated._id ?? id),
+              scope: 'account',
+            },
+          )
+          .catch((error: unknown) =>
+            this.logger.error(
+              `Analytics emit failed for data_deletion_requested: ${
+                error instanceof Error ? error.name : 'unknown error'
+              }`,
+            ),
+          );
       }
       return {
         deletionScheduledFor: updated.deletion_scheduled_for ?? scheduledFor,

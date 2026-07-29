@@ -27,7 +27,7 @@ describe('GET /involve/postback (integration)', () => {
   const conversionIngestService = {
     upsertFromPostback: jest.fn().mockResolvedValue('skipped'),
   };
-  const analytics = { capture: jest.fn() };
+  const analytics = { capture: jest.fn().mockResolvedValue(undefined) };
   const allow = { canActivate: () => true };
 
   beforeEach(async () => {

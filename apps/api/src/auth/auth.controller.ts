@@ -6,6 +6,7 @@ import {
   Delete,
   Get,
   Headers,
+  Logger,
   Param,
   Post,
   Query,
@@ -73,6 +74,8 @@ const otpBodyValidation = new ValidationPipe({
 @ApiTags('Auth')
 @Controller('auth')
 export class AuthController {
+  /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
+  private readonly logger = new Logger(AuthController.name);
   constructor(
     private readonly auth: AuthService,
     private readonly otpService: OtpService,
@@ -240,10 +243,18 @@ export class AuthController {
         signupSource: user.user.provider || 'unknown',
         createdAt: (user.user as { createdAt?: Date | string }).createdAt,
       });
-      void this.analytics.capture('user_login', analyticsCtx, {
-        auth_provider: user.user.provider || 'unknown',
-        ...person,
-      });
+      this.analytics
+        .capture('user_login', analyticsCtx, {
+          auth_provider: user.user.provider || 'unknown',
+          ...person,
+        })
+        .catch((error: unknown) =>
+          this.logger.error(
+            `Analytics emit failed for user_login: ${
+              error instanceof Error ? error.name : 'unknown error'
+            }`,
+          ),
+        );
     }
 
     return { message: 'Login successful!', ...user };
@@ -309,16 +320,32 @@ export class AuthController {
         createdAt: (user.user as { createdAt?: Date | string }).createdAt,
       });
       if (authFlow === 'register') {
-        void this.analytics.capture('complete_registration', analyticsCtx, {
-          auth_provider: user.user.provider || 'unknown',
-          referrer_code: body.referral_id,
-          ...person,
-        });
+        this.analytics
+          .capture('complete_registration', analyticsCtx, {
+            auth_provider: user.user.provider || 'unknown',
+            referrer_code: body.referral_id,
+            ...person,
+          })
+          .catch((error: unknown) =>
+            this.logger.error(
+              `Analytics emit failed for complete_registration: ${
+                error instanceof Error ? error.name : 'unknown error'
+              }`,
+            ),
+          );
       } else {
-        void this.analytics.capture('user_login', analyticsCtx, {
-          auth_provider: user.user.provider || 'unknown',
-          ...person,
-        });
+        this.analytics
+          .capture('user_login', analyticsCtx, {
+            auth_provider: user.user.provider || 'unknown',
+            ...person,
+          })
+          .catch((error: unknown) =>
+            this.logger.error(
+              `Analytics emit failed for user_login: ${
+                error instanceof Error ? error.name : 'unknown error'
+              }`,
+            ),
+          );
       }
     }
 

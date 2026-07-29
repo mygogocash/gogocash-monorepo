@@ -148,8 +148,8 @@ export function ExecutiveSummary({
         insights.conversionHealth?.approvedRatePct != null
           ? `${insights.conversionHealth.approvedRatePct}%`
           : "Unavailable",
-      icon: <BoxIconLine className="size-6 text-gray-800" />,
-      bgIcon: "bg-gray-100",
+      icon: <BoxIconLine className="size-6 text-gray-800 dark:text-white/90" />,
+      bgIcon: "bg-gray-100 dark:bg-gray-800",
       href: "/conversion",
     },
     {
@@ -234,8 +234,8 @@ export function ExecutiveSummary({
               <span
                 className={`rounded-full px-2.5 py-1 font-semibold ${
                   insights.dataQuality.level === "high"
-                    ? "bg-success-50 text-success-700"
-                    : "bg-warning-50 text-warning-700"
+                    ? "bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-400"
+                    : "bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-300"
                 }`}
               >
                 Data confidence: {insights.dataQuality.level}

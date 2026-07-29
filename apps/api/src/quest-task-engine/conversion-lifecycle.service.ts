@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { ClientSession, Connection, Model } from 'mongoose';
 import { amountBand } from '@gogocash/analytics-schema';
@@ -133,6 +133,8 @@ function stable(value: unknown): unknown {
 
 @Injectable()
 export class QuestConversionLifecycleService {
+  /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
+  private readonly logger = new Logger(QuestConversionLifecycleService.name);
   constructor(
     @InjectConnection() private readonly connection: Connection,
     @InjectModel(Conversion.name)
@@ -279,54 +281,82 @@ export class QuestConversionLifecycleService {
       : undefined;
 
     if (!fromStatus) {
-      void this.analytics.capture(
-        'conversion_recorded',
-        { userId, platform: 'api' },
-        {
-          brand_id: brandId,
-          network,
-          source: network,
-          status: toStatus,
-          amount_band: amountBand(amount),
-          has_user: true,
-          ingest_mode: mode,
-          ...(occurredAtIso ? { occurred_at: occurredAtIso } : {}),
-          ...(conversionIdHash ? { conversion_id_hash: conversionIdHash } : {}),
-          ...(insertId ? { insertId } : {}),
-        },
-      );
+      this.analytics
+        .capture(
+          'conversion_recorded',
+          { userId, platform: 'api' },
+          {
+            brand_id: brandId,
+            network,
+            source: network,
+            status: toStatus,
+            amount_band: amountBand(amount),
+            has_user: true,
+            ingest_mode: mode,
+            ...(occurredAtIso ? { occurred_at: occurredAtIso } : {}),
+            ...(conversionIdHash
+              ? { conversion_id_hash: conversionIdHash }
+              : {}),
+            ...(insertId ? { insertId } : {}),
+          },
+        )
+        .catch((error: unknown) =>
+          this.logger.error(
+            `Analytics emit failed for conversion_recorded: ${
+              error instanceof Error ? error.name : 'unknown error'
+            }`,
+          ),
+        );
     } else if (fromStatus !== toStatus) {
-      void this.analytics.capture(
-        'conversion_status_changed',
-        { userId, platform: 'api' },
-        {
-          from_status: fromStatus,
-          to_status: toStatus,
-          reason: outcome.event_type,
-          amount_band: amountBand(amount),
-          ingest_mode: mode,
-          ...(occurredAtIso ? { occurred_at: occurredAtIso } : {}),
-          ...(conversionIdHash ? { conversion_id_hash: conversionIdHash } : {}),
-          ...(insertId ? { insertId } : {}),
-        },
-      );
+      this.analytics
+        .capture(
+          'conversion_status_changed',
+          { userId, platform: 'api' },
+          {
+            from_status: fromStatus,
+            to_status: toStatus,
+            reason: outcome.event_type,
+            amount_band: amountBand(amount),
+            ingest_mode: mode,
+            ...(occurredAtIso ? { occurred_at: occurredAtIso } : {}),
+            ...(conversionIdHash
+              ? { conversion_id_hash: conversionIdHash }
+              : {}),
+            ...(insertId ? { insertId } : {}),
+          },
+        )
+        .catch((error: unknown) =>
+          this.logger.error(
+            `Analytics emit failed for conversion_status_changed: ${
+              error instanceof Error ? error.name : 'unknown error'
+            }`,
+          ),
+        );
     }
 
     if (REJECTED_STATUSES.has(toStatus)) {
-      void this.analytics.capture(
-        'conversion_rejected',
-        { userId, platform: 'api' },
-        {
-          brand_id: brandId,
-          network,
-          rejection_reason: outcome.event_type ?? toStatus,
-          amount_band: amountBand(
-            typeof conversion.payout === 'number'
-              ? conversion.payout
-              : undefined,
+      this.analytics
+        .capture(
+          'conversion_rejected',
+          { userId, platform: 'api' },
+          {
+            brand_id: brandId,
+            network,
+            rejection_reason: outcome.event_type ?? toStatus,
+            amount_band: amountBand(
+              typeof conversion.payout === 'number'
+                ? conversion.payout
+                : undefined,
+            ),
+          },
+        )
+        .catch((error: unknown) =>
+          this.logger.error(
+            `Analytics emit failed for conversion_rejected: ${
+              error instanceof Error ? error.name : 'unknown error'
+            }`,
           ),
-        },
-      );
+        );
     }
   }
 

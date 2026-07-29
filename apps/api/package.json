@@ -27,6 +27,8 @@
     "resolve:mycashback-link-gaps:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/resolve-mycashback-link-gaps.ts --apply",
     "resolve:mycashback-link-gaps:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/resolve-mycashback-link-gaps.ts --dry-run",
     "backfill:offer-source": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-offer-source.ts",
+    "backfill:offer-ops-alerted": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-offer-ops-alerted.ts",
+    "backfill:offer-ops-alerted:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-offer-ops-alerted.ts --dry-run",
     "backfill:offer-source:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-offer-source.ts --dry-run",
     "backfill:quest-tasks": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-quest-tasks.ts",
     "backfill:quest-tasks:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/backfill-quest-tasks.ts --apply",

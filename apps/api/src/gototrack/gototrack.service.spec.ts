@@ -110,7 +110,7 @@ function makeService() {
     })),
   };
   const analytics = {
-    capture: jest.fn(),
+    capture: jest.fn().mockResolvedValue(undefined),
   };
 
   return {
@@ -238,7 +238,7 @@ describe('GototrackService matchMerchant — A3 dead-nudge gate', () => {
         findOne: jest.fn().mockReturnValue(makeQueryResult({ enabled: true })),
       } as any,
       { createAffiliate: jest.fn() } as any,
-      { capture: jest.fn() } as any,
+      { capture: jest.fn().mockResolvedValue(undefined) } as any,
     );
   }
 
@@ -313,7 +313,7 @@ describe('GototrackService matchMerchant — A4 matcher #972', () => {
         findOne: jest.fn().mockReturnValue(makeQueryResult({ enabled: true })),
       } as any,
       { createAffiliate: jest.fn() } as any,
-      { capture: jest.fn() } as any,
+      { capture: jest.fn().mockResolvedValue(undefined) } as any,
     );
   }
 
@@ -1063,7 +1063,7 @@ function buildServiceWithMerchant(merchant: Record<string, unknown> | null) {
     ),
   };
   const analytics = {
-    capture: jest.fn(),
+    capture: jest.fn().mockResolvedValue(undefined),
   };
 
   const service = new GototrackService(

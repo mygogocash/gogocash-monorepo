@@ -3,10 +3,25 @@ import { registerAs } from '@nestjs/config';
 
 const logger = new Logger('EnvConfig');
 
+/** Ops mailbox that receives internal operations alerts. */
+const DEFAULT_OPS_ALERT_EMAIL = 'info@gogocash.co';
+
 function validateEnv(): void {
   const missingInProd: string[] = [];
   if (!process.env.MONGO_URI) missingInProd.push('MONGO_URI');
   if (!process.env.JWT_SECRET) missingInProd.push('JWT_SECRET');
+
+  // Shape, not presence: the default below means this is never unset, so the
+  // only realistic failure is an override that is not an address (a bare mailbox
+  // name, or a comma-separated list Resend would reject as one `to`). Fan-out
+  // belongs in the mailbox, not in this app.
+  const opsAlertEmail = process.env.OPS_ALERT_EMAIL?.trim();
+  if (
+    opsAlertEmail !== undefined &&
+    !/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(opsAlertEmail)
+  ) {
+    missingInProd.push('OPS_ALERT_EMAIL (must be a single email address)');
+  }
 
   if (process.env.NODE_ENV === 'production' && missingInProd.length > 0) {
     logger.error(
@@ -42,6 +57,11 @@ export default registerAs('env', () => {
     // Email (Resend)
     RESEND_API_KEY: process.env.RESEND_API_KEY,
     MAIL_FROM: process.env.MAIL_FROM || 'GoGoCash <noreply@gogocash.co>',
+    // Recipient for internal operations alerts (new withdrawal requests, offers
+    // awaiting review). Single-valued on purpose: info@gogocash.co is a
+    // distribution mailbox, so adding recipients is a mailbox change, which keeps
+    // one ledger row and one idempotency key per occurrence.
+    OPS_ALERT_EMAIL: process.env.OPS_ALERT_EMAIL || DEFAULT_OPS_ALERT_EMAIL,
     // Public https URL of the logo rendered in branded transactional emails.
     // Must be reachable by recipients' mail clients; defaults to the R2 public
     // bucket (R2_PUBLIC_BASE_URL) path where the logo is published.

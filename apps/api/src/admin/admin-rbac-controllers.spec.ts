@@ -16,6 +16,7 @@ import { PointController } from 'src/point/point.controller';
 import { OfferController } from 'src/offer/offer.controller';
 import { BrandController } from 'src/brand/brand.controller';
 import { PolicyController } from 'src/policy/policy.controller';
+import { AdminNotificationController } from './notifications/admin-notification.controller';
 import { AuthAdminGuard } from './jwt-auth-admin.guard';
 
 const GUARDS = '__guards__';
@@ -232,4 +233,43 @@ describe('Admin Phase-2 RBAC gap closures', () => {
       expect(rolesOnMethod(PolicyController, method)).toContain('support');
     }
   });
+});
+
+/**
+ * The notification bell splits its tiers, so it gets its own block rather than
+ * joining the uniform-tier lists above.
+ *
+ * Reads are `viewer`: they surface only ids, offer names and amounts a viewer can
+ * already see on /withdraw and /brands. Writes are `support`, because read state
+ * is SHARED across admins — marking an item read clears it from every operator's
+ * queue, which is a team-visible mutation, not a personal preference.
+ *
+ * The frontend cannot enforce this split: apps/admin/src/lib/rbac/roles.ts
+ * collapses API `support` AND `approver` into one frontend `viewer`, so the UI
+ * cannot distinguish them. The API is the only enforcement point.
+ */
+describe('Admin notification inbox role split', () => {
+  it('attaches both admin guards at the class level', () => {
+    expect(classGuards(AdminNotificationController)).toEqual(
+      expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+    );
+  });
+
+  it.each([['list'], ['unreadCount']])(
+    'read route %s is viewer-readable',
+    (method) => {
+      expect(rolesOnMethod(AdminNotificationController, method)).toContain(
+        'viewer',
+      );
+    },
+  );
+
+  it.each([['markRead'], ['markAllRead']])(
+    'write route %s requires support+, so a viewer cannot clear the team queue',
+    (method) => {
+      const roles = rolesOnMethod(AdminNotificationController, method);
+      expect(roles).toContain('support');
+      expect(roles).not.toContain('viewer');
+    },
+  );
 });

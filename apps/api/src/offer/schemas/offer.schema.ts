@@ -275,6 +275,22 @@ export class Offer {
   rejection_reason?: string;
 
   /**
+   * When this offer was included in an ops "awaiting review" alert.
+   *
+   * Absent means "not yet announced". The catalogue sync upserts with
+   * `$setOnInsert: { status }` and discards which rows were genuinely inserted,
+   * so there is no return value to alert from; a post-sync sweep for
+   * `{ status: 'pending_review', ops_alerted_at: { $exists: false } }` recovers
+   * that set instead. Stamped only after the alert is actually sent, which makes
+   * a run that dies between insert and send self-healing on the next pass.
+   *
+   * Backfill `scripts/backfill-offer-ops-alerted.ts` BEFORE enabling the sweep,
+   * or the first alert announces the entire pre-existing backlog.
+   */
+  @Prop({ type: Date, required: false })
+  ops_alerted_at?: Date;
+
+  /**
    * FK to the parent `brands` collection. Multiple offers (one per country variant)
    * point at the same brand id; the customer-app visibility filter and the admin
    * grouped table both rely on this for clean per-brand grouping.
@@ -351,6 +367,14 @@ OfferSchema.index({ source: 1, offer_id: 1 }, { unique: true });
 
 /** Fast lookups for admin Pending tab and customer-app visibility filter. */
 OfferSchema.index({ status: 1 });
+/**
+ * Exact predicate of the post-sync ops-alert sweep
+ * (`{ status: 'pending_review', ops_alerted_at: { $exists: false } }`). Without
+ * it the sweep collscans the offer catalogue on every cron pass.
+ */
+OfferSchema.index({ status: 1, ops_alerted_at: 1 });
+/** Newest-first pending list, used by the admin notification inbox. */
+OfferSchema.index({ status: 1, createdAt: -1 });
 OfferSchema.index({ source: 1, status: 1 });
 OfferSchema.index(
   { extra_point: -1, offer_name: 1, _id: 1 },

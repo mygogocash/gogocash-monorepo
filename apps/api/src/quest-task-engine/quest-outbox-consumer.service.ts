@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import { Interval } from '@nestjs/schedule';
 import { Connection, Model } from 'mongoose';
@@ -23,6 +23,8 @@ const LEASE_MS = 30_000;
 
 @Injectable()
 export class QuestOutboxConsumerService {
+  /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
+  private readonly logger = new Logger(QuestOutboxConsumerService.name);
   private draining = false;
 
   constructor(
@@ -232,11 +234,19 @@ export class QuestOutboxConsumerService {
       if (!questId || !taskId || !userId) continue;
 
       try {
-        void this.analytics.capture(
-          'quest_task_completed',
-          { userId, distinctId: userId, platform: 'api' },
-          { quest_id: questId, task_id: taskId },
-        );
+        this.analytics
+          .capture(
+            'quest_task_completed',
+            { userId, distinctId: userId, platform: 'api' },
+            { quest_id: questId, task_id: taskId },
+          )
+          .catch((error: unknown) =>
+            this.logger.error(
+              `Analytics emit failed for quest_task_completed: ${
+                error instanceof Error ? error.name : 'unknown error'
+              }`,
+            ),
+          );
       } catch {
         // Analytics must not fail the outbox success path.
       }
@@ -251,15 +261,23 @@ export class QuestOutboxConsumerService {
           userId,
         );
         if (!snapshot?.complete) continue;
-        void this.analytics.capture(
-          'quest_completed',
-          { userId, distinctId: userId, platform: 'api' },
-          {
-            quest_id: questId,
-            tasks_completed: snapshot.tasks_completed,
-            points_awarded: snapshot.points_awarded,
-          },
-        );
+        this.analytics
+          .capture(
+            'quest_completed',
+            { userId, distinctId: userId, platform: 'api' },
+            {
+              quest_id: questId,
+              tasks_completed: snapshot.tasks_completed,
+              points_awarded: snapshot.points_awarded,
+            },
+          )
+          .catch((error: unknown) =>
+            this.logger.error(
+              `Analytics emit failed for quest_completed: ${
+                error instanceof Error ? error.name : 'unknown error'
+              }`,
+            ),
+          );
       } catch {
         // Analytics must not fail the outbox success path.
       }

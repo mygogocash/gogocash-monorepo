@@ -2195,15 +2195,23 @@ export class OfferService implements OnApplicationBootstrap {
       const daysSincePurchase = Math.floor(
         (Date.now() - purchaseDate.getTime()) / (24 * 60 * 60 * 1000),
       );
-      void this.analytics.capture(
-        'missing_conversion_reported',
-        { userId: user_id, distinctId: user_id, platform: 'api' },
-        {
-          brand_id: payload.offer_id,
-          days_since_purchase: daysSincePurchase,
-          has_receipt: Boolean(files && files.length > 0),
-        },
-      );
+      this.analytics
+        .capture(
+          'missing_conversion_reported',
+          { userId: user_id, distinctId: user_id, platform: 'api' },
+          {
+            brand_id: payload.offer_id,
+            days_since_purchase: daysSincePurchase,
+            has_receipt: Boolean(files && files.length > 0),
+          },
+        )
+        .catch((error: unknown) =>
+          this.logger.error(
+            `Analytics emit failed for missing_conversion_reported: ${
+              error instanceof Error ? error.name : 'unknown error'
+            }`,
+          ),
+        );
     }
     const savedRow =
       typeof (saved as any).toObject === 'function'

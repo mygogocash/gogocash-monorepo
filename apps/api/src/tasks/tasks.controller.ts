@@ -2,6 +2,7 @@ import { Controller, Get, Logger, Param, UseGuards } from '@nestjs/common';
 import { TasksService } from './tasks.service';
 import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
 import { syncEnabledAffiliateProviders } from 'src/affiliate/affiliate-sync.util';
+import { OfferPendingReviewAlertService } from 'src/ops-alert/offer-pending-review-alert.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 import { WithdrawService } from 'src/withdraw/withdraw.service';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
@@ -28,6 +29,7 @@ export class TasksController {
     private readonly registry: AffiliateProviderRegistry,
     private readonly jobService: JobService,
     private readonly withdrawService: WithdrawService,
+    private readonly pendingReviewAlerts: OfferPendingReviewAlertService,
   ) {}
 
   @Get('update-offers/:id')
@@ -37,7 +39,12 @@ export class TasksController {
     }
     // Break-glass manual trigger of the offer-sync that the monthly cron runs.
     // Same registry dispatch, error-isolated per provider.
-    await syncEnabledAffiliateProviders(this.registry, this.logger);
+    // Same batched ops alert as the cron — a manual run must not differ.
+    await syncEnabledAffiliateProviders(
+      this.registry,
+      this.logger,
+      this.pendingReviewAlerts,
+    );
   }
 
   @Get('update-points/:id')
