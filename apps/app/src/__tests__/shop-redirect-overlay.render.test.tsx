@@ -61,4 +61,29 @@ describe("ShopRedirectOverlay failed mint disclosure (#1082)", () => {
     fireEvent.click(screen.getByText("Continue without cashback"));
     expect(onContinueWithoutCashback).toHaveBeenCalledTimes(1);
   });
+
+  it("ShopRedirectOverlay > given search-only continue > then labels the CTA as Search on Google", () => {
+    renderOverlay({
+      continueLabel: "Search on Google",
+      failed: true,
+      onCancel: vi.fn(),
+      onContinueWithoutCashback: vi.fn(),
+      showContinue: true,
+    });
+
+    expect(screen.getByText("Search on Google")).toBeTruthy();
+    expect(screen.queryByText("Continue without cashback")).toBeNull();
+  });
+
+  it("ShopRedirectOverlay > given no safe continue URL > then only offers Stay on GoGoCash", () => {
+    renderOverlay({
+      failed: true,
+      onCancel: vi.fn(),
+      showContinue: false,
+    });
+
+    expect(screen.getByText("Stay on GoGoCash")).toBeTruthy();
+    expect(screen.queryByText("Continue without cashback")).toBeNull();
+    expect(screen.queryByText("Search on Google")).toBeNull();
+  });
 });

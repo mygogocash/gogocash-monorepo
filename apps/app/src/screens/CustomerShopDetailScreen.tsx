@@ -62,6 +62,10 @@ import {
 } from "@mobile/api/merchantMapper";
 import { getMobileEnv } from "@mobile/config/env";
 import {
+  resolveShopNowContinuePlan,
+  type ShopNowContinuePlan,
+} from "@mobile/features/shopNowContinuePlan";
+import {
   trackAffiliateLinkFailed,
   trackAffiliateLinkOpened,
   trackCashbackActivationAbandoned,
@@ -172,6 +176,9 @@ export function CustomerShopDetailScreen({
   const showBottomNav = !isDesktop;
   const fixtureShop = webShopDetailGroceryGalaxy;
   const [redirecting, setRedirecting] = useState(false);
+  const [continuePlan, setContinuePlan] = useState<ShopNowContinuePlan>({
+    kind: "none",
+  });
   const [redirectFailed, setRedirectFailed] = useState(false);
   const merchantResource = useCustomerAccountResource({
     fixtureData: fixtureShop,
@@ -282,6 +289,13 @@ export function CustomerShopDetailScreen({
       return;
     }
     if (!redirectOpenedRef.current) {
+      setContinuePlan(
+        resolveShopNowContinuePlan({
+          allowSearchFallback: allowSearchFallbackRef.current,
+          brand: shop.brand,
+          merchantFallbackUrl: redirectFallbackRef.current,
+        }),
+      );
       setRedirectFailed(true);
     }
   };
@@ -413,6 +427,7 @@ export function CustomerShopDetailScreen({
   const cancelFailedRedirect = () => {
     setRedirecting(false);
     setRedirectFailed(false);
+    setContinuePlan({ kind: "none" });
     clickoutInFlightRef.current = false;
     if (activationStartedAtRef.current !== null) {
       trackCashbackActivationAbandoned(null, {
@@ -424,20 +439,32 @@ export function CustomerShopDetailScreen({
   };
 
   const continueWithoutCashback = () => {
-    const destination =
-      redirectFallbackRef.current ||
-      (allowSearchFallbackRef.current
-        ? `https://www.google.com/search?q=${encodeURIComponent(shop.brand)}`
-        : null);
+    const plan = resolveShopNowContinuePlan({
+      allowSearchFallback: allowSearchFallbackRef.current,
+      brand: shop.brand,
+      merchantFallbackUrl: redirectFallbackRef.current,
+    });
+    if (plan.kind === "none") {
+      return;
+    }
     if (activationStartedAtRef.current !== null) {
       trackCashbackActivationAbandoned(null, {
         brandId: shop.id,
-        lastStage: "continued_without_cashback",
+        lastStage:
+          plan.kind === "search"
+            ? "continued_with_search"
+            : "continued_without_cashback",
         elapsedMs: Date.now() - activationStartedAtRef.current,
       });
     }
-    openDestination(destination);
+    openDestination(plan.url);
   };
+
+  const continueLabel =
+    continuePlan.kind === "search"
+      ? "Search on Google"
+      : "Continue without cashback";
+  const showContinue = continuePlan.kind !== "none";
 
   useEffect(() => {
     if (!authReady || !isAuthed || merchantResource.status !== "ready") {
@@ -596,10 +623,12 @@ export function CustomerShopDetailScreen({
         {redirecting ? (
           <ShopRedirectOverlay
             brand={shop.brand}
+            continueLabel={continueLabel}
             failed={redirectFailed}
             logoUri={shop.logoUri}
             onCancel={cancelFailedRedirect}
             onContinueWithoutCashback={continueWithoutCashback}
+            showContinue={showContinue}
           />
         ) : null}
       </View>
@@ -641,10 +670,12 @@ export function CustomerShopDetailScreen({
       {redirecting ? (
         <ShopRedirectOverlay
           brand={shop.brand}
+          continueLabel={continueLabel}
           failed={redirectFailed}
           logoUri={shop.logoUri}
           onCancel={cancelFailedRedirect}
           onContinueWithoutCashback={continueWithoutCashback}
+          showContinue={showContinue}
         />
       ) : null}
     </View>

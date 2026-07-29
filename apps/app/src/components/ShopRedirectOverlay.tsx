@@ -26,18 +26,24 @@ const FALLBACK_LINK_BLUE = "#5D87FF";
 
 export function ShopRedirectOverlay({
   brand,
+  continueLabel = "Continue without cashback",
   failed = false,
   logoUri,
   onCancel,
   onContinueWithoutCashback,
+  showContinue = true,
 }: {
   brand: string;
+  /** Verb-first label for the continue path (merchant vs Google search). */
+  continueLabel?: string;
   /** A failed mint stays closed until the member explicitly chooses a path. */
   failed?: boolean;
   /** Brand-partner square logo (shop.logoUri); falls back to the initial. */
   logoUri?: string;
   onCancel?: () => void;
   onContinueWithoutCashback?: () => void;
+  /** When false, only "Stay on GoGoCash" is offered (no safe continue URL). */
+  showContinue?: boolean;
 }) {
   const styles = useThemedStyles(createShopRedirectOverlayStyles);
   const fade = useRef(new Animated.Value(0)).current;
@@ -105,15 +111,15 @@ export function ShopRedirectOverlay({
               >
                 <Text style={styles.cancelButtonText}>Stay on GoGoCash</Text>
               </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={onContinueWithoutCashback}
-                style={[styles.failureButton, styles.continueButton]}
-              >
-                <Text style={styles.continueButtonText}>
-                  Continue without cashback
-                </Text>
-              </Pressable>
+              {showContinue && onContinueWithoutCashback ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={onContinueWithoutCashback}
+                  style={[styles.failureButton, styles.continueButton]}
+                >
+                  <Text style={styles.continueButtonText}>{continueLabel}</Text>
+                </Pressable>
+              ) : null}
             </View>
           </>
         ) : (

@@ -29,7 +29,6 @@ import {
   type PayoutMethodTab,
 } from "@mobile/api/backendIntegrationScope";
 import { ApiError } from "@mobile/api/client";
-import { isCheckWithdrawResponse } from "@mobile/api/walletTypes";
 import {
   trackWithdrawBlocked,
   trackWithdrawFailed,
@@ -41,11 +40,11 @@ import {
   mapWithdrawClientFailure,
   mapWithdrawFormError,
 } from "@mobile/analytics/withdrawTelemetry";
+import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { invalidateCustomerWalletQueries } from "@mobile/account/invalidateCustomerWalletQueries";
 import { shouldRenderMyCashbackFixtureSummary } from "@mobile/account/myCashbackSurfaces";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
-import type { AccountDataSource } from "@mobile/auth/routeGuard";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
 import { getMobileEnv } from "@mobile/config/env";
 import { isMiniPayRuntime } from "@mobile/auth/minipaySiwe";
@@ -72,8 +71,19 @@ import {
   usePayoutMethods,
   type PayoutMethodDraft,
 } from "@mobile/withdraw/usePayoutMethods";
+import {
+  resolveWithdrawAvailableBalance,
+  resolveWithdrawAvailableBalanceUsd,
+  shouldBlockWithdrawForm,
+} from "@mobile/withdraw/withdrawWalletGate";
+import { WalletSkeleton } from "@mobile/components/Skeleton";
 
 export { resolveWithdrawFeeAndMin } from "@mobile/withdraw/resolveWithdrawFeeAndMin";
+export {
+  resolveWithdrawAvailableBalance,
+  resolveWithdrawAvailableBalanceUsd,
+  shouldBlockWithdrawForm,
+} from "@mobile/withdraw/withdrawWalletGate";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { haptics } from "@mobile/lib/haptics";
@@ -176,32 +186,6 @@ function isDuplicateWithdrawMethodError(error: unknown): error is ApiError {
   return (
     error instanceof ApiError && error.code === WITHDRAW_METHOD_DUPLICATE_CODE
   );
-}
-
-/** Single source of truth for the withdraw form's available balance. */
-export function resolveWithdrawAvailableBalance(
-  accountDataSource: AccountDataSource,
-  walletData: unknown,
-  fixturesDeduction = 0,
-  fixtureNetAmountTHB = WITHDRAW_WALLET_FIXTURE_NET_AMOUNT_THB,
-): number {
-  if (accountDataSource === "backend") {
-    return isCheckWithdrawResponse(walletData) ? walletData.netAmountTHB : 0;
-  }
-  return Math.max(0, fixtureNetAmountTHB - fixturesDeduction);
-}
-
-/** USD available balance for MiniPay manual withdraw (USDT/USDC/cUSD). */
-export function resolveWithdrawAvailableBalanceUsd(
-  accountDataSource: AccountDataSource,
-  walletData: unknown,
-): number {
-  if (accountDataSource !== "backend") {
-    return 0;
-  }
-  return isCheckWithdrawResponse(walletData)
-    ? Number(walletData.netAmount ?? 0)
-    : 0;
 }
 
 const withdrawCopy = {
@@ -374,24 +358,43 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     resourceId: "wallet",
     enabled: mode === "withdraw" && env.accountDataSource === "backend",
   });
-  const balance = useMemo(
-    () =>
-      resolveWithdrawAvailableBalance(
-        env.accountDataSource,
-        walletResource.data,
-        fixturesWithdrawn,
-        WITHDRAW_WALLET_FIXTURE_NET_AMOUNT_THB,
-      ),
-    [env.accountDataSource, fixturesWithdrawn, walletResource.data],
-  );
-  const balanceUsd = useMemo(
-    () =>
-      resolveWithdrawAvailableBalanceUsd(
-        env.accountDataSource,
-        walletResource.data,
-      ),
-    [env.accountDataSource, walletResource.data],
-  );
+  const balance = useMemo(() => {
+    // Empty wallet resource = legitimate zero (same as Wallet screen), not "unknown".
+    if (
+      env.accountDataSource === "backend" &&
+      walletResource.status === "empty"
+    ) {
+      return 0;
+    }
+    return resolveWithdrawAvailableBalance(
+      env.accountDataSource,
+      walletResource.data,
+      fixturesWithdrawn,
+      WITHDRAW_WALLET_FIXTURE_NET_AMOUNT_THB,
+    );
+  }, [
+    env.accountDataSource,
+    fixturesWithdrawn,
+    walletResource.data,
+    walletResource.status,
+  ]);
+  const balanceUsd = useMemo(() => {
+    if (
+      env.accountDataSource === "backend" &&
+      walletResource.status === "empty"
+    ) {
+      return 0;
+    }
+    return resolveWithdrawAvailableBalanceUsd(
+      env.accountDataSource,
+      walletResource.data,
+    );
+  }, [env.accountDataSource, walletResource.data, walletResource.status]);
+  const blockWithdrawForm =
+    shouldBlockWithdrawForm(env.accountDataSource, walletResource.status) ||
+    (env.accountDataSource === "backend" && balance === null);
+  const knownBalance = balance ?? 0;
+  const knownBalanceUsd = balanceUsd ?? 0;
   const isMiniPayWithdraw = withdrawMethod === "minipay_manual";
 
   const { fee: withdrawFee, min: minWithdraw } = useMemo(
@@ -463,11 +466,13 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   // misleading "0.00 THB" on the empty form.
   const parsedWithdrawAmount = parseWithdrawAmount(withdrawAmount);
   const localFeePreviewResult =
-    Number.isNaN(parsedWithdrawAmount) || parsedWithdrawAmount <= 0
+    Number.isNaN(parsedWithdrawAmount) ||
+    parsedWithdrawAmount <= 0 ||
+    blockWithdrawForm
       ? null
       : localWithdrawFeePreview({
           amount: parsedWithdrawAmount,
-          availableBalance: balance,
+          availableBalance: knownBalance,
           baseFee: withdrawFee,
           minWithdraw,
         });
@@ -482,7 +487,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const remainingCashback = feePreview?.remaining_cashback ?? null;
   const displayFee = feePreview?.final_fee ?? withdrawFee;
   const displayBaseFee = feePreview?.base_fee ?? withdrawFee;
-  const displayBalance = feePreview?.available_balance ?? balance;
+  const displayBalance = feePreview?.available_balance ?? knownBalance;
   const displayDiscount = feePreview?.discount ?? 0;
   const effectiveMinWithdraw = appliedFeePreview?.min_withdraw ?? minWithdraw;
 
@@ -499,9 +504,13 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     setBankIsDefault(editMethod.isDefault);
   }, [editMethod]);
 
-  // D9 — withdraw funnel start (once per mount of the withdraw surface).
+  // D9 — withdraw funnel start once the wallet balance is known (never while gated).
   useEffect(() => {
-    if (mode !== "withdraw" || withdrawStartedRef.current) {
+    if (
+      mode !== "withdraw" ||
+      withdrawStartedRef.current ||
+      blockWithdrawForm
+    ) {
       return;
     }
     withdrawStartedRef.current = true;
@@ -509,7 +518,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       balance: displayBalance,
       entryPoint: "withdraw",
     });
-  }, [mode, displayBalance]);
+  }, [mode, displayBalance, blockWithdrawForm]);
 
   const handleSaveMethod = () => {
     const errs: string[] = [];
@@ -765,7 +774,9 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     const miniPayAddress = miniPayWithdrawAddress.trim();
     const miniPayReady =
       isMiniPayWithdraw && /^0x[a-fA-F0-9]{40}$/i.test(miniPayAddress);
-    const decisionBalance = isMiniPayWithdraw ? balanceUsd : displayBalance;
+    const decisionBalance = isMiniPayWithdraw
+      ? knownBalanceUsd
+      : displayBalance;
     const decisionMin = isMiniPayWithdraw ? 0.01 : effectiveMinWithdraw;
     const decision = evaluateWithdraw(
       withdrawAmount,
@@ -1030,6 +1041,29 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   // SubPage(showSubMenu) wrapper). Other money-action modes keep the standalone
   // phone-frame + keyboard-aware scroll.
   if (mode === "withdraw") {
+    if (blockWithdrawForm) {
+      return (
+        <AccountPageShell
+          activeRouteId="wallet"
+          showProfileRail
+          showTitle={false}
+          title={tc(withdrawCopy.screenTitle)}
+        >
+          <View style={styles.sectionWrap}>
+            <Text style={styles.withdrawScreenTitle}>
+              {tc(withdrawCopy.screenTitle)}
+            </Text>
+            <CustomerAccountResourceState
+              embedded
+              loadingSkeleton={<WalletSkeleton />}
+              resource={walletResource}
+              resourceLabel="wallet"
+            />
+          </View>
+        </AccountPageShell>
+      );
+    }
+
     return (
       <AccountPageShell
         activeRouteId="wallet"
@@ -1177,8 +1211,8 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       ))}
                     </View>
                     <Text style={styles.minText}>
-                      {tc(withdrawCopy.availableLabel)}: {formatThb(balanceUsd)}{" "}
-                      {manualCurrency}
+                      {tc(withdrawCopy.availableLabel)}:{" "}
+                      {formatThb(knownBalanceUsd)} {manualCurrency}
                     </Text>
                   </View>
                 ) : (
