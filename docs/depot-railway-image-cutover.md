@@ -1,8 +1,9 @@
 # Railway ← GHCR image cutover (Depot B)
 
-**Status:** preview app-web pulls the floating GHCR `:preview` tag and still
-needs a digest repin; production app-web builds from GitHub until the R0 Source
-cutover below.
+**Status:** preview app-web must pull an exact GHCR digest and have no GitHub
+deployment trigger. Floating tags and simultaneous repository/image sources
+fail `npm run railway:lane-check:preview`. Production app-web builds from
+GitHub until the R0 Source cutover below.
 
 **Risk:** preview = R1; production = R0 (explicit go). Promote chain stays
 manual (`npm run promote:preview|production`).
@@ -12,11 +13,11 @@ manual (`npm run promote:preview|production`).
 1. Railway plan supports **private registry credentials** (Pro).
 2. Depot CI has published and scanned the app-web candidate:
    - `ghcr.io/mygogocash/gogocash-app-web:candidate-preview-<sha>`
-   API, admin, and backup candidates may be built for cache warming, but are
-   deliberately excluded from exact-image evidence and lane tags until their
-   own runtime-image findings and acceptance plans are closed.
+     API, admin, and backup candidates may be built for cache warming, but are
+     deliberately excluded from exact-image evidence and lane tags until their
+     own runtime-image findings and acceptance plans are closed.
 3. GHCR packages are visible to a read token (PAT or deploy token).
-4. Manual promote still owns branch movement — this cutover only changes *how*
+4. Manual promote still owns branch movement — this cutover only changes _how_
    Railway gets the image after `preview` / `production` advances.
 
 ## Preview cutover (do this first)
@@ -36,8 +37,21 @@ need a separate reviewed change that adds their row to exact-image evidence:
 6. Deploy once from the dashboard.
 7. Confirm Railway Source still contains the exact digest and the deploy log
    shows **image pull**, not Dockerfile build.
-8. Wait for [`.depot/workflows/pre-deploy-verify.yml`](../.depot/workflows/pre-deploy-verify.yml)
-   / run `bash scripts/railway-acceptance.sh` against preview hosts.
+8. Manually dispatch
+   [`.depot/workflows/pre-deploy-verify.yml`](../.depot/workflows/pre-deploy-verify.yml)
+   from `main` with the exact release `expected_sha` and the same
+   `app_image_ref`. The workflow requires Railway `SUCCESS`, an exact digest
+   match, the runtime release marker, and preview acceptance. A preview push
+   touching app-web fails this gate until the publish → repin → dispatch
+   sequence is completed.
+9. Confirm the served entry bundle contains `//# chunkId=...`, the adjacent
+   `.map` URL returns 404, and PostHog Symbol Sets contains the release SHA.
+10. Run the lane guard with the same authorized digest:
+
+    ```bash
+    RAILWAY_EXPECTED_PREVIEW_APP_IMAGE='ghcr.io/mygogocash/gogocash-app-web@sha256:<64 hex>' \
+      npm run railway:lane-check:all
+    ```
 
 Soak **48–72h** (deploys, health, cashback smoke, logs) before production.
 
