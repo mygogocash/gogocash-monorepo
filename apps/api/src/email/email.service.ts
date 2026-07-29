@@ -7,10 +7,17 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { RESEND_CLIENT, ResendLike } from './resend.provider';
 import { BrandedEmailRenderer } from './branded-email.renderer';
+import type { EmailLocale } from './theme';
 
 const DEFAULT_FROM = 'GoGoCash <noreply@gogocash.co>';
 const DELIVERY_UNAVAILABLE_MESSAGE =
   'Email delivery is temporarily unavailable. Please try again, or contact an administrator if it continues.';
+
+/** Localized subject line for the closed-beta invite. */
+const BETA_INVITE_SUBJECT: Record<EmailLocale, string> = {
+  en: "You're invited to the GoGoCash closed beta",
+  th: 'คุณได้รับเชิญเข้าร่วมทดสอบ GoGoCash แบบปิด',
+};
 
 /**
  * Outbound email via Resend (https://resend.com). Replaces the previous
@@ -93,6 +100,33 @@ export class EmailService {
       subject: 'Your GOGOCASH Verification Code',
       html,
       text: `Your GOGOCASH verification code is ${otp}. It expires in 5 minutes.`,
+    });
+  }
+
+  /**
+   * Send a closed-beta invite (EN/TH) onboarding a tester into the invite-only
+   * Google Play closed test. The body carries the User ID and Play app version
+   * so bug reports stay traceable; the plain-text fallback repeats them and the
+   * join link for clients that strip HTML.
+   */
+  async sendBetaInvite(opts: {
+    to: string;
+    locale: EmailLocale;
+    url: string;
+    userId: string;
+    appVersion: string;
+  }): Promise<{ providerMessageId: string }> {
+    const html = await this.branded.renderBetaInvite({
+      locale: opts.locale,
+      url: opts.url,
+      userId: opts.userId,
+      appVersion: opts.appVersion,
+    });
+    return this.sendEmail({
+      to: opts.to,
+      subject: BETA_INVITE_SUBJECT[opts.locale],
+      html,
+      text: `Join the GoGoCash closed beta on Google Play: ${opts.url}\n\nUser ID: ${opts.userId}\nPlay app version: ${opts.appVersion}`,
     });
   }
 }

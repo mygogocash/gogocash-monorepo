@@ -6,6 +6,7 @@ import {
   PdpaExportEmail,
   type PdpaExportVariant,
 } from './templates/pdpa-export-email';
+import { BetaInviteEmail } from './templates/beta-invite-email';
 import {
   AdminInviteEmail,
   AdminPasswordResetEmail,
@@ -39,6 +40,18 @@ export class BrandedEmailRenderer {
   }): Promise<string> {
     return renderEmailHtml(
       createElement(PdpaExportEmail, { logoUrl: this.logoUrl, ...opts }),
+    );
+  }
+
+  /** Closed-beta invite email (invite-only Google Play closed test, EN/TH). */
+  renderBetaInvite(opts: {
+    locale: EmailLocale;
+    url: string;
+    userId: string;
+    appVersion: string;
+  }): Promise<string> {
+    return renderEmailHtml(
+      createElement(BetaInviteEmail, { logoUrl: this.logoUrl, ...opts }),
     );
   }
 

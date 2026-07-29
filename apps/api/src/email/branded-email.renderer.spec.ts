@@ -38,6 +38,54 @@ describe('BrandedEmailRenderer', () => {
     });
   });
 
+  describe('renderBetaInvite', () => {
+    it('renders the join CTA, User ID + app version chips, and member identity (en)', async () => {
+      const html = await makeRenderer().renderBetaInvite({
+        locale: 'en',
+        url: 'https://play.google.com/apps/testing/co.gogocash.app',
+        userId: 'usr_9f3a21',
+        appVersion: '0.3.1',
+      });
+      expect(html).toContain(
+        'https://play.google.com/apps/testing/co.gogocash.app',
+      );
+      expect(html).toContain('Join on Google Play');
+      expect(html).toContain('usr_9f3a21'); // User ID chip for bug reports
+      expect(html).toContain('0.3.1'); // Play app version chip
+      expect(html).toContain('#00B14F'); // member identity green (not admin graphite)
+      expect(html).toContain('<!DOCTYPE');
+    });
+
+    it('carries the corrected #1156 messaging: closed/invite-only, Android-only, real money', async () => {
+      const html = await makeRenderer().renderBetaInvite({
+        locale: 'en',
+        url: 'https://play.google.com/apps/testing/co.gogocash.app',
+        userId: 'usr_1',
+        appVersion: '0.3.1',
+      });
+      expect(html).toContain('invite-only');
+      expect(html).toContain('Android-only');
+      expect(html).toContain('real money');
+      // iOS/TestFlight is explicitly ruled out, not advertised (old draft did).
+      expect(html).toContain('no iOS or TestFlight');
+      // The old draft's wrong framing must not survive.
+      expect(html).not.toContain('public beta');
+      expect(html).not.toContain('open testing');
+    });
+
+    it('renders Thai copy for the th locale', async () => {
+      const html = await makeRenderer().renderBetaInvite({
+        locale: 'th',
+        url: 'https://play.google.com/apps/testing/co.gogocash.app',
+        userId: 'usr_2',
+        appVersion: '0.3.1',
+      });
+      expect(html).toContain('เข้าร่วมบน Google Play');
+      expect(html).toContain('เฉพาะผู้ได้รับเชิญ'); // invite-only
+      expect(html).toContain('เงินจริง'); // real money
+    });
+  });
+
   describe('renderAdminInvite', () => {
     it('renders the invite link, role, and graphite admin identity', async () => {
       const html = await makeRenderer().renderAdminInvite(

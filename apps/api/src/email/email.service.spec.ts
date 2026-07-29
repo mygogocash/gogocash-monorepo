@@ -50,6 +50,44 @@ describe('EmailService (Resend)', () => {
     expect(`${payload.html ?? ''} ${payload.text ?? ''}`).toContain('123456');
   });
 
+  it('sendBetaInvite > sends the localized invite with join URL + traceability chips in the payload', async () => {
+    await service.sendBetaInvite({
+      to: 'tester@example.com',
+      locale: 'en',
+      url: 'https://play.google.com/apps/testing/co.gogocash.app',
+      userId: 'usr_9f3a21',
+      appVersion: '0.3.1',
+    });
+
+    expect(send).toHaveBeenCalledTimes(1);
+    const payload = send.mock.calls[0][0];
+    expect(payload.from).toBe(FROM);
+    expect(payload.to).toBe('tester@example.com');
+    expect(payload.subject).toMatch(/closed beta/i);
+    expect(payload.html).toContain('Join on Google Play');
+    expect(payload.html).toContain('usr_9f3a21');
+    // Plain-text fallback repeats the join link and traceability chips.
+    expect(payload.text).toContain(
+      'https://play.google.com/apps/testing/co.gogocash.app',
+    );
+    expect(payload.text).toContain('usr_9f3a21');
+    expect(payload.text).toContain('0.3.1');
+  });
+
+  it('sendBetaInvite > given the th locale > sends the Thai subject and body', async () => {
+    await service.sendBetaInvite({
+      to: 'tester@example.com',
+      locale: 'th',
+      url: 'https://play.google.com/apps/testing/co.gogocash.app',
+      userId: 'usr_2',
+      appVersion: '0.3.1',
+    });
+
+    const payload = send.mock.calls[0][0];
+    expect(payload.subject).toContain('GoGoCash แบบปิด');
+    expect(payload.html).toContain('เข้าร่วมบน Google Play');
+  });
+
   it('sendEmail > forwards to/subject/html to Resend and defaults the from address', async () => {
     await expect(
       service.sendEmail({ to: 'a@b.co', subject: 'Hi', html: '<p>x</p>' }),
