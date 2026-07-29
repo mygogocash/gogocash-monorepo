@@ -50,7 +50,7 @@ npm run store-release:agent-preflight:live
 | iOS App Privacy + ASC paste kit           | Repo  | ✅           | `apps/app/store/ios/{APP_PRIVACY,DECLARATIONS,LISTING}.md` pinned by `ios-app-privacy-declarations` tests |
 | AASA fail-closed + nginx JSON MIME        | Repo  | ✅ committed / ❌ live | Committed JSON + nginx OK; live preview still SPA HTML until `main→preview` + app-web image redeploy — `evidence/store-release/issue-1124-cook-refresh-20260729T150559Z.md` |
 | Closed-test API env name checklist        | Repo  | ✅ printed    | Agent preflight prints exact Railway literals; apply/restart still founder                                  |
-| Promote dry-run (refreshed)               | Repo  | ✅ PROMOTABLE | `main` `3d8fed27` → preview (+27) PROMOTABLE; `preview` → production (+10) PROMOTABLE; founder push only — cook-refresh evidence |
+| Promote `main→preview`                    | Repo  | ✅ pushed     | `preview` = `3d8fed27`; api/admin SUCCESS; app-web image still stale — Images Depot job FAILED (see promote-preview evidence) |
 
 ## Human gates
 
