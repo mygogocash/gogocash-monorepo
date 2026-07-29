@@ -1,0 +1,99 @@
+# Production-backed Android closed testing
+
+This lane uses production data but isolates the Play closed-test cohort from
+the normal production OTA channel. It does not authorize a build, submission,
+or money movement by itself.
+
+## Release contract
+
+- Source: a clean commit present at the aligned tips of `main`, `preview`, and
+  `production`.
+- EAS build profile: `production-closed`.
+- EAS environment: `production`.
+- API and web: `https://api.gogocash.co` and `https://app.gogocash.co`.
+- Runtime: app version `0.3.1`; OTA channel `production-closed`.
+- Play submit profile: `production-closed`; Android track `alpha`.
+- GoGoTrack and GoGoPass: disabled.
+
+Never use `--latest` for submission. Record the reviewed build ID and submit
+that exact artifact:
+
+```bash
+cd apps/app
+eas build --platform android --profile production-closed
+eas submit --platform android --profile production-closed --id <BUILD_ID>
+```
+
+The submit profile owns the Play track. Do not add an unsupported `--track`
+override to the command.
+
+## Build-time fail-closed gate
+
+The root `eas-build-pre-install` hook runs
+`scripts/validate-production-mobile-build-env.mjs`. Production and
+production-closed builds stop before dependency installation unless all of the
+following are available through the EAS production environment:
+
+- `GOOGLE_SERVICES_JSON`
+- `EXPO_PUBLIC_FIREBASE_API_KEY`
+- `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`
+- `EXPO_PUBLIC_FIREBASE_PROJECT_ID`
+- `EXPO_PUBLIC_FIREBASE_APP_ID`
+- `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`
+- `EXPO_PUBLIC_POSTHOG_KEY`
+- `EXPO_PUBLIC_POSTHOG_HOST`
+- `EXPO_PUBLIC_SENTRY_DSN`
+- `SENTRY_AUTH_TOKEN`
+- `SENTRY_ORG`
+- `SENTRY_PROJECT`
+
+The validator compares the native Firebase project, package, app ID, API key,
+and web OAuth client against the public runtime configuration. The
+production-closed profile enables Sentry's automatic source-map upload, so its
+three build credentials are mandatory. The validator never prints credential
+values.
+
+## Withdrawal containment
+
+The API has three independent controls:
+
+| Setting                                | Effect                                                               |
+| -------------------------------------- | -------------------------------------------------------------------- |
+| `WITHDRAWALS_ENABLED=false`            | Master brake; stops request and settlement paths.                    |
+| `WITHDRAWAL_REQUESTS_ENABLED=false`    | Stops new bank-transfer and MiniPay requests.                        |
+| `WITHDRAWAL_SETTLEMENTS_ENABLED=false` | Stops signatures, chain broadcasting, admin approval, and mark-paid. |
+
+Start closed testing with:
+
+```text
+WITHDRAWALS_ENABLED=true
+WITHDRAWAL_REQUESTS_ENABLED=true
+WITHDRAWAL_SETTLEMENTS_ENABLED=false
+```
+
+This allows bank-transfer and MiniPay requests to enter the pending queue while
+preventing settlement. The legacy on-chain `POST /withdraw` route performs a
+chain broadcast in the same call, so it fails before reservation while
+settlement is paused. An explicitly named approver may enable settlement only
+after the cohort cap, total budget, rollback owner, and evidence destination
+are recorded in the release issue. Set the master brake to `false` for any
+unexplained money-path behavior.
+
+## Required human gates
+
+Before a build:
+
+1. Name the production Firebase project and confirm the production API accepts
+   only the intended primary/secondary project IDs.
+2. Name the release owner, triage owner, and withdrawal approver.
+3. Record the per-tester withdrawal cap and total cohort budget.
+4. Remove tester email addresses from public issue text; keep the list in the
+   access-controlled Play Console or approved CRM.
+5. Confirm Play data-safety, financial-feature, app-access, content-rating,
+   privacy, and terms declarations.
+6. Run the preflight tests and verify a Sentry test event from the installed
+   artifact before inviting the cohort.
+
+Stopping Play distribution prevents new installs only. Installed binaries can
+still reach production; withdrawal switches and server-side authorization are
+the operational rollback boundary.

@@ -72,12 +72,39 @@ const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
 const requireFromTest = createRequire(import.meta.url);
 
+type EasBuildProfile = {
+  extends?: string;
+  environment?: string;
+  env?: Record<string, string>;
+};
+
+function resolveBuildProfile(
+  profiles: Record<string, EasBuildProfile>,
+  name: string,
+): EasBuildProfile {
+  const profile = profiles[name];
+  if (!profile) throw new Error(`Unknown EAS build profile: ${name}`);
+  if (!profile.extends) return profile;
+  const parent = resolveBuildProfile(profiles, profile.extends);
+  return {
+    ...parent,
+    ...profile,
+    env: { ...parent.env, ...profile.env },
+  };
+}
+
 describe("GoGoCash mobile launch contract", () => {
   it("mobile route catalog > given web customer routes > then maps every route to a native screen", () => {
-    expect(mobileParityRoutes.map((route) => route.id)).toEqual(expectedRouteIds);
+    expect(mobileParityRoutes.map((route) => route.id)).toEqual(
+      expectedRouteIds,
+    );
     expect(mobileParityRoutes).toHaveLength(47);
-    expect(mobileParityRoutes.every((route) => route.nativePath.length > 0)).toBe(true);
-    expect(mobileParityRoutes.every((route) => route.title.length > 0)).toBe(true);
+    expect(
+      mobileParityRoutes.every((route) => route.nativePath.length > 0),
+    ).toBe(true);
+    expect(mobileParityRoutes.every((route) => route.title.length > 0)).toBe(
+      true,
+    );
   });
 
   it("mobile route catalog > given account routes > then marks protected screens explicitly", () => {
@@ -147,13 +174,17 @@ describe("GoGoCash mobile launch contract", () => {
   });
 
   it("expo config > given SDK 57 native config plugins > then includes the status bar plugin", () => {
-    const config = mobileExpoConfig({ config: {} } as Parameters<typeof mobileExpoConfig>[0]);
+    const config = mobileExpoConfig({ config: {} } as Parameters<
+      typeof mobileExpoConfig
+    >[0]);
 
     expect(config.plugins).toContain("expo-status-bar");
   });
 
   it("production launch contract > given EAS production profile > then it explicitly targets production public endpoints", () => {
-    const easConfig = JSON.parse(fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8")) as {
+    const easConfig = JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
+    ) as {
       build: Record<string, { env?: Record<string, string> }>;
     };
 
@@ -164,11 +195,15 @@ describe("GoGoCash mobile launch contract", () => {
       EXPO_PUBLIC_APP_ENV: "production",
       EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
     });
-    expect(JSON.stringify(easConfig.build.production.env)).not.toContain("staging");
+    expect(JSON.stringify(easConfig.build.production.env)).not.toContain(
+      "staging",
+    );
   });
 
   it("dev launch contract > given EAS development profile > then it targets dev API for Android device QA", () => {
-    const easConfig = JSON.parse(fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8")) as {
+    const easConfig = JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
+    ) as {
       build: Record<string, { env?: Record<string, string> }>;
     };
 
@@ -181,7 +216,9 @@ describe("GoGoCash mobile launch contract", () => {
   });
 
   it("staging launch contract > given EAS preview profile > then it uses backend account data against staging API", () => {
-    const easConfig = JSON.parse(fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8")) as {
+    const easConfig = JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
+    ) as {
       build: Record<string, { env?: Record<string, string> }>;
     };
 
@@ -191,16 +228,21 @@ describe("GoGoCash mobile launch contract", () => {
       EXPO_PUBLIC_APP_ENV: "staging",
       EXPO_PUBLIC_FRONTEND_URL: "https://app-staging.gogocash.co",
     });
-    expect(easConfig.build.preview.env?.SENTRY_DISABLE_AUTO_UPLOAD).toBe("true");
+    expect(easConfig.build.preview.env?.SENTRY_DISABLE_AUTO_UPLOAD).toBe(
+      "true",
+    );
   });
 
   it("EAS launch contract > given every build profile > then it inlines EXPO_PUBLIC_EAS_PROJECT_ID for OTA", () => {
-    const easConfig = JSON.parse(fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8")) as {
-      build: Record<string, { env?: Record<string, string> }>;
+    const easConfig = JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
+    ) as {
+      build: Record<string, EasBuildProfile>;
     };
     const easProjectId = "0039c25f-f88e-491d-8da9-85b8d6e66558";
 
-    for (const profile of Object.values(easConfig.build)) {
+    for (const name of Object.keys(easConfig.build)) {
+      const profile = resolveBuildProfile(easConfig.build, name);
       expect(profile.env?.EXPO_PUBLIC_EAS_PROJECT_ID).toBe(easProjectId);
     }
   });
@@ -218,13 +260,15 @@ describe("GoGoCash mobile launch contract", () => {
     expect(easJson).not.toMatch(/\$EXPO_PUBLIC_POSTHOG_/);
   });
 
-  it("EAS launch contract > given eas.json > then Sentry stays off (no shaped fake DSN) — #1124 L1-01", () => {
+  it("EAS launch contract > given eas.json > then observability secrets never live in source", () => {
     const easJson = fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8");
     const eas = JSON.parse(easJson) as {
-      build: Record<string, { environment?: string; env?: Record<string, string> }>;
+      build: Record<
+        string,
+        { environment?: string; env?: Record<string, string> }
+      >;
     };
 
-    // Founder policy: do not use Sentry. Empty/missing DSN keeps initObservability off.
     expect(easJson).not.toMatch(/REPLACE_WITH_YOUR_SENTRY_DSN/);
     expect(easJson).not.toMatch(/o0\.ingest\.sentry\.io/);
     for (const [name, profile] of Object.entries(eas.build)) {
@@ -236,13 +280,14 @@ describe("GoGoCash mobile launch contract", () => {
     const eas = JSON.parse(
       fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
     ) as {
-      build: Record<string, { environment?: string }>;
+      build: Record<string, { environment?: string; extends?: string }>;
     };
 
     expect(eas.build.preview?.environment).toBe("preview");
     expect(eas.build.closedtest?.environment).toBe("preview");
     expect(eas.build.beta?.environment).toBe("preview");
     expect(eas.build.production?.environment).toBe("production");
+    expect(eas.build["production-closed"]?.extends).toBe("production");
   });
 
   it("production env guard > given cleartext production URLs > then startup rejects the config", () => {
@@ -256,7 +301,7 @@ describe("GoGoCash mobile launch contract", () => {
         posthogKey: "",
         gaMeasurementId: "",
         sentryDsn: "",
-      })
+      }),
     ).toThrow("Production Expo API URL must use HTTPS.");
 
     expect(() =>
@@ -269,12 +314,14 @@ describe("GoGoCash mobile launch contract", () => {
         posthogKey: "",
         gaMeasurementId: "",
         sentryDsn: "",
-      })
+      }),
     ).toThrow("Production Expo account data source cannot use fixtures.");
   });
 
   it("production launch contract > given Expo app links > then production app domain is configured", () => {
-    const config = mobileExpoConfig({ config: {} } as Parameters<typeof mobileExpoConfig>[0]);
+    const config = mobileExpoConfig({ config: {} } as Parameters<
+      typeof mobileExpoConfig
+    >[0]);
 
     expect(config.ios?.associatedDomains).toContain("applinks:app.gogocash.co");
   });
@@ -301,7 +348,10 @@ describe("GoGoCash mobile launch contract", () => {
   });
 
   it("gototrack config > given Android UsageStats MVP > then declares Usage Access and FGS monitor permissions", () => {
-    const appConfigSource = fs.readFileSync(path.join(mobileRoot, "app.config.js"), "utf8");
+    const appConfigSource = fs.readFileSync(
+      path.join(mobileRoot, "app.config.js"),
+      "utf8",
+    );
     const pluginSource = fs.readFileSync(
       path.join(mobileRoot, "plugins/withGototrackUsageAccess.js"),
       "utf8",
@@ -310,10 +360,14 @@ describe("GoGoCash mobile launch contract", () => {
       applyGototrackUsageAccessManifest,
       GOGOSENSE_USAGE_STATS_PERMISSION,
     } = requireFromTest("../../plugins/withGototrackUsageAccess.js") as {
-      applyGototrackUsageAccessManifest: (manifest: Record<string, any>) => Record<string, any>;
+      applyGototrackUsageAccessManifest: (
+        manifest: Record<string, any>,
+      ) => Record<string, any>;
       GOGOSENSE_USAGE_STATS_PERMISSION: string;
     };
-    const manifest = applyGototrackUsageAccessManifest({ manifest: { $: {} } }.manifest);
+    const manifest = applyGototrackUsageAccessManifest(
+      { manifest: { $: {} } }.manifest,
+    );
     const duplicateSafeManifest = applyGototrackUsageAccessManifest(manifest);
     const usagePermissions = duplicateSafeManifest["uses-permission"] as Array<{
       $?: Record<string, string>;
@@ -324,17 +378,23 @@ describe("GoGoCash mobile launch contract", () => {
     expect(pluginSource).not.toContain("android.permission.QUERY_ALL_PACKAGES");
     expect(pluginSource).not.toContain("BIND_NOTIFICATION_LISTENER_SERVICE");
     expect(pluginSource).not.toContain("<service");
-    expect(duplicateSafeManifest.$["xmlns:tools"]).toBe("http://schemas.android.com/tools");
+    expect(duplicateSafeManifest.$["xmlns:tools"]).toBe(
+      "http://schemas.android.com/tools",
+    );
     expect(usagePermissions).toHaveLength(4);
     const usageStatsPermission = usagePermissions.find(
-      (entry) => entry?.$?.["android:name"] === GOGOSENSE_USAGE_STATS_PERMISSION,
+      (entry) =>
+        entry?.$?.["android:name"] === GOGOSENSE_USAGE_STATS_PERMISSION,
     );
     expect(usageStatsPermission?.$).toMatchObject({
       "android:name": GOGOSENSE_USAGE_STATS_PERMISSION,
       "tools:ignore": "ProtectedPermissions",
     });
     expect(
-      usagePermissions.filter((entry) => entry?.$?.["android:name"] === GOGOSENSE_USAGE_STATS_PERMISSION),
+      usagePermissions.filter(
+        (entry) =>
+          entry?.$?.["android:name"] === GOGOSENSE_USAGE_STATS_PERMISSION,
+      ),
     ).toHaveLength(1);
   });
 

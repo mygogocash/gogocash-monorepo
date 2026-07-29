@@ -5,7 +5,7 @@
  * signInWithPopup by launching a Custom Tab to the project's hosted handler
  * (https://<project-id>.firebaseapp.com/__/auth/handler) — redirect, nonce and
  * provider secrets all live server-side in the Firebase console. That means
- * NO new native module: this rides the binary every 0.3.0 build already ships
+ * NO new native module: this rides the binary every 0.3.x build already ships
  * (pinned by native-oauth-config-parity.test.ts), so activation is OTA-able.
  *
  * Dormant until EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS lists the provider
@@ -32,7 +32,9 @@ export class NativeOAuthNotConfiguredError extends Error {
   }
 }
 
-export function isNativeOAuthProviderEnabled(provider: NativeOAuthProviderId): boolean {
+export function isNativeOAuthProviderEnabled(
+  provider: NativeOAuthProviderId,
+): boolean {
   const enabled: string = process.env.EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS ?? "";
   return enabled
     .split(",")

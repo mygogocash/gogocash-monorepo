@@ -6,21 +6,21 @@ what remains, who owns it, and in what order. Update it as items close.
 
 ## Status at a glance
 
-| # | Item | Owner | Severity | Status |
-|---|------|-------|----------|--------|
-| 1 | Production Firebase project + google-services secret | Founder (console) | **Blocker** | ☐ |
-| 2 | Account deletion — real backend flow + web URL | Repo | **Blocker** | ✅ (30-day soft delete) |
-| 3 | GoGoTrack `PACKAGE_USAGE_STATS` gated out of store builds | Repo | **Blocker** | ✅ this PR |
-| 4 | Android App Links (intentFilters + assetlinks.json) | Repo + Founder (SHA) | Required | ✅ config in this PR / ☐ SHA |
-| 5 | Production profile: backend data + Sentry upload off | Repo | Required | ✅ this PR |
-| 6 | CI: production env separation, AAB artifacts, channel dropdown | Repo | Required | ✅ this PR |
-| 7 | Play Console account, first manual AAB upload, submit creds | Founder (console) | Required | ☐ |
-| 8 | Store listing: copy, screenshots, feature graphic, icon | ✅ drafted in `apps/app/store/play/` — founder review | Required | ◐ |
-| 9 | Data safety form + Financial features declaration | Founder (inventory below) | Required | ☐ |
-| 10 | Reviewer login credentials (App access) | Founder | Required | ☐ |
-| 11 | Legal URLs live check (privacy/terms) | Founder | Required | ☐ |
-| 12 | Production deploy workflows for api/app/admin (Cloud Run) | Repo (separate track) | Required for launch traffic | ☐ |
-| 13 | Sentry/PostHog production keys (crash + analytics) | Founder (EAS secrets) | Recommended | ☐ |
+| #   | Item                                                           | Owner                                                 | Severity                    | Status                       |
+| --- | -------------------------------------------------------------- | ----------------------------------------------------- | --------------------------- | ---------------------------- |
+| 1   | Production Firebase project + google-services secret           | Founder (console)                                     | **Blocker**                 | ☐                            |
+| 2   | Account deletion — real backend flow + web URL                 | Repo                                                  | **Blocker**                 | ✅ (30-day soft delete)      |
+| 3   | GoGoTrack `PACKAGE_USAGE_STATS` gated out of store builds      | Repo                                                  | **Blocker**                 | ✅ this PR                   |
+| 4   | Android App Links (intentFilters + assetlinks.json)            | Repo + Founder (SHA)                                  | Required                    | ✅ config in this PR / ☐ SHA |
+| 5   | Production profile: backend data + Sentry upload off           | Repo                                                  | Required                    | ✅ this PR                   |
+| 6   | CI: production env separation, AAB artifacts, channel dropdown | Repo                                                  | Required                    | ✅ this PR                   |
+| 7   | Play Console account, first manual AAB upload, submit creds    | Founder (console)                                     | Required                    | ☐                            |
+| 8   | Store listing: copy, screenshots, feature graphic, icon        | ✅ drafted in `apps/app/store/play/` — founder review | Required                    | ◐                            |
+| 9   | Data safety form + Financial features declaration              | Founder (inventory below)                             | Required                    | ☐                            |
+| 10  | Reviewer login credentials (App access)                        | Founder                                               | Required                    | ☐                            |
+| 11  | Legal URLs live check (privacy/terms)                          | Founder                                               | Required                    | ☐                            |
+| 12  | Production deploy workflows for api/app/admin (Cloud Run)      | Repo (separate track)                                 | Required for launch traffic | ☐                            |
+| 13  | Sentry/PostHog production keys (crash + analytics)             | Founder (EAS secrets)                                 | Recommended                 | ☐                            |
 
 ## 1. Production Firebase (blocker)
 
@@ -45,6 +45,7 @@ and a **public web deletion URL**. Today the "Request account deletion" button
 and `apps/api` has no user-facing deletion endpoint.
 
 **Implemented 2026-07-11** (founder chose the 30-day soft delete):
+
 - `apps/api`: `POST /user/account-deletion` schedules an anonymizing purge 30
   days out (idempotent — repeat requests keep the original clock);
   `POST /user/account-deletion/cancel` clears it inside the grace window; a
@@ -99,6 +100,7 @@ web export with a **placeholder fingerprint**. After the first Play upload:
 ## 7. Play Console mechanics (updated 2026-07-11 from the live console)
 
 Console reality check (founder screenshots):
+
 - The developer account is a **personal account** (ID 7809578781158392361) →
   Google requires a **closed test with ≥12 testers running continuously for
   14 days** before production access can even be requested. **This is the
@@ -110,6 +112,7 @@ Console reality check (founder screenshots):
 - Android developer verification: already complete ✅.
 
 Critical path to start the 14-day clock:
+
 1. Fastest clock start: the **`closedtest` EAS profile** builds a
    store-uploadable AAB on coherent staging config (staging API + the
    committed staging Firebase, which already registers `co.gogocash.app`) —
@@ -141,6 +144,7 @@ Review/replace with designed versions any time — specs are already correct.
 Splash remains 240×240 — consider a ≥1024px source asset eventually.
 
 Copy drafts (edit freely):
+
 - **Short (≤30 chars)** en: `Cashback on every purchase` · th: `เงินคืนทุกการช้อป`
 - **Full description** skeleton: what GoGoCash is (cashback on Shopee/Lazada/
   Traveloka + 100s of brands), how it works (copy link → paste → shop & earn),
@@ -150,6 +154,7 @@ Copy drafts (edit freely):
 ## 9. Data safety + declarations
 
 Declare as **collected** (encrypted in transit, account-bound):
+
 - Personal info: phone number (OTP auth), email (email/password auth), name/avatar.
 - Financial info: payout details (PromptPay ID / bank account) for withdrawals.
 - App activity: only if GoGoTrack ships (it does NOT in this first build).
@@ -158,6 +163,7 @@ Declare as **collected** (encrypted in transit, account-bound):
 - Data deletion: link the §2 web deletion URL.
 
 Also complete:
+
 - **Financial features declaration** (the app handles user payout info).
 - **Content rating (IARC)**: Shopping app, no UGC/gambling/violence; users can
   spend money at external merchants; GoGoPass (฿49/mo) — note it is billed
@@ -171,6 +177,7 @@ Also complete:
 ## 10. Reviewer access
 
 The app requires login. Create a dedicated review account:
+
 - Easiest: email/password account (flow shipped in #194) — enter the
   credentials in Play Console → App access with step-by-step login notes.
 - If phone OTP must be reviewable: add a Firebase **test phone number** with a
@@ -195,12 +202,14 @@ production-profile build before submitting.
 
 ## 13. Observability (recommended before launch)
 
-Production builds currently ship with **no crash reporting and no analytics**
-(`sentryDsn`/`posthogKey` empty). Create the production Sentry project & PostHog
-key, add `EXPO_PUBLIC_SENTRY_DSN` / `EXPO_PUBLIC_POSTHOG_KEY` /
-`EXPO_PUBLIC_POSTHOG_HOST` to the EAS production environment, then remove
-`SENTRY_DISABLE_AUTO_UPLOAD` and add `SENTRY_AUTH_TOKEN` so source maps upload.
-Launching blind on crashes is how store ratings die.
+The `production-closed` profile now fails before build unless the production
+EAS environment provides Sentry runtime and source-map credentials plus
+PostHog configuration. Configure `EXPO_PUBLIC_SENTRY_DSN`,
+`SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT`,
+`EXPO_PUBLIC_POSTHOG_KEY`, and `EXPO_PUBLIC_POSTHOG_HOST`, then prove one
+installed-artifact Sentry event and one PostHog event before inviting the
+cohort. The ordinary `production` profile still disables automatic Sentry
+upload until its release lane adopts the same gate.
 
 ## Post-launch roadmap
 

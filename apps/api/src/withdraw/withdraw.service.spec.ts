@@ -279,10 +279,18 @@ describe('WithdrawService', () => {
 
   describe('withdrawals kill-switch (WITHDRAWALS_ENABLED)', () => {
     const originalFlag = process.env.WITHDRAWALS_ENABLED;
+    const originalRequestsFlag = process.env.WITHDRAWAL_REQUESTS_ENABLED;
+    const originalSettlementsFlag = process.env.WITHDRAWAL_SETTLEMENTS_ENABLED;
 
     afterEach(() => {
       if (originalFlag === undefined) delete process.env.WITHDRAWALS_ENABLED;
       else process.env.WITHDRAWALS_ENABLED = originalFlag;
+      if (originalRequestsFlag === undefined)
+        delete process.env.WITHDRAWAL_REQUESTS_ENABLED;
+      else process.env.WITHDRAWAL_REQUESTS_ENABLED = originalRequestsFlag;
+      if (originalSettlementsFlag === undefined)
+        delete process.env.WITHDRAWAL_SETTLEMENTS_ENABLED;
+      else process.env.WITHDRAWAL_SETTLEMENTS_ENABLED = originalSettlementsFlag;
     });
 
     const signDto = () => ({
@@ -328,6 +336,89 @@ describe('WithdrawService', () => {
 
       expect(mocks.userModel.findOne).not.toHaveBeenCalled();
       expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('createBankTransfer > given request intake is paused > then 503s before any user or ledger work', async () => {
+      process.env.WITHDRAWAL_REQUESTS_ENABLED = 'false';
+
+      await expect(
+        mocks.service.createBankTransfer({} as never, VALID_USER_ID),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+      expect(mocks.userModel.findOne).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('createManualWithdrawRequest > given request intake is paused > then 503s before MiniPay or ledger work', async () => {
+      process.env.WITHDRAWAL_REQUESTS_ENABLED = 'false';
+
+      await expect(
+        mocks.service.createManualWithdrawRequest(
+          { address: VALID_ADDRESS, currency: 'USDT', amount: 50 },
+          VALID_USER_ID,
+          'manual-idem-request-switch',
+        ),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+      expect(mocks.userModel.findOne).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('getSign and createRecordOnChain > given settlement is paused > then 503 before chain work', async () => {
+      process.env.WITHDRAWAL_SETTLEMENTS_ENABLED = 'false';
+
+      await expect(
+        mocks.service.getSign(signDto(), VALID_USER_ID),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(
+        mocks.service.createRecordOnChain(VALID_USER_ID, 137, [9, 7]),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+      expect(mocks.userModel.findById).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('legacy on-chain create > given request or settlement is paused > then 503 before reservation or broadcast', async () => {
+      process.env.WITHDRAWAL_REQUESTS_ENABLED = 'false';
+      await expect(
+        mocks.service.create({} as never, VALID_USER_ID),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+      delete process.env.WITHDRAWAL_REQUESTS_ENABLED;
+      process.env.WITHDRAWAL_SETTLEMENTS_ENABLED = 'false';
+      await expect(
+        mocks.service.create({} as never, VALID_USER_ID),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+      expect(mocks.userModel.findOne).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.create).not.toHaveBeenCalled();
+    });
+
+    it('admin approval paths > given settlement is paused > then 503 before withdrawal lookup or mutation', async () => {
+      process.env.WITHDRAWAL_SETTLEMENTS_ENABLED = 'false';
+
+      await expect(
+        mocks.service.approveWithdrawRequest(new Types.ObjectId().toString(), {
+          id: 'admin-1',
+          label: 'Admin One',
+        }),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(
+        mocks.service.markWithdrawPaid(
+          new Types.ObjectId().toString(),
+          {
+            acknowledged_amount: 50,
+            acknowledged_chain: 'CELO',
+            acknowledged_currency: 'USDT',
+            acknowledged_recipient: VALID_ADDRESS,
+            tx_hash: `0x${'1'.repeat(64)}`,
+          },
+          { id: 'admin-1', label: 'Admin One' },
+        ),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+      expect(mocks.withdrawModel.findById).not.toHaveBeenCalled();
+      expect(mocks.withdrawModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
     it('getSign > given the flag is unset > then proceeds past the gate (default enabled)', async () => {

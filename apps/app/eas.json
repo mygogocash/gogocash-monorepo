@@ -104,6 +104,7 @@
         "EXPO_PUBLIC_FRONTEND_URL": "https://app.gogocash.co",
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
         "EXPO_PUBLIC_ENABLE_GOTOTRACK": "0",
+        "EXPO_PUBLIC_ENABLE_GOGOPASS": "0",
         "EXPO_PUBLIC_GOLINK_COMING_SOON": "0",
         "EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS": "0",
         "EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED": "true",
@@ -114,6 +115,13 @@
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
       },
       "node": "26.5.0"
+    },
+    "production-closed": {
+      "extends": "production",
+      "channel": "production-closed",
+      "env": {
+        "SENTRY_DISABLE_AUTO_UPLOAD": "false"
+      }
     }
   },
   "submit": {
@@ -142,6 +150,12 @@
       },
       "android": {
         "track": "internal"
+      }
+    },
+    "production-closed": {
+      "android": {
+        "track": "alpha",
+        "releaseStatus": "completed"
       }
     }
   }

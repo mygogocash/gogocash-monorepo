@@ -4,22 +4,32 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 describe("native Google Sign-In config > app.config.js + .env.example", () => {
-  const appConfigSource = readFileSync(resolve(__dirname, "../../app.config.js"), "utf8");
-  const envExampleSource = readFileSync(resolve(__dirname, "../../.env.example"), "utf8");
+  const appConfigSource = readFileSync(
+    resolve(__dirname, "../../app.config.js"),
+    "utf8",
+  );
+  const envExampleSource = readFileSync(
+    resolve(__dirname, "../../.env.example"),
+    "utf8",
+  );
   const packageJson = JSON.parse(
-    readFileSync(resolve(__dirname, "../../package.json"), "utf8")
+    readFileSync(resolve(__dirname, "../../package.json"), "utf8"),
   ) as { dependencies?: Record<string, string> };
 
   it("depends on @react-native-google-signin/google-signin", () => {
-    expect(packageJson.dependencies?.["@react-native-google-signin/google-signin"]).toBeTruthy();
+    expect(
+      packageJson.dependencies?.["@react-native-google-signin/google-signin"],
+    ).toBeTruthy();
   });
 
-  it("bumps app version to 0.3.0 for the native Google Sign-In module", () => {
-    expect(appConfigSource).toContain('version: "0.3.0"');
+  it("keeps the native Google Sign-In runtime on the isolated 0.3.1 line", () => {
+    expect(appConfigSource).toContain('version: "0.3.1"');
   });
 
   it("always registers the Google Sign-In config plugin", () => {
-    expect(appConfigSource).toContain("@react-native-google-signin/google-signin");
+    expect(appConfigSource).toContain(
+      "@react-native-google-signin/google-signin",
+    );
   });
 
   it("wires iosUrlScheme from the iOS client id when set", () => {

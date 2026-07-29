@@ -29,37 +29,46 @@ describe("native firebase config > app.config.js", () => {
     // @gogocash/gogocash-mobile and tries to create a personal project.
     delete process.env.EXPO_PUBLIC_EAS_PROJECT_ID;
     const config = loadConfig()({ config: {} });
-    expect(config.extra.eas.projectId).toBe("0039c25f-f88e-491d-8da9-85b8d6e66558");
+    expect(config.extra.eas.projectId).toBe(
+      "0039c25f-f88e-491d-8da9-85b8d6e66558",
+    );
   });
 
   it("honors EXPO_PUBLIC_EAS_PROJECT_ID when the build env provides it", () => {
-    process.env.EXPO_PUBLIC_EAS_PROJECT_ID = "0039c25f-f88e-491d-8da9-85b8d6e66558";
+    process.env.EXPO_PUBLIC_EAS_PROJECT_ID =
+      "0039c25f-f88e-491d-8da9-85b8d6e66558";
     const config = loadConfig()({ config: {} });
-    expect(config.extra.eas.projectId).toBe("0039c25f-f88e-491d-8da9-85b8d6e66558");
+    expect(config.extra.eas.projectId).toBe(
+      "0039c25f-f88e-491d-8da9-85b8d6e66558",
+    );
   });
 
   it("falls back to the canonical project id when the env var is present but empty", () => {
     process.env.EXPO_PUBLIC_EAS_PROJECT_ID = "";
     const config = loadConfig()({ config: {} });
-    expect(config.extra.eas.projectId).toBe("0039c25f-f88e-491d-8da9-85b8d6e66558");
+    expect(config.extra.eas.projectId).toBe(
+      "0039c25f-f88e-491d-8da9-85b8d6e66558",
+    );
   });
 
   it("bumps the app version so new native modules get their own OTA runtime", () => {
     const config = loadConfig()({ config: {} });
     // Runtime history (policy "appVersion" — version IS the OTA runtime):
     // 0.1.0 = pre-RNFB APKs; 0.2.0 = RNFB native module (vc40..vc43, incl. the
-    // Play closed-test build); 0.3.0 = @react-native-google-signin native module.
-    // JS built at 0.3.0 must never OTA onto 0.2.0 binaries that lack the
-    // google-signin native module — updating this pin is a deliberate act that
-    // requires shipping a new store/closed-test build at the same version.
-    expect(config.version).toBe("0.3.0");
+    // Play closed-test build); 0.3.0 added @react-native-google-signin;
+    // 0.3.1 isolates production closed testing from the dirty 0.3.0 OTA line.
+    // JS built at 0.3.x must never OTA onto 0.2.0 binaries that lack the
+    // google-signin native module.
+    expect(config.version).toBe("0.3.1");
   });
 
   it("given GOOGLE_SERVICES_JSON is set (EAS file secret) > then wires the android googleServicesFile and the RNFB plugin", () => {
     process.env.GOOGLE_SERVICES_JSON = "/tmp/eas-secrets/google-services.json";
     const config = loadConfig()({ config: {} });
 
-    expect(config.android.googleServicesFile).toBe("/tmp/eas-secrets/google-services.json");
+    expect(config.android.googleServicesFile).toBe(
+      "/tmp/eas-secrets/google-services.json",
+    );
     expect(config.plugins).toContain("@react-native-firebase/app");
   });
 

@@ -36,10 +36,18 @@ export function initObservability() {
   const env = getObservabilityConfig();
 
   if (!sentryStarted && env.sentryDsn) {
+    const nativeVersion =
+      Application.nativeApplicationVersion ||
+      Constants.expoConfig?.version ||
+      "unknown";
+    const nativeBuild = Application.nativeBuildVersion || undefined;
     Sentry.init({
       beforeSend: redactTelemetryEvent,
       dsn: env.sentryDsn,
       environment: env.appEnv,
+      release: `${Application.applicationId || "co.gogocash.app"}@${nativeVersion}`,
+      ...(nativeBuild ? { dist: nativeBuild } : {}),
+      sendDefaultPii: false,
     });
     sentryStarted = true;
   }
@@ -93,11 +101,7 @@ function emitExceptionTelemetry(
       Constants.expoConfig?.version ||
       "1.0.0";
     const platform =
-      Platform.OS === "web"
-        ? "web"
-        : Platform.OS === "ios"
-          ? "ios"
-          : "android";
+      Platform.OS === "web" ? "web" : Platform.OS === "ios" ? "ios" : "android";
 
     const phAdapter = getRegisteredAnalyticsAdapter("PH");
     phAdapter?.captureException?.(error, {
@@ -114,7 +118,9 @@ function emitExceptionTelemetry(
   }
 }
 
-export function redactTelemetryEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
+export function redactTelemetryEvent(
+  event: Sentry.ErrorEvent,
+): Sentry.ErrorEvent {
   return redactTelemetryValue(event) as Sentry.ErrorEvent;
 }
 
@@ -132,7 +138,7 @@ function redactTelemetryValue(value: unknown, key = ""): unknown {
       Object.entries(value).map(([entryKey, entryValue]) => [
         entryKey,
         redactTelemetryValue(entryValue, entryKey),
-      ])
+      ]),
     );
   }
 
@@ -146,12 +152,17 @@ function redactTelemetryValue(value: unknown, key = ""): unknown {
 function isSensitiveTelemetryKey(key: string): boolean {
   const normalizedKey = key.toLowerCase();
 
-  return sensitiveTelemetryKeys.some((sensitiveKey) => normalizedKey.includes(sensitiveKey));
+  return sensitiveTelemetryKeys.some((sensitiveKey) =>
+    normalizedKey.includes(sensitiveKey),
+  );
 }
 
 function redactTelemetryString(value: string): string {
   return value
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [Filtered]")
-    .replace(/\b(?:access_token|token)=[^&\s]+/gi, (match) => `${match.split("=")[0]}=[Filtered]`)
+    .replace(
+      /\b(?:access_token|token)=[^&\s]+/gi,
+      (match) => `${match.split("=")[0]}=[Filtered]`,
+    )
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[Filtered]");
 }

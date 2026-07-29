@@ -6,8 +6,11 @@
  * `npm ci` so EBADDEVENGINES cannot fail Install dependencies.
  */
 import { execFileSync } from "node:child_process";
+import { validateProductionMobileBuildEnv } from "./validate-production-mobile-build-env.mjs";
 
 const REQUIRED = "11.18.0";
+
+validateProductionMobileBuildEnv({ env: process.env });
 
 function currentNpm() {
   try {

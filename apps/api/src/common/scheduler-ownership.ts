@@ -7,7 +7,11 @@
  * the single-owner audit is a log grep on each stack instead of guesswork.
  */
 import { isLegacyCronEnabled } from './legacy-cron-gate';
-import { isWithdrawalsEnabled } from '../withdraw/withdraw-gate';
+import {
+  isWithdrawalRequestsEnabled,
+  isWithdrawalSettlementsEnabled,
+  isWithdrawalsEnabled,
+} from '../withdraw/withdraw-gate';
 
 export function describeSchedulerOwnership(
   env: NodeJS.ProcessEnv = process.env,
@@ -30,6 +34,14 @@ export function describeSchedulerOwnership(
     env.TELEGRAM_BOT_TOKEN && env.TELEGRAM_BOT_TOKEN !== 'PLACEHOLDER',
   );
   const withdrawals = isWithdrawalsEnabled(env.WITHDRAWALS_ENABLED);
+  const withdrawalRequests = isWithdrawalRequestsEnabled(
+    env.WITHDRAWAL_REQUESTS_ENABLED,
+    env.WITHDRAWALS_ENABLED,
+  );
+  const withdrawalSettlements = isWithdrawalSettlementsEnabled(
+    env.WITHDRAWAL_SETTLEMENTS_ENABLED,
+    env.WITHDRAWALS_ENABLED,
+  );
   // Opt-in RFM/LTV person-profile job (Workstream E). Fail-closed: only
   // literal `true` enables it, and the cron itself still requires legacy crons.
   const personProfileSync =
@@ -41,6 +53,8 @@ export function describeSchedulerOwnership(
     `quest_provisional_consumer=${onOff(questProvisionalConsumer)} ` +
     `telegram=${onOff(telegram)} ` +
     `withdrawals=${onOff(withdrawals)} ` +
+    `withdrawal_requests=${onOff(withdrawalRequests)} ` +
+    `withdrawal_settlements=${onOff(withdrawalSettlements)} ` +
     `person_profile_sync=${onOff(personProfileSync)}`
   );
 }

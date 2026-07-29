@@ -29,7 +29,10 @@ import {
   type WithdrawFeeCouponDocument,
 } from './schemas/withdraw-fee-coupon.schema';
 import { WithdrawFeeCouponRedemption } from './schemas/withdraw-fee-coupon-redemption.schema';
-import { assertWithdrawalsEnabled } from './withdraw-gate';
+import {
+  assertWithdrawalRequestsEnabled,
+  assertWithdrawalSettlementsEnabled,
+} from './withdraw-gate';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
 import {
   normalizeWithdrawFeeCouponCode,
@@ -467,7 +470,7 @@ export class WithdrawService {
     msg: GETSignDTO,
     authenticatedUserId: string | undefined,
   ): Promise<string> {
-    assertWithdrawalsEnabled();
+    assertWithdrawalSettlementsEnabled();
     if (
       !authenticatedUserId ||
       !isValidObjectId(authenticatedUserId) ||
@@ -2749,7 +2752,7 @@ export class WithdrawService {
     conversionIds: number[],
     onBroadcast?: (transactionHash: string) => Promise<void>,
   ): Promise<string> {
-    assertWithdrawalsEnabled();
+    assertWithdrawalSettlementsEnabled();
     const abi = [
       {
         inputs: [
@@ -2880,6 +2883,11 @@ export class WithdrawService {
     id: string,
     idempotencyKeyRaw?: string,
   ) {
+    // This legacy on-chain route both reserves the request and broadcasts a
+    // chain-record transaction in one call. It cannot operate in intake-only
+    // mode: reject before any database work unless both controls are open.
+    assertWithdrawalRequestsEnabled();
+    assertWithdrawalSettlementsEnabled();
     const chainId = Number(createWithdrawDto.chain);
     const chain = resolveWithdrawChainConfig(chainId);
     const user = await this.userModel.findOne({
@@ -3647,7 +3655,7 @@ export class WithdrawService {
     idempotencyKeyRaw?: string,
   ) {
     assertMiniPayEnabled();
-    assertWithdrawalsEnabled();
+    assertWithdrawalRequestsEnabled();
     // Persist the currency UPPERCASE. Every downstream comparison in this
     // service tests against 'USD' | 'USDT' | 'USDC' | 'CUSD' on the raw stored
     // value, and the per-currency reporting reducers key off `withdraw.currency`
@@ -3944,6 +3952,7 @@ export class WithdrawService {
     dto: MarkWithdrawPaidDto,
     actor: AdminActor,
   ) {
+    assertWithdrawalSettlementsEnabled();
     if (!Types.ObjectId.isValid(withdrawId)) {
       throw new HttpException({ message: 'Invalid withdraw id' }, 400);
     }
@@ -4132,6 +4141,7 @@ export class WithdrawService {
    * terminal state so a paid/rejected row cannot be flipped back to approved.
    */
   async approveWithdrawRequest(withdrawId: string, actor: AdminActor) {
+    assertWithdrawalSettlementsEnabled();
     if (!isValidObjectId(withdrawId)) {
       throw new HttpException({ message: 'Invalid withdraw id' }, 400);
     }
@@ -4318,6 +4328,7 @@ export class WithdrawService {
     id: string,
     idempotencyKeyRaw?: string,
   ) {
+    assertWithdrawalRequestsEnabled();
     // console.log(createWithdrawDto);
     const user = await this.userModel.findOne({
       _id: new Types.ObjectId(id),

@@ -13,7 +13,9 @@ Environment variables on `gogocash-api`. **Reach for these before debugging.**
 | Variable                                         | Effect                                                                                                                                                                                                         |
 | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `MINIPAY_ENABLED=false` or unset                 | Fail-closed MiniPay brake. Blocks nonce issuance, SIWE, and new manual requests. Existing pending requests remain settleable; bank and PromptPay are unaffected.                                               |
-| `WITHDRAWALS_ENABLED=false`                      | Global withdrawal emergency brake. `getSign`, chain broadcast, and new MiniPay manual requests return 503; everything else keeps working.                                                                      |
+| `WITHDRAWALS_ENABLED=false`                      | Master withdrawal emergency brake. Request intake, signature issuance, chain broadcast, and admin settlement actions return 503; everything else keeps working.                                                |
+| `WITHDRAWAL_REQUESTS_ENABLED=false`              | Pauses new bank-transfer and MiniPay withdrawal requests while preserving settlement and reconciliation control.                                                                                               |
+| `WITHDRAWAL_SETTLEMENTS_ENABLED=false`           | Pauses signature issuance, chain broadcast, legacy on-chain create, admin approval, and mark-paid; bank/MiniPay requests may remain queued.                                                                    |
 | `CRON_ENABLED=false`                             | Disables legacy crons.                                                                                                                                                                                         |
 | `QUEST_TASK_V2_ENABLED=false`                    | Disables the quest-v2 engine.                                                                                                                                                                                  |
 | `QUEST_PROVISIONAL_SCORE_MODE=off`               | Disables Quest provisional enqueue, processing, and projection reads.                                                                                                                                          |
@@ -56,7 +58,7 @@ Parked Cloud Run API has all three set `false`.
 Confirm ownership from the boot log line:
 
 ```
-scheduler-ownership legacy_crons=.. quest_v2=.. withdrawals=..
+scheduler-ownership legacy_crons=.. quest_v2=.. withdrawals=.. withdrawal_requests=.. withdrawal_settlements=..
 ```
 
 This is the _cross-stack_ half of the ownership problem. The _within-stack_ half
@@ -69,6 +71,8 @@ Both must hold.
    (`chain_record_state:'broadcast'` older than N minutes), 5xx rate.
 2. **Roll back first, debug second.** The DNS flip is instant and lossless.
 3. If money paths look wrong, set `WITHDRAWALS_ENABLED=false` immediately.
+   For a controlled intake-only window, keep the master/request switches true
+   and set `WITHDRAWAL_SETTLEMENTS_ENABLED=false`.
 4. Health: `https://api.gogocash.co/health` (Railway) returns 200.
 
 ## Database rollback

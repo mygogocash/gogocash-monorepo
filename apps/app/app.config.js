@@ -137,10 +137,13 @@ const mobileExpoConfig = ({ config }) => ({
   name: appIdentity.displayName,
   slug: "gogocash-mobile",
   scheme: appIdentity.scheme,
+  // 0.3.1: isolates the production closed-test cohort from the dirty 0.3.0
+  // production OTA lineage. Do not lower this without an explicit OTA rollback
+  // plan: runtimeVersion follows appVersion.
   // 0.3.0: adds Google Sign-In native module (dormant until EXPO_PUBLIC_GOOGLE_*_CLIENT_ID).
   // 0.2.0: adds the @react-native-firebase native module (phone OTP) — a new
   // runtime; 0.1.0 binaries must not receive this JS.
-  version: "0.3.0",
+  version: "0.3.1",
   // OTA: native builds with the same app version receive eas update bundles.
   // Bump `version` when native code or config plugins change.
   runtimeVersion: {

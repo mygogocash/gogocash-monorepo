@@ -1,6 +1,10 @@
 import { ServiceUnavailableException } from '@nestjs/common';
 import {
+  assertWithdrawalRequestsEnabled,
+  assertWithdrawalSettlementsEnabled,
   assertWithdrawalsEnabled,
+  isWithdrawalRequestsEnabled,
+  isWithdrawalSettlementsEnabled,
   isWithdrawalsEnabled,
 } from './withdraw-gate';
 
@@ -31,5 +35,33 @@ describe('assertWithdrawalsEnabled', () => {
   it('given enabled > then does not throw', () => {
     expect(() => assertWithdrawalsEnabled('true')).not.toThrow();
     expect(() => assertWithdrawalsEnabled(undefined)).not.toThrow();
+  });
+});
+
+describe('split withdrawal controls', () => {
+  it('given the master flag is false > then requests and settlements both fail closed', () => {
+    expect(isWithdrawalRequestsEnabled(undefined, 'false')).toBe(false);
+    expect(isWithdrawalSettlementsEnabled(undefined, 'false')).toBe(false);
+    expect(() => assertWithdrawalRequestsEnabled(undefined, 'false')).toThrow(
+      ServiceUnavailableException,
+    );
+    expect(() =>
+      assertWithdrawalSettlementsEnabled(undefined, 'false'),
+    ).toThrow(ServiceUnavailableException);
+  });
+
+  it('given only requests are false > then new requests stop while settlements can continue', () => {
+    expect(isWithdrawalRequestsEnabled('false', 'true')).toBe(false);
+    expect(isWithdrawalSettlementsEnabled(undefined, 'true')).toBe(true);
+  });
+
+  it('given only settlements are false > then requests can queue without money movement', () => {
+    expect(isWithdrawalRequestsEnabled(undefined, 'true')).toBe(true);
+    expect(isWithdrawalSettlementsEnabled('false', 'true')).toBe(false);
+  });
+
+  it('given split flags are unset > then existing default-enabled behavior is preserved', () => {
+    expect(isWithdrawalRequestsEnabled(undefined, undefined)).toBe(true);
+    expect(isWithdrawalSettlementsEnabled(undefined, undefined)).toBe(true);
   });
 });

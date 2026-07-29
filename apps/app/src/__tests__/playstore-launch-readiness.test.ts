@@ -17,7 +17,7 @@ describe("Play Store launch readiness", () => {
   const easJson = JSON.parse(read("eas.json"));
   const appConfig = read("app.config.js");
 
-  it("production profile > given a store build > then live backend data and no Sentry upload attempt", () => {
+  it("production profile > given a store build > then live backend data and pre-launch products disabled", () => {
     const prod = easJson.build.production.env;
     // Launch decision: production users see live account data (staging parity).
     expect(prod.EXPO_PUBLIC_ACCOUNT_DATA_SOURCE).toBe("backend");
@@ -36,6 +36,20 @@ describe("Play Store launch readiness", () => {
     // so detection silently never works. closedtest and beta already pin "0";
     // production was the only store profile left incoherent.
     expect(prod.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
+    expect(prod.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
+    expect(appConfig).toContain('version: "0.3.1"');
+  });
+
+  it("production-closed profile > given production dogfood > then it inherits production but isolates OTA and submit track", () => {
+    const productionClosed = easJson.build["production-closed"];
+    expect(productionClosed.extends).toBe("production");
+    expect(productionClosed.channel).toBe("production-closed");
+    expect(productionClosed.distribution).toBeUndefined();
+    expect(productionClosed.env.SENTRY_DISABLE_AUTO_UPLOAD).toBe("false");
+    expect(easJson.submit["production-closed"].android).toMatchObject({
+      track: "alpha",
+      releaseStatus: "completed",
+    });
   });
 
   it("closedtest profile > given the 14-day closed-test clock > then it builds a store AAB on staging config", () => {
@@ -77,8 +91,7 @@ describe("Play Store launch readiness", () => {
     expect(beta.env.EXPO_PUBLIC_ENABLE_GOTOTRACK).toBe("0");
     // GoGoPass (membership/subscription) is hidden for the beta rollout. The
     // flag is default-ON and ONLY the literal "0" hides (see
-    // src/config/featureFlags.ts) — so no other profile may pin it: unset env
-    // keeps today's behavior everywhere else.
+    // src/config/featureFlags.ts).
     expect(beta.env.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
     // Distribution rides the existing closed-testing track until cutover.
     expect(easJson.submit.beta.android.track).toBe("GoGoCash Alpha");

@@ -13,14 +13,14 @@ describe("native oauth config parity", () => {
     expect(envExample).toContain("EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS=");
   });
 
-  it("eas.json closedtest, preview, and beta builds carry the Google web client id", () => {
+  it("eas.json non-production store builds carry the Google web client id", () => {
     // eas.json's schema REJECTS empty-string env values ("is not allowed to be
     // empty" — it broke the staging OTA publish), so the dormant
     // EXPO_PUBLIC_NATIVE_OAUTH_PROVIDERS flag must stay ABSENT here until it
     // gets a real value (dormancy = unset). Only non-empty envs live in
     // eas.json; pin both directions.
     const easJson = JSON.parse(readAppFile("eas.json")) as {
-      build: Record<string, { env?: Record<string, string> }>;
+      build: Record<string, { extends?: string; env?: Record<string, string> }>;
     };
     for (const profile of ["closedtest", "preview", "beta"] as const) {
       const env = easJson.build[profile]?.env ?? {};
@@ -29,11 +29,12 @@ describe("native oauth config parity", () => {
         expect(value).not.toBe("");
       }
     }
+    expect(easJson.build["production-closed"]?.extends).toBe("production");
   });
 
   it("OTA-safety guard: the native Facebook/Apple flow must not add native modules", () => {
     // The whole point of the RNFB hosted-OAuth design is that it rides the
-    // native code already shipped in runtime 0.3.0 binaries (vc44+). Adding
+    // native code already shipped in runtime 0.3.x binaries (vc44+). Adding
     // any of these packages would silently require a new store build.
     const pkg = JSON.parse(readAppFile("package.json")) as {
       dependencies?: Record<string, string>;

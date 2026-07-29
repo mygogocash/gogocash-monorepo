@@ -3,7 +3,7 @@ import { describeSchedulerOwnership } from './scheduler-ownership';
 describe('describeSchedulerOwnership', () => {
   it('given an empty env > then reports the fail-open defaults (legacy crons + withdrawals on, quest-v2 + telegram + person_profile_sync off)', () => {
     expect(describeSchedulerOwnership({})).toBe(
-      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on person_profile_sync=off',
+      'scheduler-ownership legacy_crons=on quest_v2=off quest_provisional=off quest_provisional_consumer=off telegram=off withdrawals=on withdrawal_requests=on withdrawal_settlements=on person_profile_sync=off',
     );
   });
 
@@ -64,9 +64,21 @@ describe('describeSchedulerOwnership', () => {
   });
 
   it('given WITHDRAWALS_ENABLED=false > then withdrawals report off', () => {
+    const line = describeSchedulerOwnership({ WITHDRAWALS_ENABLED: 'false' });
+    expect(line).toContain(
+      'withdrawals=off withdrawal_requests=off withdrawal_settlements=off',
+    );
+  });
+
+  it('reports request and settlement brakes independently', () => {
     expect(
-      describeSchedulerOwnership({ WITHDRAWALS_ENABLED: 'false' }),
-    ).toContain('withdrawals=off');
+      describeSchedulerOwnership({
+        WITHDRAWAL_REQUESTS_ENABLED: 'true',
+        WITHDRAWAL_SETTLEMENTS_ENABLED: 'false',
+      }),
+    ).toContain(
+      'withdrawals=on withdrawal_requests=on withdrawal_settlements=off',
+    );
   });
 
   it('never includes secret values, only on/off states', () => {

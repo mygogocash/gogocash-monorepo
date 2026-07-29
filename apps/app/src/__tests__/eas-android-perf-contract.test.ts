@@ -15,33 +15,56 @@ function readRepo(rel: string) {
   return fs.readFileSync(path.join(repoRoot, rel), "utf8");
 }
 
+type EasProfile = {
+  extends?: string;
+  resourceClass?: string;
+  node?: string;
+  env?: Record<string, string>;
+};
+
 describe("EAS Android perf contract (#1131)", () => {
   const eas = JSON.parse(readMobile("eas.json")) as {
-    build: Record<
-      string,
-      { resourceClass?: string; node?: string; env?: Record<string, string> }
-    >;
+    build: Record<string, EasProfile>;
+  };
+  const resolveProfile = (name: string): EasProfile => {
+    const profile = eas.build[name];
+    if (!profile) throw new Error(`Unknown EAS profile: ${name}`);
+    if (!profile.extends) return profile;
+    const parent = resolveProfile(profile.extends);
+    return {
+      ...parent,
+      ...profile,
+      env: { ...parent.env, ...profile.env },
+    };
   };
   const profiles = Object.keys(eas.build);
-  const storeProfiles = ["closedtest", "beta", "production"] as const;
-  const largeProfiles = ["beta", "production"] as const;
+  const storeProfiles = [
+    "closedtest",
+    "beta",
+    "production",
+    "production-closed",
+  ] as const;
+  const largeProfiles = ["beta", "production", "production-closed"] as const;
 
   it("every profile enables EAS ccache + Gradle remote cache", () => {
     for (const name of profiles) {
-      const env = eas.build[name]?.env ?? {};
+      const env = resolveProfile(name).env ?? {};
       expect(env.EAS_USE_CACHE, name).toBe("1");
       expect(env.EAS_GRADLE_CACHE, name).toBe("1");
-      expect(env["ORG_GRADLE_PROJECT_org.gradle.configuration-cache"], name).toBe(
-        "true",
+      expect(
+        env["ORG_GRADLE_PROJECT_org.gradle.configuration-cache"],
+        name,
+      ).toBe("true");
+      expect(env["ORG_GRADLE_PROJECT_org.gradle.jvmargs"], name).toMatch(
+        /-Xmx8g/,
       );
-      expect(env["ORG_GRADLE_PROJECT_org.gradle.jvmargs"], name).toMatch(/-Xmx8g/);
     }
   });
 
   it("store profiles drop emulator ABIs; development/preview keep default 4-ABI", () => {
     for (const name of storeProfiles) {
       expect(
-        eas.build[name]?.env?.ORG_GRADLE_PROJECT_reactNativeArchitectures,
+        resolveProfile(name).env?.ORG_GRADLE_PROJECT_reactNativeArchitectures,
       ).toBe("arm64-v8a,armeabi-v7a");
     }
     expect(
@@ -54,7 +77,7 @@ describe("EAS Android perf contract (#1131)", () => {
 
   it("beta/production use EAS large resource class", () => {
     for (const name of largeProfiles) {
-      expect(eas.build[name]?.resourceClass).toBe("large");
+      expect(resolveProfile(name).resourceClass).toBe("large");
     }
     expect(eas.build.development?.resourceClass).toBeUndefined();
     expect(eas.build.preview?.resourceClass).toBeUndefined();
@@ -62,7 +85,7 @@ describe("EAS Android perf contract (#1131)", () => {
 
   it("EAS pins Node 26 and upgrades npm before ci (devEngines)", () => {
     for (const name of profiles) {
-      expect(eas.build[name]?.node, name).toBe("26.5.0");
+      expect(resolveProfile(name).node, name).toBe("26.5.0");
     }
     const rootPkg = JSON.parse(readRepo("package.json")) as {
       scripts?: Record<string, string>;

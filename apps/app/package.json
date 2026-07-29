@@ -36,6 +36,7 @@
     "test:maestro": "maestro test .maestro/flows/",
     "bug-hunt:maestro": "maestro test .maestro/flows/home.yaml .maestro/flows/auth-guard.yaml .maestro/flows/wallet-profile-auth-guard.yaml",
     "build:preview": "eas build --profile preview",
+    "build:production-closed": "eas build --platform android --profile production-closed",
     "build:production": "eas build --profile production"
   },
   "dependencies": {

@@ -68,7 +68,9 @@ describe("filterGoGoPassMenuItems", () => {
 
   it("given the flag unset > then the menu is returned unchanged (GoGoPass row included)", () => {
     delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
-    const labels = filterGoGoPassMenuItems(profileHubMenuItems).map((item) => item.label);
+    const labels = filterGoGoPassMenuItems(profileHubMenuItems).map(
+      (item) => item.label,
+    );
     expect(labels).toEqual(profileHubMenuItems.map((item) => item.label));
     expect(labels).toContain("GoGoPass");
   });
@@ -77,7 +79,9 @@ describe("filterGoGoPassMenuItems", () => {
     vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "0");
     const filtered = filterGoGoPassMenuItems(profileHubMenuItems);
     expect(filtered.map((item) => item.label)).toEqual(
-      profileHubMenuItems.filter((item) => item.href !== "/membership").map((item) => item.label)
+      profileHubMenuItems
+        .filter((item) => item.href !== "/membership")
+        .map((item) => item.label),
     );
     expect(filtered.some((item) => item.label === "GoGoPass")).toBe(false);
     // Neighbours survive — the filter must not over-match.
@@ -91,13 +95,13 @@ describe("GoGoPass hidden surfaces (wiring)", () => {
     // All three consumers of profileHubMenuItems must share the ONE filter so a
     // surface can't be missed when the flag flips.
     expect(readMobileFile("src/components/CustomerProfileMenu.tsx")).toContain(
-      "filterHiddenProfileMenuItems(profileHubMenuItems)"
+      "filterHiddenProfileMenuItems(profileHubMenuItems)",
     );
     expect(readMobileFile("src/screens/CustomerProfileScreen.tsx")).toContain(
-      "filterHiddenProfileMenuItems(profileHubMenuItems)"
+      "filterHiddenProfileMenuItems(profileHubMenuItems)",
     );
     expect(readMobileFile("src/components/AccountPageShell.tsx")).toContain(
-      "filterHiddenProfileMenuItems(profileHubMenuItems)"
+      "filterHiddenProfileMenuItems(profileHubMenuItems)",
     );
   });
 
@@ -118,28 +122,40 @@ describe("GoGoPass hidden surfaces (wiring)", () => {
     // Central gating: EVERY consumer (ProfileHeroCard, CustomerProfileBar,
     // AccountWalletHeroCard, the popover hero) inherits the plain avatar/no badge
     // without per-call-site plumbing.
-    expect(readMobileFile("src/components/GoGoPassAvatar.tsx")).toContain("isGoGoPassEnabled()");
-    expect(readMobileFile("src/components/GoGoPassBadge.tsx")).toContain("isGoGoPassEnabled()");
-    expect(readMobileFile("src/components/GoGoPassMark.tsx")).toContain("isGoGoPassEnabled()");
-  });
-
-  it("account settings > given the flag off > then the Stripe subscription card is gated", () => {
-    expect(readMobileFile("src/screens/CustomerAccountSettingsScreen.tsx")).toContain(
-      "isGoGoPassEnabled"
+    expect(readMobileFile("src/components/GoGoPassAvatar.tsx")).toContain(
+      "isGoGoPassEnabled()",
+    );
+    expect(readMobileFile("src/components/GoGoPassBadge.tsx")).toContain(
+      "isGoGoPassEnabled()",
+    );
+    expect(readMobileFile("src/components/GoGoPassMark.tsx")).toContain(
+      "isGoGoPassEnabled()",
     );
   });
 
-  it('eas.json > given the beta rollout > then ONLY the beta profile pins the flag to "0"', () => {
+  it("account settings > given the flag off > then the Stripe subscription card is gated", () => {
+    expect(
+      readMobileFile("src/screens/CustomerAccountSettingsScreen.tsx"),
+    ).toContain("isGoGoPassEnabled");
+  });
+
+  it('eas.json > given store rollouts > then beta and production pin the flag to "0"', () => {
     const easJson = JSON.parse(readMobileFile("eas.json")) as {
-      build: Record<string, { env?: Record<string, string> }>;
+      build: Record<string, { extends?: string; env?: Record<string, string> }>;
     };
     expect(easJson.build.beta.env?.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
-    for (const profile of ["development", "preview", "closedtest", "production"]) {
-      expect(easJson.build[profile].env?.EXPO_PUBLIC_ENABLE_GOGOPASS).toBeUndefined();
+    expect(easJson.build.production.env?.EXPO_PUBLIC_ENABLE_GOGOPASS).toBe("0");
+    expect(easJson.build["production-closed"].extends).toBe("production");
+    for (const profile of ["development", "preview", "closedtest"]) {
+      expect(
+        easJson.build[profile].env?.EXPO_PUBLIC_ENABLE_GOGOPASS,
+      ).toBeUndefined();
     }
   });
 
   it("env example > given the new env var > then .env.example declares it", () => {
-    expect(readMobileFile(".env.example")).toContain("EXPO_PUBLIC_ENABLE_GOGOPASS");
+    expect(readMobileFile(".env.example")).toContain(
+      "EXPO_PUBLIC_ENABLE_GOGOPASS",
+    );
   });
 });
