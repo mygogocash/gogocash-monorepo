@@ -539,5 +539,7 @@
   "mobileQuestRankingUpdating": "กำลังอัปเดตคะแนนเควสต์ล่าสุด…",
   "mobileQuestRankingEmpty": "ยังไม่มีคะแนนในเควสต์นี้",
   "mobileClaimBrandNoMatch": "ไม่พบแบรนด์ที่ตรงกับการค้นหา",
-  "mobileClaimBrandNotLive": "ไม่ให้บริการแล้ว"
+  "mobileClaimBrandNotLive": "ไม่ให้บริการแล้ว",
+  "mobileShopNowSearchOnGoogle": "ค้นหาบน Google",
+  "mobileShopNowContinueWithoutCashback": "ไปต่อโดยไม่รับแคชแบ็ก"
 }

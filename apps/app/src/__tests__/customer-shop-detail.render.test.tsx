@@ -471,6 +471,35 @@ describe("CustomerShopDetailScreen (render)", () => {
     );
   });
 
+  it("Shop Now > mint fail with no merchant URL > labels continue as Search on Google", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockResolvedValue(null);
+    merchantResourceState.data = {
+      _id: "merchant-search-only",
+      merchant_id: 7339,
+      offer_name: "Search Only Merchant",
+      offer_id: 339,
+      // No tracking_link — continue must not hide Google behind "without cashback".
+    };
+    merchantResourceState.source = "backend";
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Search Only Merchant" }),
+    );
+
+    await screen.findByText("Search on Google");
+    expect(screen.queryByText("Continue without cashback")).toBeNull();
+    expect(openUrl).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("Search on Google"));
+    await waitFor(() => {
+      expect(openUrl).toHaveBeenCalledWith(
+        "https://www.google.com/search?q=Search%20Only%20Merchant",
+      );
+    });
+  });
+
   it("Xtra 'Shop Now' opens the pre-minted trackingLink + aff_sub, never minting (#711 REQ-ATTR-1/2)", async () => {
     couponRedirectMocks.session.current = {
       access_token: "backend-jwt",

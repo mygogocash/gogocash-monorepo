@@ -539,5 +539,7 @@
   "mobileQuestRankingUpdating": "Updating live Quest points…",
   "mobileQuestRankingEmpty": "No points recorded in this Quest yet.",
   "mobileClaimBrandNoMatch": "No brands match your search.",
-  "mobileClaimBrandNotLive": "No longer live"
+  "mobileClaimBrandNotLive": "No longer live",
+  "mobileShopNowSearchOnGoogle": "Search on Google",
+  "mobileShopNowContinueWithoutCashback": "Continue without cashback"
 }

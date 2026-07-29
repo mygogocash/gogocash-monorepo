@@ -14,6 +14,30 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+vi.mock("@mobile/account/customerAccountResource", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@mobile/account/customerAccountResource")
+    >();
+  return {
+    ...actual,
+    useCustomerAccountResource: () => ({
+      data: {
+        fee: { fee_withdraw_thb: 20, minimum_withdraw_thb: 300 },
+        netAmount: 3180.24,
+        netAmountTHB: 3180.24,
+        totalPayoutTHB: 0,
+        totalPayoutUSD: 0,
+      },
+      endpoint: "/withdraw/check",
+      error: null,
+      retry: vi.fn(),
+      source: "backend" as const,
+      status: "ready" as const,
+    }),
+  };
+});
+
 import {
   _resetAnalyticsAmbientForTesting,
   registerAnalyticsAdapter,
@@ -95,8 +119,8 @@ describe("resolveWithdrawAvailableBalance", () => {
     ).toBe(1250.5);
   });
 
-  it("backend mode > given wallet query not ready > then returns zero instead of fixture seed", () => {
-    expect(resolveWithdrawAvailableBalance("backend", null)).toBe(0);
+  it("backend mode > given wallet query not ready > then returns null instead of a fake zero", () => {
+    expect(resolveWithdrawAvailableBalance("backend", null)).toBeNull();
   });
 
   it("fixtures mode > given no local deduction > then returns fixture net amount", () => {
