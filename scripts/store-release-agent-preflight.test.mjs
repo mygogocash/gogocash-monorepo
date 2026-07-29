@@ -1,0 +1,189 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+import {
+  REQUIRED_EAS_PRODUCTION_ENV_NAMES,
+  evaluateLiveProbeResults,
+  readPngDimensions,
+  runStoreReleaseAgentPreflight,
+  validateAssetLinksDocument,
+  validatePlayStoreAssets,
+} from "./store-release-agent-preflight.mjs";
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+
+function writePng(filePath, width, height) {
+  // Minimal valid PNG: IHDR + empty IDAT + IEND is awkward without zlib.
+  // Use a tiny hand-built IHDR-only reader target: our reader only needs
+  // the 8-byte signature + IHDR length/type + width/height fields.
+  const signature = Buffer.from([
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+  ]);
+  const ihdrLen = Buffer.alloc(4);
+  ihdrLen.writeUInt32BE(13, 0);
+  const ihdrType = Buffer.from("IHDR");
+  const ihdrData = Buffer.alloc(13);
+  ihdrData.writeUInt32BE(width, 0);
+  ihdrData.writeUInt32BE(height, 4);
+  ihdrData[8] = 8; // bit depth
+  ihdrData[9] = 2; // color type RGB
+  const crc = Buffer.alloc(4); // reader ignores CRC
+  writeFileSync(
+    filePath,
+    Buffer.concat([signature, ihdrLen, ihdrType, ihdrData, crc]),
+  );
+}
+
+test("store-release agent preflight > given required EAS production names > then lists Firebase/PostHog gates and never Sentry DSN", () => {
+  assert.ok(
+    REQUIRED_EAS_PRODUCTION_ENV_NAMES.includes("GOOGLE_SERVICES_JSON"),
+  );
+  assert.ok(
+    REQUIRED_EAS_PRODUCTION_ENV_NAMES.includes(
+      "ANDROID_FIREBASE_API_FINGERPRINT_SHA256",
+    ),
+  );
+  assert.ok(
+    REQUIRED_EAS_PRODUCTION_ENV_NAMES.includes("EXPO_PUBLIC_POSTHOG_KEY"),
+  );
+  assert.ok(
+    !REQUIRED_EAS_PRODUCTION_ENV_NAMES.includes("EXPO_PUBLIC_SENTRY_DSN"),
+  );
+});
+
+test("store-release agent preflight > given PNG bytes > then reads IHDR dimensions", () => {
+  const dir = mkdtempSync(join(tmpdir(), "store-png-"));
+  const filePath = join(dir, "icon.png");
+  writePng(filePath, 512, 512);
+  assert.deepEqual(readPngDimensions(filePath), { width: 512, height: 512 });
+});
+
+test("store-release agent preflight > given wrong play asset sizes > then reports dimension errors", () => {
+  const dir = mkdtempSync(join(tmpdir(), "store-play-"));
+  writePng(join(dir, "icon-512.png"), 256, 256);
+  writePng(join(dir, "feature-graphic-1024x500.png"), 1024, 500);
+  for (const name of [
+    "screenshot-1-home.png",
+    "screenshot-2-topbrands.png",
+    "screenshot-3-shop.png",
+    "screenshot-4-favorites.png",
+    "screenshot-5-quest.png",
+  ]) {
+    writePng(join(dir, name), 1080, 1920);
+  }
+  mkdirSync(join(dir, "tablet-7in"));
+  mkdirSync(join(dir, "tablet-10in"));
+  for (const name of [
+    "screenshot-1-home.png",
+    "screenshot-2-shop.png",
+    "screenshot-3-favorites.png",
+  ]) {
+    writePng(join(dir, "tablet-7in", name), 1620, 2880);
+    writePng(join(dir, "tablet-10in", name), 2034, 3616);
+  }
+
+  const result = validatePlayStoreAssets(dir);
+  assert.equal(result.ok, false);
+  assert.match(result.errors.join("\n"), /icon-512\.png/);
+});
+
+test("store-release agent preflight > given empty assetlinks array > then accepts fail-closed state", () => {
+  assert.deepEqual(validateAssetLinksDocument([]), { ok: true, errors: [] });
+});
+
+test("store-release agent preflight > given malformed assetlinks fingerprint > then rejects", () => {
+  const result = validateAssetLinksDocument([
+    {
+      relation: ["delegate_permission/common.handle_all_urls"],
+      target: {
+        namespace: "android_app",
+        package_name: "co.gogocash.app",
+        sha256_cert_fingerprints: ["AA:BB"],
+      },
+    },
+  ]);
+  assert.equal(result.ok, false);
+  assert.match(result.errors.join("\n"), /fingerprint/);
+});
+
+test("store-release agent preflight > given live probe responses > then requires legal + deletion + health", () => {
+  const result = evaluateLiveProbeResults({
+    "https://api.gogocash.co/health": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://api.gogocash.co/health",
+      body: '{"status":"ok"}',
+    },
+    "https://gogocash.co/privacy-policy": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://gogocash.co/privacy-notice",
+      body: "<html>privacy</html>",
+    },
+    "https://gogocash.co/privacy-notice": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://gogocash.co/privacy-notice",
+      body: "<html>privacy</html>",
+    },
+    "https://gogocash.co/term-of-use": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://gogocash.co/term-of-use",
+      body: "<html>terms</html>",
+    },
+    "https://gogocash.co/terms-of-service": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://gogocash.co/terms-of-service",
+      body: "<html>tos</html>",
+    },
+    "https://app.gogocash.co/account-deletion": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://app.gogocash.co/account-deletion",
+      body: "<html>delete</html>",
+    },
+    "https://app.gogocash.co/.well-known/assetlinks.json": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://app.gogocash.co/.well-known/assetlinks.json",
+      body: "[]",
+    },
+    "https://app.gogocash.co/privacy-notice": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://app.gogocash.co/privacy-notice",
+      body: "<html>privacy</html>",
+    },
+    "https://app.gogocash.co/term-of-use": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://app.gogocash.co/term-of-use",
+      body: "<html>terms</html>",
+    },
+    "https://app.gogocash.co/terms-of-service": {
+      ok: true,
+      status: 200,
+      finalUrl: "https://app.gogocash.co/terms-of-service",
+      body: "<html>tos</html>",
+    },
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.errors.length, 0);
+});
+
+test("store-release agent preflight > given repo tree offline > then play assets and assetlinks pass", () => {
+  const result = runStoreReleaseAgentPreflight({
+    repoRoot,
+    live: false,
+  });
+  assert.equal(result.ok, true, result.errors.join("\n"));
+  assert.ok(result.checks.playAssets.ok);
+  assert.ok(result.checks.assetLinks.ok);
+  assert.ok(result.checks.listingPrivacyUrl.ok);
+});

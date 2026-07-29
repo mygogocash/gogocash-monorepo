@@ -20,9 +20,13 @@
 Verify names only:
 
 ```bash
+# Repo-side name checklist (no secrets; also gates Play assets + legal URLs)
+npm run store-release:agent-preflight
+
 cd apps/app
 eas env:list --environment production --format short
 # expect: EXPO_PUBLIC_POSTHOG_*, EXPO_PUBLIC_FIREBASE_*, EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID
+# expect: GOOGLE_SERVICES_JSON + ANDROID_FIREBASE_API_FINGERPRINT_SHA256 (after L0-01)
 # expect: NO EXPO_PUBLIC_SENTRY_DSN
 ```
 

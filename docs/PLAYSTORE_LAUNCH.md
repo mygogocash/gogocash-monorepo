@@ -15,11 +15,11 @@ what remains, who owns it, and in what order. Update it as items close.
 | 5   | Production profile: backend data + no-Sentry policy         | Repo                                                  | Required                    | ✅ guarded                   |
 | 6   | Depot CI + local store configuration contracts              | Repo                                                  | Required                    | ✅ source gates / ☐ artifact |
 | 7   | Play Console account, first manual AAB upload, submit creds | Founder (console)                                     | Required                    | ☐                            |
-| 8   | Store listing: copy, screenshots, feature graphic, icon     | ✅ drafted in `apps/app/store/play/` — founder review | Required                    | ◐                            |
+| 8   | Store listing: copy, screenshots, feature graphic, icon     | ✅ drafted in `apps/app/store/play/` — founder review | Required                    | ✅ dimensions / ◐ founder paste |
 | 9   | Data safety form + Financial features declaration           | Founder (inventory below)                             | Required                    | ☐                            |
 | 10  | Reviewer login credentials (App access)                     | Founder                                               | Required                    | ☐                            |
-| 11  | Legal URLs live check (privacy/terms)                       | Founder                                               | Required                    | ☐                            |
-| 12  | Production Railway services healthy at candidate SHA        | Repo + Founder                                        | Required for launch traffic | ☐                            |
+| 11  | Legal URLs live check (privacy/terms)                       | Repo                                                  | Required                    | ✅ 2026-07-29 probe          |
+| 12  | Production Railway services healthy at candidate SHA        | Repo + Founder                                        | Required for launch traffic | ✅ `/health` / ☐ exact SHA   |
 | 13  | PostHog production key + consent/device verification        | Founder (EAS secrets)                                 | Required                    | ◐ key / ☐ device evidence    |
 
 ## 1. Production Firebase (blocker)
@@ -57,10 +57,11 @@ and a **public web deletion URL**. Both are now implemented.
 - `apps/app`: the Account Setting deletion button is real — two-tap confirm →
   POST → toast → sign-out. Localized (en+th).
 - **Data safety form deletion URL: `https://app.gogocash.co/account-deletion`**
-  (public route, no sign-in required; live after the next production web deploy).
+  (public route, no sign-in required; live probe 200 on 2026-07-29).
 
-Follow-ups (not blockers): the "Request data export" card still only records
-intent via toast (needs a PDPA export backend); consider surfacing a
+Follow-ups (not blockers): Account Settings **Request data export** already
+posts session-bound `POST /pdpa/data-export` (see
+[data-rights](../knowledge/compliance/data-rights.md)); consider surfacing a
 "deletion pending — cancel?" banner for users who sign back in mid-window.
 
 ## 3. GoGoTrack usage-access (blocker — handled)
@@ -200,6 +201,12 @@ Hardcoded in the app: `gogocash.co/privacy-policy`, `gogocash.co/term-of-use`
 (singular!), `gogocash.co/terms-of-service`. The marketing site is a separate
 repo — click all three before submitting; a 404 in front of a reviewer is an
 instant rejection. The privacy policy URL also goes in the store listing.
+
+**Agent receipt (2026-07-29):** `npm run store-release:agent-preflight:live`
+confirmed marketing + app-web legal routes and
+`https://app.gogocash.co/account-deletion` return 200 (`privacy-policy`
+redirects to `privacy-notice`). Evidence:
+`evidence/store-release/issue-1124-agent-preflight-20260729T120356Z.md`.
 
 ## 12. Production runtime traffic
 

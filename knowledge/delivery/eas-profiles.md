@@ -59,6 +59,9 @@ the name is reserved/auto-injected; for cloud EAS it is an EAS secret env.
 - **PostHog:** keys come from the EAS **environment** (`production` / `preview`),
   never hardcoded. Runbook: `docs/eas-native-firebase-posthog.md`.
 - Store profiles bind `"environment"` so dashboard secrets actually inject.
+- Agent-only public preflight (Play asset dimensions, legal URLs, env **names**):
+  `npm run store-release:agent-preflight` / `:live` — see
+  `docs/store-release-checklist.md`. Does not replace Firebase file secrets.
 
 ## SDK pin
 

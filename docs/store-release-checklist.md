@@ -29,6 +29,23 @@ real numeric App Store Connect app through EAS credentials; never commit a fake
 identifier. `assetlinks.json` intentionally remains empty until the real Play
 App Signing SHA-256 is available.
 
+## Agent-checkable gates (no founder console)
+
+Run offline any time; add `--live` for public URL probes:
+
+```bash
+npm run store-release:agent-preflight
+npm run store-release:agent-preflight:live
+```
+
+| Gate                                      | Owner | Current status | Required evidence                                                                                         |
+| ----------------------------------------- | ----- | -------------- | --------------------------------------------------------------------------------------------------------- |
+| Play listing asset dimensions             | Repo  | ✅             | Contract in `scripts/store-release-agent-preflight.mjs`                                                     |
+| Legal + account-deletion public URLs      | Repo  | ✅             | Live probe 2026-07-29 — `evidence/store-release/issue-1124-agent-preflight-20260729T120356Z.md`           |
+| Production API `/health`                  | Repo  | ✅ (health)   | `{"status":"ok"}` — exact Railway SHA still needs founder/release alignment                               |
+| Committed `assetlinks.json` fail-closed   | Repo  | ✅ empty `[]` | Real Play signing SHA still blocked                                                                       |
+| EAS production env **name** checklist     | Repo  | ✅ printed    | Values/file secrets remain founder (L0-01)                                                                |
+
 ## Human gates
 
 | Gate                                           | Owner                   | Current status | Required evidence                                                                                                        |
