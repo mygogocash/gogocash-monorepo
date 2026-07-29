@@ -15,16 +15,16 @@ Depot runners, then cut over to **native Depot CI** so the private repo does not
 burn Actions minutes. Canonical workflows live in `.depot/workflows/`. See
 [ci-workflows](./ci-workflows.md) and [docs/depot.md](../../docs/depot.md).
 
-| Workflow | When | What |
-| --- | --- | --- |
-| `ci.yml` | PR → `main`, push → `main` | Path-filtered fast gate mirroring `pre-push`. One `ci-gate` status check; the post-merge run binds it to the release SHA. |
-| `devsecops.yml` | PR + deploy-branch push + weekly | Pinned Gitleaks/Semgrep/Trivy scanners; aggregate result binds to the scanned SHA. |
-| `images.yml` | push → `preview` / `production` | Build immutable candidates → scan exact digests → publish GHCR lane tags. |
-| `pre-deploy-verify.yml` | push → `preview` / `production` | Railway acceptance smoke bound to exact deployment identity. |
-| `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest and restore proof; Depot never produces dumps. |
-| `posthog-control-plane.yml` | manual | Protected analytics plan/apply/re-plan; personal keys never enter Railway. |
-| `railway-config-drift.yml` | schedule + manual (main) | Read-only Railway config/availability drift. |
-| `native-android.yml` | manual | `eas build --local` Android on Depot 8-CPU (#1131). EAS still owns credentials + remote versioning. |
+| Workflow                    | When                             | What                                                                                                                      |
+| --------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `ci.yml`                    | PR → `main`, push → `main`       | Path-filtered fast gate mirroring `pre-push`. One `ci-gate` status check; the post-merge run binds it to the release SHA. |
+| `devsecops.yml`             | PR + deploy-branch push + weekly | Pinned Gitleaks/Semgrep/Trivy scanners; aggregate result binds to the scanned SHA.                                        |
+| `images.yml`                | push → `preview` / `production`  | Build immutable candidates → scan exact digests → publish GHCR lane tags.                                                 |
+| `pre-deploy-verify.yml`     | push → `preview` / `production`  | Railway acceptance smoke bound to exact deployment identity.                                                              |
+| `mongo-restore-drill.yml`   | weekly + exact-key manual        | Verify Railway archive digest and restore proof; Depot never produces dumps.                                              |
+| `posthog-control-plane.yml` | manual                           | Protected analytics plan/apply/re-plan; personal keys never enter Railway.                                                |
+| `railway-config-drift.yml`  | schedule + manual (main)         | Read-only Railway config/availability drift.                                                                              |
+| `native-android.yml`        | manual                           | `eas build --local` Android on Depot 8-CPU (#1131). EAS still owns credentials + remote versioning.                       |
 
 **Advisory only** on GitHub Free (no branch protection). Hooks remain
 load-bearing:
@@ -48,10 +48,13 @@ branch.
 **Exact-SHA isolation needs dedicated preview services.** Preview is a fork of
 production and previously shared the same service IDs for api/admin/mobile —
 editing a shared service's preview trigger also moved production (#1087). The
-target map is `gogocash-api-preview` / `gogocash-admin-preview` /
-`gogocash-app-preview`, each watching branch `preview`. Run
-`npm run railway:lane-check:preview` and `npm run railway:lane-check:all` once
-those services exist. Provisioning steps:
+target map is `gogocash-api-preview` / `gogocash-admin-preview`, each watching
+branch `preview`, plus `gogocash-app-preview` pinned to an exact scanned GHCR
+digest with no GitHub trigger. Run `npm run railway:lane-check:preview` or
+`npm run railway:lane-check:all` with
+`RAILWAY_EXPECTED_PREVIEW_APP_IMAGE` set to the authorized exact digest. The
+guard rejects a different digest from the same GHCR package. Provisioning
+steps:
 [docs/railway-preview-service-split.md](../../docs/railway-preview-service-split.md).
 
 Until the split is live, a green health endpoint or a branch pointer on a shared
@@ -59,12 +62,12 @@ service is containment only — not exact-SHA isolation.
 
 ## What deploys
 
-| Trigger              | Effect                                                                                                                                                  |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Push to `preview`    | Railway preview hosts (Dockerfile build today; GHCR pull after [image cutover](../../docs/depot-railway-image-cutover.md)) + Depot `images.yml` publish |
-| Push to `production` | Railway canonical production + Depot `images.yml` publish                                                                                               |
-| EAS Build (cloud)    | Default native iOS / Android binaries. Phase 1 knobs: `EAS_USE_CACHE`, `EAS_GRADLE_CACHE`, store ABI trim, `resourceClass: large` on beta/production ([#1131](https://github.com/mygogocash/gogocash-monorepo/issues/1131)). |
-| Depot `native-android.yml` | Optional Android compute via `eas build --local` on `depot-ubuntu-24.04-8`. Credentials stay on EAS. Gate 3 must beat cloud EAS before this becomes default. |
+| Trigger                    | Effect                                                                                                                                                                                                                                                                                                                           |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Push to `preview`          | Railway preview API/admin GitHub sources + Depot `images.yml` exact app-web image publication. App preview moves only when its scanned digest is deliberately repinned, then `pre-deploy-verify.yml` is manually dispatched with that digest and release SHA per the [image cutover](../../docs/depot-railway-image-cutover.md). |
+| Push to `production`       | Railway canonical production + Depot `images.yml` publish                                                                                                                                                                                                                                                                        |
+| EAS Build (cloud)          | Default native iOS / Android binaries. Phase 1 knobs: `EAS_USE_CACHE`, `EAS_GRADLE_CACHE`, store ABI trim, `resourceClass: large` on beta/production ([#1131](https://github.com/mygogocash/gogocash-monorepo/issues/1131)).                                                                                                     |
+| Depot `native-android.yml` | Optional Android compute via `eas build --local` on `depot-ubuntu-24.04-8`. Credentials stay on EAS. Gate 3 must beat cloud EAS before this becomes default.                                                                                                                                                                     |
 
 ⚠️ **This promote chain is the only API deploy lane for real users.** Cloud Run
 is parked rollback. See [production-cutover-status](./production-cutover-status.md).
