@@ -143,7 +143,7 @@ function PopoverWalletHeroCard({
 
       {/* Frosted glass panel: cashback label + amount + last-updated + Withdraw. */}
       <View style={[styles.heroGlass, glassGradientStyle]}>
-        <Text style={styles.heroKicker}>{tc("Total Cashback Available")}</Text>
+        <Text style={styles.heroKicker}>{tc("Accumulated cashback from GoGoCash")}</Text>
         <View style={styles.heroAmountRow}>
           <Text style={styles.heroAmount}>{amount}</Text>
           <Text style={styles.heroCurrency}>{currency}</Text>

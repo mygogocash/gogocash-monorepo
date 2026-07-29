@@ -72,7 +72,11 @@ describe("i18n screen copy coverage — AccountPageShell (shared chrome)", () =>
   it("translates the wallet hero card prose to Thai", () => {
     // Only AccountWalletHeroCard is rendered (by the profile screens). CashbackSummaryBreakdown +
     // webWalletSummaryMetrics are an unused export, so their copy is intentionally not keyed here.
-    expectAllTranslatedToThai(["Total Cashback Available", "Withdraw", "Profile avatar"]);
+    expectAllTranslatedToThai([
+      "Accumulated cashback from GoGoCash",
+      "Withdraw",
+      "Profile avatar",
+    ]);
   });
 });
 

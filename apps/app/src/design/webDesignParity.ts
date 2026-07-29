@@ -926,7 +926,7 @@ export const webWalletAccessibleSummary =
 export const webWalletCashbackSummary = {
   title: "Cashback Summary",
   subtitle:
-    "A simple snapshot of your rewards — what we’re tracking, what’s still confirming, and what you’ve already received.",
+    "A simple snapshot of your rewards — what we’re tracking, what’s withdrawable, and what you’ve already received.",
   metrics: [
     {
       label: "Total Accumulated",
