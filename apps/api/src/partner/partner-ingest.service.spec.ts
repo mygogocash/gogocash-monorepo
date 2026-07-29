@@ -502,7 +502,7 @@ describe('PartnerIngestService', () => {
       );
     });
 
-    it('given chain_receipt with provenance and no verifier > then accepts on presence-only', async () => {
+    it('given chain_receipt with provenance and no verifier > then fails closed', async () => {
       const model = new InMemoryReceiptModel();
       const findIdentity = jest.fn(
         async () =>
@@ -516,7 +516,6 @@ describe('PartnerIngestService', () => {
         findIdentity,
       );
 
-      // Sandbox surfaces would_match_tasks; live accepts without the preview.
       const result = await service.ingestBatch({
         partner: SANDBOX_PARTNER,
         events: [
@@ -533,8 +532,10 @@ describe('PartnerIngestService', () => {
         ],
       });
 
-      expect(result.outcomes[0]!.outcome).toBe('accepted');
-      expect(result.outcomes[0]!.would_match_tasks).toEqual(['transfer']);
+      expect(result.outcomes[0]!.outcome).toBe('rejected');
+      expect(result.outcomes[0]!.rejection_code).toBe(
+        'CHAIN_VERIFICATION_FAILED',
+      );
       expect(model.rows.some((r) => r.event_id === 'evt-chain-accept')).toBe(
         true,
       );
