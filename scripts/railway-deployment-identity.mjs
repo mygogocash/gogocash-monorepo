@@ -61,7 +61,7 @@ export function validateDeploymentIdentity(deployment, { kind, expected }) {
   };
 }
 
-export function main(environment = process.env) {
+function main(environment = process.env) {
   const raw = requireText(
     environment.RAILWAY_DEPLOYMENT_JSON,
     "RAILWAY_DEPLOYMENT_JSON",
