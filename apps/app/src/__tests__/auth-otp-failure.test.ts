@@ -63,6 +63,23 @@ describe("OTP failure handling (source signals)", () => {
     expect(authSource).toContain('feature: "phone-otp-login"');
   });
 
+  it("skips error-tracking capture for an expected wrong/expired OTP typo, but still captures real failures", () => {
+    // A mistyped or expired OTP at the confirm step is handled gracefully and
+    // must not mint a false-positive error-tracking issue on every typo. The
+    // capture is now gated behind the benign-entry guard rather than firing
+    // unconditionally ahead of classification.
+    expect(authSource).toContain("const isBenignOtpEntry = step === \"confirm\" && isOtpCodeError(error)");
+    expect(authSource).toContain("if (!isBenignOtpEntry) {");
+    // The confirm-step capture (the last of the two OTP captures — the other is
+    // the send-step handler) must sit inside the benign-entry guard, not before it.
+    const guardIndex = authSource.indexOf("const isBenignOtpEntry");
+    const confirmCaptureIndex = authSource.lastIndexOf(
+      "captureHandledException(error, { feature: \"phone-otp-login\", step })",
+    );
+    expect(guardIndex).toBeGreaterThan(-1);
+    expect(confirmCaptureIndex).toBeGreaterThan(guardIndex);
+  });
+
   it("only classified code errors show the code-incorrect copy; other failures show the sign-in failure copy", () => {
     expect(authSource).toContain("isOtpInvalidCodeError(");
     expect(authSource).toContain("isOtpCodeExpiredError(");

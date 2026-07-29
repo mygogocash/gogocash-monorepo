@@ -1,5 +1,6 @@
 import { Link, useLocalSearchParams, useRouter } from "expo-router";
 import {
+  isOtpCodeError,
   isOtpCodeExpiredError,
   isOtpInvalidCodeError,
   sendErrorCopy,
@@ -821,8 +822,17 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         // No session is written, no navigation happens. Record the failing
         // step (token/phone fields are redacted by the telemetry client) and
         // only blame the entered code when Firebase actually rejected it.
-        const { captureHandledException } = await import("@mobile/observability/client");
-        captureHandledException(error, { feature: "phone-otp-login", step });
+        //
+        // A wrong / expired OTP at the confirm step is an expected user typo,
+        // not a defect — the flow handles it and shows canonical "wrong code"
+        // copy below. Capturing it would mint a false-positive error-tracking
+        // issue on every mistype, so skip telemetry for that benign case and
+        // keep capturing genuine exchange / persist / system failures.
+        const isBenignOtpEntry = step === "confirm" && isOtpCodeError(error);
+        if (!isBenignOtpEntry) {
+          const { captureHandledException } = await import("@mobile/observability/client");
+          captureHandledException(error, { feature: "phone-otp-login", step });
+        }
         const { getFirebaseLoginExchangeErrorKind } =
           await import("@mobile/auth/firebaseLogin");
         let failure: OtpFailureKind = "system";
