@@ -48,7 +48,7 @@ npm run store-release:agent-preflight:live
 | Play Data safety + declarations paste kit | Repo  | ✅           | `apps/app/store/play/DATA_SAFETY.md` + `DECLARATIONS.md` pinned by `play-data-safety-declarations` tests  |
 | L0-01 Firebase file local validator       | Repo  | ✅           | `npm run store-release:l0-01-firebase-files` — rejects staging; fingerprints + eas commands; no key print |
 | iOS App Privacy + ASC paste kit           | Repo  | ✅           | `apps/app/store/ios/{APP_PRIVACY,DECLARATIONS,LISTING}.md` pinned by `ios-app-privacy-declarations` tests |
-| AASA fail-closed + nginx JSON MIME        | Repo  | ✅ committed | `apple-app-site-association` `details: []` + nginx locations; **live** needs app-web deploy after promote |
+| AASA fail-closed + nginx JSON MIME        | Repo  | ✅ preview live / ❌ production | preview.gogocash.co serves JSON fail-closed AASA on digest `18e7b1f9…`; `app.gogocash.co` still SPA until production image pin — `evidence/store-release/issue-1124-preview-app-digest-pin-*` | `apple-app-site-association` `details: []` + nginx locations; **live** needs app-web deploy after promote |
 | Closed-test API env name checklist        | Repo  | ✅ printed    | Agent preflight prints exact Railway literals; apply/restart still founder                                  |
 | Promote dry-run (refreshed)               | Repo  | ✅ PROMOTABLE | `main` `5bdb8fd3` → preview (23) → production (10); founder push only — see evidence                       |
 
