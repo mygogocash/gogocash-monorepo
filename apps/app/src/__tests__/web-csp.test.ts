@@ -36,7 +36,7 @@ const miniAppFramePolicy =
 const heatmapFramePolicy =
   "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://line.me https://*.line.me https://us.posthog.com";
 
-const requiredReportOnlyDirectives = [
+const requiredCompleteDirectives = [
   "default-src",
   "base-uri",
   "object-src",
@@ -119,52 +119,69 @@ function parseDirectives(policy: string): Map<string, string[]> {
 }
 
 describe("customer web CSP", () => {
-  it("keeps every enforced policy limited to the exact approved frame allowlist", () => {
+  function completeEnforcedPolicy(): string {
+    const complete = headerValues("Content-Security-Policy").find((policy) =>
+      parseDirectives(policy).has("script-src"),
+    );
+    if (!complete) {
+      throw new Error("missing complete enforced Content-Security-Policy");
+    }
+    return complete;
+  }
+
+  it("keeps every enforced policy's frame-ancestors on the approved allowlist", () => {
     // Asserted per-value, NOT as a count. Because nginx does not merge
-    // add_header across levels, the correct configuration repeats this policy
-    // once per document-serving location — pinning the file to a single
-    // occurrence would forbid protecting the second one (#1247). What must
-    // hold is that no enforced policy anywhere differs from the allowlist.
+    // add_header across levels, the correct configuration repeats frame
+    // protection once per document-serving location — pinning the file to a
+    // single occurrence would forbid protecting the second one (#1247).
     const enforcedPolicies = headerValues("Content-Security-Policy");
-    const approvedPolicies = new Set([
+    const approvedFramePolicies = new Set([
       miniAppFramePolicy,
       heatmapFramePolicy,
     ]);
     expect(enforcedPolicies.length).toBeGreaterThan(0);
     for (const policy of enforcedPolicies) {
-      expect(approvedPolicies.has(policy)).toBe(true);
+      const frameAncestors = parseDirectives(policy).get("frame-ancestors");
+      expect(frameAncestors).toBeDefined();
+      expect(
+        approvedFramePolicies.has(`frame-ancestors ${frameAncestors!.join(" ")}`),
+      ).toBe(true);
     }
   });
 
-  it("ships one complete policy as Report-Only, not enforcement", () => {
-    const reportOnlyPolicies = headerValues(
-      "Content-Security-Policy-Report-Only",
-    );
-    expect(reportOnlyPolicies).toHaveLength(1);
+  it("ships one complete enforced policy on / and no Report-Only (#1247 canary)", () => {
+    expect(headerValues("Content-Security-Policy-Report-Only")).toHaveLength(0);
 
-    const reportOnly = parseDirectives(reportOnlyPolicies[0]);
-    expect([...reportOnly.keys()]).toEqual(requiredReportOnlyDirectives);
-    for (const directive of requiredReportOnlyDirectives) {
+    const complete = parseDirectives(completeEnforcedPolicy());
+    expect([...complete.keys()]).toEqual(requiredCompleteDirectives);
+    for (const directive of requiredCompleteDirectives) {
       expect(
-        reportOnly.get(directive),
+        complete.get(directive),
         `${directive} must have a value`,
       ).not.toHaveLength(0);
     }
 
-    expect(reportOnly.get("frame-ancestors")?.join(" ")).toBe(
+    expect(complete.get("frame-ancestors")?.join(" ")).toBe(
       heatmapFramePolicy.replace("frame-ancestors ", ""),
     );
-    expect(reportOnly.get("default-src")).toEqual(["'self'"]);
-    expect(reportOnly.get("base-uri")).toEqual(["'none'"]);
-    expect(reportOnly.get("object-src")).toEqual(["'none'"]);
+    expect(complete.get("default-src")).toEqual(["'self'"]);
+    expect(complete.get("base-uri")).toEqual(["'none'"]);
+    expect(complete.get("object-src")).toEqual(["'none'"]);
 
-    for (const policy of headerValues("Content-Security-Policy")) {
-      expect([...parseDirectives(policy).keys()]).toEqual(["frame-ancestors"]);
-    }
+    // Firebase auth handler stays frame-ancestors-only (different embed allowlist).
+    const authPolicies = [
+      ...locationBody("^~ /__/auth/").matchAll(
+        /add_header\s+Content-Security-Policy\s+"([^"]+)"\s+always\s*;/g,
+      ),
+    ].map((match) => match[1]);
+    expect(authPolicies).toHaveLength(1);
+    expect([...parseDirectives(authPolicies[0]).keys()]).toEqual([
+      "frame-ancestors",
+    ]);
   });
 
   it("covers the current app, auth, analytics, font, and media origins explicitly", () => {
-    const [policy] = headerValues("Content-Security-Policy-Report-Only");
+    const policy = completeEnforcedPolicy();
     const directives = parseDirectives(policy);
 
     expect(directives.get("script-src")).toEqual(
@@ -234,8 +251,7 @@ describe("customer web CSP", () => {
 
   describe("script-src drops 'unsafe-inline' and hash-pins the inline scripts", () => {
     function scriptSrc(): string[] {
-      const [policy] = headerValues("Content-Security-Policy-Report-Only");
-      return parseDirectives(policy).get("script-src") ?? [];
+      return parseDirectives(completeEnforcedPolicy()).get("script-src") ?? [];
     }
 
     it("carries no 'unsafe-inline' in script-src", () => {
@@ -243,8 +259,7 @@ describe("customer web CSP", () => {
     });
 
     it("still allows inline styles — style-src keeps 'unsafe-inline' (#1247)", () => {
-      const [policy] = headerValues("Content-Security-Policy-Report-Only");
-      expect(parseDirectives(policy).get("style-src")).toContain(
+      expect(parseDirectives(completeEnforcedPolicy()).get("style-src")).toContain(
         "'unsafe-inline'",
       );
     });
@@ -281,8 +296,7 @@ describe("customer web CSP", () => {
   });
 
   it("rejects dangerous catch-alls, insecure HTTP, eval, and unconfigured reporting", () => {
-    const [policy] = headerValues("Content-Security-Policy-Report-Only");
-    const directives = parseDirectives(policy);
+    const directives = parseDirectives(completeEnforcedPolicy());
     const sources = [...directives.values()].flat();
 
     expect(sources).not.toContain("*");
