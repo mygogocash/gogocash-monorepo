@@ -1,7 +1,13 @@
-import type { PhoneOtpConfirmation } from "@mobile/auth/firebasePhoneAuth";
+import {
+  PHONE_OTP_NO_CREDENTIAL_MESSAGE,
+  type PhoneOtpConfirmation,
+} from "@mobile/auth/firebasePhoneAuth";
 
 export const NATIVE_PHONE_AUTH_UNAVAILABLE_MESSAGE =
   "Native phone sign-in is unavailable in this build.";
+
+export const NATIVE_PHONE_OTP_MISSING_VERIFICATION_ID_MESSAGE =
+  "Phone OTP confirmation is missing verificationId.";
 
 const PLAY_INTEGRITY_PHONE_AUTH_CODES = new Set([
   "auth/app-not-authorized",
@@ -67,4 +73,52 @@ export async function sendNativePhoneOtp(phoneE164: string): Promise<PhoneOtpCon
       settings.forceRecaptchaFlowForTesting = false;
     }
   }
+}
+
+/**
+ * Confirms a native phone OTP using the JS confirmation's verificationId.
+ *
+ * Do not call `confirmation.confirm()` on iOS: RNFB's native
+ * `confirmationResultConfirm` rebuilds the credential from NSUserDefaults
+ * (`authVerificationID`) instead of the JS verificationId. When that key is
+ * missing, ObjC can hard-crash outside the JS try/catch (app dies after OTP).
+ */
+export async function confirmNativePhoneOtp(
+  confirmation: PhoneOtpConfirmation,
+  code: string,
+): Promise<{ idToken: string }> {
+  const verificationId =
+    typeof confirmation.verificationId === "string"
+      ? confirmation.verificationId.trim()
+      : "";
+  if (!verificationId) {
+    throw new Error(NATIVE_PHONE_OTP_MISSING_VERIFICATION_ID_MESSAGE);
+  }
+
+  let rnfbAuth: typeof import("@react-native-firebase/auth");
+  let auth: ReturnType<typeof import("@react-native-firebase/auth").getAuth>;
+  try {
+    rnfbAuth = await import("@react-native-firebase/auth");
+    auth = rnfbAuth.getAuth();
+  } catch {
+    throw new Error(NATIVE_PHONE_AUTH_UNAVAILABLE_MESSAGE);
+  }
+
+  const phoneCredential = rnfbAuth.PhoneAuthProvider.credential(
+    verificationId,
+    code,
+  );
+  const userCredential = await rnfbAuth.signInWithCredential(
+    auth,
+    phoneCredential,
+  );
+  if (
+    !userCredential?.user ||
+    typeof userCredential.user.getIdToken !== "function"
+  ) {
+    throw new Error(PHONE_OTP_NO_CREDENTIAL_MESSAGE);
+  }
+
+  const idToken = await userCredential.user.getIdToken();
+  return { idToken };
 }

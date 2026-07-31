@@ -24,6 +24,13 @@ export type PhoneOtpConfirmation = {
   confirm(
     code: string,
   ): Promise<{ user: { getIdToken(): Promise<string> } } | null>;
+  /**
+   * Present on @react-native-firebase/auth confirmations. When set, confirm
+   * must use PhoneAuthProvider.credential + signInWithCredential — RNFB iOS
+   * `confirmationResultConfirm` reads NSUserDefaults `authVerificationID` and
+   * can hard-crash when that key is missing even though JS still has this id.
+   */
+  verificationId?: string | null;
 };
 
 // Phone OTP via Firebase. Web uses the SDK's invisible verifier so normal,
@@ -159,13 +166,29 @@ export async function sendPhoneOtp(
   }
 }
 
+function hasNativeVerificationId(
+  confirmation: PhoneOtpConfirmation,
+): confirmation is PhoneOtpConfirmation & { verificationId: string } {
+  return (
+    typeof confirmation.verificationId === "string" &&
+    confirmation.verificationId.trim().length > 0
+  );
+}
+
 /** Confirms the user's code and returns the auto-refreshing Firebase ID token. */
 export async function confirmPhoneOtp(
   confirmation: PhoneOtpConfirmation,
   code: string,
 ): Promise<{ idToken: string }> {
+  // Native RNFB: prefer the explicit verificationId credential path so iOS
+  // never hits confirmationResultConfirm's NSUserDefaults lookup (crash risk).
+  if (hasNativeVerificationId(confirmation)) {
+    const { confirmNativePhoneOtp } = await import("@mobile/auth/nativePhoneAuth");
+    return confirmNativePhoneOtp(confirmation, code);
+  }
+
   const credential = await confirmation.confirm(code);
-  if (!credential) {
+  if (!credential?.user || typeof credential.user.getIdToken !== "function") {
     throw new Error(PHONE_OTP_NO_CREDENTIAL_MESSAGE);
   }
   const idToken = await credential.user.getIdToken();

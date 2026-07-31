@@ -6,6 +6,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const authSettings = vi.hoisted(() => ({ forceRecaptchaFlowForTesting: false }));
 const getAuth = vi.fn(() => ({ kind: "rnfb-auth", settings: authSettings }));
 const signInWithPhoneNumber = vi.fn();
+const signInWithCredential = vi.fn();
+const phoneAuthCredential = vi.fn(
+  (verificationId: string, code: string) => ({
+    providerId: "phone",
+    verificationId,
+    verificationCode: code,
+  }),
+);
 const rnfbModuleState = vi.hoisted(() => ({ available: true }));
 
 vi.mock("@react-native-firebase/auth", () => ({
@@ -18,6 +26,10 @@ vi.mock("@react-native-firebase/auth", () => ({
     return getAuth();
   },
   signInWithPhoneNumber: (...args: unknown[]) => signInWithPhoneNumber(...args),
+  signInWithCredential: (...args: unknown[]) => signInWithCredential(...args),
+  PhoneAuthProvider: {
+    credential: (...args: [string, string]) => phoneAuthCredential(...args),
+  },
 }));
 
 function integrityFailure(code = "auth/app-not-authorized") {
@@ -36,6 +48,8 @@ describe("nativePhoneAuth > sendNativePhoneOtp", () => {
     authSettings.forceRecaptchaFlowForTesting = false;
     getAuth.mockClear();
     signInWithPhoneNumber.mockReset();
+    signInWithCredential.mockReset();
+    phoneAuthCredential.mockClear();
   });
 
   it("given the RNFB module is present > then delegates to modular signInWithPhoneNumber", async () => {
@@ -114,6 +128,91 @@ describe("nativePhoneAuth > sendNativePhoneOtp", () => {
     });
     expect(signInWithPhoneNumber).toHaveBeenCalledTimes(2);
     expect(authSettings.forceRecaptchaFlowForTesting).toBe(false);
+  });
+});
+
+describe("nativePhoneAuth > confirmNativePhoneOtp", () => {
+  beforeEach(() => {
+    vi.resetModules();
+    rnfbModuleState.available = true;
+    getAuth.mockClear();
+    signInWithCredential.mockReset();
+    phoneAuthCredential.mockClear();
+  });
+
+  it("given verificationId on confirmation > then signs in with PhoneAuthProvider credential (not confirmation.confirm)", async () => {
+    // RNFB iOS confirmationResultConfirm reads authVerificationID from
+    // NSUserDefaults and can hard-crash when that key is missing. Prefer the
+    // explicit verificationId from the JS confirmation object.
+    const confirm = vi.fn().mockRejectedValue(new Error("confirm() must not be used"));
+    signInWithCredential.mockResolvedValue({
+      user: { getIdToken: vi.fn().mockResolvedValue("native-phone-id-token") },
+    });
+
+    const { confirmNativePhoneOtp } = await import("@mobile/auth/nativePhoneAuth");
+
+    await expect(
+      confirmNativePhoneOtp(
+        { confirm, verificationId: "verification-id-from-send" },
+        "654321",
+      ),
+    ).resolves.toEqual({ idToken: "native-phone-id-token" });
+
+    expect(phoneAuthCredential).toHaveBeenCalledWith(
+      "verification-id-from-send",
+      "654321",
+    );
+    expect(signInWithCredential).toHaveBeenCalledWith(
+      { kind: "rnfb-auth", settings: authSettings },
+      {
+        providerId: "phone",
+        verificationId: "verification-id-from-send",
+        verificationCode: "654321",
+      },
+    );
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("given missing verificationId > then throws a clear error instead of calling confirm()", async () => {
+    const confirm = vi.fn();
+
+    const { confirmNativePhoneOtp } = await import("@mobile/auth/nativePhoneAuth");
+
+    await expect(
+      confirmNativePhoneOtp({ confirm }, "654321"),
+    ).rejects.toThrow(/verificationId/i);
+    expect(confirm).not.toHaveBeenCalled();
+    expect(signInWithCredential).not.toHaveBeenCalled();
+  });
+
+  it("given sign-in returns no getIdToken > then throws the no-credential message", async () => {
+    signInWithCredential.mockResolvedValue({ user: {} });
+
+    const { confirmNativePhoneOtp } = await import("@mobile/auth/nativePhoneAuth");
+    const { PHONE_OTP_NO_CREDENTIAL_MESSAGE } = await import(
+      "@mobile/auth/firebasePhoneAuth"
+    );
+
+    await expect(
+      confirmNativePhoneOtp(
+        { confirm: vi.fn(), verificationId: "vid" },
+        "111111",
+      ),
+    ).rejects.toThrow(PHONE_OTP_NO_CREDENTIAL_MESSAGE);
+  });
+
+  it("given the RNFB native module is missing > then throws the clear unavailable message", async () => {
+    rnfbModuleState.available = false;
+
+    const { confirmNativePhoneOtp, NATIVE_PHONE_AUTH_UNAVAILABLE_MESSAGE } =
+      await import("@mobile/auth/nativePhoneAuth");
+
+    await expect(
+      confirmNativePhoneOtp(
+        { confirm: vi.fn(), verificationId: "vid" },
+        "111111",
+      ),
+    ).rejects.toThrow(NATIVE_PHONE_AUTH_UNAVAILABLE_MESSAGE);
   });
 });
 

@@ -334,6 +334,30 @@ describe("firebasePhoneAuth > confirmPhoneOtp", () => {
       "Phone sign-in did not return a credential.",
     );
   });
+
+  it("given native confirmation with verificationId > then confirms via credential path, not confirm()", async () => {
+    const confirm = vi.fn().mockRejectedValue(new Error("confirm() must not be used"));
+    const confirmNativePhoneOtp = vi.fn().mockResolvedValue({
+      idToken: "credential-path-token",
+    });
+    vi.doMock("@mobile/auth/nativePhoneAuth", () => ({
+      confirmNativePhoneOtp: (...args: unknown[]) => confirmNativePhoneOtp(...args),
+    }));
+
+    const { confirmPhoneOtp } = await import("@mobile/auth/firebasePhoneAuth");
+
+    await expect(
+      confirmPhoneOtp(
+        { confirm, verificationId: "native-verification-id" },
+        "654321",
+      ),
+    ).resolves.toEqual({ idToken: "credential-path-token" });
+    expect(confirmNativePhoneOtp).toHaveBeenCalledWith(
+      { confirm, verificationId: "native-verification-id" },
+      "654321",
+    );
+    expect(confirm).not.toHaveBeenCalled();
+  });
 });
 
 describe("invisible captcha wiring (source signals)", () => {
