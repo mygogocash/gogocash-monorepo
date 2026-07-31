@@ -19,12 +19,12 @@
 # inlined by Next into the client bundle; without the ARG the value never reaches
 # Next and the surfaces cannot be hidden. See src/config/featureFlags.ts.
 
-FROM node:26-slim AS builder
+FROM node:26.5.1-slim@sha256:deae974a69e140f44f434ab29cb519fb5f8fe250fd364b8ca446bd0761acdc6a AS builder
 WORKDIR /app
 
 # Bootstrap the required npm before package.json is present; otherwise the
 # devEngines gate correctly rejects the older npm bundled in the base image.
-RUN npm install --global npm@11.18.0
+RUN npm install --global npm@12.0.1
 
 # 1) Install dependencies from the lockfile first, for layer caching.
 #    Copy only the manifests needed to resolve the workspace tree. The admin
@@ -79,7 +79,7 @@ ENV NEXT_TELEMETRY_DISABLED=1
 ENV NODE_ENV=production
 RUN npm run build:standalone -w gogocash-admin
 
-FROM node:26-slim AS runner
+FROM node:26.5.1-slim@sha256:deae974a69e140f44f434ab29cb519fb5f8fe250fd364b8ca446bd0761acdc6a AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1

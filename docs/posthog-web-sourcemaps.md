@@ -12,7 +12,7 @@ variable, or repository secret.
    with `--source-maps` (Depot/BuildKit only).
 2. Depot passes PostHog credentials to BuildKit secret mounts for the
    `app-web-preview` or `app-web-production` target.
-3. PostHog CLI `0.7.14` injects `chunkId` metadata into the generated JavaScript
+3. PostHog CLI `0.9.1` injects `chunkId` metadata into the generated JavaScript
    and uploads the matching maps under release `gogocash-app-web` and the exact
    source SHA.
 4. The build deletes every `.map` before the final nginx stage copies `dist`.

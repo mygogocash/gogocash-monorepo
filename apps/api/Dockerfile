@@ -6,7 +6,7 @@
 # whole workspace, then build only the gogocash-api workspace.
 
 # ── Stage 1: build ───────────────────────────────────────────────────────────
-FROM node:26-alpine AS build
+FROM node:26.5.1-alpine@sha256:233761595746769ebfdb6090f44fc7cdf818ae0ce62d2b37e0367723b9823e36 AS build
 WORKDIR /app
 
 # Build is `swc src -d dist` (native, ~100ms) since the TS 7 upgrade — the old
@@ -15,7 +15,7 @@ ENV NODE_OPTIONS="--max-old-space-size=4096"
 
 # Bootstrap the required npm before package.json is present; otherwise the
 # devEngines gate correctly rejects the older npm bundled in the base image.
-RUN npm install --global npm@11.18.0
+RUN npm install --global npm@12.0.1
 
 # Install deps from the root lockfile. .npmrc carries legacy-peer-deps=true
 # (NestJS v10/v11 peer mix), so npm ci resolves without a manual flag — but we
@@ -45,7 +45,7 @@ RUN npm run build -w gogocash-api \
  && find /app/apps/api/src -name '*.spec.ts' -delete
 
 # ── Stage 2: production runtime ──────────────────────────────────────────────
-FROM node:26-alpine
+FROM node:26.5.1-alpine@sha256:233761595746769ebfdb6090f44fc7cdf818ae0ce62d2b37e0367723b9823e36
 WORKDIR /app
 
 # Carry over the build stage's fully-resolved workspace node_modules (hoisted

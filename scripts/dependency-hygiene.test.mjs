@@ -56,8 +56,8 @@ test("npm policy > every project config enforces a seven-day release-age window"
   );
   assert.equal(
     manifest.devEngines?.packageManager?.version,
-    ">=11.17.0 <12",
-    "devEngines must admit the Node 26 bootstrap npm while rejecting npm 10 and npm 12",
+    ">=11.17.0 <13",
+    "devEngines must admit npm 11 and npm 12 while rejecting npm 10 and npm 13",
   );
   assert.equal(
     manifest.devEngines?.packageManager?.onFail,
@@ -166,6 +166,21 @@ test("npm policy > every retained install surface follows the root packageManage
     /repositoryPackageManager/,
     "GoGoTrack artifact commands must derive npm from the root manifest",
   );
+});
+
+test("npm policy > dependency install scripts are explicitly reviewed", () => {
+  assert.deepEqual(manifest.allowScripts, {
+    "@firebase/util": false,
+    "@scarf/scarf": false,
+    "@sentry/cli@2.58.4": true,
+    "@swc/core@1.15.46": true,
+    "bcrypt@6.0.0": true,
+    "core-js": false,
+    "fsevents@2.3.2 || 2.3.3": true,
+    "protobufjs": false,
+    "re2@1.26.0": true,
+    "unrs-resolver@1.12.2": true,
+  });
 });
 
 function parseVersion(raw) {
@@ -279,6 +294,14 @@ test("manifest > brace-expansion > never force one incompatible major globally",
     },
     "brace-expansion security floors must stay within each minimatch generation's compatible API line",
   );
+});
+
+test("lockfile > @hono/node-server > MCP HTTP transport is on all published security fixes", () => {
+  const stale = lockEntriesFor("@hono/node-server").filter(
+    ({ version }) => compareVersions(version, "2.0.11") < 0,
+  );
+  assert.deepEqual(stale, []);
+  assert.equal(manifest.overrides?.["@hono/node-server"], "2.0.11");
 });
 
 // sharp reaches libvips, so the floor covers BOTH the wrapper and its @img/*

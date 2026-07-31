@@ -1,4 +1,4 @@
-import babelParser from "@babel/eslint-parser";
+import typescriptParser from "@typescript-eslint/parser";
 import reactHooks from "eslint-plugin-react-hooks";
 
 const nextDirectiveCompatibility = {
@@ -41,11 +41,9 @@ const config = [
   {
     files: ["src/**/*.{js,jsx,ts,tsx}", "lint-fixtures/**/*.{js,jsx,ts,tsx}"],
     languageOptions: {
-      parser: babelParser,
+      parser: typescriptParser,
       parserOptions: {
-        babelOptions: { presets: ["next/babel"] },
         ecmaVersion: "latest",
-        requireConfigFile: false,
         sourceType: "module",
       },
     },

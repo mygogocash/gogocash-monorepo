@@ -4,8 +4,10 @@
 // `ts.ModuleKind`. A .js config skips the TS transpile path entirely.
 // (Expo's native stripTypeScriptTypes fallback only engages when the
 // typescript package is absent, which it never is here.) TypeScript therefore
-// remains an intentional `expo.install.exclude`: it is a build-tool exception,
-// while every native/runtime dependency stays aligned to Expo SDK 57.
+// remains an intentional `expo.install.exclude`: it is a build-tool exception.
+// React/React DOM and the validated FlashList, safe-area, and SVG versions are
+// excluded for the same reason: Expo Doctor must not downgrade the versions
+// already exercised by this monorepo while the SDK 57 bundle metadata catches up.
 
 /** @typedef {import("expo/config").ConfigContext} ConfigContext */
 /** @typedef {import("expo/config").ExpoConfig} ExpoConfig */

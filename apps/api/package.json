@@ -105,7 +105,7 @@
     "@opentelemetry/sdk-logs": "^0.221.0",
     "@opentelemetry/sdk-trace-base": "^2.10.0",
     "@opentelemetry/sdk-trace-node": "^2.10.0",
-    "@opentelemetry/semantic-conventions": "^1.39.0",
+    "@opentelemetry/semantic-conventions": "^1.43.0",
     "@posthog/core": "^1.45.1",
     "@react-email/components": "^1.0.12",
     "@react-email/render": "^2.1.0",

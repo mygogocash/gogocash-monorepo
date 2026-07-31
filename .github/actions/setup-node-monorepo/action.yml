@@ -12,9 +12,9 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
       with:
-        node-version: "26"
+        node-version: "26.5.1"
         # Restores the npm download store (~/.npm) — only used on the
         # node_modules cache MISS path below to speed the fresh `npm ci`.
         cache: npm
@@ -28,7 +28,7 @@ runs:
     # addons are ABI-locked to the runtime.
     - name: Restore node_modules
       id: nm-cache
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
           node_modules
@@ -37,21 +37,21 @@ runs:
         # Key on the lockfile AND the admin postinstall patch scripts + manifest:
         # those patches write INTO node_modules, so a patch change without a lockfile
         # change must invalidate the cache or CI tests a stale, differently-patched tree.
-        key: nm-${{ runner.os }}-node26-npm11.18.0-${{ hashFiles('package-lock.json', 'apps/admin/scripts/patch-*.mjs', 'apps/admin/package.json') }}
+        key: nm-${{ runner.os }}-node26-npm12.0.1-${{ hashFiles('package-lock.json', 'apps/admin/scripts/patch-*.mjs', 'apps/admin/package.json') }}
 
-    # Node 26.5.0 currently arrives with npm 11.17.0. The root devEngines range
-    # admits that bootstrap version because setup-node itself invokes npm before
+    # Node 26.5.1 may arrive with a bootstrap npm older than the repository pin.
+    # The root devEngines range admits it because setup-node itself invokes npm before
     # this step. Repository commands still use the exact packageManager version.
     - name: Use repository npm version
       shell: bash
       working-directory: ${{ runner.temp }}
-      run: npm install --global npm@11.18.0
+      run: npm install --global npm@12.0.1
 
     - name: Verify repository npm version
       shell: bash
       run: |
         set -euo pipefail
-        expected="11.18.0"
+        expected="12.0.1"
         actual="$(npm --version)"
         if [ "$actual" != "$expected" ]; then
           echo "::error::Expected npm $expected after bootstrap, got $actual"
@@ -72,7 +72,7 @@ runs:
     # self-validates by input hash, so a broad restore-key is safe; the
     # sha-scoped key forces a fresh save each commit.
     - name: Turbo cache
-      uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: .turbo
         key: turbo-${{ runner.os }}-${{ github.sha }}

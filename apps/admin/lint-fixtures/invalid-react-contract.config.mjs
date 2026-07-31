@@ -1,15 +1,11 @@
-import babelParser from "@babel/eslint-parser";
+import typescriptParser from "@typescript-eslint/parser";
 import reactHooks from "eslint-plugin-react-hooks";
 
 export default [
   {
     files: ["**/*.{ts,tsx}"],
     languageOptions: {
-      parser: babelParser,
-      parserOptions: {
-        babelOptions: { presets: ["next/babel"] },
-        requireConfigFile: false,
-      },
+      parser: typescriptParser,
     },
     plugins: {
       "react-hooks": reactHooks,

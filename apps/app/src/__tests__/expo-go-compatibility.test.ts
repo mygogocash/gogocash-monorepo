@@ -53,7 +53,7 @@ describe("mobile Expo SDK target", () => {
     expect(unpinnedRuntimeDependencies).toEqual([]);
   });
 
-  it("Expo SDK 57 compatibility > given SDK-managed native packages > then versions match the stable SDK bundle", () => {
+  it("Expo SDK 57 compatibility > given native packages validated by this repo > then their compatibility pins stay fixed", () => {
     expect(packageJson.dependencies["@sentry/react-native"]).toBe("~7.11.0");
     expect(packageJson.dependencies["@shopify/flash-list"]).toBe("2.3.2");
     expect(packageJson.dependencies["react-native-safe-area-context"]).toBe(
@@ -63,9 +63,23 @@ describe("mobile Expo SDK target", () => {
     expect(packageJson.dependencies["react-native-svg"]).toBe("15.15.5");
   });
 
-  it("Expo SDK 57 compatibility > given the intentional TypeScript 7 compiler lane > then Doctor validates SDK packages without downgrading the compiler", () => {
+  it("Expo SDK 57 compatibility > given validated deviations from the bundled matrix > then Doctor does not propose incompatible downgrades", () => {
+    expect(packageJson.expo?.install?.exclude).toEqual(
+      expect.arrayContaining([
+        "@shopify/flash-list",
+        "react",
+        "react-dom",
+        "react-native-safe-area-context",
+        "react-native-svg",
+        "typescript",
+      ]),
+    );
     expect(packageJson.devDependencies.typescript).toBe("^7.0.2");
-    expect(packageJson.expo?.install?.exclude).toContain("typescript");
+  });
+
+  it("Expo SDK 57 Babel defaults > given no custom transforms > then the app uses Expo's implicit preset", () => {
+    expect(packageJson.devDependencies["babel-preset-expo"]).toBeUndefined();
+    expect(fs.existsSync(path.join(appRoot, "babel.config.js"))).toBe(false);
   });
 
   it("local Expo modules > given Expo re-exports the optional native-module loader > then app code does not depend on expo-modules-core directly", () => {

@@ -72,7 +72,7 @@ variables into a **local** command, and the host is private-network only.
 
 The api image exists for this — the Dockerfile copies `apps/api/scripts` and
 `apps/api/src` into the runtime stage on purpose ("they just make the documented
-commands real"), and pins in-container npm to 11.18.0, which satisfies the repo's
+commands real"), and pins in-container npm to 12.0.1, which satisfies the repo's
 `devEngines` range that fails on a dev machine running npm 12.
 
 `WORKDIR` is `/app/apps/api`, so invoke node directly and skip workspace

@@ -9,13 +9,25 @@
   "engines": {
     "node": ">=24"
   },
-  "packageManager": "npm@11.18.0",
+  "packageManager": "npm@12.0.1",
   "devEngines": {
     "packageManager": {
       "name": "npm",
-      "version": ">=11.17.0 <12",
+      "version": ">=11.17.0 <13",
       "onFail": "error"
     }
+  },
+  "allowScripts": {
+    "@firebase/util": false,
+    "@scarf/scarf": false,
+    "@sentry/cli@2.58.4": true,
+    "@swc/core@1.15.46": true,
+    "bcrypt@6.0.0": true,
+    "core-js": false,
+    "fsevents@2.3.2 || 2.3.3": true,
+    "protobufjs": false,
+    "re2@1.26.0": true,
+    "unrs-resolver@1.12.2": true
   },
   "scripts": {
     "eas-build-pre-install": "node scripts/eas-build-pre-install.mjs",
@@ -32,7 +44,7 @@
     "knowledge:validate": "node scripts/knowledge/validate.mjs",
     "test:knowledge": "node --test scripts/knowledge/*.test.mjs",
     "knip": "knip --no-progress",
-    "validate:eas-workflows": "cd apps/app && npm exec --yes --package=eas-cli@21.0.1 -- eas workflow:validate .eas/workflows/build-preview-android.yml --non-interactive",
+    "validate:eas-workflows": "cd apps/app && npm exec --yes --package=eas-cli@21.2.0 -- eas workflow:validate .eas/workflows/build-preview-android.yml --non-interactive",
     "mobile:production-preflight": "node scripts/validate-production-mobile-build-env.mjs",
     "test:mobile-production-preflight": "node --test scripts/validate-production-mobile-build-env.test.mjs",
     "store-release:agent-preflight": "node scripts/store-release-agent-preflight.mjs",
@@ -105,6 +117,7 @@
     "typescript": "npm:@typescript/typescript6@6.0.2"
   },
   "overrides": {
+    "@hono/node-server": "2.0.11",
     "brace-expansion@<2": "1.1.16",
     "brace-expansion@>=2 <3": "2.1.2",
     "brace-expansion@>=5 <6": "5.0.8",
@@ -112,12 +125,6 @@
     "sharp": "^0.35.3",
     "@google-cloud/pubsub@5.3.1": {
       "@opentelemetry/core": "2.8.0"
-    },
-    "firebase-tools@15.22.4": {
-      "@google-cloud/pubsub": {
-        "@opentelemetry/core": "2.8.0"
-      },
-      "js-yaml": "4.3.0"
     },
     "@istanbuljs/load-nyc-config@1.1.0": {
       "js-yaml": "4.3.0"

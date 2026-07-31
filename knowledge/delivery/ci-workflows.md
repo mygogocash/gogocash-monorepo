@@ -29,7 +29,7 @@ builds and DevSecOps live in separate lanes so the PR gate stays lean.
 | `posthog-control-plane.yml` | manual | Protected PostHog plan/apply/re-plan without placing personal keys in Railway. |
 | `railway-config-drift.yml` | schedule + manual (main) | Read-only Railway config/availability drift. |
 | `native-android.yml` | manual | Android `eas build --local` on `depot-ubuntu-24.04-8` (#1131 Phase 3). |
-| `.depot/actions/setup-node-monorepo` | — | Composite: Node 26 + node_modules/turbo caching. |
+| `.depot/actions/setup-node-monorepo` | — | Composite: Node 26.5.1 + node_modules/turbo caching. |
 
 Advisory merge gate on GitHub Free (no branch protection). `.githooks/` remain
 load-bearing. Promotion fails closed unless the exact source SHA has successful
@@ -37,14 +37,19 @@ load-bearing. Promotion fails closed unless the exact source SHA has successful
 GitHub approval covering the final PR head. Contract:
 `scripts/ci-workflows.test.mjs`; evidence schema: `docs/release-readiness.md`.
 
-The root `packageManager` and every install surface pin npm `11.18.0`.
-`devEngines` accepts only `>=11.17.0 <12` because `actions/setup-node` invokes
+The root `packageManager` and every install surface pin npm `12.0.1`.
+`devEngines` temporarily accepts `>=11.17.0 <13` because `actions/setup-node` invokes
 the npm bundled with Node 26 before the composite can upgrade it. The composite
-then installs and verifies exactly `11.18.0` before `npm ci`; do not tighten
+then installs and verifies exactly `12.0.1` before `npm ci`; do not tighten
 `devEngines` to the exact pin unless setup-node no longer runs npm during
 bootstrap. Aggregate gates enumerate each `needs.<job>.result` explicitly:
 native Depot does not reliably expand `needs.*.result`, and an empty expansion
 can otherwise make a failed workflow look green.
+
+Third-party actions are pinned to immutable commit SHAs. Gitleaks, Trivy, and
+sccache archives are verified against their official release SHA-256 values
+before extraction, while npm-distributed CI CLIs respect the seven-day
+release-age policy.
 
 Exact SHAs pushed directly to `main`, `preview`, or `production` are scanned
 too. Because Railway still watches deploy branches, that post-push result is

@@ -52,8 +52,8 @@ test("Depot web image generates, injects, uploads, then removes exact source map
   );
   assert.match(dockerfile, /--mount=type=secret,id=POSTHOG_CLI_API_KEY/);
   assert.match(dockerfile, /--mount=type=secret,id=POSTHOG_CLI_PROJECT_ID/);
-  assert.match(dockerfile, /@posthog\/cli@0\.7\.14 sourcemap inject/);
-  assert.match(dockerfile, /@posthog\/cli@0\.7\.14 sourcemap upload/);
+  assert.match(dockerfile, /@posthog\/cli@0\.9\.1 sourcemap inject/);
+  assert.match(dockerfile, /@posthog\/cli@0\.9\.1 sourcemap upload/);
   assert.match(dockerfile, /--release-name gogocash-app-web/);
   assert.match(dockerfile, /--release-version "\$RAILWAY_GIT_COMMIT_SHA"/);
   assert.match(dockerfile, /secret_count=0/);
@@ -307,7 +307,7 @@ test("the hard live probe runs after production acceptance and on the scheduled 
   );
   assert.match(
     devsecops,
-    /Upload scheduled source-map evidence[\s\S]*uses: actions\/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4\.6\.2/,
+    /Upload scheduled source-map evidence[\s\S]*uses: actions\/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7\.0\.1/,
   );
 });
 

@@ -90,7 +90,7 @@ gogocash-monorepo/
 | Workspaces      | **npm workspaces** (`apps/*`, `packages/*`)                |
 | Task runner     | **Turborepo ^2.10** — `build`, `lint`, `typecheck`, `test` |
 | Node            | **≥ 24 (LTS)**                                             |
-| Package manager | **npm 11.18.0**                                            |
+| Package manager | **npm 12.0.1**                                             |
 | Language        | **TypeScript 7** (API/app/MCP), **5.9** (admin)            |
 | Branch policy   | **`main`** canonical; staging-first deploys                |
 
@@ -113,7 +113,7 @@ gogocash-monorepo/
 | Testing          | **Jest 30**, Supertest 7, real-Mongo integration tests                      |
 | Lint             | **Oxlint 1.74**                                                             |
 | Package manager  | **npm** (monorepo root lockfile; build via `npm run build -w gogocash-api`) |
-| Container        | **node:26-alpine** multi-stage Dockerfile (`apps/api/Dockerfile`)           |
+| Container        | **node:26.5.1-alpine**, digest-pinned multi-stage Dockerfile (`apps/api/Dockerfile`) |
 
 **Key integrations:** Involve Asia, Optimise Media, Stripe, Resend, PostHog, GCS, Google Drive (legacy), Telegraf, ethers (on-chain withdraw).
 
@@ -522,7 +522,7 @@ See [`SECURITY_HARDENING.md`](../SECURITY_HARDENING.md) for full register.
 | Package                        | Version               |
 | ------------------------------ | --------------------- |
 | Node                           | ≥ 24 (LTS)            |
-| npm                            | 11.18.0               |
+| npm                            | 12.0.1                |
 | TypeScript                     | ^7.0.2 / ~5.9.3       |
 | React / React DOM              | 19.2.7                |
 | NestJS (`@nestjs/common` etc.) | ^11.1.28              |

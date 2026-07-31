@@ -26,7 +26,7 @@ jobs:
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # PR defaults resolve to a synthetic merge commit whose fresh SHA
           # rewrites Gitleaks fingerprints. Scan the immutable contributor HEAD;
@@ -38,6 +38,7 @@ jobs:
           set -euo pipefail
           VERSION=8.30.1
           curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
+          printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' /tmp/gitleaks.tgz | sha256sum -c -
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
           sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
           gitleaks version
@@ -61,7 +62,7 @@ jobs:
           node scripts/probe-public-sourcemaps.mjs --receipt release-evidence/public-sourcemaps.md
       - name: Upload scheduled source-map evidence
         if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: public-sourcemaps-${{ github.sha }}
           path: release-evidence/public-sourcemaps.md
@@ -73,7 +74,7 @@ jobs:
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Run Semgrep (owasp + typescript)
         run: |
           set -euo pipefail
@@ -96,12 +97,13 @@ jobs:
       # instead of relying on $HOME resolving identically across steps.
       TRIVY_CACHE_DIR: /tmp/trivy-cache
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Install Trivy
         run: |
           set -euo pipefail
           VERSION=0.72.0
           curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/trivy_${VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
+          printf '%s  %s\n' 'bbb64b9695866ce4a7a8f5c9592002c5961cab378577fa3f8a040df362b9b2ea' /tmp/trivy.tgz | sha256sum -c -
           tar -xzf /tmp/trivy.tgz -C /tmp trivy
           sudo mv /tmp/trivy /usr/local/bin/trivy
       - name: Warm Trivy vulnerability database

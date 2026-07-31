@@ -63,6 +63,9 @@ const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
 const GH_WORKFLOWS_DIR = '.github/workflows';
 const PRE_PUSH = '.githooks/pre-push';
+const E2E_COMPOSE = 'docker-compose.e2e.yml';
+const NODE_ALPINE_DIGEST = 'sha256:233761595746769ebfdb6090f44fc7cdf818ae0ce62d2b37e0367723b9823e36';
+const NODE_SLIM_DIGEST = 'sha256:deae974a69e140f44f434ab29cb519fb5f8fe250fd364b8ca446bd0761acdc6a';
 
 const ACTIVE_DEPOT = [
   CI,
@@ -81,6 +84,42 @@ test('all native Depot workflow files exist', () => {
   for (const f of [...ACTIVE_DEPOT, DEPOT_JSON, DOCKER_BAKE]) {
     assert.ok(exists(f), `missing workflow file: ${f}`);
   }
+});
+
+test('every third-party action in active Depot CI is pinned to an immutable commit', () => {
+  for (const file of [...ACTIVE_DEPOT, RETIRED_GITHUB_SETUP]) {
+    const actions = [...stripComments(read(file)).matchAll(/^\s*(?:-\s+)?uses:\s*(\S+)/gm)].map(
+      (match) => match[1],
+    );
+    for (const action of actions) {
+      if (action.startsWith('./')) continue;
+      assert.match(
+        action,
+        /^[^@\s]+@[0-9a-f]{40}$/,
+        `${file} must pin ${action} to a full immutable commit SHA`,
+      );
+    }
+  }
+});
+
+test('Node Docker builders pin the patched 26.5.1 images by multi-arch digest', () => {
+  for (const file of ['apps/api/Dockerfile', 'apps/admin/Dockerfile.legacy-firebase']) {
+    assert.match(read(file), new RegExp(`^FROM node:26\\.5\\.1-alpine@${NODE_ALPINE_DIGEST}`, 'm'));
+  }
+  for (const file of [
+    'apps/admin/Dockerfile',
+    'apps/app/Dockerfile.web.depot',
+    'apps/app/Dockerfile.web.railway',
+  ]) {
+    assert.match(read(file), new RegExp(`^FROM node:26\\.5\\.1-slim@${NODE_SLIM_DIGEST}`, 'm'));
+  }
+});
+
+test('local E2E Mongo pins the supported 8.0 patch and immutable image digest', () => {
+  assert.match(
+    read(E2E_COMPOSE),
+    /image:\s*mongo:8\.0\.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd/,
+  );
 });
 
 test('delivery source-map contract stays registered in the delivery suite', () => {
@@ -313,6 +352,14 @@ test('native-android.yml runs eas build --local on 8-CPU Depot without leaking t
   assert.match(body, /secrets\.DEPOT_TOKEN/, 'optional DEPOT_TOKEN for Gradle cache');
   assert.doesNotMatch(body, /EXPO_PUBLIC_.*DEPOT/, 'never inline DEPOT_TOKEN into the client bundle');
   assert.match(body, /enable_sccache/, 'sccache spike must be kill-switchable');
+  assert.match(body, /eas-cli@21\.2\.0/, 'native builds must use the newest policy-eligible EAS CLI');
+  assert.doesNotMatch(body, /eas-cli@latest/, 'native builds must never install a moving EAS CLI');
+  assert.match(body, /SCCACHE_VERSION=0\.16\.0/, 'sccache must use the newest quarantined release');
+  assert.match(
+    body,
+    /aec995a83ad3dff3d14b6314e08858b7b73d35ca85a5bcf3d3a9ec07dee35588/,
+    'sccache archive must be verified against its official release checksum',
+  );
 });
 
 test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () => {
@@ -331,9 +378,9 @@ test('heavy CI jobs use 8-CPU Depot runners; docker-cache bakes on Depot', () =>
   assert.match(read(DEPOT_JSON), /"id"\s*:\s*"8jr212srbj"/, 'depot.json must pin project 8jr212srbj');
 });
 
-test('setup-node composite pins Node 26 and installs with npm ci', () => {
+test('setup-node composite pins Node 26.5.1 and installs with npm ci', () => {
   const s = read(SETUP);
-  assert.match(s, /node-version:\s*["']?26["']?/, 'composite must pin Node 26');
+  assert.match(s, /node-version:\s*["']?26\.5\.1["']?/, 'composite must pin patched Node 26.5.1');
   assert.match(s, new RegExp(escapeRegExp(repositoryPackageManager)), 'composite must use the repository npm version');
   assert.match(
     s,
@@ -372,7 +419,7 @@ test('setup-node composite pins Node 26 and installs with npm ci', () => {
   assert.match(s, /npm ci/, 'composite must install via npm ci');
 });
 
-test('retained build lanes use npm 11 with release-age support', () => {
+test('retained build lanes use the repository npm pin with release-age support', () => {
   assert.match(
     read(RETIRED_GITHUB_SETUP),
     new RegExp(escapeRegExp(repositoryPackageManager)),
@@ -568,6 +615,13 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
   assert.match(w, /--redact=100/, 'history findings must be fully redacted');
   assert.match(w, /gitleaks-baseline\.test\.mjs/, 'baseline validator and canary must run');
   assert.ok(exists(GITLEAKS_BASELINE), 'exact fingerprint baseline must be committed');
+  for (const file of [CI, DEVSECOPS]) {
+    assert.match(
+      read(file),
+      /551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb/,
+      `${file} must verify the gitleaks release archive checksum`,
+    );
+  }
 });
 
 test('Trivy has one exact, expiring no-fix exception', () => {
@@ -607,6 +661,13 @@ test('devsecops scanners are pinned, executable, blocking, and do not hide findi
   );
   assert.match(w, /--ignorefile\s+\.trivyignore\.yaml/, 'Trivy must use the exact reviewed, expiring exception policy');
   assert.doesNotMatch(w, /--ignore-unfixed/, 'Trivy must report unfixed HIGH/CRITICAL findings instead of hiding them');
+  for (const file of [DEVSECOPS, IMAGES]) {
+    assert.match(
+      read(file),
+      /bbb64b9695866ce4a7a8f5c9592002c5961cab378577fa3f8a040df362b9b2ea/,
+      `${file} must verify the Trivy release archive checksum`,
+    );
+  }
 });
 
 test('trivy DB availability is a retried prerequisite, not a security verdict', () => {
@@ -802,7 +863,7 @@ test('secret-bearing manual workflows execute only immutable main code', () => {
   );
   assert.match(
     railway,
-    /actions\/checkout@v7\s*\n\s*with:\s*\n\s*ref:\s*\$\{\{\s*github\.sha\s*\}\}/,
+    /actions\/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1\s*\n\s*with:\s*\n\s*ref:\s*\$\{\{\s*github\.sha\s*\}\}/,
     'Railway drift must checkout the immutable trusted main SHA',
   );
 });
