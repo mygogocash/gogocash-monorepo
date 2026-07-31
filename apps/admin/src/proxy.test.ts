@@ -40,4 +40,23 @@ describe("canonical admin hostname", () => {
       "https://admin.gogocash.co/accept-invite?token=opaque&email=user%40example.com",
     );
   });
+
+  it("redirects the forwarded legacy hostname when the edge rewrites Host", async () => {
+    const response = await proxy(
+      new NextRequest(
+        "https://admin.gogocash.co/signin?source=canonical-host-smoke",
+        {
+          headers: {
+            "x-forwarded-host":
+              "admin-beta.gogocash.co, gogocash-admin.railway.internal",
+          },
+        },
+      ),
+    );
+
+    expect(response.status).toBe(308);
+    expect(response.headers.get("location")).toBe(
+      "https://admin.gogocash.co/signin?source=canonical-host-smoke",
+    );
+  });
 });
