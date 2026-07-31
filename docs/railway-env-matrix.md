@@ -54,6 +54,8 @@ railway variables --set 'POSTHOG_ENABLED=true' --service gogocash-api
 # railway variables --set 'GA4_MEASUREMENT_PROTOCOL_ENABLED=false' --service gogocash-api
 # railway variables --set 'GA4_MEASUREMENT_ID=<SET_ME>' --service gogocash-api
 # railway variables --set 'GA4_API_SECRET=<SET_ME: secret — never commit>' --service gogocash-api
+# Batch window for GA4 conversion events (RUNTIME-LAZY; default 250ms, max 2000). 0 disables batching.
+# railway variables --set 'GA4_BATCH_WINDOW_MS=250' --service gogocash-api
 railway variables --set 'R2_BUCKET=gogocash-catalog-staging' --service gogocash-api
 railway variables --set 'R2_ENDPOINT=https://187ab61ed9dbc6e616cb23e6b95aa8f1.r2.cloudflarestorage.com' --service gogocash-api
 railway variables --set 'R2_PUBLIC_BASE_URL=https://media-staging.gogocash.co' --service gogocash-api

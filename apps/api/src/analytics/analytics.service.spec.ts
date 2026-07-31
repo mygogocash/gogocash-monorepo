@@ -7,6 +7,7 @@ const mockCapture = jest.fn();
 const mockShutdown = jest.fn();
 const mockOn = jest.fn();
 const mockGa4Send = jest.fn();
+const mockGa4Flush = jest.fn();
 const mockGetGrantedPurposes = jest.fn();
 
 jest.mock('posthog-node', () => ({
@@ -21,6 +22,7 @@ jest.mock('./destinations/ga4-measurement-protocol', () => ({
   GA4MeasurementProtocolDestination: jest.fn().mockImplementation(() => ({
     configured: true,
     sendEvent: mockGa4Send,
+    flush: mockGa4Flush,
   })),
 }));
 
@@ -61,6 +63,7 @@ describe('AnalyticsService', () => {
       purposes: allPurposes(),
     });
     mockGa4Send.mockResolvedValue(undefined);
+    mockGa4Flush.mockResolvedValue(undefined);
     mockShutdown.mockResolvedValue(undefined);
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => undefined);
@@ -645,6 +648,25 @@ describe('AnalyticsService', () => {
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining('PostHog shutdown failed'),
       );
+    });
+
+    it('given GA4 events are still buffered > then the batch window is drained on shutdown', async () => {
+      const service = createService();
+
+      await service.onModuleDestroy();
+
+      // Without this, a SIGTERM silently drops the whole open batch window.
+      expect(mockGa4Flush).toHaveBeenCalledTimes(1);
+    });
+
+    it('given no PostHog client > then GA4 is still flushed before the early return', async () => {
+      delete process.env.POSTHOG_KEY;
+      const service = createService();
+
+      await service.onModuleDestroy();
+
+      expect(mockGa4Flush).toHaveBeenCalledTimes(1);
+      expect(mockShutdown).not.toHaveBeenCalled();
     });
   });
   /**
