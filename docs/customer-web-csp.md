@@ -22,7 +22,8 @@ The initial allowlist is intentionally explicit:
 - same-origin app assets, manifest, workers, API calls, and the PostHog
   `/ingest` reverse proxy;
 - exact GoGoCash API environments used by builds;
-- Firebase Auth, reCAPTCHA, Google tag, and consent-gated Analytics endpoints;
+- Firebase Auth, reCAPTCHA, Google tag / `apis.google.com` (gapi for Google
+  Sign-In), and consent-gated Analytics endpoints;
 - the LINE LIFF and Telegram SDK/auth endpoints;
 - Google Fonts and currently known customer-media hosts.
 

@@ -172,6 +172,7 @@ describe("customer web CSP", () => {
         "'self'",
         "https://www.googletagmanager.com",
         "https://www.google.com",
+        "https://apis.google.com",
         "https://www.gstatic.com",
         "https://static.line-scdn.net",
         "https://telegram.org",
