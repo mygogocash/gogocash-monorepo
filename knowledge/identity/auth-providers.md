@@ -121,8 +121,11 @@ app origin or `*.firebaseapp.com` must be allowlisted or Google account pick
 succeeds while session mint fails. Confirm browser-key HTTP referrer allowlist
 includes production/staging app hosts and `https://*.firebaseapp.com/*`, and
 that Firebase Auth authorized domains match. Probe Identity Toolkit with a
-production `Referer` (allow → 200; wrong referer → 403). No secrets in this
-doc.
+production `Referer` (allow → non-403 auth error such as
+`INVALID_LOGIN_CREDENTIALS`; wrong referer → 403). Receipt on 2026-07-31:
+`app.gogocash.co` / `gogocash.co` / `gogocash-7518f.firebaseapp.com` allowed;
+`evil.example` and `preview.gogocash.co` blocked on the production browser key
+(preview uses the staging key). No secrets in this doc.
 
 ## Native
 
@@ -141,11 +144,16 @@ unmatched application route. Adding or changing this plugin requires a new
 native runtime and EAS build, not only an OTA.
 
 Native Google Sign-In uses `@react-native-google-signin/google-signin`. When
-`EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` is set (production EAS env), the login
-screen prefers the native SDK on iOS/Android so Safari never has to resume a
-Firebase redirect (#1118). Empty client IDs fall back to the Expo-web
-`?nativeReturn=1` browser handoff. Facebook / LINE / Telegram stay on browser
-handoff. The API's `signInFirebase` already accepts `google.com` tokens.
+`EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` **and** `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`
+are set, the login screen prefers the native SDK on iOS/Android so Safari
+never has to resume a Firebase redirect (#1118). WEB alone is not enough —
+without the iOS client id the binary lacks `iosUrlScheme` and falls back to
+Expo-web `?nativeReturn=1` handoff. Staging/preview/closedtest/beta/gototrack
+pin both from the committed staging `GoogleService-Info.plist`. Production
+`gogocash-7518f` client IDs must be set on the EAS **production** environment
+(not staging IDs in `eas.json`) once production Firebase native files land.
+Facebook / LINE / Telegram stay on browser handoff. The API's `signInFirebase`
+already accepts `google.com` tokens.
 
 ## MiniPay (web only)
 
