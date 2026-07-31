@@ -81,7 +81,9 @@ describe("Play Store launch readiness", () => {
 
   it("production submit > given store approval > then routes only to final store tracks without fake identifiers", () => {
     expect(easJson.submit.production.android.track).toBe("production");
-    expect(easJson.submit.production.ios).toEqual({});
+    expect(easJson.submit.production.ios).toEqual({
+      ascAppId: "6795988412",
+    });
   });
 
   it("beta profile > given the Railway beta rollout > then it builds a store AAB on the beta channel against api-beta", () => {

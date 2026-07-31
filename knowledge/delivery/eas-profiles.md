@@ -78,12 +78,13 @@ Native phone OTP uses `@react-native-firebase/*` when Google services files are
 present. The old `expo-firebase-core` Gradle patch/`postinstall` was removed
 (#1131) — that package is no longer in the lockfile.
 
-## ⚠️ iOS is blocked on an interactive step
+## ⚠️ iOS credentials still require an interactive step
 
 **iOS distribution needs `eas credentials` run interactively** before any iOS
-build can succeed. `submit.production.ios` intentionally omits `ascAppId` until
-App Store Connect setup supplies a real numeric identifier. This cannot be
-automated away — a human has to sit through it once.
+build can succeed. `submit.production.ios.ascAppId` is pinned to the real
+numeric App Store Connect identifier so submission can run non-interactively
+after credentials exist. Credential setup itself cannot be automated away — a
+human has to sit through it once.
 
 ## Inlined at build time
 
