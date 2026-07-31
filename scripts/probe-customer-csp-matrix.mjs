@@ -157,7 +157,7 @@ function absoluteUrl(host, path) {
 }
 
 /**
- * @param {import('playwright').BrowserType} browserType
+ * @param {import('@playwright/test').BrowserType} browserType
  * @param {string} browserName
  * @param {string} host
  * @param {readonly string[]} paths
@@ -216,7 +216,7 @@ async function collectBrowserViolations(browserType, browserName, host, paths) {
  *   browsers?: readonly string[],
  *   paths?: readonly string[],
  *   runs?: number,
- *   playwright?: { chromium: import('playwright').BrowserType, firefox: import('playwright').BrowserType, webkit: import('playwright').BrowserType },
+ *   playwright?: { chromium: import('@playwright/test').BrowserType, firefox: import('@playwright/test').BrowserType, webkit: import('@playwright/test').BrowserType },
  * }} [options]
  */
 export async function runMatrix(options = {}) {
@@ -225,11 +225,10 @@ export async function runMatrix(options = {}) {
   const paths = options.paths ?? DEFAULT_MATRIX_PATHS;
   const runs = options.runs ?? DEFAULT_RUNS;
 
-  const playwright =
-    options.playwright ?? (await import("playwright")).default ?? (await import("playwright"));
-
-  // Support both `import('playwright')` shapes.
-  const pw = playwright.chromium ? playwright : (await import("playwright"));
+  // Prefer the declared root dep (`@playwright/test`); knip flags bare `playwright`.
+  const pw =
+    options.playwright ??
+    (await import("@playwright/test"));
 
   let commit = null;
   try {

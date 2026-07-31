@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import {
@@ -10,6 +13,11 @@ import {
   redactUri,
   summarizeViolations,
 } from "./probe-customer-csp-matrix.mjs";
+
+const probeSource = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), "probe-customer-csp-matrix.mjs"),
+  "utf8",
+);
 
 test("probe-customer-csp-matrix > given URL with query and fragment > then redactUri keeps origin+pathname only", () => {
   assert.equal(
@@ -78,6 +86,11 @@ test("probe-customer-csp-matrix > given SecurityPolicyViolationEvent fields > th
 test("probe-customer-csp-matrix > given default matrix > then covers required unauth surfaces and browsers", () => {
   assert.deepEqual(DEFAULT_MATRIX_PATHS, ["/", "/login", "/privacy"]);
   assert.deepEqual(DEFAULT_BROWSERS, ["chromium", "firefox", "webkit"]);
+});
+
+test("probe-customer-csp-matrix > given runtime browser import > then uses declared @playwright/test dep", () => {
+  assert.match(probeSource, /import\(["']@playwright\/test["']\)/);
+  assert.doesNotMatch(probeSource, /import\(["']playwright["']\)/);
 });
 
 test("probe-customer-csp-matrix > given duplicate violations > then summarizeViolations aggregates by key", () => {
