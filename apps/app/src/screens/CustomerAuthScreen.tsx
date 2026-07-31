@@ -1143,9 +1143,15 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       return;
     }
 
-    // Native: open Expo-web login for these four providers (browser handoff).
-    // Avoids dormant Google/Facebook native SDK gates and web-only LINE/Telegram.
-    if (Platform.OS !== "web" && isBrowserSocialProviderId(provider.id)) {
+    // Native: Facebook / LINE / Telegram use Expo-web browser handoff.
+    // Google prefers the native SDK (avoids Safari redirect-state loss #1118);
+    // it falls through to the native Google path below and only opens the
+    // browser when client IDs are unset.
+    if (
+      Platform.OS !== "web" &&
+      isBrowserSocialProviderId(provider.id) &&
+      provider.id !== "google"
+    ) {
       const url = buildNativeSocialBrowserLoginUrl({
         callbackUrl: callbackPathOnly,
         frontendUrl: env.frontendUrl,
@@ -1371,7 +1377,13 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
               error instanceof GoogleSignInNotConfiguredError ||
               (error instanceof Error && error.name === "GoogleSignInNotConfiguredError")
             ) {
-              toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
+              // Client IDs unset — fall back to the same browser handoff as LINE/Telegram.
+              const url = buildNativeSocialBrowserLoginUrl({
+                callbackUrl: callbackPathOnly,
+                frontendUrl: env.frontendUrl,
+                provider: "google",
+              });
+              await Linking.openURL(url);
               return;
             }
             throw error;

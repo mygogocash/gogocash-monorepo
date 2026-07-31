@@ -213,19 +213,15 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(signInWithSocialProvider).not.toHaveBeenCalled();
   });
 
-  it("native social > tapping Google/Facebook/Telegram after age > opens the Expo-web browser handoff URL", async () => {
+  it("native social > tapping Facebook/Telegram after age > opens the Expo-web browser handoff URL", async () => {
     platformState.OS = "android";
 
     renderLogin();
     attestAge();
-    fireEvent.click(screen.getByRole("button", { name: "Google" }));
     fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
     fireEvent.click(screen.getByRole("button", { name: "Telegram" }));
 
     await waitFor(() => {
-      expect(openURL).toHaveBeenCalledWith(
-        "https://app-staging.gogocash.co/login?provider=google&nativeReturn=1&callbackUrl=%2F",
-      );
       expect(openURL).toHaveBeenCalledWith(
         "https://app-staging.gogocash.co/login?provider=facebook&nativeReturn=1&callbackUrl=%2F",
       );
@@ -236,6 +232,47 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(signInWithNativeGoogle).not.toHaveBeenCalled();
     expect(signInWithNativeOAuth).not.toHaveBeenCalled();
     expect(signInWithSocialProvider).not.toHaveBeenCalled();
+    expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
+  });
+
+  it("native social > tapping Google after age > uses native Google Sign-In (not browser handoff)", async () => {
+    platformState.OS = "ios";
+    signInWithNativeGoogle.mockResolvedValue({ idToken: "native-google-id-token" });
+
+    renderLogin();
+    attestAge();
+    fireEvent.click(screen.getByRole("button", { name: "Google" }));
+
+    await waitFor(() => {
+      expect(signInWithNativeGoogle).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
+        ageAttested: true,
+        apiUrl: "https://api.dev.gogocash.co",
+        country: "TH",
+        idToken: "native-google-id-token",
+        intent: "register",
+      });
+    });
+    expect(openURL).not.toHaveBeenCalled();
+    expect(signInWithSocialProvider).not.toHaveBeenCalled();
+  });
+
+  it("native social > Google Sign-In not configured > falls back to Expo-web browser handoff", async () => {
+    platformState.OS = "ios";
+    signInWithNativeGoogle.mockRejectedValue(new GoogleSignInNotConfiguredError());
+
+    renderLogin();
+    attestAge();
+    fireEvent.click(screen.getByRole("button", { name: "Google" }));
+
+    await waitFor(() => {
+      expect(signInWithNativeGoogle).toHaveBeenCalled();
+      expect(openURL).toHaveBeenCalledWith(
+        "https://app-staging.gogocash.co/login?provider=google&nativeReturn=1&callbackUrl=%2F",
+      );
+    });
     expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
   });
 
