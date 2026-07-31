@@ -48,6 +48,10 @@ test("Depot web image generates, injects, uploads, then removes exact source map
 
   assert.match(
     dockerfile,
+    /apt-get install --yes --no-install-recommends ca-certificates/,
+  );
+  assert.match(
+    dockerfile,
     /npm run export:web -w @gogocash\/mobile -- --source-maps/,
   );
   assert.match(dockerfile, /--mount=type=secret,id=POSTHOG_CLI_API_KEY/);
@@ -76,11 +80,18 @@ test("Depot web image generates, injects, uploads, then removes exact source map
   assert.doesNotMatch(dockerfile, /ARG POSTHOG_CLI_API_KEY/);
   assert.doesNotMatch(dockerfile, /ENV POSTHOG_CLI_API_KEY/);
 
+  const caBundle = dockerfile.indexOf("ca-certificates");
   const inject = dockerfile.indexOf("sourcemap inject");
   const upload = dockerfile.indexOf("sourcemap upload");
   const remove = dockerfile.indexOf("-name '*.map' -delete");
   const copy = dockerfile.indexOf("COPY --from=build");
-  assert.ok(inject > -1 && inject < upload && upload < remove && remove < copy);
+  assert.ok(
+    caBundle > -1 &&
+      caBundle < inject &&
+      inject < upload &&
+      upload < remove &&
+      remove < copy,
+  );
 });
 
 test("Railway and Depot Dockerfiles declare the same EXPO_PUBLIC_* ARG set", () => {
