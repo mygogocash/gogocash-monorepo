@@ -205,6 +205,7 @@ describe("customer web CSP", () => {
         "https://api.dev.gogocash.co",
         "https://identitytoolkit.googleapis.com",
         "https://securetoken.googleapis.com",
+        "https://apis.google.com",
         "https://oauth.telegram.org",
         "https://cloudflareinsights.com",
       ]),

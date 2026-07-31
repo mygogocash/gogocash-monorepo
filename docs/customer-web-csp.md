@@ -7,7 +7,7 @@
 
 - script hashes for origin HTML inlines (JSON-LD + LINE auth bootstrap) and
   Cloudflare Google Tag Gateway first-party bootstraps;
-- exact origins for Firebase Auth, reCAPTCHA, Google Sign-In (`apis.google.com`),
+- exact origins for Firebase Auth, reCAPTCHA, Google Sign-In (`apis.google.com` script + connect),
   Analytics, LINE LIFF, Telegram, media, fonts, and API environments;
 - the Mini App / Heatmaps `frame-ancestors` allowlist retained inside the same
   policy;
