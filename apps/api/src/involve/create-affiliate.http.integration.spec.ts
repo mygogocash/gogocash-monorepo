@@ -143,7 +143,9 @@ describe('POST /involve/create-affiliate abuse boundaries', () => {
       retry_after_seconds: expect.any(Number),
       bucket: 'principal',
     });
-    expect(blocked.headers['retry-after']).toBe(String(blocked.body.retry_after_seconds));
+    expect(blocked.headers['retry-after']).toBe(
+      String(blocked.body.retry_after_seconds),
+    );
     expect(createAffiliate).not.toHaveBeenCalled();
     expect(capture).not.toHaveBeenCalled();
   });
