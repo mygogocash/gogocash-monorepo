@@ -165,7 +165,9 @@
       }
     },
     "production": {
-      "ios": {},
+      "ios": {
+        "ascAppId": "6795988412"
+      },
       "android": {
         "track": "production"
       }
