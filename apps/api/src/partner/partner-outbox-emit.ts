@@ -43,9 +43,9 @@ export function matchesPartnerActionSourceEventId(
 ): boolean {
   const stable = partnerActionSourceEventId(partnerKey, eventId);
   if (sourceEventId === stable) return true;
-  return new RegExp(partnerActionLegacySourceEventIdRegex(partnerKey, eventId)).test(
-    sourceEventId,
-  );
+  return new RegExp(
+    partnerActionLegacySourceEventIdRegex(partnerKey, eventId),
+  ).test(sourceEventId);
 }
 
 /**

@@ -198,7 +198,10 @@ class InMemoryOutboxModel {
 
   findOne = jest.fn((filter: Record<string, unknown>) => {
     const match = this.rows.find((row) => {
-      if (filter.source_type !== undefined && row.source_type !== filter.source_type) {
+      if (
+        filter.source_type !== undefined &&
+        row.source_type !== filter.source_type
+      ) {
         return false;
       }
       const eventFilter = filter.source_event_id;
