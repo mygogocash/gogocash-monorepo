@@ -1517,15 +1517,22 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     );
 
     await waitFor(() => {
+      // #1262: server_error spans three unrelated causes with opposite
+      // remedies — a mis-rendered provider failure (500), a provider rejection
+      // (502), and the provider_started reservation fence (503, which needs
+      // scripts/reconcile-affiliate-mint-reservations.cjs). Collapsing them
+      // into one issue made the filed alert unactionable. The status was
+      // already attached as context; fold it into the fingerprint so each
+      // cause resolves independently.
       expect(captureHandledException).toHaveBeenCalledWith(
         expect.objectContaining({
-          message: "affiliate_mint_fallback:server_error",
+          message: "affiliate_mint_fallback:server_error:503",
         }),
         expect.objectContaining({
           merchantId: 7339,
           offerId: 339,
           status: 503,
-          $exception_fingerprint: "affiliate_mint_fallback:server_error",
+          $exception_fingerprint: "affiliate_mint_fallback:server_error:503",
         }),
       );
     });

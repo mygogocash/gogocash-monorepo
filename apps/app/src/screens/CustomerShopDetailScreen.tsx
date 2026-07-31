@@ -51,7 +51,7 @@ import {
 import {
   activateManualTrackingLink,
   appendUserAffSub,
-  mintFallbackOrigin,
+  mintFallbackFingerprint,
   mintUserTrackingLink,
   registerXtraClick,
   type MintFallbackDetail,
@@ -355,39 +355,14 @@ export function CustomerShopDetailScreen({
     // opening the raw link — so it must reach error tracking, not only the
     // analytics funnel. Without this a production 503 on /involve/create-affiliate
     // (#1215) was invisible to alerting and surfaced only as a hand-filed bug.
-    // Keyed by reason so a provider outage (affiliate_mint_fallback:server_error)
-    // groups separately, with the HTTP status attached so 503 (reservation lock)
-    // is distinguishable from a one-off upstream 500.
-    //
-    // The reason lives in the Error message, but every reason minifies to a
-    // byte-identical frame, so PostHog collapses all five into one issue and a
-    // lone 429 reopens an already-resolved provider-outage issue (#1236). Pin a
-    // stable per-reason `$exception_fingerprint` so each reason is its own issue
-    // that resolves independently. captureHandledException forwards this (and the
-    // offerId/merchantId/status/code context) through to the PH adapter.
-    //
-    // A 429 alone stays untriageable: our own per-member RateLimitGuard
-    // (RATE_LIMITED) and Involve's provider cap (PROVIDER_RATE_LIMITED) both
-    // return 429, and their fixes are opposite (widen our budget vs page about
-    // the provider). Fold the code-derived origin into the fingerprint so
-    // `:rate_limited:self` and `:rate_limited:provider` resolve as separate
-    // issues (#1236 follow-up). Reasons without a self/provider distinction keep
-    // their existing fingerprint unchanged.
-    //
-    // A 429 that carries no recognizable code still gets an explicit
-    // `:unknown` bucket rather than falling back to the bare fingerprint
-    // (#1243). Bare is ambiguous in the worst way: it is byte-identical to
-    // what every build before the origin split emitted, so a genuinely new
-    // "the 429 never reached Nest" incident (edge/WAF answering first, whose
-    // non-JSON body carries no code) would reopen a resolved issue and read as
-    // a stale build. Scoped to rate_limited on purpose — widening it would
-    // silently re-group every other reason's existing issues.
-    const origin =
-      mintFallbackOrigin(detail?.code) ??
-      (reason === "rate_limited" ? "unknown" : null);
-    const fingerprint = origin
-      ? `affiliate_mint_fallback:${reason}:${origin}`
-      : `affiliate_mint_fallback:${reason}`;
+    // Every reason minifies to a byte-identical frame, so without an explicit
+    // key PostHog collapses them into one issue and a lone 429 reopens an
+    // already-resolved provider outage (#1236). mintFallbackFingerprint owns
+    // the whole grouping rule — the rate_limited origin split (#1243) and the
+    // server_error status split (#1262) included — and is unit-tested there
+    // rather than through this screen. captureHandledException forwards the key
+    // plus the offerId/merchantId/status/code context to the PH adapter.
+    const fingerprint = mintFallbackFingerprint(reason, detail);
     captureHandledException(new Error(fingerprint), {
       offerId: shop.offerId,
       merchantId: shop.merchantId,

@@ -165,6 +165,45 @@ export function mintFallbackOrigin(
 }
 
 /**
+ * The stable `$exception_fingerprint` for a mint fallback.
+ *
+ * PostHog groups issues by this string, so it has to separate causes whose
+ * remedies differ — otherwise one resolved issue is reopened by an unrelated
+ * failure and nothing is actionable. Two reasons need splitting:
+ *
+ * `rate_limited` splits by which layer throttled (#1243): our own
+ * RateLimitGuard (`self`) vs Involve's cap (`provider`), whose fixes are
+ * opposite. A 429 with no recognizable code becomes `unknown` rather than
+ * falling back to bare — bare is byte-identical to what pre-#1244 builds
+ * emitted, so a new "the 429 never reached Nest" incident would masquerade as
+ * a stale build.
+ *
+ * `server_error` splits by HTTP status (#1262), because it spans three
+ * unrelated causes: 500 is a genuine internal fault or an upstream failure
+ * leaking through unmapped, 502 is a provider rejection, and 503 is the
+ * `provider_started` reservation fence that needs
+ * scripts/reconcile-affiliate-mint-reservations.cjs. The status was already
+ * carried as context and the intent was recorded in #1215, but the grouping
+ * key ignored it, so all three shared one issue.
+ *
+ * Every other reason keeps its bare fingerprint. Widening this further would
+ * silently re-group existing issues, which is the failure it exists to prevent.
+ */
+export function mintFallbackFingerprint(
+  reason: MintFallbackReason,
+  detail?: MintFallbackDetail,
+): string {
+  const base = `affiliate_mint_fallback:${reason}`;
+  if (reason === "rate_limited") {
+    return `${base}:${mintFallbackOrigin(detail?.code) ?? "unknown"}`;
+  }
+  if (reason === "server_error" && Number.isInteger(detail?.status)) {
+    return `${base}:${detail?.status}`;
+  }
+  return base;
+}
+
+/**
  * #711 REQ-ATTR-2 — append the per-user attribution sub-ID to a pre-minted
  * Involve `trackingLink` at click time.
  *

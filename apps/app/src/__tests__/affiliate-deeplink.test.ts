@@ -12,6 +12,7 @@ vi.mock("@mobile/api/sharedClient", () => ({
 import {
   activateManualTrackingLink,
   appendUserAffSub,
+  mintFallbackFingerprint,
   mintFallbackOrigin,
   mintUserTrackingLink,
   registerXtraClick,
@@ -847,4 +848,67 @@ describe("registerXtraClick timeout", () => {
       vi.useRealTimers();
     }
   });
+});
+
+describe("mintFallbackFingerprint", () => {
+  // #1243 — a 429 is the one status the bare number cannot triage: our own
+  // RateLimitGuard and Involve's provider cap both return it, and the remedies
+  // are opposite (widen our budget vs page about the provider).
+  it.each([
+    ["RATE_LIMITED", "affiliate_mint_fallback:rate_limited:self"],
+    ["PROVIDER_RATE_LIMITED", "affiliate_mint_fallback:rate_limited:provider"],
+  ])(
+    "given a 429 with code %s > names the throttling layer",
+    (code, expected) => {
+      expect(
+        mintFallbackFingerprint("rate_limited", { status: 429, code }),
+      ).toBe(expected);
+    },
+  );
+
+  it.each([[undefined], ["SOMETHING_ELSE"]])(
+    "given a 429 whose code is %s > buckets as :unknown, never bare",
+    (code) => {
+      expect(
+        mintFallbackFingerprint("rate_limited", { status: 429, code }),
+      ).toBe("affiliate_mint_fallback:rate_limited:unknown");
+    },
+  );
+
+  // #1262 — server_error spanned a mis-rendered upstream failure (500), a
+  // provider rejection (502), and the provider_started reservation fence (503).
+  // One issue for three causes with three different remedies is unactionable.
+  it.each([
+    [500, "affiliate_mint_fallback:server_error:500"],
+    [502, "affiliate_mint_fallback:server_error:502"],
+    [503, "affiliate_mint_fallback:server_error:503"],
+  ])("given a %i server error > splits by status", (status, expected) => {
+    expect(mintFallbackFingerprint("server_error", { status })).toBe(expected);
+  });
+
+  it("given a server error with no status > stays bare rather than inventing a bucket", () => {
+    expect(mintFallbackFingerprint("server_error")).toBe(
+      "affiliate_mint_fallback:server_error",
+    );
+  });
+
+  // The load-bearing negative: widening the split would silently re-group every
+  // other reason's existing PostHog issues, which is the exact failure the
+  // per-reason fingerprint was introduced to prevent.
+  it.each([
+    ["timeout"],
+    ["network_error"],
+    ["invalid_url"],
+    ["unauthorized"],
+    ["http_error"],
+    ["missing_auth"],
+    ["missing_ids"],
+  ] as const)(
+    "leaves the %s fingerprint bare even when a status is present",
+    (reason) => {
+      expect(mintFallbackFingerprint(reason, { status: 503 })).toBe(
+        `affiliate_mint_fallback:${reason}`,
+      );
+    },
+  );
 });
