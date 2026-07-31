@@ -27,11 +27,16 @@ The initial allowlist is intentionally explicit:
 - Google Fonts and currently known customer-media hosts.
 
 There is no naked `*`, insecure `http:` source, or `'unsafe-eval'`.
-`'unsafe-inline'` is temporarily present for scripts and styles because the
-current Expo HTML ships inline boot scripts and React Native Web emits inline
-styles. Before enforcement, inline script must be replaced with external
-same-origin files or pinned with reviewed CSP hashes/nonces. Keep inline style
-only if browser evidence proves the React Native Web runtime still requires it.
+`script-src` has **no** `'unsafe-inline'`: origin HTML inlines (JSON-LD + LINE
+auth bootstrap) are sha256-pinned, and Cloudflare edge injections observed in
+the Report-Only matrix are either hashed (Google Tag Gateway first-party
+bootstraps) or exact-origin allowed (`https://static.cloudflareinsights.com`).
+`style-src` keeps `'unsafe-inline'` while React Native Web still emits inline
+styles.
+
+Preferred long-term: disable Cloudflare **Google Tag Gateway** and **Web
+Analytics** auto-injection on the customer zone so those pins/origins can be
+removed. Until then, re-hash the GTG bootstraps if Cloudflare rotates them.
 
 The Firebase auth domain is build-configured. The seed includes the currently
 verified production domain; the preview run must record its built

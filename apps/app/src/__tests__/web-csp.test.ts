@@ -175,6 +175,7 @@ describe("customer web CSP", () => {
         "https://www.gstatic.com",
         "https://static.line-scdn.net",
         "https://telegram.org",
+        "https://static.cloudflareinsights.com",
       ]),
     );
     expect(directives.get("connect-src")).toEqual(
@@ -187,6 +188,7 @@ describe("customer web CSP", () => {
         "https://identitytoolkit.googleapis.com",
         "https://securetoken.googleapis.com",
         "https://oauth.telegram.org",
+        "https://cloudflareinsights.com",
       ]),
     );
     expect(directives.get("img-src")).toEqual(
@@ -219,6 +221,16 @@ describe("customer web CSP", () => {
   // protection once enforced) and instead hash-pin the inline scripts that remain
   // in index.html. style-src keeps 'unsafe-inline' — that is #1247's call, since
   // React Native Web emits inline styles.
+  //
+  // #1247 Chromium Report-Only matrix (2026-07-31): Cloudflare edge also injects
+  // two Google Tag Gateway first-party bootstrap inlines plus the Web Analytics
+  // beacon. Those are not in index.html; they are pinned/owned separately so
+  // index.html hash drift still fails while edge injections stay covered.
+  const cloudflareGoogleTagGatewayHashes = [
+    "'sha256-bzYlPWS8Wbg6OhFg1MF3/iYkHlGYB3BCBanckwg+Dhg='",
+    "'sha256-4t9REsPgpm4eHHz71HnPz7Q1hUGmQ4o4loNpdsYAKKk='",
+  ] as const;
+
   describe("script-src drops 'unsafe-inline' and hash-pins the inline scripts", () => {
     function scriptSrc(): string[] {
       const [policy] = headerValues("Content-Security-Policy-Report-Only");
@@ -236,7 +248,7 @@ describe("customer web CSP", () => {
       );
     });
 
-    it("pins the exact set of inline <script> hashes from index.html", () => {
+    it("pins every inline <script> hash from index.html", () => {
       const pinned = scriptSrc().filter((source) =>
         source.startsWith("'sha256-"),
       );
@@ -245,10 +257,25 @@ describe("customer web CSP", () => {
       // index.html still ships inline scripts (JSON-LD + the pre-hydration LINE
       // auth bootstrap); a zero here would make the pins trivially "match".
       expect(computed.length).toBeGreaterThan(0);
-      // Exact set equality in BOTH directions: every inline script is pinned
-      // (edit an inline script → its recomputed hash stops matching), and no
-      // stale pin survives after an inline script is removed or changed.
-      expect(new Set(pinned)).toEqual(new Set(computed));
+      // Every origin HTML inline must be pinned (edit an inline script → its
+      // recomputed hash stops matching). Extra pins are allowed for Cloudflare
+      // edge injections documented below.
+      for (const hash of computed) {
+        expect(pinned).toContain(hash);
+      }
+    });
+
+    it("pins Cloudflare Google Tag Gateway first-party bootstrap hashes (#1247)", () => {
+      const pinned = new Set(
+        scriptSrc().filter((source) => source.startsWith("'sha256-")),
+      );
+      for (const hash of cloudflareGoogleTagGatewayHashes) {
+        expect(pinned.has(hash)).toBe(true);
+      }
+    });
+
+    it("allows the Cloudflare Web Analytics beacon origin (#1247)", () => {
+      expect(scriptSrc()).toContain("https://static.cloudflareinsights.com");
     });
   });
 
