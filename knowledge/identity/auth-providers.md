@@ -140,11 +140,12 @@ handler; omitting it sends the Firebase callback into Expo Router as an
 unmatched application route. Adding or changing this plugin requires a new
 native runtime and EAS build, not only an OTA.
 
-Native Google Sign-In uses `@react-native-google-signin/google-signin` and is
-present but **dormant**: empty
-`EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` / `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` produce
-a coming-soon toast. The API's `signInFirebase` already accepts `google.com`
-tokens, so no API change is needed — only founder OAuth setup and a rebuild.
+Native Google Sign-In uses `@react-native-google-signin/google-signin`. When
+`EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` is set (production EAS env), the login
+screen prefers the native SDK on iOS/Android so Safari never has to resume a
+Firebase redirect (#1118). Empty client IDs fall back to the Expo-web
+`?nativeReturn=1` browser handoff. Facebook / LINE / Telegram stay on browser
+handoff. The API's `signInFirebase` already accepts `google.com` tokens.
 
 ## MiniPay (web only)
 
