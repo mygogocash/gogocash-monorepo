@@ -1650,7 +1650,24 @@ export class InvolveService {
         }
         throw providerRejectionException(status, error);
       }
-      throw error;
+      // Not a definitive rejection: a timeout, 5xx, or network drop where the
+      // provider may already have minted. The reservation deliberately stays
+      // `provider_started` (never auto-reminted, or a retry could double-spend
+      // the 1,000-unique/30-day /deeplink/generate cap) — that fence is
+      // unchanged here.
+      //
+      // What changes is only how it leaves the service (#1262). The raw axios
+      // error was rethrown unwrapped, and the global filter renders a
+      // non-HttpException as HTTP 500 "Internal server error", so an upstream
+      // outage was indistinguishable from a genuine fault in our own code — on
+      // the wire and in error tracking. Map it to the same
+      // 502-with-a-stable-code shape the pre-mint auth failure already uses
+      // (GOGOSENSE_UPSTREAM_AUTH_FAILED), carrying no upstream text.
+      throw new BadGatewayException({
+        message:
+          'Cashback tracking is temporarily unavailable for this shop. Please try again shortly.',
+        code: 'PROVIDER_UNAVAILABLE',
+      });
     }
     const trackedDeeplink = canonicalTrackedDestination(
       deep.data.tracking_link,

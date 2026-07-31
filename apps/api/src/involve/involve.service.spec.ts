@@ -1294,7 +1294,13 @@ describe('InvolveService', () => {
 
       await expect(
         service.createAffiliate(dto, user._id.toString()),
-      ).rejects.toThrow('upstream unavailable');
+        // #1262: still rejects, but as a 502 with a stable code rather than a
+        // raw axios Error the global filter would render as a 500 "Internal
+        // server error". The upstream text must not reach the member.
+      ).rejects.toMatchObject({
+        status: 502,
+        response: { code: 'PROVIDER_UNAVAILABLE' },
+      });
       const uncertain = Array.from(reservationStore.values())[0];
       expect(uncertain.status).toBe('provider_started');
       uncertain.lease_expires_at = new Date(Date.now() - 1);
@@ -1328,7 +1334,13 @@ describe('InvolveService', () => {
 
         await expect(
           service.createAffiliate(dto, user._id.toString()),
-        ).rejects.toThrow(`ambiguous provider ${statusCode}`);
+          // #1262: an ambiguous 408/409 is still not reclaimable, but it now
+          // leaves as a 502 with a stable code instead of a raw axios Error
+          // rendered 500. The upstream text must not reach the member.
+        ).rejects.toMatchObject({
+          status: 502,
+          response: { code: 'PROVIDER_UNAVAILABLE' },
+        });
         const uncertain = Array.from(reservationStore.values())[0];
         expect(uncertain.status).toBe('provider_started');
         uncertain.lease_expires_at = new Date(Date.now() - 1);
@@ -1547,6 +1559,54 @@ describe('InvolveService', () => {
         service.createAffiliate(dto, user._id.toString()),
       ).resolves.toEqual({ _id: 'cap-recovered-cache' });
       expect(mockedAxios.post).toHaveBeenCalledTimes(1);
+    });
+
+    it('createAffiliate > given the provider times out mid-mint > surfaces 502 PROVIDER_UNAVAILABLE and keeps the attempt fenced (#1262)', async () => {
+      // A timeout / 5xx / network drop after markProviderStarted is NOT a
+      // definitive rejection — the provider may have minted — so the
+      // reservation must stay provider_started and never auto-remint.
+      //
+      // But the raw axios error was rethrown unwrapped, and the global filter
+      // renders a non-HttpException as HTTP 500 "Internal server error". An
+      // upstream outage therefore reached the client as an internal fault and
+      // reached error tracking as affiliate_mint_fallback:server_error:500,
+      // indistinguishable from a genuine bug in our own code. Map it to the
+      // same 502-with-stable-code shape the pre-mint auth failure already uses,
+      // without changing the fence.
+      const user = { _id: new Types.ObjectId() };
+      userModel.findOne.mockResolvedValue(user);
+      deeplinkModel.findOne.mockResolvedValue(null);
+      deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
+      cache.get.mockResolvedValue('provider-token');
+      const timedOut = Object.assign(new Error('timeout of 10000ms exceeded'), {
+        code: 'ECONNABORTED',
+      });
+      mockedAxios.post.mockRejectedValueOnce(timedOut);
+      const dto = {
+        offer_id: 116955730846333,
+        merchant_id: 116955730846333,
+        deeplink: 'https://merchant.example/provider-timeout',
+      } as never;
+
+      const caught = await service
+        .createAffiliate(dto, user._id.toString())
+        .then(() => null)
+        .catch((error: unknown) => error);
+
+      expect((caught as HttpException).getStatus()).toBe(502);
+      expect((caught as HttpException).getResponse()).toMatchObject({
+        code: 'PROVIDER_UNAVAILABLE',
+      });
+      // The upstream text must never ride out to the member.
+      expect(
+        JSON.stringify((caught as HttpException).getResponse()),
+      ).not.toContain('timeout of 10000ms');
+
+      // The fence is the load-bearing part: an uncertain attempt must not be
+      // reclaimable, or a retry could double-spend the /deeplink/generate cap.
+      expect(Array.from(reservationStore.values())[0]).toMatchObject({
+        status: 'provider_started',
+      });
     });
 
     it('keeps both provider requests fenced as provider_started across one 401 refresh', async () => {
