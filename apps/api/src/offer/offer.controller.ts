@@ -44,6 +44,7 @@ import {
 } from '@nestjs/platform-express';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 import { resolveDeploymentProof } from './deployment-proof';
+import { resolveIsolationAttestation } from './isolation-attestation';
 @Controller('offer')
 export class OfferController {
   constructor(private readonly offerService: OfferService) {}
@@ -51,6 +52,11 @@ export class OfferController {
   @Get('deployment-proof')
   getDeploymentProof() {
     return resolveDeploymentProof();
+  }
+
+  @Get('isolation-attestation')
+  getIsolationAttestation() {
+    return resolveIsolationAttestation();
   }
 
   @Get('extra-point')
