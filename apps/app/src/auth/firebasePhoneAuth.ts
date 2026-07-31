@@ -182,7 +182,11 @@ export async function confirmPhoneOtp(
 ): Promise<{ idToken: string }> {
   // Native RNFB: prefer the explicit verificationId credential path so iOS
   // never hits confirmationResultConfirm's NSUserDefaults lookup (crash risk).
-  if (hasNativeVerificationId(confirmation)) {
+  // Gate on platform, not the field alone: firebase/auth's Web ConfirmationResult
+  // ALSO exposes a `verificationId`, so a field-only check routed web sessions
+  // into the native @react-native-firebase/auth import — absent from the web
+  // bundle — and made every web OTP confirm throw NATIVE_PHONE_AUTH_UNAVAILABLE.
+  if (Platform.OS !== "web" && hasNativeVerificationId(confirmation)) {
     const { confirmNativePhoneOtp } = await import("@mobile/auth/nativePhoneAuth");
     return confirmNativePhoneOtp(confirmation, code);
   }

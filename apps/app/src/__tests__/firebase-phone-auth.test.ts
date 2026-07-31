@@ -304,6 +304,14 @@ describe("firebasePhoneAuth > sendPhoneOtp", () => {
 });
 
 describe("firebasePhoneAuth > confirmPhoneOtp", () => {
+  beforeEach(() => {
+    // Default to web: the routing branch is gated on platform, and most confirm
+    // paths run in the web bundle. Native tests opt in explicitly below.
+    platformOS.current = "web";
+    vi.resetModules();
+    vi.doUnmock("@mobile/auth/nativePhoneAuth");
+  });
+
   it("given a valid confirmation > then returns the Firebase ID token", async () => {
     const confirm = vi.fn().mockResolvedValue({
       user: { getIdToken: vi.fn().mockResolvedValue("firebase-id-token") },
@@ -336,6 +344,7 @@ describe("firebasePhoneAuth > confirmPhoneOtp", () => {
   });
 
   it("given native confirmation with verificationId > then confirms via credential path, not confirm()", async () => {
+    platformOS.current = "ios";
     const confirm = vi.fn().mockRejectedValue(new Error("confirm() must not be used"));
     const confirmNativePhoneOtp = vi.fn().mockResolvedValue({
       idToken: "credential-path-token",
@@ -357,6 +366,32 @@ describe("firebasePhoneAuth > confirmPhoneOtp", () => {
       "654321",
     );
     expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("given a WEB confirmation that also carries a verificationId > then confirms via confirm(), never the native import", async () => {
+    // firebase/auth's Web ConfirmationResult exposes `verificationId` too, so the
+    // field alone must NOT route web through @react-native-firebase/auth — that
+    // native module is absent from the web bundle and its import throws
+    // NATIVE_PHONE_AUTH_UNAVAILABLE, breaking 100% of web phone-OTP confirms.
+    platformOS.current = "web";
+    const confirm = vi.fn().mockResolvedValue({
+      user: { getIdToken: vi.fn().mockResolvedValue("web-firebase-id-token") },
+    });
+    const confirmNativePhoneOtp = vi.fn();
+    vi.doMock("@mobile/auth/nativePhoneAuth", () => ({
+      confirmNativePhoneOtp: (...args: unknown[]) => confirmNativePhoneOtp(...args),
+    }));
+
+    const { confirmPhoneOtp } = await import("@mobile/auth/firebasePhoneAuth");
+
+    await expect(
+      confirmPhoneOtp(
+        { confirm, verificationId: "web-sdk-verification-id" },
+        "123456",
+      ),
+    ).resolves.toEqual({ idToken: "web-firebase-id-token" });
+    expect(confirm).toHaveBeenCalledWith("123456");
+    expect(confirmNativePhoneOtp).not.toHaveBeenCalled();
   });
 });
 
