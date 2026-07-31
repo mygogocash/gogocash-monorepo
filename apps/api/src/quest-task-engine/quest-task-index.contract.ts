@@ -18,7 +18,7 @@ export const QUEST_TASK_V2_CANONICAL_FENCE_ID = 'task-v2-source-config-v1';
  * required index. The relevant fences are:
  *
  *   1. `uniq_quest_outbox_source_event` on `quest_outbox`
- *      — dedups a retried `partner:<key>:<event_id>:v<n>` at emit time.
+ *      — dedups a retried `partner:<key>:<event_id>` at emit time.
  *   2. `uniq_quest_contribution_transition` on `quest_task_contributions`
  *      — a second attempt at the same source_type + aggregate_id + version
  *        cannot double-credit progress.

@@ -108,6 +108,36 @@ function makeOutboxModel() {
       rows.push(doc);
       return doc;
     }),
+    findOne: jest.fn((filter: Record<string, unknown>) => {
+      const match = rows.find((row) => {
+        if (
+          filter.source_type !== undefined &&
+          row.source_type !== filter.source_type
+        ) {
+          return false;
+        }
+        const eventFilter = filter.source_event_id;
+        if (typeof eventFilter === 'string') {
+          return row.source_event_id === eventFilter;
+        }
+        if (
+          eventFilter &&
+          typeof eventFilter === 'object' &&
+          typeof (eventFilter as { $regex?: string }).$regex === 'string'
+        ) {
+          return new RegExp((eventFilter as { $regex: string }).$regex).test(
+            String(row.source_event_id ?? ''),
+          );
+        }
+        return true;
+      });
+      return {
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue(match ?? null),
+        }),
+        lean: jest.fn().mockResolvedValue(match ?? null),
+      };
+    }),
   };
 }
 
@@ -183,9 +213,12 @@ describe('PartnerIdentityReattributionService', () => {
       expect(outboxModel.rows).toHaveLength(1);
       expect(outboxModel.rows[0]).toMatchObject({
         source_type: 'partner_action',
-        source_event_id: 'partner:minipay:evt-pre-link:v3',
+        source_event_id: 'partner:minipay:evt-pre-link',
         aggregate_id: USER_ID.toHexString(),
         event_type: 'partner_action_recorded',
+      });
+      expect(outboxModel.rows[0]!.payload).toMatchObject({
+        config_revision: 3,
       });
       // Must not use the legacy stamp-only updateMany path — that left
       // outcome=quarantined forever and partner retries returned duplicate.

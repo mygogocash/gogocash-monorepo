@@ -120,8 +120,8 @@ export class SpendTargetQuestTaskDto extends BaseQuestTaskDto {
 // partner via a whitelisted deeplink but the completion is only credited
 // when a partner S2S event arrives at POST /partner/v1/events with a matching
 // `partner_key` + `action_key`. Ledger source_type is `partner_action` and
-// source_event_id is `partner:<partner_key>:<event_id>:v<n>`, so a single
-// event never double-mints across quests.
+// source_event_id is `partner:<partner_key>:<event_id>` (no config_revision —
+// revision bumps must not mint a second outbox for the same event_id).
 export class PartnerActionQuestTaskDto extends BaseQuestTaskDto {
   @ApiProperty({ enum: ['partner_action'] })
   @IsIn(['partner_action'])

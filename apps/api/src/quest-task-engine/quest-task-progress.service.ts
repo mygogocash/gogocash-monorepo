@@ -654,7 +654,7 @@ export class QuestTaskProgressService {
     // #1060 Phase 8 — partner_action live path. This MUST land before the
     // affiliate-only early return: a partner S2S event is not a conversion,
     // and the source_type/source_event_id it carries (`partner_action` /
-    // `partner:<partner_key>:<event_id>:v<n>`) is what the ingest service
+    // `partner:<partner_key>:<event_id>`) is what the ingest service
     // put on the outbox.
     if (sourceType === 'partner_action') {
       if (task.task_type !== 'partner_action') return null;

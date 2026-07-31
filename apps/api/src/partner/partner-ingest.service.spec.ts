@@ -195,6 +195,34 @@ class InMemoryOutboxModel {
     this.rows.push(row);
     return row;
   });
+
+  findOne = jest.fn((filter: Record<string, unknown>) => {
+    const match = this.rows.find((row) => {
+      if (filter.source_type !== undefined && row.source_type !== filter.source_type) {
+        return false;
+      }
+      const eventFilter = filter.source_event_id;
+      if (typeof eventFilter === 'string') {
+        return row.source_event_id === eventFilter;
+      }
+      if (
+        eventFilter &&
+        typeof eventFilter === 'object' &&
+        typeof (eventFilter as { $regex?: string }).$regex === 'string'
+      ) {
+        return new RegExp((eventFilter as { $regex: string }).$regex).test(
+          String(row.source_event_id ?? ''),
+        );
+      }
+      return true;
+    });
+    return {
+      select: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue(match ?? null),
+      }),
+      lean: jest.fn().mockResolvedValue(match ?? null),
+    };
+  });
 }
 
 /**
@@ -909,12 +937,10 @@ describe('PartnerIngestService', () => {
       expect(outboxModel.rows).toHaveLength(1);
       const outbox = outboxModel.rows[0]!;
       expect(outbox.source_type).toBe('partner_action');
-      // Deterministic source_event_id shape: `partner:<key>:<event>:v<rev>`.
-      // The quest-task engine's effectForEvent 'partner_action' branch is
-      // fenced on the same string prefix.
-      expect(outbox.source_event_id).toBe(
-        `partner:minipay:evt-live-outbox:v${3}`,
-      );
+      // Deterministic source_event_id shape: `partner:<key>:<event>` — must
+      // NOT include config_revision or a revision bump can double-mint.
+      expect(outbox.source_event_id).toBe('partner:minipay:evt-live-outbox');
+      expect(outbox.payload).toMatchObject({ config_revision: 3 });
       expect(outbox.aggregate_id).toBe(RESOLVED_USER_ID.toHexString());
       expect(outbox.event_type).toBe('partner_action_recorded');
       // ecosystem_interaction is settlement_hold_hours=24 in the fixture, so
@@ -1033,7 +1059,57 @@ describe('PartnerIngestService', () => {
       });
       expect(outboxModel.rows).toHaveLength(1);
       expect(outboxModel.rows[0]!.source_event_id).toBe(
-        'partner:minipay:evt-pre-link-retry:v3',
+        'partner:minipay:evt-pre-link-retry',
+      );
+    });
+
+    it('given outbox written then receipt missing then config_revision bumps > then retry does not emit a second outbox', async () => {
+      // Concrete double-credit trigger (pre-fix):
+      // 1) LIVE accept emits QuestOutbox `partner:key:evt:v3`, then crashes
+      //    before the receipt write.
+      // 2) Admin edits the partner (rank_bearing / hold) → config_revision=4.
+      // 3) Partner retries the same event_id. Receipt uniqueness still open,
+      //    so ingest runs again; with `:vN` in source_event_id a NEW outbox
+      //    row was created → two awards for one event.
+      const model = new InMemoryReceiptModel();
+      const outboxModel = new InMemoryOutboxModel();
+      outboxModel.rows.push({
+        source_type: 'partner_action',
+        source_event_id: 'partner:minipay:evt-rev-race:v3',
+        aggregate_id: RESOLVED_USER_ID.toHexString(),
+        event_type: 'partner_action_recorded',
+        status: 'pending',
+      });
+      const findIdentity = jest.fn(
+        async () =>
+          ({
+            user_id: RESOLVED_USER_ID,
+          }) as never,
+      );
+      const { service } = await makeService(
+        model,
+        makeRegistry({ config_revision: 4 }),
+        findIdentity,
+        { outboxModel },
+      );
+
+      const result = await service.ingestBatch({
+        partner: LIVE_PARTNER,
+        events: [
+          {
+            event_id: 'evt-rev-race',
+            action_key: 'signup',
+            occurred_at: nowIso(),
+            wallet: KNOWN_WALLET,
+          },
+        ],
+      });
+
+      expect(result.outcomes[0]!.outcome).toBe('accepted');
+      expect(model.rows).toHaveLength(1);
+      expect(outboxModel.rows).toHaveLength(1);
+      expect(outboxModel.rows[0]!.source_event_id).toBe(
+        'partner:minipay:evt-rev-race:v3',
       );
     });
 

@@ -6,6 +6,49 @@ import {
 } from './partner-program.contract';
 
 /**
+ * Stable QuestOutbox `source_event_id` for a partner S2S event.
+ *
+ * MUST align with receipt uniqueness `(partner_key, event_id)`. Never fold
+ * `config_revision` into this string — an admin edit bumps revision and a
+ * retry after outbox-then-receipt failure would otherwise mint a second
+ * outbox (double points).
+ */
+export function partnerActionSourceEventId(
+  partnerKey: string,
+  eventId: string,
+): string {
+  return `partner:${partnerKey}:${eventId}`;
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** Mongo `$regex` source matching legacy `partner:<key>:<event>:v<n>` rows. */
+export function partnerActionLegacySourceEventIdRegex(
+  partnerKey: string,
+  eventId: string,
+): string {
+  return `^${escapeRegExp(partnerActionSourceEventId(partnerKey, eventId))}:v\\d+$`;
+}
+
+/**
+ * True when `sourceEventId` is the stable id OR a legacy
+ * `partner:<key>:<event>:v<n>` row from before the revision was dropped.
+ */
+export function matchesPartnerActionSourceEventId(
+  sourceEventId: string,
+  partnerKey: string,
+  eventId: string,
+): boolean {
+  const stable = partnerActionSourceEventId(partnerKey, eventId);
+  if (sourceEventId === stable) return true;
+  return new RegExp(partnerActionLegacySourceEventIdRegex(partnerKey, eventId)).test(
+    sourceEventId,
+  );
+}
+
+/**
  * Shared QuestOutbox create payload for LIVE partner_action awards.
  *
  * Kept as a pure builder so ingest accept and identity-quarantine promotion
@@ -52,7 +95,7 @@ export function buildPartnerActionOutboxDoc(input: {
     throw new Error('buildPartnerActionOutboxDoc requires a PartnerAction');
   }
 
-  const sourceEventId = `partner:${partnerKey}:${eventId}:v${input.configRevision}`;
+  const sourceEventId = partnerActionSourceEventId(partnerKey, eventId);
   const occurredAt =
     input.occurredAt instanceof Date ? input.occurredAt : new Date();
   const holdHours = Number(input.action.settlement_hold_hours ?? 0);
@@ -80,6 +123,8 @@ export function buildPartnerActionOutboxDoc(input: {
       log_index: input.logIndex ?? null,
       chain_id: input.chainId ?? null,
       settlement_hold_hours: input.action.settlement_hold_hours,
+      // Audit only — never part of source_event_id (see partnerActionSourceEventId).
+      config_revision: input.configRevision,
     },
     status: 'pending',
     attempts: 0,

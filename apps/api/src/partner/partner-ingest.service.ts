@@ -17,8 +17,13 @@ import type { PartnerEventInputDto } from './dto/partner-events.dto';
 import { PartnerCircuitBreakerService } from './partner-circuit-breaker.service';
 import type { AuthenticatedPartnerRequest } from './partner-credential.guard';
 import { PartnerIdentityReattributionService } from './partner-identity-reattribution.service';
-import { buildPartnerActionOutboxDoc } from './partner-outbox-emit';
 import {
+  buildPartnerActionOutboxDoc,
+  partnerActionLegacySourceEventIdRegex,
+  partnerActionSourceEventId,
+} from './partner-outbox-emit';
+import {
+  PARTNER_ACTION_SOURCE_TYPE,
   type PartnerAction,
   type PartnerEventOutcome,
 } from './partner-program.contract';
@@ -693,12 +698,22 @@ export class PartnerIngestService {
     }
     // source_event_id / payload shape is shared with identity-quarantine
     // promotion via buildPartnerActionOutboxDoc — do not inline a second copy.
+    const partnerKey = String(input.partnerKey ?? '')
+      .trim()
+      .toLowerCase();
+    const eventId = String(input.context.event_id ?? '').trim();
+    if (await this.hasPartnerOutboxForEvent(partnerKey, eventId)) {
+      // Stable id already present, OR a legacy `:vN` orphan from before the
+      // config_revision cutover. Either way the award side is covered —
+      // creating again would double-credit after an admin revision bump.
+      return;
+    }
     try {
       await this.outboxModel.create(
         buildPartnerActionOutboxDoc({
-          partnerKey: input.partnerKey,
+          partnerKey,
           action: input.action,
-          eventId: input.context.event_id,
+          eventId,
           userId: input.userId,
           configRevision: input.configRevision,
           occurredAt: input.context.occurred_at,
@@ -709,15 +724,43 @@ export class PartnerIngestService {
         }),
       );
     } catch (error) {
-      // Duplicate source_event_id — either a retry of an in-flight ingest or
-      // a partner replaying the same event_id under the same config_revision.
-      // Either way the outbox has the awarding side of the pipeline covered,
-      // so proceed to the receipt write.
+      // Duplicate source_event_id — concurrent retry of the same event.
+      // Outbox award side is covered; proceed to the receipt write.
       if ((error as { code?: number })?.code === 11000) {
         return;
       }
       throw error;
     }
+  }
+
+  /**
+   * True when QuestOutbox already has a row for this partner event — stable
+   * `partner:key:event` or legacy `partner:key:event:vN`.
+   */
+  private async hasPartnerOutboxForEvent(
+    partnerKey: string,
+    eventId: string,
+  ): Promise<boolean> {
+    if (!this.outboxModel || !partnerKey || !eventId) return false;
+    const stableId = partnerActionSourceEventId(partnerKey, eventId);
+    const exact = await this.outboxModel
+      .findOne({
+        source_type: PARTNER_ACTION_SOURCE_TYPE,
+        source_event_id: stableId,
+      })
+      .select('_id')
+      .lean();
+    if (exact) return true;
+    const legacy = await this.outboxModel
+      .findOne({
+        source_type: PARTNER_ACTION_SOURCE_TYPE,
+        source_event_id: {
+          $regex: partnerActionLegacySourceEventIdRegex(partnerKey, eventId),
+        },
+      })
+      .select('_id')
+      .lean();
+    return legacy != null;
   }
 
   /**
