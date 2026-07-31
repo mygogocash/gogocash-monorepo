@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Globe as GlobeIcon, Search as SearchIcon } from "@mobile/theme/icons";
 import { CustomerLocaleRegionSheet } from "@mobile/components/CustomerLocaleRegionSheet";
 import { MotionPressable } from "@mobile/components/MotionPressable";
@@ -13,6 +14,7 @@ import { motion } from "@mobile/theme/motion";
 import { DetectedRegionBanner } from "./DetectedRegionBanner";
 import { MyCashbackSetupNudgeBanner } from "./MyCashbackSetupNudgeBanner";
 import { homeIconStrokeWidth, mobileTabletHeaderGradient } from "./homeAssets";
+import { resolveMobileTabletHomeHeaderPaddingTop } from "./homeHeaderSafeArea";
 import { useHomeScreenStyles } from "./homeScreenHooks";
 import { MobileTabletGoLinkBannerCollapse } from "./MobileTabletGoLinkBannerCollapse";
 import { type MobileTabletHomeHeaderProps } from "./homeTypes";
@@ -29,6 +31,7 @@ export function MobileTabletHomeHeader({
   const { colors } = useTheme();
   const tc = useCopy();
   const { region } = useRegion();
+  const insets = useSafeAreaInsets();
   const [regionSheetOpen, setRegionSheetOpen] = useState(false);
   const isTabletFrame = homeLayout.contentWidth === 768;
   const horizontalPadding = isTabletFrame ? homeLayout.contentHorizontalPadding : 16;
@@ -38,6 +41,9 @@ export function MobileTabletHomeHeader({
   const headerIconColor = pickThemed(colors, "#303846", "rgba(255, 255, 255, 0.92)");
   // GoLink 3-state: render the paste box unless HIDDEN; coming-soon shows it disabled.
   const goLinkMode = resolveGoLinkMode();
+  const headerPaddingTop = resolveMobileTabletHomeHeaderPaddingTop(insets.top, {
+    isTabletFrame,
+  });
 
   return (
     <View
@@ -45,7 +51,10 @@ export function MobileTabletHomeHeader({
         styles.mobileTabletHomeHeader,
         mobileTabletHeaderGradient,
         isTabletFrame ? styles.mobileTabletHomeHeaderTablet : null,
-        { paddingHorizontal: horizontalPadding },
+        {
+          paddingHorizontal: horizontalPadding,
+          paddingTop: headerPaddingTop,
+        },
       ]}
     >
       <View style={styles.mobileTabletHeaderTopRow}>
