@@ -369,6 +369,14 @@ export function CustomerShopDetailScreen({
       $exception_fingerprint: fingerprint,
       ...(typeof detail?.status === "number" ? { status: detail.status } : {}),
       ...(detail?.code ? { code: detail.code } : {}),
+      // Which RateLimitGuard bucket rejected + its retry window (#1243). Carried
+      // as context, not folded into the fingerprint: it decides the fix per
+      // occurrence (per-member cap vs shared-budget defect) without fragmenting
+      // the `:self` issue into a bucket per label.
+      ...(detail?.bucket ? { rate_limit_bucket: detail.bucket } : {}),
+      ...(typeof detail?.retryAfterSeconds === "number"
+        ? { retry_after_seconds: detail.retryAfterSeconds }
+        : {}),
     });
   };
 

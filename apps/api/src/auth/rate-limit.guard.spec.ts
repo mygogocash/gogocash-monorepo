@@ -273,4 +273,75 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
       jest.useRealTimers();
     }
   });
+
+  // #1243: the 429 must say WHICH bucket rejected, or a shared-budget defect
+  // (all members collapsed into one bucket) is indistinguishable from a genuine
+  // per-member cap. These pin each bucket kind onto the response body + header.
+  const responseSpy = () => {
+    const setHeader = jest.fn();
+    return {
+      spy: setHeader,
+      ctx: (userId?: string): ExecutionContext =>
+        ({
+          switchToHttp: () => ({
+            getRequest: () => ({
+              route: { path: '/involve/create-affiliate' },
+              headers: {},
+              socket: { remoteAddress: '10.0.0.1' },
+              user: userId ? { sub: userId } : undefined,
+            }),
+            getResponse: () => ({ setHeader }),
+          }),
+          getHandler: () => function createAffiliate() {},
+        }) as unknown as ExecutionContext,
+    };
+  };
+
+  it('names the principal bucket when a member trips their own per-member cap', () => {
+    const { spy, ctx } = responseSpy();
+    const guard = new RateLimitGuard({
+      get: jest.fn().mockReturnValue({
+        windowMs: 60_000,
+        max: 1,
+        authenticatedPrincipal: { maxPerClient: 100 },
+      }),
+    } as unknown as Reflector);
+
+    expect(guard.canActivate(ctx('member-a'))).toBe(true);
+    try {
+      guard.canActivate(ctx('member-a'));
+      throw new Error('expected limiter to reject');
+    } catch (error) {
+      expect((error as HttpException).getResponse()).toMatchObject({
+        code: 'RATE_LIMITED',
+        bucket: 'principal',
+      });
+    }
+    expect(spy).toHaveBeenCalledWith('Retry-After', expect.any(Number));
+  });
+
+  it('names client-fallback when the principal is absent so all members share one bucket', () => {
+    process.env.CF_EDGE_SECRET = 'edge-secret';
+    const { ctx } = responseSpy();
+    const guard = new RateLimitGuard({
+      get: jest.fn().mockReturnValue({
+        windowMs: 60_000,
+        max: 1,
+        authenticatedPrincipal: { maxPerClient: 100 },
+      }),
+    } as unknown as Reflector);
+
+    // No `user.sub` and CF_EDGE_SECRET set without a valid edge header: the
+    // shared-budget failure mode. The name must call it out.
+    expect(guard.canActivate(ctx())).toBe(true);
+    try {
+      guard.canActivate(ctx());
+      throw new Error('expected limiter to reject');
+    } catch (error) {
+      expect((error as HttpException).getResponse()).toMatchObject({
+        code: 'RATE_LIMITED',
+        bucket: 'client-fallback:edge-unverified',
+      });
+    }
+  });
 });

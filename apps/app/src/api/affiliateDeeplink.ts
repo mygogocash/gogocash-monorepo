@@ -84,6 +84,20 @@ export type MintFallbackDetail = {
   status?: number;
   /** API error `code` for this fallback, when the mint got one. */
   code?: string;
+  /**
+   * For a 429 from our own RateLimitGuard: which bucket rejected — `principal`
+   * (per-member cap), `client` (per edge/IP ceiling), or `client-fallback` (all
+   * members collapsed into one bucket because the principal went missing). This
+   * is what makes a self-inflicted 429 decidable in telemetry instead of a
+   * hypothesis: a per-member cap is a tuning problem, a shared bucket is a bug.
+   */
+  bucket?: string;
+  /**
+   * `retry_after_seconds` the guard returned — the window the caller must wait
+   * out. Recorded so a re-tap can be told to back off on the server's clock
+   * rather than re-firing straight into the same wall.
+   */
+  retryAfterSeconds?: number;
 };
 
 class MintTimeoutError extends Error {
@@ -138,6 +152,41 @@ function readApiErrorCode(error: unknown): string | undefined {
     return SAFE_MINT_FALLBACK_CODE.test(code) ? code : undefined;
   }
   return undefined;
+}
+
+// Server-controlled bucket labels only, re-validated for the same reason the
+// code is: it rides into a telemetry property, so an unexpected free-form string
+// must be dropped rather than forwarded. ApiError already validated it, and the
+// raw-fetch test seam can inject one directly.
+const SAFE_MINT_FALLBACK_BUCKET = /^[a-z][a-z-]{0,31}(:[a-z][a-z-]{0,31})?$/;
+
+/**
+ * Read the rate-limit metadata a 429 carries (`ApiError.bucket` /
+ * `ApiError.retryAfterSeconds`, or the same fields assigned onto the raw-fetch
+ * seam's error). Both optional — a 429 from an edge/WAF that never reached our
+ * guard carries neither, which is itself the signal that it wasn't our limiter.
+ */
+function readMintRateLimitMeta(error: unknown): {
+  bucket?: string;
+  retryAfterSeconds?: number;
+} {
+  if (typeof error !== "object" || error === null) return {};
+  const source = error as { bucket?: unknown; retryAfterSeconds?: unknown };
+  const bucket =
+    typeof source.bucket === "string" &&
+    SAFE_MINT_FALLBACK_BUCKET.test(source.bucket)
+      ? source.bucket
+      : undefined;
+  const retryAfterSeconds =
+    typeof source.retryAfterSeconds === "number" &&
+    Number.isFinite(source.retryAfterSeconds) &&
+    source.retryAfterSeconds > 0
+      ? source.retryAfterSeconds
+      : undefined;
+  return {
+    ...(bucket !== undefined ? { bucket } : {}),
+    ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+  };
 }
 
 /**
@@ -454,9 +503,12 @@ export async function activateManualTrackingLink({
       // without the code a 429 from /involve/manual-click's RateLimitGuard is
       // indistinguishable from an Involve provider cap in error tracking.
       const code = readApiErrorCode(error);
+      const { bucket, retryAfterSeconds } = readMintRateLimitMeta(error);
       onFallback?.(fallbackReasonForStatus(status), {
         status,
         ...(code ? { code } : {}),
+        ...(bucket ? { bucket } : {}),
+        ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
       });
     } else if (
       error instanceof MintTimeoutError ||
@@ -590,9 +642,14 @@ export async function mintUserTrackingLink({
       // Carry the API error `code` alongside the status so a 429 is triageable:
       // our own RateLimitGuard (RATE_LIMITED) and Involve's provider cap
       // (PROVIDER_RATE_LIMITED) both surface as 429 and must not share an issue.
+      // The bucket + retry-after further pin WHICH of our buckets rejected, so a
+      // per-member cap is distinguishable from a shared-budget defect (#1243).
+      const { bucket, retryAfterSeconds } = readMintRateLimitMeta(error);
       onFallback?.(fallbackReasonForStatus(status), {
         status,
         ...(code ? { code } : {}),
+        ...(bucket ? { bucket } : {}),
+        ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
       });
     } else if (
       error instanceof MintTimeoutError ||

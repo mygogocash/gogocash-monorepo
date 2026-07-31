@@ -12,6 +12,7 @@ vi.mock("@mobile/api/sharedClient", () => ({
 import {
   activateManualTrackingLink,
   appendUserAffSub,
+  type MintFallbackDetail,
   mintFallbackFingerprint,
   mintFallbackOrigin,
   mintUserTrackingLink,
@@ -497,6 +498,68 @@ describe("mintUserTrackingLink", () => {
       });
       expect(calls).toEqual([
         { reason: "rate_limited", detail: { status: 429 } },
+      ]);
+    });
+
+    // #1243: the guard now says WHICH bucket rejected + the retry window. Both
+    // ride ApiError -> the fallback detail so a self-inflicted 429 is decidable
+    // per occurrence (per-member `principal` cap vs shared `client-fallback`).
+    it("given the shared client rejects 429 with bucket + retry-after > carries both in the fallback detail", async () => {
+      const calls: Array<{ reason: string; detail?: MintFallbackDetail }> = [];
+      sharedClientMocks.post.mockRejectedValue(
+        Object.assign(new Error("HTTP 429"), {
+          status: 429,
+          code: "RATE_LIMITED",
+          bucket: "client-fallback:edge-unverified",
+          retryAfterSeconds: 42,
+        }),
+      );
+
+      await mintUserTrackingLink({
+        apiUrl: base.apiUrl,
+        deeplink: base.deeplink,
+        merchantId: base.merchantId,
+        offerId: base.offerId,
+        onFallback: (reason, detail) => calls.push({ reason, detail }),
+      });
+
+      expect(calls).toEqual([
+        {
+          reason: "rate_limited",
+          detail: {
+            status: 429,
+            code: "RATE_LIMITED",
+            bucket: "client-fallback:edge-unverified",
+            retryAfterSeconds: 42,
+          },
+        },
+      ]);
+    });
+
+    it("given a 429 with a malformed bucket > drops it rather than forwarding into telemetry", async () => {
+      const calls: Array<{ reason: string; detail?: MintFallbackDetail }> = [];
+      sharedClientMocks.post.mockRejectedValue(
+        Object.assign(new Error("HTTP 429"), {
+          status: 429,
+          code: "RATE_LIMITED",
+          bucket: "Robert'); DROP TABLE buckets;--",
+          retryAfterSeconds: -1,
+        }),
+      );
+
+      await mintUserTrackingLink({
+        apiUrl: base.apiUrl,
+        deeplink: base.deeplink,
+        merchantId: base.merchantId,
+        offerId: base.offerId,
+        onFallback: (reason, detail) => calls.push({ reason, detail }),
+      });
+
+      expect(calls).toEqual([
+        {
+          reason: "rate_limited",
+          detail: { status: 429, code: "RATE_LIMITED" },
+        },
       ]);
     });
 

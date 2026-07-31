@@ -98,27 +98,47 @@ export class RateLimitGuard implements CanActivate {
     // `resolveClientKey` decides which client the budget belongs to.
     const routeKey = opts.key || req.route?.path || context.getHandler().name;
     const clientKey = this.resolveClientKey(req, header);
+    // A collapsed client key means every direct-origin caller shares one bucket
+    // (see resolveClientKey). Surfaced in the 429 `bucket` so a shared-budget
+    // 429 is distinguishable from a genuine per-client one.
+    const edgeUnverified = clientKey === 'edge-unverified';
+    const clientKind = (base: string): string =>
+      edgeUnverified ? `${base}:edge-unverified` : base;
     const now = Date.now();
     const windowCutoff = now - opts.windowMs;
     const principal = this.resolveAuthenticatedPrincipal(req);
     const configuredClientMax =
       opts.authenticatedPrincipal?.maxPerClient ?? Number.NaN;
-    const usesPrincipal =
-      principal !== undefined &&
-      Number.isSafeInteger(configuredClientMax) &&
-      configuredClientMax > 0;
+    const principalConfigured =
+      Number.isSafeInteger(configuredClientMax) && configuredClientMax > 0;
+    const usesPrincipal = principal !== undefined && principalConfigured;
     const buckets = usesPrincipal
       ? [
           {
             key: `${routeKey}::principal:${this.hashPrincipal(principal)}`,
             max: opts.max,
+            kind: 'principal',
           },
           {
             key: `${routeKey}::client:${clientKey}`,
             max: configuredClientMax,
+            kind: clientKind('client'),
           },
         ]
-      : [{ key: `${routeKey}::${clientKey}`, max: opts.max }];
+      : [
+          {
+            key: `${routeKey}::${clientKey}`,
+            max: opts.max,
+            // A route that asked for a per-principal budget but got no principal
+            // collapses all its authenticated members into this one client
+            // bucket — the shared-budget failure mode. Name it `client-fallback`
+            // so a 429 here says "the principal went missing", not "one client is
+            // hot". Routes with no principal config keep the plain `client` kind.
+            kind: clientKind(
+              principalConfigured ? 'client-fallback' : 'client',
+            ),
+          },
+        ];
     const states = buckets.map((bucket) => ({
       ...bucket,
       recent: (this.hits.get(bucket.key) ?? []).filter(
@@ -133,14 +153,27 @@ export class RateLimitGuard implements CanActivate {
         Math.ceil(((blocked.recent[0] ?? now) + opts.windowMs - now) / 1000),
       );
       this.logger.warn(
-        `rate-limit hit ${blocked.key} (${blocked.recent.length}/${blocked.max})`,
+        `rate-limit hit ${blocked.key} (${blocked.recent.length}/${blocked.max}) bucket=${blocked.kind}`,
       );
+      // Standard header for proxies/clients that honor it; the JSON body is the
+      // load-bearing signal the mobile client actually reads. `getResponse` is
+      // optional-called so a minimal test double without one can't crash the guard.
+      const res = context.switchToHttp().getResponse?.<{
+        setHeader?: (name: string, value: string | number) => void;
+      }>();
+      res?.setHeader?.('Retry-After', retryAfterSeconds);
       throw new HttpException(
         {
           code: 'RATE_LIMITED',
           message:
             "You're making requests too quickly. Please wait a moment and try again.",
           retry_after_seconds: retryAfterSeconds,
+          // Which bucket rejected: `principal` (per-member), `client` (per
+          // edge/IP ceiling), or `client-fallback` (all members collapsed into
+          // one bucket because the principal was absent). A `:edge-unverified`
+          // suffix means the client key itself collapsed. This is what makes a
+          // self-inflicted 429 decidable instead of a hypothesis (#1244).
+          bucket: blocked.kind,
         },
         429,
       );
