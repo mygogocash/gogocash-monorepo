@@ -342,12 +342,22 @@ export function CustomerShopDetailScreen({
     const fingerprint = origin
       ? `affiliate_mint_fallback:${reason}:${origin}`
       : `affiliate_mint_fallback:${reason}`;
+    // callSite + elapsedMs ride as captured properties, NOT into the fingerprint:
+    // elapsedMs is continuous (folding it in would explode issue cardinality), and
+    // callSite stays a filterable/breakdown property alongside status/code rather
+    // than re-grouping every existing issue. Together they make the status-less
+    // `timeout` branch triageable — which of the three taps stalled, and whether
+    // it ran up against the 2,500 ms cap or a genuinely slow provider.
     captureHandledException(new Error(fingerprint), {
       offerId: shop.offerId,
       merchantId: shop.merchantId,
       $exception_fingerprint: fingerprint,
       ...(typeof detail?.status === "number" ? { status: detail.status } : {}),
       ...(detail?.code ? { code: detail.code } : {}),
+      ...(detail?.callSite ? { callSite: detail.callSite } : {}),
+      ...(typeof detail?.elapsedMs === "number"
+        ? { elapsedMs: detail.elapsedMs }
+        : {}),
     });
   };
 
@@ -400,6 +410,7 @@ export function CustomerShopDetailScreen({
       redirectFallbackRef.current = shop.trackingUrl;
       mintedLinkRef.current = activateManualTrackingLink({
         apiUrl: getMobileEnv().apiUrl,
+        callSite: "manual_activation",
         offerId: shop.offerId,
         onFallback: reportMintFallback,
       });
@@ -410,6 +421,7 @@ export function CustomerShopDetailScreen({
     redirectFallbackRef.current = shop.trackingUrl;
     mintedLinkRef.current = mintUserTrackingLink({
       apiUrl: getMobileEnv().apiUrl,
+      callSite: "shop_mint",
       deeplink: "",
       merchantId: shop.merchantId,
       offerId: shop.offerId,
@@ -429,6 +441,7 @@ export function CustomerShopDetailScreen({
     allowSearchFallbackRef.current = false;
     mintedLinkRef.current = mintUserTrackingLink({
       apiUrl: getMobileEnv().apiUrl,
+      callSite: "coupon",
       deeplink: coupon.destinationUrl,
       merchantId: shop.merchantId,
       offerId: shop.offerId,

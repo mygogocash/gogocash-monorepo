@@ -12,6 +12,7 @@ vi.mock("@mobile/api/sharedClient", () => ({
 import {
   activateManualTrackingLink,
   appendUserAffSub,
+  type MintFallbackDetail,
   mintFallbackOrigin,
   mintUserTrackingLink,
   registerXtraClick,
@@ -112,11 +113,57 @@ describe("activateManualTrackingLink", () => {
     await expect(
       activateManualTrackingLink({
         apiUrl: BASE.apiUrl,
+        callSite: "manual_activation",
         offerId: 116955730846111,
         onFallback,
       }),
     ).resolves.toBeNull();
-    expect(onFallback).toHaveBeenCalledWith("invalid_url");
+    expect(onFallback).toHaveBeenCalledWith("invalid_url", {
+      callSite: "manual_activation",
+      elapsedMs: expect.any(Number),
+    });
+  });
+
+  it("stamps the manual-activation call site + elapsed ms onto a timeout", async () => {
+    vi.useFakeTimers();
+    try {
+      const calls: Array<{ reason: string; detail?: MintFallbackDetail }> = [];
+      sharedClientMocks.post.mockImplementation(
+        (
+          _path: string,
+          _body: unknown,
+          _headers: unknown,
+          requestOptions?: { signal?: AbortSignal },
+        ) =>
+          new Promise((_resolve, reject) => {
+            requestOptions?.signal?.addEventListener("abort", () => {
+              reject(
+                new DOMException("The operation was aborted.", "AbortError"),
+              );
+            });
+          }),
+      );
+
+      const pending = activateManualTrackingLink({
+        apiUrl: BASE.apiUrl,
+        offerId: 116955730846111,
+        onFallback: (reason, detail) => calls.push({ reason, detail }),
+        timeoutMs: 2500,
+      });
+      await vi.advanceTimersByTimeAsync(2500);
+      await expect(pending).resolves.toBeNull();
+
+      // The whole point: a status-less timeout now names the tap (manual
+      // activation defaults its own call site) and how long it ran before the cap.
+      expect(calls).toEqual([
+        {
+          reason: "timeout",
+          detail: { callSite: "manual_activation", elapsedMs: 2500 },
+        },
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -389,7 +436,7 @@ describe("mintUserTrackingLink", () => {
         // reach the fail-closed caller for the fingerprint split.
         const calls: Array<{
           reason: string;
-          detail?: { status?: number; code?: string };
+          detail?: MintFallbackDetail;
         }> = [];
         sharedClientMocks.post.mockRejectedValue(
           Object.assign(new Error("HTTP 429"), { status: 429, code }),
@@ -397,6 +444,7 @@ describe("mintUserTrackingLink", () => {
 
         await mintUserTrackingLink({
           apiUrl: base.apiUrl,
+          callSite: "shop_mint",
           deeplink: base.deeplink,
           merchantId: base.merchantId,
           offerId: base.offerId,
@@ -404,7 +452,15 @@ describe("mintUserTrackingLink", () => {
         });
 
         expect(calls).toEqual([
-          { reason: "rate_limited", detail: { status: 429, code } },
+          {
+            reason: "rate_limited",
+            detail: {
+              callSite: "shop_mint",
+              elapsedMs: expect.any(Number),
+              status: 429,
+              code,
+            },
+          },
         ]);
       },
     );
@@ -412,15 +468,23 @@ describe("mintUserTrackingLink", () => {
     it("given a 429 with no API code (raw-fetch seam) > omits code from the detail", async () => {
       const calls: Array<{
         reason: string;
-        detail?: { status?: number; code?: string };
+        detail?: MintFallbackDetail;
       }> = [];
       await mintUserTrackingLink({
         ...base,
+        callSite: "shop_mint",
         fetchImpl: vi.fn().mockResolvedValue({ ok: false, status: 429 }),
         onFallback: (reason, detail) => calls.push({ reason, detail }),
       });
       expect(calls).toEqual([
-        { reason: "rate_limited", detail: { status: 429 } },
+        {
+          reason: "rate_limited",
+          detail: {
+            callSite: "shop_mint",
+            elapsedMs: expect.any(Number),
+            status: 429,
+          },
+        },
       ]);
     });
 
@@ -479,6 +543,43 @@ describe("mintUserTrackingLink", () => {
         await expect(pending).resolves.toBeNull();
         expect(reasons).toEqual(["timeout"]);
         expect(runtimeSignal?.aborted).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("given a timeout > the fail-closed caller learns the call site and elapsed ms", async () => {
+      // The reported symptom: the timeout branch shipped no elapsed time and no
+      // call site, so a Shop Now stall could not be told from a coupon stall, nor
+      // a genuinely slow provider from a cap set too tight. Both must ride along.
+      vi.useFakeTimers();
+      try {
+        const calls: Array<{ reason: string; detail?: MintFallbackDetail }> = [];
+        const pending = mintUserTrackingLink({
+          ...base,
+          callSite: "coupon",
+          fetchImpl: vi.fn(
+            (_url: string, init?: { signal?: AbortSignal }) =>
+              new Promise((_resolve, reject) => {
+                init?.signal?.addEventListener("abort", () => {
+                  reject(
+                    new DOMException("The operation was aborted.", "AbortError"),
+                  );
+                });
+              }),
+          ) as unknown as typeof fetch,
+          onFallback: (reason, detail) => calls.push({ reason, detail }),
+          timeoutMs: 2500,
+        });
+        await vi.advanceTimersByTimeAsync(2500);
+        await expect(pending).resolves.toBeNull();
+
+        expect(calls).toEqual([
+          {
+            reason: "timeout",
+            detail: { callSite: "coupon", elapsedMs: 2500 },
+          },
+        ]);
       } finally {
         vi.useRealTimers();
       }

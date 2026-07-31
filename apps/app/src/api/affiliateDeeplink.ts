@@ -60,6 +60,22 @@ export type MintFallbackReason =
   | "invalid_url";
 
 /**
+ * Which click-out path minted (or tried to mint) the link that fell back.
+ *
+ * `mintUserTrackingLink` backs three different taps — the Shop Now mint, a
+ * coupon redirect, and a GoGoLink resolution — so the function alone cannot say
+ * which one fired; only the caller knows. `activateManualTrackingLink` is always
+ * the manual-activation path. A fail-closed timeout reports no status, so before
+ * this the capture could not tell a Shop Now stall from a coupon stall — the tag
+ * is what makes the timeout branch triageable.
+ */
+export type MintCallSite =
+  | "shop_mint"
+  | "coupon"
+  | "manual_activation"
+  | "golink";
+
+/**
  * Extra diagnostic detail for a mint fallback.
  *
  * `reason` already buckets the failure, but a fail-closed caller sends the raw
@@ -78,12 +94,26 @@ export type MintFallbackReason =
  * our own budget vs page about the provider). Only the shared authenticated
  * client attaches it (validated safe on the way in); the raw-fetch test seam and
  * non-HTTP failures have no code to report.
+ *
+ * `callSite` and `elapsedMs` exist for the status-less reasons the two fields
+ * above cannot reach — above all `timeout`. The 2,500 ms `DEFAULT_MINT_TIMEOUT_MS`
+ * cap turns any server mint slower than the cap into a `timeout`, whether or not
+ * it would have succeeded, so triage first needs which tap stalled (`callSite`)
+ * and how long it actually ran (`elapsedMs`) before anyone can judge the cap.
+ * `elapsedMs` is wall-clock ms from the first request attempt to the fallback;
+ * present only once a request was started (absent on the `missing_ids` /
+ * `missing_auth` pre-flight bail-outs). Being continuous it must stay a captured
+ * property, never part of a `$exception_fingerprint`.
  */
 export type MintFallbackDetail = {
   /** Upstream HTTP status that produced this fallback, when the mint got one. */
   status?: number;
   /** API error `code` for this fallback, when the mint got one. */
   code?: string;
+  /** Which click-out path fired this fallback, when the caller tagged it. */
+  callSite?: MintCallSite;
+  /** Wall-clock ms from request start to fallback, when a request was attempted. */
+  elapsedMs?: number;
 };
 
 class MintTimeoutError extends Error {
@@ -330,6 +360,7 @@ export async function registerXtraClick({
 export async function activateManualTrackingLink({
   accessToken,
   apiUrl,
+  callSite = "manual_activation",
   fetchImpl,
   offerId,
   onFallback,
@@ -337,20 +368,23 @@ export async function activateManualTrackingLink({
 }: {
   accessToken?: string;
   apiUrl: string;
+  /** Tags fallbacks with the originating tap; manual activation has one call site. */
+  callSite?: MintCallSite;
   fetchImpl?: typeof fetch;
   offerId: number | undefined;
-  onFallback?: (reason: MintFallbackReason) => void;
+  onFallback?: (reason: MintFallbackReason, detail?: MintFallbackDetail) => void;
   timeoutMs?: number;
 }): Promise<string | null> {
   if (!offerId) {
-    onFallback?.("missing_ids");
+    onFallback?.("missing_ids", { callSite });
     return null;
   }
   if (fetchImpl && !accessToken) {
-    onFallback?.("missing_auth");
+    onFallback?.("missing_auth", { callSite });
     return null;
   }
 
+  const startedAt = Date.now();
   const controller = new AbortController();
   let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -400,28 +434,38 @@ export async function activateManualTrackingLink({
     const response = await Promise.race([activationRequest, timeout]);
     const safe = credentialFreeHttpUrl(response?.deeplink);
     if (!safe) {
-      onFallback?.("invalid_url");
+      onFallback?.("invalid_url", {
+        callSite,
+        elapsedMs: Date.now() - startedAt,
+      });
       return null;
     }
     return safe;
   } catch (error) {
+    // Every catch-branch fallback carries the call site and how long the request
+    // actually ran, so a status-less `timeout` still says which tap stalled and
+    // whether it hit the cap rather than a genuinely slow provider.
+    const base: MintFallbackDetail = {
+      callSite,
+      elapsedMs: Date.now() - startedAt,
+    };
     const status = readHttpStatus(error);
     if (status !== null) {
-      onFallback?.(fallbackReasonForStatus(status));
+      onFallback?.(fallbackReasonForStatus(status), { ...base, status });
     } else if (
       error instanceof MintTimeoutError ||
       (error as { name?: string })?.name === "AbortError"
     ) {
-      onFallback?.("timeout");
+      onFallback?.("timeout", base);
     } else if (
       typeof error === "object" &&
       error !== null &&
       "code" in error &&
       error.code === "MISSING_AUTH"
     ) {
-      onFallback?.("missing_auth");
+      onFallback?.("missing_auth", base);
     } else {
-      onFallback?.("network_error");
+      onFallback?.("network_error", base);
     }
     return null;
   } finally {
@@ -432,6 +476,7 @@ export async function activateManualTrackingLink({
 export async function mintUserTrackingLink({
   accessToken,
   apiUrl,
+  callSite,
   deeplink,
   fetchImpl,
   merchantId,
@@ -442,6 +487,12 @@ export async function mintUserTrackingLink({
   /** Required only with the injected raw-fetch test seam. Runtime uses shared auth. */
   accessToken?: string;
   apiUrl: string;
+  /**
+   * Which tap fired this mint (`shop_mint`, `coupon`, `golink`). This function
+   * backs all three, so it cannot infer the call site — the caller tags it, and
+   * it rides onto every fallback so a status-less timeout is still triageable.
+   */
+  callSite?: MintCallSite;
   /** Optional target page (GoGoLink's pasted product URL); "" for shop-level. */
   deeplink: string;
   /**
@@ -456,7 +507,9 @@ export async function mintUserTrackingLink({
    * Reports why a mint fell back to null, for observability. Optional and
    * additive. `detail.status` carries the upstream HTTP status when the failure
    * was an HTTP error, so a fail-closed caller can record which 5xx blocked the
-   * click-out instead of just the coarse reason bucket.
+   * click-out instead of just the coarse reason bucket. `detail.callSite` and
+   * `detail.elapsedMs` carry which tap fired and how long the request ran, so the
+   * status-less `timeout` branch is triageable too.
    */
   onFallback?: (
     reason: MintFallbackReason,
@@ -466,7 +519,7 @@ export async function mintUserTrackingLink({
   timeoutMs?: number;
 }): Promise<string | null> {
   if (!offerId || !merchantId) {
-    onFallback?.("missing_ids");
+    onFallback?.("missing_ids", { callSite });
     return null;
   }
 
@@ -474,10 +527,11 @@ export async function mintUserTrackingLink({
   // click-outs use getSharedMobileApiClient instead of a session snapshot, so
   // expired tokens receive the same retry/logout behavior as every other API.
   if (fetchImpl && !accessToken) {
-    onFallback?.("missing_auth");
+    onFallback?.("missing_auth", { callSite });
     return null;
   }
 
+  const startedAt = Date.now();
   const controller = new AbortController();
   let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -529,11 +583,21 @@ export async function mintUserTrackingLink({
     const doc = await Promise.race([mintRequest, timeout]);
     const safe = credentialFreeHttpUrl(doc?.deeplink);
     if (!safe) {
-      onFallback?.("invalid_url");
+      onFallback?.("invalid_url", {
+        callSite,
+        elapsedMs: Date.now() - startedAt,
+      });
       return null;
     }
     return safe;
   } catch (error) {
+    // Stamp the call site and elapsed ms onto every fallback. A status-carrying
+    // reason keeps its status/code (#1215/#1236); a status-less `timeout` now
+    // still names the tap that stalled and how long it ran before the cap fired.
+    const base: MintFallbackDetail = {
+      callSite,
+      elapsedMs: Date.now() - startedAt,
+    };
     const status = readHttpStatus(error);
     if (status !== null) {
       const code = readApiErrorCode(error);
@@ -541,6 +605,7 @@ export async function mintUserTrackingLink({
       // our own RateLimitGuard (RATE_LIMITED) and Involve's provider cap
       // (PROVIDER_RATE_LIMITED) both surface as 429 and must not share an issue.
       onFallback?.(fallbackReasonForStatus(status), {
+        ...base,
         status,
         ...(code ? { code } : {}),
       });
@@ -548,16 +613,16 @@ export async function mintUserTrackingLink({
       error instanceof MintTimeoutError ||
       (error as { name?: string })?.name === "AbortError"
     ) {
-      onFallback?.("timeout");
+      onFallback?.("timeout", base);
     } else if (
       typeof error === "object" &&
       error !== null &&
       "code" in error &&
       error.code === "MISSING_AUTH"
     ) {
-      onFallback?.("missing_auth");
+      onFallback?.("missing_auth", base);
     } else {
-      onFallback?.("network_error");
+      onFallback?.("network_error", base);
     }
     return null;
   } finally {

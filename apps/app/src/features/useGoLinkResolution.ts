@@ -235,6 +235,7 @@ export async function openGoLinkTracked(
   const fallback = buildGoLinkTrackingUrl(offer.tracking_link ?? "", pastedUrl);
   const minted = await mintUserTrackingLink({
     apiUrl,
+    callSite: "golink",
     deeplink: pastedUrl,
     merchantId: offer.merchant_id,
     offerId: offer.offer_id,

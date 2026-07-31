@@ -1563,4 +1563,54 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       });
     },
   );
+
+  it("Shop Now > timeout mint > handled exception records call site + elapsed ms, fingerprint unchanged", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (
+          reason: string,
+          detail?: { callSite?: string; elapsedMs?: number },
+        ) => void;
+      }) => {
+        // The reported symptom: a status-less timeout. It now carries the tap that
+        // stalled and how long it ran, so a Shop Now stall is distinguishable from
+        // a coupon stall and a genuinely slow provider from a cap set too tight.
+        onFallback?.("timeout", { callSite: "shop_mint", elapsedMs: 2500 });
+        return null;
+      },
+    );
+    merchantResourceState.data = {
+      _id: "merchant-analytics-timeout",
+      merchant_id: 7339,
+      offer_name: "Timeout Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Timeout Merchant" }),
+    );
+
+    await waitFor(() => {
+      expect(captureHandledException).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "affiliate_mint_fallback:timeout",
+        }),
+        expect.objectContaining({
+          merchantId: 7339,
+          offerId: 339,
+          callSite: "shop_mint",
+          elapsedMs: 2500,
+          // The continuous elapsedMs and the call-site tag ride as properties,
+          // NOT into the fingerprint — the timeout issue stays one group.
+          $exception_fingerprint: "affiliate_mint_fallback:timeout",
+        }),
+      );
+    });
+  });
 });
