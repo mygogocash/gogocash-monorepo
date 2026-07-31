@@ -17,6 +17,7 @@ import { startTelegramMiniAppAutoLogin } from "@mobile/auth/telegramMiniApp";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { CustomerDesktopRouteChrome } from "@mobile/components/CustomerDesktopRouteChrome";
 import { AppProviders } from "@mobile/providers/AppProviders";
+import { startImageDownloadDeterrent } from "@mobile/security/imageDownloadDeterrent";
 import { ThemedStatusBar, useThemeColors } from "@mobile/theme/ThemeProvider";
 
 // Alias hosts share this service but not provider registration/localStorage
@@ -45,6 +46,12 @@ startLineMiniAppSessionKeepAlive();
 // session so opening the app inside MiniPay lands signed in. No-op outside
 // MiniPay; never clobbers an existing session.
 void startMiniPaySiweAutoLogin();
+
+// Image download deterrent (founder request 2026-07-22): swallow right-click
+// "Save image" + drag-to-save on every image. Moved out of an inline
+// `public/index.html` <script> so the web CSP can drop `'unsafe-inline'` from
+// script-src (#1264). No pre-hydration ordering constraint; no-op off web.
+startImageDownloadDeterrent();
 
 // Authenticated-only routes — the `requiresAuth: true` entries from
 // `mobileParityRoutes` (src/navigation/routes.ts). Listed as expo-router screen

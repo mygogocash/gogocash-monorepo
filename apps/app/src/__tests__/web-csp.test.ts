@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
@@ -7,6 +8,28 @@ const nginx = readFileSync(
   path.resolve(__dirname, "../../nginx.conf.template"),
   "utf8",
 );
+
+const indexHtml = readFileSync(
+  path.resolve(__dirname, "../../public/index.html"),
+  "utf8",
+);
+
+/**
+ * The `'sha256-…'` CSP source for every inline `<script>` in `index.html`.
+ *
+ * A CSP hash source pins the exact text content of the element, so this hashes
+ * the bytes between each opening `<script>` (WITHOUT a `src`, i.e. inline) and
+ * its closing tag — the same computation a browser runs. The hash lives in
+ * `nginx.conf.template` while the script lives in `index.html`; nothing else
+ * couples them, so editing an inline script silently invalidates its pin. The
+ * tests below recompute from source and fail on that drift (#1264).
+ */
+function inlineScriptHashes(html: string): string[] {
+  const inlineScript = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g;
+  return [...html.matchAll(inlineScript)].map(
+    (match) => `'sha256-${createHash("sha256").update(match[1]).digest("base64")}'`,
+  );
+}
 
 const miniAppFramePolicy =
   "frame-ancestors 'self' https://web.telegram.org https://*.telegram.org https://line.me https://*.line.me";
@@ -147,7 +170,6 @@ describe("customer web CSP", () => {
     expect(directives.get("script-src")).toEqual(
       expect.arrayContaining([
         "'self'",
-        "'unsafe-inline'",
         "https://www.googletagmanager.com",
         "https://www.google.com",
         "https://www.gstatic.com",
@@ -191,6 +213,43 @@ describe("customer web CSP", () => {
     expect(directives.get("font-src")).toEqual(
       expect.arrayContaining(["'self'", "data:", "https://fonts.gstatic.com"]),
     );
+  });
+
+  // #1264: script-src must drop 'unsafe-inline' (which nullifies script-injection
+  // protection once enforced) and instead hash-pin the inline scripts that remain
+  // in index.html. style-src keeps 'unsafe-inline' — that is #1247's call, since
+  // React Native Web emits inline styles.
+  describe("script-src drops 'unsafe-inline' and hash-pins the inline scripts", () => {
+    function scriptSrc(): string[] {
+      const [policy] = headerValues("Content-Security-Policy-Report-Only");
+      return parseDirectives(policy).get("script-src") ?? [];
+    }
+
+    it("carries no 'unsafe-inline' in script-src", () => {
+      expect(scriptSrc()).not.toContain("'unsafe-inline'");
+    });
+
+    it("still allows inline styles — style-src keeps 'unsafe-inline' (#1247)", () => {
+      const [policy] = headerValues("Content-Security-Policy-Report-Only");
+      expect(parseDirectives(policy).get("style-src")).toContain(
+        "'unsafe-inline'",
+      );
+    });
+
+    it("pins the exact set of inline <script> hashes from index.html", () => {
+      const pinned = scriptSrc().filter((source) =>
+        source.startsWith("'sha256-"),
+      );
+      const computed = inlineScriptHashes(indexHtml);
+
+      // index.html still ships inline scripts (JSON-LD + the pre-hydration LINE
+      // auth bootstrap); a zero here would make the pins trivially "match".
+      expect(computed.length).toBeGreaterThan(0);
+      // Exact set equality in BOTH directions: every inline script is pinned
+      // (edit an inline script → its recomputed hash stops matching), and no
+      // stale pin survives after an inline script is removed or changed.
+      expect(new Set(pinned)).toEqual(new Set(computed));
+    });
   });
 
   it("rejects dangerous catch-alls, insecure HTTP, eval, and unconfigured reporting", () => {
