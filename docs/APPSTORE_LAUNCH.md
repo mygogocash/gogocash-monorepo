@@ -65,8 +65,17 @@ eas build --platform ios --profile production
 eas submit --platform ios --profile production --id <REVIEWED_BUILD_ID>
 ```
 
-The `ascAppId` is intentionally absent from source. EAS/App Store Connect
-credentials must resolve the real app; never add a placeholder.
+`submit.production.ios.ascAppId` now carries the **real numeric** App Store
+Connect app id, committed in #1261. It is not a secret — it identifies a public
+App Store listing — so it lives in source rather than in EAS credentials.
+
+What stays banned is a **placeholder**: the field was once the literal
+`SET_VIA_EAS_CREDENTIALS_OR_...`, which is shaped enough to pass a presence
+check and fail at submit time.
+`apps/app/src/__tests__/store-launch-config-contract.test.ts` enforces
+`/^\d+$/`, so a non-numeric value fails the suite. Note that guard checks the
+*shape*, not that the digits name our app — if the listing is ever recreated,
+update the value here deliberately.
 
 ## Acceptance
 

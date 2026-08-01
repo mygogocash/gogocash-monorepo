@@ -14,10 +14,12 @@ function buildModel() {
   const findOneAndUpdate = jest.fn();
   const findOne = jest.fn();
   const updateOne = jest.fn().mockResolvedValue({ matchedCount: 1 });
+  const countDocuments = jest.fn().mockResolvedValue(0);
   return {
     findOneAndUpdate,
     findOne,
     updateOne,
+    countDocuments,
   };
 }
 
@@ -200,6 +202,50 @@ describe('PosthogPersonDeletionService', () => {
 
       await expect(service.processDue()).resolves.toBe(false);
       expect(model.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    // The unconfigured skip used to be entirely silent, which is the worst
+    // shape for a PDPA claim: erasure rows queue forever while every log stays
+    // clean, so "deletion removes the PostHog person" reads true and is not.
+    it('given missing credentials AND queued rows > then warns once, without consuming them', async () => {
+      const warn = jest
+        .spyOn(require('@nestjs/common').Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      delete process.env.POSTHOG_PERSONAL_API_KEY;
+      model.countDocuments.mockResolvedValue(3);
+
+      await expect(service.processDue()).resolves.toBe(false);
+      await expect(service.processDue()).resolves.toBe(false);
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toMatch(/3 PostHog person-deletion row/);
+      expect(warn.mock.calls[0][0]).toMatch(/POSTHOG_PERSONAL_API_KEY/);
+      // Preserved, not consumed: no lease, no attempts increment, so they still
+      // drain retroactively once the key is bound.
+      expect(model.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given missing credentials and an empty queue > then stays quiet', async () => {
+      const warn = jest
+        .spyOn(require('@nestjs/common').Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      delete process.env.POSTHOG_PERSONAL_API_KEY;
+      model.countDocuments.mockResolvedValue(0);
+
+      await expect(service.processDue()).resolves.toBe(false);
+
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    // An observability count must never be able to break the drain path.
+    it('given the pending-count query throws > then still returns false quietly', async () => {
+      jest
+        .spyOn(require('@nestjs/common').Logger.prototype, 'warn')
+        .mockImplementation(() => undefined);
+      delete process.env.POSTHOG_PERSONAL_API_KEY;
+      model.countDocuments.mockRejectedValue(new Error('mongo down'));
+
+      await expect(service.processDue()).resolves.toBe(false);
     });
 
     it('given no due row > then returns false', async () => {

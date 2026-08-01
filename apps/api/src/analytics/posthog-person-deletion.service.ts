@@ -129,6 +129,39 @@ export class PosthogPersonDeletionService {
     );
   }
 
+  /**
+   * The unconfigured skip in `processDue` used to be completely silent: with no
+   * `POSTHOG_PERSONAL_API_KEY` the drain returns before leasing, so erasure rows
+   * queue up forever and nothing says so. Failures are logged loudly, but "never
+   * even tried" produced no signal at all — the worst shape for a PDPA claim,
+   * because the assertion "deletion removes the PostHog person" stays false
+   * while every log stays clean.
+   *
+   * Rows are deliberately NOT consumed here (no lease, no `attempts` increment),
+   * so they still drain retroactively once the key is bound. This only makes the
+   * gap visible. Fires at most once per process so a 60s interval cannot spam.
+   */
+  private warnedMissingCredentials = false;
+
+  private async warnOnceIfWorkPending(): Promise<void> {
+    if (this.warnedMissingCredentials) return;
+    try {
+      const pending = await this.model.countDocuments({
+        status: { $in: ['pending', 'leased'] },
+      });
+      if (pending === 0) return;
+      this.warnedMissingCredentials = true;
+      this.logger.warn(
+        `${pending} PostHog person-deletion row(s) are queued but cannot drain: ` +
+          'POSTHOG_PERSONAL_API_KEY and/or POSTHOG_PROJECT_ID is unset on this ' +
+          'instance. Erased accounts still have a PostHog person until it is bound. ' +
+          'Rows are preserved and will drain once it is.',
+      );
+    } catch {
+      // Never let an observability count break the drain path.
+    }
+  }
+
   /** True once a distinct_id has reached ANY terminal deletion state. */
   async isSuppressed(distinctId: string): Promise<boolean> {
     const row = await this.model
@@ -164,7 +197,10 @@ export class PosthogPersonDeletionService {
 
     const apiKey = process.env.POSTHOG_PERSONAL_API_KEY;
     const projectId = process.env.POSTHOG_PROJECT_ID;
-    if (!apiKey || !projectId) return false;
+    if (!apiKey || !projectId) {
+      await this.warnOnceIfWorkPending();
+      return false;
+    }
 
     const leaseToken = randomUUID();
     const leased = await this.model.findOneAndUpdate(

@@ -205,9 +205,14 @@ The app requires login. Create a dedicated review account — full steps in
 ## 11. Legal URLs (verify they resolve)
 
 Hardcoded in the app: `gogocash.co/privacy-policy`, `gogocash.co/term-of-use`
-(singular!), `gogocash.co/terms-of-service`. The marketing site is a separate
-repo — click all three before submitting; a 404 in front of a reviewer is an
-instant rejection. The privacy policy URL also goes in the store listing.
+(singular!), `gogocash.co/terms-of-service`. **All three are served by this
+repo**, not a separate marketing site: the routes are `apps/app/app/
+privacy-policy.tsx`, `term-of-use.tsx` and `terms-of-service.tsx`, plus the
+server-side redirect in `apps/app/nginx.conf.template`. So a 404 here means the
+app-web deploy is stale or a route regressed — fix it in this repo, do not go
+looking for another one. Click all three before submitting; a 404 in front of a
+reviewer is an instant rejection. The privacy policy URL also goes in the store
+listing.
 
 **Agent receipt (2026-07-29):** `npm run store-release:agent-preflight:live`
 confirmed marketing + app-web legal routes and

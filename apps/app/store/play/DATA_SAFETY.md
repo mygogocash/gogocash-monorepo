@@ -112,6 +112,31 @@ privacy notice.
 
 ---
 
+## Evidence — where each answer comes from
+
+L4-01 AC1 (#1124) requires every answer to be traceable to a named file, not a
+recollection. Kept as a separate table on purpose: the answer rows above are
+**paste-ready** for the Play Console, and repo paths must not be pasted into it.
+
+Re-verify this table against the exact candidate AAB before submit — a flag flip
+changes the answers, not just the evidence.
+
+| Answer above | Source of truth | What it establishes |
+| --- | --- | --- |
+| Financial info collected, but **no exact amounts** reach analytics | `packages/analytics-schema/src/bands.ts` | `amountBand()` / `pointsBand()` bucket money and point totals into coarse ranges; non-finite or negative inputs collapse to `unknown` so a raw value cannot leak through an unexpected path |
+| Device or other IDs — **no raw resource ids** in analytics | `apps/app/src/analytics/endpointGroup.ts` | Path segments matching UUID / Mongo ObjectId / numeric / long-hex are replaced before an event is sent, and query strings are stripped |
+| Crash logs **No** | `apps/app/eas.json` (`SENTRY_DISABLE_AUTO_UPLOAD=true`, no `EXPO_PUBLIC_SENTRY_DSN` on any profile) · `apps/app/src/__tests__/store-launch-config-contract.test.ts` | The DSN is absent and its reappearance fails the suite, so no crash SDK transmits |
+| App interactions **only after consent** | `apps/app/src/analytics/createPostHogClient.native.ts` | The client is not constructed unless `analyticsConsentGranted === true`; denial yields the no-op client |
+| Installed apps **No** / `PACKAGE_USAGE_STATS` absent | `apps/app/plugins/withGototrackUsageAccess.js` · `apps/app/eas.json` (`EXPO_PUBLIC_ENABLE_GOTOTRACK=0`) | The config plugin force-removes the Usage Access permission and the special-use foreground service from the merged manifest |
+| No session recording on native | `apps/app/src/analytics/SessionReplayGate.native.tsx` | Native gate renders `null`; the RN SDK is constructed without any replay flag |
+
+⚠️ The installed-apps row is the one claim **no source file can fully close**:
+the strip happens at Gradle merge time, so the receipt is the merged
+`AndroidManifest.xml` extracted from the candidate AAB, not a passing test. See
+#1292 item 7.
+
+---
+
 ## GoGoTrack / closed-test reminder
 
 - First store binary and **alpha closed testing** (`production-closed` extends

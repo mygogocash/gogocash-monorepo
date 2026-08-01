@@ -24,10 +24,13 @@ eas build --platform android --profile production
 eas submit --platform android --profile production --id <BUILD_ID>
 ```
 
-`submit.production.ios` intentionally has no `ascAppId` in source. Configure the
-real numeric App Store Connect app through EAS credentials; never commit a fake
-identifier. `assetlinks.json` intentionally remains empty until the real Play
-App Signing SHA-256 is available.
+`submit.production.ios.ascAppId` holds the **real numeric** App Store Connect
+app id in source (committed in #1261). It identifies a public listing, so it is
+not a credential. Never replace it with a placeholder — a shaped one passes a
+presence check and fails only at submit;
+`store-launch-config-contract.test.ts` fails the suite on anything non-numeric.
+`assetlinks.json` intentionally remains empty until the real Play App Signing
+SHA-256 is available.
 
 ## Agent-checkable gates (no founder console)
 

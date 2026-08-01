@@ -36,5 +36,26 @@ username. Nightly job: `PERSON_PROFILE_SYNC_ENABLED` + legacy cron gate, 05:00.
 
 ## Residual exposure
 
-PDPA Mongo purge does not yet delete the PostHog person (D14) — needs personal
-API key + admin API call as a dedicated ticket.
+**D14 — PostHog person deletion is built, but unproven in production.**
+
+The code half is done, not pending: `PosthogPersonDeletionService`
+(`apps/api/src/analytics/posthog-person-deletion.service.ts`) is a durable
+Mongo-backed queue, and `UserService.purgeDueAccountDeletions` enqueues a row
+right after the Mongo anonymize commits. The drain calls PostHog's
+`persons/bulk_delete/`, polls `deletion_status/`, then writes a suppression
+tombstone. Do not re-implement it.
+
+What is still open is **operational**, and it is the whole exposure:
+
+1. `POSTHOG_PERSONAL_API_KEY` must be bound on the API service. Without it (or
+   `POSTHOG_PROJECT_ID`) `processDue` returns before leasing, so erasure rows
+   queue indefinitely and the PostHog person survives. Rows are preserved and
+   drain retroactively once the key is bound — nothing is lost, but nothing is
+   deleted either. The service now logs a one-shot warning naming the pending
+   count so this state is visible instead of silent.
+2. No live receipt exists yet: query PostHog for a purged `distinct_id`
+   **after** a real erasure and confirm it is gone.
+
+Delete this section only once (2) has been produced — a bound key is not proof
+that the vendor call succeeded. Historical person-property cleanup is a
+separate, unrelated task: `docs/posthog-person-property-purge.md`.
