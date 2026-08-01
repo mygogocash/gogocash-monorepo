@@ -226,8 +226,10 @@ export class GA4MeasurementProtocolDestination {
   async flush(): Promise<void> {
     this.drain();
     // `post` resolves on every path, so this settles rather than rejecting. The
-    // drain above is what populates `inFlight`, hence the ordering.
-    await Promise.all([...this.inFlight]);
+    // drain above is what populates `inFlight`, hence the ordering. `Promise.all`
+    // materializes the set synchronously, so the later `finally` deletions cannot
+    // race this.
+    await Promise.all(this.inFlight);
   }
 
   private enqueue(clientId: string, userId: string, event: Ga4Event): void {
@@ -266,7 +268,9 @@ export class GA4MeasurementProtocolDestination {
   }
 
   private drain(): void {
-    for (const key of [...this.buffer.keys()]) {
+    // Snapshot the keys first — `takeBatch` deletes from the buffer as it goes.
+    const keys = Array.from(this.buffer.keys());
+    for (const key of keys) {
       this.takeBatch(key);
     }
     // Nothing left to flush, so a timer still armed would only wake to no-op.
