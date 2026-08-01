@@ -12,7 +12,10 @@ type WalletRevealOverlayProps = {
 /**
  * Brand-green circle that expands from the Wallet FAB to cover the screen.
  * Scale and opacity only, so the caller's Animated.timing can use the native
- * driver. `pointerEvents="none"` keeps it from eating the tap that started it.
+ * driver. `style.pointerEvents: "none"` (styles.circle below) keeps it from
+ * eating the tap that started it — react-native-web 0.21 deprecates the
+ * `pointerEvents` PROP in favor of the style property, and RN 0.85 supports
+ * `style.pointerEvents` on both web and native.
  */
 export function WalletRevealOverlay({
   origin,
@@ -37,7 +40,6 @@ export function WalletRevealOverlay({
   return (
     <Animated.View
       testID="wallet-reveal-circle"
-      pointerEvents="none"
       style={[
         styles.circle,
         {
@@ -58,5 +60,8 @@ const styles = StyleSheet.create({
   circle: {
     position: "absolute",
     zIndex: 100,
+    // In style (not the deprecated prop): non-interactive on web/native so
+    // the circle never eats the tap that started it.
+    pointerEvents: "none",
   },
 });

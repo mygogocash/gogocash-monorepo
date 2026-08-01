@@ -279,6 +279,25 @@ describe("WalletRevealOverlay", () => {
     expect(queryByTestId("wallet-reveal-circle")).not.toBeNull();
   });
 
+  it("given active with an origin > then the circle is transparent to touches via style.pointerEvents, not the deprecated prop", () => {
+    // Regression test for the web-style-deprecation-parity guard: the circle
+    // sits above the bottom nav, so if it ever captured touches it would
+    // swallow the very tap that started the reveal. Asserting on the resolved
+    // style (not the JSX prop) fails if `pointerEvents: "none"` is ever
+    // dropped from styles.circle, and fails just as loudly if it comes back
+    // as the deprecated `pointerEvents=` prop instead.
+    const { getByTestId } = render(
+      <WalletRevealOverlay
+        origin={{ x: 10, y: 20 }}
+        progress={new Animated.Value(0)}
+        active
+      />,
+    );
+
+    const circle = getByTestId("wallet-reveal-circle");
+    expect(getComputedStyle(circle).pointerEvents).toBe("none");
+  });
+
   it("given active without an origin > then renders nothing", () => {
     const { queryByTestId } = render(
       <WalletRevealOverlay
