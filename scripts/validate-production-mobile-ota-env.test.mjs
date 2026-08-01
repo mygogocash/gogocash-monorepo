@@ -22,6 +22,7 @@ function validEnv(overrides = {}) {
     EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: "gogocash-7518f.firebaseapp.com",
     EXPO_PUBLIC_FIREBASE_PROJECT_ID: "gogocash-7518f",
     EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
+    EXPO_PUBLIC_GOLINK_COMING_SOON: "0",
     EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID:
       "production-ios.apps.googleusercontent.com",
     EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID:
@@ -154,6 +155,24 @@ test("production OTA preflight > rejects shaped staging identities", () => {
         readAppConfig: () => validAppConfig(env),
       }),
     /EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID must match the approved production identity/,
+  );
+});
+
+test("production OTA preflight > rejects an OTA that would re-hide launched GoGoLink", () => {
+  // GoLink fails CLOSED: anything other than the literal "0" renders the
+  // surface as coming-soon. The flag lives in eas.json build env (native
+  // builds) but the OTA plane reads the EAS environment, so an omission here
+  // silently un-ships a launched feature on every publish. Missing must fail.
+  const env = validEnv();
+  delete env.EXPO_PUBLIC_GOLINK_COMING_SOON;
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    /EXPO_PUBLIC_GOLINK_COMING_SOON/,
   );
 });
 

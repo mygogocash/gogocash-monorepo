@@ -17,6 +17,11 @@ const EXPECTED_VALUES = Object.freeze({
   EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: "gogocash-7518f.firebaseapp.com",
   EXPO_PUBLIC_FIREBASE_PROJECT_ID: "gogocash-7518f",
   EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
+  // GoLink is LAUNCHED, and its flag fails CLOSED — anything but the literal
+  // "0" renders the surface coming-soon. eas.json pins it for native builds,
+  // but OTA publishes read this environment instead, so an omission here
+  // silently un-ships the feature on every update. Pinned so it cannot.
+  EXPO_PUBLIC_GOLINK_COMING_SOON: "0",
   EXPO_PUBLIC_POSTHOG_HOST: "https://us.i.posthog.com",
 });
 
