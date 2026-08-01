@@ -113,6 +113,17 @@ deploying this mode:
 Without that console registration Google returns `redirect_uri_mismatch` before
 Firebase can complete the handoff.
 
+This is enforced, not just documented — the rewrite shipped ahead of its console
+entry once and blocked production Google sign-in outright (2026-08-01).
+`npm run verify:oauth-redirects` replays the real browser handoff against
+Google and gates **production**; staging and preview report as warnings until
+their URIs are registered, then flip the gate with
+`npm run verify:oauth-redirects:all`. A `*.firebaseapp.com` control host is
+probed first, so a red result means the console entry is missing rather than
+the probe being broken. `scripts/verify-firebase-oauth-redirects.test.mjs`
+additionally fails whenever `SAME_ORIGIN_FIREBASE_AUTH_HOSTS` gains a host the
+preflight does not cover.
+
 ### Ops — Firebase / Google API key HTTP referrers
 
 Customer session is a **localStorage JWT**, not cookies. SameSite is irrelevant
