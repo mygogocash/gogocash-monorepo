@@ -11,10 +11,19 @@ const animatedMocks = vi.hoisted(() => {
   }
 
   class MockCompositeAnimation {
+    private callback?: () => void;
+
     start(callback?: () => void) {
+      this.callback = callback;
       if (callback) setTimeout(callback, 0);
     }
-    stop() {}
+
+    stop() {
+      // Match real Animated.timing().stop() semantics: invoke callback
+      if (this.callback) {
+        this.callback();
+      }
+    }
   }
 
   return { MockAnimatedValue, MockCompositeAnimation };
@@ -75,5 +84,42 @@ describe("useWalletReveal", () => {
 
     expect(result.current.active).toBe(true);
     expect(result.current.origin).toEqual({ x: 187, y: 700 });
+  });
+
+  it("given motion is allowed > then progress value is initialized and animation would start", () => {
+    reducedMotion.value = false;
+    const onNavigate = vi.fn();
+    const { result } = renderHook(() => useWalletReveal());
+
+    act(() => {
+      result.current.start({ x: 100, y: 200 }, onNavigate);
+    });
+
+    // Verify active state and origin are set (animation START side effects)
+    expect(result.current.active).toBe(true);
+    expect(result.current.origin).toEqual({ x: 100, y: 200 });
+    // Progress value is created and set to 0 to start animation
+    expect(result.current.progress.getValue()).toBe(0);
+  });
+
+  it("given unmount during animation > then cleanup runs without error", () => {
+    reducedMotion.value = false;
+    const onNavigate = vi.fn();
+    const { result, unmount } = renderHook(() => useWalletReveal());
+
+    act(() => {
+      result.current.start({ x: 100, y: 200 }, onNavigate);
+    });
+
+    expect(result.current.active).toBe(true);
+
+    // Unmount triggers the cleanup function in useEffect
+    // The cleanup calls animation.current.stop() which now properly invokes the callback
+    // This should not throw an error
+    expect(() => {
+      act(() => {
+        unmount();
+      });
+    }).not.toThrow();
   });
 });

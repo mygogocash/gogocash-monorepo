@@ -21,7 +21,7 @@ export function useWalletReveal(): WalletReveal {
   const progress = useRef(new Animated.Value(0)).current;
   const [origin, setOrigin] = useState<RevealOrigin | null>(null);
   const [active, setActive] = useState(false);
-  const animation = useRef<any>(null);
+  const animation = useRef<Animated.CompositeAnimation | null>(null);
 
   useEffect(() => {
     return () => {
