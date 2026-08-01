@@ -72,6 +72,30 @@ function safeRetryAfterSeconds(value: unknown): number | undefined {
   return Math.min(Math.ceil(value), 60 * 60);
 }
 
+/**
+ * Which limiter dimension refused a 429 (#1284), e.g. `principal`,
+ * `client`, `client-fallback:edge-unverified`.
+ *
+ * RateLimitGuard emits this and `ApiError`/`SAFE_RATE_LIMIT_BUCKET_PATTERN` in
+ * the customer app already parse it, but this filter rebuilds the envelope from
+ * an allowlist — so until it passed through here the value was destroyed in
+ * transit and `ApiError.bucket` was unreachable in production. That made
+ * `affiliate_mint_fallback:rate_limited:self` undecidable: a per-member cap and
+ * a shared-budget defect have opposite remedies and looked identical.
+ *
+ * Kept to the same closed shape the client re-validates: lowercase label, one
+ * optional `:suffix`, bounded length. The guard's labels are server-authored, so
+ * this is a shape gate against a future caller putting something unbounded or
+ * identifying (a key, a hash, an IP) behind the same field name.
+ */
+const SAFE_RATE_LIMIT_BUCKET = /^[a-z][a-z-]{0,31}(:[a-z][a-z-]{0,31})?$/;
+
+function safeRateLimitBucket(value: unknown): string | undefined {
+  return typeof value === 'string' && SAFE_RATE_LIMIT_BUCKET.test(value)
+    ? value
+    : undefined;
+}
+
 @Catch()
 export class SanitisedExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(SanitisedExceptionFilter.name);
@@ -122,12 +146,16 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
             (body as { retry_after_seconds?: unknown }).retry_after_seconds,
           )
         : undefined;
+      const bucket = RATE_LIMIT_ERROR_CODES.has(code)
+        ? safeRateLimitBucket((body as { bucket?: unknown }).bucket)
+        : undefined;
       return {
         code,
         ...(referenceCounts ? { reference_counts: referenceCounts } : {}),
         ...(retryAfterSeconds
           ? { retry_after_seconds: retryAfterSeconds }
           : {}),
+        ...(bucket ? { bucket } : {}),
       };
     })();
 

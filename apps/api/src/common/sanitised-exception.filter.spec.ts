@@ -120,14 +120,20 @@ describe('SanitisedExceptionFilter', () => {
     expect(body.retry_after_seconds).toBeUndefined();
   });
 
-  it('given a rate-limit response > then surfaces a stable code and positive integer retry metadata only', () => {
+  // #1284: the limiter dimension must SURVIVE this filter. RateLimitGuard emits
+  // `bucket` and the customer app already parses it into ApiError, but this
+  // filter rebuilds the envelope from an allowlist — so while `bucket` was
+  // dropped here the whole chain was dead in production and
+  // `affiliate_mint_fallback:rate_limited:self` stayed undecidable (a per-member
+  // cap and a shared-budget defect have opposite remedies).
+  it('given a rate-limit response > then surfaces the code, integer retry metadata, and the limiter bucket', () => {
     const { status, body } = invoke(
       new HttpException(
         {
           code: 'RATE_LIMITED',
           message: 'Too many requests.',
           retry_after_seconds: 12.4,
-          bucket: 'edge-unverified',
+          bucket: 'client-fallback:edge-unverified',
         },
         429,
       ),
@@ -136,6 +142,45 @@ describe('SanitisedExceptionFilter', () => {
     expect(status).toBe(429);
     expect(body.code).toBe('RATE_LIMITED');
     expect(body.retry_after_seconds).toBe(13);
+    expect((body as Record<string, unknown>).bucket).toBe(
+      'client-fallback:edge-unverified',
+    );
+  });
+
+  // The passthrough is a shape gate, not a hole: anything that could carry a
+  // key, hash, IP, or unbounded text behind the same field name is dropped.
+  it.each([
+    [
+      'a bucket key with an identifying suffix',
+      '/involve/create-affiliate::client:10.0.0.1',
+    ],
+    ['a principal hash', 'principal:9f2c1ab34de5f6a7b8c9d0e1'],
+    ['an unbounded label', 'a'.repeat(200)],
+    ['a non-string', 42],
+  ])('given %s in the bucket field > then drops it', (_label, bucket) => {
+    const { body } = invoke(
+      new HttpException(
+        { code: 'RATE_LIMITED', message: 'Too many requests.', bucket },
+        429,
+      ),
+    );
+
+    expect(body.code).toBe('RATE_LIMITED');
+    expect((body as Record<string, unknown>).bucket).toBeUndefined();
+  });
+
+  // Scoped to rate-limit codes, exactly like retry_after_seconds — an unrelated
+  // allowlisted error must not gain a new passthrough field.
+  it('given a non-rate-limit code carrying a bucket > then drops it', () => {
+    const { body } = invoke(
+      new ConflictException({
+        code: 'WITHDRAW_METHOD_DUPLICATE',
+        message: 'This payout method is already saved.',
+        bucket: 'principal',
+      }),
+    );
+
+    expect(body.code).toBe('WITHDRAW_METHOD_DUPLICATE');
     expect((body as Record<string, unknown>).bucket).toBeUndefined();
   });
 
