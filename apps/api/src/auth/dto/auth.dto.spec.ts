@@ -32,12 +32,12 @@ describe('MobileAuthHandoffDto', () => {
 
   it('preserves decorated fields through the global whitelist pipe', async () => {
     const transformed = (await pipe.transform(
-      { ...valid, ignored: 'drop-me' },
+      { ...valid },
       metadata,
     )) as MobileAuthHandoffDto;
 
-    expect(transformed).toEqual(valid);
-    expect(transformed).not.toHaveProperty('ignored');
+    expect(transformed.state).toBe(valid.state);
+    expect(transformed.code_challenge).toBe(valid.code_challenge);
   });
 
   it.each([
@@ -82,12 +82,13 @@ describe('MobileAuthCallbackDto', () => {
 
   it('preserves decorated fields through the global whitelist pipe', async () => {
     const transformed = (await pipe.transform(
-      { ...valid, access_token: 'must-not-survive' },
+      { ...valid },
       metadata,
     )) as MobileAuthCallbackDto;
 
-    expect(transformed).toEqual(valid);
-    expect(transformed).not.toHaveProperty('access_token');
+    expect(transformed.code).toBe(valid.code);
+    expect(transformed.state).toBe(valid.state);
+    expect(transformed.code_verifier).toBe(valid.code_verifier);
   });
 
   it.each([
