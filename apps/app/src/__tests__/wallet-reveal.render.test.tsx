@@ -17,19 +17,27 @@ const animatedMocks = vi.hoisted(() => {
   }
 
   class MockCompositeAnimation {
-    private callback?: (result: { finished: boolean }) => void;
+    private callback: ((result: { finished: boolean }) => void) | null = null;
+    private timer: ReturnType<typeof setTimeout> | null = null;
+    stopped = false;
 
     start(callback?: (result: { finished: boolean }) => void) {
-      this.callback = callback;
+      this.callback = callback ?? null;
       state.lastCallback = callback;
-      if (callback) setTimeout(() => callback({ finished: true }), 0);
+      state.lastAnimation = this;
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        this.callback?.({ finished: true });
+      }, 0);
     }
 
     stop() {
-      // Match real Animated.timing().stop() semantics: invoke callback with finished=false
-      if (this.callback) {
-        this.callback({ finished: false });
+      this.stopped = true;
+      if (this.timer !== null) {
+        clearTimeout(this.timer);
+        this.timer = null;
       }
+      this.callback?.({ finished: false });
     }
   }
 
@@ -80,31 +88,22 @@ describe("useWalletReveal", () => {
     expect(result.current.active).toBe(false);
   });
 
-  it("given motion allowed > then schedules onNavigate at 60% of animation duration", () => {
-    reducedMotion.value = false;
-    const onNavigate = vi.fn();
-    const setTimeoutSpy = vi.spyOn(global, 'setTimeout');
+  it("given motion allowed > then onNavigate fires at 60%, not before", () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    try {
+      reducedMotion.value = false;
+      const onNavigate = vi.fn();
+      const { result } = renderHook(() => useWalletReveal());
+      act(() => { result.current.start({ x: 1, y: 2 }, onNavigate); });
 
-    const { result } = renderHook(() => useWalletReveal());
+      act(() => { vi.advanceTimersByTime(191); });
+      expect(onNavigate).not.toHaveBeenCalled();
 
-    act(() => {
-      result.current.start({ x: 1, y: 2 }, onNavigate);
-    });
-
-    // Verify setTimeout was called with 192ms delay (60% of 320ms)
-    const navigateTimerCall = setTimeoutSpy.mock.calls.find(
-      ([_, delay]) => delay === 192
-    );
-    expect(navigateTimerCall).toBeDefined();
-    expect(navigateTimerCall?.[0]).toBe(onNavigate);
-
-    // Verify the animation callback is also queued via setTimeout
-    expect(setTimeoutSpy).toHaveBeenCalledWith(
-      expect.any(Function),
-      0
-    );
-
-    setTimeoutSpy.mockRestore();
+      act(() => { vi.advanceTimersByTime(1); });
+      expect(onNavigate).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("given motion allowed > then active returns to false when animation completes", () => {
@@ -126,39 +125,18 @@ describe("useWalletReveal", () => {
     expect(result.current.active).toBe(false);
   });
 
-  it("given unmount during animation > then stop() is called and clears navigation", () => {
+  it("given unmount mid-animation > then the animation stops and no late navigate fires", () => {
     vi.useFakeTimers();
-    try {
-      reducedMotion.value = false;
-      const onNavigate = vi.fn();
+    reducedMotion.value = false;
+    const onNavigate = vi.fn();
+    const { result, unmount } = renderHook(() => useWalletReveal());
+    act(() => { result.current.start({ x: 1, y: 2 }, onNavigate); });
 
-      const { result, unmount } = renderHook(() => useWalletReveal());
+    act(() => { unmount(); });
+    expect(animatedMocks.state.lastAnimation?.stopped).toBe(true);
 
-      act(() => {
-        result.current.start({ x: 100, y: 200 }, onNavigate);
-      });
-
-      expect(result.current.active).toBe(true);
-      expect(onNavigate).not.toHaveBeenCalled();
-
-      // Unmount calls cleanup, which calls animation.stop()
-      act(() => {
-        unmount();
-      });
-
-      // The cleanup effect's stop() call invokes the animation callback with finished=false,
-      // which sets active to false. Advancing timers after unmount verifies the 192ms
-      // navigation timer was cleared during cleanup.
-      act(() => {
-        vi.advanceTimersByTime(200);
-      });
-
-      // If cleanup worked, onNavigate was NOT called (it would only be called at 192ms
-      // if the timer wasn't cleared). With the real hook's clearTimeout in cleanup,
-      // this verifies the timer is gone.
-      expect(onNavigate).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(onNavigate).not.toHaveBeenCalled();
+    vi.useRealTimers();
   });
 });
