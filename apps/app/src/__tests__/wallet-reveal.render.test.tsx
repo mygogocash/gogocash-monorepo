@@ -1,6 +1,8 @@
 import { act, render, renderHook } from "@testing-library/react";
-import { Animated } from "react-native";
+import { Animated, Dimensions } from "react-native";
 import { describe, expect, it, vi } from "vitest";
+
+import { lightColors } from "@mobile/theme/colorPalettes";
 
 const reducedMotion = vi.hoisted(() => ({ value: false }));
 
@@ -201,4 +203,80 @@ describe("WalletRevealOverlay", () => {
 
     expect(queryByTestId("wallet-reveal-circle")).toBeNull();
   });
+
+  it("given an origin and a fixed window size > then the circle's geometry and colour match the formula", () => {
+    // Fixed window size so the expected radius is deterministic rather than
+    // depending on happy-dom's default viewport.
+    const dimensionsSpy = vi
+      .spyOn(Dimensions, "get")
+      .mockReturnValue({ width: 400, height: 800, scale: 1, fontScale: 1 });
+
+    try {
+      const { getByTestId } = render(
+        <WalletRevealOverlay
+          origin={{ x: 100, y: 200 }}
+          progress={new Animated.Value(0)}
+          active
+        />,
+      );
+
+      const circle = getByTestId("wallet-reveal-circle");
+      const style = getComputedStyle(circle);
+      const expectedRadius = Math.ceil(Math.sqrt(400 * 400 + 800 * 800));
+
+      expect(style.width).toBe(`${expectedRadius * 2}px`);
+      expect(style.height).toBe(`${expectedRadius * 2}px`);
+      expect(style.borderRadius).toBe(`${expectedRadius}px`);
+      expect(style.left).toBe(`${100 - expectedRadius}px`);
+      expect(style.top).toBe(`${200 - expectedRadius}px`);
+      expect(style.backgroundColor).toBe(hexToRgb(lightColors.primaryDark));
+    } finally {
+      dimensionsSpy.mockRestore();
+    }
+  });
+
+  it("given a progress value > then interpolate is called with the reveal's range and its result becomes the circle's scale", () => {
+    // A value real interpolation could never coincidentally produce (default
+    // progress is 0, which would legitimately interpolate to 0), so finding
+    // it in the rendered style proves the spy's return value reached the DOM
+    // rather than some other, coincidentally-matching number.
+    const SENTINEL_SCALE = 7.75;
+    const progress = new Animated.Value(0);
+    const interpolateSpy = vi
+      .spyOn(progress, "interpolate")
+      // The mocked MockAnimatedValue#interpolate returns a plain number at
+      // runtime; the real Animated.Value#interpolate types return an
+      // AnimatedInterpolation, so the sentinel needs a type-only cast here.
+      .mockReturnValue(
+        SENTINEL_SCALE as unknown as Animated.AnimatedInterpolation<number>,
+      );
+
+    const { getByTestId } = render(
+      <WalletRevealOverlay
+        origin={{ x: 10, y: 20 }}
+        progress={progress}
+        active
+      />,
+    );
+
+    expect(interpolateSpy).toHaveBeenCalledWith({
+      inputRange: [0, 1],
+      outputRange: [0, 1],
+    });
+
+    const circle = getByTestId("wallet-reveal-circle");
+    const transform = getComputedStyle(circle).transform;
+    expect(transform).toBe(`scale(${SENTINEL_SCALE})`);
+  });
 });
+
+function hexToRgb(hex: string): string {
+  const [, r, g, b] =
+    /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex) ?? [];
+  if (!r || !g || !b) {
+    throw new Error(`hexToRgb: not a #rrggbb hex colour: ${hex}`);
+  }
+  // happy-dom's computed-style serializer renders backgroundColor as rgba
+  // with an explicit two-decimal alpha, even for fully opaque colours.
+  return `rgba(${parseInt(r, 16)}, ${parseInt(g, 16)}, ${parseInt(b, 16)}, 1.00)`;
+}
