@@ -10,7 +10,8 @@
 //   #25 ws       >= 8.0.0, < 8.20.1  (GHSA-58qx-3vcg-4xpx)
 //   #39 js-yaml  >= 4.0.0, < 4.3.0   (merge-key quadratic CPU, dev scope)
 //   #68 js-yaml  >= 5.0.0, <= 5.2.1  (flow-collection exponential parse)
-//   #69 brace-expansion vulnerable family floors (multiple expansion DoS advisories)
+//   #73/#74 brace-expansion < 1.1.17 / 2.1.3 (GHSA-mh99-v99m-4gvg)
+//   npm audit uuid < 11.1.1 (GHSA-w5hq-g745-h8pq)
 //   #43 sharp    < 0.35.0             (libvips CVE-2026-33327/33328/35590/35591)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -263,15 +264,15 @@ test("lockfile > js-yaml > no 5.x copy in the vulnerable 5.0.0–5.2.1 range (De
 test("lockfile > brace-expansion > every API line is on its patched floor", () => {
   const stale = lockEntriesFor("brace-expansion").filter(({ version }) => {
     const [major] = parseVersion(version);
-    if (major === 1) return compareVersions(version, "1.1.16") < 0;
-    if (major === 2) return compareVersions(version, "2.1.2") < 0;
+    if (major === 1) return compareVersions(version, "1.1.17") < 0;
+    if (major === 2) return compareVersions(version, "2.1.3") < 0;
     if (major === 5) return compareVersions(version, "5.0.8") < 0;
     return major === 3 || major === 4;
   });
   assert.deepEqual(
     stale,
     [],
-    "brace-expansion is below a compatible patched floor — preserve the 1.1.16 / 2.1.2 / 5.0.8 family pins",
+    "brace-expansion is below a compatible patched floor — preserve the 1.1.17 / 2.1.3 / 5.0.8 family pins",
   );
 });
 
@@ -288,11 +289,42 @@ test("manifest > brace-expansion > never force one incompatible major globally",
       v5: manifest.overrides?.["brace-expansion@>=5 <6"],
     },
     {
-      v1: "1.1.16",
-      v2: "2.1.2",
+      v1: "1.1.17",
+      v2: "2.1.3",
       v5: "5.0.8",
     },
     "brace-expansion security floors must stay within each minimatch generation's compatible API line",
+  );
+});
+
+test("lockfile > uuid > every copy is >= 11.1.1", () => {
+  const stale = lockEntriesFor("uuid").filter(
+    ({ version }) => compareVersions(version, "11.1.1") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "uuid below 11.1.1 has an unchecked output-buffer write in v3/v5/v6",
+  );
+});
+
+test("manifest > uuid > vulnerable legacy parents use narrow compatible overrides", () => {
+  assert.equal(
+    Object.hasOwn(manifest.overrides ?? {}, "uuid"),
+    false,
+    "scope uuid upgrades to the audited legacy parents instead of forcing every future consumer",
+  );
+  assert.deepEqual(
+    {
+      gaxios: manifest.overrides?.["gaxios@6.7.1"]?.uuid,
+      teenyRequest: manifest.overrides?.["teeny-request@9.0.0"]?.uuid,
+      xcode: manifest.overrides?.["xcode@3.0.1"]?.uuid,
+    },
+    {
+      gaxios: "11.1.1",
+      teenyRequest: "11.1.1",
+      xcode: "11.1.1",
+    },
   );
 });
 

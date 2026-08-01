@@ -1,12 +1,1 @@
-vulnerabilities:
-  - id: CVE-2026-14257
-    purls:
-      - "pkg:npm/brace-expansion@2.1.2"
-    expired_at: 2026-08-27
-    statement: >-
-      Security/CTO temporary exception shared by source and immutable image
-      scans. The affected copies are nested under build, test, Firebase,
-      Google SDK, and cleanup tooling; application runtime does not call brace
-      expansion on user-controlled input. Current upstream parents still
-      require minimatch versions that resolve to 2.1.2. Remove this exception
-      when those parents adopt a patched compatible release.
+vulnerabilities: []

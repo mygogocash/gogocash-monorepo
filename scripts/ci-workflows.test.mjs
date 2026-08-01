@@ -6,7 +6,6 @@
 // guard that keeps .depot/workflows lean, Depot-sized, secret-safe, and the
 // sole active scheduler. Wired into .githooks/pre-push. Zero npm deps.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -633,23 +632,15 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
   }
 });
 
-test('Trivy has one exact, expiring no-fix exception', () => {
+test('Trivy has no vulnerability exceptions', () => {
   assert.ok(exists(TRIVY_EXCEPTIONS), 'Trivy exception policy must be reviewable');
   const policy = read(TRIVY_EXCEPTIONS);
-  assert.equal(
-    createHash('sha256').update(policy).digest('hex'),
-    'a4431296a6386b3d8c8a3064286b238d57758ce309b54b8bc05451d1de067a6f',
-    'Trivy exception policy changed; review the risk, scope, and expiry before updating this digest',
-  );
-  assert.match(policy, /id:\s*CVE-2026-14257/);
+  assert.match(policy, /^vulnerabilities:\s*\[\]\s*$/m);
   assert.doesNotMatch(policy, /paths:/, 'exception scope must be stable across source and image targets');
-  assert.match(policy, /purls:\s*\n\s*-\s*["']?pkg:npm\/brace-expansion@2\.1\.2["']?/);
-  assert.match(policy, /expired_at:\s*2026-08-27/);
-  assert.match(policy, /statement:\s*>-/);
   assert.equal(
     (policy.match(/^\s*-\s+id:/gm) ?? []).length,
-    1,
-    'adding another Trivy exception requires an explicit contract change',
+    0,
+    'adding a Trivy exception requires an explicit contract change',
   );
 });
 
