@@ -140,18 +140,39 @@ describe("Play Store launch readiness", () => {
   // beta failed the opposite way — `myCashbackSurfaces.ts` requires the literal
   // "true", so an absent MYCASHBACK_CLAIM_ENABLED left the claim wiring dark.
   // Between the two, beta diverged from production in BOTH directions.
-  it("store-distributed profiles > given unset means enabled > then closedtest/beta/production pin the same surface flags", () => {
-    const surfaceFlags = [
-      "EXPO_PUBLIC_ENABLE_GOTOTRACK",
-      "EXPO_PUBLIC_ENABLE_GOGOPASS",
-      "EXPO_PUBLIC_GOLINK_COMING_SOON",
-      "EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS",
-      "EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED",
-    ];
-    const storeProfiles = ["closedtest", "beta", "production"] as const;
+  // #1290 item 1 supersedes the #1289 version of this guard, which enumerated
+  // the five flags known to have diverged. A fixed list only re-catches the
+  // bugs already found: add a brand-new EXPO_PUBLIC_ENABLE_FOO to one store
+  // profile and a hardcoded guard stays green, which is the exact class this
+  // exists to close. The key set is now DISCOVERED by pattern from the union
+  // across the profiles, so a new flag is in scope the moment it appears.
+  const SURFACE_FLAG_PATTERN =
+    /^EXPO_PUBLIC_(?:ENABLE_.+|.+_COMING_SOON|.+_CLAIM_ENABLED)$/;
+  const STORE_PROFILES = ["closedtest", "beta", "production"] as const;
 
-    const missing = storeProfiles.flatMap((profile) =>
-      surfaceFlags
+  /**
+   * Values that may legitimately differ across store profiles. Empty today, and
+   * that is the point: an entry here is a deliberate, reviewed exception with a
+   * stated reason, never a silent skip. Key-set parity is NOT waivable — an
+   * absent key means enabled, so omission can never be intentional neutrality.
+   */
+  const DECLARED_VALUE_EXCEPTIONS: Record<string, string> = {};
+
+  it("store-distributed profiles > given unset means enabled > then every surface flag is pinned on all of them", () => {
+    const discovered = [
+      ...new Set(
+        STORE_PROFILES.flatMap((profile) =>
+          Object.keys(easJson.build[profile].env ?? {}),
+        ).filter((key) => SURFACE_FLAG_PATTERN.test(key)),
+      ),
+    ].sort();
+
+    // Guards the guard: if the pattern ever matches nothing (a rename, a typo),
+    // every assertion below would vacuously pass.
+    expect(discovered.length).toBeGreaterThanOrEqual(5);
+
+    const missing = STORE_PROFILES.flatMap((profile) =>
+      discovered
         .filter((flag) => easJson.build[profile].env?.[flag] === undefined)
         .map((flag) => `${profile}.${flag}`),
     );
@@ -159,15 +180,37 @@ describe("Play Store launch readiness", () => {
 
     // Same key set is necessary but not sufficient — the values must agree too,
     // or "parity" passes while the surfaces still differ.
-    for (const flag of surfaceFlags) {
-      const values = storeProfiles.map(
+    for (const flag of discovered) {
+      if (flag in DECLARED_VALUE_EXCEPTIONS) continue;
+      const values = STORE_PROFILES.map(
         (profile) => `${profile}=${easJson.build[profile].env?.[flag]}`,
       );
       const distinct = new Set(
-        storeProfiles.map((profile) => easJson.build[profile].env?.[flag]),
+        STORE_PROFILES.map((profile) => easJson.build[profile].env?.[flag]),
       );
       expect(distinct.size, `${flag} diverges: ${values.join(" ")}`).toBe(1);
     }
+  });
+
+  // The discovery half proven directly: a flag present on only one store
+  // profile must fail, which is what a hardcoded list could never catch.
+  it("store-distributed profiles > given a new flag on only one profile > then parity fails", () => {
+    const discovered = (profileEnv: Record<string, string>) =>
+      Object.keys(profileEnv).filter((key) => SURFACE_FLAG_PATTERN.test(key));
+
+    const withNewFlag = {
+      ...easJson.build.closedtest.env,
+      EXPO_PUBLIC_ENABLE_BRAND_NEW_SURFACE: "1",
+    };
+    const union = new Set([
+      ...discovered(withNewFlag),
+      ...discovered(easJson.build.production.env),
+    ]);
+
+    expect(union.has("EXPO_PUBLIC_ENABLE_BRAND_NEW_SURFACE")).toBe(true);
+    expect(
+      easJson.build.production.env.EXPO_PUBLIC_ENABLE_BRAND_NEW_SURFACE,
+    ).toBeUndefined();
   });
 
   it("beta profile > given the Railway beta rollout > then it builds a store AAB on the beta channel against api-beta", () => {

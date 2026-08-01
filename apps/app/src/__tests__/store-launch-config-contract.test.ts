@@ -10,6 +10,30 @@ const placeholderPattern =
   /(?:REPLACE_WITH|SET_VIA|CHANGE_ME|YOUR_[A-Z0-9_]+_HERE)/i;
 const sha256FingerprintPattern = /^[0-9A-F]{2}(?::[0-9A-F]{2}){31}$/i;
 
+/**
+ * The only build profiles allowed to target `api.gogocash.co` /
+ * `app.gogocash.co` or the Play `production` track.
+ *
+ * An allowlist, not a channel test: a new profile is guilty until named here,
+ * so "add a profile and point it at prod" fails closed. `production-closed`
+ * belongs because it `extends` production on purpose — the dogfood binary is
+ * meant to hit production data paths; only its Play track differs.
+ */
+const PRODUCTION_LANE_PROFILES = new Set(["production", "production-closed"]);
+
+/**
+ * Expected Play track per submit entry. Every one of these is correct in
+ * `eas.json` today and none was pinned, so any could have been retargeted
+ * silently — including flipping a closed track to public.
+ */
+const EXPECTED_SUBMIT_TRACKS: Record<string, string> = {
+  preview: "internal",
+  closedtest: "GoGoCash Alpha",
+  beta: "GoGoCash Alpha",
+  production: "production",
+  "production-closed": "GoGoCash Alpha",
+};
+
 type EasProfile = {
   channel?: string;
   env?: Record<string, string>;
@@ -111,16 +135,27 @@ function validateEasConfig(eas: EasConfig): string[] {
     if (profile.env?.EXPO_PUBLIC_SENTRY_DSN) {
       errors.push(`build.${name}.env.EXPO_PUBLIC_SENTRY_DSN must remain unset`);
     }
-    if (profile.channel !== "staging") continue;
+    // #1290 item 2. This used to read `if (profile.channel !== "staging")`,
+    // which quietly exempted `beta`, `gototrack` and `development` — three
+    // non-production profiles that could have been repointed at the production
+    // API with nothing failing. The invariant was never about the STAGING
+    // channel; it is that only the production LANE may target production hosts
+    // and the production track. Keying on the lane closes the gap and makes a
+    // newly added profile fail closed instead of inheriting an exemption.
+    //
+    // `production-closed` is in the lane deliberately: it `extends` production
+    // precisely so the dogfood binary hits production data paths. Its Play
+    // track is still asserted separately below.
+    if (PRODUCTION_LANE_PROFILES.has(name)) continue;
     const env = profile.env ?? {};
     if (
       canonicalHostname(env.EXPO_PUBLIC_API_URL) === "api.gogocash.co" ||
       canonicalHostname(env.EXPO_PUBLIC_FRONTEND_URL) === "app.gogocash.co"
     ) {
-      errors.push(`build.${name} staging channel targets production`);
+      errors.push(`build.${name} is not the production lane but targets production`);
     }
     if (eas.submit[name]?.android?.track === "production") {
-      errors.push(`submit.${name} staging channel targets production`);
+      errors.push(`submit.${name} is not the production lane but targets the production track`);
     }
   }
 
@@ -231,8 +266,8 @@ describe("store launch configuration contract", () => {
     fixture.submit.preview.android = { track: "production" };
     expect(validateEasConfig(fixture)).toEqual(
       expect.arrayContaining([
-        "build.preview staging channel targets production",
-        "submit.preview staging channel targets production",
+        "build.preview is not the production lane but targets production",
+        "submit.preview is not the production lane but targets the production track",
       ]),
     );
   });
@@ -245,7 +280,7 @@ describe("store launch configuration contract", () => {
       EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co./",
     };
     expect(validateEasConfig(fixture)).toContain(
-      "build.preview staging channel targets production",
+      "build.preview is not the production lane but targets production",
     );
   });
 
@@ -314,6 +349,78 @@ describe("store launch configuration contract", () => {
     expect(nginx).toMatch(
       /apple-app-site-association[\s\S]*?default_type application\/json/,
     );
+  });
+
+  // #1290 item 4. The two exact matches cover today's two files. Everything
+  // else under /.well-known/ fell through to `location /` and its
+  // `try_files ... /index.html`, so a MISSING association answered 200
+  // text/html with the SPA shell rather than 404 — which makes a broken
+  // deep-link setup indistinguishable from a working one.
+  it("nginx serves the whole /.well-known/ class, not just the two known files", () => {
+    const nginx = fs.readFileSync(
+      path.join(mobileRoot, "nginx.conf.template"),
+      "utf8",
+    );
+
+    expect(nginx).toContain("location ^~ /.well-known/");
+
+    const prefixBlock = /location \^~ \/\.well-known\/ \{([\s\S]*?)\n {4}\}/.exec(
+      nginx,
+    )?.[1];
+    expect(prefixBlock).toBeDefined();
+    // 404 on a missing file, never the SPA shell; explicit JSON type because
+    // extensionless well-known files would otherwise be octet-stream.
+    expect(prefixBlock).toContain("try_files $uri =404");
+    expect(prefixBlock).toContain("default_type application/json");
+    expect(prefixBlock).not.toContain("index.html");
+  });
+
+  // #1290 item 2. `docs/GITHUB-ACTIONS-RETIREMENT.md` calls the deleted
+  // workflow guard "the highest-value guard lost here". Its replacement checked
+  // only staging-channel profiles, so a non-production profile repointed at
+  // production — or a closed track flipped to public — passed silently.
+  it("submit tracks > given every entry > then each is pinned to its expected Play track", () => {
+    const actual = Object.fromEntries(
+      Object.entries(eas.submit)
+        .filter(([, entry]) => entry.android?.track)
+        .map(([name, entry]) => [name, entry.android?.track]),
+    );
+    expect(actual).toEqual(EXPECTED_SUBMIT_TRACKS);
+  });
+
+  it.each(["beta", "gototrack", "development"])(
+    "rejects the non-staging profile %s when repointed at the production API",
+    (name) => {
+      const fixture = structuredClone(eas);
+      fixture.build[name] = {
+        ...fixture.build[name],
+        env: {
+          ...fixture.build[name].env,
+          EXPO_PUBLIC_API_URL: "https://api.gogocash.co",
+        },
+      };
+      expect(validateEasConfig(fixture)).toContain(
+        `build.${name} is not the production lane but targets production`,
+      );
+    },
+  );
+
+  it("rejects a non-production submit entry retargeted at the production track", () => {
+    const fixture = structuredClone(eas);
+    fixture.submit.beta = { android: { track: "production" } };
+    expect(validateEasConfig(fixture)).toContain(
+      "submit.beta is not the production lane but targets the production track",
+    );
+  });
+
+  // The allowlist must not be widened by accident: production and
+  // production-closed are the only entries permitted to reach production.
+  it("accepts the production lane targeting production", () => {
+    expect(validateEasConfig(eas)).toEqual([]);
+    expect([...PRODUCTION_LANE_PROFILES].sort()).toEqual([
+      "production",
+      "production-closed",
+    ]);
   });
 
   it("committed store configuration contains no semantic launch violations", () => {

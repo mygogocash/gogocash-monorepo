@@ -102,6 +102,81 @@ describe("gototrack manifest gate", () => {
     expect(appConfig).not.toMatch(/enableGototrack \? \["\.\/plugins\/withGototrackUsageAccess"\] : \[\]/);
   });
 
+  // #1290 item 3 — the drift guard. The strip list in the plugin is a
+  // hand-copied literal, and nothing cross-read it against the library manifest
+  // it exists to neutralise. The two files could diverge silently: add a sixth
+  // uses-permission / service / receiver to
+  // modules/gototrack-detector/.../AndroidManifest.xml and it merges into the
+  // AAB at GRADLE time with every source-level test still green.
+  //
+  // That is precisely how EAS build vc42 shipped FOREGROUND_SERVICE_SPECIAL_USE
+  // from a "disabled" plugin and tripped Play's Foreground Service declaration.
+  //
+  // This drives the REAL strip path over whatever the library manifest actually
+  // declares today, rather than asserting a second hand-copied list — so the
+  // guard cannot itself go stale.
+  it("drift guard > given every entry the library manifest declares > then the plugin strips each one", () => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const xml = fs.readFileSync(
+      path.resolve(
+        __dirname,
+        "../../modules/gototrack-detector/android/src/main/AndroidManifest.xml",
+      ),
+      "utf8",
+    );
+
+    const namesOf = (element: string): string[] => [
+      ...xml.matchAll(
+        new RegExp(`<${element}\\b[^>]*android:name="([^"]+)"`, "g"),
+      ),
+    ].map((match) => match[1]);
+
+    const declared = {
+      permissions: namesOf("uses-permission"),
+      services: namesOf("service"),
+      receivers: namesOf("receiver"),
+    };
+
+    // Guards the guard: a rename or a parser slip must not make this vacuous.
+    expect(declared.permissions.length).toBeGreaterThan(0);
+    expect(declared.services.length).toBeGreaterThan(0);
+    expect(declared.receivers.length).toBeGreaterThan(0);
+
+    const manifest: Manifest = { application: [{}] };
+    plugin.applyGototrackStripManifest(manifest);
+
+    const removed = {
+      permissions: permissions(manifest)
+        .filter((entry) => entry.node === "remove")
+        .map((entry) => entry.name),
+      services: (manifest.application?.[0]?.service ?? [])
+        .filter((entry) => entry.$["tools:node"] === "remove")
+        .map((entry) => entry.$["android:name"]),
+      receivers: (manifest.application?.[0]?.receiver ?? [])
+        .filter((entry) => entry.$["tools:node"] === "remove")
+        .map((entry) => entry.$["android:name"]),
+    };
+
+    const unstripped = [
+      ...declared.permissions
+        .filter((name) => !removed.permissions.includes(name))
+        .map((name) => `uses-permission ${name}`),
+      ...declared.services
+        .filter((name) => !removed.services.includes(name))
+        .map((name) => `service ${name}`),
+      ...declared.receivers
+        .filter((name) => !removed.receivers.includes(name))
+        .map((name) => `receiver ${name}`),
+    ];
+
+    expect(
+      unstripped,
+      "library manifest declares entries the disabled-path plugin does not strip — " +
+        "they WILL merge into the AAB at Gradle time (vc42 class)",
+    ).toEqual([]);
+  });
+
   it("module library manifest > given specialUse FGS > then service + subtype match the Play checklist", () => {
     // Play rejects missing PROPERTY_SPECIAL_USE_FGS_SUBTYPE. The string must
     // stay byte-identical to docs/gototrack-play-internal-checklist.md.

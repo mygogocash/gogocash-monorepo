@@ -56,6 +56,23 @@ server {
         try_files $uri =404;
     }
 
+    # Class fix for the two exact matches above (#1290 item 4). Without this,
+    # any OTHER /.well-known/ path falls through to `location /` and its
+    # `try_files ... /index.html`, so a MISSING association file answers
+    # 200 text/html with the SPA shell instead of 404 — the failure mode that
+    # makes a broken deep-link setup look like a working one.
+    #
+    # nginx resolves `=` exact matches before `^~` prefix matches, so the two
+    # blocks above keep their own headers; this only catches everything else.
+    # Extensionless well-known files also need an explicit type, since the base
+    # image would otherwise serve them as application/octet-stream.
+    location ^~ /.well-known/ {
+        default_type application/json;
+        add_header Cache-Control "no-cache";
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri =404;
+    }
+
     # gzip the text-y assets (JS bundle is multi-MB).
     gzip            on;
     gzip_types      text/plain text/css application/javascript application/json application/manifest+json image/svg+xml;
