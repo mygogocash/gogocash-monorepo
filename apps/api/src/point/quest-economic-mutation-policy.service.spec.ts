@@ -14,6 +14,7 @@ describe('QuestEconomicMutationPolicy', () => {
     ).toEqual({
       can_edit_campaign_economics: true,
       can_edit_task_economics: true,
+      can_edit_task_economics_live: true,
       can_edit_rewards: true,
       can_edit_presentation: true,
       can_create_revision: true,
@@ -107,5 +108,21 @@ describe('QuestEconomicMutationPolicy', () => {
         );
       });
     }
+  });
+
+  it('refuses live task economics once the earning window has closed', () => {
+    expect(
+      policy.capabilities(
+        {
+          start_date: new Date('2026-07-01T00:00:00.000Z'),
+          end_date: new Date('2026-07-31T17:00:00.000Z'),
+        },
+        undefined,
+        new Date('2026-08-01T06:52:00.000Z'),
+      ),
+    ).toMatchObject({
+      can_edit_task_economics_live: false,
+      freeze_reason: 'QUEST_ECONOMICS_WINDOW_CLOSED',
+    });
   });
 });

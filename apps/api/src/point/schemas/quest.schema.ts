@@ -199,6 +199,15 @@ export class QuestProvisionalScoring {
 
   @Prop({ type: Date, required: false, default: null })
   frozen_at: Date | null;
+
+  /**
+   * Generation counter for task economics (issue #1300). Absent means epoch 1,
+   * so existing documents need no backfill. Bumped whenever an admin mutates
+   * task economics mid-campaign; the scorer prices awards from the price book
+   * stored against the epoch rather than from live `tasks`.
+   */
+  @Prop({ type: Number, required: false, default: null, min: 1 })
+  economics_epoch?: number | null;
 }
 
 export const QuestProvisionalScoringSchema = SchemaFactory.createForClass(

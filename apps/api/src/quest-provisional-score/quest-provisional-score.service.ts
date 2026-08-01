@@ -35,6 +35,7 @@ import {
   stableScorePayloadHash,
   TRACKED_PENDING_POLICY,
 } from './quest-provisional-score.policy';
+import { resolveEconomicsEpoch } from './quest-economics-snapshot';
 import { QuestProvisionalScoreCoordinator } from './quest-provisional-score.coordinator';
 import {
   QuestPointSourceRow,
@@ -869,7 +870,8 @@ export class QuestProvisionalScoreService {
       !(config.arrival_grace_end_at instanceof Date) ||
       config.window_start_at >= config.window_end_exclusive_at ||
       config.window_end_exclusive_at >= config.arrival_grace_end_at ||
-      (config.state === 'frozen') !== config.frozen_at instanceof Date
+      (config.state === 'frozen') !== config.frozen_at instanceof Date ||
+      resolveEconomicsEpoch(config.economics_epoch) === null
     ) {
       throw new QuestProvisionalScoreQuarantineError(
         'invalid_quest_score_window',

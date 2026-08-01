@@ -5,10 +5,19 @@ import { QUEST_TASK_CONFIG_FROZEN } from './quest-task.contract';
 export const QUEST_ALREADY_STARTED = 'QUEST_ALREADY_STARTED';
 export const QUEST_HAS_EFFECTS = 'QUEST_HAS_EFFECTS';
 export const QUEST_REVISION_PUBLISHED = 'QUEST_REVISION_PUBLISHED';
+export const QUEST_ECONOMICS_WINDOW_CLOSED = 'QUEST_ECONOMICS_WINDOW_CLOSED';
 
 export type QuestMutationCapabilities = {
   can_edit_campaign_economics: boolean;
   can_edit_task_economics: boolean;
+  /**
+   * Mid-campaign task economics editing (issue #1300). Distinct from
+   * `can_edit_task_economics`, which stays false once the quest starts: this
+   * one may be true while a campaign is running, so it carries its own fence.
+   * Once the earning window closes the quest is settling — rank prizes are
+   * still being paid — and no economics may move.
+   */
+  can_edit_task_economics_live: boolean;
   can_edit_rewards: boolean;
   can_edit_presentation: boolean;
   can_create_revision: boolean;
@@ -16,6 +25,7 @@ export type QuestMutationCapabilities = {
     | typeof QUEST_ALREADY_STARTED
     | typeof QUEST_HAS_EFFECTS
     | typeof QUEST_REVISION_PUBLISHED
+    | typeof QUEST_ECONOMICS_WINDOW_CLOSED
     | null;
 };
 
@@ -29,6 +39,7 @@ type QuestEconomicRecord = {
   revision_of?: unknown;
   publication_status?: unknown;
   start_date?: unknown;
+  end_date?: unknown;
   task_v2_state_frozen_at?: unknown;
   legacy_payout_resolution_started_at?: unknown;
   legacy_payout_resolution_command_key?: unknown;
@@ -38,6 +49,26 @@ type QuestEconomicRecord = {
 function hasStarted(quest: QuestEconomicRecord, now: Date): boolean {
   const start = new Date(quest.start_date as Date | string);
   return Number.isNaN(start.getTime()) || start.getTime() <= now.getTime();
+}
+
+/**
+ * True once the earning window has closed on a campaign that actually ran —
+ * the settlement phase, where rank prizes are still being paid out and no
+ * economics may move.
+ *
+ * Two deliberate asymmetries with `hasStarted`:
+ * - An absent or unparseable `end_date` means "no known close", never
+ *   "closed". Treating a bad field as closed would silently freeze a running
+ *   campaign.
+ * - A window cannot close before it opens, so this requires `hasStarted`. That
+ *   also keeps inverted fixtures (end_date before start_date) out of the
+ *   settlement path, where they describe a quest that never earned anything.
+ */
+function hasWindowClosed(quest: QuestEconomicRecord, now: Date): boolean {
+  if (quest.end_date === undefined || quest.end_date === null) return false;
+  if (!hasStarted(quest, now)) return false;
+  const end = new Date(quest.end_date as Date | string);
+  return !Number.isNaN(end.getTime()) && end.getTime() <= now.getTime();
 }
 
 function hasKnownEffects(
@@ -67,18 +98,22 @@ export class QuestEconomicMutationPolicy {
       quest.revision_of && quest.publication_status === 'published',
     );
     const started = hasStarted(quest, now);
-    const freezeReason = effectsExist
-      ? QUEST_HAS_EFFECTS
-      : publishedRevision
-        ? QUEST_REVISION_PUBLISHED
-        : started
-          ? QUEST_ALREADY_STARTED
-          : null;
+    const windowClosed = hasWindowClosed(quest, now);
+    const freezeReason = windowClosed
+      ? QUEST_ECONOMICS_WINDOW_CLOSED
+      : effectsExist
+        ? QUEST_HAS_EFFECTS
+        : publishedRevision
+          ? QUEST_REVISION_PUBLISHED
+          : started
+            ? QUEST_ALREADY_STARTED
+            : null;
     const canEditEconomics = freezeReason === null;
 
     return {
       can_edit_campaign_economics: canEditEconomics,
       can_edit_task_economics: canEditEconomics,
+      can_edit_task_economics_live: !windowClosed,
       can_edit_rewards: canEditEconomics,
       can_edit_presentation: true,
       can_create_revision: true,
