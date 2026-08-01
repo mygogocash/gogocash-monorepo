@@ -268,6 +268,53 @@ test('ci.yml exposes a single ci-gate aggregation job', () => {
   assert.match(read(CI), /^\s{2}ci-gate:/m, 'ci.yml must define a ci-gate job (the one status check to require)');
 });
 
+test('ci.yml runs the standalone packages suites', () => {
+  // `packages/**` used to fan out ONLY to api/app/admin, which covers the
+  // source-consumed packages (contracts, i18n) but never ran the suites that
+  // analytics-schema and brand-shell own — 144 tests in neither CI nor
+  // .githooks/pre-push. gototrack-mcp was the only package with its own job.
+  // Pinned here so the job cannot be dropped and quietly restore that hole.
+  const ci = read(CI);
+  assert.match(ci, /^\s{2}packages:/m, 'ci.yml must define a packages job');
+  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell']) {
+    assert.match(
+      ci,
+      new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
+      `packages job must run ${workspace} tests`,
+    );
+    assert.match(
+      ci,
+      new RegExp(`npm run typecheck -w ${escapeRegExp(workspace)}`),
+      `packages job must typecheck ${workspace}`,
+    );
+  }
+  const gate = jobBlock(ci, 'ci-gate');
+  assert.ok(
+    gateDependencies(gate).includes('packages'),
+    'ci-gate must require the packages job',
+  );
+  // Both halves: a job in `needs` whose result is never inspected still lets a
+  // failure through the aggregation.
+  assert.ok(
+    gateResultReferences(gate).includes('packages'),
+    'ci-gate must inspect the packages job result',
+  );
+});
+
+test('pre-push runs the standalone packages suites', () => {
+  // The hook is the always-on gate (CI is advisory on the Free plan), so the
+  // same hole has to stay closed locally or a --no-verify-free push is the
+  // only thing that ever exercises these packages.
+  const hook = read(PRE_PUSH);
+  for (const workspace of ['@gogocash/analytics-schema', '@gogocash/brand-shell']) {
+    assert.match(
+      hook,
+      new RegExp(`npm run test -w ${escapeRegExp(workspace)}`),
+      `pre-push must run ${workspace} tests`,
+    );
+  }
+});
+
 test('ci.yml runs targeted GoGoTrack suites (#953 Phase 6)', () => {
   const ci = read(CI);
   assert.match(ci, /^\s{2}gototrack:/m, 'ci.yml must define a gototrack targeted-suites job');

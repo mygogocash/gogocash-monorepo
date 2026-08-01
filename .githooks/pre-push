@@ -81,6 +81,15 @@ ROOT_CONFIG='^\(package\.json\|package-lock\.json\|turbo\.json\|knip\.json\|tsco
 MCP=0
 touched '^packages/gototrack-mcp/' && MCP=1
 
+# Same gap, wider: `touched '^packages/'` fans out to the api/app/admin suites,
+# but analytics-schema and brand-shell own 15 + 3 test files of their own that
+# nothing ran — 144 tests in neither this hook nor CI. analytics-schema is the
+# load-bearing one: it holds the PostHog plan/apply/diff CLI that mutates the
+# analytics control plane, plus the PDPA amount-banding cited by the Play
+# data-safety declaration.
+PACKAGES=0
+touched '^packages/' && PACKAGES=1
+
 # The promote guard and the Railway secrets guard are the only things standing
 # between a mistyped lane / a stale template and a bad write to a live
 # environment. There is no CI, so if they are not wired here they never run.
@@ -176,6 +185,13 @@ fi
 
 if [ "$MCP" = 1 ]; then
   run 'mcp  · tests'     npm run test -w @gogocash/gototrack-mcp
+fi
+
+if [ "$PACKAGES" = 1 ]; then
+  run 'pkg  · analytics-schema typecheck' npm run typecheck -w @gogocash/analytics-schema
+  run 'pkg  · analytics-schema tests'     npm run test -w @gogocash/analytics-schema
+  run 'pkg  · brand-shell typecheck'      npm run typecheck -w @gogocash/brand-shell
+  run 'pkg  · brand-shell tests'          npm run test -w @gogocash/brand-shell
 fi
 
 if [ "$DELIVERY_SCRIPTS" = 1 ]; then
