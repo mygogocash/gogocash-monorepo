@@ -211,6 +211,8 @@ export class QuestRevisionService {
       banner_th: source.banner_th,
       sub_banner_en: source.sub_banner_en,
       sub_banner_th: source.sub_banner_th,
+      sub_banner_right_en: source.sub_banner_right_en,
+      sub_banner_right_th: source.sub_banner_right_th,
       banner_assets: source.banner_assets ?? {},
       rewards: (source.rewards ?? []).map(
         (reward: Record<string, unknown>) => ({

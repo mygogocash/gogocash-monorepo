@@ -30,6 +30,8 @@ export type QuestWindow = {
   bannerTh?: string;
   subBannerEn?: string;
   subBannerTh?: string;
+  subBannerRightEn?: string;
+  subBannerRightTh?: string;
   scoring?: QuestScoring | null;
 };
 
@@ -144,6 +146,8 @@ export function mapQuestWindow(payload: unknown): QuestWindow | null {
     ...optional("bannerTh", firstText(row.banner_th)),
     ...optional("subBannerEn", firstText(row.sub_banner_en)),
     ...optional("subBannerTh", firstText(row.sub_banner_th)),
+    ...optional("subBannerRightEn", firstText(row.sub_banner_right_en)),
+    ...optional("subBannerRightTh", firstText(row.sub_banner_right_th)),
     scoring,
   };
 }

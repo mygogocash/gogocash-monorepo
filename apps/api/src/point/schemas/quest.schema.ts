@@ -156,6 +156,14 @@ export class QuestBannerAssets {
 
   @Prop({ type: QuestMediaAssetSchema, required: false })
   sub_banner_th?: QuestMediaAsset;
+
+  // Right-hand sub banner (the tips card). Optional — quests without it render
+  // no right card rather than duplicating the left one.
+  @Prop({ type: QuestMediaAssetSchema, required: false })
+  sub_banner_right_en?: QuestMediaAsset;
+
+  @Prop({ type: QuestMediaAssetSchema, required: false })
+  sub_banner_right_th?: QuestMediaAsset;
 }
 
 export const QuestBannerAssetsSchema =
@@ -368,6 +376,15 @@ export class Quest {
 
   @Prop({ required: false })
   sub_banner_th: string;
+
+  // Right-hand sub banner public URLs. Optional and additive: existing quest
+  // documents stay valid with no migration, and the customer app hides the
+  // right card when these are absent.
+  @Prop({ required: false })
+  sub_banner_right_en?: string;
+
+  @Prop({ required: false })
+  sub_banner_right_th?: string;
 
   @Prop({ type: QuestBannerAssetsSchema, required: true, default: {} })
   banner_assets: QuestBannerAssets;

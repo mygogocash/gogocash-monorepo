@@ -47,6 +47,52 @@ describe('validateQuestBannerFiles', () => {
     });
   });
 
+  it('given a create with every required banner and no right sub banner > then it resolves', async () => {
+    const files = Object.fromEntries(
+      QUEST_BANNER_FIELDS.filter(({ required }) => required).map(({ key }) => [
+        key,
+        [image(key)],
+      ]),
+    );
+
+    const selected = await validateQuestBannerFiles(files, true);
+
+    expect([...selected.keys()]).toEqual([
+      'banner_en',
+      'banner_th',
+      'sub_banner_en',
+      'sub_banner_th',
+    ]);
+  });
+
+  it('given a missing required banner > then the message names only the required set', async () => {
+    const files = Object.fromEntries(
+      QUEST_BANNER_FIELDS.filter(({ required }) => required)
+        .slice(0, 3)
+        .map(({ key }) => [key, [image(key)]]),
+    );
+
+    await expect(validateQuestBannerFiles(files, true)).rejects.toMatchObject({
+      message:
+        'All four quest banners are required when creating a quest: Sub banner TH.',
+    });
+  });
+
+  it('given an optional right sub banner > then it is accepted alongside the required set', async () => {
+    const files = Object.fromEntries(
+      QUEST_BANNER_FIELDS.map(({ key }) => [key, [image(key)]]),
+    );
+
+    const selected = await validateQuestBannerFiles(files, true);
+
+    expect(selected.get('sub_banner_right_en')).toBe(
+      files.sub_banner_right_en[0],
+    );
+    expect(selected.get('sub_banner_right_th')).toBe(
+      files.sub_banner_right_th[0],
+    );
+  });
+
   it('returns exactly one genuine file per selected multipart field', async () => {
     const files = Object.fromEntries(
       QUEST_BANNER_FIELDS.map(({ key }) => [key, [image(key)]]),
@@ -59,6 +105,8 @@ describe('validateQuestBannerFiles', () => {
       'banner_th',
       'sub_banner_en',
       'sub_banner_th',
+      'sub_banner_right_en',
+      'sub_banner_right_th',
     ]);
     expect(selected.get('banner_en')).toBe(files.banner_en[0]);
   });

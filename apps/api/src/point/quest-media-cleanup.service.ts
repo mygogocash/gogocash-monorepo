@@ -21,6 +21,7 @@ import {
   QuestMediaCleanup,
   QuestMediaCleanupDocument,
 } from './schemas/quest-media-cleanup.schema';
+import { questMediaLiveReferenceClauses } from './quest-media.validation';
 import {
   QuestMediaWriteCommand,
   QuestMediaWriteCommandDocument,
@@ -237,16 +238,11 @@ export class QuestMediaCleanupService implements OnModuleInit {
 
     const currentReference = await this.questModel
       .findOne({
-        $or: [
-          { banner_en: claimed.asset.url },
-          { banner_th: claimed.asset.url },
-          { sub_banner_en: claimed.asset.url },
-          { sub_banner_th: claimed.asset.url },
-          { 'banner_assets.banner_en.url': claimed.asset.url },
-          { 'banner_assets.banner_th.url': claimed.asset.url },
-          { 'banner_assets.sub_banner_en.url': claimed.asset.url },
-          { 'banner_assets.sub_banner_th.url': claimed.asset.url },
-        ],
+        // Derived from the slot registry, never hand-written. A slot missing
+        // from this guard makes the worker delete an R2 object a live quest
+        // still references — silent data loss. Covered by
+        // quest-media-slots.contract-parity.spec.ts.
+        $or: questMediaLiveReferenceClauses(claimed.asset.url),
       })
       .read('primary')
       .lean();

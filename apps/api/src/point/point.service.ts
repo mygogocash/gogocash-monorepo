@@ -86,37 +86,12 @@ import {
 import { sanitizeAdminQuestRecord } from './quest-admin-record';
 import { QuestProvisionalScoreReadService } from 'src/quest-provisional-score/quest-provisional-score.read.service';
 import { QuestProvisionalScoreService } from 'src/quest-provisional-score/quest-provisional-score.service';
+import { PUBLIC_QUEST_FIELDS } from './quest-public-fields';
 
 const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
   status: { $nin: ['pending_review', 'rejected'] },
 };
-
-const PUBLIC_QUEST_FIELDS = [
-  '_id',
-  'campaign_revision',
-  'config_revision',
-  'reward_model',
-  'timezone',
-  'audience',
-  'reward_caps',
-  'start_date',
-  'end_date',
-  'status',
-  'reward_status',
-  'reward_distribution_mode',
-  'reward_distribution_delay_days',
-  'reward_distribution_scheduled_at',
-  'facebook_post',
-  'facebook_page',
-  'line',
-  'banner_en',
-  'banner_th',
-  'sub_banner_en',
-  'sub_banner_th',
-  'tasks',
-  'rewards',
-] as const;
 
 const PUBLIC_QUEST_TASK_FIELDS = [
   'task_key',

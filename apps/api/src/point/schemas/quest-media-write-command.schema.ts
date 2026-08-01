@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument, Types } from 'mongoose';
 
+import { QUEST_BANNER_FIELDS, QuestBannerKey } from '../quest-media.validation';
 import {
   QuestMediaAsset,
   QuestMediaAssetSchema,
@@ -9,13 +10,27 @@ import {
 export type QuestMediaWriteCommandDocument =
   HydratedDocument<QuestMediaWriteCommand>;
 
+/**
+ * Every quest media slot must appear here. A slot missing from this enum is
+ * rejected by Mongoose when the journal row is written — which happens *after*
+ * the file has been prepared, i.e. mid-saga. Enforced by
+ * `quest-media-slots.contract-parity.spec.ts`.
+ */
+export const QUEST_MEDIA_WRITE_ROLES = QUEST_BANNER_FIELDS.map(
+  ({ key }) => key,
+) as readonly QuestBannerKey[];
+
 @Schema({ _id: false })
 export class QuestMediaWritePlan {
+  // `type: String` is required: `QuestBannerKey` is a type alias over an
+  // indexed access, so the emitted design:type is `Object` and Mongoose cannot
+  // infer the field. The previous inline literal union resolved on its own.
   @Prop({
+    type: String,
     required: true,
-    enum: ['banner_en', 'banner_th', 'sub_banner_en', 'sub_banner_th'],
+    enum: QUEST_MEDIA_WRITE_ROLES,
   })
-  role: 'banner_en' | 'banner_th' | 'sub_banner_en' | 'sub_banner_th';
+  role: QuestBannerKey;
 
   @Prop({ required: true, enum: ['quests'] })
   folder: 'quests';

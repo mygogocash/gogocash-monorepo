@@ -4,11 +4,23 @@ import sharp from 'sharp';
 import { readMulterUploadBuffer } from 'src/common/multer-upload-buffer';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 
+/**
+ * Runtime copy of the canonical registry in
+ * `packages/contracts/src/quest-media.ts`. The API's SWC runtime cannot load
+ * that source package, so the list lives twice — drift is caught by
+ * `quest-media-slots.contract-parity.spec.ts`.
+ *
+ * `required` is per-slot, not global: the right-hand sub banner is optional, so
+ * quests created before it (and quests that simply do not want that card) stay
+ * valid. Do not collapse this back into "every field is required".
+ */
 export const QUEST_BANNER_FIELDS = [
-  { key: 'banner_en', label: 'Banner EN' },
-  { key: 'banner_th', label: 'Banner TH' },
-  { key: 'sub_banner_en', label: 'Sub banner EN' },
-  { key: 'sub_banner_th', label: 'Sub banner TH' },
+  { key: 'banner_en', label: 'Banner EN', required: true },
+  { key: 'banner_th', label: 'Banner TH', required: true },
+  { key: 'sub_banner_en', label: 'Sub banner EN', required: true },
+  { key: 'sub_banner_th', label: 'Sub banner TH', required: true },
+  { key: 'sub_banner_right_en', label: 'Sub banner right EN', required: false },
+  { key: 'sub_banner_right_th', label: 'Sub banner right TH', required: false },
 ] as const;
 
 export type QuestBannerKey = (typeof QUEST_BANNER_FIELDS)[number]['key'];
@@ -22,11 +34,22 @@ const ALLOWED_IMAGE_MIME_TYPES = new Set([
   'image/webp',
 ]);
 
+const REQUIRED_COUNT_WORDS: Record<number, string> = {
+  2: 'two',
+  4: 'four',
+  6: 'six',
+};
+
 function missingBannerMessage(keys: QuestBannerKey[]): string {
-  const labels = QUEST_BANNER_FIELDS.filter(({ key }) =>
-    keys.includes(key),
-  ).map(({ label }) => label);
-  return `All four quest banners are required when creating a quest: ${labels.join(', ')}.`;
+  const required = QUEST_BANNER_FIELDS.filter(({ required }) => required);
+  // Derived, not literal: the count must track the required set, or operators
+  // are told to upload "four" banners while the form asks for a different number.
+  const count =
+    REQUIRED_COUNT_WORDS[required.length] ?? String(required.length);
+  const labels = required
+    .filter(({ key }) => keys.includes(key))
+    .map(({ label }) => label);
+  return `All ${count} quest banners are required when creating a quest: ${labels.join(', ')}.`;
 }
 
 async function assertGenuineImage(
@@ -88,7 +111,7 @@ export async function validateQuestBannerFiles(
   const selected = new Map<QuestBannerKey, Express.Multer.File>();
   const missing: QuestBannerKey[] = [];
 
-  for (const { key, label } of QUEST_BANNER_FIELDS) {
+  for (const { key, label, required } of QUEST_BANNER_FIELDS) {
     const candidates = files[key] ?? [];
     if (candidates.length > 1) {
       throw new BadRequestException(
@@ -97,7 +120,7 @@ export async function validateQuestBannerFiles(
     }
     const file = candidates[0];
     if (!file) {
-      if (requireCompleteSet) missing.push(key);
+      if (requireCompleteSet && required) missing.push(key);
       continue;
     }
     selected.set(key, file);
@@ -112,4 +135,33 @@ export async function validateQuestBannerFiles(
     await assertGenuineImage(key, file);
   }
   return selected;
+}
+
+/**
+ * Multer field registration, derived from the slot registry. A slot missing
+ * here makes multer throw `Unexpected field` and 500 the request before
+ * validation can produce a useful message.
+ */
+export const QUEST_BANNER_UPLOAD_FIELDS = QUEST_BANNER_FIELDS.map(
+  ({ key }) => ({
+    name: key as string,
+    maxCount: 1,
+  }),
+);
+
+/**
+ * Every place a live quest can reference a stored media URL: the flat public
+ * URL and the `banner_assets` provenance record, for each slot.
+ *
+ * The media-cleanup worker uses this as its live-reference guard before
+ * deleting an R2 object. A slot missing here is silent data loss, which is why
+ * it is derived rather than hand-written.
+ */
+export function questMediaLiveReferenceClauses(
+  url: string,
+): Record<string, string>[] {
+  return QUEST_BANNER_FIELDS.flatMap(({ key }) => [
+    { [key]: url },
+    { [`banner_assets.${key}.url`]: url },
+  ]);
 }

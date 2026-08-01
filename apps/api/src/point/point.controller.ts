@@ -37,14 +37,10 @@ import { QuestTaskCatalogService } from './quest-task-catalog.service';
 import { QuestRevisionService } from './quest-revision.service';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
-import { QuestBannerFiles } from './quest-media.validation';
-
-const QUEST_BANNER_UPLOAD_FIELDS = [
-  { name: 'banner_en', maxCount: 1 },
-  { name: 'banner_th', maxCount: 1 },
-  { name: 'sub_banner_en', maxCount: 1 },
-  { name: 'sub_banner_th', maxCount: 1 },
-];
+import {
+  QUEST_BANNER_UPLOAD_FIELDS,
+  QuestBannerFiles,
+} from './quest-media.validation';
 
 interface AuthenticatedCustomerRequest extends Request {
   user: { sub: string };

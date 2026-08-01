@@ -100,3 +100,16 @@ export type {
   MyCashbackWithdrawGateReason,
   MyCashbackWithdrawGateResult,
 } from "./mycashback-withdraw-gate";
+export {
+  QUEST_MEDIA_REQUIRED_SLOTS,
+  QUEST_MEDIA_SLOT_KEYS,
+  QUEST_MEDIA_SLOTS,
+  isQuestMediaSlotKey,
+  questMediaSlotsForSurface,
+} from "./quest-media";
+export type {
+  QuestMediaLocale,
+  QuestMediaSlot,
+  QuestMediaSlotKey,
+  QuestMediaSurface,
+} from "./quest-media";

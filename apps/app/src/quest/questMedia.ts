@@ -16,11 +16,15 @@ export type QuestMediaFallbacks = {
 export type QuestMediaSources = QuestMediaFallbacks;
 
 /**
- * Admin exposes two upload roles (Banner + Sub banner) for three customer
- * surfaces (hero, how-to, tips promo). Until a third role exists:
+ * Admin exposes one upload role per customer surface:
  *   hero      ← banner_{locale}
  *   howToEarn ← sub_banner_{locale}
- *   promo     ← sub_banner_{locale} (same secondary asset; fixture if missing)
+ *   promo     ← sub_banner_right_{locale}
+ *
+ * The right-hand promo card used to reuse `sub_banner_{locale}`, which made
+ * both cards render the same artwork once any sub banner was uploaded. It has
+ * its own role now, and callers hide the promo card when nothing resolves —
+ * showing the same image twice is worse than showing one card.
  *
  * Missing/unresolved remote refs keep the bundled PNG fixtures so design and
  * offline builds still render.
@@ -37,6 +41,11 @@ export function resolveQuestMediaSources(
     window?.subBannerTh,
     window?.subBannerEn,
   );
+  const subBannerRightRef = pickLocalizedMedia(
+    locale,
+    window?.subBannerRightTh,
+    window?.subBannerRightEn,
+  );
 
   return {
     hero: toImageSource(
@@ -52,7 +61,7 @@ export function resolveQuestMediaSources(
       HERO_BANNER_IMAGE_WIDTH,
     ),
     promo: toImageSource(
-      subBannerRef,
+      subBannerRightRef,
       fallbacks.promo,
       apiBaseUrl,
       SIDE_BANNER_IMAGE_WIDTH,

@@ -32,7 +32,7 @@ describe("pickLocalizedMedia", () => {
 });
 
 describe("resolveQuestMediaSources", () => {
-  it("maps admin Banner → hero and Sub banner → how-to + promo", () => {
+  it("maps admin Banner → hero and Sub banner → how-to, and never reuses it for promo", () => {
     const sources = resolveQuestMediaSources(window, "en", fallbacks);
 
     expect(sources.hero).toEqual({
@@ -41,8 +41,33 @@ describe("resolveQuestMediaSources", () => {
     expect(sources.howToEarn).toEqual({
       uri: expect.stringContaining("sub-en.png"),
     });
+    // The left sub banner must not leak into the right card. With no right
+    // banner uploaded the promo keeps its own bundled tips fixture.
+    expect(sources.promo).toBe(fallbacks.promo);
+  });
+
+  it("given a right sub banner > then promo uses it and differs from how-to", () => {
+    const sources = resolveQuestMediaSources(
+      { ...window, subBannerRightEn: "/uploads/sub-right-en.png" },
+      "en",
+      fallbacks,
+    );
+
     expect(sources.promo).toEqual({
-      uri: expect.stringContaining("sub-en.png"),
+      uri: expect.stringContaining("sub-right-en.png"),
+    });
+    expect(sources.promo).not.toEqual(sources.howToEarn);
+  });
+
+  it("given only a Thai right sub banner > then an English viewer falls back to it", () => {
+    const sources = resolveQuestMediaSources(
+      { ...window, subBannerRightTh: "/uploads/sub-right-th.png" },
+      "en",
+      fallbacks,
+    );
+
+    expect(sources.promo).toEqual({
+      uri: expect.stringContaining("sub-right-th.png"),
     });
   });
 
