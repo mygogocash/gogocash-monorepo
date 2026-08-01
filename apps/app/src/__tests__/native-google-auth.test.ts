@@ -14,18 +14,19 @@ vi.mock("@react-native-google-signin/google-signin", () => ({
   },
 }));
 
+const getAuth = vi.fn(() => ({ kind: "rnfb-auth" }));
 const signInWithCredential = vi.fn();
-const credential = vi.fn((idToken: string) => ({ kind: "google-credential", idToken }));
+const credential = vi.fn((idToken: string) => ({
+  kind: "google-credential",
+  idToken,
+}));
 
-vi.mock("firebase/auth", () => ({
+vi.mock("@react-native-firebase/auth", () => ({
   GoogleAuthProvider: {
     credential: (idToken: string) => credential(idToken),
   },
+  getAuth: () => getAuth(),
   signInWithCredential: (...args: unknown[]) => signInWithCredential(...args),
-}));
-
-vi.mock("@mobile/auth/firebaseClient", () => ({
-  getClientAuth: () => ({ kind: "auth" }),
 }));
 
 describe("nativeGoogleAuth", () => {
@@ -35,9 +36,11 @@ describe("nativeGoogleAuth", () => {
     signIn.mockReset();
     getTokens.mockReset();
     hasPlayServices.mockReset();
+    getAuth.mockClear();
     signInWithCredential.mockReset();
     credential.mockClear();
     hasPlayServices.mockResolvedValue(true);
+    vi.resetModules();
   });
 
   it("signInWithNativeGoogle > given empty webClientId > throws GoogleSignInNotConfiguredError", async () => {
@@ -53,7 +56,7 @@ describe("nativeGoogleAuth", () => {
     expect(signIn).not.toHaveBeenCalled();
   });
 
-  it("signInWithNativeGoogle > given webClientId > configures, signs in, exchanges Firebase credential, returns idToken", async () => {
+  it("signInWithNativeGoogle > given webClientId > uses RNFB credential exchange (not JS SDK) and returns idToken", async () => {
     vi.stubEnv("EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID", "web-client.apps.googleusercontent.com");
     vi.stubEnv("EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID", "ios-client.apps.googleusercontent.com");
 
@@ -77,9 +80,25 @@ describe("nativeGoogleAuth", () => {
     expect(signIn).toHaveBeenCalled();
     expect(credential).toHaveBeenCalledWith("google-native-id-token");
     expect(signInWithCredential).toHaveBeenCalledWith(
-      { kind: "auth" },
-      { kind: "google-credential", idToken: "google-native-id-token" }
+      { kind: "rnfb-auth" },
+      { kind: "google-credential", idToken: "google-native-id-token" },
     );
     expect(getIdToken).toHaveBeenCalled();
+  });
+
+  it("signInWithNativeGoogle > given RNFB module missing > throws a clear unavailable error", async () => {
+    vi.stubEnv("EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID", "web-client.apps.googleusercontent.com");
+    vi.doMock("@react-native-firebase/auth", () => {
+      throw new Error("Native module RNFBAppModule not found");
+    });
+
+    signIn.mockResolvedValue({
+      type: "success",
+      data: { idToken: "google-native-id-token" },
+    });
+
+    const { signInWithNativeGoogle } = await import("@mobile/auth/nativeGoogleAuth");
+
+    await expect(signInWithNativeGoogle()).rejects.toThrow(/Native Google sign-in is unavailable/i);
   });
 });

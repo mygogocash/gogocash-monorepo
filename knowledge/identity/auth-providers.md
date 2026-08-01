@@ -143,8 +143,14 @@ handler; omitting it sends the Firebase callback into Expo Router as an
 unmatched application route. Adding or changing this plugin requires a new
 native runtime and EAS build, not only an OTA.
 
-Native Google Sign-In uses `@react-native-google-signin/google-signin`. When
-`EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` **and** `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`
+Native Google Sign-In uses `@react-native-google-signin/google-signin`, then
+exchanges the Google ID token through **`@react-native-firebase/auth`**
+(`GoogleAuthProvider.credential` + `signInWithCredential`) — the same native
+stack as phone OTP / Facebook / Apple. Do **not** route native Google through
+the Firebase JS SDK: after the #1058 browser-key HTTP referrer lockdown,
+Identity Toolkit rejects empty-Referer calls with
+`auth/requests-from-referer-<empty>-are-blocked` (seen on TestFlight 0.3.2).
+When `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` **and** `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`
 are set, the login screen prefers the native SDK on iOS/Android so Safari
 never has to resume a Firebase redirect (#1118). WEB alone is not enough —
 without the iOS client id the binary lacks `iosUrlScheme` and falls back to

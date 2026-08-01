@@ -60,6 +60,8 @@ describe("toSendErrorKind", () => {
       // Sideloaded / Seeker DICE attestation failures surface as these codes.
       "auth/app-not-authorized",
       "auth/missing-client-identifier",
+      // Browser-key referrer lockdown rejecting native JS SDK (empty Referer).
+      "auth/requests-from-referer-<empty>-are-blocked",
     ]) {
       expect(toSendErrorKind(firebaseError(code))).toBe("security-check");
     }
@@ -69,6 +71,13 @@ describe("toSendErrorKind", () => {
           "This app is not authorized to use Firebase Authentication. [ Invalid app info in play_integrity_token ]"
         )
       )
+    ).toBe("security-check");
+    expect(
+      toSendErrorKind(
+        new Error(
+          "Firebase: Error (auth/requests-from-referer-<empty>-are-blocked.).",
+        ),
+      ),
     ).toBe("security-check");
     expect(sendErrorCopy["security-check"]).toBe(authSendErrorMessages.securityCheck);
   });

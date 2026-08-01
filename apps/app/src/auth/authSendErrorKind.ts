@@ -32,7 +32,13 @@ const SECURITY_CHECK_CODES = new Set([
   // Play Integrity / app attestation (sideload + Seeker DICE failures).
   "auth/app-not-authorized",
   "auth/missing-client-identifier",
+  // Browser-key HTTP referrer lockdown (#1058) rejecting native JS SDK calls
+  // that send an empty Referer. Prefer RNFB on native; map the leftover UX.
+  "auth/requests-from-referer-<empty>-are-blocked",
 ]);
+
+const REFERER_BLOCKED_MESSAGE_PATTERN =
+  /requests-from-referer-<empty>-are-blocked/i;
 
 /**
  * Firebase's SMS anti-abuse layer. `-39` is its internal TOO_MANY_ATTEMPTS /
@@ -76,6 +82,9 @@ export function toSendErrorKind(error: unknown): SendErrorKind {
   }
 
   const message = error instanceof Error ? error.message : "";
+  if (REFERER_BLOCKED_MESSAGE_PATTERN.test(message)) {
+    return "security-check";
+  }
   if (message.includes("Firebase is not configured")) {
     return "not-configured";
   }

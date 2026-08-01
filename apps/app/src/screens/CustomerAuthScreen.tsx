@@ -1457,10 +1457,19 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         );
         const exchangeKind = getFirebaseLoginExchangeErrorKind(error);
         const kind = toSendErrorKind(error);
+        // Prefer mapped copy for known Firebase/config failures so raw SDK
+        // strings (e.g. referer-<empty>-are-blocked) never reach the banner.
+        // Exchange errors keep their typed message; unknown stays on Error.text.
         const body =
-          error instanceof Error && error.message.trim()
-            ? error.message
-            : sendErrorCopy[kind];
+          exchangeKind !== null
+            ? error instanceof Error && error.message.trim()
+              ? error.message
+              : sendErrorCopy[kind]
+            : kind !== "generic"
+              ? sendErrorCopy[kind]
+              : error instanceof Error && error.message.trim()
+                ? error.message
+                : sendErrorCopy[kind];
         setProviderError({
           body,
           kind: exchangeKind ?? kind,

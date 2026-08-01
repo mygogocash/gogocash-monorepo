@@ -1,7 +1,4 @@
-import { GoogleAuthProvider, signInWithCredential } from "firebase/auth";
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
-
-import { getClientAuth } from "@mobile/auth/firebaseClient";
 
 export class GoogleSignInNotConfiguredError extends Error {
   constructor(message = "Google Sign-In is not configured") {
@@ -9,6 +6,9 @@ export class GoogleSignInNotConfiguredError extends Error {
     this.name = "GoogleSignInNotConfiguredError";
   }
 }
+
+const NATIVE_GOOGLE_AUTH_UNAVAILABLE_MESSAGE =
+  "Native Google sign-in is unavailable on this build.";
 
 function readGoogleWebClientId(): string {
   return process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() ?? "";
@@ -19,8 +19,15 @@ function readGoogleIosClientId(): string {
 }
 
 /**
- * Native Android/iOS Google Sign-In → Firebase JS credential → backend-ready ID token.
- * Dormant until EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID is set (throws GoogleSignInNotConfiguredError).
+ * Native Android/iOS Google Sign-In → RNFB credential → backend-ready ID token.
+ *
+ * Uses `@react-native-firebase/auth` (same stack as phone / Facebook / Apple)
+ * instead of the Firebase JS SDK. The JS SDK calls Identity Toolkit with an
+ * empty HTTP referer; after the #1058 browser-key referrer lockdown that
+ * surfaces as `auth/requests-from-referer-<empty>-are-blocked` on TestFlight.
+ *
+ * Dormant until EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID is set (throws
+ * GoogleSignInNotConfiguredError).
  */
 export async function signInWithNativeGoogle(): Promise<{ idToken: string }> {
   const webClientId = readGoogleWebClientId();
@@ -43,7 +50,26 @@ export async function signInWithNativeGoogle(): Promise<{ idToken: string }> {
     throw new Error("Google Sign-In did not return an ID token.");
   }
 
-  const credential = GoogleAuthProvider.credential(googleIdToken);
-  const result = await signInWithCredential(getClientAuth(), credential);
-  return { idToken: await result.user.getIdToken() };
+  let rnfbAuth: typeof import("@react-native-firebase/auth");
+  let auth: ReturnType<typeof import("@react-native-firebase/auth").getAuth>;
+  try {
+    rnfbAuth = await import("@react-native-firebase/auth");
+    auth = rnfbAuth.getAuth();
+  } catch {
+    throw new Error(NATIVE_GOOGLE_AUTH_UNAVAILABLE_MESSAGE);
+  }
+
+  const googleCredential = rnfbAuth.GoogleAuthProvider.credential(googleIdToken);
+  const userCredential = await rnfbAuth.signInWithCredential(
+    auth,
+    googleCredential,
+  );
+  if (
+    !userCredential?.user ||
+    typeof userCredential.user.getIdToken !== "function"
+  ) {
+    throw new Error("Google Sign-In did not return a Firebase credential.");
+  }
+
+  return { idToken: await userCredential.user.getIdToken() };
 }
