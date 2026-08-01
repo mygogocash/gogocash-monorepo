@@ -110,7 +110,17 @@ vi.mock("@mobile/lib/haptics", () => ({
   haptics: { impact: hapticsImpact },
 }));
 
+// Controls what the Wallet branch's auth guard sees. Defaults to the "happy
+// path" (authed + hydrated); individual tests override before rendering.
+const authGuardState = vi.hoisted(() => ({ isAuthed: true, ready: true }));
+
+vi.mock("@mobile/auth/useAuthGuardSession", () => ({
+  useAuthGuardSession: () => authGuardState,
+}));
+
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { buildProtectedLoginRedirect } from "@mobile/auth/routeGuard";
+import * as protectedBottomNavPressModule from "@mobile/auth/protectedBottomNavPress";
 
 describe("useWalletReveal", () => {
   it("given reduced motion > then navigates immediately without animating", () => {
@@ -323,26 +333,34 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
     vi.useFakeTimers();
     routerPush.mockClear();
     hapticsImpact.mockClear();
+    authGuardState.isAuthed = true;
+    authGuardState.ready = true;
   });
 
   afterEach(() => {
     vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
-  it("given reduced motion > then tapping Wallet still navigates and the overlay never renders", () => {
+  it("given authed and ready, reduced motion > then tapping Wallet fires haptics, navigates to /wallet, and the overlay never renders", () => {
     reducedMotion.value = true;
+    authGuardState.isAuthed = true;
+    authGuardState.ready = true;
     const { getByLabelText, queryByTestId } = render(
       <CustomerMobileBottomNav bottomInset={0} />,
     );
 
     pressAndFlushWallet(getByLabelText);
 
+    expect(hapticsImpact).toHaveBeenCalledTimes(1);
     expect(routerPush).toHaveBeenCalledWith("/wallet");
     expect(queryByTestId("wallet-reveal-circle")).toBeNull();
   });
 
-  it("given motion allowed > then tapping Wallet starts the reveal with an origin derived from the measured FAB centre", () => {
+  it("given authed and ready, motion allowed > then tapping Wallet starts the reveal with an origin derived from the measured FAB centre", () => {
     reducedMotion.value = false;
+    authGuardState.isAuthed = true;
+    authGuardState.ready = true;
     const dimensionsSpy = vi
       .spyOn(Dimensions, "get")
       .mockReturnValue({ width: 400, height: 800, scale: 1, fontScale: 1 });
@@ -360,30 +378,80 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
         toJSON: () => ({}),
       } as DOMRect);
 
-    try {
-      const { getByLabelText, getByTestId } = render(
-        <CustomerMobileBottomNav bottomInset={0} />,
-      );
+    const { getByLabelText, getByTestId } = render(
+      <CustomerMobileBottomNav bottomInset={0} />,
+    );
 
-      pressAndFlushWallet(getByLabelText);
+    pressAndFlushWallet(getByLabelText);
 
-      const circle = getByTestId("wallet-reveal-circle");
-      const style = getComputedStyle(circle);
-      const expectedRadius = Math.ceil(Math.sqrt(400 * 400 + 800 * 800));
-      // The measured rect's centre: x + width / 2, y + height / 2.
-      const expectedCentreX = 100 + 64 / 2;
-      const expectedCentreY = 200 + 64 / 2;
+    expect(hapticsImpact).toHaveBeenCalledTimes(1);
 
-      expect(style.left).toBe(`${expectedCentreX - expectedRadius}px`);
-      expect(style.top).toBe(`${expectedCentreY - expectedRadius}px`);
-    } finally {
-      dimensionsSpy.mockRestore();
-      rectSpy.mockRestore();
-    }
+    const circle = getByTestId("wallet-reveal-circle");
+    const style = getComputedStyle(circle);
+    const expectedRadius = Math.ceil(Math.sqrt(400 * 400 + 800 * 800));
+    // The measured rect's centre: x + width / 2, y + height / 2.
+    const expectedCentreX = 100 + 64 / 2;
+    const expectedCentreY = 200 + 64 / 2;
+
+    expect(style.left).toBe(`${expectedCentreX - expectedRadius}px`);
+    expect(style.top).toBe(`${expectedCentreY - expectedRadius}px`);
+
+    dimensionsSpy.mockRestore();
+    rectSpy.mockRestore();
+  });
+
+  it("given ready but NOT authed > then tapping Wallet pushes the guard's login redirect, with no haptic and no reveal", () => {
+    reducedMotion.value = false;
+    authGuardState.isAuthed = false;
+    authGuardState.ready = true;
+
+    const expectedRedirect = buildProtectedLoginRedirect("/wallet") ?? "/login";
+
+    const { getByLabelText, queryByTestId } = render(
+      <CustomerMobileBottomNav bottomInset={0} />,
+    );
+
+    pressAndFlushWallet(getByLabelText);
+
+    expect(routerPush).toHaveBeenCalledWith(expectedRedirect);
+    expect(routerPush).not.toHaveBeenCalledWith("/wallet");
+    expect(hapticsImpact).not.toHaveBeenCalled();
+    expect(queryByTestId("wallet-reveal-circle")).toBeNull();
+  });
+
+  it("given an authed session that is still hydrating (not ready) > then the guard is consulted and the tap is queued through to the reveal, not bounced to login", () => {
+    reducedMotion.value = true;
+    authGuardState.isAuthed = true;
+    authGuardState.ready = false;
+    const guardSpy = vi.spyOn(
+      protectedBottomNavPressModule,
+      "queueProtectedBottomNavWhileSessionHydrates",
+    );
+
+    const { getByLabelText, queryByTestId } = render(
+      <CustomerMobileBottomNav bottomInset={0} />,
+    );
+
+    pressAndFlushWallet(getByLabelText);
+
+    expect(guardSpy).toHaveBeenCalledWith("/wallet", {
+      isAuthed: true,
+      ready: false,
+    });
+    // Not ready resolves to the href itself (queued), so the tap proceeds
+    // exactly like the authed+ready case — it must not be bounced to login.
+    expect(routerPush).toHaveBeenCalledWith("/wallet");
+    expect(routerPush).not.toHaveBeenCalledWith(
+      expect.stringContaining("/login"),
+    );
+    expect(hapticsImpact).toHaveBeenCalledTimes(1);
+    expect(queryByTestId("wallet-reveal-circle")).toBeNull();
   });
 
   it("given the FAB measures zero width/height > then the reveal is skipped but navigation still happens", () => {
     reducedMotion.value = false;
+    authGuardState.isAuthed = true;
+    authGuardState.ready = true;
     const rectSpy = vi
       .spyOn(Element.prototype, "getBoundingClientRect")
       .mockReturnValue({
@@ -398,30 +466,19 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
         toJSON: () => ({}),
       } as DOMRect);
 
-    try {
-      const { getByLabelText, queryByTestId } = render(
-        <CustomerMobileBottomNav bottomInset={0} />,
-      );
-
-      pressAndFlushWallet(getByLabelText);
-
-      // Navigation must never be gated on measurement: a null origin still
-      // reaches onNavigate synchronously (useWalletReveal's null-origin path),
-      // so the overlay never activates either.
-      expect(routerPush).toHaveBeenCalledWith("/wallet");
-      expect(queryByTestId("wallet-reveal-circle")).toBeNull();
-    } finally {
-      rectSpy.mockRestore();
-    }
-  });
-
-  it("given a tap on Wallet > then haptics.impact fires", () => {
-    reducedMotion.value = true;
-    const { getByLabelText } = render(<CustomerMobileBottomNav bottomInset={0} />);
+    const { getByLabelText, queryByTestId } = render(
+      <CustomerMobileBottomNav bottomInset={0} />,
+    );
 
     pressAndFlushWallet(getByLabelText);
 
-    expect(hapticsImpact).toHaveBeenCalledTimes(1);
+    // Navigation must never be gated on measurement: a null origin still
+    // reaches onNavigate synchronously (useWalletReveal's null-origin path),
+    // so the overlay never activates either.
+    expect(routerPush).toHaveBeenCalledWith("/wallet");
+    expect(queryByTestId("wallet-reveal-circle")).toBeNull();
+
+    rectSpy.mockRestore();
   });
 
   it("given a tap on a non-Wallet tab (Quest) > then it navigates normally without haptics or the reveal", () => {

@@ -105,6 +105,20 @@ export function CustomerMobileBottomNav({
     }
 
     if (href === "/wallet") {
+      // The reveal must never bypass the auth guard: an unauthed tap has to
+      // land wherever the guard actually sends it (login), not on a wallet
+      // reveal it's about to be redirected away from. A not-ready (hydrating)
+      // session resolves to "/wallet" here too (queued), so it falls through
+      // to the reveal below exactly like the authed case.
+      const protectedTarget = queueProtectedBottomNavWhileSessionHydrates(href, {
+        isAuthed,
+        ready,
+      });
+      if (protectedTarget && protectedTarget !== "/wallet") {
+        router.push(protectedTarget as never);
+        return;
+      }
+
       // Fire-and-forget: haptics never throws (src/lib/haptics.ts) and must not
       // delay navigation.
       void haptics.impact();
