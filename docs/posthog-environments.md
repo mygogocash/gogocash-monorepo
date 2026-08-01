@@ -9,14 +9,37 @@ or contaminating production dashboards.
 | Environment | PostHog project | `POSTHOG_KEY` | Notes |
 |---|---|---|---|
 | **Production** | **214303 ("GoGoCash")** | prod key (Railway `gogocash-api` production, `app-web` production) | The only project counted for product decisions, billing dashboards, and experiment results. |
-| Preview / staging | Distinct project (ops to create — do not reuse 214303) | staging key (Railway `gogocash-api`/`app-web` staging) | Soaks `SERVER_ANALYTICS_CONSENT_GATE=shadow` per `docs/posthog-phase0-soak-checklist.md`. Safe to replay/reset data freely. |
+| **Help center** | **533333 ("GoGoCash doc")** | help-center key, set as `POSTHOG_KEY` in the Cloudflare Pages build env for the `gogocash-doc` repo | Real end-user traffic from the Thai help center. Kept out of 214303 so support browsing does not dilute product funnels. Autocapture **and session replay are ON** — a deliberate exception to the consent posture below. |
+| Preview / staging | **None — must be re-created before use.** 533333 was the preview project until it was recycled for the help center on 2026-08-01. Do not reuse 533333; do not reuse 214303. | staging key, once a replacement project exists | Soaks `SERVER_ANALYTICS_CONSENT_GATE=shadow` per `docs/posthog-phase0-soak-checklist.md`. Safe to replay/reset data freely — which is exactly why it must not share a project with the help center. |
 | Development (local) | Distinct project (ops to create) | dev key, or unset (`POSTHOG_ENABLED=false` / empty `POSTHOG_KEY` disables capture entirely — see `createPostHogClient`) | Most local dev should just leave `POSTHOG_KEY` empty; only set it when actively testing an analytics change. |
 | CI | Distinct project (ops to create), **or unset** | CI key if ops wants CI-run telemetry, else leave `POSTHOG_KEY` empty | See CI guardrails below — CI traffic must never land in 214303. |
 
 **Rule:** production 214303 is the only project ever read by a dashboard, alert, or
-experiment used for a real decision. Every other project exists purely so that
-preview/dev/CI traffic (test users, replayed fixtures, load-test bursts, flaky-retry
-storms) cannot pollute production counts or trip production usage alerts.
+experiment used for a **product** decision. Projects split for two different reasons,
+and conflating them is how traffic ends up in the wrong place:
+
+1. **Noise isolation** (preview / dev / CI) — test users, replayed fixtures, load-test
+   bursts and flaky-retry storms must not pollute production counts or trip production
+   usage alerts. This traffic is synthetic and disposable.
+2. **Surface isolation** (help center, 533333) — this is *real* end-user traffic and is
+   **not** disposable. It lives apart from 214303 because help-center browsing answers a
+   different question than product usage, and mixing the two distorts both funnels.
+   Never "reset" a surface-isolation project the way a preview project can be reset.
+
+### Caveat — 533333 contains pre-recycle data
+
+533333 ingested preview/staging events under its previous life before it was renamed on
+2026-08-01. Any help-center analysis must filter to **on or after the recycle date**, or
+purge the pre-recycle events before launch. Otherwise the earliest help-center funnels
+silently include staging traffic.
+
+### Session replay on 533333 is an exception on the record
+
+The help center runs autocapture and session replay **without a consent gate**, against
+the `SERVER_ANALYTICS_CONSENT_GATE=enforce` posture used everywhere else. This was an
+explicit product decision, not an oversight. Inputs are masked by default
+(`maskAllInputs`), and legal sign-off is tracked as a go-live blocker in the
+`gogocash-doc` repo README. Revisit if the PDPA posture tightens.
 
 This repo's `.env.example` files document the per-environment `POSTHOG_KEY` /
 `EXPO_PUBLIC_POSTHOG_KEY` slots; `docs/railway-env-matrix.md` has the Railway
