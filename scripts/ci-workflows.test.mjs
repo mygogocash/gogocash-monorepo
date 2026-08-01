@@ -455,6 +455,15 @@ test('pre-deploy-verify runs on preview + production and reuses the acceptance s
   assert.match(v, /railway-acceptance\.sh/, 'must reuse scripts/railway-acceptance.sh');
 });
 
+test('pre-deploy service filtering compares a promoted lane to its own pre-push commit', () => {
+  const v = read(VERIFY);
+  assert.match(
+    v,
+    /base:\s*\$\{\{\s*github\.event_name == 'push' && github\.ref \|\| 'HEAD'\s*\}\}/,
+    'push verification must not compare preview or production to main after both refs converge',
+  );
+});
+
 test('pre-deploy-verify preview lane smokes Railway *-preview host pairs', () => {
   const v = read(VERIFY);
   assert.match(v, /echo "api_url=https:\/\/api-preview\.gogocash\.co"/);

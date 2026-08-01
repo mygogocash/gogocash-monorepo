@@ -60,6 +60,13 @@ jobs:
         id: filter
         uses: dorny/paths-filter@7b450fff21473bca461d4b92ce414b9d0420d706 # v4.0.2
         with:
+          # preview/production are long-lived promotion branches. Without an
+          # explicit base, paths-filter compares them to the default branch;
+          # after a fast-forward promotion both refs are identical and every
+          # service incorrectly looks unchanged. On push, compare the lane to
+          # its own pre-push commit. Manual exact-image verification has no
+          # source diff, so HEAD intentionally yields an empty change set.
+          base: ${{ github.event_name == 'push' && github.ref || 'HEAD' }}
           # Mirror each railway.json watchPatterns contract. The exact-deployment
           # step below only waits for services that Railway should rebuild.
           filters: |
