@@ -21,6 +21,13 @@ const animatedMocks = vi.hoisted(() => {
     private timer: ReturnType<typeof setTimeout> | null = null;
     stopped = false;
 
+    // Real Animated.timing completes after `duration` ms, not instantly. A
+    // mock that resolves before that (e.g. a bare setTimeout(fn, 0)) races
+    // ahead of anything the hook scheduled relative to that duration — the
+    // exact bug this constructor param closes off. See
+    // task-1-report.md "FIX REPORT 3" for the full trace.
+    constructor(private readonly duration: number) {}
+
     start(callback?: (result: { finished: boolean }) => void) {
       this.callback = callback ?? null;
       state.lastCallback = callback;
@@ -28,7 +35,7 @@ const animatedMocks = vi.hoisted(() => {
       this.timer = setTimeout(() => {
         this.timer = null;
         this.callback?.({ finished: true });
-      }, 0);
+      }, this.duration);
     }
 
     stop() {
@@ -54,7 +61,8 @@ vi.mock("react-native", async () => {
     ...actual,
     Animated: {
       Value: animatedMocks.MockAnimatedValue,
-      timing: () => new animatedMocks.MockCompositeAnimation(),
+      timing: (_value: unknown, config: { duration?: number }) =>
+        new animatedMocks.MockCompositeAnimation(config?.duration ?? 0),
     },
   };
 });
