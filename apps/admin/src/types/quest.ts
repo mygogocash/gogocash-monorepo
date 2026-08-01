@@ -347,6 +347,8 @@ export interface ResponseQuestDate {
   banner_th: string;
   sub_banner_en: string;
   sub_banner_th: string;
+  sub_banner_right_en?: string;
+  sub_banner_right_th?: string;
   tasks?: QuestTask[];
   rewards?: QuestReward[];
 }
@@ -361,4 +363,6 @@ export interface ResponseQuestCreateForm {
   banner_th: File | null;
   sub_banner_en: File | null;
   sub_banner_th: File | null;
+  sub_banner_right_en: File | null;
+  sub_banner_right_th: File | null;
 }

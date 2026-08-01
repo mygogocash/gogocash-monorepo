@@ -127,6 +127,8 @@ type CampaignDraft = {
   bannerTh: File | null;
   subBannerEn: File | null;
   subBannerTh: File | null;
+  subBannerRightEn: File | null;
+  subBannerRightTh: File | null;
 };
 
 type TaskConfigDraft = {
@@ -350,6 +352,8 @@ function makeCampaignDraft(quest?: ResponseQuestDate | null): CampaignDraft {
     bannerTh: null,
     subBannerEn: null,
     subBannerTh: null,
+    subBannerRightEn: null,
+    subBannerRightTh: null,
   };
 }
 
@@ -975,6 +979,8 @@ export default function QuestTable({
         bannerTh: campaignDraft.bannerTh,
         subBannerEn: campaignDraft.subBannerEn,
         subBannerTh: campaignDraft.subBannerTh,
+        subBannerRightEn: campaignDraft.subBannerRightEn,
+        subBannerRightTh: campaignDraft.subBannerRightTh,
       };
       const draftFingerprint = questCampaignFingerprint({
         ...campaignInput,
@@ -1759,15 +1765,27 @@ export default function QuestTable({
               </div>
             </div>
 
-            <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+            <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {(
                 [
-                  ["Banner EN", "bannerEn", "banner_en"],
-                  ["Banner TH", "bannerTh", "banner_th"],
-                  ["Sub banner EN", "subBannerEn", "sub_banner_en"],
-                  ["Sub banner TH", "subBannerTh", "sub_banner_th"],
+                  ["Banner EN", "bannerEn", "banner_en", true],
+                  ["Banner TH", "bannerTh", "banner_th", true],
+                  ["Sub banner EN", "subBannerEn", "sub_banner_en", true],
+                  ["Sub banner TH", "subBannerTh", "sub_banner_th", true],
+                  [
+                    "Sub banner right EN",
+                    "subBannerRightEn",
+                    "sub_banner_right_en",
+                    false,
+                  ],
+                  [
+                    "Sub banner right TH",
+                    "subBannerRightTh",
+                    "sub_banner_right_th",
+                    false,
+                  ],
                 ] as const
-              ).map(([label, key, dbField]) => {
+              ).map(([label, key, dbField, slotRequired]) => {
                 const fieldId = `quest-campaign-${key}`;
                 const resolvedBanner = pathImage(
                   selectedQuest?.[dbField],
@@ -1781,11 +1799,15 @@ export default function QuestTable({
                   <div key={key}>
                     <Label htmlFor={fieldId}>
                       {label}
-                      {creatingNew ? (
+                      {creatingNew && slotRequired ? (
                         <span className="ml-1 text-red-600" aria-hidden="true">
                           *
                         </span>
-                      ) : null}
+                      ) : (
+                        <span className="ml-1 text-xs text-gray-500 dark:text-gray-400">
+                          {slotRequired ? null : "(optional)"}
+                        </span>
+                      )}
                     </Label>
                     {hasExistingBanner ? (
                       <div className="mb-2">
@@ -1806,7 +1828,7 @@ export default function QuestTable({
                       aria-label={label}
                       type="file"
                       accept="image/*"
-                      required={creatingNew}
+                      required={creatingNew && slotRequired}
                       disabled={!canEditPresentation}
                       onChange={(e) => {
                         const file = e.target.files?.[0] ?? null;

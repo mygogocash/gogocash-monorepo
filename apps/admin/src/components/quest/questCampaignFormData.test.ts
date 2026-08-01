@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildQuestCampaignFormData,
+  hasCompleteQuestBannerSet,
   nextQuestCampaignRequest,
   sanitizeQuestCampaignText,
   validateQuestCreateSchedule,
@@ -11,6 +12,65 @@ function file(name: string) {
   return new File([name], `${name}.png`, { type: "image/png" });
 }
 
+const REQUIRED_ONLY = {
+  bannerEn: file("banner-en"),
+  bannerTh: file("banner-th"),
+  subBannerEn: file("sub-banner-en"),
+  subBannerTh: file("sub-banner-th"),
+  subBannerRightEn: null,
+  subBannerRightTh: null,
+};
+
+describe("right sub banner slot", () => {
+  it("given only the required banners > then the create gate is satisfied", () => {
+    expect(hasCompleteQuestBannerSet(REQUIRED_ONLY)).toBe(true);
+  });
+
+  it("given a missing required banner > then the create gate still blocks", () => {
+    expect(
+      hasCompleteQuestBannerSet({ ...REQUIRED_ONLY, subBannerTh: null }),
+    ).toBe(false);
+  });
+
+  it("given a right sub banner > then it is sent under its own multipart key", () => {
+    const form = buildQuestCampaignFormData({
+      ...REQUIRED_ONLY,
+      subBannerRightEn: file("sub-banner-right-en"),
+      subBannerRightTh: file("sub-banner-right-th"),
+      requestKey: "quest-media:right-banner",
+      campaignRevision: 1,
+      configRevision: 1,
+      startDate: "2026-08-01T00:01",
+      endDate: "2026-08-31T23:59",
+      facebookPage: "",
+      facebookPost: "",
+      line: "",
+    });
+
+    expect(form.get("sub_banner_right_en")).toBeInstanceOf(File);
+    expect(form.get("sub_banner_right_th")).toBeInstanceOf(File);
+    // The left slot must never be reused for the right one.
+    expect(form.get("sub_banner_right_en")).not.toBe(form.get("sub_banner_en"));
+  });
+
+  it("given no right sub banner > then no empty key is sent", () => {
+    const form = buildQuestCampaignFormData({
+      ...REQUIRED_ONLY,
+      requestKey: "quest-media:no-right-banner",
+      campaignRevision: 1,
+      configRevision: 1,
+      startDate: "2026-08-01T00:01",
+      endDate: "2026-08-31T23:59",
+      facebookPage: "",
+      facebookPost: "",
+      line: "",
+    });
+
+    expect(form.has("sub_banner_right_en")).toBe(false);
+    expect(form.has("sub_banner_right_th")).toBe(false);
+  });
+});
+
 describe("questCampaignFormData", () => {
   it("sends command identity and only multipart File values for all four banners", () => {
     const banners = {
@@ -18,6 +78,8 @@ describe("questCampaignFormData", () => {
       bannerTh: file("banner-th"),
       subBannerEn: file("sub-banner-en"),
       subBannerTh: file("sub-banner-th"),
+      subBannerRightEn: null,
+      subBannerRightTh: null,
     };
 
     const form = buildQuestCampaignFormData({
@@ -67,6 +129,8 @@ describe("questCampaignFormData", () => {
       bannerTh: null,
       subBannerEn: null,
       subBannerTh: null,
+      subBannerRightEn: null,
+      subBannerRightTh: null,
     });
 
     expect(form.get("facebook_page")).toBe("");
@@ -88,6 +152,8 @@ describe("questCampaignFormData", () => {
       bannerTh: null,
       subBannerEn: null,
       subBannerTh: null,
+      subBannerRightEn: null,
+      subBannerRightTh: null,
     });
 
     expect(form.get("facebook_page")).toBe("GoGoCashTH");
@@ -119,6 +185,8 @@ describe("questCampaignFormData", () => {
         bannerTh: null,
         subBannerEn: null,
         subBannerTh: null,
+        subBannerRightEn: null,
+        subBannerRightTh: null,
       }),
     ).toThrow("Banner EN must be a newly selected image file.");
   });

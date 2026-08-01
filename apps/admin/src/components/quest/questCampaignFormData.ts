@@ -3,6 +3,8 @@ export type QuestCampaignBannerDraft = {
   bannerTh: File | null;
   subBannerEn: File | null;
   subBannerTh: File | null;
+  subBannerRightEn: File | null;
+  subBannerRightTh: File | null;
 };
 
 export type QuestCampaignFormInput = QuestCampaignBannerDraft & {
@@ -22,18 +24,47 @@ export type QuestCampaignRequest = {
   requestKey: string;
 };
 
+/**
+ * Mirrors QUEST_MEDIA_SLOTS in @gogocash/contracts, keyed by the camelCase
+ * draft field. `required` is per-slot: the right-hand sub banner is optional,
+ * so a create is not blocked on it and existing quests stay editable.
+ */
 const BANNER_FIELDS = [
-  { draftKey: "bannerEn", formKey: "banner_en", label: "Banner EN" },
-  { draftKey: "bannerTh", formKey: "banner_th", label: "Banner TH" },
+  {
+    draftKey: "bannerEn",
+    formKey: "banner_en",
+    label: "Banner EN",
+    required: true,
+  },
+  {
+    draftKey: "bannerTh",
+    formKey: "banner_th",
+    label: "Banner TH",
+    required: true,
+  },
   {
     draftKey: "subBannerEn",
     formKey: "sub_banner_en",
     label: "Sub banner EN",
+    required: true,
   },
   {
     draftKey: "subBannerTh",
     formKey: "sub_banner_th",
     label: "Sub banner TH",
+    required: true,
+  },
+  {
+    draftKey: "subBannerRightEn",
+    formKey: "sub_banner_right_en",
+    label: "Sub banner right EN",
+    required: false,
+  },
+  {
+    draftKey: "subBannerRightTh",
+    formKey: "sub_banner_right_th",
+    label: "Sub banner right TH",
+    required: false,
   },
 ] as const;
 
@@ -55,10 +86,16 @@ export function sanitizeQuestCampaignText(value: unknown): string {
   return trimmed === "undefined" || trimmed === "null" ? "" : trimmed;
 }
 
+/**
+ * Gates quest creation. Only the required slots count — adding the optional
+ * right sub banner here would block every create until it is uploaded.
+ */
 export function hasCompleteQuestBannerSet(
   draft: QuestCampaignBannerDraft,
 ): boolean {
-  return BANNER_FIELDS.every(({ draftKey }) => isBrowserFile(draft[draftKey]));
+  return BANNER_FIELDS.filter(({ required }) => required).every(({ draftKey }) =>
+    isBrowserFile(draft[draftKey]),
+  );
 }
 
 /**
