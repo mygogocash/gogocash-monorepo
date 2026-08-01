@@ -185,6 +185,53 @@ describe('AuthService mobile auth handoff', () => {
     ).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
+  it.each([
+    ['invalid ObjectId userId', { userId: 'not-an-object-id' }],
+    ['state shorter than 32 hex', { state: 'abc' }],
+    ['state with non-hex charset', { state: 'g'.repeat(32) }],
+    ['challenge shorter than 43', { codeChallenge: 'too-short' }],
+    [
+      'challenge with illegal charset',
+      { codeChallenge: `${'A'.repeat(42)}+` },
+    ],
+  ])(
+    'issueMobileAuthHandoff > given %s > rejects before create',
+    async (_name, override) => {
+      const { service, mobileAuthHandoffModel, userService } = makeService();
+      const initiation = service.issueMobileAuthInitiation();
+
+      await expect(
+        service.issueMobileAuthHandoff({
+          codeChallenge: initiation.code_challenge,
+          state: initiation.state,
+          userId: USER_ID,
+          ...override,
+        }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(userService.findOne).not.toHaveBeenCalled();
+      expect(mobileAuthHandoffModel.create).not.toHaveBeenCalled();
+    },
+  );
+
+  it('issueMobileAuthHandoff > given a disabled user > rejects without persisting a handoff', async () => {
+    const { service, userService, mobileAuthHandoffModel } = makeService();
+    userService.findOne.mockResolvedValue({
+      _id: { toString: () => USER_ID },
+      disabled: true,
+      email: 'disabled@gogocash.co',
+    });
+    const initiation = service.issueMobileAuthInitiation();
+
+    await expect(
+      service.issueMobileAuthHandoff({
+        codeChallenge: initiation.code_challenge,
+        state: initiation.state,
+        userId: USER_ID,
+      }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(mobileAuthHandoffModel.create).not.toHaveBeenCalled();
+  });
+
   it('exchangeMobileAuthHandoff > matching code, state, and verifier returns a fresh session and consumes once', async () => {
     const { service, mobileAuthHandoffModel } = makeService();
     const { initiation, issued } = await issueAttempt(service);
@@ -258,5 +305,51 @@ describe('AuthService mobile auth handoff', () => {
         state: issued.state,
       }),
     ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it.each([
+    ['code shorter than 64 hex', { code: 'abcd' }],
+    ['code with non-hex charset', { code: 'g'.repeat(64) }],
+    ['verifier shorter than 64 hex', { code_verifier: 'abcd' }],
+    ['verifier with non-hex charset', { code_verifier: 'g'.repeat(64) }],
+    ['state shorter than 32 hex', { state: 'abcd' }],
+    ['state with non-hex charset', { state: 'g'.repeat(32) }],
+  ])(
+    'exchangeMobileAuthHandoff > given %s > rejects before findOneAndDelete',
+    async (_name, override) => {
+      const { service, mobileAuthHandoffModel } = makeService();
+      const { initiation, issued } = await issueAttempt(service);
+
+      await expect(
+        service.exchangeMobileAuthHandoff({
+          code: issued.code,
+          code_verifier: initiation.code_verifier,
+          state: issued.state,
+          ...override,
+        }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(mobileAuthHandoffModel.findOneAndDelete).not.toHaveBeenCalled();
+      expect(mobileAuthHandoffModel.__store.size).toBe(1);
+    },
+  );
+
+  it('exchangeMobileAuthHandoff > given the user is disabled after issue > rejects after consuming the row', async () => {
+    const { service, userService, mobileAuthHandoffModel } = makeService();
+    const { initiation, issued } = await issueAttempt(service);
+    userService.findOne.mockResolvedValue({
+      _id: { toString: () => USER_ID },
+      disabled: true,
+      id_firebase: 'fb-uid-1',
+    });
+
+    await expect(
+      service.exchangeMobileAuthHandoff({
+        code: issued.code,
+        code_verifier: initiation.code_verifier,
+        state: issued.state,
+      }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    // Atomic consume already deleted the row — disabled accounts cannot replay.
+    expect(mobileAuthHandoffModel.__store.size).toBe(0);
   });
 });
