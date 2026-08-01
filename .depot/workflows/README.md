@@ -18,6 +18,11 @@ directory's README). Project: `8jr212srbj` (`depot.json`).
 | `railway-config-drift.yml` | manual (main only) | Compare Railway service config drift. | environment-scoped Railway token |
 | `native-android.yml` | manual | `eas build --local` Android on `depot-ubuntu-24.04-8` (#1131 Phase 3). EAS still owns credentials/versioning. | `EXPO_TOKEN`; optional `DEPOT_TOKEN` |
 
+Every third-party action is pinned to a full commit SHA. Downloaded scanner and
+native-tool archives are verified against their official release SHA-256 values
+before extraction; npm-distributed CLIs stay inside the repository's seven-day
+release-age window.
+
 ## Runner sizing
 
 | Job class                                                    | Label                  |

@@ -1594,6 +1594,67 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     },
   );
 
+  // #1243: the guard now reports WHICH bucket rejected + the retry window. The
+  // screen forwards both as error-tracking context so the next self-inflicted
+  // 429 is decidable per occurrence (per-member `principal` cap vs shared
+  // `client-fallback` defect) without fragmenting the `:self` fingerprint.
+  it("Shop Now > 429 mint carrying bucket + retry-after > forwards them as context on the :self issue", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (
+          reason: string,
+          detail?: {
+            status?: number;
+            code?: string;
+            bucket?: string;
+            retryAfterSeconds?: number;
+          },
+        ) => void;
+      }) => {
+        onFallback?.("rate_limited", {
+          status: 429,
+          code: "RATE_LIMITED",
+          bucket: "client-fallback:edge-unverified",
+          retryAfterSeconds: 42,
+        });
+        return null;
+      },
+    );
+    merchantResourceState.data = {
+      _id: "merchant-analytics-429-bucket",
+      merchant_id: 7339,
+      offer_name: "Rate Limited Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Shop now at Rate Limited Merchant",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(captureHandledException).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "affiliate_mint_fallback:rate_limited:self",
+        }),
+        expect.objectContaining({
+          status: 429,
+          code: "RATE_LIMITED",
+          rate_limit_bucket: "client-fallback:edge-unverified",
+          retry_after_seconds: 42,
+          $exception_fingerprint: "affiliate_mint_fallback:rate_limited:self",
+        }),
+      );
+    });
+  });
+
   // #1243: a 429 can also arrive with NO usable code — from an edge/WAF or
   // proxy that answers before the API, whose non-JSON body yields no `code`.
   // Left bare, that event is byte-identical to what every pre-#1244 build

@@ -13,6 +13,18 @@ export class ApiError extends Error {
     message: string,
     public readonly status: number,
     public readonly code?: string,
+    /**
+     * Seconds the caller should wait before retrying, from a rate-limited
+     * response's `retry_after_seconds`. Lets a 429'd caller back off on the
+     * server's window instead of re-tapping into the same wall.
+     */
+    public readonly retryAfterSeconds?: number,
+    /**
+     * Which limiter bucket rejected, from a 429 body's `bucket` (e.g.
+     * `principal`, `client`, `client-fallback`). Makes a self-inflicted rate
+     * limit decidable in telemetry: a per-member cap vs a shared-budget defect.
+     */
+    public readonly bucket?: string,
   ) {
     super(message);
     this.name = "ApiError";
@@ -20,20 +32,54 @@ export class ApiError extends Error {
 }
 
 const SAFE_API_ERROR_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
+// Server-controlled bucket labels only (e.g. `client-fallback:edge-unverified`).
+// Re-validated before it can ride into a telemetry property, same discipline as
+// the error code, so a malformed value never balloons issue cardinality.
+const SAFE_RATE_LIMIT_BUCKET_PATTERN =
+  /^[a-z][a-z-]{0,31}(:[a-z][a-z-]{0,31})?$/;
 
-function readSafeApiErrorCode(responseBody: unknown): string | undefined {
+function readObjectBody(responseBody: unknown): Record<string, unknown> | null {
   if (
     !responseBody ||
     typeof responseBody !== "object" ||
     Array.isArray(responseBody)
   ) {
-    return undefined;
+    return null;
   }
+  return responseBody as Record<string, unknown>;
+}
 
-  const code = (responseBody as Record<string, unknown>).code;
+function readSafeApiErrorCode(responseBody: unknown): string | undefined {
+  const body = readObjectBody(responseBody);
+  if (!body) return undefined;
+  const code = body.code;
   return typeof code === "string" && SAFE_API_ERROR_CODE_PATTERN.test(code)
     ? code
     : undefined;
+}
+
+/** Parse the rate-limit metadata a 429 body carries, both fields optional. */
+function readRateLimitMeta(responseBody: unknown): {
+  retryAfterSeconds?: number;
+  bucket?: string;
+} {
+  const body = readObjectBody(responseBody);
+  if (!body) return {};
+  const rawRetry = body.retry_after_seconds;
+  const retryAfterSeconds =
+    typeof rawRetry === "number" && Number.isFinite(rawRetry) && rawRetry > 0
+      ? Math.min(Math.ceil(rawRetry), 3600)
+      : undefined;
+  const rawBucket = body.bucket;
+  const bucket =
+    typeof rawBucket === "string" &&
+    SAFE_RATE_LIMIT_BUCKET_PATTERN.test(rawBucket)
+      ? rawBucket
+      : undefined;
+  return {
+    ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+    ...(bucket !== undefined ? { bucket } : {}),
+  };
 }
 
 /** Verbs the mobile client speaks. PUT is the API's self-service profile-update verb. */
@@ -281,10 +327,13 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
           retryCount: isAuthRetry || isRefreshRetry ? 1 : 0,
           statusCode: response.status,
         });
+        const rateLimitMeta = readRateLimitMeta(responseBody);
         throw new ApiError(
           errorMessage,
           response.status,
           readSafeApiErrorCode(responseBody),
+          rateLimitMeta.retryAfterSeconds,
+          rateLimitMeta.bucket,
         );
       }
 
@@ -412,10 +461,13 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
           retryCount: isAuthRetry || isRefreshRetry ? 1 : 0,
           statusCode: response.status,
         });
+        const rateLimitMeta = readRateLimitMeta(responseBody);
         throw new ApiError(
           errorMessage,
           response.status,
           readSafeApiErrorCode(responseBody),
+          rateLimitMeta.retryAfterSeconds,
+          rateLimitMeta.bucket,
         );
       }
 

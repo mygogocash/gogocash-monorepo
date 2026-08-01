@@ -46,7 +46,7 @@ Every profile sets:
 Gate 1 **PASS** (warm `RUN_GRADLEW` ≤ 8). Phase 2 Depot Cache challenger **SKIPPED** (EAS Gradle cache already won). Artifacts + JSON: `apps/app/docs/native-build/`.
 
 EAS workers may ship npm 10.x; root `eas-build-pre-install` upgrades to
-`npm@11.18.0` before `npm ci`, and every profile pins `node: "26.5.0"`.
+`npm@12.0.1` before `npm ci`, and every profile pins `node: "26.5.1"`.
 
 Depot Gradle Cache (`withDepotBuildCache`) remains available for the local
 Depot lane. Token is `DEPOT_TOKEN` (never `EXPO_PUBLIC_*`). On Depot CI runners

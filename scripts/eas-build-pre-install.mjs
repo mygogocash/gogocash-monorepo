@@ -2,13 +2,13 @@
 /**
  * EAS Build runs on images that still ship npm 10.x (e.g. ubuntu-26.04 /
  * Node 22 → npm 10.9.8). This repo's packageManager + devEngines require
- * npm 11.18.0 (see #1131 Gate 1 failure on build 214aa052). Upgrade before
+ * npm 12.0.1 (see #1131 Gate 1 failure on build 214aa052). Upgrade before
  * `npm ci` so EBADDEVENGINES cannot fail Install dependencies.
  */
 import { execFileSync } from "node:child_process";
 import { validateProductionMobileBuildEnv } from "./validate-production-mobile-build-env.mjs";
 
-const REQUIRED = "11.18.0";
+const REQUIRED = "12.0.1";
 
 validateProductionMobileBuildEnv({ env: process.env });
 

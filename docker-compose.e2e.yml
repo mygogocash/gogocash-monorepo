@@ -2,7 +2,7 @@
 # Usage: npm run e2e:up
 services:
   mongo-e2e:
-    image: mongo:8.0.4
+    image: mongo:8.0.28@sha256:5351bff2b5d1563e3fa603a74b9be85ef9323e10aeb0b45cea933a93876e77fd
     container_name: gogocash-mongo-e2e
     ports:
       - "27017:27017"

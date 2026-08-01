@@ -21,7 +21,7 @@
         "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
       },
-      "node": "26.5.0"
+      "node": "26.5.1"
     },
     "preview": {
       "autoIncrement": true,
@@ -43,7 +43,7 @@
         "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
       },
-      "node": "26.5.0"
+      "node": "26.5.1"
     },
     "closedtest": {
       "autoIncrement": true,
@@ -67,7 +67,7 @@
         "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
       },
-      "node": "26.5.0"
+      "node": "26.5.1"
     },
     "beta": {
       "autoIncrement": true,
@@ -93,7 +93,7 @@
         "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
       },
-      "node": "26.5.0"
+      "node": "26.5.1"
     },
     "gototrack": {
       "autoIncrement": true,
@@ -115,7 +115,7 @@
         "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
       },
-      "node": "26.5.0"
+      "node": "26.5.1"
     },
     "production": {
       "autoIncrement": true,
@@ -140,7 +140,7 @@
         "ORG_GRADLE_PROJECT_org.gradle.jvmargs": "-Xmx8g -XX:+HeapDumpOnOutOfMemoryError -Dfile.encoding=UTF-8",
         "ORG_GRADLE_PROJECT_org.gradle.configuration-cache": "true"
       },
-      "node": "26.5.0"
+      "node": "26.5.1"
     },
     "production-closed": {
       "extends": "production",

@@ -108,8 +108,8 @@ describe('POST /involve/create-affiliate abuse boundaries', () => {
     expect(capture).not.toHaveBeenCalled();
   });
 
-  it('returns 429 on attempt eleven and does not enter the mint service', async () => {
-    for (let attempt = 0; attempt < 10; attempt += 1) {
+  it('returns 429 on attempt twenty-one, names the principal bucket, and does not enter the mint service', async () => {
+    for (let attempt = 0; attempt < 20; attempt += 1) {
       const response = await request(app.getHttpServer())
         .post('/involve/create-affiliate')
         .set('CF-Connecting-IP', '203.0.113.13')
@@ -135,10 +135,17 @@ describe('POST /involve/create-affiliate abuse boundaries', () => {
       .send(validBody());
 
     expect(blocked.status).toBe(429);
+    // The authenticated principal resolves on this route, so the per-member
+    // bucket is what trips — not a shared client bucket. The `bucket` field is
+    // what makes that decidable in error tracking (#1243).
     expect(blocked.body).toMatchObject({
       code: 'RATE_LIMITED',
       retry_after_seconds: expect.any(Number),
+      bucket: 'principal',
     });
+    expect(blocked.headers['retry-after']).toBe(
+      String(blocked.body.retry_after_seconds),
+    );
     expect(createAffiliate).not.toHaveBeenCalled();
     expect(capture).not.toHaveBeenCalled();
   });

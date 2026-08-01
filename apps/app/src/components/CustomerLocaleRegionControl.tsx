@@ -1,5 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
-import { Animated, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Animated,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  type View as RNView,
+} from "react-native";
 
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
@@ -32,10 +39,44 @@ export function CustomerLocaleRegionControl({
   const [localePanelMounted, setLocalePanelMounted] = useState(false);
   const { locale, region, setLocale, setRegion } = useLocale();
   const localePanelProgress = useMemo(() => new Animated.Value(0), []);
+  const rootRef = useRef<RNView>(null);
 
   useEffect(() => {
     onExpandedChange?.(localePanelOpen || localePanelMounted);
   }, [localePanelMounted, localePanelOpen, onExpandedChange]);
+
+  // Dismiss on outside click or Escape (web). Native keeps the globe toggle.
+  // Mirrors CustomerProfileNav / auth country menu: capture-phase pointerdown so
+  // the panel closes before the outside click lands on another control.
+  useEffect(() => {
+    if (!localePanelOpen || typeof document === "undefined") {
+      return undefined;
+    }
+
+    const onPointerDown = (event: Event) => {
+      const root = rootRef.current as unknown as HTMLElement | null;
+      const target = event.target;
+      if (
+        root &&
+        target instanceof Node &&
+        !root.contains(target)
+      ) {
+        setLocalePanelOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setLocalePanelOpen(false);
+      }
+    };
+
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [localePanelOpen]);
 
   useEffect(() => {
     localePanelProgress.stopAnimation();
@@ -99,7 +140,7 @@ export function CustomerLocaleRegionControl({
   };
 
   return (
-    <View style={styles.desktopLocaleRoot}>
+    <View ref={rootRef} style={styles.desktopLocaleRoot}>
       <MotionPressable
         accessibilityLabel="Language and region"
         accessibilityRole="button"

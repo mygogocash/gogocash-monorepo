@@ -53,7 +53,7 @@ jobs:
       # forces the source-map credential state to be checked on every attempt.
       POSTHOG_SOURCEMAP_CACHE_BUST: ${{ github.run_id }}-${{ github.run_attempt }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
@@ -89,9 +89,9 @@ jobs:
           fi
           echo "group=$lane" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: "26"
+          node-version: "26.5.1"
 
       - name: Validate environment-scoped public web build config
         env:
@@ -139,7 +139,7 @@ jobs:
           fi
           echo "PostHog source-map credential set is present for ${RELEASE_ENVIRONMENT}; values omitted."
 
-      - uses: depot/setup-action@v1
+      - uses: depot/setup-action@15c09a5f77a0840ad4bce955686522a257853461 # v1.7.1
 
       # Depot CI cannot authenticate to ghcr.io with GITHUB_TOKEN — Packages
       # rejects GitHub App tokens. A classic/fine-grained PAT with write:packages
@@ -156,7 +156,7 @@ jobs:
           echo "GHCR_TOKEN is present; value omitted."
 
       - name: Login to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@abd2ef45e78c5afb21d64d4ca52ee8550d9572c7 # v4.5.1
         with:
           registry: ghcr.io
           # PAT owner username (not the org slug). Override with GHCR_USERNAME
@@ -165,7 +165,7 @@ jobs:
           password: ${{ secrets.GHCR_TOKEN }}
 
       - name: Bake immutable candidates
-        uses: depot/bake-action@v1
+        uses: depot/bake-action@1d58c2668346981089b088b7ef36755b206b20e9 # v1.13.0
         env:
           # Depot CI resolves branch-scoped secret variants. Preview must point
           # at its distinct PostHog project; production uses the production
@@ -186,6 +186,7 @@ jobs:
           set -euo pipefail
           VERSION=0.72.0
           curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/trivy_${VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
+          printf '%s  %s\n' 'bbb64b9695866ce4a7a8f5c9592002c5961cab378577fa3f8a040df362b9b2ea' /tmp/trivy.tgz | sha256sum -c -
           tar -xzf /tmp/trivy.tgz -C /tmp trivy
           sudo mv /tmp/trivy /usr/local/bin/trivy
 
@@ -312,7 +313,7 @@ jobs:
 
       - name: Upload release evidence
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: image-evidence-${{ steps.lane.outputs.group }}-${{ github.sha }}
           path: release-evidence/

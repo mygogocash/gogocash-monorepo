@@ -12,6 +12,7 @@ vi.mock("@mobile/api/sharedClient", () => ({
 import {
   activateManualTrackingLink,
   appendUserAffSub,
+  type MintFallbackDetail,
   mintFallbackFingerprint,
   mintFallbackOrigin,
   mintUserTrackingLink,
@@ -194,59 +195,6 @@ describe("activateManualTrackingLink", () => {
 
     expect(calls).toEqual([{ reason: "rate_limited", code: undefined }]);
   });
-
-  // #1284 — `rate_limited:self` proved untriageable in production: it could mean
-  // the member out-paced their own budget, or that the shared per-client ceiling
-  // refused them (one bucket for everyone under an unverified edge). The remedies
-  // are opposite. The API now names the dimension; this path must carry it.
-  it.each(["principal", "client"] as const)(
-    "#1284 > given a 429 refused by the %s dimension > forwards the scope as triage context",
-    async (scope) => {
-      const calls: Array<{ reason: string; scope?: string }> = [];
-      sharedClientMocks.post.mockRejectedValue(
-        Object.assign(new Error("HTTP 429"), {
-          status: 429,
-          code: "RATE_LIMITED",
-          scope,
-        }),
-      );
-
-      await activateManualTrackingLink({
-        apiUrl: BASE.apiUrl,
-        offerId: 116955730846111,
-        onFallback: (reason, detail) =>
-          calls.push({ reason, scope: detail?.scope }),
-      });
-
-      expect(calls).toEqual([{ reason: "rate_limited", scope }]);
-    },
-  );
-
-  // Same closed-set discipline as `code`: this reaches PostHog as context, so an
-  // unrecognised server value is dropped, not forwarded. Also covers the older
-  // API that sends no `scope` at all — the key must simply be absent.
-  it.each([["sudden-new-bucket-name"], [undefined], [42]])(
-    "#1284 > given an unrecognised scope %s > omits it rather than forwarding",
-    async (scope) => {
-      const calls: Array<{ reason: string; scope?: string }> = [];
-      sharedClientMocks.post.mockRejectedValue(
-        Object.assign(new Error("HTTP 429"), {
-          status: 429,
-          code: "RATE_LIMITED",
-          ...(scope === undefined ? {} : { scope }),
-        }),
-      );
-
-      await activateManualTrackingLink({
-        apiUrl: BASE.apiUrl,
-        offerId: 116955730846111,
-        onFallback: (reason, detail) =>
-          calls.push({ reason, scope: detail?.scope }),
-      });
-
-      expect(calls).toEqual([{ reason: "rate_limited", scope: undefined }]);
-    },
-  );
 });
 
 describe("mintUserTrackingLink", () => {
@@ -550,6 +498,68 @@ describe("mintUserTrackingLink", () => {
       });
       expect(calls).toEqual([
         { reason: "rate_limited", detail: { status: 429 } },
+      ]);
+    });
+
+    // #1243: the guard now says WHICH bucket rejected + the retry window. Both
+    // ride ApiError -> the fallback detail so a self-inflicted 429 is decidable
+    // per occurrence (per-member `principal` cap vs shared `client-fallback`).
+    it("given the shared client rejects 429 with bucket + retry-after > carries both in the fallback detail", async () => {
+      const calls: Array<{ reason: string; detail?: MintFallbackDetail }> = [];
+      sharedClientMocks.post.mockRejectedValue(
+        Object.assign(new Error("HTTP 429"), {
+          status: 429,
+          code: "RATE_LIMITED",
+          bucket: "client-fallback:edge-unverified",
+          retryAfterSeconds: 42,
+        }),
+      );
+
+      await mintUserTrackingLink({
+        apiUrl: base.apiUrl,
+        deeplink: base.deeplink,
+        merchantId: base.merchantId,
+        offerId: base.offerId,
+        onFallback: (reason, detail) => calls.push({ reason, detail }),
+      });
+
+      expect(calls).toEqual([
+        {
+          reason: "rate_limited",
+          detail: {
+            status: 429,
+            code: "RATE_LIMITED",
+            bucket: "client-fallback:edge-unverified",
+            retryAfterSeconds: 42,
+          },
+        },
+      ]);
+    });
+
+    it("given a 429 with a malformed bucket > drops it rather than forwarding into telemetry", async () => {
+      const calls: Array<{ reason: string; detail?: MintFallbackDetail }> = [];
+      sharedClientMocks.post.mockRejectedValue(
+        Object.assign(new Error("HTTP 429"), {
+          status: 429,
+          code: "RATE_LIMITED",
+          bucket: "Robert'); DROP TABLE buckets;--",
+          retryAfterSeconds: -1,
+        }),
+      );
+
+      await mintUserTrackingLink({
+        apiUrl: base.apiUrl,
+        deeplink: base.deeplink,
+        merchantId: base.merchantId,
+        offerId: base.offerId,
+        onFallback: (reason, detail) => calls.push({ reason, detail }),
+      });
+
+      expect(calls).toEqual([
+        {
+          reason: "rate_limited",
+          detail: { status: 429, code: "RATE_LIMITED" },
+        },
       ]);
     });
 
@@ -925,23 +935,6 @@ describe("mintFallbackFingerprint", () => {
       expect(
         mintFallbackFingerprint("rate_limited", { status: 429, code }),
       ).toBe("affiliate_mint_fallback:rate_limited:unknown");
-    },
-  );
-
-  // #1284's load-bearing negative. `scope` is triage CONTEXT, never a grouping
-  // key: folding it in would re-key `rate_limited:self` into two new issues,
-  // orphaning the open one and re-opening it as unseen — the precise failure
-  // this fingerprint was introduced to prevent (#1236 / #1243).
-  it.each(["principal", "client"] as const)(
-    "given a 429 refused by the %s dimension > leaves the fingerprint identical",
-    (scope) => {
-      expect(
-        mintFallbackFingerprint("rate_limited", {
-          status: 429,
-          code: "RATE_LIMITED",
-          scope,
-        }),
-      ).toBe("affiliate_mint_fallback:rate_limited:self");
     },
   );
 

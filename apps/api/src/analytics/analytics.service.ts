@@ -426,6 +426,11 @@ export class AnalyticsService implements OnModuleDestroy {
   }
 
   async onModuleDestroy() {
+    // GA4 holds events behind a short batch window; drain it before the process
+    // exits, and do it before the early return so a PostHog-less boot still
+    // delivers the open window. Never rejects.
+    await this.ga4Destination.flush();
+
     if (!this.client) {
       return;
     }

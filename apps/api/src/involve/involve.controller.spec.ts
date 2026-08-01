@@ -206,8 +206,11 @@ describe('InvolveController', () => {
           InvolveController.prototype.createAffiliate,
         ),
       ).toEqual(CREATE_AFFILIATE_RATE_LIMIT);
+      // Raised 10 -> 20 (#1243) so a legit member re-tapping a slow merchant
+      // can't self-inflict a 429 and lose cashback attribution behind the
+      // fail-closed wall. The 100/min client ceiling is unchanged.
       expect(CREATE_AFFILIATE_RATE_LIMIT).toMatchObject({
-        max: 10,
+        max: 20,
         authenticatedPrincipal: { maxPerClient: 100 },
       });
     });

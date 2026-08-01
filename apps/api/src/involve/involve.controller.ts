@@ -39,14 +39,26 @@ import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 
 /**
- * Product-safe mint budget: ten attempts per authenticated member/minute plus
- * a 100/min client ceiling. The second dimension keeps direct-origin and
+ * Product-safe mint budget: twenty attempts per authenticated member/minute
+ * plus a 100/min client ceiling. The second dimension keeps direct-origin and
  * multi-account abuse bounded even when the edge-auth header is unavailable,
  * while one shared `edge-unverified` bucket no longer starves unrelated users.
+ *
+ * Raised 10 -> 20 (#1243): a fail-closed mint hard-blocks the click-out behind
+ * the "Cashback tracking unavailable" wall, so a legit member re-tapping a slow
+ * merchant (each timeout/network retry is a fresh mint attempt, #1251) could
+ * self-inflict a 429 and lose attribution. Cost-safe: same-destination re-mints
+ * coalesce on the destination cache before any paid `/deeplink/generate` call
+ * (see InvolveService.createAffiliateForUser), so the wider per-member cap costs
+ * no extra provider uniques against the 1,000/30-day cap. The 100/min client
+ * ceiling is unchanged, so the abuse bound holds. If the guard's new `bucket`
+ * field (RateLimitGuard) shows the 429s land on `client-fallback` rather than
+ * `principal`, the principal is going missing on this route and THAT is the fix,
+ * not a further widen.
  */
 export const CREATE_AFFILIATE_RATE_LIMIT = {
   windowMs: 60_000,
-  max: 10,
+  max: 20,
   authenticatedPrincipal: { maxPerClient: 100 },
 } as const;
 

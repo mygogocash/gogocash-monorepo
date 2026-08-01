@@ -48,12 +48,16 @@ test("Depot web image generates, injects, uploads, then removes exact source map
 
   assert.match(
     dockerfile,
+    /apt-get install --yes --no-install-recommends ca-certificates/,
+  );
+  assert.match(
+    dockerfile,
     /npm run export:web -w @gogocash\/mobile -- --source-maps/,
   );
   assert.match(dockerfile, /--mount=type=secret,id=POSTHOG_CLI_API_KEY/);
   assert.match(dockerfile, /--mount=type=secret,id=POSTHOG_CLI_PROJECT_ID/);
-  assert.match(dockerfile, /@posthog\/cli@0\.7\.14 sourcemap inject/);
-  assert.match(dockerfile, /@posthog\/cli@0\.7\.14 sourcemap upload/);
+  assert.match(dockerfile, /@posthog\/cli@0\.9\.1 sourcemap inject/);
+  assert.match(dockerfile, /@posthog\/cli@0\.9\.1 sourcemap upload/);
   assert.match(dockerfile, /--release-name gogocash-app-web/);
   assert.match(dockerfile, /--release-version "\$RAILWAY_GIT_COMMIT_SHA"/);
   assert.match(dockerfile, /secret_count=0/);
@@ -76,11 +80,18 @@ test("Depot web image generates, injects, uploads, then removes exact source map
   assert.doesNotMatch(dockerfile, /ARG POSTHOG_CLI_API_KEY/);
   assert.doesNotMatch(dockerfile, /ENV POSTHOG_CLI_API_KEY/);
 
+  const caBundle = dockerfile.indexOf("ca-certificates");
   const inject = dockerfile.indexOf("sourcemap inject");
   const upload = dockerfile.indexOf("sourcemap upload");
   const remove = dockerfile.indexOf("-name '*.map' -delete");
   const copy = dockerfile.indexOf("COPY --from=build");
-  assert.ok(inject > -1 && inject < upload && upload < remove && remove < copy);
+  assert.ok(
+    caBundle > -1 &&
+      caBundle < inject &&
+      inject < upload &&
+      upload < remove &&
+      remove < copy,
+  );
 });
 
 test("Railway and Depot Dockerfiles declare the same EXPO_PUBLIC_* ARG set", () => {
@@ -307,7 +318,7 @@ test("the hard live probe runs after production acceptance and on the scheduled 
   );
   assert.match(
     devsecops,
-    /Upload scheduled source-map evidence[\s\S]*uses: actions\/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4\.6\.2/,
+    /Upload scheduled source-map evidence[\s\S]*uses: actions\/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7\.0\.1/,
   );
 });
 

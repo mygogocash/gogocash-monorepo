@@ -58,9 +58,9 @@
     "expo-application": "~57.0.2",
     "expo-build-properties": "~57.0.7",
     "expo-clipboard": "~57.0.1",
-    "expo-constants": "~57.0.2",
+    "expo-constants": "~57.0.7",
     "expo-dev-client": "~57.0.9",
-    "expo-font": "~57.0.0",
+    "expo-font": "~57.0.1",
     "expo-haptics": "~57.0.1",
     "expo-image": "~57.0.1",
     "expo-linking": "~57.0.4",
@@ -93,7 +93,6 @@
     "@types/node": "^26.1.1",
     "@types/react": "*",
     "@vitest/coverage-v8": "^4.1.9",
-    "babel-preset-expo": "~57.0.0",
     "happy-dom": "^20.11.1",
     "react-test-renderer": "19.2.8",
     "typescript": "^7.0.2",
@@ -102,8 +101,11 @@
   "expo": {
     "install": {
       "exclude": [
+        "@shopify/flash-list",
         "react",
         "react-dom",
+        "react-native-safe-area-context",
+        "react-native-svg",
         "typescript"
       ]
     }

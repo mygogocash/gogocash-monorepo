@@ -58,8 +58,8 @@ jobs:
       workflows: ${{ steps.filter.outputs.workflows }}
       root: ${{ steps.filter.outputs.root }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: dorny/paths-filter@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dorny/paths-filter@7b450fff21473bca461d4b92ce414b9d0420d706 # v4.0.2
         id: filter
         with:
           # Mirrors .githooks/pre-push: root/build config or cloudbuild/ fans out
@@ -135,7 +135,7 @@ jobs:
     runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
       # swc build skips typechecking, so tsc must run separately (the cfe33e63 lesson).
       - run: npx tsc -p apps/api/tsconfig.json --noEmit
@@ -149,7 +149,7 @@ jobs:
     runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run typecheck -w @gogocash/mobile
       # test:coverage covers the unit AND render projects (plain `test` does not).
@@ -162,7 +162,7 @@ jobs:
     runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npx turbo run typecheck --filter=gogocash-admin
       - run: npm run lint:ci -w gogocash-admin
@@ -175,7 +175,7 @@ jobs:
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run test -w @gogocash/gototrack-mcp
 
@@ -190,7 +190,7 @@ jobs:
     runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run test:gototrack -w @gogocash/mobile
       - run: npm run test:gototrack:api -w @gogocash/mobile
@@ -202,7 +202,7 @@ jobs:
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run test:knowledge
       - run: npm run knowledge:validate
@@ -215,7 +215,7 @@ jobs:
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run test:delivery-scripts
 
@@ -226,10 +226,10 @@ jobs:
     runs-on: depot-ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
-          node-version: "26"
+          node-version: "26.5.1"
       # Dependency-free (node:test / node:fs only) — no install needed.
       - run: node --test scripts/ci-workflows.test.mjs
 
@@ -239,7 +239,7 @@ jobs:
     runs-on: depot-ubuntu-24.04-8
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.depot/actions/setup-node-monorepo
       - run: npm run knip
       - run: npm run test:dependency-hygiene
@@ -251,7 +251,7 @@ jobs:
     runs-on: depot-ubuntu-24.04-4
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # NO npm ci on purpose. `npm run secret-scan` is `gitleaks dir .`, which walks
       # the whole filesystem; over an installed node_modules that trips on dependency
       # test-fixtures (68 false positives). A clean checkout scans only tracked source
@@ -265,6 +265,7 @@ jobs:
           # fails loudly (never silent).
           VERSION=8.30.1
           curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
+          printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' /tmp/gitleaks.tgz | sha256sum -c -
           tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
           sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
           gitleaks version

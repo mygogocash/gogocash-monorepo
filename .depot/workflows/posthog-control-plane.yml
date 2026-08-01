@@ -46,7 +46,7 @@ jobs:
       # immutable in workflow source; the client independently allowlists it.
       POSTHOG_HOST: https://us.posthog.com
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
       - uses: ./.depot/actions/setup-node-monorepo
@@ -81,7 +81,7 @@ jobs:
       CONFIRM_POSTHOG_APPLY: "1"
       CONFIRM_POSTHOG_PROJECT_ID: ${{ inputs.confirm_project_id }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
       - uses: ./.depot/actions/setup-node-monorepo

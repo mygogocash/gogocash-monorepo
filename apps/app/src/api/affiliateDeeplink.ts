@@ -85,17 +85,19 @@ export type MintFallbackDetail = {
   /** API error `code` for this fallback, when the mint got one. */
   code?: string;
   /**
-   * Which RateLimitGuard dimension refused a 429 (#1284): `principal` = this
-   * member out-paced their own per-member budget; `client` = the shared
-   * per-client ceiling refused them, which under an unverified edge is one
-   * bucket for ALL callers and so throttles members who did nothing wrong.
-   *
-   * Reported as exception CONTEXT, never folded into the fingerprint. The
-   * grouping key is deliberately frozen: re-keying `rate_limited:self` would
-   * orphan the existing issue and re-open it as new, which is exactly the
-   * failure mintFallbackFingerprint exists to prevent (#1236 / #1243).
+   * For a 429 from our own RateLimitGuard: which bucket rejected — `principal`
+   * (per-member cap), `client` (per edge/IP ceiling), or `client-fallback` (all
+   * members collapsed into one bucket because the principal went missing). This
+   * is what makes a self-inflicted 429 decidable in telemetry instead of a
+   * hypothesis: a per-member cap is a tuning problem, a shared bucket is a bug.
    */
-  scope?: "principal" | "client";
+  bucket?: string;
+  /**
+   * `retry_after_seconds` the guard returned — the window the caller must wait
+   * out. Recorded so a re-tap can be told to back off on the server's clock
+   * rather than re-firing straight into the same wall.
+   */
+  retryAfterSeconds?: number;
 };
 
 class MintTimeoutError extends Error {
@@ -152,20 +154,39 @@ function readApiErrorCode(error: unknown): string | undefined {
   return undefined;
 }
 
+// Server-controlled bucket labels only, re-validated for the same reason the
+// code is: it rides into a telemetry property, so an unexpected free-form string
+// must be dropped rather than forwarded. ApiError already validated it, and the
+// raw-fetch test seam can inject one directly.
+const SAFE_MINT_FALLBACK_BUCKET = /^[a-z][a-z-]{0,31}(:[a-z][a-z-]{0,31})?$/;
+
 /**
- * The RateLimitGuard dimension that refused a 429 (#1284).
- *
- * Closed set, not a passthrough, for the same reason `readApiErrorCode` is
- * regex-gated: this value reaches PostHog as exception context, so an
- * unrecognised server string must be dropped rather than forwarded. An older
- * API that does not send `scope` yields undefined and the context key is simply
- * omitted — no fingerprint change, no re-grouping.
+ * Read the rate-limit metadata a 429 carries (`ApiError.bucket` /
+ * `ApiError.retryAfterSeconds`, or the same fields assigned onto the raw-fetch
+ * seam's error). Both optional — a 429 from an edge/WAF that never reached our
+ * guard carries neither, which is itself the signal that it wasn't our limiter.
  */
-function readRateLimitScope(
-  error: unknown,
-): MintFallbackDetail["scope"] | undefined {
-  const scope = (error as { scope?: unknown } | null)?.scope;
-  return scope === "principal" || scope === "client" ? scope : undefined;
+function readMintRateLimitMeta(error: unknown): {
+  bucket?: string;
+  retryAfterSeconds?: number;
+} {
+  if (typeof error !== "object" || error === null) return {};
+  const source = error as { bucket?: unknown; retryAfterSeconds?: unknown };
+  const bucket =
+    typeof source.bucket === "string" &&
+    SAFE_MINT_FALLBACK_BUCKET.test(source.bucket)
+      ? source.bucket
+      : undefined;
+  const retryAfterSeconds =
+    typeof source.retryAfterSeconds === "number" &&
+    Number.isFinite(source.retryAfterSeconds) &&
+    source.retryAfterSeconds > 0
+      ? source.retryAfterSeconds
+      : undefined;
+  return {
+    ...(bucket !== undefined ? { bucket } : {}),
+    ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+  };
 }
 
 /**
@@ -482,11 +503,12 @@ export async function activateManualTrackingLink({
       // without the code a 429 from /involve/manual-click's RateLimitGuard is
       // indistinguishable from an Involve provider cap in error tracking.
       const code = readApiErrorCode(error);
-      const scope = readRateLimitScope(error);
+      const { bucket, retryAfterSeconds } = readMintRateLimitMeta(error);
       onFallback?.(fallbackReasonForStatus(status), {
         status,
         ...(code ? { code } : {}),
-        ...(scope ? { scope } : {}),
+        ...(bucket ? { bucket } : {}),
+        ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
       });
     } else if (
       error instanceof MintTimeoutError ||
@@ -617,16 +639,17 @@ export async function mintUserTrackingLink({
     const status = readHttpStatus(error);
     if (status !== null) {
       const code = readApiErrorCode(error);
-      const scope = readRateLimitScope(error);
       // Carry the API error `code` alongside the status so a 429 is triageable:
       // our own RateLimitGuard (RATE_LIMITED) and Involve's provider cap
       // (PROVIDER_RATE_LIMITED) both surface as 429 and must not share an issue.
-      // `scope` splits the RATE_LIMITED half further (#1284) — member budget vs
-      // shared client ceiling — as context only, never as a grouping key.
+      // The bucket + retry-after further pin WHICH of our buckets rejected, so a
+      // per-member cap is distinguishable from a shared-budget defect (#1243).
+      const { bucket, retryAfterSeconds } = readMintRateLimitMeta(error);
       onFallback?.(fallbackReasonForStatus(status), {
         status,
         ...(code ? { code } : {}),
-        ...(scope ? { scope } : {}),
+        ...(bucket ? { bucket } : {}),
+        ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
       });
     } else if (
       error instanceof MintTimeoutError ||
