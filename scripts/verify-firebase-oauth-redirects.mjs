@@ -20,8 +20,8 @@
  * else, so the bare authorize URL is enough to prove registration.
  *
  * Usage:
- *   node scripts/verify-firebase-oauth-redirects.mjs            # gate production
- *   node scripts/verify-firebase-oauth-redirects.mjs --gate=all # gate every lane
+ *   node scripts/verify-firebase-oauth-redirects.mjs                   # gate every lane
+ *   node scripts/verify-firebase-oauth-redirects.mjs --gate=production # prod only
  */
 
 import { pathToFileURL } from "node:url";
@@ -85,15 +85,19 @@ export function classifyGoogleResponse(html) {
 }
 
 /**
- * Default gate is production only. Staging and preview redirect URIs are not
- * registered yet, so gating every lane today would wedge every deploy rather
- * than protect the money surface. Flip to `--gate=all` once they are added.
+ * Every lane blocks by default. The original production-only default existed
+ * only because staging and preview were unregistered and would have failed
+ * every deploy; all three URIs were registered on 2026-08-01 and production
+ * confirmed a clean 20/20, so there is no longer a lane worth exempting.
+ *
+ * `--gate=production` remains the escape hatch for shipping a production fix
+ * while a non-customer lane is knowingly broken.
  */
 export function parseGateArg(argv = []) {
   const known = OAUTH_LANES.map((lane) => lane.name);
   const flag = argv.find((arg) => arg.startsWith("--gate="));
   if (!flag) {
-    return new Set(["production"]);
+    return new Set(known);
   }
 
   const requested = flag.slice("--gate=".length).split(",").filter(Boolean);

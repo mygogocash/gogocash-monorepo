@@ -80,7 +80,7 @@
     "promote:production": "bash scripts/promote.sh production",
     "promote:check": "bash scripts/promote.sh all --dry-run",
     "verify:oauth-redirects": "node scripts/verify-firebase-oauth-redirects.mjs",
-    "verify:oauth-redirects:all": "node scripts/verify-firebase-oauth-redirects.mjs --gate=all",
+    "verify:oauth-redirects:production": "node scripts/verify-firebase-oauth-redirects.mjs --gate=production",
     "railway:lane-check": "node scripts/railway-lane-check.mjs production",
     "railway:lane-check:preview": "node scripts/railway-lane-check.mjs preview",
     "railway:lane-check:all": "node scripts/railway-lane-check.mjs all",

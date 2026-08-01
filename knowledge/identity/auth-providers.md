@@ -114,15 +114,25 @@ Without that console registration Google returns `redirect_uri_mismatch` before
 Firebase can complete the handoff.
 
 This is enforced, not just documented — the rewrite shipped ahead of its console
-entry once and blocked production Google sign-in outright (2026-08-01).
-`npm run verify:oauth-redirects` replays the real browser handoff against
-Google and gates **production**; staging and preview report as warnings until
-their URIs are registered, then flip the gate with
-`npm run verify:oauth-redirects:all`. A `*.firebaseapp.com` control host is
-probed first, so a red result means the console entry is missing rather than
-the probe being broken. `scripts/verify-firebase-oauth-redirects.test.mjs`
-additionally fails whenever `SAME_ORIGIN_FIREBASE_AUTH_HOSTS` gains a host the
-preflight does not cover.
+entry once and blocked production Google sign-in outright (2026-08-01). All
+three URIs were registered the same day; production then measured a clean
+20/20.
+
+`npm run verify:oauth-redirects` replays the real browser handoff against Google
+and gates **every lane**. `--gate=production` is the escape hatch for shipping a
+production fix while a non-customer lane is knowingly broken. A
+`*.firebaseapp.com` control host is probed first, so a red result means the
+console entry is missing rather than the probe being broken, and
+`scripts/verify-firebase-oauth-redirects.test.mjs` fails whenever
+`SAME_ORIGIN_FIREBASE_AUTH_HOSTS` gains a host the preflight does not cover.
+
+Expect a newly registered URI to stay intermittently red: Google replicates
+OAuth client changes over minutes-to-hours, and stale replicas returned
+`redirect_uri_mismatch` on 2–4 of every 15 requests for roughly an hour after
+the console save. The preflight retries mismatches four times for that reason —
+Google never serves a sign-in page for an unregistered URI, so a pass is always
+trustworthy while a mismatch may simply be stale. Do not read a single red
+sample as a missing registration.
 
 ### Ops — Firebase / Google API key HTTP referrers
 

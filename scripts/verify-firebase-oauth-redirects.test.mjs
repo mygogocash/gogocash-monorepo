@@ -55,8 +55,19 @@ test("classifyGoogleResponse > given the account chooser > then reports register
   assert.equal(classifyGoogleResponse(html), "registered");
 });
 
-test("parseGateArg > given no flag > then gates production only", () => {
-  assert.deepEqual([...parseGateArg([])], ["production"]);
+// Default flipped 2026-08-01: all three handler URIs are registered and
+// production measured a clean 20/20, so every lane now blocks. The old
+// production-only default existed purely because staging and preview were
+// unregistered and would have wedged every deploy.
+test("parseGateArg > given no flag > then gates every lane", () => {
+  assert.deepEqual(
+    [...parseGateArg([])].sort(),
+    OAUTH_LANES.map((lane) => lane.name).sort(),
+  );
+});
+
+test("parseGateArg > given --gate=production > then gates production only", () => {
+  assert.deepEqual([...parseGateArg(["--gate=production"])], ["production"]);
 });
 
 test("parseGateArg > given --gate=all > then gates every lane", () => {
