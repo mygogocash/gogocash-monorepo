@@ -1,4 +1,5 @@
-import { act, renderHook } from "@testing-library/react";
+import { act, render, renderHook } from "@testing-library/react";
+import { Animated } from "react-native";
 import { describe, expect, it, vi } from "vitest";
 
 const reducedMotion = vi.hoisted(() => ({ value: false }));
@@ -14,6 +15,15 @@ const animatedMocks = vi.hoisted(() => {
     constructor(private value: number = 0) {}
     setValue(v: number) { this.value = v; }
     getValue() { return this.value; }
+    // Minimal linear interpolation — enough for WalletRevealOverlay's render
+    // tests, which assert on presence/absence of the circle, not its scale.
+    interpolate({ inputRange, outputRange }: { inputRange: number[]; outputRange: number[] }) {
+      const [inputStart, inputEnd] = inputRange;
+      const [outputStart, outputEnd] = outputRange;
+      if (inputEnd === inputStart) return outputStart;
+      const ratio = (this.value - inputStart) / (inputEnd - inputStart);
+      return outputStart + ratio * (outputEnd - outputStart);
+    }
   }
 
   class MockCompositeAnimation {
@@ -56,10 +66,15 @@ vi.mock("@mobile/hooks/useReducedMotion", () => ({
 }));
 
 vi.mock("react-native", async () => {
-  const actual = await vi.importActual("react-native-web");
+  const actual = await vi.importActual<{ Animated: { View: unknown } }>(
+    "react-native-web",
+  );
   return {
     ...actual,
     Animated: {
+      // View stays the real react-native-web component — WalletRevealOverlay
+      // renders <Animated.View>, and only Value/timing need faking.
+      View: actual.Animated.View,
       Value: animatedMocks.MockAnimatedValue,
       timing: (_value: unknown, config: { duration?: number }) =>
         new animatedMocks.MockCompositeAnimation(config?.duration ?? 0),
@@ -68,6 +83,7 @@ vi.mock("react-native", async () => {
 });
 
 import { useWalletReveal } from "@mobile/hooks/useWalletReveal";
+import { WalletRevealOverlay } from "@mobile/components/WalletRevealOverlay";
 
 describe("useWalletReveal", () => {
   it("given reduced motion > then navigates immediately without animating", () => {
@@ -146,5 +162,43 @@ describe("useWalletReveal", () => {
     act(() => { vi.advanceTimersByTime(500); });
     expect(onNavigate).not.toHaveBeenCalled();
     vi.useRealTimers();
+  });
+});
+
+describe("WalletRevealOverlay", () => {
+  it("given inactive > then renders nothing", () => {
+    const { queryByTestId } = render(
+      <WalletRevealOverlay
+        origin={{ x: 10, y: 20 }}
+        progress={new Animated.Value(0)}
+        active={false}
+      />,
+    );
+
+    expect(queryByTestId("wallet-reveal-circle")).toBeNull();
+  });
+
+  it("given active with an origin > then renders the circle", () => {
+    const { queryByTestId } = render(
+      <WalletRevealOverlay
+        origin={{ x: 10, y: 20 }}
+        progress={new Animated.Value(0)}
+        active
+      />,
+    );
+
+    expect(queryByTestId("wallet-reveal-circle")).not.toBeNull();
+  });
+
+  it("given active without an origin > then renders nothing", () => {
+    const { queryByTestId } = render(
+      <WalletRevealOverlay
+        origin={null}
+        progress={new Animated.Value(0)}
+        active
+      />,
+    );
+
+    expect(queryByTestId("wallet-reveal-circle")).toBeNull();
   });
 });
