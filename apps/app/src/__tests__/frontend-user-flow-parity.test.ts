@@ -29,7 +29,11 @@ const repoRoot = path.resolve(mobileRoot, "../..");
 const frontendFlowContracts: FrontendFlowContract[] = [
   {
     appFile: "app/(tabs)/index.tsx",
-    landmarks: ["webHomeSearchPlaceholder", "webGoLinkFeature", "CookieConsentBanner"],
+    landmarks: [
+      "webHomeSearchPlaceholder",
+      "webGoLinkFeature",
+      "CookieConsentBanner",
+    ],
     routeId: "home",
     routeMarkers: ["CustomerHomeScreen"],
     screenFiles: ["src/screens/CustomerHomeScreen.tsx"],
@@ -38,31 +42,49 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   },
   {
     appFile: "app/(tabs)/discover.tsx",
-    landmarks: ["CustomerProductDiscoveryScreen", "webProductDiscovery", "ProductDiscoveryMobileFilters"],
+    landmarks: [
+      "CustomerProductDiscoveryScreen",
+      "webProductDiscovery",
+      "ProductDiscoveryMobileFilters",
+    ],
     routeId: "discover",
     routeMarkers: ["CustomerDiscoveryScreen", 'routeId="discover"'],
     screenFiles: ["src/screens/CustomerDiscoveryScreen.tsx"],
-    userFlow: "Customer browses product discovery filters, cards, pagination, and details.",
+    userFlow:
+      "Customer browses product discovery filters, cards, pagination, and details.",
   },
   {
     appFile: "app/brand.tsx",
-    landmarks: ["CustomerBrandDirectoryScreen", "webBrandDirectory", "BrandDirectoryCategoryAside"],
+    landmarks: [
+      "CustomerBrandDirectoryScreen",
+      "webBrandDirectory",
+      "BrandDirectoryCategoryAside",
+    ],
     routeId: "brand",
     routeMarkers: ["CustomerDiscoveryScreen", 'routeId="brand"'],
     screenFiles: ["src/screens/CustomerDiscoveryScreen.tsx"],
-    userFlow: "Customer browses the brand directory, searches, filters, sorts, and opens stores.",
+    userFlow:
+      "Customer browses the brand directory, searches, filters, sorts, and opens stores.",
   },
   {
     appFile: "app/category/index.tsx",
-    landmarks: ["CustomerCategoryDirectoryScreen", "webCategoryDirectory", "resolveCategoryDirectoryCards"],
+    landmarks: [
+      "CustomerCategoryDirectoryScreen",
+      "webCategoryDirectory",
+      "resolveCategoryDirectoryCards",
+    ],
     routeId: "category",
     routeMarkers: ["CustomerDiscoveryScreen", 'routeId="category"'],
     screenFiles: ["src/screens/CustomerDiscoveryScreen.tsx"],
-    userFlow: "Customer browses category cards and drills into a category detail route.",
+    userFlow:
+      "Customer browses category cards and drills into a category detail route.",
   },
   {
     appFile: "app/category/[name].tsx",
-    expectedLinks: ["encodeURIComponent(category)", '@mobile/components/BrandCard"'],
+    expectedLinks: [
+      "encodeURIComponent(category)",
+      '@mobile/components/BrandCard"',
+    ],
     landmarks: [
       "Explore your Favorite",
       "webCategoryExploreHealthBeauty",
@@ -70,14 +92,22 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       "useCategoryOfferBrowse",
     ],
     routeId: "categoryDetail",
-    routeMarkers: ["useLocalSearchParams", "CustomerCategoryDetailScreen", "categoryName"],
+    routeMarkers: [
+      "useLocalSearchParams",
+      "CustomerCategoryDetailScreen",
+      "categoryName",
+    ],
     screenFiles: ["src/screens/CustomerCategoryDetailScreen.tsx"],
     userFlow:
       "Customer opens a category detail page, searches within it, sorts stores, and opens shop cards.",
   },
   {
     appFile: "app/(tabs)/shops.tsx",
-    landmarks: ["CustomerShopDirectoryScreen", "webShopDirectory", "filterShopDirectoryStores"],
+    landmarks: [
+      "CustomerShopDirectoryScreen",
+      "webShopDirectory",
+      "filterShopDirectoryStores",
+    ],
     routeId: "shops",
     routeMarkers: ["CustomerDiscoveryScreen", 'routeId="shops"'],
     screenFiles: ["src/screens/CustomerDiscoveryScreen.tsx"],
@@ -86,17 +116,33 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   },
   {
     appFile: "app/shop/[id].tsx",
-    expectedLinks: ["`/category/${encodeURIComponent(shop.category)}`", "`/shop/${store.id}`"],
-    landmarks: ["webShopDetailGroceryGalaxy", "ShopHero", "ShopCashbackRail", "ShopTermsPanel"],
+    expectedLinks: [
+      "`/category/${encodeURIComponent(shop.category)}`",
+      "`/shop/${store.id}`",
+    ],
+    landmarks: [
+      "webShopDetailGroceryGalaxy",
+      "ShopHero",
+      "ShopCashbackRail",
+      "ShopTermsPanel",
+    ],
     routeId: "shopDetail",
-    routeMarkers: ["useLocalSearchParams", "CustomerShopDetailScreen", "shopId"],
+    routeMarkers: [
+      "useLocalSearchParams",
+      "CustomerShopDetailScreen",
+      "shopId",
+    ],
     screenFiles: ["src/screens/CustomerShopDetailScreen.tsx"],
     userFlow:
       "Customer views shop cashback, tracking period, terms, quest banner, and related shops.",
   },
   {
     appFile: "app/golink.tsx",
-    landmarks: ["webGoLinkFeature", "goLinkShopNowRoute", "GoGoLink information"],
+    landmarks: [
+      "webGoLinkFeature",
+      "goLinkShopNowRoute",
+      "GoGoLink information",
+    ],
     routeId: "golink",
     routeMarkers: ["CustomerGoLinkScreen"],
     screenFiles: ["src/screens/CustomerGoLinkScreen.tsx"],
@@ -105,7 +151,11 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   },
   {
     appFile: "app/privacy-notice.tsx",
-    landmarks: ["privacyNoticeMarkdown", "parseLegalMarkdown", "privacy-notice-article"],
+    landmarks: [
+      "privacyNoticeMarkdown",
+      "parseLegalMarkdown",
+      "privacy-notice-article",
+    ],
     routeId: "privacyNotice",
     routeMarkers: ["CustomerPrivacyNoticeScreen"],
     screenFiles: ["src/screens/CustomerPrivacyNoticeScreen.tsx"],
@@ -114,7 +164,11 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   },
   {
     appFile: "app/term-of-use.tsx",
-    landmarks: ["termOfUseMarkdown", "parseLegalMarkdown", "term-of-use-article"],
+    landmarks: [
+      "termOfUseMarkdown",
+      "parseLegalMarkdown",
+      "term-of-use-article",
+    ],
     routeId: "termOfUse",
     routeMarkers: ["CustomerTermOfUseScreen"],
     screenFiles: ["src/screens/CustomerTermOfUseScreen.tsx"],
@@ -123,7 +177,11 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   },
   {
     appFile: "app/terms-of-service.tsx",
-    landmarks: ["termOfUseMarkdown", "parseLegalMarkdown", "terms-of-service-article"],
+    landmarks: [
+      "termOfUseMarkdown",
+      "parseLegalMarkdown",
+      "terms-of-service-article",
+    ],
     routeId: "termsOfService",
     routeMarkers: ["CustomerTermsOfServiceScreen"],
     screenFiles: ["src/screens/CustomerTermsOfServiceScreen.tsx"],
@@ -135,7 +193,12 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     // "Create new account" is disabled for launch — the only mode link left is
     // the register screen's back-link to /login (shared screen source).
     expectedLinks: ["/privacy-notice", 'href="/login"'],
-    landmarks: ["webAuthPage", "PhoneOtpBoxes", "privacyAccepted", "socialProviders"],
+    landmarks: [
+      "webAuthPage",
+      "PhoneOtpBoxes",
+      "privacyAccepted",
+      "socialProviders",
+    ],
     routeId: "login",
     routeMarkers: ["CustomerAuthScreen", 'mode="login"'],
     screenFiles: ["src/screens/CustomerAuthScreen.tsx"],
@@ -155,12 +218,17 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     routeId: "register",
     routeMarkers: ["CustomerAuthScreen", 'mode="register"'],
     screenFiles: ["src/screens/CustomerAuthScreen.tsx"],
-    userFlow: "Customer registers through the same phone/social auth flow with sign-up copy.",
+    userFlow:
+      "Customer registers through the same phone/social auth flow with sign-up copy.",
   },
   {
     appFile: "app/auth/callback.tsx",
-    expectedLinks: ["router.replace(callbackUrl"],
-    landmarks: ["Signing you in", "Sign-in link expired", "exchangeMobileAuthCode"],
+    expectedLinks: ["router.replace(destination"],
+    landmarks: [
+      "Signing you in",
+      "Sign-in link expired",
+      "exchangeMobileAuthCode",
+    ],
     routeId: "authCallback",
     routeMarkers: ["CustomerAuthCallbackScreen"],
     screenFiles: ["src/screens/CustomerAuthCallbackScreen.tsx"],
@@ -170,34 +238,58 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   {
     appFile: "app/account-setup.tsx",
     expectedLinks: ['router.push("/method/create")', 'router.replace("/")'],
-    landmarks: ["webAccountSetupFlow", "PromptPay", "registeredPhone", "SecondaryButton"],
+    landmarks: [
+      "webAccountSetupFlow",
+      "PromptPay",
+      "registeredPhone",
+      "SecondaryButton",
+    ],
     routeId: "accountSetup",
     routeMarkers: ["CustomerAccountSetupScreen"],
     screenFiles: ["src/screens/CustomerAccountSetupScreen.tsx"],
-    userFlow: "Customer completes PromptPay account setup, verifies phone/OTP, or skips to Home.",
+    userFlow:
+      "Customer completes PromptPay account setup, verifies phone/OTP, or skips to Home.",
   },
   {
     appFile: "app/link-mycashback/index.tsx",
     expectedLinks: ["/method/create", "/link-mycashback/my-cashback-sign-in"],
-    landmarks: ["webLinkMyCashbackIntro", "link-mycashback-intro", "connectorDots"],
+    landmarks: [
+      "webLinkMyCashbackIntro",
+      "link-mycashback-intro",
+      "connectorDots",
+    ],
     routeId: "linkMycashback",
     routeMarkers: ["CustomerLinkCashbackScreen", 'mode="link"'],
     screenFiles: ["src/screens/CustomerLinkCashbackScreen.tsx"],
-    userFlow: "Customer sees MyCashback link intro, skips, or opens account-selection flow.",
+    userFlow:
+      "Customer sees MyCashback link intro, skips, or opens account-selection flow.",
   },
   {
     appFile: "app/link-mycashback/my-cashback-sign-in.tsx",
     expectedLinks: ["/link-mycashback", "/account-setup"],
-    landmarks: ["mycashbackSignIn", "Select Your Preferred Link", "LinkOtpBoxes"],
+    landmarks: [
+      "mycashbackSignIn",
+      "Select Your Preferred Link",
+      "LinkOtpBoxes",
+    ],
     routeId: "linkMycashbackSignIn",
     routeMarkers: ["CustomerMyCashbackSignInScreen"],
     screenFiles: ["src/screens/CustomerMyCashbackSignInScreen.tsx"],
-    userFlow: "Customer selects a MyCashback account and proceeds to link account details.",
+    userFlow:
+      "Customer selects a MyCashback account and proceeds to link account details.",
   },
   {
     appFile: "app/(tabs)/profile.tsx",
-    expectedLinks: ["profileHubSubNavItems", "profileHubMenuItems", "router.push(href as never)"],
-    landmarks: ["webProfileWalletSummary", "profileHubMenuItems", "Open referral page"],
+    expectedLinks: [
+      "profileHubSubNavItems",
+      "profileHubMenuItems",
+      "router.push(href as never)",
+    ],
+    landmarks: [
+      "webProfileWalletSummary",
+      "profileHubMenuItems",
+      "Open referral page",
+    ],
     routeId: "profile",
     routeMarkers: ["CustomerProfileScreen"],
     screenFiles: ["src/screens/CustomerProfileScreen.tsx"],
@@ -249,16 +341,23 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     routeId: "profileVerifyPhone",
     routeMarkers: ["CustomerProfilePhoneScreen", 'mode="phone"'],
     screenFiles: ["src/screens/CustomerProfilePhoneScreen.tsx"],
-    userFlow: "Customer enters a phone number, handles validation, and moves to OTP confirmation.",
+    userFlow:
+      "Customer enters a phone number, handles validation, and moves to OTP confirmation.",
   },
   {
     appFile: "app/profile/cf-phone.tsx",
     expectedLinks: ["/profile/verify-phone"],
-    landmarks: ["Verification Code", "Enter the code we sent", "Didn't receive a code?", "Back"],
+    landmarks: [
+      "Verification Code",
+      "Enter the code we sent",
+      "Didn't receive a code?",
+      "Back",
+    ],
     routeId: "profileConfirmPhone",
     routeMarkers: ["CustomerProfilePhoneScreen", 'mode="otp"'],
     screenFiles: ["src/screens/CustomerProfilePhoneScreen.tsx"],
-    userFlow: "Customer confirms phone OTP, links the verified number, or returns to request a new code.",
+    userFlow:
+      "Customer confirms phone OTP, links the verified number, or returns to request a new code.",
   },
   {
     appFile: "app/profile/my-rating.tsx",
@@ -267,7 +366,8 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     routeId: "profileRating",
     routeMarkers: ["Redirect", "isCreditScoreEnabled"],
     screenFiles: ["app/profile/my-rating.tsx"],
-    userFlow: "Customer follows the legacy rating route and lands on the credit-score flow.",
+    userFlow:
+      "Customer follows the legacy rating route and lands on the credit-score flow.",
   },
   {
     appFile: "app/profile/offer.tsx",
@@ -281,7 +381,11 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   {
     appFile: "app/wallet.tsx",
     expectedLinks: ["/profile", "https://lin.ee/7om5sAr"],
-    landmarks: ["webWalletCashbackSummary", "webWalletTransactionTabs", "webWalletEmptyState"],
+    landmarks: [
+      "webWalletCashbackSummary",
+      "webWalletTransactionTabs",
+      "webWalletEmptyState",
+    ],
     routeId: "wallet",
     routeMarkers: ["CustomerWalletScreen"],
     screenFiles: ["src/screens/CustomerWalletScreen.tsx"],
@@ -295,7 +399,8 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     routeId: "withdraw",
     routeMarkers: ["CustomerMoneyActionScreen", 'mode="withdraw"'],
     screenFiles: ["src/screens/CustomerMoneyActionScreen.tsx"],
-    userFlow: "Customer enters a withdrawal amount, reviews destination, and returns to wallet.",
+    userFlow:
+      "Customer enters a withdrawal amount, reviews destination, and returns to wallet.",
   },
   {
     appFile: "app/withdraw/my-cashback.tsx",
@@ -304,12 +409,17 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     routeId: "withdrawMycashback",
     routeMarkers: ["CustomerMoneyActionScreen", 'mode="myCashback"'],
     screenFiles: ["src/screens/CustomerMoneyActionScreen.tsx"],
-    userFlow: "Customer starts a MyCashback withdrawal flow and can return to withdraw or wallet.",
+    userFlow:
+      "Customer starts a MyCashback withdrawal flow and can return to withdraw or wallet.",
   },
   {
     appFile: "app/method/index.tsx",
     expectedLinks: ["/profile", "/method/create"],
-    landmarks: ["webWithdrawMethodPage", "WithdrawMethodGrid", "defaultBadgeText"],
+    landmarks: [
+      "webWithdrawMethodPage",
+      "WithdrawMethodGrid",
+      "defaultBadgeText",
+    ],
     routeId: "method",
     routeMarkers: ["CustomerWithdrawMethodScreen"],
     screenFiles: ["src/screens/CustomerWithdrawMethodScreen.tsx"],
@@ -318,17 +428,30 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   },
   {
     appFile: "app/method/create.tsx",
-    expectedLinks: ['router.push("/method")', 'mode === "methodCreate" ? "/method" : "/wallet"'],
-    landmarks: ['mode === "methodCreate"', "Select bank", "Account Number", "0x..."],
+    expectedLinks: [
+      'router.push("/method")',
+      'mode === "methodCreate" ? "/method" : "/wallet"',
+    ],
+    landmarks: [
+      'mode === "methodCreate"',
+      "Select bank",
+      "Account Number",
+      "0x...",
+    ],
     routeId: "methodCreate",
     routeMarkers: ["CustomerMoneyActionScreen", 'mode="methodCreate"'],
     screenFiles: ["src/screens/CustomerMoneyActionScreen.tsx"],
-    userFlow: "Customer creates bank, PromptPay, or wallet payout method and returns to methods.",
+    userFlow:
+      "Customer creates bank, PromptPay, or wallet payout method and returns to methods.",
   },
   {
     appFile: "app/favorite.tsx",
     expectedLinks: ["/profile", "/shops", "brand.href"],
-    landmarks: ["webFavoriteBrandsPage", "RecentlyVisitedBrandsGrid", "FavoriteBrandsListPreview"],
+    landmarks: [
+      "webFavoriteBrandsPage",
+      "RecentlyVisitedBrandsGrid",
+      "FavoriteBrandsListPreview",
+    ],
     routeId: "favorite",
     routeMarkers: ["CustomerFavoriteBrandsScreen"],
     screenFiles: [
@@ -336,12 +459,17 @@ const frontendFlowContracts: FrontendFlowContract[] = [
       // Hero extracted 2026-07-11 — its See More CTA carries the /shops link.
       "src/components/FavoriteBrandsHero.tsx",
     ],
-    userFlow: "Customer views recent/favorite brands, searches favorites, and opens shop cards.",
+    userFlow:
+      "Customer views recent/favorite brands, searches favorites, and opens shop cards.",
   },
   {
     appFile: "app/referral.tsx",
     expectedLinks: ["/profile"],
-    landmarks: ["webReferralPage", "Copy referral link", "ReferralInvitationTable"],
+    landmarks: [
+      "webReferralPage",
+      "Copy referral link",
+      "ReferralInvitationTable",
+    ],
     routeId: "referral",
     routeMarkers: ["CustomerReferralScreen"],
     screenFiles: ["src/screens/CustomerReferralScreen.tsx"],
@@ -355,25 +483,36 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     routeId: "pricing",
     routeMarkers: ["CustomerSubscriptionScreen", 'mode="pricing"'],
     screenFiles: ["src/screens/CustomerSubscriptionScreen.tsx"],
-    userFlow: "Customer compares GoGoPass monthly/annual pricing while checkout remains disabled.",
+    userFlow:
+      "Customer compares GoGoPass monthly/annual pricing while checkout remains disabled.",
   },
   {
     appFile: "app/subscription.tsx",
     expectedLinks: ["/pricing"],
-    landmarks: ["SubscriptionStatusPanel", "No active subscription", "View pricing"],
+    landmarks: [
+      "SubscriptionStatusPanel",
+      "No active subscription",
+      "View pricing",
+    ],
     routeId: "subscription",
     routeMarkers: ["CustomerSubscriptionScreen", 'mode="subscription"'],
     screenFiles: ["src/screens/CustomerSubscriptionScreen.tsx"],
-    userFlow: "Customer sees subscription status, disabled checkout notice, and route to pricing.",
+    userFlow:
+      "Customer sees subscription status, disabled checkout notice, and route to pricing.",
   },
   {
     appFile: "app/billing.tsx",
     expectedLinks: ["/pricing"],
-    landmarks: ["BillingPanel", "Manage Subscription", "Status: No active subscription"],
+    landmarks: [
+      "BillingPanel",
+      "Manage Subscription",
+      "Status: No active subscription",
+    ],
     routeId: "billing",
     routeMarkers: ["CustomerSubscriptionScreen", 'mode="billing"'],
     screenFiles: ["src/screens/CustomerSubscriptionScreen.tsx"],
-    userFlow: "Customer sees billing portal placeholder and disabled manage-subscription state.",
+    userFlow:
+      "Customer sees billing portal placeholder and disabled manage-subscription state.",
   },
   {
     appFile: "app/membership.tsx",
@@ -382,12 +521,17 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     routeId: "membership",
     routeMarkers: ["CustomerMembershipScreen"],
     screenFiles: ["src/screens/CustomerMembershipScreen.tsx"],
-    userFlow: "Customer reviews GoGoPass membership benefits and navigates to pricing.",
+    userFlow:
+      "Customer reviews GoGoPass membership benefits and navigates to pricing.",
   },
   {
     appFile: "app/credit-score.tsx",
     expectedLinks: ["/profile", "/profile/info"],
-    landmarks: ["webCreditScorePage", "CreditScoreBreakdown", "CreditScoreBenefits"],
+    landmarks: [
+      "webCreditScorePage",
+      "CreditScoreBreakdown",
+      "CreditScoreBenefits",
+    ],
     routeId: "creditScore",
     routeMarkers: ["CustomerCreditScoreScreen"],
     screenFiles: ["src/screens/CustomerCreditScoreScreen.tsx"],
@@ -397,11 +541,16 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   {
     appFile: "app/missing-orders.tsx",
     expectedLinks: ["/profile"],
-    landmarks: ["webMissingOrdersPage", "MissingOrdersFormPanel", "MissingOrdersQuickCards"],
+    landmarks: [
+      "webMissingOrdersPage",
+      "MissingOrdersFormPanel",
+      "MissingOrdersQuickCards",
+    ],
     routeId: "missingOrders",
     routeMarkers: ["CustomerMissingOrdersScreen"],
     screenFiles: ["src/screens/CustomerMissingOrdersScreen.tsx"],
-    userFlow: "Customer reviews missing-order guidance, disabled submit state, and claim examples.",
+    userFlow:
+      "Customer reviews missing-order guidance, disabled submit state, and claim examples.",
   },
   {
     appFile: "app/age-verification.tsx",
@@ -410,12 +559,17 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     routeId: "ageVerification",
     routeMarkers: ["CustomerAgeVerificationScreen"],
     screenFiles: ["src/screens/CustomerAgeVerificationScreen.tsx"],
-    userFlow: "Customer enters birth date, receives validation, and completes age verification.",
+    userFlow:
+      "Customer enters birth date, receives validation, and completes age verification.",
   },
   {
     appFile: "app/language.tsx",
     expectedLinks: ["/profile"],
-    landmarks: ["webAccountSettingsPage", "NotificationSection", "CommunitySection"],
+    landmarks: [
+      "webAccountSettingsPage",
+      "NotificationSection",
+      "CommunitySection",
+    ],
     routeId: "language",
     routeMarkers: ["CustomerAccountSettingsScreen"],
     screenFiles: ["src/screens/CustomerAccountSettingsScreen.tsx"],
@@ -425,7 +579,11 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   {
     appFile: "app/privacy-center.tsx",
     expectedLinks: ["/profile"],
-    landmarks: ["webPrivacyCenterPage", 'accessibilityRole="switch"', "allOptionalEnabled"],
+    landmarks: [
+      "webPrivacyCenterPage",
+      'accessibilityRole="switch"',
+      "allOptionalEnabled",
+    ],
     routeId: "privacyCenter",
     routeMarkers: ["CustomerPrivacyCenterScreen"],
     screenFiles: ["src/screens/CustomerPrivacyCenterScreen.tsx"],
@@ -439,16 +597,22 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     routeId: "quest",
     routeMarkers: ["CustomerQuestScreen"],
     screenFiles: ["src/screens/CustomerQuestScreen.tsx"],
-    userFlow: "Customer views quest tasks, leaderboard, history link, and related shops.",
+    userFlow:
+      "Customer views quest tasks, leaderboard, history link, and related shops.",
   },
   {
     appFile: "app/quest/history.tsx",
     expectedLinks: ["/quest/history"],
-    landmarks: ["CustomerQuestHistoryScreen", "QuestHistoryView", "Quest History"],
+    landmarks: [
+      "CustomerQuestHistoryScreen",
+      "QuestHistoryView",
+      "Quest History",
+    ],
     routeId: "questHistory",
     routeMarkers: ["CustomerQuestScreen", "history"],
     screenFiles: ["src/screens/CustomerQuestScreen.tsx"],
-    userFlow: "Customer opens quest history directly into leaderboard/history state.",
+    userFlow:
+      "Customer opens quest history directly into leaderboard/history state.",
   },
   {
     appFile: "app/gototrack/index.tsx",
@@ -474,7 +638,11 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   {
     appFile: "app/gototrack/onboarding.tsx",
     expectedLinks: ["/gototrack/permissions"],
-    landmarks: ["Set up GoGoTrack", "Install native detector", "Continue to permissions"],
+    landmarks: [
+      "Set up GoGoTrack",
+      "Install native detector",
+      "Continue to permissions",
+    ],
     routeId: "gototrackOnboarding",
     routeMarkers: ["CustomerGoGoTrackScreen", 'mode="onboarding"'],
     screenFiles: ["src/screens/CustomerGoGoTrackScreen.tsx"],
@@ -501,7 +669,11 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   {
     appFile: "app/gototrack/settings.tsx",
     expectedLinks: ["/gototrack/permissions"],
-    landmarks: ["Tracking controls", "PII minimization", "Permission checklist"],
+    landmarks: [
+      "Tracking controls",
+      "PII minimization",
+      "Permission checklist",
+    ],
     routeId: "gototrackSettings",
     routeMarkers: ["CustomerGoGoTrackScreen", 'mode="settings"'],
     screenFiles: ["src/screens/CustomerGoGoTrackScreen.tsx"],
@@ -511,7 +683,11 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   {
     appFile: "app/gototrack/merchant/[id].tsx",
     expectedLinks: ["/gototrack", "/gototrack/settings"],
-    landmarks: ["Merchant tracking detail", "Catalog status", "Android package detection"],
+    landmarks: [
+      "Merchant tracking detail",
+      "Catalog status",
+      "Android package detection",
+    ],
     routeId: "gototrackMerchant",
     routeMarkers: [
       "useLocalSearchParams",
@@ -557,13 +733,16 @@ function normalizeWhitespace(value: string) {
 
 describe("Expo frontend user-flow parity", () => {
   it("frontend flow catalog > given the mobile route catalog > then every route has a named user flow", () => {
-    expect(frontendFlowContracts.map((contract) => contract.routeId).sort()).toEqual(
-      mobileParityRoutes.map((route) => route.id).sort()
-    );
+    expect(
+      frontendFlowContracts.map((contract) => contract.routeId).sort(),
+    ).toEqual(mobileParityRoutes.map((route) => route.id).sort());
 
     for (const contract of frontendFlowContracts) {
       expect(contract.userFlow, contract.routeId).toMatch(/^Customer .+\.$/);
-      expect(contract.landmarks.length, contract.routeId).toBeGreaterThanOrEqual(2);
+      expect(
+        contract.landmarks.length,
+        contract.routeId,
+      ).toBeGreaterThanOrEqual(2);
     }
   });
 
@@ -572,29 +751,44 @@ describe("Expo frontend user-flow parity", () => {
       const routeFile = readMobileFile(contract.appFile);
 
       for (const marker of contract.routeMarkers) {
-        expect(routeFile, `${contract.routeId} route marker: ${marker}`).toContain(marker);
+        expect(
+          routeFile,
+          `${contract.routeId} route marker: ${marker}`,
+        ).toContain(marker);
       }
     }
   });
 
   it("frontend landmarks > given every flow contract > then screens keep the expected user-facing state anchors", () => {
     for (const contract of frontendFlowContracts) {
-      const screenText = normalizeWhitespace(readScreenContractSources(contract.screenFiles));
+      const screenText = normalizeWhitespace(
+        readScreenContractSources(contract.screenFiles),
+      );
 
       for (const landmark of contract.landmarks) {
-        expect(screenText, `${contract.routeId} landmark: ${landmark}`).toContain(landmark);
+        expect(
+          screenText,
+          `${contract.routeId} landmark: ${landmark}`,
+        ).toContain(landmark);
       }
     }
   });
 
   it("frontend navigation > given flow contracts with expected links > then linked next steps stay present", () => {
-    for (const contract of frontendFlowContracts.filter((flow) => flow.expectedLinks?.length)) {
+    for (const contract of frontendFlowContracts.filter(
+      (flow) => flow.expectedLinks?.length,
+    )) {
       const flowText = normalizeWhitespace(
-        [contract.appFile, ...contract.screenFiles].map((file) => readMobileFile(file)).join("\n")
+        [contract.appFile, ...contract.screenFiles]
+          .map((file) => readMobileFile(file))
+          .join("\n"),
       );
 
       for (const link of contract.expectedLinks ?? []) {
-        expect(flowText, `${contract.routeId} expected link: ${link}`).toContain(link);
+        expect(
+          flowText,
+          `${contract.routeId} expected link: ${link}`,
+        ).toContain(link);
       }
     }
   });
@@ -603,16 +797,20 @@ describe("Expo frontend user-flow parity", () => {
     const protectedIds = new Set(getProtectedRouteIds());
 
     for (const contract of frontendFlowContracts) {
-      const route = mobileParityRoutes.find((candidate) => candidate.id === contract.routeId);
+      const route = mobileParityRoutes.find(
+        (candidate) => candidate.id === contract.routeId,
+      );
 
       expect(route, contract.routeId).toBeDefined();
-      expect(protectedIds.has(contract.routeId), contract.routeId).toBe(route?.requiresAuth);
+      expect(protectedIds.has(contract.routeId), contract.routeId).toBe(
+        route?.requiresAuth,
+      );
     }
   });
 
   it("frontend fallback cleanup > given Next-derived migrated flows > then no route uses the generic parity placeholder", () => {
     const nextDerivedRouteIds = new Set(
-      expoConversionRouteOwnership.map((route) => route.expoRouteId)
+      expoConversionRouteOwnership.map((route) => route.expoRouteId),
     );
     const forbiddenPlaceholderText = [
       "Screen contract",
@@ -621,14 +819,19 @@ describe("Expo frontend user-flow parity", () => {
     ];
 
     for (const contract of frontendFlowContracts.filter((flow) =>
-      nextDerivedRouteIds.has(flow.routeId)
+      nextDerivedRouteIds.has(flow.routeId),
     )) {
       const routeFile = readMobileFile(contract.appFile);
       const screenText = readScreenContractSources(contract.screenFiles);
 
-      expect(routeFile, `${contract.routeId} route file`).not.toContain("NativeParityScreen");
+      expect(routeFile, `${contract.routeId} route file`).not.toContain(
+        "NativeParityScreen",
+      );
       for (const text of forbiddenPlaceholderText) {
-        expect(screenText, `${contract.routeId} placeholder text: ${text}`).not.toContain(text);
+        expect(
+          screenText,
+          `${contract.routeId} placeholder text: ${text}`,
+        ).not.toContain(text);
       }
     }
   });
@@ -643,7 +846,7 @@ describe("Expo frontend user-flow parity", () => {
 
     // Run alone: the app exposes a dedicated flow-parity script.
     expect(appPackage.scripts["test:flows"]).toBe(
-      "vitest run --config vitest.config.ts src/__tests__/frontend-user-flow-parity.test.ts"
+      "vitest run --config vitest.config.ts src/__tests__/frontend-user-flow-parity.test.ts",
     );
     // Run inside the full app gate: test:full chains the whole vitest suite
     // (npm run test) which includes this flow-parity file.
@@ -658,7 +861,9 @@ describe("Expo frontend user-flow parity", () => {
     const gototrackContracts = frontendFlowContracts.filter(
       (contract) =>
         contract.routeId.startsWith("gototrack") &&
-        contract.routeMarkers.some((marker) => marker.includes("CustomerGoGoTrackScreen")),
+        contract.routeMarkers.some((marker) =>
+          marker.includes("CustomerGoGoTrackScreen"),
+        ),
     );
 
     expect(gototrackContracts).toHaveLength(5);
@@ -666,10 +871,18 @@ describe("Expo frontend user-flow parity", () => {
       const routeFile = readMobileFile(contract.appFile);
       const screenText = readScreenContractSources(contract.screenFiles);
 
-      expect(routeFile, `${contract.routeId} route`).toContain("CustomerGoGoTrackScreen");
-      expect(routeFile, `${contract.routeId} route`).not.toContain("NativeParityScreen");
-      expect(screenText, `${contract.routeId} screen`).toContain("gogoSenseFlowCopy");
-      expect(screenText, `${contract.routeId} screen`).not.toContain("Related web screens");
+      expect(routeFile, `${contract.routeId} route`).toContain(
+        "CustomerGoGoTrackScreen",
+      );
+      expect(routeFile, `${contract.routeId} route`).not.toContain(
+        "NativeParityScreen",
+      );
+      expect(screenText, `${contract.routeId} screen`).toContain(
+        "gogoSenseFlowCopy",
+      );
+      expect(screenText, `${contract.routeId} screen`).not.toContain(
+        "Related web screens",
+      );
     }
   });
 
@@ -692,7 +905,9 @@ describe("Expo frontend user-flow parity", () => {
     ];
 
     for (const route of requiredSmokeRoutes) {
-      expect(designQa, `missing rendered smoke route: ${route}`).toContain(`path: "${route}"`);
+      expect(designQa, `missing rendered smoke route: ${route}`).toContain(
+        `path: "${route}"`,
+      );
     }
     expect(designQa).toContain("placeholderText");
     expect(designQa).toContain("attachPageErrorCollector");

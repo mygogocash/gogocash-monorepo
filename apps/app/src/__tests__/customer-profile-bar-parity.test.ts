@@ -155,7 +155,7 @@ describe("Expo profile dropdown menu navigation", () => {
   it("menu > given the list + hero + logout > then reuses the shared web-parity sources", () => {
     expect(menu).toContain("profileHubMenuItems");
     expect(menu).toContain("AccountWalletHeroCard");
-    expect(menu).toContain("clearMobileAppSession");
+    expect(menu).toContain("useMobileLogout");
   });
 
   it("popover wallet hero glass > given dark theme > then keeps dark ink on the light frosted panel", () => {

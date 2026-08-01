@@ -1,7 +1,12 @@
 import { useEffect, useMemo } from "react";
 import { AppState, Platform } from "react-native";
 
-import { subscribeMobileSessionChange } from "@mobile/auth/session";
+import {
+  resolveMobileSessionAccountScope,
+  resolveMobileSessionIdentity,
+  subscribeMobileSessionChange,
+} from "@mobile/auth/session";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 
 import type { GoGoTrackDetector } from "./detector";
 import { bindDefaultLiveActivityLoader } from "./promptLiveActivityBridge";
@@ -21,6 +26,15 @@ import { useGoGoTrackSettings } from "./useGoGoTrackSettings";
 export function useGoGoTrackBackgroundPrompts(
   detector: GoGoTrackDetector,
 ): void {
+  const session = useMobileSessionSnapshot();
+  const requestIdentity = useMemo(
+    () => resolveMobileSessionIdentity(session),
+    [session?._id, session?.access_token],
+  );
+  const accountScope = useMemo(
+    () => resolveMobileSessionAccountScope(requestIdentity),
+    [requestIdentity],
+  );
   const api = useGoGoTrackApi();
   const { isSettingsReady, settings } = useGoGoTrackSettings();
   const { merchants } = useGoGoTrackMerchants(undefined, undefined, isSettingsReady);
@@ -31,19 +45,18 @@ export function useGoGoTrackBackgroundPrompts(
   // Stable key so an identical set does not thrash the native SharedPreferences
   // write on every merchants-array identity change.
   const merchantPackagesKey = merchantPackages.slice().sort().join("\0");
-
   useEffect(() => {
     if (Platform.OS === "ios") {
       bindDefaultLiveActivityLoader();
     }
-    if (!api?.activate) {
+    if (!api?.activate || !accountScope) {
       return;
     }
-    ensureGoGoTrackPromptCoordinator({ activate: api.activate });
-  }, [api]);
+    ensureGoGoTrackPromptCoordinator({ activate: api.activate }, accountScope);
+  }, [accountScope, api]);
 
   useEffect(() => {
-    if (!isSettingsReady) {
+    if (!isSettingsReady || !requestIdentity || !accountScope) {
       return;
     }
 
@@ -57,7 +70,11 @@ export function useGoGoTrackBackgroundPrompts(
         detector,
         settings.backgroundPromptsEnabled,
         merchantPackages,
-      );
+        requestIdentity,
+      ).catch(() => {
+        // A stale foreground/session callback is expected to fail closed when
+        // the account changes before the native SharedPreferences write.
+      });
     };
 
     sync();
@@ -74,10 +91,12 @@ export function useGoGoTrackBackgroundPrompts(
       appStateSubscription.remove();
     };
   }, [
+    accountScope,
     detector,
     isSettingsReady,
-    settings.backgroundPromptsEnabled,
     merchantPackages,
     merchantPackagesKey,
+    requestIdentity,
+    settings.backgroundPromptsEnabled,
   ]);
 }

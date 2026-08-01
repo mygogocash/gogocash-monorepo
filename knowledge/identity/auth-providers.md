@@ -150,16 +150,48 @@ stack as phone OTP / Facebook / Apple. Do **not** route native Google through
 the Firebase JS SDK: after the #1058 browser-key HTTP referrer lockdown,
 Identity Toolkit rejects empty-Referer calls with
 `auth/requests-from-referer-<empty>-are-blocked` (seen on TestFlight 0.3.2).
+
+Production OTAs **must** use `eas update --environment production` so
+`EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` / `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` from the
+EAS production environment are inlined. An OTA without that flag bakes empty
+client IDs → a fail-closed `GoogleSignInNotConfiguredError`; it must never open
+Safari as an authentication fallback.
+Operators must use `npm run mobile:ota:production -- <lane> "message"`; raw
+production `eas update` commands bypass source-provenance and identity pins and
+are not an approved release path.
+The wrapper also proves both production channels are active and each maps only
+to its same-named branch before any update is published.
+
+Android production builds additionally require a type-1 OAuth client for
+package `co.gogocash.app` bound to the Play App Signing certificate SHA-1.
+`ANDROID_APP_SIGNING_CERT_SHA1` pins that public certificate independently, and
+the production build validator rejects `google-services.json` when the matching
+client is absent. Re-download the file after registering SHA-1 in Firebase.
+
+Auth OTAs must cover every intended lane explicitly. The normal production
+channel and Android `production-closed` channel are separate, and an update is
+eligible only when its platform and app-version runtime also match the installed
+binary.
+
+**Logout:** `clearMobileAppSession` → `signOutFirebaseClient` must tear down
+**RNFB** (+ `GoogleSignin.signOut`) on native. Do **not** initialize the Firebase
+JS SDK solely for logout when it was never used that session — that path hits
+empty-Referer Identity Toolkit after #1058 and can hard-fail logout after a
+successful native Google/phone login.
 When `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID` **and** `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`
 are set, the login screen prefers the native SDK on iOS/Android so Safari
 never has to resume a Firebase redirect (#1118). WEB alone is not enough —
-without the iOS client id the binary lacks `iosUrlScheme` and falls back to
-Expo-web `?nativeReturn=1` handoff. Staging/preview/closedtest/beta/gototrack
+without the iOS client id the binary lacks `iosUrlScheme` and sign-in fails
+closed. Staging/preview/closedtest/beta/gototrack
 pin both from the committed staging `GoogleService-Info.plist`. Production
 `gogocash-7518f` client IDs must be set on the EAS **production** environment
 (not staging IDs in `eas.json`) once production Firebase native files land.
-Facebook / LINE / Telegram stay on browser handoff. The API's `signInFirebase`
-already accepts `google.com` tokens.
+Facebook/Apple use their explicitly enabled native RNFirebase path. LINE and
+Telegram remain web-only/Coming soon on native. `/auth/mobile/init`,
+`/auth/mobile/handoff`, `/auth/mobile/callback`, and web `nativeReturn` are
+disabled until GoGoCash uses verified HTTPS Universal/App Links or
+device-attested initiation; PKCE alone cannot authenticate a custom-scheme
+caller. The API's `signInFirebase` already accepts `google.com` tokens.
 
 ## MiniPay (web only)
 

@@ -1,8 +1,10 @@
 import type { PhoneOtpConfirmation } from "@mobile/auth/firebasePhoneAuth";
+import type { MobileSessionIdentity } from "@mobile/auth/session";
 
 export type ProfilePhoneAttempt = {
   confirmation: PhoneOtpConfirmation;
   maskedDestination: string;
+  ownerIdentity: MobileSessionIdentity;
   phoneE164: string;
 };
 

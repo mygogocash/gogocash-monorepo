@@ -2,6 +2,7 @@ import {
   PHONE_OTP_NO_CREDENTIAL_MESSAGE,
   type PhoneOtpConfirmation,
 } from "@mobile/auth/firebasePhoneAuth";
+import { runAuthProviderLifecycle } from "@mobile/auth/authProviderLifecycle";
 
 export const NATIVE_PHONE_AUTH_UNAVAILABLE_MESSAGE =
   "Native phone sign-in is unavailable in this build.";
@@ -42,7 +43,15 @@ export function isPlayIntegrityPhoneAuthFailure(error: unknown): boolean {
  * lazily so web bundles and the unit runner never touch the native module, and
  * a binary without it fails with a clear message instead of a crash.
  */
-export async function sendNativePhoneOtp(phoneE164: string): Promise<PhoneOtpConfirmation> {
+export function sendNativePhoneOtp(
+  phoneE164: string,
+): Promise<PhoneOtpConfirmation> {
+  return runAuthProviderLifecycle(() => sendNativePhoneOtpOnce(phoneE164));
+}
+
+async function sendNativePhoneOtpOnce(
+  phoneE164: string,
+): Promise<PhoneOtpConfirmation> {
   let rnfbAuth: typeof import("@react-native-firebase/auth");
   let auth: ReturnType<typeof import("@react-native-firebase/auth").getAuth>;
   try {
@@ -83,7 +92,16 @@ export async function sendNativePhoneOtp(phoneE164: string): Promise<PhoneOtpCon
  * (`authVerificationID`) instead of the JS verificationId. When that key is
  * missing, ObjC can hard-crash outside the JS try/catch (app dies after OTP).
  */
-export async function confirmNativePhoneOtp(
+export function confirmNativePhoneOtp(
+  confirmation: PhoneOtpConfirmation,
+  code: string,
+): Promise<{ idToken: string }> {
+  return runAuthProviderLifecycle(() =>
+    confirmNativePhoneOtpOnce(confirmation, code),
+  );
+}
+
+async function confirmNativePhoneOtpOnce(
   confirmation: PhoneOtpConfirmation,
   code: string,
 ): Promise<{ idToken: string }> {

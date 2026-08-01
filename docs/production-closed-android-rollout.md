@@ -11,7 +11,9 @@ or money movement by itself.
 - EAS build profile: `production-closed`.
 - EAS environment: `production`.
 - API and web: `https://api.gogocash.co` and `https://app.gogocash.co`.
-- Runtime: app version `0.3.1`; OTA channel `production-closed`.
+- Runtime: app version `0.3.2`; OTA channel `production-closed`. Older `0.3.1`
+  closed-track artifacts cannot receive `0.3.2` auth updates; build and submit a
+  new artifact instead of forcing runtime compatibility.
 - Play submit profile: `production-closed`; Android track `GoGoCash Alpha`
   (closed testing — not the system track named `alpha`).
 - GoGoTrack and GoGoPass: disabled.
@@ -41,6 +43,7 @@ following are available through the EAS production environment:
 
 - `GOOGLE_SERVICES_JSON`
 - `ANDROID_FIREBASE_API_FINGERPRINT_SHA256`
+- `ANDROID_APP_SIGNING_CERT_SHA1`
 - `EXPO_PUBLIC_FIREBASE_API_KEY`
 - `EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN`
 - `EXPO_PUBLIC_FIREBASE_PROJECT_ID`
@@ -51,7 +54,9 @@ following are available through the EAS production environment:
 
 The validator pins the production Firebase project, validates the native
 package/app identity, compares the native API key to its independently reviewed
-SHA-256 fingerprint, compares the web OAuth client against the public runtime
+SHA-256 fingerprint, requires a type-1 Android OAuth client for
+`co.gogocash.app` whose certificate hash matches the independently reviewed
+Play App Signing SHA-1, compares the web OAuth client against the public runtime
 configuration, and never prints credential values. Native and web Firebase app
 IDs/API keys are intentionally different app registrations.
 The PostHog host and SHA-256 fingerprint of the approved public project key are

@@ -1,5 +1,6 @@
 import { GUEST_AFF_SUB_ID } from "@gogocash/contracts";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
+import type { MobileSessionIdentity } from "@mobile/auth/session";
 
 /**
  * Per-user affiliate tracking links.
@@ -314,8 +315,8 @@ const DEFAULT_XTRA_CLICK_TIMEOUT_MS = 10_000;
  * a client-named user would let a caller pre-authorise attribution for someone
  * else, which is the forgery the quarantine exists to stop.
  *
- * Runtime uses the shared authenticated client (fresh session read, Firebase ID
- * token preference on Expo web, one auth retry, session cleanup on a real 401).
+ * Runtime uses the shared authenticated client (fresh backend-session read,
+ * one refresh retry, session cleanup on a real authenticated 401).
  * A frozen `accessToken` snapshot + raw fetch is the unit-test/legacy seam only —
  * that path 401s after the backend JWT expires while the UI still looks signed
  * in, which silently quarantines the member's cashback.
@@ -330,6 +331,7 @@ export async function registerXtraClick({
   apiUrl,
   fetchImpl,
   offerId,
+  requestIdentity,
   timeoutMs = DEFAULT_XTRA_CLICK_TIMEOUT_MS,
 }: {
   /** Required only with the injected raw-fetch test seam. Runtime uses shared auth. */
@@ -342,6 +344,7 @@ export async function registerXtraClick({
    */
   fetchImpl?: typeof fetch;
   offerId: number | undefined;
+  requestIdentity?: MobileSessionIdentity;
   /** Abort and resolve false after this many ms so the request cannot hang forever. */
   timeoutMs?: number;
 }): Promise<boolean> {
@@ -352,6 +355,7 @@ export async function registerXtraClick({
   // click-outs use getSharedMobileApiClient instead of a session snapshot, so
   // expired tokens receive the same retry/logout behavior as every other API.
   if (fetchImpl && !accessToken) return false;
+  if (!fetchImpl && !requestIdentity) return false;
 
   const controller = new AbortController();
   let abortTimer: ReturnType<typeof setTimeout> | undefined;
@@ -374,7 +378,10 @@ export async function registerXtraClick({
             "/involve/xtra-click",
             { offer_id: offerId },
             undefined,
-            { signal: controller.signal },
+            {
+              expectedSessionIdentity: requestIdentity,
+              signal: controller.signal,
+            },
           );
           // The shared client throws ApiError on any non-2xx, so reaching here
           // means the API accepted the evidence.
@@ -421,6 +428,7 @@ export async function activateManualTrackingLink({
   fetchImpl,
   offerId,
   onFallback,
+  requestIdentity,
   timeoutMs = DEFAULT_MINT_TIMEOUT_MS,
 }: {
   accessToken?: string;
@@ -431,6 +439,7 @@ export async function activateManualTrackingLink({
     reason: MintFallbackReason,
     detail?: MintFallbackDetail,
   ) => void;
+  requestIdentity?: MobileSessionIdentity;
   timeoutMs?: number;
 }): Promise<string | null> {
   if (!offerId) {
@@ -438,6 +447,10 @@ export async function activateManualTrackingLink({
     return null;
   }
   if (fetchImpl && !accessToken) {
+    onFallback?.("missing_auth");
+    return null;
+  }
+  if (!fetchImpl && !requestIdentity) {
     onFallback?.("missing_auth");
     return null;
   }
@@ -478,7 +491,10 @@ export async function activateManualTrackingLink({
             "/involve/manual-click",
             body,
             undefined,
-            { signal: controller.signal },
+            {
+              expectedSessionIdentity: requestIdentity,
+              signal: controller.signal,
+            },
           );
         })();
 
@@ -539,6 +555,7 @@ export async function mintUserTrackingLink({
   merchantId,
   offerId,
   onFallback,
+  requestIdentity,
   timeoutMs = DEFAULT_MINT_TIMEOUT_MS,
 }: {
   /** Required only with the injected raw-fetch test seam. Runtime uses shared auth. */
@@ -564,6 +581,7 @@ export async function mintUserTrackingLink({
     reason: MintFallbackReason,
     detail?: MintFallbackDetail,
   ) => void;
+  requestIdentity?: MobileSessionIdentity;
   /** Abort the mint + return null after this many ms so the redirect never hangs. */
   timeoutMs?: number;
 }): Promise<string | null> {
@@ -576,6 +594,10 @@ export async function mintUserTrackingLink({
   // click-outs use getSharedMobileApiClient instead of a session snapshot, so
   // expired tokens receive the same retry/logout behavior as every other API.
   if (fetchImpl && !accessToken) {
+    onFallback?.("missing_auth");
+    return null;
+  }
+  if (!fetchImpl && !requestIdentity) {
     onFallback?.("missing_auth");
     return null;
   }
@@ -618,7 +640,10 @@ export async function mintUserTrackingLink({
             "/involve/create-affiliate",
             body,
             undefined,
-            { signal: controller.signal },
+            {
+              expectedSessionIdentity: requestIdentity,
+              signal: controller.signal,
+            },
           );
         })();
 

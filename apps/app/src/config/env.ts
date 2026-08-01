@@ -11,6 +11,8 @@ export type MobileEnv = {
   /** GA4 web measurement id (G-…). Empty = client GA stays dark. */
   gaMeasurementId: string;
   sentryDsn: string;
+  /** Immutable expo-updates lane; unavailable in Expo Go/local web. */
+  updateChannel?: string;
 };
 
 export function getMobileEnv(): MobileEnv {
@@ -33,6 +35,7 @@ export function getMobileEnv(): MobileEnv {
       expoExtra.gaMeasurementId ||
       "",
     sentryDsn: process.env.EXPO_PUBLIC_SENTRY_DSN?.trim() || expoExtra.sentryDsn || "",
+    updateChannel: getMobileUpdateChannel(),
   });
 }
 
@@ -69,6 +72,7 @@ function isProductionHost(url: string): boolean {
 /** True when this build is production by declaration OR by where it points. */
 export function isProductionMobileEnv(env: MobileEnv): boolean {
   return (
+    isProductionUpdateChannel(env.updateChannel) ||
     env.appEnv === "production" ||
     isProductionHost(env.apiUrl) ||
     isProductionHost(env.frontendUrl)
@@ -76,6 +80,21 @@ export function isProductionMobileEnv(env: MobileEnv): boolean {
 }
 
 export function validateMobileEnv(env: MobileEnv): MobileEnv {
+  if (isProductionUpdateChannel(env.updateChannel)) {
+    const apiUrl = env.apiUrl.replace(/\/+$/, "");
+    const frontendUrl = env.frontendUrl.replace(/\/+$/, "");
+    if (
+      env.appEnv !== "production" ||
+      env.accountDataSource !== "backend" ||
+      apiUrl !== "https://api.gogocash.co" ||
+      frontendUrl !== "https://app.gogocash.co"
+    ) {
+      throw new Error(
+        "Production update channel requires the exact production mobile identity.",
+      );
+    }
+  }
+
   if (!isProductionMobileEnv(env)) {
     return env;
   }
@@ -93,6 +112,25 @@ export function validateMobileEnv(env: MobileEnv): MobileEnv {
   }
 
   return env;
+}
+
+export function isProductionUpdateChannel(channel: string | undefined): boolean {
+  return channel === "production" || channel === "production-closed";
+}
+
+export function getMobileUpdateChannel(): string | undefined {
+  try {
+    const updates = require("expo-updates") as {
+      channel?: unknown;
+      default?: { channel?: unknown };
+    };
+    const channel = updates.channel ?? updates.default?.channel;
+    return typeof channel === "string" && channel.trim()
+      ? channel.trim()
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function parseAccountDataSource(value: string | undefined): AccountDataSource {

@@ -43,6 +43,7 @@ import {
   TelegramAuthReplayDocument,
 } from './schemas/telegram-auth-replay.schema';
 import {
+  MOBILE_AUTH_HANDOFF_TTL_SECONDS,
   MobileAuthHandoff,
   MobileAuthHandoffDocument,
 } from './schemas/mobile-auth-handoff.schema';
@@ -1582,13 +1583,37 @@ export class AuthService {
    * The browser deep-links `code` + `state` into the app; the app exchanges
    * them via {@link exchangeMobileAuthHandoff}.
    */
+  issueMobileAuthInitiation(): {
+    code_challenge: string;
+    code_verifier: string;
+    state: string;
+  } {
+    const state = crypto.randomBytes(16).toString('hex');
+    const codeVerifier = crypto.randomBytes(32).toString('hex');
+    const codeChallenge = crypto
+      .createHash('sha256')
+      .update(codeVerifier)
+      .digest('base64url');
+    return {
+      code_challenge: codeChallenge,
+      code_verifier: codeVerifier,
+      state,
+    };
+  }
+
   async issueMobileAuthHandoff(input: {
     userId: string;
-    accessToken: string;
+    state: string;
+    codeChallenge: string;
   }): Promise<{ code: string; state: string }> {
     const userId = String(input.userId ?? '').trim();
-    const accessToken = String(input.accessToken ?? '').trim();
-    if (!userId || !accessToken) {
+    const state = String(input.state ?? '').trim();
+    const codeChallenge = String(input.codeChallenge ?? '').trim();
+    if (
+      !Types.ObjectId.isValid(userId) ||
+      !/^[0-9a-f]{32}$/i.test(state) ||
+      !/^[A-Za-z0-9_-]{43}$/.test(codeChallenge)
+    ) {
       throw new UnauthorizedException(
         'Your session is missing. Please sign in again.',
       );
@@ -1604,8 +1629,8 @@ export class AuthService {
     }
 
     const code = crypto.randomBytes(32).toString('hex');
-    const state = crypto.randomBytes(16).toString('hex');
     const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+    const stateHash = crypto.createHash('sha256').update(state).digest('hex');
 
     const userRecord = user as UserDocument & {
       wallet?: string;
@@ -1638,9 +1663,9 @@ export class AuthService {
 
     await this.mobileAuthHandoffModel.create({
       code_hash: codeHash,
-      state,
+      code_challenge: codeChallenge,
+      state_hash: stateHash,
       user_id: userId,
-      access_token: accessToken,
       session,
     });
 
@@ -1653,20 +1678,36 @@ export class AuthService {
    */
   async exchangeMobileAuthHandoff(input: {
     code: string;
+    code_verifier: string;
     state: string;
   }): Promise<Record<string, string | boolean | null>> {
     const code = String(input.code ?? '').trim();
+    const codeVerifier = String(input.code_verifier ?? '').trim();
     const state = String(input.state ?? '').trim();
-    if (!/^[0-9a-f]{64}$/i.test(code) || !/^[0-9a-f]{32}$/i.test(state)) {
+    if (
+      !/^[0-9a-f]{64}$/i.test(code) ||
+      !/^[0-9a-f]{64}$/i.test(codeVerifier) ||
+      !/^[0-9a-f]{32}$/i.test(state)
+    ) {
       throw new UnauthorizedException(
         'This sign-in link is invalid or has expired. Please try again.',
       );
     }
 
     const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+    const stateHash = crypto.createHash('sha256').update(state).digest('hex');
+    const codeChallenge = crypto
+      .createHash('sha256')
+      .update(codeVerifier)
+      .digest('base64url');
+    const createdAfter = new Date(
+      Date.now() - MOBILE_AUTH_HANDOFF_TTL_SECONDS * 1000,
+    );
     const consumed = await this.mobileAuthHandoffModel.findOneAndDelete({
       code_hash: codeHash,
-      state,
+      code_challenge: codeChallenge,
+      state_hash: stateHash,
+      createdAt: { $gte: createdAfter },
     });
 
     if (!consumed) {
@@ -1676,7 +1717,7 @@ export class AuthService {
     }
 
     // Mint a fresh access+refresh pair so native handoff always gets a
-    // rotatable session — the stored access_token only proves the mint.
+    // rotatable session without persisting the browser's bearer token.
     const user = await this.userService.findOne({
       _id: new Types.ObjectId(String(consumed.user_id)),
     });

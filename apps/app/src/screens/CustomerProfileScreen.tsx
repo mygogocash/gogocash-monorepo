@@ -72,7 +72,10 @@ export function CustomerProfileScreen() {
   const walletSummary = isUserProfileResponse(profileResource.data)
     ? mapUserProfileToWalletSummary(profileResource.data, sessionWalletSummary)
     : sessionWalletSummary;
-  useSyncProfileSessionFields(profileResource.data);
+  useSyncProfileSessionFields(
+    profileResource.data,
+    profileResource.requestIdentity,
+  );
 
   const avatarUrl =
     typeof session?.avatar_url === "string" && session.avatar_url.trim()

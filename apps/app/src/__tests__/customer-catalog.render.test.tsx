@@ -49,11 +49,13 @@ describe("CustomerCatalogScreens", () => {
   });
 
   // prod-readiness F19: the checkout URL is server-provided and must be opened
-  // only after an http(s) scheme check, never raw.
-  it("checkout > only opens a validated http(s) checkout URL", () => {
+  // only after an HTTPS/credential check, never raw.
+  it("checkout > only opens a validated HTTPS checkout URL", () => {
     expect(
       toHttpCheckoutUrl("https://checkout.stripe.com/c/pay/cs_test_123"),
     ).toBe("https://checkout.stripe.com/c/pay/cs_test_123");
+    expect(toHttpCheckoutUrl("http://checkout.stripe.com/c/pay/cs_test_123")).toBeNull();
+    expect(toHttpCheckoutUrl("https://user:secret@checkout.stripe.com/pay")).toBeNull();
     expect(toHttpCheckoutUrl("javascript:alert(1)")).toBeNull();
     expect(toHttpCheckoutUrl("ftp://example.com/file")).toBeNull();
     expect(toHttpCheckoutUrl("not a url")).toBeNull();

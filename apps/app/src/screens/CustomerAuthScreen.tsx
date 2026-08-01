@@ -1,5 +1,6 @@
 import { Link, useLocalSearchParams, useRouter } from "expo-router";
 import {
+  FIREBASE_NOT_CONFIGURED_CODE,
   isOtpCodeExpiredError,
   isOtpInvalidCodeError,
   sendErrorCopy,
@@ -17,6 +18,7 @@ import {
 } from "@mobile/auth/nativeReturnOAuthGuard";
 import {
   clearPendingFirebaseSocialRedirect,
+  findPendingFirebaseSocialRedirect,
   readPendingFirebaseSocialRedirect,
 } from "@mobile/auth/pendingFirebaseSocialRedirect";
 import {
@@ -30,7 +32,6 @@ import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   Image,
-  Linking,
   Platform,
   Pressable,
   StyleSheet,
@@ -65,8 +66,11 @@ import {
 } from "@mobile/auth/otpSendCooldown";
 import {
   consumePendingAgeAttestation,
+  consumePendingPrivacyAcceptance,
   peekPendingAgeAttestation,
+  peekPendingPrivacyAcceptance,
   setPendingAgeAttestation,
+  setPendingPrivacyAcceptance,
 } from "@mobile/auth/pendingAgeAttestation";
 import {
   AUTH_SOCIAL_TOAST_DURATION_MS,
@@ -81,13 +85,18 @@ import {
   requestTelegramLogin,
 } from "@mobile/auth/telegramLogin";
 import { useFirebasePhoneRecaptcha } from "@mobile/auth/useFirebasePhoneRecaptcha";
-import { buildDemoMobileSession, persistMobileSession, type MobileSession } from "@mobile/auth/session";
+import {
+  beginMobileAuthIntent,
+  buildDemoMobileSession,
+  captureMobileAuthIntent,
+  isMobileAuthIntentCurrent,
+  persistMobileSession,
+  runMobileAuthTransition,
+  type MobileSession,
+} from "@mobile/auth/session";
 import { sanitizeCallbackPath } from "@mobile/auth/routeGuard";
 import {
-  buildNativeAuthCallbackDeepLink,
-  buildNativeSocialBrowserLoginUrl,
   isBrowserSocialProviderId,
-  mintMobileAuthHandoff,
 } from "@mobile/auth/nativeSocialBrowserHandoff";
 import { resolveAuthSocialProviders } from "@mobile/api/backendIntegrationScope";
 import {
@@ -107,6 +116,11 @@ import {
   webAuthPage,
 } from "@mobile/design/webDesignParity";
 import { motion } from "@mobile/theme/motion";
+
+// Custom-scheme callbacks cannot authenticate the initiating app. Keep the
+// browser-to-native handoff dark until GoGoCash has verified Universal/App
+// Links or device-attested initiation; native providers use their SDK paths.
+const NATIVE_BROWSER_AUTH_HANDOFF_ENABLED = false;
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -250,26 +264,34 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const loginAttemptRef = useRef(0);
   const {
     callbackUrl: callbackUrlParam,
+    codeChallenge: codeChallengeParam,
     nativeReturn: nativeReturnParam,
+    nativeState: nativeStateParam,
     provider: providerParam,
   } = useLocalSearchParams<{
     callbackUrl?: string | string[];
+    codeChallenge?: string | string[];
     nativeReturn?: string | string[];
+    nativeState?: string | string[];
     provider?: string | string[];
   }>();
   const postLoginPathForSession = (session: MobileSession) =>
     resolvePostLoginPath(callbackUrlParam, session.is_new_user === true);
-  // Pre-session navigations (native→browser handoff URL) must not expand `/`
-  // into the new-user funnel — the web login resolves that after exchange.
-  const callbackPathOnly = useMemo(
-    () => sanitizeCallbackPath(
-      Array.isArray(callbackUrlParam) ? callbackUrlParam[0] : callbackUrlParam,
-    ),
-    [callbackUrlParam],
+  const nativeState = useMemo(
+    () => normalizeSearchParam(nativeStateParam),
+    [nativeStateParam],
+  );
+  const nativeCodeChallenge = useMemo(
+    () => normalizeSearchParam(codeChallengeParam),
+    [codeChallengeParam],
   );
   const nativeReturnRequested = useMemo(
-    () => normalizeSearchParam(nativeReturnParam) === "1",
-    [nativeReturnParam],
+    () =>
+      NATIVE_BROWSER_AUTH_HANDOFF_ENABLED &&
+      normalizeSearchParam(nativeReturnParam) === "1" &&
+      /^[0-9a-f]{32}$/i.test(nativeState) &&
+      /^[A-Za-z0-9_-]{43}$/.test(nativeCodeChallenge),
+    [nativeCodeChallenge, nativeReturnParam, nativeState],
   );
   const requestedSocialProviderId = useMemo(
     () => normalizeSearchParam(providerParam),
@@ -300,7 +322,11 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     useState(otpResendDurationSeconds);
   const [phoneLocal, setPhoneLocal] = useState("");
   const [phoneFocused, setPhoneFocused] = useState(false);
-  const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [privacyAccepted, setPrivacyAccepted] = useState(() =>
+    mode === "register" || mode === "login"
+      ? peekPendingPrivacyAcceptance()
+      : false,
+  );
   const [ageAttested, setAgeAttested] = useState(() =>
     mode === "register" || mode === "login"
       ? peekPendingAgeAttestation()
@@ -318,6 +344,12 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       peekPendingAgeAttestation()
     ) {
       setAgeAttested(true);
+    }
+    if (
+      (mode === "register" || mode === "login") &&
+      peekPendingPrivacyAcceptance()
+    ) {
+      setPrivacyAccepted(true);
     }
   }, [mode]);
 
@@ -787,6 +819,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     otpSubmitInFlightRef.current = true;
     setOtpSubmitBusy(true);
     setOtpFailure(null);
+    const intentGeneration = beginMobileAuthIntent();
     void (async () => {
       try {
         let session = pendingSessionRef.current;
@@ -823,7 +856,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         }
 
         step = "persist";
-        await persistMobileSession(session);
+        await persistSessionForIntent(session, intentGeneration);
         trackRegistrationIfNewUser(session);
         clearVerifiedPhoneAttempt();
         haptics.success();
@@ -887,12 +920,12 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       // auth guard flips to signed-in. Demo sessions are returning users
       // (is_new_user: false) so they land on home, not the link/payment funnel.
       haptics.success();
-      void (async () => {
+      void runMobileAuthTransition(async (transitionLease) => {
         try {
           const session = buildDemoMobileSession({
             mobile: `${selectedCountry.dialCode}${phoneDigits}`,
           });
-          await persistMobileSession(session);
+          await persistMobileSession(session, transitionLease);
           router.replace(postLoginPathForSession(session) as never);
         } catch {
           // A failed session write must not silently land the user on a "signed-in"
@@ -900,7 +933,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           setOtpFailure("system");
           haptics.error();
         }
-      })();
+      });
     } else {
       haptics.error();
     }
@@ -989,35 +1022,25 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     });
   };
 
-  const completeSocialSession = async (session: MobileSession) => {
+  const persistSessionForIntent = async (
+    session: MobileSession,
+    intentGeneration: number,
+  ) => {
+    await runMobileAuthTransition(async (transitionLease) => {
+      if (!isMobileAuthIntentCurrent(intentGeneration)) {
+        throw new Error("A newer authentication action superseded this attempt.");
+      }
+      await persistMobileSession(session, transitionLease);
+    });
+  };
+
+  const completeSocialSession = async (
+    session: MobileSession,
+    intentGeneration: number,
+  ) => {
+    await persistSessionForIntent(session, intentGeneration);
     haptics.success();
-
-    // Native app opened this web login with ?nativeReturn=1 — mint a one-time
-    // code and bounce back via the app deep link instead of staying in-browser.
-    if (Platform.OS === "web" && nativeReturnRequested) {
-      const accessToken =
-        typeof session.access_token === "string" ? session.access_token.trim() : "";
-      if (!accessToken) {
-        throw new Error("Social session is missing the access token.");
-      }
-      const { code, state } = await mintMobileAuthHandoff({
-        accessToken,
-        apiUrl: env.apiUrl,
-      });
-      if (isBrowserSocialProviderId(requestedSocialProviderId)) {
-        clearNativeReturnAutoStarted(requestedSocialProviderId);
-      }
-      if (typeof window !== "undefined") {
-        window.location.href = buildNativeAuthCallbackDeepLink({
-          callbackUrl: postLoginPathForSession(session),
-          code,
-          state,
-        });
-      }
-      return;
-    }
-
-    await persistMobileSession(session);
+    consumePendingPrivacyAcceptance();
     trackRegistrationIfNewUser(session);
     router.replace(postLoginPathForSession(session) as never);
   };
@@ -1040,6 +1063,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     authOperationInFlightRef.current = true;
     setEmailBusy(true);
     setEmailError(null);
+    const intentGeneration = beginMobileAuthIntent();
     void (async () => {
       try {
         // Dynamic import mirrors the phone/social flows: the firebase package
@@ -1066,7 +1090,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         if (emailRegisterIntent) {
           consumePendingAgeAttestation();
         }
-        await completeSocialSession(session);
+        await completeSocialSession(session, intentGeneration);
       } catch (error) {
         // Never include the email or provider internals in the notice.
         const { toEmailAuthErrorKind } = await import("@mobile/auth/emailAuthErrorKind");
@@ -1134,33 +1158,12 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       return;
     }
 
-    if (isCreateAccountSurface && !ageAttested) {
+    if (isCreateAccountSurface && (!ageAttested || !privacyAccepted)) {
       return;
     }
 
     if (!liveAuth) {
       toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
-      return;
-    }
-
-    // Native: Facebook / LINE / Telegram use Expo-web browser handoff.
-    // Google prefers the native SDK (avoids Safari redirect-state loss #1118);
-    // it falls through to the native Google path below and only opens the
-    // browser when client IDs are unset.
-    if (
-      Platform.OS !== "web" &&
-      isBrowserSocialProviderId(provider.id) &&
-      provider.id !== "google"
-    ) {
-      const url = buildNativeSocialBrowserLoginUrl({
-        callbackUrl: callbackPathOnly,
-        frontendUrl: env.frontendUrl,
-        provider: provider.id,
-      });
-      void Linking.openURL(url).catch(() => {
-        toastCtx?.show(tc(sendErrorCopy.generic));
-        haptics.error();
-      });
       return;
     }
 
@@ -1172,6 +1175,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       authOperationInFlightRef.current = true;
       setSocialBusyProviderId(provider.id);
       setProviderError(null);
+      const intentGeneration = beginMobileAuthIntent();
       void (async () => {
         try {
           const {
@@ -1198,6 +1202,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           }
           if (isCreateAccountSurface && ageAttested) {
             setPendingAgeAttestation(true);
+            setPendingPrivacyAcceptance(privacyAccepted);
           }
           const lineAgeAttested =
             ageAttested || peekPendingAgeAttestation();
@@ -1212,7 +1217,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           if (lineAgeAttested) {
             consumePendingAgeAttestation();
           }
-          await completeSocialSession(session);
+          await completeSocialSession(session, intentGeneration);
         } catch (error) {
           if (
             error instanceof Error &&
@@ -1266,6 +1271,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       }
       authOperationInFlightRef.current = true;
       setSocialBusyProviderId(provider.id);
+      const intentGeneration = beginMobileAuthIntent();
       void (async () => {
         try {
           if (!isTelegramLoginConfigured()) {
@@ -1275,6 +1281,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           }
           if (isCreateAccountSurface && ageAttested) {
             setPendingAgeAttestation(true);
+            setPendingPrivacyAcceptance(privacyAccepted);
           }
           const telegramAgeAttested =
             ageAttested || peekPendingAgeAttestation();
@@ -1287,7 +1294,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           if (telegramAgeAttested) {
             consumePendingAgeAttestation();
           }
-          await completeSocialSession(session);
+          await completeSocialSession(session, intentGeneration);
         } catch (error) {
           const code = (error as { code?: string })?.code;
           if (
@@ -1318,6 +1325,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       }
       authOperationInFlightRef.current = true;
       setSocialBusyProviderId(provider.id);
+      const intentGeneration = beginMobileAuthIntent();
       void (async () => {
         try {
           const session = await signInWithMiniPaySiwe({
@@ -1326,7 +1334,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
               : {}),
             apiUrl: env.apiUrl,
           });
-          await completeSocialSession(session);
+          await completeSocialSession(session, intentGeneration);
         } catch (error) {
           const kind = toSendErrorKind(error);
           toastCtx?.show(
@@ -1361,7 +1369,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     // Persist before Firebase redirect can wipe React state (#1009 review).
     if (isCreateAccountSurface && ageAttested) {
       setPendingAgeAttestation(true);
+      setPendingPrivacyAcceptance(privacyAccepted);
     }
+    const intentGeneration = beginMobileAuthIntent();
     void (async () => {
       try {
         let idToken: string;
@@ -1377,14 +1387,12 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
               error instanceof GoogleSignInNotConfiguredError ||
               (error instanceof Error && error.name === "GoogleSignInNotConfiguredError")
             ) {
-              // Client IDs unset — fall back to the same browser handoff as LINE/Telegram.
-              const url = buildNativeSocialBrowserLoginUrl({
-                callbackUrl: callbackPathOnly,
-                frontendUrl: env.frontendUrl,
-                provider: "google",
+              // A production OTA missing Google client IDs must fail closed.
+              // Safari keeps an independent Firebase/IdP session that native
+              // logout cannot revoke, so it is not a safe config fallback.
+              throw Object.assign(error, {
+                code: FIREBASE_NOT_CONFIGURED_CODE,
               });
-              await Linking.openURL(url);
-              return;
             }
             throw error;
           }
@@ -1416,6 +1424,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             // Native handoff must redirect; Android popup in Custom Tabs is flaky.
             ({ idToken } = await signInWithSocialProvider(provider.id, {
               forceRedirect: true,
+              redirectAttemptId: nativeState,
             }));
           } else {
             ({ idToken } = await signInWithSocialProvider(provider.id));
@@ -1437,7 +1446,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         if (socialAgeAttested) {
           consumePendingAgeAttestation();
         }
-        await completeSocialSession(session);
+        await completeSocialSession(session, intentGeneration);
       } catch (error) {
         const code = (error as { code?: string })?.code;
         // Web popup cancels + RNFB hosted-flow cancels (Custom Tab dismissed)
@@ -1488,7 +1497,8 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   };
 
   const socialSignInDisabled =
-    authOperationBusy || (isCreateAccountSurface && !ageAttested);
+    authOperationBusy ||
+    (isCreateAccountSurface && (!ageAttested || !privacyAccepted));
 
   // #990 + nativeReturn handoff — MUST be one ordered effect.
   // Returning from Google to `/login?provider=google&nativeReturn=1` used to
@@ -1506,27 +1516,26 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     }
     firebaseRedirectResumeRef.current = true;
 
+    const intentGeneration = captureMobileAuthIntent();
     void (async () => {
-      const busyProviderId = isBrowserSocialProviderId(requestedSocialProviderId)
-        ? requestedSocialProviderId
-        : "google";
+      const redirectAttemptId = nativeReturnRequested ? nativeState : undefined;
+      const markedRedirectProvider = findPendingFirebaseSocialRedirect(
+        ["facebook", "google", "apple", "x", "microsoft"],
+        redirectAttemptId,
+      );
+      const busyProviderId =
+        markedRedirectProvider ??
+        (isBrowserSocialProviderId(requestedSocialProviderId)
+          ? requestedSocialProviderId
+          : "google");
       const providerLabel = socialProviderLabel(busyProviderId);
       try {
-        const pending = await completeFirebaseSocialRedirect();
+        const pending = await completeFirebaseSocialRedirect({
+          clearUnboundUser: nativeReturnRequested,
+          providerId: busyProviderId,
+          redirectAttemptId,
+        });
         if (pending?.idToken) {
-          // Wait briefly instead of discarding a recovered token (#1118).
-          const waitUntil = Date.now() + 5_000;
-          while (isAuthOperationInFlight() && Date.now() < waitUntil) {
-            await new Promise((resolve) => setTimeout(resolve, 50));
-          }
-          if (isAuthOperationInFlight()) {
-            setProviderError({
-              body: "Sign-in is still finishing another step. Please try again in a moment.",
-              kind: "redirect-resume-busy",
-              title: `Could not sign in with ${providerLabel}`,
-            });
-            return;
-          }
           clearPendingFirebaseSocialRedirect(busyProviderId);
           clearNativeReturnAutoStarted(busyProviderId);
           authOperationInFlightRef.current = true;
@@ -1549,7 +1558,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             if (resumeAgeAttested) {
               consumePendingAgeAttestation();
             }
-            await completeSocialSession(session);
+            await completeSocialSession(session, intentGeneration);
           } catch (error) {
             const { getFirebaseLoginExchangeErrorKind } = await import(
               "@mobile/auth/firebaseLogin"
@@ -1577,8 +1586,14 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         }
 
         const expectedRedirectReturn =
-          readPendingFirebaseSocialRedirect(busyProviderId) ||
-          readNativeReturnAutoStarted(busyProviderId);
+          readPendingFirebaseSocialRedirect(
+            busyProviderId,
+            redirectAttemptId,
+          ) ||
+          readNativeReturnAutoStarted(
+            busyProviderId,
+            redirectAttemptId,
+          );
         if (expectedRedirectReturn) {
           clearPendingFirebaseSocialRedirect(busyProviderId);
           clearNativeReturnAutoStarted(busyProviderId);
@@ -1599,7 +1614,12 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           return;
         }
         // Prior auto-start in this tab already left for Google — do not loop.
-        if (readNativeReturnAutoStarted(requestedSocialProviderId)) {
+        if (
+          readNativeReturnAutoStarted(
+            requestedSocialProviderId,
+            nativeState,
+          )
+        ) {
           return;
         }
         const provider = authSocialProviders.find(
@@ -1611,13 +1631,14 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         // Create-account surface requires age before auto-starting OAuth.
         if (
           isCreateAccountSurface &&
-          !ageAttested &&
-          !peekPendingAgeAttestation()
+          (!ageAttested || !privacyAccepted) &&
+          (!peekPendingAgeAttestation() ||
+            !peekPendingPrivacyAcceptance())
         ) {
           return;
         }
         nativeReturnAutoStartedRef.current = true;
-        markNativeReturnAutoStarted(requestedSocialProviderId);
+        markNativeReturnAutoStarted(requestedSocialProviderId, nativeState);
         handleSocialSignIn(provider);
       } catch (error) {
         const kind = toSendErrorKind(error);

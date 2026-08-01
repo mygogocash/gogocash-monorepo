@@ -4,7 +4,7 @@ import {
   Smartphone as PhoneIcon,
 } from "@mobile/theme/icons";
 import type { ReactNode } from "react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -32,7 +32,12 @@ import {
   setProfilePhoneAttempt,
 } from "@mobile/auth/profilePhoneAttempt";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
+import {
+  mobileSessionMatchesIdentity,
+  resolveMobileSessionIdentity,
+} from "@mobile/auth/session";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useFirebasePhoneRecaptcha } from "@mobile/auth/useFirebasePhoneRecaptcha";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
@@ -90,6 +95,14 @@ function PhoneNumberScreen() {
   const [phone, setPhone] = useState("");
   const [sendError, setSendError] = useState<string | null>(null);
   const [isSubmitting, setSubmitting] = useState(false);
+  const sessionSnapshot = useMobileSessionSnapshot();
+  const snapshotIdentity = resolveMobileSessionIdentity(sessionSnapshot);
+  const formOwnerRef = useRef(snapshotIdentity);
+  if (!formOwnerRef.current && snapshotIdentity) {
+    formOwnerRef.current = snapshotIdentity;
+  }
+  const requiresFormOwner = getMobileEnv().accountDataSource === "backend";
+  const formReady = !requiresFormOwner || Boolean(formOwnerRef.current);
   const { recaptchaModal, sendPhoneOtpWithRecaptcha } =
     useFirebasePhoneRecaptcha();
   // Swap the resting border for a brand-green focus ring (and suppress the orange OS-accent UA
@@ -123,7 +136,7 @@ function PhoneNumberScreen() {
       return;
     }
 
-    if (!isValid || isSubmitting) {
+    if (!isValid || isSubmitting || !formReady) {
       if (!isValid) void haptics.error();
       return;
     }
@@ -136,10 +149,31 @@ function PhoneNumberScreen() {
       if (!phoneE164) {
         return;
       }
+      const sessionStore = await getSharedSessionStore();
+      const ownerIdentity = formOwnerRef.current;
+      if (
+        !sessionStore ||
+        !ownerIdentity ||
+        !mobileSessionMatchesIdentity(
+          await sessionStore.getSession(),
+          ownerIdentity,
+        )
+      ) {
+        throw new Error("No authenticated session is available.");
+      }
       const confirmation = await sendPhoneOtpWithRecaptcha(phoneE164);
+      if (
+        !mobileSessionMatchesIdentity(
+          await sessionStore.getSession(),
+          ownerIdentity,
+        )
+      ) {
+        throw new Error("The signed-in account changed during verification.");
+      }
       setProfilePhoneAttempt({
         confirmation,
         maskedDestination: maskPhoneE164(phoneE164),
+        ownerIdentity,
         phoneE164,
       });
       void haptics.success();
@@ -169,6 +203,7 @@ function PhoneNumberScreen() {
           </View>
           <TextInput
             accessibilityLabel={tc("Mobile Number")}
+            editable={formReady && !isSubmitting}
             keyboardType="phone-pad"
             onBlur={() => setInputFocused(false)}
             onChangeText={(value) => {
@@ -207,13 +242,14 @@ function PhoneNumberScreen() {
         </Link>
         <Pressable
           accessibilityState={{
-            disabled: !isPhoneLinkSupported || !isValid || isSubmitting,
+            disabled:
+              !isPhoneLinkSupported || !isValid || isSubmitting || !formReady,
           }}
-          disabled={!isPhoneLinkSupported || isSubmitting}
+          disabled={!isPhoneLinkSupported || isSubmitting || !formReady}
           onPress={() => void handleSendCode()}
           style={[
             styles.primaryAction,
-            !isPhoneLinkSupported || !isValid || isSubmitting
+            !isPhoneLinkSupported || !isValid || isSubmitting || !formReady
               ? styles.primaryActionDisabled
               : null,
           ]}
@@ -234,6 +270,21 @@ function PhoneOtpScreen() {
   const router = useRouter();
   const tc = useCopy();
   const [attempt] = useState(() => getProfilePhoneAttempt());
+  const activeSession = useMobileSessionSnapshot();
+  const ownedAttempt =
+    attempt &&
+    mobileSessionMatchesIdentity(activeSession, attempt.ownerIdentity)
+      ? attempt
+      : null;
+  useEffect(() => {
+    if (
+      attempt &&
+      resolveMobileSessionIdentity(activeSession) &&
+      !mobileSessionMatchesIdentity(activeSession, attempt.ownerIdentity)
+    ) {
+      clearProfilePhoneAttempt();
+    }
+  }, [activeSession?._id, activeSession?.access_token, attempt]);
   const [code, setCode] = useState("");
   const [errorKind, setErrorKind] = useState<OtpFlowErrorKind | null>(null);
   const [isSubmitting, setSubmitting] = useState(false);
@@ -249,7 +300,7 @@ function PhoneOtpScreen() {
   };
 
   const handleConfirmCode = async () => {
-    if (!attempt || !canSubmit) {
+    if (!ownedAttempt || !canSubmit) {
       if (!canSubmit) void haptics.error();
       return;
     }
@@ -258,33 +309,69 @@ function PhoneOtpScreen() {
     setSubmitting(true);
 
     try {
-      const { confirmPhoneOtp } =
-        await import("@mobile/auth/firebasePhoneAuth");
-      const { idToken } = await confirmPhoneOtp(
-        attempt.confirmation,
-        normalizedCode,
-      );
       const env = getMobileEnv();
       const store = await getSharedSessionStore();
-      const session = await store?.getSession();
+      const initiatingSession = await store?.getSession();
 
       if (
         !store ||
-        !session ||
-        !hasUsableMobileSessionToken(session, env.accountDataSource)
+        !initiatingSession ||
+        !mobileSessionMatchesIdentity(
+          initiatingSession,
+          ownedAttempt.ownerIdentity,
+        ) ||
+        !hasUsableMobileSessionToken(
+          initiatingSession,
+          env.accountDataSource,
+        )
       ) {
         throw new PhoneLinkError("SESSION_REAUTH_REQUIRED");
       }
 
+      const initiatingIdentity = ownedAttempt.ownerIdentity;
+      const { confirmPhoneOtp } =
+        await import("@mobile/auth/firebasePhoneAuth");
+      const { idToken } = await confirmPhoneOtp(
+        ownedAttempt.confirmation,
+        normalizedCode,
+      );
+      const currentSession = await store.getSession();
+
+      if (
+        !currentSession ||
+        !mobileSessionMatchesIdentity(currentSession, initiatingIdentity)
+      ) {
+        throw new PhoneLinkError("SESSION_REAUTH_REQUIRED");
+      }
+      const currentAccessToken = String(currentSession.access_token);
+
       const linked = await linkVerifiedPhone({
         apiUrl: env.apiUrl,
-        backendAccessToken: String(session.access_token),
+        backendAccessToken: currentAccessToken,
         firebaseIdToken: idToken,
       });
-      await store.setSession({
-        ...session,
-        mobile: linked.mobile?.trim() || attempt.phoneE164,
-      });
+      const sessionAfterLink = await store.getSession();
+      if (
+        !sessionAfterLink ||
+        !mobileSessionMatchesIdentity(sessionAfterLink, initiatingIdentity)
+      ) {
+        throw new PhoneLinkError("SESSION_REAUTH_REQUIRED");
+      }
+      const accessTokenAfterLink = resolveMobileSessionIdentity(
+        sessionAfterLink,
+      )?.accessToken;
+      if (!accessTokenAfterLink) {
+        throw new PhoneLinkError("SESSION_REAUTH_REQUIRED");
+      }
+      const updateIfMatching = store.updateSessionIfAccessTokenMatches;
+      const updated = updateIfMatching
+        ? await updateIfMatching(accessTokenAfterLink, {
+            mobile: linked.mobile?.trim() || ownedAttempt.phoneE164,
+          })
+        : false;
+      if (!updated) {
+        throw new PhoneLinkError("SESSION_REAUTH_REQUIRED");
+      }
       clearProfilePhoneAttempt();
       void haptics.success();
       router.replace("/profile/info");
@@ -312,7 +399,7 @@ function PhoneOtpScreen() {
     }
   };
 
-  if (!attempt) {
+  if (!ownedAttempt) {
     return (
       <PhoneSubPage
         onExit={clearProfilePhoneAttempt}
@@ -344,7 +431,7 @@ function PhoneOtpScreen() {
         <Text style={styles.body}>
           {tc(OTP_DESTINATION_COPY).replace(
             "{phone}",
-            attempt.maskedDestination,
+            ownedAttempt.maskedDestination,
           )}
         </Text>
       </View>

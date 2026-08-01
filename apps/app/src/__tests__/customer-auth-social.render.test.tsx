@@ -9,7 +9,8 @@ vi.mock("expo-localization", () => ({
 const platformState = { OS: "web" as "web" | "android" | "ios" };
 const openURL = vi.fn().mockResolvedValue(undefined);
 vi.mock("react-native", async () => {
-  const actual = await vi.importActual<typeof import("react-native")>("react-native");
+  const actual =
+    await vi.importActual<typeof import("react-native")>("react-native");
   return {
     ...actual,
     Linking: {
@@ -41,7 +42,8 @@ const completeFirebaseSocialRedirect = vi.fn();
 vi.mock("@mobile/auth/firebaseSocialAuth", () => ({
   isFirebaseSocialProviderId: (id: string) =>
     ["facebook", "google", "apple", "x", "microsoft"].includes(id),
-  signInWithSocialProvider: (...args: unknown[]) => signInWithSocialProvider(...args),
+  signInWithSocialProvider: (...args: unknown[]) =>
+    signInWithSocialProvider(...args),
   completeFirebaseSocialRedirect: (...args: unknown[]) =>
     completeFirebaseSocialRedirect(...args),
 }));
@@ -55,7 +57,8 @@ class GoogleSignInNotConfiguredError extends Error {
 }
 vi.mock("@mobile/auth/nativeGoogleAuth", () => ({
   GoogleSignInNotConfiguredError,
-  signInWithNativeGoogle: (...args: unknown[]) => signInWithNativeGoogle(...args),
+  signInWithNativeGoogle: (...args: unknown[]) =>
+    signInWithNativeGoogle(...args),
 }));
 
 const signInWithNativeOAuth = vi.fn();
@@ -72,7 +75,9 @@ vi.mock("@mobile/auth/nativeOAuthSignIn", () => ({
 
 const exchangeFirebaseIdToken = vi.fn();
 vi.mock("@mobile/auth/firebaseLogin", () => ({
-  exchangeFirebaseIdToken: (...args: unknown[]) => exchangeFirebaseIdToken(...args),
+  exchangeFirebaseIdToken: (...args: unknown[]) =>
+    exchangeFirebaseIdToken(...args),
+  getFirebaseLoginExchangeErrorKind: () => null,
 }));
 
 import { ToastProvider } from "@mobile/components/Toast";
@@ -87,11 +92,18 @@ function readStoredSession(): Record<string, unknown> | null {
 
 function renderLogin() {
   return render(
-    createElement(ToastProvider, {}, createElement(CustomerAuthScreen, { mode: "login" }))
+    createElement(
+      ToastProvider,
+      {},
+      createElement(CustomerAuthScreen, { mode: "login" }),
+    ),
   );
 }
 
-function attestAge() {
+function acceptSocialConsents() {
+  fireEvent.click(
+    screen.getByRole("checkbox", { name: "I have read and understand" }),
+  );
   fireEvent.click(
     screen.getByRole("checkbox", {
       name: "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.",
@@ -143,7 +155,7 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
 
   it("login > Google with age attestation > registers the Firebase token (create-account path)", async () => {
     renderLogin();
-    attestAge();
+    acceptSocialConsents();
     fireEvent.click(screen.getByRole("button", { name: "Google" }));
 
     await waitFor(() => {
@@ -165,14 +177,16 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
   });
 
   it("login > Facebook with age attestation > registers the Firebase token", async () => {
-    signInWithSocialProvider.mockResolvedValue({ idToken: "facebook-id-token" });
+    signInWithSocialProvider.mockResolvedValue({
+      idToken: "facebook-id-token",
+    });
     exchangeFirebaseIdToken.mockResolvedValue({
       access_token: "facebook-access-token",
       provider: "facebook.com",
     });
 
     renderLogin();
-    attestAge();
+    acceptSocialConsents();
     fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
 
     await waitFor(() => {
@@ -190,8 +204,11 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
   });
 
   it("backend mode > pending Firebase redirect resume > registers token without another tap (#990)", async () => {
-    completeFirebaseSocialRedirect.mockResolvedValue({ idToken: "redirect-id-token" });
+    completeFirebaseSocialRedirect.mockResolvedValue({
+      idToken: "redirect-id-token",
+    });
     window.sessionStorage.setItem("gogocash.pendingAgeAttestation.v1", "1");
+    window.sessionStorage.setItem("gogocash.pendingPrivacyAcceptance.v1", "1");
 
     renderLogin();
 
@@ -213,66 +230,75 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     expect(signInWithSocialProvider).not.toHaveBeenCalled();
   });
 
-  it("native social > tapping Facebook/Telegram after age > opens the Expo-web browser handoff URL", async () => {
+  it("native social > Telegram remains web-only and never opens a browser auth fallback", async () => {
     platformState.OS = "android";
 
     renderLogin();
-    attestAge();
-    fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
+    acceptSocialConsents();
     fireEvent.click(screen.getByRole("button", { name: "Telegram" }));
 
     await waitFor(() => {
-      expect(openURL).toHaveBeenCalledWith(
-        "https://app-staging.gogocash.co/login?provider=facebook&nativeReturn=1&callbackUrl=%2F",
-      );
-      expect(openURL).toHaveBeenCalledWith(
-        "https://app-staging.gogocash.co/login?provider=telegram&nativeReturn=1&callbackUrl=%2F",
-      );
+      expect(
+        screen.getByText(
+          "Social sign-in isn't available in the app yet. Open GoGoCash in your web browser to continue.",
+        ),
+      ).toBeTruthy();
     });
+    expect(openURL).not.toHaveBeenCalled();
     expect(signInWithNativeGoogle).not.toHaveBeenCalled();
     expect(signInWithNativeOAuth).not.toHaveBeenCalled();
     expect(signInWithSocialProvider).not.toHaveBeenCalled();
     expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
   });
 
-  it("native social > tapping Google after age > uses native Google Sign-In (not browser handoff)", async () => {
+  it.each(["ios", "android"] as const)(
+    "native social > tapping Google after age on %s > uses native Google Sign-In (not browser handoff)",
+    async (platform) => {
+      platformState.OS = platform;
+      signInWithNativeGoogle.mockResolvedValue({
+        idToken: "native-google-id-token",
+      });
+
+      renderLogin();
+      acceptSocialConsents();
+      fireEvent.click(screen.getByRole("button", { name: "Google" }));
+
+      await waitFor(() => {
+        expect(signInWithNativeGoogle).toHaveBeenCalled();
+      });
+      await waitFor(() => {
+        expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
+          ageAttested: true,
+          apiUrl: "https://api.dev.gogocash.co",
+          country: "TH",
+          idToken: "native-google-id-token",
+          intent: "register",
+        });
+      });
+      expect(openURL).not.toHaveBeenCalled();
+      expect(signInWithSocialProvider).not.toHaveBeenCalled();
+    },
+  );
+
+  it("native social > Google Sign-In not configured > fails closed without Safari handoff", async () => {
     platformState.OS = "ios";
-    signInWithNativeGoogle.mockResolvedValue({ idToken: "native-google-id-token" });
+    signInWithNativeGoogle.mockRejectedValue(
+      new GoogleSignInNotConfiguredError(),
+    );
 
     renderLogin();
-    attestAge();
+    acceptSocialConsents();
     fireEvent.click(screen.getByRole("button", { name: "Google" }));
 
     await waitFor(() => {
       expect(signInWithNativeGoogle).toHaveBeenCalled();
-    });
-    await waitFor(() => {
-      expect(exchangeFirebaseIdToken).toHaveBeenCalledWith({
-        ageAttested: true,
-        apiUrl: "https://api.dev.gogocash.co",
-        country: "TH",
-        idToken: "native-google-id-token",
-        intent: "register",
-      });
+      expect(
+        screen.getAllByText(
+          "Sign-in is temporarily unavailable. Please try again later.",
+        ).length,
+      ).toBeGreaterThanOrEqual(2);
     });
     expect(openURL).not.toHaveBeenCalled();
-    expect(signInWithSocialProvider).not.toHaveBeenCalled();
-  });
-
-  it("native social > Google Sign-In not configured > falls back to Expo-web browser handoff", async () => {
-    platformState.OS = "ios";
-    signInWithNativeGoogle.mockRejectedValue(new GoogleSignInNotConfiguredError());
-
-    renderLogin();
-    attestAge();
-    fireEvent.click(screen.getByRole("button", { name: "Google" }));
-
-    await waitFor(() => {
-      expect(signInWithNativeGoogle).toHaveBeenCalled();
-      expect(openURL).toHaveBeenCalledWith(
-        "https://app-staging.gogocash.co/login?provider=google&nativeReturn=1&callbackUrl=%2F",
-      );
-    });
     expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
   });
 

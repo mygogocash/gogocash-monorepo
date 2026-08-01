@@ -77,6 +77,12 @@ vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
   useMobileSessionSnapshot: () => couponRedirectMocks.session.current,
 }));
 
+vi.mock("@mobile/auth/sharedSessionStore", () => ({
+  getSharedSessionStore: async () => ({
+    getSession: async () => couponRedirectMocks.session.current,
+  }),
+}));
+
 const merchantResourceState = vi.hoisted(() => ({
   data: null as unknown,
   status: "ready" as "ready" | "loading" | "empty" | "error" | "offline",

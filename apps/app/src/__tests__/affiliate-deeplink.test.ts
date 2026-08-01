@@ -19,12 +19,18 @@ import {
   registerXtraClick,
 } from "@mobile/api/affiliateDeeplink";
 
+const REQUEST_IDENTITY = {
+  accessToken: "backend-jwt",
+  accountId: "user-a",
+};
+
 const BASE = {
   accessToken: "backend-jwt",
   apiUrl: "https://api-staging.gogocash.co",
   deeplink: "",
   merchantId: 103877,
   offerId: 5031,
+  requestIdentity: REQUEST_IDENTITY,
 };
 
 describe("appendUserAffSub (#711 REQ-ATTR-2)", () => {
@@ -93,6 +99,7 @@ describe("activateManualTrackingLink", () => {
       activateManualTrackingLink({
         apiUrl: BASE.apiUrl,
         offerId: 116955730846111,
+        requestIdentity: REQUEST_IDENTITY,
       }),
     ).resolves.toBe(
       "https://invl.me/manual?aff_sub=user_id%3Aabc&aff_sub2=68bf99fed9667685c1637607",
@@ -101,7 +108,10 @@ describe("activateManualTrackingLink", () => {
       "/involve/manual-click",
       { offer_id: 116955730846111 },
       undefined,
-      { signal: expect.any(AbortSignal) },
+      {
+        expectedSessionIdentity: REQUEST_IDENTITY,
+        signal: expect.any(AbortSignal),
+      },
     );
   });
 
@@ -116,6 +126,7 @@ describe("activateManualTrackingLink", () => {
         apiUrl: BASE.apiUrl,
         offerId: 116955730846111,
         onFallback,
+        requestIdentity: REQUEST_IDENTITY,
       }),
     ).resolves.toBeNull();
     expect(onFallback).toHaveBeenCalledWith("invalid_url");
@@ -138,6 +149,7 @@ describe("activateManualTrackingLink", () => {
         offerId: 116955730846111,
         onFallback: (reason, detail) =>
           calls.push({ reason, status: detail?.status }),
+        requestIdentity: REQUEST_IDENTITY,
       });
 
       expect(calls).toEqual([{ reason: expectedReason, status }]);
@@ -168,6 +180,7 @@ describe("activateManualTrackingLink", () => {
       offerId: 116955730846111,
       onFallback: (reason, detail) =>
         calls.push({ reason, status: detail?.status, code: detail?.code }),
+      requestIdentity: REQUEST_IDENTITY,
     });
 
     expect(calls).toEqual([
@@ -191,6 +204,7 @@ describe("activateManualTrackingLink", () => {
       offerId: 116955730846111,
       onFallback: (reason, detail) =>
         calls.push({ reason, code: detail?.code }),
+      requestIdentity: REQUEST_IDENTITY,
     });
 
     expect(calls).toEqual([{ reason: "rate_limited", code: undefined }]);
@@ -217,6 +231,7 @@ describe("mintUserTrackingLink", () => {
         deeplink: BASE.deeplink,
         merchantId: BASE.merchantId,
         offerId: BASE.offerId,
+        requestIdentity: REQUEST_IDENTITY,
       }),
     ).resolves.toBe("https://invl.me/aff_m?aff_sub=user_id%3Aabc");
 
@@ -231,7 +246,10 @@ describe("mintUserTrackingLink", () => {
         offer_id: 5031,
       },
       undefined,
-      { signal: expect.any(AbortSignal) },
+      {
+        expectedSessionIdentity: REQUEST_IDENTITY,
+        signal: expect.any(AbortSignal),
+      },
     );
   });
 
@@ -384,6 +402,7 @@ describe("mintUserTrackingLink", () => {
       deeplink: "https://shopee.co.th/x",
       merchantId: 2,
       offerId: 1,
+      requestIdentity: REQUEST_IDENTITY,
     };
 
     it("given no access token > reports missing_auth", async () => {
@@ -452,6 +471,7 @@ describe("mintUserTrackingLink", () => {
           merchantId: base.merchantId,
           offerId: base.offerId,
           onFallback: (reason) => reasons.push(reason),
+          requestIdentity: REQUEST_IDENTITY,
         });
 
         expect(reasons).toEqual([expectedReason]);
@@ -478,6 +498,7 @@ describe("mintUserTrackingLink", () => {
           merchantId: base.merchantId,
           offerId: base.offerId,
           onFallback: (reason, detail) => calls.push({ reason, detail }),
+          requestIdentity: REQUEST_IDENTITY,
         });
 
         expect(calls).toEqual([
@@ -521,6 +542,7 @@ describe("mintUserTrackingLink", () => {
         merchantId: base.merchantId,
         offerId: base.offerId,
         onFallback: (reason, detail) => calls.push({ reason, detail }),
+        requestIdentity: REQUEST_IDENTITY,
       });
 
       expect(calls).toEqual([
@@ -553,6 +575,7 @@ describe("mintUserTrackingLink", () => {
         merchantId: base.merchantId,
         offerId: base.offerId,
         onFallback: (reason, detail) => calls.push({ reason, detail }),
+        requestIdentity: REQUEST_IDENTITY,
       });
 
       expect(calls).toEqual([
@@ -578,6 +601,7 @@ describe("mintUserTrackingLink", () => {
         merchantId: base.merchantId,
         offerId: base.offerId,
         onFallback: (reason) => reasons.push(reason),
+        requestIdentity: REQUEST_IDENTITY,
       });
 
       expect(reasons).toEqual(["network_error"]);
@@ -611,6 +635,7 @@ describe("mintUserTrackingLink", () => {
           merchantId: base.merchantId,
           offerId: base.offerId,
           onFallback: (reason) => reasons.push(reason),
+          requestIdentity: REQUEST_IDENTITY,
           timeoutMs: 2500,
         });
         await vi.advanceTimersByTimeAsync(2500);
@@ -694,6 +719,7 @@ describe("registerXtraClick", () => {
     accessToken: "backend-jwt",
     apiUrl: "https://api-staging.gogocash.co",
     offerId: 5031,
+    requestIdentity: REQUEST_IDENTITY,
   };
 
   beforeEach(() => {
@@ -731,6 +757,7 @@ describe("registerXtraClick", () => {
         accessToken: "expired-backend-jwt",
         apiUrl: BASE_CLICK.apiUrl,
         offerId: BASE_CLICK.offerId,
+        requestIdentity: REQUEST_IDENTITY,
       }),
     ).resolves.toBe(true);
 
@@ -741,7 +768,10 @@ describe("registerXtraClick", () => {
       "/involve/xtra-click",
       { offer_id: 5031 },
       undefined,
-      { signal: expect.any(AbortSignal) },
+      {
+        expectedSessionIdentity: REQUEST_IDENTITY,
+        signal: expect.any(AbortSignal),
+      },
     );
   });
 
@@ -811,6 +841,7 @@ describe("registerXtraClick", () => {
         registerXtraClick({
           apiUrl: BASE_CLICK.apiUrl,
           offerId: BASE_CLICK.offerId,
+          requestIdentity: REQUEST_IDENTITY,
         }),
       ).resolves.toBe(false);
       expect(sharedClientMocks.post).toHaveBeenCalledTimes(1);
@@ -827,6 +858,7 @@ describe("registerXtraClick", () => {
       registerXtraClick({
         apiUrl: BASE_CLICK.apiUrl,
         offerId: BASE_CLICK.offerId,
+        requestIdentity: REQUEST_IDENTITY,
       }),
     ).resolves.toBe(false);
     expect(sharedClientMocks.post).not.toHaveBeenCalled();
@@ -901,6 +933,7 @@ describe("registerXtraClick timeout", () => {
       const pending = registerXtraClick({
         apiUrl: BASE_CLICK.apiUrl,
         offerId: BASE_CLICK.offerId,
+        requestIdentity: REQUEST_IDENTITY,
         timeoutMs: 10_000,
       });
 

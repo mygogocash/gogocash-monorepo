@@ -1,7 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
+import type { MobileApiRequestOptions } from "@mobile/api/client";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
+import {
+  resolveMobileSessionAccountScope,
+  resolveMobileSessionIdentity,
+  type MobileSessionIdentity,
+} from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
 import { isCreditScoreEnabled } from "@mobile/config/featureFlags";
@@ -11,25 +17,48 @@ import {
 } from "@mobile/rating/types";
 import { mapRatingToViewModel } from "@mobile/rating/mapRatingToViewModel";
 
+type UserRatingClient = {
+  get(path: string, requestOptions?: MobileApiRequestOptions): Promise<unknown>;
+};
+
+export function userRatingQueryKey(apiUrl: string, sessionScope: string) {
+  return ["user-rating", apiUrl, sessionScope] as const;
+}
+
+export async function fetchUserRatingPayload(
+  client: UserRatingClient,
+  requestIdentity: MobileSessionIdentity,
+): Promise<UserRatingResponse | null> {
+  const payload = await client.get("/user/rating", {
+    expectedSessionIdentity: requestIdentity,
+  });
+  return isUserRatingResponse(payload) ? payload : null;
+}
+
 export function useUserRating() {
   const env = useMemo(() => getMobileEnv(), []);
   const session = useMobileSessionSnapshot();
+  const sessionScope = resolveMobileSessionAccountScope(session);
+  const requestIdentity = useMemo(
+    () => resolveMobileSessionIdentity(session),
+    [session?._id, session?.access_token],
+  );
   const enabled =
     isCreditScoreEnabled() &&
     Boolean(env.apiUrl) &&
     env.accountDataSource === "backend" &&
-    Boolean(session?.access_token);
+    Boolean(sessionScope) &&
+    Boolean(requestIdentity);
 
   const query = useQuery<UserRatingResponse | null>({
     enabled,
-    queryKey: ["user-rating", env.apiUrl, String(session?._id ?? "anon")],
+    queryKey: userRatingQueryKey(env.apiUrl, sessionScope ?? "session-pending"),
     queryFn: async () => {
       const client = await getSharedMobileApiClient(env.apiUrl);
       if (!client) {
         return null;
       }
-      const payload = await client.get("/user/rating");
-      return isUserRatingResponse(payload) ? payload : null;
+      return fetchUserRatingPayload(client, requestIdentity!);
     },
     staleTime: 60_000,
   });

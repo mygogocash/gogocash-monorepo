@@ -1,4 +1,5 @@
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
+import type { MobileSessionIdentity } from "@mobile/auth/session";
 
 /**
  * Persist a completed age verification as the user doc's `birthdate`.
@@ -11,11 +12,19 @@ import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 export async function persistVerifiedBirthdate(
   apiUrl: string,
   storedBirthdate: string,
+  requestIdentity?: MobileSessionIdentity,
 ): Promise<void> {
   const client = await getSharedMobileApiClient(apiUrl);
   if (!client) {
     throw new Error("No mobile session store is available.");
   }
 
-  await client.put("/user/profile", { birthdate: storedBirthdate });
+  await client.put(
+    "/user/profile",
+    { birthdate: storedBirthdate },
+    undefined,
+    requestIdentity
+      ? { expectedSessionIdentity: requestIdentity }
+      : undefined,
+  );
 }

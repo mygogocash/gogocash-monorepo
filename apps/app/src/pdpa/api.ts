@@ -16,13 +16,28 @@ export type PdpaDataExportResponse = {
 
 export type PdpaBaseClient = {
   get<TResponse = unknown>(path: string): Promise<TResponse>;
-  post<TResponse = unknown>(path: string, body?: unknown): Promise<TResponse>;
+  post<TResponse = unknown>(
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+    requestOptions?: MobileApiRequestOptions,
+  ): Promise<TResponse>;
 };
 
-export function createPdpaApi(client: PdpaBaseClient) {
+export function createPdpaApi(
+  client: PdpaBaseClient,
+  expectedSessionIdentity?: MobileSessionIdentity,
+) {
   return {
     requestDataExport(request: PdpaDataExportRequest = {}) {
-      return client.post<PdpaDataExportResponse>("/pdpa/data-export", request);
+      return expectedSessionIdentity
+        ? client.post<PdpaDataExportResponse>(
+            "/pdpa/data-export",
+            request,
+            undefined,
+            { expectedSessionIdentity },
+          )
+        : client.post<PdpaDataExportResponse>("/pdpa/data-export", request);
     },
   };
 }
@@ -68,3 +83,5 @@ export async function recordCookieConsent(
     return false;
   }
 }
+import type { MobileApiRequestOptions } from "@mobile/api/client";
+import type { MobileSessionIdentity } from "@mobile/auth/session";

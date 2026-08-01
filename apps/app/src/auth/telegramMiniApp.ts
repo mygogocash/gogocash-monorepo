@@ -3,7 +3,12 @@ import { Platform } from "react-native";
 import type { BackendLoginResponse } from "@mobile/auth/firebaseLogin";
 import { mapLoginResponseToMobileSession } from "@mobile/auth/firebaseLogin";
 import type { MobileSession, MobileSessionStore } from "@mobile/auth/session";
-import { createAvailableSessionStore } from "@mobile/auth/session";
+import {
+  captureMobileAuthIntent,
+  createAvailableSessionStore,
+  isMobileAuthIntentCurrent,
+  runMobileAuthTransition,
+} from "@mobile/auth/session";
 
 /**
  * Telegram Mini App (Web App) auto-login.
@@ -33,9 +38,11 @@ function getTelegramWebApp(): TelegramWebApp | null {
     return null;
   }
 
-  const telegram = (window as unknown as {
-    Telegram?: { WebApp?: TelegramWebApp };
-  }).Telegram;
+  const telegram = (
+    window as unknown as {
+      Telegram?: { WebApp?: TelegramWebApp };
+    }
+  ).Telegram;
 
   return telegram?.WebApp ?? null;
 }
@@ -81,9 +88,7 @@ function readLaunchParamInitData(href: string): string {
 
   // The fragment is itself a query string: #tgWebAppData=...&tgWebAppVersion=...
   const fragment = url.hash.startsWith("#") ? url.hash.slice(1) : url.hash;
-  const fromFragment = new URLSearchParams(fragment).get(
-    TELEGRAM_LAUNCH_PARAM,
-  );
+  const fromFragment = new URLSearchParams(fragment).get(TELEGRAM_LAUNCH_PARAM);
   if (fromFragment) {
     return fromFragment;
   }
@@ -190,7 +195,9 @@ export async function exchangeTelegramMiniAppAuth({
     method: "POST",
   });
 
-  const body = (await response.json().catch(() => ({}))) as BackendLoginResponse & {
+  const body = (await response
+    .json()
+    .catch(() => ({}))) as BackendLoginResponse & {
     message?: string;
   };
   if (!response.ok) {
@@ -245,6 +252,7 @@ export function startTelegramMiniAppAutoLogin(options?: {
     return Promise.resolve(false);
   }
 
+  const intentGeneration = captureMobileAuthIntent();
   return (async () => {
     try {
       // Never clobber an existing session (e.g. a returning Mini App user).
@@ -262,15 +270,20 @@ export function startTelegramMiniAppAutoLogin(options?: {
         fetchImpl: options?.fetchImpl,
         initData,
       });
-      if (store?.setSessionIfEmpty) {
-        return await store.setSessionIfEmpty(session);
-      }
-      const current = await store?.getSession();
-      if (current?.access_token) {
-        return false;
-      }
-      await store?.setSession(session);
-      return true;
+      return runMobileAuthTransition(async () => {
+        if (!isMobileAuthIntentCurrent(intentGeneration)) {
+          return false;
+        }
+        if (store?.setSessionIfEmpty) {
+          return await store.setSessionIfEmpty(session);
+        }
+        const current = await store?.getSession();
+        if (current?.access_token) {
+          return false;
+        }
+        await store?.setSession(session);
+        return true;
+      });
     } catch {
       // Fall through to the normal auth screen.
       return false;

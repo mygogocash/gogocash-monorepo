@@ -1,31 +1,55 @@
 import { act, renderHook } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const clearMobileAppSession = vi.hoisted(() => vi.fn(async () => {}));
+const clearMobileAppSession = vi.hoisted(() => vi.fn(async () => true));
 const trackLogout = vi.hoisted(() => vi.fn());
+const routerReplace = vi.hoisted(() => vi.fn());
+const queryClear = vi.hoisted(() => vi.fn());
+const resetObservabilityIdentity = vi.hoisted(() => vi.fn());
+const captureHandledException = vi.hoisted(() => vi.fn());
+const toastShow = vi.hoisted(() => vi.fn());
+const hapticsSuccess = vi.hoisted(() => vi.fn(async () => {}));
 
 vi.mock("expo-router", () => ({
-  useRouter: () => ({ replace: vi.fn() }),
+  useRouter: () => ({ replace: routerReplace }),
 }));
 vi.mock("@tanstack/react-query", () => ({
-  useQueryClient: () => ({ clear: vi.fn() }),
+  useQueryClient: () => ({ clear: queryClear }),
 }));
 vi.mock("@mobile/auth/session", () => ({
   clearMobileAppSession,
+  didClearAuthoritativeMobileSession: (error: unknown) =>
+    Boolean(
+      error &&
+        typeof error === "object" &&
+        "sessionCleared" in error &&
+        error.sessionCleared,
+    ),
 }));
 vi.mock("@mobile/analytics/events", () => ({
   trackLogout,
 }));
 vi.mock("@mobile/lib/haptics", () => ({
-  haptics: { success: vi.fn(async () => {}) },
+  haptics: { success: hapticsSuccess },
 }));
 vi.mock("@mobile/observability/client", () => ({
-  resetObservabilityIdentity: vi.fn(),
+  captureHandledException,
+  resetObservabilityIdentity,
+}));
+vi.mock("@mobile/hooks/useToast", () => ({
+  useToast: () => ({ show: toastShow }),
+}));
+vi.mock("@mobile/i18n/useCopy", () => ({
+  useCopy: () => (copy: string) => copy,
 }));
 
 import { useMobileLogout } from "@mobile/auth/useMobileLogout";
 
 describe("useMobileLogout (render)", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it("logout > delegates the native GoGoTrack monitor teardown to clearMobileAppSession (F5b DRY funnel)", async () => {
     // F5b — the monitor teardown lives inside clearMobileAppSession so the
     // profile-menu logout link (which calls clearMobileAppSession directly,
@@ -39,21 +63,76 @@ describe("useMobileLogout (render)", () => {
 
     expect(trackLogout).toHaveBeenCalledWith(null, { trigger: "user" });
     expect(clearMobileAppSession).toHaveBeenCalledTimes(1);
-    expect(trackLogout.mock.invocationCallOrder[0]).toBeLessThan(
-      clearMobileAppSession.mock.invocationCallOrder[0],
+    expect(clearMobileAppSession.mock.invocationCallOrder[0]).toBeLessThan(
+      trackLogout.mock.invocationCallOrder[0],
+    );
+    expect(hapticsSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it("conditional logout > given a newer token owns the session > leaves that account and UI intact", async () => {
+    clearMobileAppSession.mockResolvedValueOnce(false);
+    const { result } = renderHook(() => useMobileLogout());
+
+    await act(async () => {
+      await result.current.logout({ expectedAccessToken: "backend-user-a" });
+    });
+
+    expect(clearMobileAppSession).toHaveBeenCalledWith({
+      expectedAccessToken: "backend-user-a",
+    });
+    expect(queryClear).not.toHaveBeenCalled();
+    expect(resetObservabilityIdentity).not.toHaveBeenCalled();
+    expect(routerReplace).not.toHaveBeenCalled();
+    expect(trackLogout).not.toHaveBeenCalled();
+  });
+
+  it("logout > given authoritative session clear fails > then stays put and shows a recoverable error", async () => {
+    const failure = new Error("secure store unavailable");
+    clearMobileAppSession.mockRejectedValueOnce(failure);
+    const { result } = renderHook(() => useMobileLogout());
+
+    await act(async () => {
+      await result.current.logout();
+    });
+
+    expect(result.current.pending).toBe(false);
+    expect(routerReplace).not.toHaveBeenCalled();
+    expect(queryClear).not.toHaveBeenCalled();
+    expect(resetObservabilityIdentity).not.toHaveBeenCalled();
+    expect(trackLogout).not.toHaveBeenCalled();
+    expect(hapticsSuccess).not.toHaveBeenCalled();
+    expect(captureHandledException).toHaveBeenCalledWith(failure, {
+      feature: "auth-logout",
+      step: "session-clear",
+    });
+    expect(toastShow).toHaveBeenCalledWith(
+      "Could not complete your request. Please try again.",
     );
   });
 
-  it("logout > given session teardown throws > then clears pending so the control is not stuck", async () => {
-    clearMobileAppSession.mockRejectedValueOnce(new Error("secure store unavailable"));
+  it("logout > given token cleared but provider cleanup fails > then leaves protected UI without success telemetry", async () => {
+    const failure = Object.assign(
+      new AggregateError([], "provider cleanup incomplete"),
+      { sessionCleared: true },
+    );
+    clearMobileAppSession.mockRejectedValueOnce(failure);
     const { result } = renderHook(() => useMobileLogout());
 
-    await expect(
-      act(async () => {
-        await result.current.logout();
-      }),
-    ).rejects.toThrow("secure store unavailable");
+    await act(async () => {
+      await result.current.logout();
+    });
 
-    expect(result.current.pending).toBe(false);
+    expect(routerReplace).toHaveBeenCalledWith("/login");
+    expect(queryClear).toHaveBeenCalledTimes(1);
+    expect(resetObservabilityIdentity).toHaveBeenCalledTimes(1);
+    expect(trackLogout).not.toHaveBeenCalled();
+    expect(hapticsSuccess).not.toHaveBeenCalled();
+    expect(captureHandledException).toHaveBeenCalledWith(failure, {
+      feature: "auth-logout",
+      step: "session-clear",
+    });
+    expect(toastShow).toHaveBeenCalledWith(
+      "Could not complete your request. Please try again.",
+    );
   });
 });

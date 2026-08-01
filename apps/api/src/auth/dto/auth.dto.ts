@@ -411,6 +411,25 @@ export class VerifyOtpDto {
   otp: string;
 }
 
+/** POST /auth/mobile/handoff — bind a web login to the native PKCE attempt. */
+export class MobileAuthHandoffDto {
+  @ApiProperty({ description: '32-char hex native initiator state' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^[0-9a-fA-F]{32}$/, {
+    message: 'state must be a 32-char hex string',
+  })
+  state: string;
+
+  @ApiProperty({ description: '43-char base64url SHA-256 PKCE challenge' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^[A-Za-z0-9_-]{43}$/, {
+    message: 'code_challenge must be a 43-char base64url string',
+  })
+  code_challenge: string;
+}
+
 /** POST /auth/mobile/callback — redeem a one-time native social handoff. */
 export class MobileAuthCallbackDto {
   @ApiProperty({ description: '64-char hex handoff code' })
@@ -428,6 +447,14 @@ export class MobileAuthCallbackDto {
     message: 'state must be a 32-char hex string',
   })
   state: string;
+
+  @ApiProperty({ description: '64-char hex native PKCE verifier' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^[0-9a-fA-F]{64}$/, {
+    message: 'code_verifier must be a 64-char hex string',
+  })
+  code_verifier: string;
 }
 
 export class RefreshTokenDto {

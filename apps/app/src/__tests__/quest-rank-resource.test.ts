@@ -21,6 +21,7 @@ import {
 } from "@mobile/quest/questRankResource";
 
 const window = { startPath: "2026-07-01", endPath: "2026-07-31" };
+const requestIdentity = { accessToken: "token-a", accountId: "user-a" };
 
 describe("quest rank resource", () => {
   it("builds windowed paths for the verified customer endpoints", () => {
@@ -67,9 +68,9 @@ describe("quest rank resource", () => {
     const client = { get };
     await expect(fetchQuestWindowPayload(client)).resolves.toBe("payload");
     await fetchQuestLeaderboardPayload(client, window);
-    await fetchMyQuestRankPayload(client, window);
-    await fetchQuestLiveRankPayload(client, window);
-    await fetchMyQuestPointSumPayload(client);
+    await fetchMyQuestRankPayload(client, window, requestIdentity);
+    await fetchQuestLiveRankPayload(client, window, requestIdentity);
+    await fetchMyQuestPointSumPayload(client, requestIdentity);
     expect(get).toHaveBeenNthCalledWith(1, "/point/get-quest-open");
     expect(get).toHaveBeenNthCalledWith(
       2,
@@ -78,12 +79,18 @@ describe("quest rank resource", () => {
     expect(get).toHaveBeenNthCalledWith(
       3,
       "/point/my-quest-list/2026-07-01/2026-07-31",
+      { expectedSessionIdentity: requestIdentity },
     );
     expect(get).toHaveBeenNthCalledWith(
       4,
       "/point/quest-live-rank/2026-07-01/2026-07-31",
+      { expectedSessionIdentity: requestIdentity },
     );
-    expect(get).toHaveBeenNthCalledWith(5, "/point/get-my-point-sum-all-month");
+    expect(get).toHaveBeenNthCalledWith(
+      5,
+      "/point/get-my-point-sum-all-month",
+      { expectedSessionIdentity: requestIdentity },
+    );
   });
 
   it("derives the design-mode leaderboard fixture from webDesignParity ({key,name,points}, no email)", () => {

@@ -9,7 +9,7 @@ describe("invalidateLinkedMyCashbackQueries (#957)", () => {
     const queryClient = new QueryClient();
     const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries");
 
-    const linkedKey = ["linkedMyCashbackAccounts", "https://api.test", "authed"];
+    const linkedKey = ["linkedMyCashbackAccounts", "https://api.test", "user-a"];
     const myCashbackKey = resolveCustomerAccountResourceQueryKey({
       apiUrl: "https://api.test",
       endpoint: "/withdraw/check-my-cashback",

@@ -3,10 +3,12 @@ import { useMemo } from "react";
 
 import {
   normalizeLinkedMyCashbackAccounts,
+  resolveLinkedMyCashbackAccountsQueryKey,
   type LinkedMyCashbackAccountRow,
 } from "@mobile/account/linkedMyCashbackAccounts";
 import { ApiError } from "@mobile/api/client";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
+import { resolveMobileSessionIdentity } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
 
@@ -23,12 +25,22 @@ export function useLinkedMyCashbackAccountRows(): LinkedMyCashbackAccountRow[] {
   const env = useMemo(() => getMobileEnv(), []);
   const session = useMobileSessionSnapshot();
   const useBackend = env.accountDataSource === "backend";
-  const hasSessionToken =
-    typeof session?.access_token === "string" &&
-    session.access_token.trim().length > 0;
+  const requestIdentity = useMemo(
+    () => resolveMobileSessionIdentity(session),
+    [session?._id, session?.access_token],
+  );
+  const queryKey = resolveLinkedMyCashbackAccountsQueryKey(
+    env.apiUrl,
+    requestIdentity,
+  );
+  const hasSafeSessionScope = queryKey[2] !== "anon";
 
   const query = useQuery<LinkedMyCashbackAccountRow[], Error>({
-    enabled: useBackend && Boolean(env.apiUrl?.trim()) && hasSessionToken,
+    enabled:
+      useBackend &&
+      Boolean(env.apiUrl?.trim()) &&
+      Boolean(requestIdentity) &&
+      hasSafeSessionScope,
     queryFn: async () => {
       const client = await getSharedMobileApiClient(env.apiUrl);
       if (!client) {
@@ -38,14 +50,12 @@ export function useLinkedMyCashbackAccountRows(): LinkedMyCashbackAccountRow[] {
           "SESSION_STORE_UNAVAILABLE",
         );
       }
-      const payload = await client.get<unknown>(LINKED_MYCASHBACK_PATH);
+      const payload = await client.get<unknown>(LINKED_MYCASHBACK_PATH, {
+        expectedSessionIdentity: requestIdentity!,
+      });
       return normalizeLinkedMyCashbackAccounts(payload);
     },
-    queryKey: [
-      "linkedMyCashbackAccounts",
-      env.apiUrl,
-      hasSessionToken ? "authed" : "anon",
-    ],
+    queryKey,
     retry: false,
     staleTime: 30_000,
   });

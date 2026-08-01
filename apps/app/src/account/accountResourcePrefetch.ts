@@ -7,13 +7,17 @@ import {
 import type { CustomerAccountResourceId } from "@mobile/account/customerAccountResourceIds";
 import { shouldFetchCustomerAccountResourceFromBackend } from "@mobile/account/customerAccountResourceEndpoints";
 import {
+  AUTH_SCOPED_CUSTOMER_ACCOUNT_RESOURCE_IDS,
   resolveCustomerAccountResourceQueryKey,
   resolveCustomerAccountResourceSessionScope,
 } from "@mobile/account/customerAccountResourceQueryKey";
 import { resolveCustomerAccountResourceQueryOptions } from "@mobile/account/customerAccountResourceQueryOptions";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
-import type { MobileSession } from "@mobile/auth/session";
+import {
+  resolveMobileSessionIdentity,
+  type MobileSession,
+} from "@mobile/auth/session";
 import { DEFAULT_REGION } from "@mobile/i18n/regionTypes";
 
 const AUTHED_PREFETCH_RESOURCE_IDS = ["profile", "wallet"] as const satisfies readonly CustomerAccountResourceId[];
@@ -55,6 +59,18 @@ async function prefetchResource(
     return;
   }
 
+  const isAuthScoped = (
+    AUTH_SCOPED_CUSTOMER_ACCOUNT_RESOURCE_IDS as readonly string[]
+  ).includes(resourceId);
+  const requestIdentity = resolveMobileSessionIdentity(session);
+  const sessionScope = resolveCustomerAccountResourceSessionScope(
+    resourceId,
+    session,
+  );
+  if (isAuthScoped && (!requestIdentity || sessionScope === "anon")) {
+    return;
+  }
+
   const client = await getSharedMobileApiClient(apiUrl);
   if (!client) {
     return;
@@ -62,13 +78,15 @@ async function prefetchResource(
 
   const endpoint = resolveCustomerAccountResourceEndpoint({ regionCode: DEFAULT_REGION, resourceId });
   const request = resolveCustomerAccountResourceRequest({ regionCode: DEFAULT_REGION, resourceId });
-  const sessionScope = resolveCustomerAccountResourceSessionScope(resourceId, session);
+  const requestOptions = requestIdentity
+    ? { expectedSessionIdentity: requestIdentity }
+    : undefined;
 
   await queryClient.prefetchQuery({
     queryFn: async () =>
       request.method === "POST"
-        ? client.post(request.path, request.body)
-        : client.get(request.path),
+        ? client.post(request.path, request.body, undefined, requestOptions)
+        : client.get(request.path, requestOptions),
     queryKey: resolveCustomerAccountResourceQueryKey({
       apiUrl,
       endpoint,

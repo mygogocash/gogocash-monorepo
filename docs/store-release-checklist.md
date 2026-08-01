@@ -61,7 +61,7 @@ detail that most often looks like "the token isn't set" when it is.
 | Legal + account-deletion public URLs      | Repo  | ✅             | Live probe 2026-07-29 — `evidence/store-release/issue-1124-agent-preflight-20260729T120356Z.md`           |
 | Production API `/health`                  | Repo  | ✅             | `{"status":"ok"}` on tip `44a9c59b` — `evidence/store-release/issue-1124-production-promote-20260730T013102Z.md` |
 | Committed `assetlinks.json` fail-closed   | Repo  | ✅ empty `[]` | Real Play signing SHA still blocked                                                                       |
-| EAS production env **name** checklist     | Repo  | ✅ printed    | Values/file secrets remain founder (L0-01)                                                                |
+| EAS production env **name** checklist     | Repo  | ✅ printed    | Includes `ANDROID_APP_SIGNING_CERT_SHA1`; values/file secrets remain founder (L0-01)                       |
 | EAS agent capability (M1 / GGC-208)       | Repo + Founder | ◐ token founder-owned | `npm run store-release:eas-capability` — fails closed without `EXPO_TOKEN`; else `eas whoami` handle only, no token print |
 | Play Data safety + declarations paste kit | Repo  | ✅           | `apps/app/store/play/DATA_SAFETY.md` + `DECLARATIONS.md` pinned by `play-data-safety-declarations` tests  |
 | L0-01 Firebase file local validator       | Repo  | ✅           | `npm run store-release:l0-01-firebase-files` — rejects staging; fingerprints + eas commands; no key print |
@@ -77,7 +77,8 @@ detail that most often looks like "the token isn't set" when it is.
 | Production Android + iOS Firebase files in EAS | Founder                 | Blocked        | Download prod files → local validator PASS → EAS `production` secrets; project `gogocash-7518f`; device OTP proof        |
 | Play app + closed track                        | Founder                 | Blocked        | `co.gogocash.app` entry, first accepted AAB, opt-in URL                                                                  |
 | Play tester clock                              | Founder                 | Blocked        | Day 1 date and daily proof of at least 12 opted-in testers for 14 continuous days                                        |
-| Play signing association                       | Founder + repo          | Blocked        | 32-pair SHA-256 committed, live assetlinks match, device verification                                                    |
+| Play Google OAuth signing association          | Founder + repo          | Blocked        | Play App Signing SHA-1 registered in Firebase; refreshed JSON passes type-1 OAuth validator; device Google login         |
+| Play App Links signing association              | Founder + repo          | Blocked        | 32-pair SHA-256 committed, live assetlinks match, device verification                                                    |
 | Apple credentials + ASC app                    | Founder                 | Blocked        | team, distribution certificate, provisioning profile, numeric ASC app ID                                                 |
 | Store declarations + reviewer access           | Founder                 | ◐ kits ready   | Play `store/play/*` + iOS `store/ios/*`; evidence = submitted forms + working reviewer sign-in                            |
 | Closed-test withdrawal containment             | Founder + API owner     | ◐ names ready  | Apply printed posture → restart → blocked settlement probe                                                               |

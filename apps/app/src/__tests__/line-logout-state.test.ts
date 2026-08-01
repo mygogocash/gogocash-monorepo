@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { runAuthProviderLifecycle } from "@mobile/auth/authProviderLifecycle";
 import { clearLineAuthState } from "@mobile/auth/lineLogin";
 
 function createMemoryStorage(): Storage {
@@ -38,6 +39,29 @@ describe("clearLineAuthState — logout must let the user switch LINE accounts",
     expect(logout).toHaveBeenCalledTimes(1);
   });
 
+  it("waits for an in-flight LIFF login before clearing provider state", async () => {
+    const logout = vi.fn();
+    vi.stubGlobal("window", {
+      liff: { isLoggedIn: () => true, logout },
+      localStorage: createMemoryStorage(),
+      sessionStorage: createMemoryStorage(),
+    });
+    let releaseLogin!: () => void;
+    const loginGate = new Promise<void>((resolve) => {
+      releaseLogin = resolve;
+    });
+    const login = runAuthProviderLifecycle(() => loginGate);
+
+    const cleanup = clearLineAuthState();
+    await Promise.resolve();
+    expect(logout).not.toHaveBeenCalled();
+
+    releaseLogin();
+    await login;
+    await cleanup;
+    expect(logout).toHaveBeenCalledOnce();
+  });
+
   it("sweeps the LIFF_STORE:* keys even when the SDK was never loaded", async () => {
     const localStorage = createMemoryStorage();
     localStorage.setItem("LIFF_STORE:2008237918-mpplkp5Q:accessToken", "tok");
@@ -50,8 +74,12 @@ describe("clearLineAuthState — logout must let the user switch LINE accounts",
 
     await clearLineAuthState();
 
-    expect(localStorage.getItem("LIFF_STORE:2008237918-mpplkp5Q:accessToken")).toBeNull();
-    expect(localStorage.getItem("LIFF_STORE:2008237918-mpplkp5Q:IDToken")).toBeNull();
+    expect(
+      localStorage.getItem("LIFF_STORE:2008237918-mpplkp5Q:accessToken"),
+    ).toBeNull();
+    expect(
+      localStorage.getItem("LIFF_STORE:2008237918-mpplkp5Q:IDToken"),
+    ).toBeNull();
     // Only LINE state is swept here; the app session store is cleared by its owner.
     expect(localStorage.getItem("gogocash.mobile.session.v1")).toBe("{}");
   });
@@ -69,10 +97,18 @@ describe("clearLineAuthState — logout must let the user switch LINE accounts",
 
     await clearLineAuthState();
 
-    expect(sessionStorage.getItem("gogocash.line.auth.returnHref.v1")).toBeNull();
+    expect(
+      sessionStorage.getItem("gogocash.line.auth.returnHref.v1"),
+    ).toBeNull();
   });
 
-  it("never throws when LIFF logout blows up", async () => {
+  it("clears local LINE state and reports when LIFF logout blows up", async () => {
+    const sessionStorage = createMemoryStorage();
+    sessionStorage.setItem(
+      "gogocash.line.auth.returnHref.v1",
+      "https://example.test",
+    );
+    sessionStorage.setItem("gogocash.line.link.owner.v1", "account-a");
     vi.stubGlobal("window", {
       liff: {
         isLoggedIn: () => true,
@@ -81,10 +117,16 @@ describe("clearLineAuthState — logout must let the user switch LINE accounts",
         },
       },
       localStorage: createMemoryStorage(),
-      sessionStorage: createMemoryStorage(),
+      sessionStorage,
     });
 
-    await expect(clearLineAuthState()).resolves.toBeUndefined();
+    await expect(clearLineAuthState()).rejects.toThrow(
+      "Could not fully clear LINE auth state.",
+    );
+    expect(
+      sessionStorage.getItem("gogocash.line.auth.returnHref.v1"),
+    ).toBeNull();
+    expect(sessionStorage.getItem("gogocash.line.link.owner.v1")).toBeNull();
   });
 });
 

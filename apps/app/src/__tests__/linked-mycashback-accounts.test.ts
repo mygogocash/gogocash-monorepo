@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   maskMyCashbackContact,
   normalizeLinkedMyCashbackAccounts,
+  resolveLinkedMyCashbackAccountsQueryKey,
 } from "@mobile/account/linkedMyCashbackAccounts";
 
 describe("maskMyCashbackContact (#957)", () => {
@@ -56,5 +57,20 @@ describe("normalizeLinkedMyCashbackAccounts (#957)", () => {
     expect(normalizeLinkedMyCashbackAccounts({ userMyCashback: [{}] })).toEqual(
       [],
     );
+  });
+});
+
+describe("linked MyCashback account cache ownership", () => {
+  it("uses different keys for A and B so cached linked contacts cannot cross accounts", () => {
+    const keyA = resolveLinkedMyCashbackAccountsQueryKey(
+      "https://api.example.com",
+      { accessToken: "backend-user-a", accountId: "user-a" },
+    );
+    const keyB = resolveLinkedMyCashbackAccountsQueryKey(
+      "https://api.example.com",
+      { accessToken: "backend-user-b", accountId: "user-b" },
+    );
+
+    expect(keyA).not.toEqual(keyB);
   });
 });

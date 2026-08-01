@@ -5,6 +5,8 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 
+import { APPROVED_PRODUCTION_PUBLIC_VALUE_SHA256 } from "./mobile-production-public-identities.mjs";
+
 const PRODUCTION_BUILD_PROFILES = new Set(["production", "production-closed"]);
 const EXPECTED_VALUES = {
   EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
@@ -18,8 +20,6 @@ const EXPECTED_VALUES = {
   EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
   EXPO_PUBLIC_POSTHOG_HOST: "https://us.i.posthog.com",
 };
-const APPROVED_POSTHOG_PROJECT_FINGERPRINT_SHA256 =
-  "2c490a7168e0de111bb7171d48da187786db5f04bcc5c9a20c40e605a7192778";
 const COMMON_REQUIRED_VALUES = [
   "EXPO_PUBLIC_EAS_PROJECT_ID",
   "EXPO_PUBLIC_FIREBASE_API_KEY",
@@ -31,7 +31,11 @@ const COMMON_REQUIRED_VALUES = [
   "EXPO_PUBLIC_POSTHOG_KEY",
 ];
 const PLATFORM_REQUIRED_VALUES = {
-  android: ["ANDROID_FIREBASE_API_FINGERPRINT_SHA256", "GOOGLE_SERVICES_JSON"],
+  android: [
+    "ANDROID_APP_SIGNING_CERT_SHA1",
+    "ANDROID_FIREBASE_API_FINGERPRINT_SHA256",
+    "GOOGLE_SERVICES_JSON",
+  ],
   ios: [
     "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID",
     "GOOGLE_SERVICE_INFO_PLIST",
@@ -61,6 +65,14 @@ function sha256(value) {
 
 function validSha256Fingerprint(value) {
   return /^[a-f0-9]{64}$/i.test(value);
+}
+
+function normalizeSha1Fingerprint(value) {
+  return value.replaceAll(":", "").toUpperCase();
+}
+
+function validSha1Fingerprint(value) {
+  return /^[A-F0-9]{40}$/.test(normalizeSha1Fingerprint(value));
 }
 
 function fail(errors) {
@@ -99,7 +111,7 @@ function isFirebaseAppIdForProject(value, projectNumber, platform) {
 
 export function validateProductionMobileBuildEnv({
   env = process.env,
-  expectedPosthogProjectFingerprintSha256 = APPROVED_POSTHOG_PROJECT_FINGERPRINT_SHA256,
+  expectedPublicValueFingerprints = APPROVED_PRODUCTION_PUBLIC_VALUE_SHA256,
   readFile = (filePath) => fs.readFileSync(filePath, "utf8"),
 } = {}) {
   const profile = trimmed(env, "EAS_BUILD_PROFILE");
@@ -141,13 +153,19 @@ export function validateProductionMobileBuildEnv({
   const posthogKey = trimmed(env, "EXPO_PUBLIC_POSTHOG_KEY");
   if (posthogKey && !posthogKey.startsWith("phc_")) {
     errors.push("EXPO_PUBLIC_POSTHOG_KEY must be a public project key");
-  } else if (
-    posthogKey &&
-    sha256(posthogKey) !== expectedPosthogProjectFingerprintSha256
-  ) {
-    errors.push(
-      "EXPO_PUBLIC_POSTHOG_KEY must match the approved production project",
-    );
+  }
+
+  for (const [name, expectedFingerprint] of Object.entries(
+    expectedPublicValueFingerprints,
+  )) {
+    const value = trimmed(env, name);
+    if (
+      requiredValues.includes(name) &&
+      value &&
+      sha256(value) !== expectedFingerprint
+    ) {
+      errors.push(`${name} must match the approved production identity`);
+    }
   }
   const sentryDsn = trimmed(env, "EXPO_PUBLIC_SENTRY_DSN");
   if (sentryDsn) {
@@ -172,6 +190,17 @@ export function validateProductionMobileBuildEnv({
     ) {
       errors.push(`${name} must be a SHA-256 fingerprint`);
     }
+  }
+  const androidAppSigningCertSha1 = trimmed(
+    env,
+    "ANDROID_APP_SIGNING_CERT_SHA1",
+  );
+  if (
+    requiredValues.includes("ANDROID_APP_SIGNING_CERT_SHA1") &&
+    androidAppSigningCertSha1 &&
+    !validSha1Fingerprint(androidAppSigningCertSha1)
+  ) {
+    errors.push("ANDROID_APP_SIGNING_CERT_SHA1 must be a SHA-1 fingerprint");
   }
 
   let googleServices;
@@ -258,6 +287,30 @@ export function validateProductionMobileBuildEnv({
             "GOOGLE_SERVICES_JSON native API key must match the approved fingerprint",
           );
         }
+      }
+
+      const expectedAppSigningSha1 = normalizeSha1Fingerprint(
+        androidAppSigningCertSha1,
+      );
+      const matchingAndroidOAuthClient = Array.isArray(
+        androidClient.oauth_client,
+      )
+        ? androidClient.oauth_client.some((entry) => {
+            const androidInfo = entry?.android_info;
+            return (
+              Number(entry?.client_type) === 1 &&
+              androidInfo?.package_name === ANDROID_PACKAGE &&
+              validSha1Fingerprint(String(androidInfo?.certificate_hash ?? "")) &&
+              normalizeSha1Fingerprint(
+                String(androidInfo?.certificate_hash ?? ""),
+              ) === expectedAppSigningSha1
+            );
+          })
+        : false;
+      if (!matchingAndroidOAuthClient) {
+        errors.push(
+          `GOOGLE_SERVICES_JSON must contain an Android OAuth client for ${ANDROID_PACKAGE} with the reviewed app-signing SHA-1`,
+        );
       }
     }
 

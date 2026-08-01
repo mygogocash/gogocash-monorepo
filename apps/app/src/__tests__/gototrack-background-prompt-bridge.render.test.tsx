@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, waitFor } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // F5 — root-level background-prompt re-sync bridge. Precedent: AnalyticsIdentityBridge.
@@ -113,9 +113,29 @@ describe("GoGoTrackBackgroundPromptBridge (render)", () => {
     unmount();
   });
 
-  it("never invokes sync when the customer has not opted in to background prompts", async () => {
+  it("installs a fail-closed config when the customer has not opted in to background prompts", async () => {
     currentSession = { access_token: "jwt-1", _id: "user-1" };
     currentSettings.backgroundPromptsEnabled = false;
+
+    const boot = renderBridge();
+    const { unmount } = await boot();
+
+    await waitFor(() =>
+      expect(syncBackgroundPromptMonitorConfig).toHaveBeenCalledWith(
+        gototrackDetector,
+        false,
+        [],
+        { accessToken: "jwt-1", accountId: "user-1" },
+      ),
+    );
+    unmount();
+  });
+
+  it("never re-enables the monitor when session JWT is null (logout race)", async () => {
+    // clearMobileAppSession pushes enabled=false; without this guard the bridge
+    // would race and sync(enabled=true, authToken=null) when opt-in is still on.
+    currentSession = null;
+    currentSettings.backgroundPromptsEnabled = true;
 
     const boot = renderBridge();
     const { unmount } = await boot();
@@ -135,12 +155,14 @@ describe("GoGoTrackBackgroundPromptBridge (render)", () => {
       expect(syncBackgroundPromptMonitorConfig).toHaveBeenCalledWith(
         gototrackDetector,
         true,
+        [],
+        { accessToken: "jwt-1", accountId: "user-1" },
       ),
     );
     unmount();
   });
 
-  it("waits for the settings query to finish before invoking sync", async () => {
+  it("keeps the monitor disabled while the account's settings query is loading", async () => {
     settingsReady = false;
     currentSession = { access_token: "jwt-1", _id: "user-1" };
     currentSettings.backgroundPromptsEnabled = true;
@@ -148,11 +170,44 @@ describe("GoGoTrackBackgroundPromptBridge (render)", () => {
     const boot = renderBridge();
     const { unmount } = await boot();
 
-    // Give React a tick — still no sync because settings are not ready.
-    await act(async () => {
-      await Promise.resolve();
-    });
-    expect(syncBackgroundPromptMonitorConfig).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(syncBackgroundPromptMonitorConfig).toHaveBeenCalledWith(
+        gototrackDetector,
+        false,
+        [],
+        { accessToken: "jwt-1", accountId: "user-1" },
+      ),
+    );
+    unmount();
+  });
+
+  it("account replacement > disables B first so an in-flight A opt-in cannot remain installed", async () => {
+    currentSession = { access_token: "jwt-a", _id: "account-a" };
+    currentSettings.backgroundPromptsEnabled = true;
+
+    const boot = renderBridge();
+    const { rerender, unmount } = await boot();
+    await waitFor(() =>
+      expect(syncBackgroundPromptMonitorConfig).toHaveBeenLastCalledWith(
+        gototrackDetector,
+        true,
+        [],
+        { accessToken: "jwt-a", accountId: "account-a" },
+      ),
+    );
+
+    currentSession = { access_token: "jwt-b", _id: "account-b" };
+    settingsReady = false;
+    rerender(createElement((await loadBridge())));
+
+    await waitFor(() =>
+      expect(syncBackgroundPromptMonitorConfig).toHaveBeenLastCalledWith(
+        gototrackDetector,
+        false,
+        [],
+        { accessToken: "jwt-b", accountId: "account-b" },
+      ),
+    );
     unmount();
   });
 });

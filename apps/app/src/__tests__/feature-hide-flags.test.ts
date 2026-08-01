@@ -7,6 +7,7 @@ import {
   filterHiddenBottomNavItems,
   filterHiddenProfileMenuItems,
   isGoGoTrackEnabled,
+  resolveGoGoTrackEnabled,
   isGoLinkEnabled,
   resolveGoLinkMode,
 } from "@mobile/config/featureFlags";
@@ -37,6 +38,14 @@ describe("isGoGoTrackEnabled", () => {
     vi.stubEnv("EXPO_PUBLIC_ENABLE_GOTOTRACK", "false");
     expect(isGoGoTrackEnabled()).toBe(true); // only "0" hides
   });
+
+  it.each(["production", "production-closed"])(
+    "forces GoGoTrack off on %s OTA even when the build-time flag is missing/on",
+    (channel) => {
+      expect(resolveGoGoTrackEnabled(undefined, channel)).toBe(false);
+      expect(resolveGoGoTrackEnabled("1", channel)).toBe(false);
+    },
+  );
 });
 
 describe("isGoLinkEnabled (3-state coming-soon rollout)", () => {

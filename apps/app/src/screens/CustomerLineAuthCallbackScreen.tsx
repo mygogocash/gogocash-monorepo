@@ -2,6 +2,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
+  clearPendingLineLinkOwnerScope,
   exchangeLineAuth,
   isLineLinkIntent,
   LINE_AUTH_DEFAULT_POST_LINK_PATH,
@@ -9,6 +10,7 @@ import {
   LineAuthExchangeError,
   LineLoginSessionMissingError,
   navigateAfterLineAuthSuccess,
+  peekPendingLineLinkOwnerScope,
   resumeLineLogin,
 } from "@mobile/auth/lineLogin";
 import {
@@ -26,7 +28,15 @@ import {
   buildLoginRedirectWithCallback,
   sanitizeCallbackPath,
 } from "@mobile/auth/routeGuard";
-import { persistMobileSession } from "@mobile/auth/session";
+import {
+  captureMobileAuthIntent,
+  isMobileAuthIntentCurrent,
+  mobileSessionMatchesIdentity,
+  persistMobileSessionIfEmpty,
+  resolveMobileSessionAccountScope,
+  resolveMobileSessionIdentity,
+  runMobileAuthTransition,
+} from "@mobile/auth/session";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -79,29 +89,30 @@ const lineCallbackCopy: Record<
 // member is ALREADY signed in, so the wording must not suggest a sign-in — and
 // on failure it must not send them to the login screen, which would look like
 // their session broke.
-const lineLinkCopy: Partial<Record<LineCallbackState, { body: string; title: string }>> =
-  {
-    "account-link-failed": {
-      body: "We couldn't link your LINE account. Please try again from your profile.",
-      title: "Could not link LINE",
-    },
-    error: {
-      body: "Something went wrong. Please try again from your profile.",
-      title: "Could not link LINE",
-    },
-    pending: {
-      body: "Attaching your LINE account to your GoGoCash profile.",
-      title: "Linking your LINE account",
-    },
-    "session-expired": {
-      body: "Your LINE session expired. Start linking again from your profile.",
-      title: "LINE linking expired",
-    },
-    success: {
-      body: "Your LINE account is linked. Redirecting now.",
-      title: "LINE account linked",
-    },
-  };
+const lineLinkCopy: Partial<
+  Record<LineCallbackState, { body: string; title: string }>
+> = {
+  "account-link-failed": {
+    body: "We couldn't link your LINE account. Please try again from your profile.",
+    title: "Could not link LINE",
+  },
+  error: {
+    body: "Something went wrong. Please try again from your profile.",
+    title: "Could not link LINE",
+  },
+  pending: {
+    body: "Attaching your LINE account to your GoGoCash profile.",
+    title: "Linking your LINE account",
+  },
+  "session-expired": {
+    body: "Your LINE session expired. Start linking again from your profile.",
+    title: "LINE linking expired",
+  },
+  success: {
+    body: "Your LINE account is linked. Redirecting now.",
+    title: "LINE account linked",
+  },
+};
 
 export function CustomerLineAuthCallbackScreen() {
   const params = useLocalSearchParams<{
@@ -184,7 +195,8 @@ export function CustomerLineAuthCallbackScreen() {
     state === "account-link-failed" ||
     state === "error" ||
     state === "provider-unavailable";
-  const copy = (isLinkIntent ? lineLinkCopy[state] : undefined) ?? lineCallbackCopy[state];
+  const copy =
+    (isLinkIntent ? lineLinkCopy[state] : undefined) ?? lineCallbackCopy[state];
   // On the link path the member is still signed in, so the way out is their
   // profile. Sign-in stays available for a genuine re-auth (session-expired).
   const backToProfile = {
@@ -230,6 +242,7 @@ export function CustomerLineAuthCallbackScreen() {
 }
 
 async function completeLineCallback(apiUrl: string): Promise<void> {
+  const intentGeneration = captureMobileAuthIntent();
   const { accessToken, profile } = await resumeLineLogin();
   const ageAttested = peekPendingAgeAttestation();
   const session = await exchangeLineAuth({
@@ -246,7 +259,14 @@ async function completeLineCallback(apiUrl: string): Promise<void> {
   if (!session.avatar_url && profile.pictureUrl) {
     session.avatar_url = profile.pictureUrl;
   }
-  await persistMobileSession(session);
+  await runMobileAuthTransition(async (transitionLease) => {
+    if (!isMobileAuthIntentCurrent(intentGeneration)) {
+      throw new Error("A newer authentication action superseded this callback.");
+    }
+    if (!(await persistMobileSessionIfEmpty(session, transitionLease))) {
+      throw new Error("A newer signed-in session already owns this device.");
+    }
+  });
 }
 
 /**
@@ -256,21 +276,34 @@ async function completeLineCallback(apiUrl: string): Promise<void> {
  */
 async function completeLineLink(apiUrl: string): Promise<void> {
   const { accessToken, profile } = await resumeLineLogin();
+  const pendingOwnerScope = peekPendingLineLinkOwnerScope();
   const store = await getSharedSessionStore();
   const session = await store?.getSession();
+  const requestIdentity = resolveMobileSessionIdentity(session);
+  const currentOwnerScope = resolveMobileSessionAccountScope(requestIdentity);
   if (
+    !pendingOwnerScope ||
+    !store ||
     !session ||
+    !requestIdentity ||
+    currentOwnerScope !== pendingOwnerScope ||
     !hasUsableMobileSessionToken(session, getMobileEnv().accountDataSource)
   ) {
+    clearPendingLineLinkOwnerScope();
     throw new SocialLinkError("SESSION_REAUTH_REQUIRED");
   }
 
   await linkLineAccount({
     apiUrl,
-    backendAccessToken: String(session.access_token),
+    backendAccessToken: requestIdentity.accessToken,
     idLine: profile.userId,
     lineAccessToken: accessToken,
   });
+  if (!mobileSessionMatchesIdentity(await store.getSession(), requestIdentity)) {
+    clearPendingLineLinkOwnerScope();
+    throw new SocialLinkError("SESSION_REAUTH_REQUIRED");
+  }
+  clearPendingLineLinkOwnerScope();
 }
 
 function toLineCallbackFailureState(error: unknown): LineCallbackState {

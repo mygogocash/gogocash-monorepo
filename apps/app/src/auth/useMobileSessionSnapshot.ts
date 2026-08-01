@@ -17,12 +17,14 @@ export function useMobileSessionSnapshot(): MobileSession | null {
 
   useEffect(() => {
     let cancelled = false;
+    let readGeneration = 0;
 
     async function readSession() {
+      const generation = ++readGeneration;
       const sessionStore = await getSharedSessionStore();
       const nextSession = await sessionStore?.getSession();
 
-      if (!cancelled) {
+      if (!cancelled && generation === readGeneration) {
         setSession(nextSession ?? null);
       }
     }
@@ -34,6 +36,7 @@ export function useMobileSessionSnapshot(): MobileSession | null {
 
     return () => {
       cancelled = true;
+      readGeneration += 1;
       unsubscribe();
     };
   }, []);

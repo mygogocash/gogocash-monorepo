@@ -3,10 +3,9 @@ import type { TelegramAuthPayload } from "@mobile/auth/telegramLogin";
 /**
  * Client for the authenticated social-link endpoints (`/auth/link/*`).
  *
- * Every call sends the BACKEND JWT explicitly, never the Firebase ID token the
- * shared API client prefers on web: linking is an operation on "the account I am
- * already signed into", and a provider popup can leave a different Firebase
- * credential in the client. Same reason `phoneLink.ts` uses bare fetch.
+ * Every call sends the BACKEND JWT explicitly: linking is an operation on "the
+ * account I am already signed into", while the provider token proves ownership
+ * only in the request body. Same reason `phoneLink.ts` uses bare fetch.
  */
 
 export type SocialLinkProvider = "facebook" | "google" | "line" | "telegram";

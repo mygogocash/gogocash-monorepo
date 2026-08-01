@@ -3,7 +3,12 @@ import { Platform } from "react-native";
 import type { BackendLoginResponse } from "@mobile/auth/firebaseLogin";
 import { mapLoginResponseToMobileSession } from "@mobile/auth/firebaseLogin";
 import type { MobileSession, MobileSessionStore } from "@mobile/auth/session";
-import { createAvailableSessionStore } from "@mobile/auth/session";
+import {
+  captureMobileAuthIntent,
+  createAvailableSessionStore,
+  isMobileAuthIntentCurrent,
+  runMobileAuthTransition,
+} from "@mobile/auth/session";
 
 /**
  * MiniPay (Opera) SIWE sign-in for the customer web app.
@@ -130,7 +135,8 @@ async function fetchSiweNonce({
   };
   if (!response.ok || typeof body.nonce !== "string" || !body.nonce.trim()) {
     throw new Error(
-      body.message || `SIWE nonce request failed with status ${response.status}.`,
+      body.message ||
+        `SIWE nonce request failed with status ${response.status}.`,
     );
   }
   return body.nonce.trim();
@@ -145,7 +151,10 @@ async function personalSign(
     method: "personal_sign",
     params: [message, address],
   })) as unknown;
-  if (typeof signature !== "string" || !/^0x[0-9a-fA-F]{130}$/.test(signature)) {
+  if (
+    typeof signature !== "string" ||
+    !/^0x[0-9a-fA-F]{130}$/.test(signature)
+  ) {
     throw new Error("MiniPay returned an invalid signature.");
   }
   return signature;
@@ -190,7 +199,9 @@ export async function exchangeMiniPaySiweAuth({
     method: "POST",
   });
 
-  const body = (await response.json().catch(() => ({}))) as BackendLoginResponse & {
+  const body = (await response
+    .json()
+    .catch(() => ({}))) as BackendLoginResponse & {
     message?: string;
   };
   if (!response.ok) {
@@ -283,6 +294,7 @@ export function startMiniPaySiweAutoLogin(options?: {
     return Promise.resolve(false);
   }
 
+  const intentGeneration = captureMobileAuthIntent();
   return (async () => {
     try {
       const store =
@@ -296,19 +308,20 @@ export function startMiniPaySiweAutoLogin(options?: {
         apiUrl,
         fetchImpl: options?.fetchImpl,
       });
-      if (store?.setSessionIfEmpty) {
-        return await store.setSessionIfEmpty(session);
-      }
-      // Another provider can complete while the wallet prompt is open. Re-read
-      // immediately before the fallback write. MiniPay is web-only and the web
-      // store above provides the synchronous set-if-empty primitive; this path
-      // keeps injected/test stores safe without weakening production behavior.
-      const current = await store?.getSession();
-      if (current?.access_token) {
-        return false;
-      }
-      await store?.setSession(session);
-      return true;
+      return runMobileAuthTransition(async () => {
+        if (!isMobileAuthIntentCurrent(intentGeneration)) {
+          return false;
+        }
+        if (store?.setSessionIfEmpty) {
+          return await store.setSessionIfEmpty(session);
+        }
+        const current = await store?.getSession();
+        if (current?.access_token) {
+          return false;
+        }
+        await store?.setSession(session);
+        return true;
+      });
     } catch {
       return false;
     }

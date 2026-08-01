@@ -37,16 +37,25 @@ describe("resolveIdentityDecision", () => {
     expect(decision).toEqual({ kind: "none" });
   });
 
-  it("given a different authenticated user than last identified > re-identifies (account switch)", () => {
+  it("given a different authenticated user than last identified > resets before identifying the replacement", () => {
     const decision = resolveIdentityDecision({
       lastIdentifiedUserId: "old-user-id",
       session: { ...authedSession, _id: "new-user-id", auth_flow: "register" },
     });
     expect(decision).toEqual({
-      kind: "identify",
+      kind: "reset_then_identify",
       userId: "new-user-id",
       authFlow: "register",
     });
+  });
+
+  it("given the same account with a refreshed access token > returns none", () => {
+    const decision = resolveIdentityDecision({
+      lastIdentifiedUserId: "65f0c0ffee1234567890abcd",
+      session: { ...authedSession, access_token: "rotated-jwt-token" },
+    });
+
+    expect(decision).toEqual({ kind: "none" });
   });
 
   it("given no session but a previously identified user > returns reset (logout)", () => {

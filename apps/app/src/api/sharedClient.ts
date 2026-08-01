@@ -1,5 +1,5 @@
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
-import { shouldAttachFirebasePreferredAuthToken } from "@mobile/api/mobileApiAuthStrategy";
+import { clearMobileAppSession } from "@mobile/auth/session";
 import { getOrCreateConsentId } from "@mobile/pdpa/cookieConsentStorage";
 import { createMobileApiClient } from "./client";
 
@@ -11,29 +11,33 @@ import { createMobileApiClient } from "./client";
  * picked up automatically. Resolves null when no session store is available
  * on this platform (callers surface that as SESSION_STORE_UNAVAILABLE).
  *
- * Native (Android/iOS) uses the backend JWT persisted in SecureStore only.
- * Firebase phone OTP is Expo-web-only today, so preferring Firebase ID tokens
- * on native often 401s wallet/profile despite a valid backend session.
+ * Every platform uses the backend JWT persisted in the session store. Firebase
+ * ID tokens are limited to explicit login/link exchanges so a lingering
+ * provider credential can never override another customer's app session.
  */
 type SharedClient = ReturnType<typeof createMobileApiClient>;
 
 let cached: { baseUrl: string; client: SharedClient } | null = null;
 
-function resolvePreferredAuthTokenGetter():
-  (() => Promise<string | null>) | undefined {
-  if (!shouldAttachFirebasePreferredAuthToken()) {
-    return undefined;
-  }
-
-  return async () => {
+async function invalidateSharedMobileSession(
+  failedToken: string,
+): Promise<void> {
+  try {
+    await clearMobileAppSession({ expectedAccessToken: failedToken });
+  } catch (error) {
     try {
-      const { getCachedFirebaseIdToken } =
-        await import("@mobile/auth/firebaseIdTokenCache");
-      return await getCachedFirebaseIdToken();
+      const { captureHandledException } =
+        await import("@mobile/observability/client");
+      captureHandledException(error, {
+        feature: "auth-session",
+        step: "unauthorized-teardown",
+      });
     } catch {
-      return null;
+      // Diagnostics must never replace the original teardown failure returned
+      // to the API client; that error controls the SESSION_TEARDOWN_FAILED path.
     }
-  };
+    throw error;
+  }
 }
 
 export async function getSharedMobileApiClient(
@@ -53,7 +57,7 @@ export async function getSharedMobileApiClient(
     client: createMobileApiClient({
       baseUrl,
       getConsentId: getOrCreateConsentId,
-      getPreferredAuthToken: resolvePreferredAuthTokenGetter(),
+      invalidateSession: invalidateSharedMobileSession,
       sessionStore,
     }),
   };

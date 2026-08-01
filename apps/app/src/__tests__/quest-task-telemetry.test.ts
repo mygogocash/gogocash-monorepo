@@ -13,6 +13,7 @@ vi.mock("expo-constants", () => ({
 const recordQuestTaskActivity = vi.hoisted(() =>
   vi.fn().mockResolvedValue(true),
 );
+const requestIdentity = { accessToken: "token-a", accountId: "user-a" };
 
 vi.mock("@mobile/api/questTaskAnalytics", () => ({
   recordQuestTaskActivity,
@@ -250,12 +251,14 @@ describe("quest task telemetry session dedupe", () => {
       0,
       "quest_tasks",
       "guest",
+      requestIdentity,
     );
 
     expect(track).not.toHaveBeenCalled();
     expect(recordQuestTaskActivity).toHaveBeenCalledWith(
       expect.objectContaining({
         questId: "507f1f77bcf86cd799439011",
+        requestIdentity,
         events: [
           expect.objectContaining({
             eventType: "click",
@@ -274,7 +277,23 @@ describe("quest task telemetry session dedupe", () => {
         row({ questId: "507f1f77bcf86cd799439011", taskKey: "brand" }),
         1,
         "quest_tasks",
+        "guest",
+        requestIdentity,
       ),
     ).not.toThrow();
+  });
+
+  it("fireQuestTaskClicked > missing initiating identity skips the private write", () => {
+    recordQuestTaskActivity.mockClear();
+
+    fireQuestTaskClicked(
+      row({ questId: "507f1f77bcf86cd799439011", taskKey: "brand" }),
+      0,
+      "quest_tasks",
+      "guest",
+      null,
+    );
+
+    expect(recordQuestTaskActivity).not.toHaveBeenCalled();
   });
 });

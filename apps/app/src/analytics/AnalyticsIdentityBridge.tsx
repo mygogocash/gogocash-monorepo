@@ -12,7 +12,8 @@ import { useConsentStore } from "@mobile/pdpa/consentStore";
 // AppProviders (next to RouteAnalyticsTracker, so it has PostHog + LocaleProvider
 // in scope) and, when a session becomes authenticated, calls identify with the
 // backend user._id (the same id the server uses) so the two persons stitch. On
-// sign-out it resets the identity.
+// sign-out it resets the identity. A direct account replacement is stricter:
+// reset A before identifying B so vendor SDK state cannot cross the boundary.
 //
 // Person props are PDPA-safe only (region/locale/login_state/platform/auth_flow) —
 // no email/phone/name — matching the web PostHogAuthSync payload but platform:
@@ -42,7 +43,15 @@ export function AnalyticsIdentityBridge() {
       session,
     });
 
-    if (decision.kind === "identify") {
+    if (
+      decision.kind === "identify" ||
+      decision.kind === "reset_then_identify"
+    ) {
+      if (decision.kind === "reset_then_identify") {
+        lastIdentifiedUserIdRef.current = null;
+        resetIdentity(null);
+      }
+
       lastIdentifiedUserIdRef.current = decision.userId;
       identifyUser(null, decision.userId, {
         region: typeof session?.region === "string" ? session.region : undefined,

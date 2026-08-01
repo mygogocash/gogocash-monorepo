@@ -53,6 +53,7 @@ import { getMobileEnv } from "@mobile/config/env";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { resolveMobileSessionIdentity } from "@mobile/auth/session";
 import { resolveOfferMediaUrl } from "@mobile/api/mediaUrl";
 import { resolvePublicOfferLogo } from "@mobile/api/offerLogo";
 import { BRAND_LOGO_IMAGE_WIDTH } from "@mobile/api/optimizedImageUrl";
@@ -196,17 +197,31 @@ export function CustomerGoLinkScreen({
   const env = getMobileEnv();
   const { isAuthed } = useAuthGuardSession();
   const session = useMobileSessionSnapshot();
+  const snapshotIdentity = resolveMobileSessionIdentity(session);
+  const formOwnerRef = useRef(snapshotIdentity);
+  if (!formOwnerRef.current && snapshotIdentity) {
+    formOwnerRef.current = snapshotIdentity;
+  }
   const {
     live: liveGoLink,
     match: goLinkMatch,
     productPreview: goLinkProductPreview,
   } = useGoLinkResolution(goLinkResultOpen, goLinkResultHref);
 
-  const openGoLinkTrackedUrl = (offer: GoLinkOfferLike, pastedUrl: string) =>
-    openGoLinkTracked(offer, pastedUrl, {
+  const openGoLinkTrackedUrl = (
+    offer: GoLinkOfferLike,
+    pastedUrl: string,
+  ) => {
+    const requestIdentity = formOwnerRef.current;
+    if (!requestIdentity) {
+      return Promise.resolve();
+    }
+    return openGoLinkTracked(offer, pastedUrl, {
       apiUrl: env.apiUrl,
-      userId: typeof session?._id === "string" ? session._id : undefined,
+      requestIdentity,
+      userId: requestIdentity.accountId,
     });
+  };
   const dismissGoLink = useCallback(() => {
     if (onClose) {
       onClose();
@@ -1499,4 +1514,3 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
   },
 });
 }
-

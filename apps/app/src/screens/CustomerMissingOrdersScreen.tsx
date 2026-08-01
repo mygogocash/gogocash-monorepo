@@ -35,6 +35,7 @@ import {
   formatMissingOrderApiError,
   listMissingOrders,
   MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE,
+  resolveMissingOrderHistoryQueryKey,
   submitMissingOrder,
 } from "@mobile/account/missingOrderResource";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
@@ -42,6 +43,13 @@ import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountRes
 import { useClaimBrandOptions } from "@mobile/account/useClaimBrandOptions";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { isUserProfileResponse } from "@mobile/api/profileTypes";
+import { ApiError } from "@mobile/api/client";
+import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
+import {
+  mobileSessionMatchesIdentity,
+  resolveMobileSessionIdentity,
+} from "@mobile/auth/session";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
 import { BirthDateField } from "@mobile/components/BirthDateField";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
@@ -87,9 +95,6 @@ const MISSING_ORDERS_SHOPS = [
 ] as const;
 
 const MISSING_ORDERS_USER_ID = "mock-user-001";
-const missingOrderHistoryQueryKey = (apiUrl: string) =>
-  ["missing-orders", apiUrl] as const;
-
 const MAX_MISSING_ORDER_IMAGES = 5;
 
 type MissingOrderImage = { id: string; name: string; uri: string };
@@ -204,6 +209,12 @@ function MissingOrdersFormPanel() {
     fixtureData: { _id: MISSING_ORDERS_USER_ID, provider: "fixture" },
     resourceId: "profile",
   });
+  const requestIdentity = profileResource.requestIdentity;
+  const formOwnerRef = useRef(requestIdentity);
+  if (!formOwnerRef.current && requestIdentity) {
+    formOwnerRef.current = requestIdentity;
+  }
+  const formReady = !liveBackend || Boolean(formOwnerRef.current);
   const profileUserId = useMemo(() => {
     if (isUserProfileResponse(profileResource.data)) {
       return profileResource.data._id.trim();
@@ -233,7 +244,11 @@ function MissingOrdersFormPanel() {
       retry: browseResource.retry,
       source: env.accountDataSource,
     };
-    if (liveBackend && browseResource.status === "ready" && shopOptions.length === 0) {
+    if (
+      liveBackend &&
+      browseResource.status === "ready" &&
+      shopOptions.length === 0
+    ) {
       return { ...base, data: null, error: null, status: "empty" as const };
     }
     if (liveBackend && browseResource.status === "loading") {
@@ -307,8 +322,10 @@ function MissingOrdersFormPanel() {
     }
 
     if (env.accountDataSource === "backend") {
+      const formOwner = formOwnerRef.current;
       // #1012 — GET /user/profile returns `_id`, not `id`.
       if (
+        !formOwner ||
         !profileUserId ||
         !shop.trim() ||
         !selectedOfferId ||
@@ -324,6 +341,20 @@ function MissingOrdersFormPanel() {
       setSubmitting(true);
       void (async () => {
         try {
+          const sessionStore = await getSharedSessionStore();
+          if (
+            !sessionStore ||
+            !mobileSessionMatchesIdentity(
+              await sessionStore.getSession(),
+              formOwner,
+            )
+          ) {
+            throw new ApiError(
+              "The signed-in account changed before claim submission.",
+              409,
+              "SESSION_CHANGED",
+            );
+          }
           await submitMissingOrder({
             amount: amount.trim(),
             apiUrl: env.apiUrl,
@@ -332,12 +363,26 @@ function MissingOrdersFormPanel() {
             offerId: selectedOfferId,
             orderId: orderId.trim(),
             purchaseDate: purchaseDate.trim(),
+            requestIdentity: formOwner,
           });
+          if (
+            !sessionStore ||
+            !mobileSessionMatchesIdentity(
+              await sessionStore.getSession(),
+              formOwner,
+            )
+          ) {
+            throw new ApiError(
+              "The signed-in account changed during claim submission.",
+              409,
+              "SESSION_CHANGED",
+            );
+          }
           setSubmitError(null);
           haptics.success();
           setSubmittedOpen(true);
           await queryClient.invalidateQueries({
-            queryKey: missingOrderHistoryQueryKey(env.apiUrl),
+            queryKey: resolveMissingOrderHistoryQueryKey(env.apiUrl, formOwner),
           });
         } catch (error) {
           setSubmitError(formatMissingOrderApiError(error));
@@ -355,7 +400,9 @@ function MissingOrdersFormPanel() {
   };
 
   return (
-    <View style={styles.formPanel}>
+    <View
+      style={[styles.formPanel, { pointerEvents: formReady ? "auto" : "none" }]}
+    >
       <View style={styles.formHeader}>
         <View style={styles.formHeaderCopy}>
           <Text style={styles.formTitle}>{tc(webMissingOrdersPage.title)}</Text>
@@ -557,7 +604,10 @@ function MissingOrdersFormPanel() {
                 value={shopQuery}
               />
             </View>
-            <ScrollView keyboardShouldPersistTaps="handled" style={styles.dropdownScroll}>
+            <ScrollView
+              keyboardShouldPersistTaps="handled"
+              style={styles.dropdownScroll}
+            >
               {filteredShopOptions.length === 0 ? (
                 <Text style={styles.dropdownEmptyText}>
                   {tc("No brands match your search.")}
@@ -969,12 +1019,32 @@ function MissingOrdersClaimHistory() {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
   const tc = useCopy();
   const env = getMobileEnv();
-  const enabled = env.accountDataSource === "backend" && Boolean(env.apiUrl);
+  const session = useMobileSessionSnapshot();
+  const requestIdentity = useMemo(
+    () => resolveMobileSessionIdentity(session),
+    [session?._id, session?.access_token],
+  );
+  const enabled =
+    env.accountDataSource === "backend" &&
+    Boolean(env.apiUrl) &&
+    Boolean(requestIdentity) &&
+    Boolean(
+      requestIdentity &&
+      resolveMissingOrderHistoryQueryKey(env.apiUrl, requestIdentity)[2] !==
+        "anon",
+    );
   const query = useQuery({
     enabled,
     queryFn: () =>
-      listMissingOrders({ apiUrl: env.apiUrl, limit: 10, page: 1 }),
-    queryKey: missingOrderHistoryQueryKey(env.apiUrl),
+      listMissingOrders({
+        apiUrl: env.apiUrl,
+        limit: 10,
+        page: 1,
+        requestIdentity: requestIdentity!,
+      }),
+    queryKey: requestIdentity
+      ? resolveMissingOrderHistoryQueryKey(env.apiUrl, requestIdentity)
+      : ["missing-orders", env.apiUrl, "anon"],
     retry: false,
   });
 

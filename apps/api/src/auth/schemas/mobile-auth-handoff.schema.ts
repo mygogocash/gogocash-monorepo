@@ -8,7 +8,9 @@ export type MobileAuthHandoffDocument = HydratedDocument<MobileAuthHandoff>;
  *
  * Written by `POST /auth/mobile/handoff` after a successful web social login,
  * consumed (deleted) by `POST /auth/mobile/callback` when the native app
- * redeems `code` + `state` from the deep link. TTL prunes orphaned rows.
+ * redeems `code` + `state` + the device-only verifier from the deep link. TTL
+ * prunes orphaned rows. State is hashed so the database never stores a
+ * redeemable callback tuple.
  */
 @Schema({ timestamps: true })
 export class MobileAuthHandoff {
@@ -16,14 +18,13 @@ export class MobileAuthHandoff {
   code_hash: string;
 
   @Prop({ required: true, index: true })
-  state: string;
+  state_hash: string;
+
+  @Prop({ required: true })
+  code_challenge: string;
 
   @Prop({ required: true })
   user_id: string;
-
-  /** Backend JWT that the native app will persist as `access_token`. */
-  @Prop({ required: true })
-  access_token: string;
 
   /** Extra MobileSession fields (email, username, …) — never secrets. */
   @Prop({ type: Object, required: true, default: {} })

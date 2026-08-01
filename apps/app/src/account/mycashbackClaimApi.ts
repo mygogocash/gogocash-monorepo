@@ -3,11 +3,10 @@ import { ApiError } from "@mobile/api/client";
 /**
  * MyCashback claim HTTP helpers (#957 / #869).
  *
- * Authorization MUST be the GoGoCash backend session JWT — never a Firebase
- * preferred token. Phone claim proves the number with a Firebase ID token in
- * the BODY; if Authorization also preferred that phone Firebase credential
- * after OTP, FirebaseAuthGuard could resolve a different member than the one
- * already signed in (web prefers Firebase ID tokens today).
+ * Authorization MUST be the GoGoCash backend session JWT. Phone claim proves
+ * the number with a Firebase ID token in the BODY; keeping those two credential
+ * roles separate prevents the proof identity from replacing the signed-in
+ * member that owns the claim.
  */
 
 export type MyCashbackClaimResult = {

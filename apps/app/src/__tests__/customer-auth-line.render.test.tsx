@@ -63,9 +63,8 @@ vi.mock("@mobile/auth/lineLogin", () => ({
       return null;
     }
     return (
-      lineAuthUserMessages[
-        error.kind as keyof typeof lineAuthUserMessages
-      ] ?? null
+      lineAuthUserMessages[error.kind as keyof typeof lineAuthUserMessages] ??
+      null
     );
   },
 }));
@@ -90,6 +89,9 @@ function renderLogin() {
 
 function attestAge() {
   fireEvent.click(
+    screen.getByRole("checkbox", { name: "I have read and understand" }),
+  );
+  fireEvent.click(
     screen.getByRole("checkbox", {
       name: "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.",
     }),
@@ -104,6 +106,8 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
     vi.stubEnv("EXPO_PUBLIC_LIFF_ID", "");
     resetPendingAgeAttestationForTests();
     resetPendingLineAuthErrorForTests();
+    window.localStorage.clear();
+    window.sessionStorage.clear();
     isLineLoginConfigured.mockClear();
     requestLineLogin.mockReset();
     exchangeLineAuth.mockReset();
@@ -115,6 +119,8 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
     vi.unstubAllEnvs();
     resetPendingAgeAttestationForTests();
     resetPendingLineAuthErrorForTests();
+    window.localStorage.clear();
+    window.sessionStorage.clear();
     platformState.OS = "web";
   });
 
@@ -127,7 +133,7 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
     expect(openURL).not.toHaveBeenCalled();
   });
 
-  it("native > tapping LINE after age > opens the Expo-web browser handoff URL", async () => {
+  it("native > tapping LINE after consent > reports web-only without opening a browser handoff", async () => {
     platformState.OS = "android";
 
     renderLogin();
@@ -135,10 +141,13 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
     fireEvent.click(screen.getByRole("button", { name: "LINE" }));
 
     await waitFor(() => {
-      expect(openURL).toHaveBeenCalledWith(
-        "https://app-staging.gogocash.co/login?provider=line&nativeReturn=1&callbackUrl=%2F",
-      );
+      expect(
+        screen.getByText(
+          "Social sign-in isn't available in the app yet. Open GoGoCash in your web browser to continue.",
+        ),
+      ).toBeTruthy();
     });
+    expect(openURL).not.toHaveBeenCalled();
     expect(isLineLoginConfigured).not.toHaveBeenCalled();
     expect(requestLineLogin).not.toHaveBeenCalled();
   });
@@ -208,9 +217,15 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
 
       await waitFor(() => {
         // Toast + sticky banner both carry the recovery copy (#1053).
-        expect(screen.getAllByText(expectedCopy).length).toBeGreaterThanOrEqual(2);
+        expect(screen.getAllByText(expectedCopy).length).toBeGreaterThanOrEqual(
+          2,
+        );
       });
-      expect(screen.queryByText("Could not complete your request. Please try again.")).toBeNull();
+      expect(
+        screen.queryByText(
+          "Could not complete your request. Please try again.",
+        ),
+      ).toBeNull();
       expect(screen.getByTestId("auth-provider-error-banner")).toBeTruthy();
       expect(screen.getByText("Could not sign in with LINE")).toBeTruthy();
     },

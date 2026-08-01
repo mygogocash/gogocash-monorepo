@@ -14,6 +14,13 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
+  useMobileSessionSnapshot: () => ({
+    _id: "mycashback-user",
+    access_token: "mycashback-user-token",
+  }),
+}));
+
 import { CustomerMoneyActionScreen } from "@mobile/screens/CustomerMoneyActionScreen";
 import { CustomerMyCashbackSignInScreen } from "@mobile/screens/CustomerMyCashbackSignInScreen";
 
@@ -34,21 +41,33 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-function renderLive(element: Parameters<typeof render>[0]): ReturnType<typeof render> {
+function renderLive(
+  element: Parameters<typeof render>[0],
+): ReturnType<typeof render> {
   vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(createElement(QueryClientProvider, { client: queryClient }, element));
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    createElement(QueryClientProvider, { client: queryClient }, element),
+  );
 }
 
 function renderFixtures(
   element: Parameters<typeof render>[0],
 ): ReturnType<typeof render> {
   vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "fixtures");
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(createElement(QueryClientProvider, { client: queryClient }, element));
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    createElement(QueryClientProvider, { client: queryClient }, element),
+  );
 }
 
-const myCashbackScreen = createElement(CustomerMoneyActionScreen, { mode: "myCashback" });
+const myCashbackScreen = createElement(CustomerMoneyActionScreen, {
+  mode: "myCashback",
+});
 
 describe("/withdraw/my-cashback — fixture money must not render live (#810)", () => {
   it("given a live build > then none of the hardcoded MyCashback amounts appear", () => {
@@ -80,8 +99,12 @@ describe("MyCashback link wizard — no mock verification on a live build (#810)
   it("given a live build with claim dark > then the flow says it is unavailable and Next is disabled", () => {
     renderLive(signInScreen);
 
-    expect(screen.getByText("This sign-in method is not available yet.")).toBeTruthy();
-    expect(screen.getByText("Try another option or check back later.")).toBeTruthy();
+    expect(
+      screen.getByText("This sign-in method is not available yet."),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Try another option or check back later."),
+    ).toBeTruthy();
 
     const next = screen.getByRole("button", { name: "Next" });
     expect(next.getAttribute("aria-disabled")).toBe("true");
@@ -97,7 +120,9 @@ describe("MyCashback link wizard — no mock verification on a live build (#810)
       createElement(QueryClientProvider, { client: queryClient }, signInScreen),
     );
 
-    expect(screen.queryByText("This sign-in method is not available yet.")).toBeNull();
+    expect(
+      screen.queryByText("This sign-in method is not available yet."),
+    ).toBeNull();
 
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
@@ -122,13 +147,17 @@ describe("MyCashback link wizard — no mock verification on a live build (#810)
     expect(screen.queryByText("Verification Code")).toBeNull();
     expect(screen.queryByText("Code is sent to phone number :")).toBeNull();
     expect(screen.queryByText("Verification successful")).toBeNull();
-    expect(screen.getByText("Select Your Preferred Linking Method")).toBeTruthy();
+    expect(
+      screen.getByText("Select Your Preferred Linking Method"),
+    ).toBeTruthy();
   });
 
   it("given the design-fixtures build > then the demo flow still advances to the OTP step", () => {
     renderFixtures(signInScreen);
 
-    expect(screen.queryByText("This sign-in method is not available yet.")).toBeNull();
+    expect(
+      screen.queryByText("This sign-in method is not available yet."),
+    ).toBeNull();
 
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
@@ -147,7 +176,10 @@ describe("MyCashback link wizard — no mock verification on a live build (#810)
 // src/__tests__/mycashback-surfaces.test.ts.
 describe("wallet cashback summary a11y label is resolved, not hardcoded (#810)", () => {
   const walletSource = readFileSync(
-    resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerWalletScreen.tsx"),
+    resolve(
+      dirname(fileURLToPath(import.meta.url)),
+      "../screens/CustomerWalletScreen.tsx",
+    ),
     "utf8",
   );
 
@@ -155,6 +187,8 @@ describe("wallet cashback summary a11y label is resolved, not hardcoded (#810)",
     expect(walletSource).toContain("resolveWalletSummaryAccessibilityLabel(");
     // The bare fixture string (which reads "Total Cashback Available: 3,180.24"
     // aloud) must no longer be the label itself.
-    expect(walletSource).not.toContain("accessibilityLabel={webWalletAccessibleSummary}");
+    expect(walletSource).not.toContain(
+      "accessibilityLabel={webWalletAccessibleSummary}",
+    );
   });
 });

@@ -3,6 +3,7 @@ import {
   GoogleAuthProvider,
   OAuthProvider,
   getRedirectResult,
+  signOut,
   signInWithPopup,
   signInWithRedirect,
   type AuthProvider,
@@ -10,10 +11,18 @@ import {
 import { Platform } from "react-native";
 
 import { FIREBASE_NOT_CONFIGURED_CODE } from "@mobile/auth/authSendErrorKind";
-import { getClientAuth, isFirebaseConfigured } from "@mobile/auth/firebaseClient";
-import { markPendingFirebaseSocialRedirect } from "@mobile/auth/pendingFirebaseSocialRedirect";
+import { runAuthProviderLifecycle } from "@mobile/auth/authProviderLifecycle";
+import {
+  getClientAuth,
+  isFirebaseConfigured,
+} from "@mobile/auth/firebaseClient";
+import {
+  markPendingFirebaseSocialRedirect,
+  readPendingFirebaseSocialRedirect,
+} from "@mobile/auth/pendingFirebaseSocialRedirect";
 
-export type FirebaseSocialProviderId = "facebook" | "google" | "apple" | "x" | "microsoft";
+export type FirebaseSocialProviderId =
+  "facebook" | "google" | "apple" | "x" | "microsoft";
 
 const FIREBASE_SOCIAL_PROVIDER_IDS: readonly FirebaseSocialProviderId[] = [
   "facebook",
@@ -35,7 +44,9 @@ export class FirebaseSocialRedirectStartedError extends Error {
   }
 }
 
-export function isFirebaseSocialProviderId(id: string): id is FirebaseSocialProviderId {
+export function isFirebaseSocialProviderId(
+  id: string,
+): id is FirebaseSocialProviderId {
   return (FIREBASE_SOCIAL_PROVIDER_IDS as readonly string[]).includes(id);
 }
 
@@ -50,8 +61,12 @@ export function isFirebaseSocialProviderId(id: string): id is FirebaseSocialProv
  * there too (Seeker + Android Chrome, 2026-07-27).
  */
 export function shouldPreferFirebaseRedirect(
-  userAgent: string = typeof navigator !== "undefined" ? navigator.userAgent : "",
-  maxTouchPoints: number = typeof navigator !== "undefined" ? navigator.maxTouchPoints : 0,
+  userAgent: string = typeof navigator !== "undefined"
+    ? navigator.userAgent
+    : "",
+  maxTouchPoints: number = typeof navigator !== "undefined"
+    ? navigator.maxTouchPoints
+    : 0,
 ): boolean {
   if (/iPhone|iPad|iPod/i.test(userAgent)) {
     return true;
@@ -67,10 +82,15 @@ export function shouldPreferFirebaseRedirect(
   return false;
 }
 
-export function createSocialAuthProvider(id: FirebaseSocialProviderId): AuthProvider {
+export function createSocialAuthProvider(
+  id: FirebaseSocialProviderId,
+): AuthProvider {
   switch (id) {
-    case "google":
-      return new GoogleAuthProvider();
+    case "google": {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: "select_account" });
+      return provider;
+    }
     case "facebook":
       return new FacebookAuthProvider();
     case "apple": {
@@ -95,7 +115,9 @@ export function createSocialAuthProvider(id: FirebaseSocialProviderId): AuthProv
 
 function assertWebFirebaseReady(): void {
   if (Platform.OS !== "web" || typeof window === "undefined") {
-    throw new Error("Firebase social sign-in currently supports Expo web only.");
+    throw new Error(
+      "Firebase social sign-in currently supports Expo web only.",
+    );
   }
   if (!isFirebaseConfigured()) {
     throw Object.assign(new Error("Firebase is not configured"), {
@@ -111,6 +133,8 @@ export type SignInWithSocialProviderOptions = {
    * `getRedirectResult` resume path instead.
    */
   forceRedirect?: boolean;
+  /** Native SecureStore state mirrored into this tab's redirect marker. */
+  redirectAttemptId?: string;
 };
 
 /**
@@ -120,7 +144,23 @@ export type SignInWithSocialProviderOptions = {
  * Also recovers when `getRedirectResult` is null but Firebase already
  * persisted `currentUser` (Custom Tab / storage edge cases after Google).
  */
-export async function completeFirebaseSocialRedirect(): Promise<{
+export async function completeFirebaseSocialRedirect(options: {
+  clearUnboundUser?: boolean;
+  providerId: string;
+  redirectAttemptId?: string;
+}): Promise<{
+  idToken: string;
+} | null> {
+  return runAuthProviderLifecycle(() =>
+    completeFirebaseSocialRedirectOnce(options),
+  );
+}
+
+async function completeFirebaseSocialRedirectOnce(options: {
+  clearUnboundUser?: boolean;
+  providerId: string;
+  redirectAttemptId?: string;
+}): Promise<{
   idToken: string;
 } | null> {
   if (Platform.OS !== "web" || typeof window === "undefined") {
@@ -131,7 +171,20 @@ export async function completeFirebaseSocialRedirect(): Promise<{
   }
 
   const auth = getClientAuth();
+  const hasMatchingMarker = readPendingFirebaseSocialRedirect(
+    options.providerId,
+    options.redirectAttemptId,
+  );
   const result = await getRedirectResult(auth);
+  if (!hasMatchingMarker) {
+    // A native browser starts with Safari/Chrome's persistent Firebase state,
+    // which the native app cannot clear on logout. Never turn that ambient
+    // currentUser (or an unrelated redirect result) into a mobile session.
+    if (options.clearUnboundUser && (result?.user || auth.currentUser)) {
+      await signOut(auth);
+    }
+    return null;
+  }
   if (result?.user) {
     const idToken = await result.user.getIdToken();
     return { idToken };
@@ -151,14 +204,24 @@ export async function signInWithSocialProvider(
   providerId: FirebaseSocialProviderId,
   options: SignInWithSocialProviderOptions = {},
 ): Promise<{ idToken: string }> {
+  return runAuthProviderLifecycle(() =>
+    signInWithSocialProviderOnce(providerId, options),
+  );
+}
+
+async function signInWithSocialProviderOnce(
+  providerId: FirebaseSocialProviderId,
+  options: SignInWithSocialProviderOptions = {},
+): Promise<{ idToken: string }> {
   assertWebFirebaseReady();
 
   const provider = createSocialAuthProvider(providerId);
   const auth = getClientAuth();
-  const preferRedirect = options.forceRedirect === true || shouldPreferFirebaseRedirect();
+  const preferRedirect =
+    options.forceRedirect === true || shouldPreferFirebaseRedirect();
 
   if (preferRedirect) {
-    markPendingFirebaseSocialRedirect(providerId);
+    markPendingFirebaseSocialRedirect(providerId, options.redirectAttemptId);
     await signInWithRedirect(auth, provider);
     throw new FirebaseSocialRedirectStartedError();
   }
@@ -170,8 +233,11 @@ export async function signInWithSocialProvider(
   } catch (error) {
     const code = (error as { code?: string } | null)?.code;
     // Popup blocked / unsupported → same redirect path iOS needs.
-    if (code === "auth/popup-blocked" || code === "auth/operation-not-supported-in-this-environment") {
-      markPendingFirebaseSocialRedirect(providerId);
+    if (
+      code === "auth/popup-blocked" ||
+      code === "auth/operation-not-supported-in-this-environment"
+    ) {
+      markPendingFirebaseSocialRedirect(providerId, options.redirectAttemptId);
       await signInWithRedirect(auth, provider);
       throw new FirebaseSocialRedirectStartedError();
     }

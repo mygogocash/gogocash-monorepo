@@ -76,6 +76,12 @@ import {
 } from "@mobile/analytics/events";
 import { captureHandledException } from "@mobile/observability/client";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
+import {
+  mobileSessionMatchesIdentity,
+  resolveMobileSessionIdentity,
+  type MobileSessionIdentity,
+} from "@mobile/auth/session";
 import { isMerchantOfferResponse } from "@mobile/api/merchantTypes";
 import { useReferralBonusPercent } from "@mobile/api/referralBonus";
 import {
@@ -278,6 +284,12 @@ export function CustomerShopDetailScreen({
   // credit the buyer. Mint failures stay closed until the member explicitly
   // chooses whether to continue without cashback.
   const session = useMobileSessionSnapshot();
+  const snapshotIdentity = resolveMobileSessionIdentity(session);
+  const screenOwnerRef = useRef(snapshotIdentity);
+  if (!screenOwnerRef.current && snapshotIdentity) {
+    screenOwnerRef.current = snapshotIdentity;
+  }
+  const clickoutOwnerRef = useRef<MobileSessionIdentity | null>(null);
   const mintedLinkRef = useRef<Promise<string | null> | null>(null);
   const clickoutInFlightRef = useRef(false);
   const redirectFallbackRef = useRef<string | undefined>(undefined);
@@ -289,9 +301,24 @@ export function CustomerShopDetailScreen({
   const activationStartedAtRef = useRef<number | null>(null);
 
   // Open one already-resolved destination exactly once + hide the overlay.
-  const openDestination = (destination: string | null) => {
+  const openDestination = async (destination: string | null) => {
     if (redirectOpenedRef.current) return;
     if (!destination) return;
+    const requestIdentity = clickoutOwnerRef.current;
+    const sessionStore = await getSharedSessionStore();
+    if (
+      !requestIdentity ||
+      !sessionStore ||
+      !mobileSessionMatchesIdentity(
+        await sessionStore.getSession(),
+        requestIdentity,
+      )
+    ) {
+      setRedirectFailed(true);
+      setRetryableFailure(false);
+      clickoutInFlightRef.current = false;
+      return;
+    }
     redirectOpenedRef.current = true;
     setRedirecting(false);
     setRedirectFailed(false);
@@ -299,24 +326,22 @@ export function CustomerShopDetailScreen({
       activationStartedAtRef.current == null
         ? undefined
         : Date.now() - activationStartedAtRef.current;
-    void Linking.openURL(destination)
-      .then(() => {
-        trackAffiliateLinkOpened(null, {
-          brandId: shop.id,
-          openMethod: "external",
-          timeToOpenMs,
-        });
-      })
-      .catch(() => {
-        trackAffiliateLinkFailed(null, {
-          brandId: shop.id,
-          failureStage: "open",
-          failureReason: "open_url_failed",
-        });
-      })
-      .finally(() => {
-        clickoutInFlightRef.current = false;
+    try {
+      await Linking.openURL(destination);
+      trackAffiliateLinkOpened(null, {
+        brandId: shop.id,
+        openMethod: "external",
+        timeToOpenMs,
       });
+    } catch {
+      trackAffiliateLinkFailed(null, {
+        brandId: shop.id,
+        failureStage: "open",
+        failureReason: "open_url_failed",
+      });
+    } finally {
+      clickoutInFlightRef.current = false;
+    }
   };
 
   // Redirect the moment the mint resolves. A failed/slow mint holds the overlay
@@ -324,7 +349,7 @@ export function CustomerShopDetailScreen({
   const openMerchantUrl = async () => {
     const minted = await (mintedLinkRef.current ?? Promise.resolve(null));
     if (minted) {
-      openDestination(minted);
+      await openDestination(minted);
       return;
     }
     if (!redirectOpenedRef.current) {
@@ -382,6 +407,14 @@ export function CustomerShopDetailScreen({
 
   const beginShopNowRedirect = () => {
     if (clickoutInFlightRef.current) return;
+    const requestIdentity = screenOwnerRef.current;
+    if (
+      !requestIdentity ||
+      !mobileSessionMatchesIdentity(session, requestIdentity)
+    ) {
+      return;
+    }
+    clickoutOwnerRef.current = requestIdentity;
     clickoutInFlightRef.current = true;
     redirectOpenedRef.current = false;
     setRedirectFailed(false);
@@ -401,6 +434,7 @@ export function CustomerShopDetailScreen({
         apiUrl: getMobileEnv().apiUrl,
         offerId: shop.offerId,
         onFallback: reportMintFallback,
+        requestIdentity,
       });
       setRedirecting(true);
       void openMerchantUrl();
@@ -411,7 +445,7 @@ export function CustomerShopDetailScreen({
     // 1,000-unique/30-day /deeplink/generate cap is never touched. Falls through to
     // the mint path only when the pre-minted link is missing.
     if (isXtra && shop.trackingUrl) {
-      const userId = typeof session?._id === "string" ? session._id : undefined;
+      const userId = requestIdentity.accountId ?? undefined;
       const attributed = appendUserAffSub(shop.trackingUrl, userId);
       // Because this path never mints, the API has no record of the click, and
       // its postback attribution gate quarantines the resulting conversion as
@@ -426,6 +460,7 @@ export function CustomerShopDetailScreen({
       void registerXtraClick({
         apiUrl: getMobileEnv().apiUrl,
         offerId: shop.offerId,
+        requestIdentity,
       }).then((recorded) => {
         if (!recorded) {
           trackAffiliateLinkFailed(null, {
@@ -448,6 +483,7 @@ export function CustomerShopDetailScreen({
       merchantId: shop.merchantId,
       offerId: shop.offerId,
       onFallback: reportMintFallback,
+      requestIdentity,
     });
     setRedirecting(true);
     void openMerchantUrl();
@@ -456,6 +492,14 @@ export function CustomerShopDetailScreen({
   const beginCouponRedirect = (coupon: ShopCoupon) => {
     if (!coupon.destinationUrl) return;
     if (clickoutInFlightRef.current) return;
+    const requestIdentity = screenOwnerRef.current;
+    if (
+      !requestIdentity ||
+      !mobileSessionMatchesIdentity(session, requestIdentity)
+    ) {
+      return;
+    }
+    clickoutOwnerRef.current = requestIdentity;
     clickoutInFlightRef.current = true;
     redirectOpenedRef.current = false;
     setRedirectFailed(false);
@@ -471,6 +515,7 @@ export function CustomerShopDetailScreen({
       merchantId: shop.merchantId,
       offerId: shop.offerId,
       onFallback: reportMintFallback,
+      requestIdentity,
     });
     setRedirecting(true);
     void openMerchantUrl();
@@ -573,7 +618,7 @@ export function CustomerShopDetailScreen({
         elapsedMs: Date.now() - activationStartedAtRef.current,
       });
     }
-    openDestination(plan.url);
+    void openDestination(plan.url);
   };
 
   const continueLabel =

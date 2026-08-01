@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+
 import { describe, expect, it } from "vitest";
 
 import { isProductionMobileEnv, validateMobileEnv } from "@mobile/config/env";
@@ -12,6 +15,11 @@ import { envDefaults } from "@mobile/config/mobileAppConfig";
  *  2. `envDefaults.appEnv` is "staging", so omitting EXPO_PUBLIC_APP_ENV made
  *     validateMobileEnv return early — disabling every production guard on a
  *     build that was still pointed at the production API.
+ *
+ * A third hole (TestFlight OTA 2026-08-01): `app.config.js` still defaulted
+ * `extra.accountDataSource` to "fixtures". `eas update --environment production`
+ * without EAS `EXPO_PUBLIC_ACCOUNT_DATA_SOURCE` baked fixtures into the update
+ * manifest → login toasts "Coming soon" (`liveAuth === false`).
  */
 const prod = {
   accountDataSource: "backend" as const,
@@ -30,11 +38,62 @@ describe("production must not serve mock data", () => {
     expect(envDefaults.accountDataSource).toBe("backend");
   });
 
+  it("app.config.js envDefaults > given missing ACCOUNT_DATA_SOURCE > then OTA extra cannot bake fixtures", () => {
+    const source = readFileSync(resolve(__dirname, "../../app.config.js"), "utf8");
+    const block = source.match(/const envDefaults = \{[\s\S]*?\n\};/);
+    expect(block?.[0]).toBeTruthy();
+    expect(block?.[0]).toContain('accountDataSource: "backend"');
+    expect(block?.[0]).not.toContain('accountDataSource: "fixtures"');
+  });
+
+  it("staging OTA helper > always loads the preview EAS environment", () => {
+    const source = readFileSync(
+      resolve(__dirname, "../../../../scripts/ota-update-staging.sh"),
+      "utf8",
+    );
+    expect(source).toContain("--environment preview");
+  });
+
   it("rejects fixtures when appEnv is production", () => {
     expect(() =>
       validateMobileEnv({ ...prod, accountDataSource: "fixtures" }),
     ).toThrow("Production Expo account data source cannot use fixtures.");
   });
+
+  it.each(["production", "production-closed"])(
+    "%s OTA channel rejects staging defaults even when every public env var was omitted",
+    (updateChannel) => {
+      const missingEnvFallback = {
+        ...prod,
+        accountDataSource: envDefaults.accountDataSource,
+        apiUrl: envDefaults.apiUrl,
+        appEnv: envDefaults.appEnv,
+        frontendUrl: envDefaults.frontendUrl,
+        updateChannel,
+      };
+
+      expect(isProductionMobileEnv(missingEnvFallback)).toBe(true);
+      expect(() => validateMobileEnv(missingEnvFallback)).toThrow(
+        "Production update channel requires the exact production mobile identity.",
+      );
+    },
+  );
+
+  it.each(["production", "production-closed"])(
+    "%s OTA channel accepts only the exact production identity",
+    (updateChannel) => {
+      expect(() => validateMobileEnv({ ...prod, updateChannel })).not.toThrow();
+      expect(() =>
+        validateMobileEnv({
+          ...prod,
+          apiUrl: "https://api-staging.gogocash.co",
+          updateChannel,
+        }),
+      ).toThrow(
+        "Production update channel requires the exact production mobile identity.",
+      );
+    },
+  );
 
   // The hole: appEnv omitted => defaults to "staging" => guards skipped.
   it("rejects fixtures when appEnv is unset but the API host is production", () => {

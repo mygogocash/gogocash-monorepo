@@ -29,6 +29,7 @@ import type { GranularConsent } from "@mobile/pdpa/cookieConsentStorage";
 const identify = vi.fn();
 const reset = vi.fn();
 const capture = vi.fn();
+let identityActions: string[] = [];
 
 let currentSession: MobileSession | null = null;
 let mockConsent: GranularConsent = {
@@ -76,13 +77,16 @@ describe("AnalyticsIdentityBridge (render)", () => {
         capture(event, props);
       },
       identify: (id, traits) => {
+        identityActions.push(`identify:${id}`);
         identify(id, traits);
       },
       reset: () => {
+        identityActions.push("reset");
         reset();
       },
     });
     currentSession = null;
+    identityActions = [];
     mockConsent = {
       essential: true,
       product_analytics: true,
@@ -144,6 +148,45 @@ describe("AnalyticsIdentityBridge (render)", () => {
     rerender(createElement(AnalyticsIdentityBridge));
 
     expect(reset).toHaveBeenCalledTimes(1);
+    unmount();
+  });
+
+  it("resets A before identifying B on a direct authenticated account replacement", async () => {
+    currentSession = { ...authedSession, _id: "account-a" };
+    const AnalyticsIdentityBridge = await loadBridge();
+    const { rerender, unmount } = render(createElement(AnalyticsIdentityBridge));
+
+    currentSession = {
+      ...authedSession,
+      access_token: "account-b-token",
+      _id: "account-b",
+      auth_flow: "register",
+    };
+    rerender(createElement(AnalyticsIdentityBridge));
+
+    expect(identityActions).toEqual([
+      "identify:account-a",
+      "reset",
+      "identify:account-b",
+    ]);
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(identify).toHaveBeenCalledTimes(2);
+    unmount();
+  });
+
+  it("does not reset or re-identify when only the same account token rotates", async () => {
+    currentSession = authedSession;
+    const AnalyticsIdentityBridge = await loadBridge();
+    const { rerender, unmount } = render(createElement(AnalyticsIdentityBridge));
+
+    currentSession = { ...authedSession, access_token: "rotated-jwt-token" };
+    rerender(createElement(AnalyticsIdentityBridge));
+
+    expect(identityActions).toEqual([
+      "identify:65f0c0ffee1234567890abcd",
+    ]);
+    expect(reset).not.toHaveBeenCalled();
+    expect(identify).toHaveBeenCalledTimes(1);
     unmount();
   });
 

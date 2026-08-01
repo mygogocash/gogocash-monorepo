@@ -1,5 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 
+import {
+  resolveMobileSessionAccountScope,
+  resolveMobileSessionIdentity,
+} from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { isGoGoTrackEnabled } from "@mobile/config/featureFlags";
 
@@ -38,20 +42,46 @@ export function GoGoTrackBackgroundPromptBridge(): null {
   // property edit (e.g. wallet or avatar merge) must not trigger a re-sync.
   const accessToken =
     typeof session?.access_token === "string" ? session.access_token : null;
+  const accountId = typeof session?._id === "string" ? session._id : null;
+  const requestIdentity = useMemo(
+    () => resolveMobileSessionIdentity(session),
+    [accessToken, accountId],
+  );
+  const accountScope = useMemo(
+    () => resolveMobileSessionAccountScope(requestIdentity),
+    [requestIdentity],
+  );
 
   useEffect(() => {
     if (!enabled) return;
-    if (!isSettingsReady) return;
-    if (!settings.backgroundPromptsEnabled) return;
+    // Logout clears the JWT first; without this guard we race
+    // `clearMobileAppSession`'s enabled=false sync and re-enable the native
+    // monitor without an authenticated GoGoCash session.
+    if (!requestIdentity || !accountScope) return;
 
-    void syncBackgroundPromptMonitorConfig(gototrackDetector, true).catch(
-      () => {
+    // Account replacement first installs a fail-closed config for B while B's
+    // settings query is loading. If B opted in, the ready settings render then
+    // enables it. This also supersedes any in-flight enabled=true write from A.
+    const shouldEnable =
+      isSettingsReady && settings.backgroundPromptsEnabled;
+
+    void syncBackgroundPromptMonitorConfig(
+      gototrackDetector,
+      shouldEnable,
+      [],
+      requestIdentity,
+    ).catch(() => {
         // Best-effort: `useGoGoTrackBackgroundPrompts` still re-syncs the next
         // time the customer opens a GoGoTrack surface, so a transient failure
         // here does not leave the monitor permanently stale.
-      },
-    );
-  }, [enabled, isSettingsReady, settings.backgroundPromptsEnabled, accessToken]);
+    });
+  }, [
+    accountScope,
+    enabled,
+    isSettingsReady,
+    requestIdentity,
+    settings.backgroundPromptsEnabled,
+  ]);
 
   return null;
 }

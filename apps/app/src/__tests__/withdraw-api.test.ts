@@ -52,6 +52,45 @@ describe("createWithdrawApi", () => {
     expect(client.get).toHaveBeenCalledWith("/withdraw/methods-list");
   });
 
+  it("pins payout reads, payout writes, and withdrawals to the initiating account", async () => {
+    const client = createBaseClient();
+    const requestIdentity = {
+      accessToken: "backend-user-a",
+      accountId: "user-a",
+    };
+    const requestOptions = { expectedSessionIdentity: requestIdentity };
+    const api = createWithdrawApi(client, requestIdentity);
+
+    await api.listMethods();
+    await api.updateMethod("method-1", { is_default: false });
+    await api.submitBankTransfer(
+      {
+        accountName: "User A",
+        accountNumber: "0891234567",
+        amountNet: 100,
+        bankName: "PromptPay",
+      },
+      "user-a-command",
+    );
+
+    expect(client.get).toHaveBeenCalledWith(
+      "/withdraw/methods-list",
+      requestOptions,
+    );
+    expect(client.patch).toHaveBeenCalledWith(
+      "/withdraw/methods/method-1",
+      { is_default: false },
+      undefined,
+      requestOptions,
+    );
+    expect(client.post).toHaveBeenCalledWith(
+      "/withdraw/bank-transfer",
+      expect.objectContaining({ account_name: "User A", amount_net: 100 }),
+      { "Idempotency-Key": "user-a-command" },
+      requestOptions,
+    );
+  });
+
   it("createMethod > posts to /withdraw/methods", async () => {
     const client = createBaseClient();
     const api = createWithdrawApi(client);

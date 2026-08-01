@@ -1,37 +1,28 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useState } from "react";
 import { Platform } from "react-native";
 
-import { uploadProfileAvatar } from "@mobile/account/profileAvatarResource";
-import { notifyMobileSessionChange } from "@mobile/auth/session";
-import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
+import {
+  updateCachedProfileAvatarForIdentity,
+  uploadProfileAvatarForActiveSession,
+} from "@mobile/account/profileAvatarUpload";
 import { getMobileEnv } from "@mobile/config/env";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { compressProfileAvatarWeb } from "@mobile/lib/compressProfileAvatarWeb";
 
 export function useProfileAvatarUpload(initialAvatarUrl?: string | null) {
+  const queryClient = useQueryClient();
   const tc = useCopy();
   const toast = useToast();
-  const [avatarUrl, setAvatarUrl] = useState<string | null>(initialAvatarUrl?.trim() || null);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(
+    initialAvatarUrl?.trim() || null,
+  );
   const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
     setAvatarUrl(initialAvatarUrl?.trim() || null);
   }, [initialAvatarUrl]);
-
-  const persistAvatarUrl = useCallback(async (nextAvatarUrl: string) => {
-    const sessionStore = await getSharedSessionStore();
-    if (!sessionStore) {
-      return;
-    }
-
-    const session = (await sessionStore.getSession()) ?? {};
-    await sessionStore.setSession({
-      ...session,
-      avatar_url: nextAvatarUrl,
-    });
-    notifyMobileSessionChange();
-  }, []);
 
   const uploadFromFile = useCallback(
     async (file: File) => {
@@ -42,14 +33,19 @@ export function useProfileAvatarUpload(initialAvatarUrl?: string | null) {
 
       setUploading(true);
       try {
-        const compressed = await compressProfileAvatarWeb(file);
-        const nextAvatarUrl = await uploadProfileAvatar(
-          getMobileEnv().apiUrl,
-          compressed,
-          file.name.replace(/\.\w+$/, ".jpg") || "avatar.jpg",
+        const result = await uploadProfileAvatarForActiveSession({
+          apiUrl: getMobileEnv().apiUrl,
+          prepareUpload: async () => ({
+            file: await compressProfileAvatarWeb(file),
+            filename:
+              file.name.replace(/\.\w+$/, ".jpg") || "avatar.jpg",
+          }),
+        });
+        updateCachedProfileAvatarForIdentity(
+          queryClient,
+          result.requestIdentity,
+          result.avatarUrl,
         );
-        setAvatarUrl(nextAvatarUrl);
-        await persistAvatarUrl(nextAvatarUrl);
         toast.show(tc("Profile photo updated"));
       } catch (error) {
         toast.show(tc("Could not upload photo. Please try again."));
@@ -57,7 +53,7 @@ export function useProfileAvatarUpload(initialAvatarUrl?: string | null) {
         setUploading(false);
       }
     },
-    [persistAvatarUrl, tc, toast],
+    [queryClient, tc, toast],
   );
 
   const pickAndUpload = useCallback(async () => {

@@ -13,6 +13,7 @@ import {
 
 const ANDROID_API_KEY = "android-native-api-key";
 const IOS_API_KEY = "ios-native-api-key";
+const ANDROID_APP_SIGNING_CERT_SHA1 = "00112233445566778899AABBCCDDEEFF00112233";
 
 function androidDoc(overrides = {}) {
   return {
@@ -29,6 +30,14 @@ function androidDoc(overrides = {}) {
         },
         api_key: [{ current_key: ANDROID_API_KEY }],
         oauth_client: [
+          {
+            client_id: "347313000000-android.apps.googleusercontent.com",
+            client_type: 1,
+            android_info: {
+              package_name: "co.gogocash.app",
+              certificate_hash: ANDROID_APP_SIGNING_CERT_SHA1,
+            },
+          },
           {
             client_id: "347313000000-web.apps.googleusercontent.com",
             client_type: 3,
@@ -67,6 +76,9 @@ test("L0-01 firebase files > given production Android JSON > then fingerprints A
     createHash("sha256").update(ANDROID_API_KEY).digest("hex"),
   );
   assert.equal(inspected.webOAuthClientId, "347313000000-web.apps.googleusercontent.com");
+  assert.deepEqual(inspected.androidOAuthCertificateSha1s, [
+    ANDROID_APP_SIGNING_CERT_SHA1,
+  ]);
   assert.equal(typeof inspected.apiKey, "undefined");
   assert.doesNotMatch(JSON.stringify(inspected), /android-native-api-key/);
 });
@@ -103,6 +115,7 @@ test("L0-01 firebase files > given staging project id > then fails closed", () =
 test("L0-01 firebase files > given production pair > then ok and prints eas upload commands", () => {
   const result = validateProductionFirebaseNativeFiles({
     androidJson: androidDoc(),
+    androidAppSigningSha1: ANDROID_APP_SIGNING_CERT_SHA1,
     iosPlistText: iosPlist(),
     androidPath: "./google-services.prod.json",
     iosPath: "./GoogleService-Info.prod.plist",
@@ -121,15 +134,34 @@ test("L0-01 firebase files > given production pair > then ok and prints eas uplo
     androidPath: "./google-services.prod.json",
     iosPath: "./GoogleService-Info.prod.plist",
     androidFingerprint: result.android.apiKeyFingerprintSha256,
+    androidAppSigningSha1: ANDROID_APP_SIGNING_CERT_SHA1,
     iosFingerprint: result.ios.apiKeyFingerprintSha256,
     iosOAuthClientId: result.ios.iosOAuthClientId,
   });
   assert.match(commands, /GOOGLE_SERVICES_JSON/);
   assert.match(commands, /GOOGLE_SERVICE_INFO_PLIST/);
   assert.match(commands, /ANDROID_FIREBASE_API_FINGERPRINT_SHA256/);
+  assert.match(commands, /ANDROID_APP_SIGNING_CERT_SHA1/);
   assert.match(commands, /IOS_FIREBASE_API_FINGERPRINT_SHA256/);
   assert.match(commands, /EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID/);
   assert.doesNotMatch(commands, /android-native-api-key|ios-native-api-key/);
+});
+
+test("L0-01 firebase files > given no Android OAuth client for the reviewed signing SHA-1 > then fails", () => {
+  const result = validateProductionFirebaseNativeFiles({
+    androidJson: androidDoc({
+      client0: {
+        oauth_client: androidDoc().client[0].oauth_client.filter(
+          (entry) => entry.client_type !== 1,
+        ),
+      },
+    }),
+    androidAppSigningSha1: ANDROID_APP_SIGNING_CERT_SHA1,
+    iosPlistText: iosPlist(),
+  });
+
+  assert.equal(result.ok, false);
+  assert.match(result.errors.join("\n"), /Android OAuth client.*app-signing SHA-1/i);
 });
 
 test("L0-01 firebase files > given wrong Android package > then fails", () => {

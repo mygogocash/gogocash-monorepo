@@ -1,5 +1,9 @@
 import { Platform } from "react-native";
 
+import {
+  runAuthProviderLifecycle,
+  type AuthProviderLifecycleLease,
+} from "@mobile/auth/authProviderLifecycle";
 import { resolveLineLoginOrigin } from "@mobile/auth/canonicalWebOrigin";
 import type { BackendLoginResponse } from "@mobile/auth/firebaseLogin";
 import { mapLoginResponseToMobileSession } from "@mobile/auth/firebaseLogin";
@@ -47,6 +51,9 @@ export const LINE_AUTH_LINK_INTENT = "link";
 export const LINE_AUTH_DEFAULT_POST_LINK_PATH = "/profile/info";
 /** sessionStorage key for the Safari←LINE OAuth/LIFF return URL. */
 export const LINE_AUTH_RETURN_HREF_KEY = "gogocash.line.auth.returnHref.v1";
+/** Non-secret account namespace that initiated a Profile LINE-link redirect. */
+export const LINE_LINK_OWNER_SCOPE_KEY = "gogocash.line.link.owner.v1";
+const MAX_LINE_LINK_OWNER_SCOPE_LENGTH = 256;
 
 const LINE_AUTH_RETURN_QUERY_KEYS = [
   "code",
@@ -169,9 +176,58 @@ export function buildLineLinkCallbackUrl(
 }
 
 /** True when a callback-route `intent` param asks for linking, not sign-in. */
-export function isLineLinkIntent(value: string | string[] | undefined): boolean {
+export function isLineLinkIntent(
+  value: string | string[] | undefined,
+): boolean {
   const raw = Array.isArray(value) ? value[0] : value;
   return raw?.trim() === LINE_AUTH_LINK_INTENT;
+}
+
+function normalizeLineLinkOwnerScope(
+  scope: string | null | undefined,
+): string | null {
+  const normalized = scope?.trim() ?? "";
+  return normalized && normalized.length <= MAX_LINE_LINK_OWNER_SCOPE_LENGTH
+    ? normalized
+    : null;
+}
+
+/** Persist only a non-secret account namespace across the external LINE handoff. */
+export function setPendingLineLinkOwnerScope(scope: string): boolean {
+  const normalized = normalizeLineLinkOwnerScope(scope);
+  if (!normalized || typeof window === "undefined") {
+    return false;
+  }
+  try {
+    window.sessionStorage?.setItem(LINE_LINK_OWNER_SCOPE_KEY, normalized);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function peekPendingLineLinkOwnerScope(): string | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  try {
+    return normalizeLineLinkOwnerScope(
+      window.sessionStorage?.getItem(LINE_LINK_OWNER_SCOPE_KEY),
+    );
+  } catch {
+    return null;
+  }
+}
+
+export function clearPendingLineLinkOwnerScope(): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    window.sessionStorage?.removeItem(LINE_LINK_OWNER_SCOPE_KEY);
+  } catch {
+    // Best-effort cleanup; a blocked store already cannot resume the challenge.
+  }
 }
 
 /**
@@ -182,9 +238,7 @@ export function isLineLinkIntent(value: string | string[] | undefined): boolean 
 export function hasLineAuthReturnParams(href: string): boolean {
   try {
     const url = new URL(href);
-    if (
-      LINE_AUTH_RETURN_QUERY_KEYS.some((key) => url.searchParams.has(key))
-    ) {
+    if (LINE_AUTH_RETURN_QUERY_KEYS.some((key) => url.searchParams.has(key))) {
       return true;
     }
     const hash = url.hash.startsWith("#") ? url.hash.slice(1) : url.hash;
@@ -251,10 +305,7 @@ export function buildLineAuthCallbackHandoffUrl(
   });
   handoff.hash = current.hash;
   if (!handoff.searchParams.get("callbackUrl")) {
-    handoff.searchParams.set(
-      "callbackUrl",
-      LINE_AUTH_DEFAULT_POST_LOGIN_PATH,
-    );
+    handoff.searchParams.set("callbackUrl", LINE_AUTH_DEFAULT_POST_LOGIN_PATH);
   }
 
   return handoff.toString();
@@ -338,23 +389,40 @@ const LIFF_STORE_KEY_PREFIX = "LIFF_STORE";
  *
  * Without this, `liff.isLoggedIn()` stays true after a GoGoCash logout, so the next
  * LINE tap silently re-authenticates the SAME account with no consent screen — the
- * user can never switch LINE accounts. Best-effort: logout must never be blocked by
- * LINE state, and this deliberately does NOT load the LIFF SDK (a logout should not
- * make a network request to fetch it).
+ * user can never switch LINE accounts. This deliberately does NOT load the LIFF
+ * SDK (logout must not fetch it), but it reports incomplete cleanup so the shared
+ * teardown can surface a partial-logout failure instead of silently reauthing.
  */
-export async function clearLineAuthState(): Promise<void> {
+export function clearLineAuthState(
+  providerLease?: AuthProviderLifecycleLease,
+): Promise<void> {
+  return runAuthProviderLifecycle(clearLineAuthStateOnce, providerLease);
+}
+
+async function clearLineAuthStateOnce(): Promise<void> {
   if (typeof window === "undefined") {
     return;
   }
 
-  clearLineAuthReturnHref();
+  const errors: unknown[] = [];
+
+  try {
+    const storage = window.sessionStorage;
+    if (!storage) {
+      throw new Error("LINE session storage is unavailable.");
+    }
+    storage.removeItem(LINE_AUTH_RETURN_HREF_KEY);
+    storage.removeItem(LINE_LINK_OWNER_SCOPE_KEY);
+  } catch (error) {
+    errors.push(error);
+  }
 
   try {
     if (window.liff?.isLoggedIn?.()) {
       await window.liff.logout?.();
     }
-  } catch {
-    // ignore — fall through to the storage sweep below
+  } catch (error) {
+    errors.push(error);
   }
 
   // liff.logout() only runs when the SDK already happens to be on the page. Sweep
@@ -363,7 +431,7 @@ export async function clearLineAuthState(): Promise<void> {
   try {
     const storage = window.localStorage;
     if (!storage) {
-      return;
+      throw new Error("LINE local storage is unavailable.");
     }
     const doomed: string[] = [];
     for (let index = 0; index < storage.length; index += 1) {
@@ -373,8 +441,12 @@ export async function clearLineAuthState(): Promise<void> {
       }
     }
     doomed.forEach((key) => storage.removeItem(key));
-  } catch {
-    // ignore
+  } catch (error) {
+    errors.push(error);
+  }
+
+  if (errors.length > 0) {
+    throw new AggregateError(errors, "Could not fully clear LINE auth state.");
   }
 }
 
@@ -433,12 +505,22 @@ async function loadLiffSdk(): Promise<LiffSdk> {
  * Opens LIFF login (web). When already logged in inside LINE Mini App / LIFF,
  * returns the access token + profile without a redirect.
  */
-export async function requestLineLogin(
+export function requestLineLogin(
   liffId = getLiffId(),
   // A Profile-initiated link passes its own callback URL (carrying
   // `intent=link`) so the return trip attaches the identity instead of minting a
   // fresh session.
   options: { redirectUri?: string } = {},
+): Promise<{
+  accessToken: string;
+  profile: LineProfilePayload;
+}> {
+  return runAuthProviderLifecycle(() => requestLineLoginOnce(liffId, options));
+}
+
+async function requestLineLoginOnce(
+  liffId: string,
+  options: { redirectUri?: string },
 ): Promise<{
   accessToken: string;
   profile: LineProfilePayload;
@@ -474,7 +556,14 @@ export async function requestLineLogin(
  * never calls liff.login(): a missing LIFF session is terminal so the callback
  * route cannot bounce between GoGoCash and LINE forever.
  */
-export async function resumeLineLogin(liffId = getLiffId()): Promise<{
+export function resumeLineLogin(liffId = getLiffId()): Promise<{
+  accessToken: string;
+  profile: LineProfilePayload;
+}> {
+  return runAuthProviderLifecycle(() => resumeLineLoginOnce(liffId));
+}
+
+async function resumeLineLoginOnce(liffId: string): Promise<{
   accessToken: string;
   profile: LineProfilePayload;
 }> {

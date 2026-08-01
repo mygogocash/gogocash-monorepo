@@ -290,6 +290,7 @@ describe("useGoGoTrackBackgroundPrompts (render)", () => {
     );
 
     expect(source).toContain("isSettingsReady");
-    expect(source).toContain("if (!isSettingsReady)");
+    expect(source).toContain("if (!isSettingsReady ||");
+    expect(source).toContain("requestIdentity");
   });
 });

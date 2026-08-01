@@ -15,6 +15,10 @@ import {
   trackFavoriteRemoved,
 } from "@mobile/analytics/events";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
+import {
+  mobileSessionMatchesIdentity,
+  resolveMobileSessionIdentity,
+} from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
 
@@ -54,7 +58,16 @@ function mergePendingFavoriteToggles(
 export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
   const env = getMobileEnv();
   const session = useMobileSessionSnapshot();
-  const isAuthed = hasUsableMobileSessionToken(session, env.accountDataSource);
+  const sessionIdentity = resolveMobileSessionIdentity(session);
+  const ownerRef = useRef(sessionIdentity);
+  if (!ownerRef.current && sessionIdentity) {
+    ownerRef.current = sessionIdentity;
+  }
+  const ownerActive = Boolean(
+    ownerRef.current && mobileSessionMatchesIdentity(session, ownerRef.current),
+  );
+  const isAuthed =
+    ownerActive && hasUsableMobileSessionToken(session, env.accountDataSource);
   const [favoriteIds, setFavoriteIds] = useState<readonly string[]>(() =>
     env.accountDataSource === "backend" ? [] : [...INITIAL_FAVORITE_OFFER_IDS],
   );
@@ -103,7 +116,18 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
       initialFetchInFlightRef.current = false;
     };
 
-    void fetchFavoriteOfferIds({ apiUrl: env.apiUrl })
+    const requestIdentity = ownerRef.current;
+    if (!requestIdentity) {
+      settle([]);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    void fetchFavoriteOfferIds({
+      apiUrl: env.apiUrl,
+      requestIdentity,
+    })
       .then((ids) => settle(ids))
       .catch(() => settle([]));
 
@@ -147,7 +171,15 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
       }
 
       if (env.accountDataSource === "backend" && env.apiUrl && isAuthed) {
-        void toggleFavoriteOffer({ apiUrl: env.apiUrl, offerId: id }).catch(() => {
+        const requestIdentity = ownerRef.current;
+        if (!requestIdentity) {
+          return;
+        }
+        void toggleFavoriteOffer({
+          apiUrl: env.apiUrl,
+          offerId: id,
+          requestIdentity,
+        }).catch(() => {
           // Roll back the optimistic change, and if the fetch is still in flight, record
           // the reverted truth so the merge does not re-apply the failed toggle.
           if (initialFetchInFlightRef.current) {

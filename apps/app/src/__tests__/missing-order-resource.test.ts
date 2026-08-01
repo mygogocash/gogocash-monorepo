@@ -1,16 +1,22 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import {
   mapBrandCatalogToMissingOrderShops,
+  resolveMissingOrderHistoryQueryKey,
   submitMissingOrder,
 } from "../account/missingOrderResource";
 import * as missingOrderResource from "../account/missingOrderResource";
-import { ApiError } from "../api/client";
+import { ApiError, createMobileApiClient } from "../api/client";
 
 vi.mock("@mobile/api/sharedClient", () => ({
   getSharedMobileApiClient: vi.fn(),
 }));
 
 const { getSharedMobileApiClient } = await import("@mobile/api/sharedClient");
+
+const requestIdentity = {
+  accessToken: "backend-user-a",
+  accountId: "user-a",
+};
 
 describe("mapBrandCatalogToMissingOrderShops", () => {
   it("given live brands > then maps offer ids and appends Other option", () => {
@@ -24,6 +30,21 @@ describe("mapBrandCatalogToMissingOrderShops", () => {
       { id: "offer-2", label: "Lazada" },
       { id: "other", label: "Other (enter brand name)" },
     ]);
+  });
+});
+
+describe("missing-order history account cache", () => {
+  it("uses different keys for A and B so cached claim details cannot cross accounts", () => {
+    const keyA = resolveMissingOrderHistoryQueryKey(
+      "https://api.example.com",
+      requestIdentity,
+    );
+    const keyB = resolveMissingOrderHistoryQueryKey(
+      "https://api.example.com",
+      { accessToken: "backend-user-b", accountId: "user-b" },
+    );
+
+    expect(keyA).not.toEqual(keyB);
   });
 });
 
@@ -46,6 +67,7 @@ describe("submitMissingOrder", () => {
       offerId: "offer-1",
       orderId: "ORD-9",
       purchaseDate: "2026-01-15",
+      requestIdentity,
     });
 
     expect(getSharedMobileApiClient).toHaveBeenCalledWith(
@@ -54,7 +76,39 @@ describe("submitMissingOrder", () => {
     expect(postFormData).toHaveBeenCalledWith(
       "/offer/saveMissingOrder",
       expect.any(FormData),
+      { expectedSessionIdentity: requestIdentity },
     );
+  });
+
+  it("given A starts a claim after B owns the store > then sends no multipart request", async () => {
+    const fetchImpl = vi.fn();
+    const client = createMobileApiClient({
+      baseUrl: "https://api.example.com",
+      fetchImpl: fetchImpl as typeof fetch,
+      sessionStore: {
+        clearSession: vi.fn(),
+        getSession: vi.fn(async () => ({
+          _id: "user-b",
+          access_token: "backend-user-b",
+        })),
+        setSession: vi.fn(),
+      },
+    });
+    vi.mocked(getSharedMobileApiClient).mockResolvedValue(client);
+
+    await expect(
+      submitMissingOrder({
+        amount: "100",
+        apiUrl: "https://api.example.com",
+        files: [],
+        note: "A's order",
+        offerId: "offer-1",
+        orderId: "ORDER-A",
+        purchaseDate: "2026-01-15",
+        requestIdentity,
+      }),
+    ).rejects.toMatchObject({ code: "SESSION_CHANGED" });
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it("given evidence > then fails closed before session or file network I/O with exact API-compatible copy", async () => {
@@ -69,6 +123,7 @@ describe("submitMissingOrder", () => {
       offerId: "offer-1",
       orderId: "ORD-9",
       purchaseDate: "2026-01-15",
+      requestIdentity,
     }).catch((error) => error);
 
     expect(caught).toBeInstanceOf(ApiError);
@@ -96,6 +151,7 @@ describe("submitMissingOrder", () => {
         offerId: "offer-1",
         orderId: "ORD-9",
         purchaseDate: "2026-01-15",
+        requestIdentity,
       }),
     ).rejects.toThrow("No mobile session store is available.");
   });
@@ -144,6 +200,7 @@ describe("canonical missing-order resource contract", () => {
         page: 1,
         limit: 10,
         search: "ORDER-9",
+        requestIdentity,
       }),
     ).resolves.toEqual({
       data: [],
@@ -152,11 +209,16 @@ describe("canonical missing-order resource contract", () => {
       total: 0,
       totalPages: 0,
     });
-    expect(post).toHaveBeenCalledWith("/offer/missing-order", {
-      page: 1,
-      limit: 10,
-      search: "ORDER-9",
-    });
+    expect(post).toHaveBeenCalledWith(
+      "/offer/missing-order",
+      {
+        page: 1,
+        limit: 10,
+        search: "ORDER-9",
+      },
+      undefined,
+      { expectedSessionIdentity: requestIdentity },
+    );
   });
 
   it("preserves a specific API failure and formats its exact status and detail", async () => {
@@ -169,6 +231,7 @@ describe("canonical missing-order resource contract", () => {
         apiUrl: "https://api.example.com",
         page: 1,
         limit: 10,
+        requestIdentity,
       })
       .catch((error) => error);
 

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import type {
   LeaderboardViewedProps,
   QuestStartedProps,
@@ -9,6 +9,12 @@ import type {
 import { getOrCreateSessionId, trackClientEvent } from "@mobile/analytics/bus";
 import { useLoginState } from "@mobile/analytics/useLoginState";
 import { recordQuestTaskActivity } from "@mobile/api/questTaskAnalytics";
+import {
+  resolveMobileSessionAccountScope,
+  resolveMobileSessionIdentity,
+  type MobileSessionIdentity,
+} from "@mobile/auth/session";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
 import type { QuestTaskRow } from "@mobile/quest/questTaskMapper";
 
@@ -97,6 +103,7 @@ export function rankBandOf(rankValue: string): string {
 export function takeNewQuestTaskImpressions(
   rows: readonly QuestTaskRow[],
   loginState: "authenticated" | "guest",
+  dedupeScope: string = loginState,
 ): Array<{
   questId: string;
   eventType: "view";
@@ -115,7 +122,7 @@ export function takeNewQuestTaskImpressions(
   rows.forEach((task, index) => {
     const payload = buildQuestTaskViewedPayload(task, index);
     if (!payload) return;
-    const dedupeKey = `${payload.quest_id}:${payload.task_id}`;
+    const dedupeKey = `${dedupeScope}:${payload.quest_id}:${payload.task_id}`;
     if (!isNewForSession(impressionDedupe, dedupeKey)) return;
 
     try {
@@ -183,7 +190,8 @@ export function fireQuestTaskClicked(
   task: QuestTaskRow,
   index: number,
   surface: QuestTaskClickSurface,
-  loginState: "authenticated" | "guest" = "guest",
+  loginState: "authenticated" | "guest",
+  requestIdentity: MobileSessionIdentity | null,
 ): void {
   try {
     const payload = buildQuestTaskClickedPayload(task, index, surface);
@@ -195,10 +203,18 @@ export function fireQuestTaskClicked(
       // PostHog failure must not block first-party or navigation.
     }
 
+    if (
+      !requestIdentity ||
+      resolveMobileSessionAccountScope(requestIdentity) === null
+    ) {
+      return;
+    }
+
     const apiUrl = getMobileEnv().apiUrl;
     void recordQuestTaskActivity({
       apiUrl,
       questId: payload.quest_id,
+      requestIdentity,
       events: [
         {
           eventType: "click",
@@ -218,14 +234,25 @@ export function fireQuestTaskClicked(
 export function useQuestTaskImpressions(
   rows: readonly QuestTaskRow[],
   enabled: boolean,
-): void {
+): MobileSessionIdentity | null {
   const loginState = useLoginState();
+  const session = useMobileSessionSnapshot();
+  const requestIdentity = useMemo(
+    () => resolveMobileSessionIdentity(session),
+    [session?._id, session?.access_token],
+  );
+  const sessionScope = resolveMobileSessionAccountScope(requestIdentity);
 
   useEffect(() => {
     if (!enabled || rows.length === 0) return;
 
-    const batch = takeNewQuestTaskImpressions(rows, loginState);
+    const batch = takeNewQuestTaskImpressions(
+      rows,
+      loginState,
+      sessionScope ?? "guest",
+    );
     if (batch.length === 0) return;
+    if (!requestIdentity || sessionScope === null) return;
 
     const apiUrl = getMobileEnv().apiUrl;
     const byQuest = new Map<string, typeof batch>();
@@ -239,6 +266,7 @@ export function useQuestTaskImpressions(
       void recordQuestTaskActivity({
         apiUrl,
         questId,
+        requestIdentity,
         events: events.map(({ eventType, taskKey, taskType, taskIndex }) => ({
           eventType,
           taskKey,
@@ -249,7 +277,9 @@ export function useQuestTaskImpressions(
         // Swallowed.
       });
     }
-  }, [enabled, loginState, rows]);
+  }, [enabled, loginState, requestIdentity, rows, sessionScope]);
+
+  return sessionScope === null ? null : requestIdentity;
 }
 
 export function useQuestStartedOnce(

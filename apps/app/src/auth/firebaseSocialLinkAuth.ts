@@ -11,10 +11,9 @@ import { createSocialAuthProvider } from "@mobile/auth/firebaseSocialAuth";
  * signed-in Firebase credential.
  *
  * `signInWithSocialProvider` (the sign-in path) runs `signInWithPopup` on the
- * PRIMARY auth instance, which replaces `currentUser`. On web the API client
- * prefers the Firebase ID token over the backend JWT, so doing that mid-session
- * would swap the identity every subsequent request authenticates as — including,
- * if the provider account belongs to a different member, theirs.
+ * PRIMARY auth instance, which replaces `currentUser`. Doing that mid-session
+ * would also replace the provider identity used by later login/link flows and
+ * could silently re-authenticate a different member on a shared browser.
  *
  * So the popup runs on a throwaway secondary app with in-memory persistence:
  * nothing is written to localStorage, the primary credential is untouched, and

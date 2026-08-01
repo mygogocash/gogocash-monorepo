@@ -11,8 +11,9 @@ TestFlight build, physical-device acceptance, review approval, and live URL.
 - EAS environment: `production`
 - Runtime: production API and web hosts
 - Export compliance: `ITSAppUsesNonExemptEncryption=false`
-- Apple Sign-In: hidden for v1; shipping providers are phone/email plus the
-  existing browser handoff for Facebook, Google, LINE, and Telegram
+- Apple Sign-In: hidden for v1; shipping providers are phone/email and native
+  Google. Facebook/Apple are explicit native rollout gates; LINE/Telegram are
+  web-only. Browser-to-native auth handoff is disabled.
 - Sentry: disabled by founder policy
 - GoGoTrack and GoGoPass: disabled
 

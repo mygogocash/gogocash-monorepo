@@ -1,9 +1,21 @@
 import { GoogleSignin } from "@react-native-google-signin/google-signin";
 
+import { runAuthProviderLifecycle } from "@mobile/auth/authProviderLifecycle";
+
 export class GoogleSignInNotConfiguredError extends Error {
   constructor(message = "Google Sign-In is not configured") {
     super(message);
     this.name = "GoogleSignInNotConfiguredError";
+  }
+}
+
+/** User dismissed the Google account picker — treat like Firebase popup cancel. */
+export class GoogleSignInCancelledError extends Error {
+  readonly code = "auth/user-cancelled";
+
+  constructor(message = "Google Sign-In was cancelled") {
+    super(message);
+    this.name = "GoogleSignInCancelledError";
   }
 }
 
@@ -29,7 +41,11 @@ function readGoogleIosClientId(): string {
  * Dormant until EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID is set (throws
  * GoogleSignInNotConfiguredError).
  */
-export async function signInWithNativeGoogle(): Promise<{ idToken: string }> {
+export function signInWithNativeGoogle(): Promise<{ idToken: string }> {
+  return runAuthProviderLifecycle(signInWithNativeGoogleOnce);
+}
+
+async function signInWithNativeGoogleOnce(): Promise<{ idToken: string }> {
   const webClientId = readGoogleWebClientId();
   if (!webClientId) {
     throw new GoogleSignInNotConfiguredError();
@@ -43,9 +59,10 @@ export async function signInWithNativeGoogle(): Promise<{ idToken: string }> {
 
   await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
   const response = await GoogleSignin.signIn();
-  const googleIdToken =
-    response.type === "success" ? response.data.idToken : null;
-
+  if (response.type !== "success") {
+    throw new GoogleSignInCancelledError();
+  }
+  const googleIdToken = response.data.idToken;
   if (!googleIdToken) {
     throw new Error("Google Sign-In did not return an ID token.");
   }
@@ -59,7 +76,8 @@ export async function signInWithNativeGoogle(): Promise<{ idToken: string }> {
     throw new Error(NATIVE_GOOGLE_AUTH_UNAVAILABLE_MESSAGE);
   }
 
-  const googleCredential = rnfbAuth.GoogleAuthProvider.credential(googleIdToken);
+  const googleCredential =
+    rnfbAuth.GoogleAuthProvider.credential(googleIdToken);
   const userCredential = await rnfbAuth.signInWithCredential(
     auth,
     googleCredential,

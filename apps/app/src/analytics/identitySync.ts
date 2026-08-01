@@ -13,6 +13,11 @@ import type { MobileSession } from "@mobile/auth/session";
 
 export type IdentityDecision =
   | { readonly kind: "identify"; readonly userId: string; readonly authFlow?: string }
+  | {
+      readonly kind: "reset_then_identify";
+      readonly userId: string;
+      readonly authFlow?: string;
+    }
   | { readonly kind: "reset" }
   | { readonly kind: "none" };
 
@@ -25,7 +30,8 @@ function sessionAccessTokenIsPresent(session: MobileSession | null): boolean {
  * Decide the next identity action from the last-identified id and the current
  * session snapshot.
  *
- * - authenticated + backend _id, not yet identified (or a different id) -> identify
+ * - authenticated + backend _id, not yet identified -> identify
+ * - authenticated as a different backend _id -> reset, then identify the replacement
  * - not authenticated, but we had identified someone -> reset
  * - everything else (unchanged, or authenticated without a backend _id) -> none
  */
@@ -47,6 +53,14 @@ export function resolveIdentityDecision(args: {
     }
     const authFlow =
       typeof session?.auth_flow === "string" && session.auth_flow ? session.auth_flow : undefined;
+
+    // A direct A→B replacement must first clear the vendor SDK's cached person.
+    // Calling identify(B) while A is still active can merge or carry A-scoped
+    // analytics state into B, depending on the destination's identity model.
+    if (lastIdentifiedUserId !== null) {
+      return { kind: "reset_then_identify", userId, authFlow };
+    }
+
     return { kind: "identify", userId, authFlow };
   }
 

@@ -62,6 +62,10 @@ vi.mock("@mobile/auth/sharedSessionStore", () => ({
   getSharedSessionStore: async () => ({ getSession: auth.getSession }),
 }));
 
+vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
+  useMobileSessionSnapshot: () => auth.session,
+}));
+
 vi.mock("@mobile/observability/client", () => ({
   captureHandledException: observability.captureHandledException,
 }));
@@ -316,6 +320,12 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
           bank_name: "Bangkok Bank",
         }),
         expect.objectContaining({ "Idempotency-Key": expect.any(String) }),
+        {
+          expectedSessionIdentity: {
+            accessToken: "private-backend-jwt",
+            accountId: "customer-1",
+          },
+        },
       ),
     );
   });
@@ -432,12 +442,22 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
 
     await waitFor(() =>
-      expect(backend.post).toHaveBeenCalledWith("/withdraw/preview-fee", {
-        amount: 1000,
-        coupon_code: "SAVE10",
-        currency: "THB",
-        method: "bank_transfer",
-      }),
+      expect(backend.post).toHaveBeenCalledWith(
+        "/withdraw/preview-fee",
+        {
+          amount: 1000,
+          coupon_code: "SAVE10",
+          currency: "THB",
+          method: "bank_transfer",
+        },
+        undefined,
+        {
+          expectedSessionIdentity: {
+            accessToken: "private-backend-jwt",
+            accountId: "customer-1",
+          },
+        },
+      ),
     );
     expect((couponInput as HTMLInputElement).readOnly).toBe(true);
 
@@ -456,7 +476,9 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
       await pendingPreview;
     });
 
-    expect(await screen.findByText("SAVE-CANON applied · You save 17.00 THB")).toBeTruthy();
+    expect(
+      await screen.findByText("SAVE-CANON applied · You save 17.00 THB"),
+    ).toBeTruthy();
     expect((couponInput as HTMLInputElement).value).toBe("SAVE-CANON");
     expect(screen.getByText("Minimum withdrawal: 900.00 THB")).toBeTruthy();
     expect(screen.getByText("42.00")).toBeTruthy();
@@ -473,6 +495,12 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
         "/withdraw/bank-transfer",
         expect.objectContaining({ coupon_code: "SAVE-CANON" }),
         expect.objectContaining({ "Idempotency-Key": expect.any(String) }),
+        {
+          expectedSessionIdentity: {
+            accessToken: "private-backend-jwt",
+            accountId: "customer-1",
+          },
+        },
       ),
     );
     await waitFor(() =>
@@ -528,6 +556,12 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
       "/withdraw/bank-transfer",
       expect.anything(),
       expect.anything(),
+      {
+        expectedSessionIdentity: {
+          accessToken: "private-backend-jwt",
+          accountId: "customer-1",
+        },
+      },
     );
   });
 
@@ -554,6 +588,12 @@ describe("CustomerMoneyActionScreen withdraw fee coupon", () => {
       "/withdraw/bank-transfer",
       expect.anything(),
       expect.anything(),
+      {
+        expectedSessionIdentity: {
+          accessToken: "private-backend-jwt",
+          accountId: "customer-1",
+        },
+      },
     );
     expect(observability.captureHandledException).not.toHaveBeenCalledWith(
       rejection,

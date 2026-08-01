@@ -50,6 +50,12 @@ import { shouldRenderMyCashbackFixtureSummary } from "@mobile/account/myCashback
 import { useLinkedMyCashbackAvailableTHB } from "@mobile/account/useProfileWalletAmount";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
+import {
+  mobileSessionMatchesIdentity,
+  resolveMobileSessionIdentity,
+  type MobileSessionIdentity,
+} from "@mobile/auth/session";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
 import { isMiniPayRuntime } from "@mobile/auth/minipaySiwe";
 import {
@@ -420,6 +426,17 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
   const stackCouponField = width < 480;
   const env = getMobileEnv();
   const queryClient = useQueryClient();
+  const sessionSnapshot = useMobileSessionSnapshot();
+  const snapshotIdentity = useMemo(
+    () => resolveMobileSessionIdentity(sessionSnapshot),
+    [sessionSnapshot?._id, sessionSnapshot?.access_token],
+  );
+  const formOwnerRef = useRef<MobileSessionIdentity | null>(snapshotIdentity);
+  useEffect(() => {
+    if (!formOwnerRef.current && snapshotIdentity) {
+      formOwnerRef.current = snapshotIdentity;
+    }
+  }, [snapshotIdentity]);
   const withdrawFormAttemptRef = useRef(0);
   const methodSaveAttemptRef = useRef(0);
   const withdrawStartedRef = useRef(false);
@@ -527,6 +544,15 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
       try {
         const store = await getSharedSessionStore();
         const session = await store?.getSession();
+        const ownerIdentity =
+          formOwnerRef.current ?? resolveMobileSessionIdentity(session);
+        if (
+          !ownerIdentity ||
+          !mobileSessionMatchesIdentity(session, ownerIdentity)
+        ) {
+          return;
+        }
+        formOwnerRef.current = ownerIdentity;
         const fromSession =
           typeof session?.wallet === "string" ? session.wallet.trim() : "";
         if (fromSession && /^0x[a-fA-F0-9]{40}$/i.test(fromSession)) {
@@ -788,7 +814,39 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
 
     void (async () => {
       try {
+        if (env.accountDataSource === "backend") {
+          const sessionStore = await getSharedSessionStore();
+          const ownerIdentity = formOwnerRef.current;
+          if (
+            !sessionStore ||
+            !ownerIdentity ||
+            !mobileSessionMatchesIdentity(
+              await sessionStore.getSession(),
+              ownerIdentity,
+            )
+          ) {
+            throw new Error(
+              "The signed-in account changed before saving the payout method.",
+            );
+          }
+        }
         await saveMethod(draft, isEditingMethod ? editMethodId : undefined);
+        if (env.accountDataSource === "backend") {
+          const sessionStore = await getSharedSessionStore();
+          const ownerIdentity = formOwnerRef.current;
+          if (
+            !sessionStore ||
+            !ownerIdentity ||
+            !mobileSessionMatchesIdentity(
+              await sessionStore.getSession(),
+              ownerIdentity,
+            )
+          ) {
+            throw new Error(
+              "The signed-in account changed during payout-method save.",
+            );
+          }
+        }
         setSuccessMsg(
           tc(
             isEditingMethod
@@ -892,15 +950,35 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
     setCouponApplying(true);
     void (async () => {
       try {
+        const sessionStore = await getSharedSessionStore();
+        const activeSession = await sessionStore?.getSession();
+        const requestIdentity = formOwnerRef.current;
+        if (
+          !sessionStore ||
+          !requestIdentity ||
+          !mobileSessionMatchesIdentity(activeSession, requestIdentity)
+        ) {
+          throw new Error("No authenticated mobile session is available.");
+        }
         const client = await getSharedMobileApiClient(env.apiUrl);
         if (!client) {
           throw new Error("No mobile session store is available.");
         }
-        const withdrawApi = createWithdrawApi(client);
+        const withdrawApi = createWithdrawApi(client, requestIdentity);
         const preview = await withdrawApi.previewFee({
           amount: parsedWithdrawAmount,
           couponCode: code,
         });
+        if (
+          !mobileSessionMatchesIdentity(
+            await sessionStore.getSession(),
+            requestIdentity,
+          )
+        ) {
+          throw new Error(
+            "The signed-in account changed before coupon confirmation.",
+          );
+        }
         if (
           !shouldAcceptCouponPreview(
             startedGeneration,
@@ -1039,12 +1117,19 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             throw new Error("No mobile session store is available.");
           }
           const activeSession = await sessionStore.getSession();
+          const requestIdentity = formOwnerRef.current;
+          if (
+            !requestIdentity ||
+            !mobileSessionMatchesIdentity(activeSession, requestIdentity)
+          ) {
+            throw new Error("No authenticated mobile session is available.");
+          }
           const userScope = resolveWithdrawCommandUserScope(activeSession);
           const client = await getSharedMobileApiClient(env.apiUrl);
           if (!client) {
             throw new Error("No mobile session store is available.");
           }
-          const withdrawApi = createWithdrawApi(client);
+          const withdrawApi = createWithdrawApi(client, requestIdentity);
 
           if (isMiniPayWithdraw) {
             const effect = JSON.stringify({
@@ -1094,6 +1179,16 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               },
               command.key,
             );
+            if (
+              !mobileSessionMatchesIdentity(
+                await sessionStore.getSession(),
+                requestIdentity,
+              )
+            ) {
+              throw new Error(
+                "The signed-in account changed before withdrawal confirmation.",
+              );
+            }
             if (!isConfirmedWithdrawSubmission(confirmation)) {
               throw new Error(
                 "The withdrawal API returned an invalid confirmation.",
@@ -1181,6 +1276,16 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
             },
             idempotencyKey,
           );
+          if (
+            !mobileSessionMatchesIdentity(
+              await sessionStore.getSession(),
+              requestIdentity,
+            )
+          ) {
+            throw new Error(
+              "The signed-in account changed before withdrawal confirmation.",
+            );
+          }
           if (!isConfirmedWithdrawSubmission(confirmation)) {
             throw new Error(
               "The withdrawal API returned an invalid confirmation.",

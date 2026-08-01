@@ -38,6 +38,15 @@ vi.mock("@mobile/api/affiliateDeeplink", () => ({
   registerXtraClick,
 }));
 
+vi.mock("@mobile/auth/sharedSessionStore", () => ({
+  getSharedSessionStore: async () => ({
+    getSession: async () => ({
+      _id: "660f0000abc",
+      access_token: "backend-token-a",
+    }),
+  }),
+}));
+
 import { openGoLinkTracked } from "@mobile/features/useGoLinkResolution";
 import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 
@@ -48,6 +57,10 @@ import type { GoLinkOfferLike } from "@mobile/features/golinkResolve";
 const PASTED_URL = "https://shopee.co.th/product/1";
 const CALL_ARGS = {
   apiUrl: "https://api.example",
+  requestIdentity: {
+    accountId: "660f0000abc",
+    accessToken: "backend-token-a",
+  },
   userId: "660f0000abc",
 };
 
@@ -119,6 +132,7 @@ describe("openGoLinkTracked", () => {
     expect(registerXtraClick).toHaveBeenCalledWith({
       apiUrl: "https://api.example",
       offerId: 5031,
+      requestIdentity: CALL_ARGS.requestIdentity,
     });
     expect(openURL).toHaveBeenCalledWith(
       `https://invl.me/aff_m?offer_id=xtra&aff_sub=${encodeURIComponent("user_id:660f0000abc")}&url=${encodeURIComponent(PASTED_URL)}`,

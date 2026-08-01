@@ -2,15 +2,20 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 
 import {
-  persistMobileSession,
+  persistMobileSessionIfEmpty,
+  runMobileAuthTransition,
   type MobileSession,
 } from "@mobile/auth/session";
+import {
+  consumePendingMobileAuthHandoff,
+  requirePendingMobileAuthHandoff,
+} from "@mobile/auth/nativeSocialBrowserHandoff";
 import { sanitizeCallbackPath } from "@mobile/auth/routeGuard";
 import {
   CustomerRouteState,
   type CustomerRouteStateVariant,
 } from "@mobile/components/CustomerRouteState";
-import { getMobileEnv } from "@mobile/config/env";
+import { getMobileEnv, isProductionMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
 
@@ -44,18 +49,43 @@ export function CustomerAuthCallbackScreen() {
       }
 
       try {
-        const callbackSession = code
-          ? await exchangeMobileAuthCode({ code, state: providerState })
-          : createDevRawTokenSession(token);
-
-        await persistCallbackSession(callbackSession);
+        let destination = callbackUrl;
+        let callbackSession: MobileSession;
+        if (code) {
+          const pending = await requirePendingMobileAuthHandoff(providerState);
+          callbackSession = await exchangeMobileAuthCode({
+            code,
+            codeVerifier: pending.verifier,
+            state: providerState,
+          });
+          // Finalize under the same short auth-transition lease as logout. The
+          // provider network exchange remains outside the mutex, while logout
+          // can invalidate the pending attempt and deterministically win.
+          await runMobileAuthTransition(async (transitionLease) => {
+            const activePending =
+              await requirePendingMobileAuthHandoff(providerState);
+            await consumePendingMobileAuthHandoff(providerState);
+            if (
+              !(await persistMobileSessionIfEmpty(
+                callbackSession,
+                transitionLease,
+              ))
+            ) {
+              throw new Error("A newer signed-in session already owns this device.");
+            }
+            destination = activePending.callbackPath;
+          });
+        } else {
+          callbackSession = createDevRawTokenSession(token);
+          await persistCallbackSession(callbackSession);
+        }
 
         if (cancelled) {
           return;
         }
 
         setState("success");
-        router.replace(callbackUrl as never);
+        router.replace(destination as never);
       } catch {
         if (!cancelled) {
           setState("error");
@@ -116,18 +146,24 @@ function validateCallbackToken(token: string) {
 
 async function exchangeMobileAuthCode({
   code,
+  codeVerifier,
   state,
 }: {
   code: string;
+  codeVerifier: string;
   state: string;
 }): Promise<MobileSession> {
-  if (!validateCallbackToken(code) || !validateCallbackToken(state)) {
+  if (
+    !/^[0-9a-f]{64}$/i.test(code) ||
+    !/^[0-9a-f]{64}$/i.test(codeVerifier) ||
+    !/^[0-9a-f]{32}$/i.test(state)
+  ) {
     throw new Error("Invalid auth callback code.");
   }
 
   const env = getMobileEnv();
   const response = await fetch(`${env.apiUrl.replace(/\/+$/, "")}/auth/mobile/callback`, {
-    body: JSON.stringify({ code, state }),
+    body: JSON.stringify({ code, code_verifier: codeVerifier, state }),
     headers: {
       Accept: "application/json",
       "Content-Type": "application/json",
@@ -151,8 +187,11 @@ async function exchangeMobileAuthCode({
 function createDevRawTokenSession(validatedToken: string): MobileSession {
   const env = getMobileEnv();
 
-  if (env.appEnv === "production") {
-    throw new Error("Raw token callback is disabled for production builds.");
+  if (
+    isProductionMobileEnv(env) ||
+    process.env.EXPO_PUBLIC_ENABLE_DEV_RAW_AUTH_CALLBACK !== "1"
+  ) {
+    throw new Error("Raw token callback is disabled.");
   }
 
   if (!validateCallbackToken(validatedToken)) {
@@ -168,7 +207,9 @@ function createDevRawTokenSession(validatedToken: string): MobileSession {
 }
 
 async function persistCallbackSession(callbackSession: MobileSession) {
-  await persistMobileSession(callbackSession);
+  if (!(await persistMobileSessionIfEmpty(callbackSession))) {
+    throw new Error("A newer signed-in session already owns this device.");
+  }
 }
 
 function getTitle(state: CallbackState) {

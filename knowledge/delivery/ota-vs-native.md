@@ -19,12 +19,18 @@ updates are enabled.
 | --- | --- |
 | Native Kotlin / Swift (e.g. `GototrackMonitorService`) | Compiled into the binary |
 | New native modules | Not present in the installed APK |
-| `EXPO_PUBLIC_*` value changes | **Inlined at EAS build time** |
+| `EXPO_PUBLIC_*` used by native config/plugins | Native manifests and plugin output are compiled at build time |
 | Expo SDK or native plugin bumps | Rebuild the dev client |
 | `EAS_USE_CACHE` / `EAS_GRADLE_CACHE` / ABI env / `resourceClass` | Native build inputs in `eas.json` — not OTA ([#1131](https://github.com/mygogocash/gogocash-monorepo/issues/1131)) |
 | `withDepotBuildCache` / other config plugins | Regenerated into `android/` / `ios/` at prebuild |
 
 ## The silent-failure trap
+
+`EXPO_PUBLIC_*` values read by JavaScript can ship in a compatible OTA because
+Metro inlines them while creating the update bundle. Always pass the reviewed
+EAS environment explicitly (`--environment preview` or `--environment
+production`). This does not make native plugin or manifest configuration
+OTA-capable; those consumers still need a new binary.
 
 A preview build only accepts OTA if it was built **with**
 `EXPO_PUBLIC_EAS_PROJECT_ID` and `updates.url` wired. Otherwise logcat reports:

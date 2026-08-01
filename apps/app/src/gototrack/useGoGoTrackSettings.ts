@@ -2,6 +2,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useSyncExternalStore } from "react";
 
 import { ApiError } from "@mobile/api/client";
+import {
+  resolveMobileSessionIdentity,
+  type MobileSessionIdentity,
+} from "@mobile/auth/session";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
@@ -83,17 +87,55 @@ function normalize(data: unknown): GoGoTrackSettingsState {
   };
 }
 
-function defaultSyncMonitor(enabled: boolean): void {
-  void (async () => {
-    const [{ gototrackDetector }, { syncBackgroundPromptMonitorConfig }] =
-      await Promise.all([
-        import("./detectorInstance"),
-        import("./syncBackgroundPromptMonitorConfig"),
-      ]);
-    await syncBackgroundPromptMonitorConfig(gototrackDetector, enabled);
-  })().catch(() => {
-    // Best-effort: foreground re-sync remains the fallback.
-  });
+async function defaultSyncMonitor(
+  enabled: boolean,
+  expectedSessionIdentity: MobileSessionIdentity,
+  onOwnedConfigApplied?: () => Promise<void>,
+): Promise<void> {
+  const [{ gototrackDetector }, { syncBackgroundPromptMonitorConfig }] =
+    await Promise.all([
+      import("./detectorInstance"),
+      import("./syncBackgroundPromptMonitorConfig"),
+    ]);
+  await syncBackgroundPromptMonitorConfig(
+    gototrackDetector,
+    enabled,
+    [],
+    expectedSessionIdentity,
+    onOwnedConfigApplied,
+  );
+}
+
+let backgroundPromptPreferenceMutationTail: Promise<void> = Promise.resolve();
+
+function persistLiveBackgroundPromptPreference(
+  enabled: boolean,
+  expectedSessionIdentity: MobileSessionIdentity,
+): Promise<void> {
+  const run = async () => {
+    try {
+      // The sync helper validates the owner immediately before/after both the
+      // native config and this storage write. Keeping them inside one guarded
+      // operation removes the A-native/B-preference gap between two awaits.
+      await defaultSyncMonitor(enabled, expectedSessionIdentity, () =>
+        writeBackgroundPromptsEnabled(enabled),
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "SESSION_CHANGED") {
+        // Global preference is fail-closed on account replacement. The queue
+        // makes a legitimate B update (if waiting) the final writer.
+        await writeBackgroundPromptsEnabled(false);
+      }
+      throw error;
+    }
+  };
+
+  const result = backgroundPromptPreferenceMutationTail.then(run, run);
+  backgroundPromptPreferenceMutationTail = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
 }
 
 /**
@@ -109,11 +151,18 @@ export function useGoGoTrackSettings(
 ) {
   const env = useMemo(() => getMobileEnv(), []);
   const session = useMobileSessionSnapshot();
+  const accessToken =
+    typeof session?.access_token === "string" ? session.access_token : null;
+  const accountId = typeof session?._id === "string" ? session._id : null;
+  const requestIdentity = useMemo(
+    () => resolveMobileSessionIdentity(session),
+    [accessToken, accountId],
+  );
   const liveApi = useGoGoTrackApi();
   const api = apiOverride === undefined ? liveApi : apiOverride;
   const queryClient = useQueryClient();
   const onPersistError = options?.onPersistError;
-  const syncMonitor = options?.syncMonitor ?? defaultSyncMonitor;
+  const overrideSyncMonitor = options?.syncMonitor;
   const offlineSettings = useSyncExternalStore(
     subscribeOfflineSettings,
     getOfflineSettingsSnapshot,
@@ -202,10 +251,15 @@ export function useGoGoTrackSettings(
       const backgroundPromptsTouched =
         partial.backgroundPromptsEnabled !== undefined;
       const nextBackgroundPrompts = optimistic.backgroundPromptsEnabled;
+      const deferLiveBackgroundSideEffects =
+        backgroundPromptsTouched &&
+        apiOverride === undefined &&
+        Boolean(api) &&
+        requestIdentity !== null;
 
-      if (backgroundPromptsTouched) {
+      if (backgroundPromptsTouched && !deferLiveBackgroundSideEffects) {
         void writeBackgroundPromptsEnabled(nextBackgroundPrompts);
-        syncMonitor(nextBackgroundPrompts);
+        overrideSyncMonitor?.(nextBackgroundPrompts);
       }
 
       // Phase B telemetry — the true→false transition on `enabled` is the
@@ -237,20 +291,47 @@ export function useGoGoTrackSettings(
         payload.enabled = true;
       }
 
-      void api.updateSettings(payload).catch(() => {
-        queryClient.setQueryData(queryKey, previous);
-        if (backgroundPromptsTouched) {
-          void writeBackgroundPromptsEnabled(previous.backgroundPromptsEnabled);
-          syncMonitor(previous.backgroundPromptsEnabled);
-        }
-        // Fire one persist-error per touched field so consumers keep
-        // their per-field UI (e.g. red-toast on the exact toggle).
-        for (const field of touched) {
-          onPersistError?.(field);
-        }
-      });
+      void api
+        .updateSettings(payload)
+        .then(() => {
+          if (
+            deferLiveBackgroundSideEffects &&
+            backgroundPromptsTouched &&
+            requestIdentity
+          ) {
+            void persistLiveBackgroundPromptPreference(
+              nextBackgroundPrompts,
+              requestIdentity,
+            ).catch(() => {
+              // The pinned server write succeeded, but a later account switch
+              // owns local/native state now. The preference helper fails closed.
+            });
+          }
+        })
+        .catch(() => {
+          queryClient.setQueryData(queryKey, previous);
+          if (backgroundPromptsTouched && !deferLiveBackgroundSideEffects) {
+            void writeBackgroundPromptsEnabled(
+              previous.backgroundPromptsEnabled,
+            );
+            overrideSyncMonitor?.(previous.backgroundPromptsEnabled);
+          }
+          // Fire one persist-error per touched field so consumers keep
+          // their per-field UI (e.g. red-toast on the exact toggle).
+          for (const field of touched) {
+            onPersistError?.(field);
+          }
+        });
     },
-    [api, onPersistError, queryClient, queryKey, syncMonitor],
+    [
+      api,
+      apiOverride,
+      onPersistError,
+      overrideSyncMonitor,
+      queryClient,
+      queryKey,
+      requestIdentity,
+    ],
   );
 
   const setField = useCallback(

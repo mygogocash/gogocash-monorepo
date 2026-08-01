@@ -12,8 +12,12 @@ function readMobileFile(relativePath: string) {
 
 describe("Account resource state parity", () => {
   it("account_resource_contract__given_backend_mode__then_priority_routes_have_backend_endpoints", () => {
-    const endpointsFile = readMobileFile("src/account/customerAccountResourceEndpoints.ts");
-    const resourceFile = readMobileFile("src/account/customerAccountResource.ts");
+    const endpointsFile = readMobileFile(
+      "src/account/customerAccountResourceEndpoints.ts",
+    );
+    const resourceFile = readMobileFile(
+      "src/account/customerAccountResource.ts",
+    );
 
     for (const endpoint of [
       "/user/profile",
@@ -34,7 +38,9 @@ describe("Account resource state parity", () => {
   });
 
   it("account_resource_states__given_loading_empty_error_offline__then_shared_route_state_renders", () => {
-    const stateFile = readMobileFile("src/account/CustomerAccountResourceState.tsx");
+    const stateFile = readMobileFile(
+      "src/account/CustomerAccountResourceState.tsx",
+    );
 
     expect(stateFile).toContain("CustomerRouteState");
     expect(stateFile).toContain('variant="loading"');
@@ -42,6 +48,33 @@ describe("Account resource state parity", () => {
     expect(stateFile).toContain('variant="error"');
     expect(stateFile).toContain('variant="offline"');
     expect(stateFile).toContain("Try again");
+  });
+
+  it("auth-scoped identity hydration stays loading while globally disabled mode stays disabled", () => {
+    const resourceFile = readMobileFile(
+      "src/account/customerAccountResource.ts",
+    );
+    const disabledStart = resourceFile.indexOf(
+      'if (env.accountDataSource === "disabled")',
+    );
+    const identityStart = resourceFile.indexOf(
+      "isAuthScoped &&",
+      disabledStart,
+    );
+    const nextBranch = resourceFile.indexOf("if (!shouldFetch)", identityStart);
+
+    expect(disabledStart).toBeGreaterThan(-1);
+    expect(identityStart).toBeGreaterThan(disabledStart);
+    expect(nextBranch).toBeGreaterThan(identityStart);
+    expect(resourceFile.slice(disabledStart, identityStart)).toContain(
+      'status: "disabled"',
+    );
+    expect(resourceFile.slice(disabledStart, identityStart)).not.toContain(
+      'status: "loading"',
+    );
+    expect(resourceFile.slice(identityStart, nextBranch)).toContain(
+      'status: "loading"',
+    );
   });
 
   it("account_routes__given_fixture_backed_priority_flows__then_backend_state_gates_are_wired", () => {
@@ -57,8 +90,12 @@ describe("Account resource state parity", () => {
     for (const file of routeFiles) {
       const source = readMobileFile(file);
 
-      expect(source, `${file} missing resource hook`).toContain("useCustomerAccountResource");
-      expect(source, `${file} missing route-state gate`).toContain("CustomerAccountResourceState");
+      expect(source, `${file} missing resource hook`).toContain(
+        "useCustomerAccountResource",
+      );
+      expect(source, `${file} missing route-state gate`).toContain(
+        "CustomerAccountResourceState",
+      );
     }
   });
 });

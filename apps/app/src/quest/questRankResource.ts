@@ -1,8 +1,14 @@
 import { useEffect, useMemo, useRef } from "react";
 import { useQuery } from "@tanstack/react-query";
 
+import type { MobileApiRequestOptions } from "@mobile/api/client";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
-import type { MobileSession } from "@mobile/auth/session";
+import {
+  resolveMobileSessionAccountScope,
+  resolveMobileSessionIdentity,
+  type MobileSession,
+  type MobileSessionIdentity,
+} from "@mobile/auth/session";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
@@ -79,7 +85,7 @@ export function questLiveResumeRefetchAllowed(
 }
 
 type QuestBaseClient = {
-  get(path: string): Promise<unknown>;
+  get(path: string, requestOptions?: MobileApiRequestOptions): Promise<unknown>;
 };
 
 export type QuestResourceStatus =
@@ -170,43 +176,7 @@ export function questLiveRankQueryKey(
 export function resolveQuestSessionScope(
   session: MobileSession | null | undefined,
 ): string | null {
-  if (typeof session?._id === "string" && session._id.trim()) {
-    return session._id.trim();
-  }
-  if (
-    typeof session?.access_token === "string" &&
-    session.access_token.trim()
-  ) {
-    const payload = session.access_token.split(".")[1];
-    if (payload && typeof globalThis.atob === "function") {
-      try {
-        const base64 = payload.replaceAll("-", "+").replaceAll("_", "/");
-        const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
-        const claims = JSON.parse(globalThis.atob(padded)) as Record<
-          string,
-          unknown
-        >;
-        for (const claim of [
-          claims.sub,
-          claims.userId,
-          claims.user_id,
-          claims._id,
-        ]) {
-          if (typeof claim === "string" && claim.trim()) {
-            // This unverified claim is only a local cache namespace. The API
-            // still authenticates the bearer token and owns authorization.
-            return `jwt-sub:${claim.trim()}`;
-          }
-        }
-      } catch {
-        // A malformed or opaque token cannot safely identify a private cache.
-      }
-    }
-  }
-  // Fail closed when no non-secret identity can be derived. The raw bearer
-  // token must never enter React Query keys because cache/devtools metadata
-  // can be inspected or serialized.
-  return null;
+  return resolveMobileSessionAccountScope(session);
 }
 
 export async function fetchQuestWindowPayload(
@@ -225,15 +195,21 @@ export async function fetchQuestLeaderboardPayload(
 export async function fetchMyQuestRankPayload(
   client: QuestBaseClient,
   window: QuestWindow,
+  requestIdentity: MobileSessionIdentity,
 ): Promise<unknown> {
-  return client.get(questMyRankPath(window));
+  return client.get(questMyRankPath(window), {
+    expectedSessionIdentity: requestIdentity,
+  });
 }
 
 export async function fetchQuestLiveRankPayload(
   client: QuestBaseClient,
   window: QuestWindow,
+  requestIdentity: MobileSessionIdentity,
 ): Promise<unknown> {
-  return client.get(questLiveRankPath(window));
+  return client.get(questLiveRankPath(window), {
+    expectedSessionIdentity: requestIdentity,
+  });
 }
 
 export function questMyPointSumPath(): string {
@@ -242,8 +218,11 @@ export function questMyPointSumPath(): string {
 
 export async function fetchMyQuestPointSumPayload(
   client: QuestBaseClient,
+  requestIdentity: MobileSessionIdentity,
 ): Promise<unknown> {
-  return client.get(questMyPointSumPath());
+  return client.get(questMyPointSumPath(), {
+    expectedSessionIdentity: requestIdentity,
+  });
 }
 
 export type QuestWindowResult = {
@@ -292,6 +271,10 @@ export function useQuestLeaderboard(
   const auth = useAuthGuardSession();
   const session = useMobileSessionSnapshot();
   const sessionScope = resolveQuestSessionScope(session);
+  const requestIdentity = useMemo(
+    () => resolveMobileSessionIdentity(session),
+    [session?._id, session?.access_token],
+  );
   const liveInterval = questLiveRefetchInterval(
     options.scoring,
     Boolean(options.active),
@@ -300,11 +283,18 @@ export function useQuestLeaderboard(
     questLiveRefetchInterval(options.scoring, true),
   );
   const waitingForAuthenticatedSession =
-    liveBundlePolicy && auth.ready && auth.isAuthed && sessionScope === null;
+    liveBundlePolicy &&
+    auth.ready &&
+    auth.isAuthed &&
+    (sessionScope === null || requestIdentity === null);
   const invalidAuthenticatedSession =
     waitingForAuthenticatedSession && session !== null;
   const useLiveBundle =
-    liveBundlePolicy && auth.ready && auth.isAuthed && sessionScope !== null;
+    liveBundlePolicy &&
+    auth.ready &&
+    auth.isAuthed &&
+    sessionScope !== null &&
+    requestIdentity !== null;
   const query = useQuery<unknown, Error>({
     enabled:
       backend &&
@@ -315,7 +305,11 @@ export function useQuestLeaderboard(
       const client = await getSharedMobileApiClient(env.apiUrl);
       if (!client) throw new Error("Quest session store is unavailable.");
       return useLiveBundle
-        ? fetchQuestLiveRankPayload(client, window as QuestWindow)
+        ? fetchQuestLiveRankPayload(
+            client,
+            window as QuestWindow,
+            requestIdentity!,
+          )
         : fetchQuestLeaderboardPayload(client, window as QuestWindow);
     },
     queryKey: useLiveBundle
@@ -406,15 +400,25 @@ export function useMyQuestRank(
   const auth = useAuthGuardSession();
   const session = useMobileSessionSnapshot();
   const sessionScope = resolveQuestSessionScope(session);
+  const requestIdentity = useMemo(
+    () => resolveMobileSessionIdentity(session),
+    [session?._id, session?.access_token],
+  );
   const liveBundlePolicy = Boolean(
     questLiveRefetchInterval(options.scoring, true),
   );
   const waitingForAuthenticatedSession =
-    auth.ready && auth.isAuthed && sessionScope === null;
+    auth.ready &&
+    auth.isAuthed &&
+    (sessionScope === null || requestIdentity === null);
   const invalidAuthenticatedSession =
     waitingForAuthenticatedSession && session !== null;
   const useLiveBundle =
-    liveBundlePolicy && auth.ready && auth.isAuthed && sessionScope !== null;
+    liveBundlePolicy &&
+    auth.ready &&
+    auth.isAuthed &&
+    sessionScope !== null &&
+    requestIdentity !== null;
   const query = useQuery<unknown, Error>({
     enabled:
       backend &&
@@ -426,8 +430,16 @@ export function useMyQuestRank(
       const client = await getSharedMobileApiClient(env.apiUrl);
       if (!client) throw new Error("Quest session store is unavailable.");
       return useLiveBundle
-        ? fetchQuestLiveRankPayload(client, window as QuestWindow)
-        : fetchMyQuestRankPayload(client, window as QuestWindow);
+        ? fetchQuestLiveRankPayload(
+            client,
+            window as QuestWindow,
+            requestIdentity!,
+          )
+        : fetchMyQuestRankPayload(
+            client,
+            window as QuestWindow,
+            requestIdentity!,
+          );
     },
     queryKey: useLiveBundle
       ? questLiveRankQueryKey(
@@ -549,8 +561,14 @@ export function useMyQuestPointSumMonths(): MyQuestPointSumResult {
   const auth = useAuthGuardSession();
   const session = useMobileSessionSnapshot();
   const sessionScope = resolveQuestSessionScope(session);
+  const requestIdentity = useMemo(
+    () => resolveMobileSessionIdentity(session),
+    [session?._id, session?.access_token],
+  );
   const waitingForAuthenticatedSession =
-    auth.ready && auth.isAuthed && sessionScope === null;
+    auth.ready &&
+    auth.isAuthed &&
+    (sessionScope === null || requestIdentity === null);
   const invalidAuthenticatedSession =
     waitingForAuthenticatedSession && session !== null;
   const query = useQuery<unknown, Error>({
@@ -559,7 +577,7 @@ export function useMyQuestPointSumMonths(): MyQuestPointSumResult {
     queryFn: async () => {
       const client = await getSharedMobileApiClient(env.apiUrl);
       if (!client) throw new Error("Quest session store is unavailable.");
-      return fetchMyQuestPointSumPayload(client);
+      return fetchMyQuestPointSumPayload(client, requestIdentity!);
     },
     queryKey: [
       "quest-my-point-sum",

@@ -3,33 +3,80 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { trackLogout } from "@mobile/analytics/events";
-import { clearMobileAppSession } from "@mobile/auth/session";
+import {
+  clearMobileAppSession,
+  didClearAuthoritativeMobileSession,
+} from "@mobile/auth/session";
+import { useToast } from "@mobile/hooks/useToast";
+import { useCopy } from "@mobile/i18n/useCopy";
+import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import { haptics } from "@mobile/lib/haptics";
-import { resetObservabilityIdentity } from "@mobile/observability/client";
+import {
+  captureHandledException,
+  resetObservabilityIdentity,
+} from "@mobile/observability/client";
 
 /**
  * Shared logout for the mobile profile hub and the desktop profile sidebar.
  * Tears down the secure session, the React Query cache, and the observability
  * identity, then returns to `/login`. Extracted so both surfaces stay DRY.
  */
-export function useMobileLogout(): { logout: () => Promise<void>; pending: boolean } {
+export type MobileLogoutOptions = {
+  /** Atomically refuse teardown when a newer credential owns the session. */
+  expectedAccessToken?: string;
+};
+
+export function useMobileLogout(): {
+  logout: (options?: MobileLogoutOptions) => Promise<void>;
+  pending: boolean;
+} {
   const queryClient = useQueryClient();
   const router = useRouter();
+  const toast = useToast();
+  const tc = useCopy();
   const [pending, setPending] = useState(false);
 
-  const logout = async () => {
+  const logout = async (options: MobileLogoutOptions = {}) => {
     setPending(true);
     try {
-      // Emit before teardown so the event still carries identity when adapters flush.
-      trackLogout(null, { trigger: "user" });
-      // Success haptic acknowledges the destructive action before the session is
-      // torn down (fire-and-forget; no-op on web).
-      void haptics.success();
       // clearMobileAppSession is the DRY chokepoint for every logout path — it
       // clears the secure/web session stores, signs out the Firebase client
       // (F5) AND disables the native GoGoTrack background monitor (F5b). No
       // per-caller teardown is needed here.
-      await clearMobileAppSession();
+      try {
+        const sessionCleared = options.expectedAccessToken
+          ? await clearMobileAppSession({
+              expectedAccessToken: options.expectedAccessToken,
+            })
+          : await clearMobileAppSession();
+        if (sessionCleared === false) {
+          return;
+        }
+      } catch (error) {
+        captureHandledException(error, {
+          feature: "auth-logout",
+          step: "session-clear",
+        });
+        toast.show(tc(toastErrorMessages.requestFailed));
+        if (!didClearAuthoritativeMobileSession(error)) {
+          return;
+        }
+
+        // The backend JWT is gone, so complete local privacy cleanup and leave
+        // protected screens. Suppress success telemetry/haptics because a
+        // provider or background credential still needs operator diagnosis.
+        queryClient.clear();
+        resetObservabilityIdentity();
+        router.replace("/login" as never);
+        return;
+      }
+
+      // A logout event and success haptic must describe a completed session
+      // clear. The observability identity is still available until the reset
+      // below, so the successful event remains attributable without producing
+      // false-success telemetry when SecureStore refuses deletion.
+      trackLogout(null, { trigger: "user" });
+      void haptics.success();
       queryClient.clear();
       resetObservabilityIdentity();
       router.replace("/login" as never);

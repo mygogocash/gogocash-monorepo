@@ -28,10 +28,9 @@ vi.mock("@mobile/lib/haptics", () => ({
 // useLocalSearchParams per test to choose the success vs expired path.
 const searchParams: { current: Record<string, string> } = { current: {} };
 vi.mock("expo-router", async () => {
-  const actual =
-    await vi.importActual<typeof import("../test-support/expoRouterStub")>(
-      "../test-support/expoRouterStub"
-    );
+  const actual = await vi.importActual<
+    typeof import("../test-support/expoRouterStub")
+  >("../test-support/expoRouterStub");
   return {
     ...actual,
     useLocalSearchParams: () => searchParams.current,
@@ -42,12 +41,15 @@ vi.mock("expo-router", async () => {
 // reaches setState("success") without depending on expo-secure-store under
 // happy-dom. The screen imports these from @mobile/auth/session.
 vi.mock("@mobile/auth/session", () => ({
-  persistMobileSession: vi.fn(() => Promise.resolve()),
+  persistMobileSessionIfEmpty: vi.fn(() => Promise.resolve(true)),
+  runMobileAuthTransition: (operation: (lease: { id: symbol }) => unknown) =>
+    operation({ id: Symbol("test-mobile-auth") }),
 }));
 
 import { CustomerAuthCallbackScreen } from "@mobile/screens/CustomerAuthCallbackScreen";
 
 beforeEach(() => {
+  vi.stubEnv("EXPO_PUBLIC_ENABLE_DEV_RAW_AUTH_CALLBACK", "1");
   hapticsSuccess.mockClear();
   hapticsError.mockClear();
   searchParams.current = {};
@@ -55,11 +57,14 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.clearAllMocks();
+  vi.unstubAllEnvs();
 });
 
 describe("CustomerAuthCallbackScreen (render)", () => {
   it("mounts without throwing on the pending/expired path", () => {
-    expect(() => render(createElement(CustomerAuthCallbackScreen))).not.toThrow();
+    expect(() =>
+      render(createElement(CustomerAuthCallbackScreen)),
+    ).not.toThrow();
   });
 
   it("fires haptics.success exactly once when it reaches the signed-in state", async () => {

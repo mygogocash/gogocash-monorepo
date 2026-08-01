@@ -1,3 +1,5 @@
+import { runAuthProviderLifecycle } from "@mobile/auth/authProviderLifecycle";
+
 /**
  * Native Facebook/Apple sign-in via Firebase's hosted generic OAuth flow.
  *
@@ -42,7 +44,13 @@ export function isNativeOAuthProviderEnabled(
     .includes(provider);
 }
 
-export async function signInWithNativeOAuth(
+export function signInWithNativeOAuth(
+  provider: NativeOAuthProviderId,
+): Promise<{ idToken: string }> {
+  return runAuthProviderLifecycle(() => signInWithNativeOAuthOnce(provider));
+}
+
+async function signInWithNativeOAuthOnce(
   provider: NativeOAuthProviderId,
 ): Promise<{ idToken: string }> {
   if (!isNativeOAuthProviderEnabled(provider)) {

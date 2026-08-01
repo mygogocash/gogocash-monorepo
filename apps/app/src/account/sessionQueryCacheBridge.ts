@@ -19,11 +19,15 @@ export function createSessionQueryCacheBridge({
   return subscribe(() => {
     clearFirebaseIdTokenCache();
     queryClient.removeQueries({ queryKey: ["customer-account-resource"] });
+    queryClient.removeQueries({ queryKey: ["user-rating"] });
     queryClient.removeQueries({ queryKey: ["payout-methods"] });
+    queryClient.removeQueries({ queryKey: ["missing-orders"] });
+    queryClient.removeQueries({ queryKey: ["linkedMyCashbackAccounts"] });
     queryClient.removeQueries({ queryKey: ["gototrack-settings"] });
     queryClient.removeQueries({ queryKey: ["gototrack-merchants"] });
     queryClient.removeQueries({ queryKey: ["quest-live-rank"] });
     queryClient.removeQueries({ queryKey: ["quest-my-rank"] });
     queryClient.removeQueries({ queryKey: ["quest-my-point-sum"] });
+    queryClient.removeQueries({ queryKey: ["quest-task-progress"] });
   });
 }

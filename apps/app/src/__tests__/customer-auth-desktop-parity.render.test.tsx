@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("expo-localization", () => ({
@@ -8,7 +8,12 @@ vi.mock("expo-localization", () => ({
 
 vi.mock("expo-router", () => ({
   Link: ({ children }: { children: ReactNode }) => children,
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn(), navigate: vi.fn() }),
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    back: vi.fn(),
+    navigate: vi.fn(),
+  }),
   usePathname: () => "/login",
   useLocalSearchParams: () => ({}),
 }));
@@ -35,16 +40,18 @@ describe("CustomerAuthScreen — login/register link and social stubs", () => {
     expect(screen.getByText("Already have an account")).toBeTruthy();
   });
 
-  it("given a social provider button inside ToastProvider > then tapping it shows Coming soon", async () => {
+  it("given live Google auth inside ToastProvider > then both consent gates make it actionable", () => {
     renderAuth("login", true);
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "I have read and understand" }),
+    );
     fireEvent.click(
       screen.getByRole("checkbox", {
         name: "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.",
       }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Google" }));
-    await waitFor(() => {
-      expect(screen.getByText("Coming soon")).toBeTruthy();
-    });
+    const google = screen.getByRole("button", { name: "Google" });
+    expect(google.getAttribute("aria-disabled")).not.toBe("true");
+    expect(screen.queryByText("Coming soon")).toBeNull();
   });
 });

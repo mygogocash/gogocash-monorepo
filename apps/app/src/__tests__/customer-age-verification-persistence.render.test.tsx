@@ -20,6 +20,18 @@ vi.mock("@mobile/account/ageVerificationResource", () => ({
   persistVerifiedBirthdate: vi.fn(),
 }));
 
+const AGE_TEST_IDENTITY = {
+  accessToken: "age-user-token",
+  accountId: "age-user",
+} as const;
+
+vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
+  useMobileSessionSnapshot: () => ({
+    _id: AGE_TEST_IDENTITY.accountId,
+    access_token: AGE_TEST_IDENTITY.accessToken,
+  }),
+}));
+
 vi.mock("@mobile/config/env", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@mobile/config/env")>();
   return { ...actual, getMobileEnv: vi.fn(actual.getMobileEnv) };
@@ -36,7 +48,10 @@ const BACKEND_ENV = {
   sentryDsn: "",
 };
 
-function mockStored(state: { isLoading?: boolean; verifiedBirthdate?: string | null }): void {
+function mockStored(state: {
+  isLoading?: boolean;
+  verifiedBirthdate?: string | null;
+}): void {
   vi.mocked(useStoredAgeVerification).mockReturnValue({
     isLoading: state.isLoading ?? false,
     verifiedBirthdate: state.verifiedBirthdate ?? null,
@@ -59,7 +74,9 @@ describe("CustomerAgeVerificationScreen (persisted verification)", () => {
     render(createElement(CustomerAgeVerificationScreen));
 
     expect(
-      screen.getByText("Your age is already verified. You will not be asked again."),
+      screen.getByText(
+        "Your age is already verified. You will not be asked again.",
+      ),
     ).toBeTruthy();
     // The stored date is shown back to the user, read-only.
     const input = screen.getByLabelText("Birth date") as HTMLInputElement;
@@ -84,7 +101,9 @@ describe("CustomerAgeVerificationScreen (persisted verification)", () => {
 
     expect(screen.getByText("Verify")).toBeTruthy();
     fireEvent.click(screen.getByText("Verify"));
-    expect(screen.getByText("Please enter your birth date, then tap Verify.")).toBeTruthy();
+    expect(
+      screen.getByText("Please enter your birth date, then tap Verify."),
+    ).toBeTruthy();
   });
 
   it("given a valid birth date in backend mode > then persists the ISO birthdate", async () => {
@@ -96,14 +115,22 @@ describe("CustomerAgeVerificationScreen (persisted verification)", () => {
     fireEvent.click(screen.getByText("Verify"));
 
     await waitFor(() =>
-      expect(persistVerifiedBirthdate).toHaveBeenCalledWith("https://api.test", "1990-01-01"),
+      expect(persistVerifiedBirthdate).toHaveBeenCalledWith(
+        "https://api.test",
+        "1990-01-01",
+        AGE_TEST_IDENTITY,
+      ),
     );
     // Both the button label and the status line read "Verification complete" once the save lands.
-    expect((await screen.findAllByText("Verification complete")).length).toBe(2);
+    expect((await screen.findAllByText("Verification complete")).length).toBe(
+      2,
+    );
   });
 
   it("given the save fails > then tells the user and leaves them able to retry", async () => {
-    vi.mocked(persistVerifiedBirthdate).mockRejectedValue(new Error("network down"));
+    vi.mocked(persistVerifiedBirthdate).mockRejectedValue(
+      new Error("network down"),
+    );
     render(createElement(CustomerAgeVerificationScreen));
 
     fireEvent.change(screen.getByLabelText("Birth date"), {
@@ -112,7 +139,9 @@ describe("CustomerAgeVerificationScreen (persisted verification)", () => {
     fireEvent.click(screen.getByText("Verify"));
 
     expect(
-      await screen.findByText("We could not save your verification. Please try again."),
+      await screen.findByText(
+        "We could not save your verification. Please try again.",
+      ),
     ).toBeTruthy();
     // Never claim success on a failed write: the control stays actionable.
     expect(screen.getByText("Verify")).toBeTruthy();

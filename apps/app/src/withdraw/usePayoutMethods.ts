@@ -2,6 +2,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo } from "react";
 
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
+import {
+  resolveMobileSessionIdentity,
+  type MobileSessionIdentity,
+} from "@mobile/auth/session";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
@@ -34,12 +38,15 @@ export type UsePayoutMethodsResult = {
   status: PayoutMethodsStatus;
 };
 
-async function fetchPayoutMethods(apiUrl: string): Promise<PayoutMethod[]> {
+async function fetchPayoutMethods(
+  apiUrl: string,
+  requestIdentity: MobileSessionIdentity,
+): Promise<PayoutMethod[]> {
   const client = await getSharedMobileApiClient(apiUrl);
   if (!client) {
     throw new Error("No mobile session store is available.");
   }
-  const withdrawApi = createWithdrawApi(client);
+  const withdrawApi = createWithdrawApi(client, requestIdentity);
   const records = unwrapWithdrawMethodRecords(await withdrawApi.listMethods());
   return records.map(mapWithdrawMethodRecordToPayoutMethod);
 }
@@ -48,11 +55,19 @@ export function usePayoutMethods(): UsePayoutMethodsResult {
   const env = useMemo(() => getMobileEnv(), []);
   const session = useMobileSessionSnapshot();
   const queryClient = useQueryClient();
+  const requestIdentity = useMemo(
+    () => resolveMobileSessionIdentity(session),
+    [session?._id, session?.access_token],
+  );
   const sessionScope = resolvePayoutMethodsSessionScope(session);
   const queryKey = resolvePayoutMethodsQueryKey(env.apiUrl ?? "", sessionScope);
   const isAuthed = hasUsableMobileSessionToken(session, env.accountDataSource);
   const useBackend =
-    env.accountDataSource === "backend" && Boolean(env.apiUrl) && isAuthed;
+    env.accountDataSource === "backend" &&
+    Boolean(env.apiUrl) &&
+    isAuthed &&
+    Boolean(requestIdentity) &&
+    sessionScope !== "anon";
 
   const useFixtures =
     env.accountDataSource === "fixtures" || env.accountDataSource === "disabled";
@@ -60,7 +75,7 @@ export function usePayoutMethods(): UsePayoutMethodsResult {
   const query = useQuery({
     queryKey,
     enabled: useBackend,
-    queryFn: () => fetchPayoutMethods(env.apiUrl!),
+    queryFn: () => fetchPayoutMethods(env.apiUrl!, requestIdentity!),
     initialData: useFixtures ? buildFixturePayoutMethods() : undefined,
     staleTime: 60_000,
   });
@@ -81,10 +96,14 @@ export function usePayoutMethods(): UsePayoutMethodsResult {
         queryClient.getQueryData<PayoutMethod[]>(queryKey) ??
         (useBackend ? [] : buildFixturePayoutMethods());
 
-      if (!useBackend) {
+      if (useFixtures) {
         const { methods: nextMethods, saved } = mergePayoutMethodSave(current, draft, existingId);
         queryClient.setQueryData(queryKey, nextMethods);
         return saved;
+      }
+
+      if (!useBackend || !requestIdentity) {
+        throw new Error("The signed-in account changed before saving the payout method.");
       }
 
       // Nest /withdraw/methods only accepts digit account numbers. MiniPay
@@ -104,7 +123,7 @@ export function usePayoutMethods(): UsePayoutMethodsResult {
       if (!client) {
         throw new Error("No mobile session store is available.");
       }
-      const withdrawApi = createWithdrawApi(client);
+      const withdrawApi = createWithdrawApi(client, requestIdentity);
       const payload = {
         account_name: draft.accountName.trim(),
         account_no: parseAccountNumberForApi(draft.accountNo),

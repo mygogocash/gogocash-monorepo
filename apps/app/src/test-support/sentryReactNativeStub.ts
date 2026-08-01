@@ -1,4 +1,4 @@
-// Test stub for @sentry/react-native used ONLY by the render-test config. The real
+// Test stub for @sentry/react-native used by the unit and render-test configs. The real
 // package statically imports the Flow-typed `react-native` package, which the render
 // harness aliases to react-native-web for app code — but @sentry/react-native is an
 // externalized dependency, so Node (not Vite) resolves its internal `react-native`

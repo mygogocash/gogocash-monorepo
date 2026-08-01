@@ -168,7 +168,7 @@ describe("firebasePhoneAuth > sendPhoneOtp", () => {
     expect(document.querySelector(".grecaptcha-badge")).toBeNull();
   });
 
-  it("given overlapping sends > then each owner clears only its inline verifier", async () => {
+  it("given overlapping sends > serializes provider state and clears each owned verifier", async () => {
     let resolveFirst!: (value: { confirm: ReturnType<typeof vi.fn> }) => void;
     let resolveSecond!: (value: { confirm: ReturnType<typeof vi.fn> }) => void;
     const firstResult = new Promise<{ confirm: ReturnType<typeof vi.fn> }>(
@@ -190,31 +190,45 @@ describe("firebasePhoneAuth > sendPhoneOtp", () => {
     const firstSend = sendPhoneOtp("+66812345678", undefined, firstOwner);
     const secondSend = sendPhoneOtp("+66812345678", undefined, secondOwner);
 
-    expect(
-      document.querySelectorAll('.grecaptcha-badge[data-style="inline"]'),
-    ).toHaveLength(2);
-    clearPhoneOtpRecaptcha(firstOwner);
-    expect(
-      document.querySelectorAll('.grecaptcha-badge[data-style="inline"]'),
-    ).toHaveLength(1);
-    expect(recaptchaVerifierClear).toHaveBeenCalledTimes(1);
+    try {
+      await vi.waitFor(() => {
+        expect(signInWithPhoneNumber).toHaveBeenCalledTimes(1);
+      });
+      expect(
+        document.querySelectorAll('.grecaptcha-badge[data-style="inline"]'),
+      ).toHaveLength(1);
+      clearPhoneOtpRecaptcha(firstOwner);
+      expect(
+        document.querySelectorAll('.grecaptcha-badge[data-style="inline"]'),
+      ).toHaveLength(0);
+      expect(recaptchaVerifierClear).toHaveBeenCalledTimes(1);
 
-    resolveFirst({ confirm: vi.fn() });
-    await firstSend;
-    expect(
-      document.querySelectorAll('.grecaptcha-badge[data-style="inline"]'),
-    ).toHaveLength(1);
+      resolveFirst({ confirm: vi.fn() });
+      await firstSend;
+      await vi.waitFor(() => {
+        expect(signInWithPhoneNumber).toHaveBeenCalledTimes(2);
+      });
+      expect(
+        document.querySelectorAll('.grecaptcha-badge[data-style="inline"]'),
+      ).toHaveLength(1);
 
-    resolveSecond({ confirm: vi.fn() });
-    await secondSend;
-    expect(
-      document.querySelectorAll('.grecaptcha-badge[data-style="inline"]'),
-    ).toHaveLength(0);
-    expect(recaptchaVerifierClear).toHaveBeenCalledTimes(2);
+      resolveSecond({ confirm: vi.fn() });
+      await secondSend;
+      expect(
+        document.querySelectorAll('.grecaptcha-badge[data-style="inline"]'),
+      ).toHaveLength(0);
+      expect(recaptchaVerifierClear).toHaveBeenCalledTimes(2);
+    } finally {
+      resolveFirst({ confirm: vi.fn() });
+      resolveSecond({ confirm: vi.fn() });
+      await Promise.allSettled([firstSend, secondSend]);
+    }
   });
 
   it("given an unrelated CAPTCHA mounts during a phone send > then phone cleanup preserves it", async () => {
-    let resolveSend!: (value: { confirm: ReturnType<typeof vi.fn> }) => void;
+    let resolveSend: (value: {
+      confirm: ReturnType<typeof vi.fn>;
+    }) => void = () => {};
     signInWithPhoneNumber.mockImplementationOnce(
       () =>
         new Promise<{ confirm: ReturnType<typeof vi.fn> }>((resolve) => {
@@ -222,19 +236,27 @@ describe("firebasePhoneAuth > sendPhoneOtp", () => {
         }),
     );
     const send = sendPhoneOtp("+66812345678");
-    const unrelatedRoot = document.createElement("div");
-    unrelatedRoot.dataset.owner = "unrelated-firebase-flow";
-    const unrelatedBadge = appendFirebaseShapedBadge(unrelatedRoot);
-    const unrelatedForm = document.createElement("form");
-    unrelatedRoot.appendChild(unrelatedForm);
-    document.body.appendChild(unrelatedRoot);
+    try {
+      await vi.waitFor(() => {
+        expect(signInWithPhoneNumber).toHaveBeenCalledTimes(1);
+      });
+      const unrelatedRoot = document.createElement("div");
+      unrelatedRoot.dataset.owner = "unrelated-firebase-flow";
+      const unrelatedBadge = appendFirebaseShapedBadge(unrelatedRoot);
+      const unrelatedForm = document.createElement("form");
+      unrelatedRoot.appendChild(unrelatedForm);
+      document.body.appendChild(unrelatedRoot);
 
-    resolveSend({ confirm: vi.fn() });
-    await send;
+      resolveSend({ confirm: vi.fn() });
+      await send;
 
-    expect(document.body.contains(unrelatedRoot)).toBe(true);
-    expect(unrelatedRoot.contains(unrelatedBadge)).toBe(true);
-    expect(unrelatedRoot.contains(unrelatedForm)).toBe(true);
+      expect(document.body.contains(unrelatedRoot)).toBe(true);
+      expect(unrelatedRoot.contains(unrelatedBadge)).toBe(true);
+      expect(unrelatedRoot.contains(unrelatedForm)).toBe(true);
+    } finally {
+      resolveSend({ confirm: vi.fn() });
+      await Promise.allSettled([send]);
+    }
   });
 
   it("given Firebase's separate Enterprise widget is hidden > then phone cleanup leaves it provider-managed", async () => {
@@ -251,7 +273,9 @@ describe("firebasePhoneAuth > sendPhoneOtp", () => {
 
   it("given owner cleanup happens before inline rendering > then delayed content stays detached", async () => {
     recaptchaMockState.mode = "manual";
-    let resolveSend!: (value: { confirm: ReturnType<typeof vi.fn> }) => void;
+    let resolveSend: (value: {
+      confirm: ReturnType<typeof vi.fn>;
+    }) => void = () => {};
     signInWithPhoneNumber.mockImplementationOnce(
       () =>
         new Promise<{ confirm: ReturnType<typeof vi.fn> }>((resolve) => {
@@ -260,17 +284,24 @@ describe("firebasePhoneAuth > sendPhoneOtp", () => {
     );
     const owner = {};
     const send = sendPhoneOtp("+66812345678", undefined, owner);
+    try {
+      await vi.waitFor(() => {
+        expect(signInWithPhoneNumber).toHaveBeenCalledTimes(1);
+      });
+      clearPhoneOtpRecaptcha(owner);
+      runDelayedRecaptchaInjections();
+      expect(
+        document.querySelector('[data-gogocash-recaptcha="phone-otp"]'),
+      ).toBeNull();
+      expect(document.querySelector(".grecaptcha-badge")).toBeNull();
 
-    clearPhoneOtpRecaptcha(owner);
-    runDelayedRecaptchaInjections();
-    expect(
-      document.querySelector('[data-gogocash-recaptcha="phone-otp"]'),
-    ).toBeNull();
-    expect(document.querySelector(".grecaptcha-badge")).toBeNull();
-
-    resolveSend({ confirm: vi.fn() });
-    await send;
-    expect(recaptchaVerifierClear).toHaveBeenCalledTimes(1);
+      resolveSend({ confirm: vi.fn() });
+      await send;
+      expect(recaptchaVerifierClear).toHaveBeenCalledTimes(1);
+    } finally {
+      resolveSend({ confirm: vi.fn() });
+      await Promise.allSettled([send]);
+    }
   });
 
   it("given the verifier constructor fails > then removes its owned container", async () => {
@@ -345,12 +376,15 @@ describe("firebasePhoneAuth > confirmPhoneOtp", () => {
 
   it("given native confirmation with verificationId > then confirms via credential path, not confirm()", async () => {
     platformOS.current = "ios";
-    const confirm = vi.fn().mockRejectedValue(new Error("confirm() must not be used"));
+    const confirm = vi
+      .fn()
+      .mockRejectedValue(new Error("confirm() must not be used"));
     const confirmNativePhoneOtp = vi.fn().mockResolvedValue({
       idToken: "credential-path-token",
     });
     vi.doMock("@mobile/auth/nativePhoneAuth", () => ({
-      confirmNativePhoneOtp: (...args: unknown[]) => confirmNativePhoneOtp(...args),
+      confirmNativePhoneOtp: (...args: unknown[]) =>
+        confirmNativePhoneOtp(...args),
     }));
 
     const { confirmPhoneOtp } = await import("@mobile/auth/firebasePhoneAuth");
@@ -379,7 +413,8 @@ describe("firebasePhoneAuth > confirmPhoneOtp", () => {
     });
     const confirmNativePhoneOtp = vi.fn();
     vi.doMock("@mobile/auth/nativePhoneAuth", () => ({
-      confirmNativePhoneOtp: (...args: unknown[]) => confirmNativePhoneOtp(...args),
+      confirmNativePhoneOtp: (...args: unknown[]) =>
+        confirmNativePhoneOtp(...args),
     }));
 
     const { confirmPhoneOtp } = await import("@mobile/auth/firebasePhoneAuth");

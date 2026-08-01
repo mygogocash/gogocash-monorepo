@@ -28,7 +28,8 @@ import {
 } from "@mobile/account/profileIdentity";
 import { resolveProfileCurrency } from "@mobile/account/resolveProfileWalletAmount";
 import { useProfileWalletAmount } from "@mobile/account/useProfileWalletAmount";
-import { clearMobileAppSession, type MobileSession } from "@mobile/auth/session";
+import type { MobileSession } from "@mobile/auth/session";
+import { useMobileLogout } from "@mobile/auth/useMobileLogout";
 import { webProfileWalletHeroSurface, webProfileWalletSummary } from "@mobile/design/webDesignParity";
 import { profileHubMenuItems } from "@mobile/design/webDesignParity";
 import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
@@ -221,6 +222,7 @@ export function CustomerProfileMenu({
   const { colors } = useTheme();
   const tc = useCopy();
   const { amount: walletAmount } = useProfileWalletAmount();
+  const { logout, pending: logoutPending } = useMobileLogout();
   const summary = deriveSummary(session);
 
   return (
@@ -255,28 +257,25 @@ export function CustomerProfileMenu({
 
       <View style={styles.divider} />
 
-      <Link
-        asChild
-        href={"/" as never}
+      <MotionPressable
+        accessibilityLabel={tc("Log Out")}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: logoutPending }}
+        disabled={logoutPending}
+        pressScale={0.98}
+        style={styles.row}
         onPress={() => {
-          void clearMobileAppSession();
           onNavigate();
+          void logout();
         }}
       >
-        <MotionPressable
-          accessibilityLabel={tc("Log Out")}
-          accessibilityRole="button"
-          pressScale={0.98}
-          style={styles.row}
-        >
-          <LogOutIcon
-            color={colors.primaryDark}
-            size={24}
-            strokeWidth={typography.iconStrokeWidth}
-          />
-          <Text style={styles.rowLabel}>{tc("Log Out")}</Text>
-        </MotionPressable>
-      </Link>
+        <LogOutIcon
+          color={colors.primaryDark}
+          size={24}
+          strokeWidth={typography.iconStrokeWidth}
+        />
+        <Text style={styles.rowLabel}>{tc("Log Out")}</Text>
+      </MotionPressable>
     </ScrollView>
   );
 }

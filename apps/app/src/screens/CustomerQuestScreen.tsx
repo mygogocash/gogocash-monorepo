@@ -36,6 +36,7 @@ import { QuestCoinIcon } from "@mobile/components/QuestCoinIcon";
 import { Skeleton } from "@mobile/components/Skeleton";
 import { ExploreOtherShopsSection } from "@mobile/screens/ExploreOtherShopsSection";
 import { useLoginState } from "@mobile/analytics/useLoginState";
+import type { MobileSessionIdentity } from "@mobile/auth/session";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { getMobileEnv } from "@mobile/config/env";
 import {
@@ -303,7 +304,7 @@ function QuestTaskPanel() {
       ? "quest_tasks_desktop"
       : "quest_tasks";
 
-  useQuestTaskImpressions(rows, catalogReady);
+  const requestIdentity = useQuestTaskImpressions(rows, catalogReady);
   useQuestStartedOnce(catalog.questId, "quest_tasks");
 
   return (
@@ -319,6 +320,7 @@ function QuestTaskPanel() {
         <QuestTaskListRow
           key={task.key}
           index={index}
+          requestIdentity={requestIdentity}
           surface={surface}
           task={task}
         />
@@ -388,10 +390,12 @@ function QuestTaskResourceState({
 function QuestTaskListRow({
   task,
   index,
+  requestIdentity,
   surface,
 }: {
   task: QuestTaskRow;
   index: number;
+  requestIdentity: MobileSessionIdentity | null;
   surface: QuestTaskClickSurface;
 }) {
   const styles = useThemedStyles(createQuestScreenStyles);
@@ -438,7 +442,13 @@ function QuestTaskListRow({
         href={task.href as never}
         onPress={() => {
           // Fire-and-forget: never await before navigation; never throw.
-          void fireQuestTaskClicked(task, index, surface, loginState);
+          void fireQuestTaskClicked(
+            task,
+            index,
+            surface,
+            loginState,
+            requestIdentity,
+          );
         }}
       >
         <MotionPressable

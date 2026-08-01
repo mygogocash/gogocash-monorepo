@@ -5,6 +5,11 @@ import type { MobileSessionStore } from "@mobile/auth/session";
 
 function createSessionStore(token: string | null): MobileSessionStore {
   return {
+    clearSessionIfAccessTokenMatches: vi.fn(async (expected) => {
+      if (token !== expected) return false;
+      token = null;
+      return true;
+    }),
     getSession: vi.fn(async () =>
       token
         ? {
@@ -17,6 +22,12 @@ function createSessionStore(token: string | null): MobileSessionStore {
     setSession: vi.fn(),
     clearSession: vi.fn(async () => {
       token = null;
+    }),
+    updateSessionIfAccessTokenMatches: vi.fn(async (expected, updates) => {
+      if (token !== expected) return false;
+      token =
+        typeof updates.access_token === "string" ? updates.access_token : token;
+      return true;
     }),
   };
 }
@@ -47,14 +58,14 @@ describe("GoGoCash mobile API client", () => {
   });
 
   it("mobile api client > given expired session > then clears secure session and reports unauthorized", async () => {
-    const unauthorizedHandler = vi.fn();
+    const invalidateSession = vi.fn(async () => {});
     const sessionStore = createSessionStore("expired-token");
     const client = createMobileApiClient({
       baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: vi.fn(async () =>
         Response.json({ message: "expired" }, { status: 401 }),
       ),
-      onUnauthorized: unauthorizedHandler,
+      invalidateSession,
       sessionStore,
     });
 
@@ -63,19 +74,20 @@ describe("GoGoCash mobile API client", () => {
       message: "expired",
     });
 
-    expect(sessionStore.clearSession).toHaveBeenCalledOnce();
-    expect(unauthorizedHandler).toHaveBeenCalledOnce();
+    expect(sessionStore.clearSession).not.toHaveBeenCalled();
+    expect(invalidateSession).toHaveBeenCalledOnce();
+    expect(invalidateSession).toHaveBeenCalledWith("expired-token");
   });
 
   it("mobile api client > given 401 on a request that sent no bearer > then the session is NOT cleared", async () => {
-    const unauthorizedHandler = vi.fn();
+    const invalidateSession = vi.fn(async () => {});
     const sessionStore = createSessionStore(null);
     const client = createMobileApiClient({
       baseUrl: "https://api-staging.gogocash.co",
       fetchImpl: vi.fn(async () =>
         Response.json({ message: "unauthorized" }, { status: 401 }),
       ),
-      onUnauthorized: unauthorizedHandler,
+      invalidateSession,
       sessionStore,
     });
 
@@ -84,7 +96,27 @@ describe("GoGoCash mobile API client", () => {
     // A public/unauthenticated request 401-ing must never force-logout a user
     // whose stored session was never even presented.
     expect(sessionStore.clearSession).not.toHaveBeenCalled();
-    expect(unauthorizedHandler).not.toHaveBeenCalled();
+    expect(invalidateSession).not.toHaveBeenCalled();
+  });
+
+  it("mobile api client > given full teardown fails after an authenticated 401 > then returns a typed fail-closed error", async () => {
+    const sessionStore = createSessionStore("expired-token");
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn(async () =>
+        Response.json({ message: "expired" }, { status: 401 }),
+      ),
+      invalidateSession: vi.fn(async () => {
+        throw new Error("secure teardown failed");
+      }),
+      sessionStore,
+    });
+
+    await expect(client.get("/profile")).rejects.toMatchObject({
+      code: "SESSION_TEARDOWN_FAILED",
+      message: "Could not clear the expired session.",
+      status: 401,
+    });
   });
 
   it("mobile api client > given post body > then serializes json and preserves custom headers", async () => {

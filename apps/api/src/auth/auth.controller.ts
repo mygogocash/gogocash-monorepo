@@ -5,8 +5,10 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Headers,
   Logger,
+  NotFoundException,
   Param,
   Post,
   Query,
@@ -31,6 +33,7 @@ import {
   MiniPaySiweDto,
   MiniPaySiweLinkDto,
   MobileAuthCallbackDto,
+  MobileAuthHandoffDto,
   PhoneLoginEligibilityDto,
   RefreshTokenDto,
   RequestOtpDto,
@@ -583,46 +586,64 @@ export class AuthController {
   }
 
   /**
-   * Mint a one-time code so the Expo web social login can deep-link the
-   * native app back with `gogocash://auth/callback?code&state`.
-   * Requires the backend JWT just issued by social login.
+   * Kill switch: PKCE protects a code but does not prove which installed app
+   * initiated a claimable custom-scheme callback. Keep this route unavailable
+   * until the callback uses verified HTTPS links or device attestation.
+   */
+  @Post('mobile/init')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 20 })
+  @Header('Cache-Control', 'no-store')
+  @Header('Pragma', 'no-cache')
+  @ApiOperation({ summary: 'Native browser auth handoff is disabled' })
+  @ApiResponse({ status: 404, description: 'Native browser handoff disabled' })
+  async initializeMobileAuthHandoff(): Promise<never> {
+    throw new NotFoundException(
+      'Native browser authentication handoff is disabled.',
+    );
+  }
+
+  /**
+   * Disabled with the same kill switch as /mobile/init. Authentication does
+   * not make a private URL scheme exclusive to the legitimate native app.
    */
   @Post('mobile/handoff')
   @UseGuards(FirebaseAuthGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 20 })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
-  @ApiOperation({ summary: 'Mint a one-time native auth handoff code' })
-  @ApiResponse({ status: 201, description: 'Handoff code minted' })
-  async mintMobileAuthHandoff(@Req() req: Request) {
-    const user = req['user'] as { sub?: string; userId?: string } | undefined;
-    const userId = String(user?.userId ?? user?.sub ?? '').trim();
-    const authHeader = req.headers.authorization ?? '';
-    const accessToken = authHeader.startsWith('Bearer ')
-      ? authHeader.slice(7)
-      : '';
-    if (!userId || !accessToken) {
-      throw new UnauthorizedException(
-        'Your session is missing. Please sign in again.',
-      );
-    }
-    return this.auth.issueMobileAuthHandoff({ userId, accessToken });
+  @ApiOperation({ summary: 'Native browser auth handoff is disabled' })
+  @ApiResponse({ status: 404, description: 'Native browser handoff disabled' })
+  async mintMobileAuthHandoff(
+    @Req() req: Request,
+    @Body() body: MobileAuthHandoffDto,
+  ): Promise<never> {
+    void req;
+    void body;
+    throw new NotFoundException(
+      'Native browser authentication handoff is disabled.',
+    );
   }
 
   /**
-   * Public exchange for the native auth callback screen. Atomically consumes
-   * `code` + `state` and returns the MobileSession payload.
+   * Public exchange remains hard-disabled so a second installed app cannot
+   * redeem an auth attempt that it initiated through a claimable URL scheme.
    */
   @Post('mobile/callback')
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 30 })
   @ApiBody({ type: MobileAuthCallbackDto })
   @ApiOperation({
-    summary: 'Exchange a native auth handoff code for a session',
+    summary: 'Native browser auth handoff is disabled',
   })
-  @ApiResponse({ status: 201, description: 'Mobile session returned' })
-  async exchangeMobileAuthHandoff(@Body() body: MobileAuthCallbackDto) {
-    return this.auth.exchangeMobileAuthHandoff(body);
+  @ApiResponse({ status: 404, description: 'Native browser handoff disabled' })
+  async exchangeMobileAuthHandoff(
+    @Body() body: MobileAuthCallbackDto,
+  ): Promise<never> {
+    void body;
+    throw new NotFoundException(
+      'Native browser authentication handoff is disabled.',
+    );
   }
 
   /**

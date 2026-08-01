@@ -4,7 +4,7 @@ import {
   ChevronLeft as ChevronLeftIcon,
   ShieldCheck as ShieldCheckIcon,
 } from "@mobile/theme/icons";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { planAgeVerificationSubmit } from "@mobile/account/ageVerification";
@@ -13,6 +13,8 @@ import { invalidateCustomerProfileQueries } from "@mobile/account/invalidateCust
 import { useStoredAgeVerification } from "@mobile/account/useStoredAgeVerification";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { BirthDateField } from "@mobile/components/BirthDateField";
+import { resolveMobileSessionIdentity } from "@mobile/auth/session";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -81,6 +83,14 @@ export function CustomerAgeVerificationScreen() {
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const env = useMemo(() => getMobileEnv(), []);
   const queryClient = useQueryClient();
+  const sessionSnapshot = useMobileSessionSnapshot();
+  const snapshotIdentity = resolveMobileSessionIdentity(sessionSnapshot);
+  const formOwnerRef = useRef(snapshotIdentity);
+  if (!formOwnerRef.current && snapshotIdentity) {
+    formOwnerRef.current = snapshotIdentity;
+  }
+  const formReady =
+    env.accountDataSource !== "backend" || Boolean(formOwnerRef.current);
   // Persisted answer (the user doc's `birthdate`, read back from GET /user/profile). A verified user
   // must never be asked again; a failed/absent read resolves to null, so we ask rather than assume.
   const storedVerification = useStoredAgeVerification();
@@ -115,7 +125,11 @@ export function CustomerAgeVerificationScreen() {
 
   const persistVerification = async (isoBirthdate: string) => {
     try {
-      await persistVerifiedBirthdate(env.apiUrl, isoBirthdate);
+      const formOwner = formOwnerRef.current;
+      if (!formOwner) {
+        throw new Error("The signed-in account changed.");
+      }
+      await persistVerifiedBirthdate(env.apiUrl, isoBirthdate, formOwner);
     } catch {
       // Never leave the user staring at a dead button, and never claim a save that did not happen.
       setStatus("error");
@@ -203,7 +217,7 @@ export function CustomerAgeVerificationScreen() {
                 <View style={[styles.input, isInputFocused ? styles.inputFocused : null]}>
                   <BirthDateField
                     accessibilityLabel={tc(pdpaAgeVerifyPlaceholder)}
-                    editable={!isVerified}
+                    editable={!isVerified && formReady}
                     onBlur={() => setInputFocused(false)}
                     onChange={setBirthDate}
                     onFocus={() => setInputFocused(true)}
@@ -218,7 +232,7 @@ export function CustomerAgeVerificationScreen() {
               ) : null}
               <Pressable
                 accessibilityRole="button"
-                disabled={isVerified || status === "saving"}
+                disabled={isVerified || status === "saving" || !formReady}
                 onPress={submit}
                 style={[styles.submitButton, isVerified ? styles.submitButtonSuccess : null]}
               >
@@ -355,4 +369,3 @@ function createAgeVerificationScreenStyles(colors: ThemeColors) {
   },
 });
 }
-

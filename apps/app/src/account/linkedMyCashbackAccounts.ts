@@ -1,3 +1,8 @@
+import {
+  resolveMobileSessionAccountScope,
+  type MobileSessionIdentity,
+} from "@mobile/auth/session";
+
 /**
  * Map GET /user/balance/me/mycashback onto profile "linked account" rows (#957).
  *
@@ -10,6 +15,14 @@ export type LinkedMyCashbackAccountRow = {
   id: string;
   masked: string;
 };
+
+export function resolveLinkedMyCashbackAccountsQueryKey(
+  apiUrl: string,
+  requestIdentity: MobileSessionIdentity | null,
+) {
+  const sessionScope = resolveMobileSessionAccountScope(requestIdentity) ?? "anon";
+  return ["linkedMyCashbackAccounts", apiUrl, sessionScope] as const;
+}
 
 export function maskMyCashbackContact(input: {
   phoneNumber?: string | null;

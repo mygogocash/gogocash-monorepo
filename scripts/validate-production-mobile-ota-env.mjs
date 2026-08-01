@@ -1,0 +1,213 @@
+#!/usr/bin/env node
+
+import path from "node:path";
+import { createHash } from "node:crypto";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+import { APPROVED_PRODUCTION_PUBLIC_VALUE_SHA256 } from "./mobile-production-public-identities.mjs";
+
+const EXPECTED_VALUES = Object.freeze({
+  EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
+  EXPO_PUBLIC_API_URL: "https://api.gogocash.co",
+  EXPO_PUBLIC_APP_ENV: "production",
+  EXPO_PUBLIC_EAS_PROJECT_ID: "0039c25f-f88e-491d-8da9-85b8d6e66558",
+  EXPO_PUBLIC_ENABLE_GOGOPASS: "0",
+  EXPO_PUBLIC_ENABLE_GOTOTRACK: "0",
+  EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: "gogocash-7518f.firebaseapp.com",
+  EXPO_PUBLIC_FIREBASE_PROJECT_ID: "gogocash-7518f",
+  EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
+  EXPO_PUBLIC_POSTHOG_HOST: "https://us.i.posthog.com",
+});
+
+const REQUIRED_PUBLIC_VALUES = Object.freeze([
+  "EXPO_PUBLIC_FIREBASE_API_KEY",
+  "EXPO_PUBLIC_FIREBASE_APP_ID",
+  "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID",
+  "EXPO_PUBLIC_POSTHOG_KEY",
+]);
+
+const LANE_PLATFORMS = Object.freeze({
+  production: "all",
+  "production-closed": "android",
+});
+
+const SHAPED_PLACEHOLDER_PATTERN =
+  /(?:REPLACE_WITH|SET_VIA|CHANGE_ME|YOUR_[A-Z0-9_]+_HERE)/i;
+
+function trimmed(env, name) {
+  return typeof env[name] === "string" ? env[name].trim() : "";
+}
+
+function sha256(value) {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function readCurrentAppConfig() {
+  const require = createRequire(import.meta.url);
+  const appConfigPath = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    "../apps/app/app.config.js",
+  );
+  const appConfigFactory = require(appConfigPath);
+  return appConfigFactory({ config: {} });
+}
+
+function fail(errors) {
+  throw new Error(
+    [
+      "Production mobile OTA preflight failed:",
+      ...errors.map((error) => `- ${error}`),
+      "No environment values were printed.",
+    ].join("\n"),
+  );
+}
+
+/**
+ * Validate the EAS production environment before Metro creates an OTA bundle.
+ * Values are checked but never returned or rendered in errors.
+ */
+export function validateProductionMobileOtaEnv({
+  env = process.env,
+  expectedPublicValueFingerprints = APPROVED_PRODUCTION_PUBLIC_VALUE_SHA256,
+  readAppConfig = readCurrentAppConfig,
+} = {}) {
+  const errors = [];
+  const channel = trimmed(env, "GOGOCASH_OTA_CHANNEL");
+  const platform = trimmed(env, "GOGOCASH_OTA_PLATFORM");
+  const expectedPlatform = LANE_PLATFORMS[channel];
+
+  if (!expectedPlatform) {
+    errors.push(
+      "GOGOCASH_OTA_CHANNEL must equal production or production-closed",
+    );
+  } else if (platform !== expectedPlatform) {
+    errors.push(
+      `GOGOCASH_OTA_PLATFORM must equal ${expectedPlatform} for the selected lane`,
+    );
+  }
+
+  for (const [name, expected] of Object.entries(EXPECTED_VALUES)) {
+    if (trimmed(env, name) !== expected) {
+      errors.push(`${name} must equal the production release contract`);
+    }
+  }
+
+  const requiredValues = [...REQUIRED_PUBLIC_VALUES];
+  if (platform === "all") {
+    requiredValues.push("EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID");
+  }
+  for (const name of requiredValues) {
+    const value = trimmed(env, name);
+    if (!value) {
+      errors.push(`${name} is required`);
+    } else if (SHAPED_PLACEHOLDER_PATTERN.test(value)) {
+      errors.push(`${name} must not contain a release placeholder`);
+    }
+  }
+
+  const firebaseAppId = trimmed(env, "EXPO_PUBLIC_FIREBASE_APP_ID");
+  if (firebaseAppId && !/^1:\d+:web:[A-Za-z0-9]+$/.test(firebaseAppId)) {
+    errors.push("EXPO_PUBLIC_FIREBASE_APP_ID must be a Firebase web app id");
+  }
+  const googleWebClientId = trimmed(env, "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID");
+  if (
+    googleWebClientId &&
+    !googleWebClientId.endsWith(".apps.googleusercontent.com")
+  ) {
+    errors.push("EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID must be a Google OAuth client id");
+  }
+  const googleIosClientId = trimmed(env, "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID");
+  if (
+    googleIosClientId &&
+    !googleIosClientId.endsWith(".apps.googleusercontent.com")
+  ) {
+    errors.push("EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID must be a Google OAuth client id");
+  }
+  const posthogKey = trimmed(env, "EXPO_PUBLIC_POSTHOG_KEY");
+  if (posthogKey && !posthogKey.startsWith("phc_")) {
+    errors.push("EXPO_PUBLIC_POSTHOG_KEY must be a public project key");
+  }
+  for (const [name, expectedFingerprint] of Object.entries(
+    expectedPublicValueFingerprints,
+  )) {
+    const value = trimmed(env, name);
+    if (
+      requiredValues.includes(name) &&
+      value &&
+      sha256(value) !== expectedFingerprint
+    ) {
+      errors.push(`${name} must match the approved production identity`);
+    }
+  }
+  if (trimmed(env, "EXPO_PUBLIC_SENTRY_DSN")) {
+    errors.push("EXPO_PUBLIC_SENTRY_DSN must remain unset by founder policy");
+  }
+
+  let config;
+  try {
+    config = readAppConfig();
+  } catch {
+    errors.push("app.config.js must evaluate with the reviewed EAS environment");
+  }
+
+  if (config) {
+    if (!/^\d+\.\d+\.\d+$/.test(String(config.version ?? ""))) {
+      errors.push("app.config.js version must be a semantic app version");
+    }
+    if (config.runtimeVersion?.policy !== "appVersion") {
+      errors.push("app.config.js runtimeVersion policy must equal appVersion");
+    }
+
+    const extraContract = {
+      accountDataSource: "EXPO_PUBLIC_ACCOUNT_DATA_SOURCE",
+      apiUrl: "EXPO_PUBLIC_API_URL",
+      appEnv: "EXPO_PUBLIC_APP_ENV",
+      frontendUrl: "EXPO_PUBLIC_FRONTEND_URL",
+      googleWebClientId: "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID",
+      googleIosClientId: "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID",
+      posthogHost: "EXPO_PUBLIC_POSTHOG_HOST",
+      posthogKey: "EXPO_PUBLIC_POSTHOG_KEY",
+    };
+    for (const [extraName, envName] of Object.entries(extraContract)) {
+      if (String(config.extra?.[extraName] ?? "") !== trimmed(env, envName)) {
+        errors.push(`app.config.js extra.${extraName} must match ${envName}`);
+      }
+    }
+    if (
+      String(config.extra?.eas?.projectId ?? "") !==
+      trimmed(env, "EXPO_PUBLIC_EAS_PROJECT_ID")
+    ) {
+      errors.push(
+        "app.config.js extra.eas.projectId must match EXPO_PUBLIC_EAS_PROJECT_ID",
+      );
+    }
+  }
+
+  if (errors.length > 0) fail(errors);
+
+  return {
+    channel,
+    platform,
+    runtime: String(config.version),
+  };
+}
+
+function isDirectExecution() {
+  return (
+    process.argv[1] &&
+    path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+  );
+}
+
+if (isDirectExecution()) {
+  try {
+    const result = validateProductionMobileOtaEnv();
+    console.log(
+      `[production-mobile-ota-preflight] ${result.channel}/${result.platform} runtime ${result.runtime}: reviewed environment validated`,
+    );
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
+}

@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { runAuthProviderLifecycle } from "@mobile/auth/authProviderLifecycle";
 import {
   buildLineAuthCallbackHandoffUrl,
   buildLineLoginCallbackUrl,
@@ -36,9 +37,12 @@ describe("lineLogin", () => {
     "https://app-staging.gogocash.co/auth/line-callback?callbackUrl=%2Fwallet&code=abc&state=xyz",
     "https://app-staging.gogocash.co/auth/line-callback?liffClientId=2008237916&liffRedirectUri=%2F",
     "https://app-staging.gogocash.co/auth/line-callback#error=access_denied",
-  ])("hasLineAuthReturnParams > detects LIFF/OAuth return markers in %s", (href) => {
-    expect(hasLineAuthReturnParams(href)).toBe(true);
-  });
+  ])(
+    "hasLineAuthReturnParams > detects LIFF/OAuth return markers in %s",
+    (href) => {
+      expect(hasLineAuthReturnParams(href)).toBe(true);
+    },
+  );
 
   it("hasLineAuthReturnParams > ignores plain callback loads without provider return params", () => {
     expect(
@@ -83,7 +87,12 @@ describe("lineLogin", () => {
     );
     // Two implementations of the same handoff already drifted once; pin the
     // markers the inline bootstrap and the module must agree on.
-    for (const key of ["code", "liffClientId", "liffRedirectUri", "liff.state"]) {
+    for (const key of [
+      "code",
+      "liffClientId",
+      "liffRedirectUri",
+      "liff.state",
+    ]) {
       expect(moduleSource, `module should list ${key}`).toContain(`"${key}"`);
       expect(html, `bootstrap should match ${key}`).toContain(
         key === "liff.state" ? "liff\\.state" : key,
@@ -101,7 +110,9 @@ describe("lineLogin", () => {
     });
 
     expect(captureLineAuthReturnHref()).toBe(returnHref);
-    expect(storage.getItem("gogocash.line.auth.returnHref.v1")).toBe(returnHref);
+    expect(storage.getItem("gogocash.line.auth.returnHref.v1")).toBe(
+      returnHref,
+    );
   });
 
   it("buildLineAuthCallbackHandoffUrl > given LIFF OAuth return on Endpoint URL > then routes to line-callback with params", () => {
@@ -150,7 +161,9 @@ describe("lineLogin", () => {
     });
 
     expect(redirectLineAuthReturnToCallbackRoute()).toBe(true);
-    expect(storage.getItem("gogocash.line.auth.returnHref.v1")).toContain("code=abc");
+    expect(storage.getItem("gogocash.line.auth.returnHref.v1")).toContain(
+      "code=abc",
+    );
     expect(locationReplace).toHaveBeenCalledWith(
       `https://app-staging.gogocash.co/auth/line-callback?code=abc&state=xyz&callbackUrl=${defaultPostLoginCallback}`,
     );
@@ -241,9 +254,7 @@ describe("lineLogin", () => {
       buildLineLoginCallbackUrl(
         "https://app.gogocash.co/login?callbackUrl=%2Fprofile",
       ),
-    ).toBe(
-      "https://app.gogocash.co/auth/line-callback?callbackUrl=%2Fprofile",
-    );
+    ).toBe("https://app.gogocash.co/auth/line-callback?callbackUrl=%2Fprofile");
   });
 
   it.each([
@@ -256,9 +267,7 @@ describe("lineLogin", () => {
       vi.stubEnv("EXPO_PUBLIC_FRONTEND_URL", "https://gogocash.co");
 
       expect(
-        buildLineLoginCallbackUrl(
-          `${origin}/login?callbackUrl=%2Fprofile`,
-        ),
+        buildLineLoginCallbackUrl(`${origin}/login?callbackUrl=%2Fprofile`),
       ).toBe(
         "https://app.gogocash.co/auth/line-callback?callbackUrl=%2Fprofile",
       );
@@ -305,6 +314,29 @@ describe("lineLogin", () => {
       redirectUri:
         "https://app-staging.gogocash.co/auth/line-callback?callbackUrl=%2Fwallet",
     });
+  });
+
+  it("requestLineLogin waits for older provider cleanup before LIFF init", async () => {
+    const liff = createLiffStub({ isLoggedIn: true });
+    vi.stubGlobal("window", {
+      liff,
+      location: { href: "https://app-staging.gogocash.co/login" },
+      sessionStorage: createMemoryStorage(),
+    });
+    let releaseCleanup!: () => void;
+    const cleanupGate = new Promise<void>((resolve) => {
+      releaseCleanup = resolve;
+    });
+    const cleanup = runAuthProviderLifecycle(() => cleanupGate);
+
+    const login = requestLineLogin("line-id");
+    await Promise.resolve();
+    expect(liff.init).not.toHaveBeenCalled();
+
+    releaseCleanup();
+    await cleanup;
+    await expect(login).resolves.toMatchObject({ accessToken: "line-access" });
+    expect(liff.init).toHaveBeenCalledOnce();
   });
 
   it("resumeLineLogin > resumes the returned LIFF session without starting another redirect", async () => {
@@ -526,10 +558,7 @@ describe("lineLogin", () => {
   });
 
   it.each([
-    [
-      "account-disabled",
-      "This GoGoCash account is disabled. Contact support.",
-    ],
+    ["account-disabled", "This GoGoCash account is disabled. Contact support."],
     [
       "account-link-failed",
       "We couldn't link your LINE account. Please try again or contact support.",

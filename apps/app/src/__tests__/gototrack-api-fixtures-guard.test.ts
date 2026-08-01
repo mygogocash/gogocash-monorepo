@@ -25,6 +25,22 @@ describe("useGoGoTrackApi fixtures guard", () => {
     expect(source).toContain("hasUsableMobileSessionToken");
     expect(source).toContain('hasUsableMobileSessionToken(session, "backend")');
   });
+
+  it("useGoGoTrackApi > binds the wrapper to the captured identity and drops an exact stale session before the replacement effect", () => {
+    const source = fs.readFileSync(
+      path.join(mobileRoot, "src/gototrack/useGoGoTrackApi.ts"),
+      "utf8",
+    );
+
+    expect(source).toContain("createGoGoTrackApi(client, requestIdentity)");
+    expect(source).toContain(
+      "apiState.identity.accessToken !== requestIdentity.accessToken",
+    );
+    expect(source).toContain(
+      "apiState.identity.accountId !== requestIdentity.accountId",
+    );
+    expect(source).toContain("syncGoGoTrackPromptCoordinatorAccountScope");
+  });
 });
 
 describe("useGoGoTrackSettings JWT gate (PH-0.2)", () => {

@@ -13,7 +13,12 @@ const phoneFlowMocks = vi.hoisted(() => ({
   routerPush: vi.fn(),
   routerReplace: vi.fn(),
   sendPhoneOtpWithRecaptcha: vi.fn(),
+  sessionSnapshot: {
+    _id: "user-1",
+    access_token: "stored-backend-jwt",
+  },
   setSession: vi.fn(),
+  updateSessionIfAccessTokenMatches: vi.fn(),
 }));
 
 // CustomerProfilePhoneScreen -> AccountPageShell -> CustomerDesktopHeader ->
@@ -64,7 +69,13 @@ vi.mock("@mobile/auth/sharedSessionStore", () => ({
   getSharedSessionStore: async () => ({
     getSession: phoneFlowMocks.getSession,
     setSession: phoneFlowMocks.setSession,
+    updateSessionIfAccessTokenMatches:
+      phoneFlowMocks.updateSessionIfAccessTokenMatches,
   }),
+}));
+
+vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
+  useMobileSessionSnapshot: () => phoneFlowMocks.sessionSnapshot,
 }));
 
 vi.mock("@mobile/config/env", () => ({
@@ -83,9 +94,21 @@ import { CustomerProfilePhoneScreen } from "@mobile/screens/CustomerProfilePhone
 import {
   clearProfilePhoneAttempt,
   getProfilePhoneAttempt,
-  setProfilePhoneAttempt,
+  setProfilePhoneAttempt as setRawProfilePhoneAttempt,
+  type ProfilePhoneAttempt,
 } from "@mobile/auth/profilePhoneAttempt";
 import { PhoneLinkError } from "@mobile/auth/phoneLink";
+
+const setProfilePhoneAttempt = (
+  attempt: Omit<ProfilePhoneAttempt, "ownerIdentity">,
+) =>
+  setRawProfilePhoneAttempt({
+    ...attempt,
+    ownerIdentity: {
+      accessToken: "stored-backend-jwt",
+      accountId: "user-1",
+    },
+  });
 
 // Wave B (B2 — Profile & account hub) per-screen UX adoption for the phone-change
 // FORM (current mobile number entry + OTP verify). This is the RENDER suite: it
@@ -119,6 +142,11 @@ describe("CustomerProfilePhoneScreen (render)", () => {
     phoneFlowMocks.routerReplace.mockReset();
     phoneFlowMocks.sendPhoneOtpWithRecaptcha.mockReset();
     phoneFlowMocks.setSession.mockReset();
+    phoneFlowMocks.updateSessionIfAccessTokenMatches.mockReset();
+    phoneFlowMocks.sessionSnapshot = {
+      _id: "user-1",
+      access_token: "stored-backend-jwt",
+    };
 
     phoneFlowMocks.confirmPhoneOtp.mockResolvedValue({
       idToken: "firebase-phone-token",
@@ -136,6 +164,7 @@ describe("CustomerProfilePhoneScreen (render)", () => {
       confirm: vi.fn(),
     });
     phoneFlowMocks.setSession.mockResolvedValue(undefined);
+    phoneFlowMocks.updateSessionIfAccessTokenMatches.mockResolvedValue(true);
   });
 
   it("mounts the phone-number form without throwing", () => {
@@ -228,13 +257,12 @@ describe("CustomerProfilePhoneScreen (render)", () => {
       backendAccessToken: "stored-backend-jwt",
       firebaseIdToken: "firebase-phone-token",
     });
-    expect(phoneFlowMocks.setSession).toHaveBeenCalledWith({
-      _id: "user-1",
-      access_token: "stored-backend-jwt",
+    expect(
+      phoneFlowMocks.updateSessionIfAccessTokenMatches,
+    ).toHaveBeenCalledWith("stored-backend-jwt", {
       mobile: "+66631234567",
-      provider: "line",
-      session_realm: "normal",
     });
+    expect(phoneFlowMocks.setSession).not.toHaveBeenCalled();
     expect(getProfilePhoneAttempt()).toBeNull();
     expect(phoneFlowMocks.routerReplace).toHaveBeenCalledWith("/profile/info");
   });
@@ -264,6 +292,134 @@ describe("CustomerProfilePhoneScreen (render)", () => {
     ).toBeTruthy();
     expect(phoneFlowMocks.linkVerifiedPhone).not.toHaveBeenCalled();
     expect(phoneFlowMocks.setSession).not.toHaveBeenCalled();
+  });
+
+  it("does not overwrite a newer session when the phone-link response for the old account arrives late", async () => {
+    setProfilePhoneAttempt({
+      confirmation: { confirm: vi.fn() },
+      maskedDestination: "+66 ••• ••• 4567",
+      phoneE164: "+66631234567",
+    });
+    phoneFlowMocks.updateSessionIfAccessTokenMatches.mockResolvedValue(false);
+
+    render(createElement(CustomerProfilePhoneScreen, { mode: "otp" }));
+    fireEvent.change(screen.getByPlaceholderText("000000"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+
+    expect(
+      await screen.findByText(
+        "Your sign-in session expired. Sign in again with your original method, then return to Profile > Verify Phone.",
+      ),
+    ).toBeTruthy();
+    expect(
+      phoneFlowMocks.updateSessionIfAccessTokenMatches,
+    ).toHaveBeenCalledWith("stored-backend-jwt", {
+      mobile: "+66631234567",
+    });
+    expect(phoneFlowMocks.routerReplace).not.toHaveBeenCalled();
+  });
+
+  it("does not send A's verified phone proof when B replaces A during OTP confirmation", async () => {
+    phoneFlowMocks.sessionSnapshot = {
+      _id: "user-a",
+      access_token: "backend-user-a",
+    };
+    setRawProfilePhoneAttempt({
+      confirmation: { confirm: vi.fn() },
+      maskedDestination: "+66 ••• ••• 4567",
+      ownerIdentity: {
+        accessToken: "backend-user-a",
+        accountId: "user-a",
+      },
+      phoneE164: "+66631234567",
+    });
+    phoneFlowMocks.getSession
+      .mockResolvedValueOnce({
+        _id: "user-a",
+        access_token: "backend-user-a",
+        provider: "line",
+        session_realm: "normal",
+      })
+      .mockResolvedValueOnce({
+        _id: "user-b",
+        access_token: "backend-user-b",
+        provider: "google",
+        session_realm: "normal",
+      });
+
+    render(createElement(CustomerProfilePhoneScreen, { mode: "otp" }));
+    fireEvent.change(screen.getByPlaceholderText("000000"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+
+    expect(
+      await screen.findByText(
+        "Your sign-in session expired. Sign in again with your original method, then return to Profile > Verify Phone.",
+      ),
+    ).toBeTruthy();
+    expect(phoneFlowMocks.linkVerifiedPhone).not.toHaveBeenCalled();
+    expect(
+      phoneFlowMocks.updateSessionIfAccessTokenMatches,
+    ).not.toHaveBeenCalled();
+    expect(phoneFlowMocks.routerReplace).not.toHaveBeenCalled();
+  });
+
+  it("accepts a same-account token refresh while the phone-link request is in flight", async () => {
+    phoneFlowMocks.sessionSnapshot = {
+      _id: "user-a",
+      access_token: "old-user-a-token",
+    };
+    setRawProfilePhoneAttempt({
+      confirmation: { confirm: vi.fn() },
+      maskedDestination: "+66 ••• ••• 4567",
+      ownerIdentity: {
+        accessToken: "old-user-a-token",
+        accountId: "user-a",
+      },
+      phoneE164: "+66631234567",
+    });
+    phoneFlowMocks.getSession
+      .mockResolvedValueOnce({
+        _id: "user-a",
+        access_token: "old-user-a-token",
+        provider: "line",
+        session_realm: "normal",
+      })
+      .mockResolvedValueOnce({
+        _id: "user-a",
+        access_token: "old-user-a-token",
+        provider: "line",
+        session_realm: "normal",
+      })
+      .mockResolvedValueOnce({
+        _id: "user-a",
+        access_token: "refreshed-user-a-token",
+        provider: "line",
+        session_realm: "normal",
+      });
+
+    render(createElement(CustomerProfilePhoneScreen, { mode: "otp" }));
+    fireEvent.change(screen.getByPlaceholderText("000000"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByText("Continue"));
+
+    await waitFor(() => {
+      expect(
+        phoneFlowMocks.updateSessionIfAccessTokenMatches,
+      ).toHaveBeenCalledWith("refreshed-user-a-token", {
+        mobile: "+66631234567",
+      });
+    });
+    expect(phoneFlowMocks.linkVerifiedPhone).toHaveBeenCalledWith({
+      apiUrl: "https://api-staging.gogocash.co",
+      backendAccessToken: "old-user-a-token",
+      firebaseIdToken: "firebase-phone-token",
+    });
+    expect(phoneFlowMocks.routerReplace).toHaveBeenCalledWith("/profile/info");
   });
 
   it.each([
@@ -305,6 +461,9 @@ describe("CustomerProfilePhoneScreen (render)", () => {
 
       expect(await screen.findByText(expectedCopy)).toBeTruthy();
       expect(phoneFlowMocks.setSession).not.toHaveBeenCalled();
+      expect(
+        phoneFlowMocks.updateSessionIfAccessTokenMatches,
+      ).not.toHaveBeenCalled();
       expect(phoneFlowMocks.routerReplace).not.toHaveBeenCalled();
     },
   );

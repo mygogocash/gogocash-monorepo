@@ -3,6 +3,7 @@ import type { ApplicationVerifier, ConfirmationResult } from "firebase/auth";
 import { Platform } from "react-native";
 
 import { FIREBASE_NOT_CONFIGURED_CODE } from "@mobile/auth/authSendErrorKind";
+import { runAuthProviderLifecycle } from "@mobile/auth/authProviderLifecycle";
 import {
   getClientAuth,
   isFirebaseConfigured,
@@ -145,6 +146,16 @@ export async function sendPhoneOtp(
   applicationVerifier?: ApplicationVerifier,
   recaptchaOwner: PhoneOtpRecaptchaOwner = defaultRecaptchaOwner,
 ): Promise<ConfirmationResult> {
+  return runAuthProviderLifecycle(() =>
+    sendPhoneOtpOnce(phoneE164, applicationVerifier, recaptchaOwner),
+  );
+}
+
+async function sendPhoneOtpOnce(
+  phoneE164: string,
+  applicationVerifier?: ApplicationVerifier,
+  recaptchaOwner: PhoneOtpRecaptchaOwner = defaultRecaptchaOwner,
+): Promise<ConfirmationResult> {
   if (!isFirebaseConfigured()) {
     throw Object.assign(new Error("Firebase is not configured"), {
       code: FIREBASE_NOT_CONFIGURED_CODE,
@@ -187,14 +198,17 @@ export async function confirmPhoneOtp(
   // into the native @react-native-firebase/auth import — absent from the web
   // bundle — and made every web OTP confirm throw NATIVE_PHONE_AUTH_UNAVAILABLE.
   if (Platform.OS !== "web" && hasNativeVerificationId(confirmation)) {
-    const { confirmNativePhoneOtp } = await import("@mobile/auth/nativePhoneAuth");
+    const { confirmNativePhoneOtp } =
+      await import("@mobile/auth/nativePhoneAuth");
     return confirmNativePhoneOtp(confirmation, code);
   }
 
-  const credential = await confirmation.confirm(code);
-  if (!credential?.user || typeof credential.user.getIdToken !== "function") {
-    throw new Error(PHONE_OTP_NO_CREDENTIAL_MESSAGE);
-  }
-  const idToken = await credential.user.getIdToken();
-  return { idToken };
+  return runAuthProviderLifecycle(async () => {
+    const credential = await confirmation.confirm(code);
+    if (!credential?.user || typeof credential.user.getIdToken !== "function") {
+      throw new Error(PHONE_OTP_NO_CREDENTIAL_MESSAGE);
+    }
+    const idToken = await credential.user.getIdToken();
+    return { idToken };
+  });
 }

@@ -23,7 +23,10 @@ vi.mock("@mobile/api/sharedClient", () => ({
 }));
 
 vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
-  useMobileSessionSnapshot: () => null,
+  useMobileSessionSnapshot: () => ({
+    _id: "wallet-user",
+    access_token: "wallet-user-token",
+  }),
 }));
 
 vi.mock("@mobile/i18n/LocaleProvider", () => ({

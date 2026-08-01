@@ -25,6 +25,9 @@ describe("createSessionQueryCacheBridge", () => {
   it("given a session change notification > then identity-scoped query caches are removed", () => {
     const queryClient = new QueryClient();
     seedAccountQuery(queryClient);
+    queryClient.setQueryData(["user-rating", "https://api", "user-a"], {
+      score: 700,
+    });
     queryClient.setQueryData(["gototrack-settings", "https://api", "user-a"], {
       enabled: true,
     });
@@ -52,6 +55,14 @@ describe("createSessionQueryCacheBridge", () => {
       ["quest-my-point-sum", "https://api", "user-a"],
       [{ point: 100 }],
     );
+    queryClient.setQueryData(
+      ["missing-orders", "https://api", "user-a"],
+      [{ orderId: "ORDER-A" }],
+    );
+    queryClient.setQueryData(
+      ["linkedMyCashbackAccounts", "https://api", "user-a"],
+      [{ id: "mycashback-a", masked: "***1234" }],
+    );
     let listener: (() => void) | undefined;
     const subscribe = vi.fn((fn: () => void) => {
       listener = fn;
@@ -59,7 +70,7 @@ describe("createSessionQueryCacheBridge", () => {
     });
 
     createSessionQueryCacheBridge({ queryClient, subscribe });
-    expect(queryClient.getQueryCache().findAll().length).toBe(6);
+    expect(queryClient.getQueryCache().findAll().length).toBe(9);
 
     listener?.();
 
@@ -67,6 +78,9 @@ describe("createSessionQueryCacheBridge", () => {
       queryClient
         .getQueryCache()
         .findAll({ queryKey: ["customer-account-resource"] }).length,
+    ).toBe(0);
+    expect(
+      queryClient.getQueryCache().findAll({ queryKey: ["user-rating"] }).length,
     ).toBe(0);
     expect(
       queryClient.getQueryCache().findAll({ queryKey: ["gototrack-settings"] })
@@ -87,6 +101,15 @@ describe("createSessionQueryCacheBridge", () => {
     expect(
       queryClient.getQueryCache().findAll({ queryKey: ["quest-my-point-sum"] })
         .length,
+    ).toBe(0);
+    expect(
+      queryClient.getQueryCache().findAll({ queryKey: ["missing-orders"] })
+        .length,
+    ).toBe(0);
+    expect(
+      queryClient
+        .getQueryCache()
+        .findAll({ queryKey: ["linkedMyCashbackAccounts"] }).length,
     ).toBe(0);
   });
 

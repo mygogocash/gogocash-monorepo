@@ -18,7 +18,8 @@ import {
 import type { MobileSessionStore } from "@mobile/auth/session";
 
 vi.mock("@mobile/api/sharedClient", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@mobile/api/sharedClient")>();
+  const actual =
+    await importOriginal<typeof import("@mobile/api/sharedClient")>();
   return {
     ...actual,
     getSharedMobileApiClient: vi.fn(),
@@ -40,24 +41,42 @@ const NOW = new Date("2026-07-25T00:00:00Z");
 
 describe("resolveStoredAgeVerification", () => {
   it("given no stored birthdate > then unverified (ask rather than assume)", () => {
-    expect(resolveStoredAgeVerification(undefined, NOW)).toEqual({ status: "unverified" });
-    expect(resolveStoredAgeVerification(null, NOW)).toEqual({ status: "unverified" });
-    expect(resolveStoredAgeVerification("", NOW)).toEqual({ status: "unverified" });
-    expect(resolveStoredAgeVerification("   ", NOW)).toEqual({ status: "unverified" });
+    expect(resolveStoredAgeVerification(undefined, NOW)).toEqual({
+      status: "unverified",
+    });
+    expect(resolveStoredAgeVerification(null, NOW)).toEqual({
+      status: "unverified",
+    });
+    expect(resolveStoredAgeVerification("", NOW)).toEqual({
+      status: "unverified",
+    });
+    expect(resolveStoredAgeVerification("   ", NOW)).toEqual({
+      status: "unverified",
+    });
   });
 
   it("given a non-string stored value > then unverified", () => {
-    expect(resolveStoredAgeVerification(19900101, NOW)).toEqual({ status: "unverified" });
-    expect(resolveStoredAgeVerification({ birthdate: "1990-01-01" }, NOW)).toEqual({
+    expect(resolveStoredAgeVerification(19900101, NOW)).toEqual({
+      status: "unverified",
+    });
+    expect(
+      resolveStoredAgeVerification({ birthdate: "1990-01-01" }, NOW),
+    ).toEqual({
       status: "unverified",
     });
   });
 
   it("given a malformed or impossible stored birthdate > then unverified", () => {
-    expect(resolveStoredAgeVerification("not-a-date", NOW)).toEqual({ status: "unverified" });
+    expect(resolveStoredAgeVerification("not-a-date", NOW)).toEqual({
+      status: "unverified",
+    });
     // Calendar roll-over must not be silently normalized into a valid date.
-    expect(resolveStoredAgeVerification("2000-02-31", NOW)).toEqual({ status: "unverified" });
-    expect(resolveStoredAgeVerification("45-13-1990", NOW)).toEqual({ status: "unverified" });
+    expect(resolveStoredAgeVerification("2000-02-31", NOW)).toEqual({
+      status: "unverified",
+    });
+    expect(resolveStoredAgeVerification("45-13-1990", NOW)).toEqual({
+      status: "unverified",
+    });
   });
 
   it("given an ISO stored birthdate well over the gate > then verified with the display date", () => {
@@ -70,7 +89,9 @@ describe("resolveStoredAgeVerification", () => {
   });
 
   it("given an ISO datetime stored birthdate > then reads the date part", () => {
-    expect(resolveStoredAgeVerification("1990-01-01T00:00:00.000Z", NOW)).toEqual({
+    expect(
+      resolveStoredAgeVerification("1990-01-01T00:00:00.000Z", NOW),
+    ).toEqual({
       birthdate: "01-01-1990",
       status: "verified",
     });
@@ -84,7 +105,9 @@ describe("resolveStoredAgeVerification", () => {
   });
 
   it("given an under-20 stored birthdate > then unverified", () => {
-    expect(resolveStoredAgeVerification("2010-07-25", NOW)).toEqual({ status: "unverified" });
+    expect(resolveStoredAgeVerification("2010-07-25", NOW)).toEqual({
+      status: "unverified",
+    });
   });
 
   it("given the exact 20th birthday > then verified (Thai majority is age >= 20)", () => {
@@ -95,7 +118,9 @@ describe("resolveStoredAgeVerification", () => {
   });
 
   it("given the day before the 20th birthday > then unverified", () => {
-    expect(resolveStoredAgeVerification("2006-07-26", NOW)).toEqual({ status: "unverified" });
+    expect(resolveStoredAgeVerification("2006-07-26", NOW)).toEqual({
+      status: "unverified",
+    });
   });
 
   it("given the exact 21st birthday > then verified", () => {
@@ -131,7 +156,11 @@ describe("toStoredBirthdate", () => {
 });
 
 describe("planAgeVerificationSubmit", () => {
-  const backend = { accountDataSource: "backend", apiUrl: "https://api.test", now: NOW } as const;
+  const backend = {
+    accountDataSource: "backend",
+    apiUrl: "https://api.test",
+    now: NOW,
+  } as const;
 
   it("given an empty field > then incomplete", () => {
     expect(planAgeVerificationSubmit({ ...backend, birthDate: "  " })).toEqual({
@@ -140,13 +169,17 @@ describe("planAgeVerificationSubmit", () => {
   });
 
   it("given an under-20 birth date > then under-age", () => {
-    expect(planAgeVerificationSubmit({ ...backend, birthDate: "25-07-2010" })).toEqual({
+    expect(
+      planAgeVerificationSubmit({ ...backend, birthDate: "25-07-2010" }),
+    ).toEqual({
       kind: "under-age",
     });
   });
 
   it("given a valid birth date in backend mode > then persist the ISO value", () => {
-    expect(planAgeVerificationSubmit({ ...backend, birthDate: "01-01-1990" })).toEqual({
+    expect(
+      planAgeVerificationSubmit({ ...backend, birthDate: "01-01-1990" }),
+    ).toEqual({
       kind: "persist",
       storedBirthdate: "1990-01-01",
     });
@@ -191,15 +224,20 @@ describe("persistVerifiedBirthdate", () => {
 
     // `birthdate` is already in the API's SELF_EDITABLE_PROFILE_FIELDS allowlist, so this
     // needs no backend change.
-    expect(put).toHaveBeenCalledWith("/user/profile", { birthdate: "1990-01-01" });
+    expect(put).toHaveBeenCalledWith(
+      "/user/profile",
+      { birthdate: "1990-01-01" },
+      undefined,
+      undefined,
+    );
   });
 
   it("given no session store > then throws (the caller must surface the failure)", async () => {
     vi.mocked(getSharedMobileApiClient).mockResolvedValue(null);
 
-    await expect(persistVerifiedBirthdate("https://api.dev.gogocash.co", "1990-01-01")).rejects.toThrow(
-      "No mobile session store is available.",
-    );
+    await expect(
+      persistVerifiedBirthdate("https://api.dev.gogocash.co", "1990-01-01"),
+    ).rejects.toThrow("No mobile session store is available.");
   });
 
   it("given the API rejects > then the error propagates", async () => {

@@ -27,6 +27,13 @@ import { ApiError } from "@mobile/api/client";
 import type { PhoneOtpConfirmation } from "@mobile/auth/firebasePhoneAuth";
 import { toValidPhoneE164 } from "@mobile/auth/phoneE164";
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
+import {
+  mobileSessionMatchesIdentity,
+  resolveMobileSessionIdentity,
+  type MobileSessionIdentity,
+  type MobileSessionStore,
+} from "@mobile/auth/session";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useFirebasePhoneRecaptcha } from "@mobile/auth/useFirebasePhoneRecaptcha";
 import { getMobileEnv } from "@mobile/config/env";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
@@ -194,6 +201,13 @@ export function CustomerMyCashbackSignInScreen() {
     : mobileShellLayout.contentHorizontalPadding;
   const { sendPhoneOtpWithRecaptcha, recaptchaModal } = useFirebasePhoneRecaptcha();
   const phoneConfirmationRef = useRef<PhoneOtpConfirmation | null>(null);
+  const challengeIdentityRef = useRef<MobileSessionIdentity | null>(null);
+  const sessionSnapshot = useMobileSessionSnapshot();
+  const snapshotIdentity = resolveMobileSessionIdentity(sessionSnapshot);
+  const formOwnerRef = useRef(snapshotIdentity);
+  if (!formOwnerRef.current && snapshotIdentity) {
+    formOwnerRef.current = snapshotIdentity;
+  }
 
   const [linkStep, setLinkStep] = useState<LinkStep>("method");
   const [linkChannel, setLinkChannel] = useState<LinkChannel>("phone");
@@ -217,6 +231,7 @@ export function CustomerMyCashbackSignInScreen() {
   // Gate at METHOD step so we never claim "code sent" without a real send.
   const env = getMobileEnv();
   const isFixturesBuild = env.accountDataSource === "fixtures";
+  const formReady = isFixturesBuild || Boolean(formOwnerRef.current);
   const linkFlowAvailable = isMyCashbackLinkFlowAvailable(env.accountDataSource);
 
   const phoneDigits = phoneLocal.replace(/\D/g, "");
@@ -224,6 +239,7 @@ export function CustomerMyCashbackSignInScreen() {
   const otpDigits = otpInput.replace(/\D/g, "");
   const canSubmitMethod =
     linkFlowAvailable &&
+    formReady &&
     !busy &&
     consentChecked &&
     (linkChannel === "phone" ? Boolean(phoneE164) : emailValue.trim().length > 0);
@@ -285,32 +301,80 @@ export function CustomerMyCashbackSignInScreen() {
     }
   };
 
-  const requireSessionClaimApi = async () => {
+  const clearLiveChallenge = () => {
+    challengeIdentityRef.current = null;
+    phoneConfirmationRef.current = null;
+  };
+
+  const requireSessionClaimContext = async (
+    expectedIdentity?: MobileSessionIdentity,
+  ): Promise<{
+    api: ReturnType<typeof createMyCashbackClaimApi>;
+    identity: MobileSessionIdentity;
+    sessionStore: MobileSessionStore;
+  }> => {
     const apiUrl = env.apiUrl?.trim() ?? "";
     if (!apiUrl) {
       throw new ApiError(tc(linkCopy.claimGenericError), 0);
     }
     const sessionStore = await getSharedSessionStore();
     const session = await sessionStore?.getSession();
-    const rawToken = session?.access_token;
-    const accessToken = typeof rawToken === "string" ? rawToken.trim() : "";
-    if (!accessToken) {
+    const currentIdentity = resolveMobileSessionIdentity(session);
+    if (
+      !sessionStore ||
+      !currentIdentity ||
+      (expectedIdentity &&
+        !mobileSessionMatchesIdentity(session, expectedIdentity))
+    ) {
+      if (expectedIdentity) {
+        clearLiveChallenge();
+      }
       throw new ApiError(tc(linkCopy.claimSessionExpired), 401);
     }
-    return createMyCashbackClaimApi({ apiUrl, accessToken });
+    return {
+      api: createMyCashbackClaimApi({
+        apiUrl,
+        accessToken: currentIdentity.accessToken,
+      }),
+      identity: expectedIdentity ?? currentIdentity,
+      sessionStore,
+    };
   };
 
-  const startLivePhoneChallenge = async () => {
+  const assertChallengeOwnerStillActive = async (
+    sessionStore: MobileSessionStore,
+    identity: MobileSessionIdentity,
+  ) => {
+    if (
+      !mobileSessionMatchesIdentity(await sessionStore.getSession(), identity)
+    ) {
+      clearLiveChallenge();
+      throw new ApiError(tc(linkCopy.claimSessionExpired), 401);
+    }
+  };
+
+  const startLivePhoneChallenge = async (
+    context: Awaited<ReturnType<typeof requireSessionClaimContext>>,
+  ) => {
     if (!phoneE164) {
       return;
     }
     const confirmation = await sendPhoneOtpWithRecaptcha(phoneE164);
+    await assertChallengeOwnerStillActive(
+      context.sessionStore,
+      context.identity,
+    );
     phoneConfirmationRef.current = confirmation;
   };
 
-  const startLiveEmailChallenge = async () => {
-    const api = await requireSessionClaimApi();
-    await api.requestEmailClaim(emailValue.trim());
+  const startLiveEmailChallenge = async (
+    context: Awaited<ReturnType<typeof requireSessionClaimContext>>,
+  ) => {
+    await context.api.requestEmailClaim(emailValue.trim());
+    await assertChallengeOwnerStillActive(
+      context.sessionStore,
+      context.identity,
+    );
   };
 
   const goToVerify = async () => {
@@ -330,11 +394,17 @@ export function CustomerMyCashbackSignInScreen() {
 
     setBusy(true);
     try {
-      if (linkChannel === "phone") {
-        await startLivePhoneChallenge();
-      } else {
-        await startLiveEmailChallenge();
+      const formOwner = formOwnerRef.current;
+      if (!formOwner) {
+        throw new ApiError(tc(linkCopy.claimSessionExpired), 401);
       }
+      const context = await requireSessionClaimContext(formOwner);
+      if (linkChannel === "phone") {
+        await startLivePhoneChallenge(context);
+      } else {
+        await startLiveEmailChallenge(context);
+      }
+      challengeIdentityRef.current = context.identity;
       setResendSeconds(RESEND_COUNTDOWN_SECONDS);
       setLinkStep("verify");
     } catch (error) {
@@ -366,10 +436,15 @@ export function CustomerMyCashbackSignInScreen() {
 
     setBusy(true);
     try {
+      const challengeIdentity = challengeIdentityRef.current;
+      if (!challengeIdentity) {
+        throw new ApiError(tc(linkCopy.claimSessionExpired), 401);
+      }
+      const context = await requireSessionClaimContext(challengeIdentity);
       if (linkChannel === "phone") {
-        await startLivePhoneChallenge();
+        await startLivePhoneChallenge(context);
       } else {
-        await startLiveEmailChallenge();
+        await startLiveEmailChallenge(context);
       }
       setResendSeconds(RESEND_COUNTDOWN_SECONDS);
     } catch (error) {
@@ -403,7 +478,11 @@ export function CustomerMyCashbackSignInScreen() {
     setOtpError(false);
     setOtpErrorMessage(null);
     try {
-      const api = await requireSessionClaimApi();
+      const challengeIdentity = challengeIdentityRef.current;
+      if (!challengeIdentity) {
+        throw new ApiError(tc(linkCopy.claimSessionExpired), 401);
+      }
+      let context = await requireSessionClaimContext(challengeIdentity);
       if (linkChannel === "phone") {
         const confirmation = phoneConfirmationRef.current;
         if (!confirmation) {
@@ -411,12 +490,24 @@ export function CustomerMyCashbackSignInScreen() {
         }
         const { confirmPhoneOtp } = await import("@mobile/auth/firebasePhoneAuth");
         const { idToken } = await confirmPhoneOtp(confirmation, otpDigits);
-        const result = await api.claimByPhone(idToken);
+        context = await requireSessionClaimContext(challengeIdentity);
+        const result = await context.api.claimByPhone(idToken);
+        await assertChallengeOwnerStillActive(
+          context.sessionStore,
+          challengeIdentity,
+        );
         applyClaimResult(result);
         return;
       }
 
-      const result = await api.verifyEmailClaim(emailValue.trim(), otpDigits);
+      const result = await context.api.verifyEmailClaim(
+        emailValue.trim(),
+        otpDigits,
+      );
+      await assertChallengeOwnerStillActive(
+        context.sessionStore,
+        challengeIdentity,
+      );
       applyClaimResult(result);
     } catch (error) {
       void haptics.error();
@@ -542,6 +633,7 @@ export function CustomerMyCashbackSignInScreen() {
                       </View>
                       <TextInput
                         autoComplete="tel"
+                        editable={formReady && !busy}
                         inputMode="numeric"
                         keyboardType="number-pad"
                         maxLength={10}
@@ -561,6 +653,7 @@ export function CustomerMyCashbackSignInScreen() {
                       autoCapitalize="none"
                       autoComplete="email"
                       autoCorrect={false}
+                      editable={formReady && !busy}
                       inputMode="email"
                       keyboardType="email-address"
                       onBlur={() => setInputFocused(false)}
@@ -720,7 +813,7 @@ export function CustomerMyCashbackSignInScreen() {
                         setOtpInput("");
                         setOtpError(false);
                         setOtpErrorMessage(null);
-                        phoneConfirmationRef.current = null;
+                        clearLiveChallenge();
                       }}
                       pressScale={motion.scale.subtlePress}
                       style={StyleSheet.flatten([styles.actionButton, styles.backButton])}

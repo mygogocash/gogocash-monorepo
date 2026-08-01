@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 
+import { runAuthProviderLifecycle } from "@mobile/auth/authProviderLifecycle";
 import {
   exchangeLineAuth,
   getLiffId,
@@ -7,7 +8,10 @@ import {
   type LineProfilePayload,
 } from "@mobile/auth/lineLogin";
 import {
+  captureMobileAuthIntent,
   createAvailableSessionStore,
+  isMobileAuthIntentCurrent,
+  runMobileAuthTransition,
   type MobileSessionStore,
 } from "@mobile/auth/session";
 
@@ -18,7 +22,9 @@ import {
  */
 const LINE_IN_APP_UA = /\bLine\/\d/i;
 
-export function isLineInAppBrowser(userAgent: string | undefined | null): boolean {
+export function isLineInAppBrowser(
+  userAgent: string | undefined | null,
+): boolean {
   if (!userAgent) {
     return false;
   }
@@ -57,7 +63,8 @@ export function startLineMiniAppSessionKeepAlive(): () => void {
   };
 
   document.addEventListener("visibilitychange", onVisibilityChange);
-  return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  return () =>
+    document.removeEventListener("visibilitychange", onVisibilityChange);
 }
 
 /**
@@ -100,11 +107,16 @@ export function startLineMiniAppAutoLogin(options?: {
   }
 
   const liffId = (options?.liffId ?? getLiffId()).trim();
-  const apiUrl = (options?.apiUrl ?? process.env.EXPO_PUBLIC_API_URL ?? "").trim();
+  const apiUrl = (
+    options?.apiUrl ??
+    process.env.EXPO_PUBLIC_API_URL ??
+    ""
+  ).trim();
   if (!liffId || !apiUrl) {
     return Promise.resolve(false);
   }
 
+  const intentGeneration = captureMobileAuthIntent();
   return (async () => {
     try {
       // Never clobber a session the user already has (including one minted by the
@@ -117,38 +129,46 @@ export function startLineMiniAppAutoLogin(options?: {
         return false;
       }
 
-      const liff = await loadLineSdk();
-      await liff.init({ liffId });
-      if (!liff.isLoggedIn()) {
-        // No LIFF session to trade. Fail closed — an interactive redirect here
-        // would hijack a cold app open.
-        return false;
-      }
+      const lineCredential = await runAuthProviderLifecycle(async () => {
+        const liff = await loadLineSdk();
+        await liff.init({ liffId });
+        if (!liff.isLoggedIn()) {
+          // No LIFF session to trade. Fail closed — an interactive redirect here
+          // would hijack a cold app open.
+          return null;
+        }
 
-      const accessToken = liff.getAccessToken();
-      if (!accessToken) {
+        const accessToken = liff.getAccessToken();
+        if (!accessToken) {
+          return null;
+        }
+        const profile = (await liff.getProfile()) as LineProfilePayload;
+        return { accessToken, profile };
+      });
+      if (!lineCredential) {
         return false;
       }
-      const profile = (await liff.getProfile()) as LineProfilePayload;
 
       const session = await exchangeLineAuth({
-        accessToken,
+        accessToken: lineCredential.accessToken,
         apiUrl,
         fetchImpl: options?.fetchImpl,
-        profile,
+        profile: lineCredential.profile,
       });
-      if (store?.setSessionIfEmpty) {
-        return await store.setSessionIfEmpty(session);
-      }
-      // Another provider can finish while LIFF init / line-login is in flight.
-      // Re-read immediately before the fallback write so injected/test stores
-      // without setSessionIfEmpty still refuse to clobber.
-      const current = await store?.getSession();
-      if (current?.access_token) {
-        return false;
-      }
-      await store?.setSession(session);
-      return true;
+      return runMobileAuthTransition(async () => {
+        if (!isMobileAuthIntentCurrent(intentGeneration)) {
+          return false;
+        }
+        if (store?.setSessionIfEmpty) {
+          return await store.setSessionIfEmpty(session);
+        }
+        const current = await store?.getSession();
+        if (current?.access_token) {
+          return false;
+        }
+        await store?.setSession(session);
+        return true;
+      });
     } catch {
       // A failed silent refresh must be invisible: the user just lands on the
       // normal auth screen.

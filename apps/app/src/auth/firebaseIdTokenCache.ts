@@ -11,9 +11,9 @@ export function clearFirebaseIdTokenCache(): void {
 }
 
 /**
- * Reuses a recently fetched Firebase ID token so parallel API calls on cold
- * start do not each await getIdToken() independently. Concurrent callers share
- * one in-flight refresh promise.
+ * Reuses a recently fetched Firebase ID token for explicit identity-proof
+ * flows. General API authorization intentionally never consumes this cache.
+ * Concurrent proof callers share one in-flight refresh promise.
  */
 export async function getCachedFirebaseIdToken(forceRefresh = false): Promise<string | null> {
   if (!forceRefresh && cached && Date.now() < cached.expiresAt) {

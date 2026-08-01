@@ -20,6 +20,8 @@ import { PostHogRoot } from "@mobile/analytics/PostHogRoot";
 import { RouteAnalyticsTracker } from "@mobile/analytics/RouteAnalyticsTracker";
 import { SessionReplayGate } from "@mobile/analytics/SessionReplayGate";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { resolveMobileSessionAccountScope } from "@mobile/auth/session";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
@@ -52,7 +54,10 @@ subscribeEarlyDeepLinkCapture();
 export function AppProviders({ children }: PropsWithChildren) {
   useOtaUpdateOnLaunch();
   const [fontsLoaded, fontError] = useFonts(gogoCashRuntimeFonts);
-  const { ready: sessionReady } = useAuthGuardSession();
+  const { isAuthed, ready: sessionReady } = useAuthGuardSession();
+  const session = useMobileSessionSnapshot();
+  const sessionScope = resolveMobileSessionAccountScope(session);
+  const accountTreeKey = sessionScope ?? (isAuthed ? "auth-pending" : "guest");
   const { consent } = useConsentStore();
   const queryClient = useMemo(
     () =>
@@ -137,7 +142,9 @@ export function AppProviders({ children }: PropsWithChildren) {
       <PublicCatalogRefetchOnFocus />
       <AppLifecycleTracker />
       <ToastProvider>
-        <FavoriteBrandsProvider>{children}</FavoriteBrandsProvider>
+        <FavoriteBrandsProvider key={accountTreeKey}>
+          {children}
+        </FavoriteBrandsProvider>
       </ToastProvider>
     </>
   ) : (

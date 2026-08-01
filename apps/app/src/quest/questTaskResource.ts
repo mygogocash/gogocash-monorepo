@@ -2,6 +2,11 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
+import type { MobileApiRequestOptions } from "@mobile/api/client";
+import {
+  resolveMobileSessionAccountScope,
+  resolveMobileSessionIdentity,
+} from "@mobile/auth/session";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
@@ -45,7 +50,7 @@ export type QuestTaskCatalogResourceResult = QuestTaskResourceResult & {
 };
 
 type QuestTaskBaseClient = {
-  get(path: string): Promise<unknown>;
+  get(path: string, requestOptions?: MobileApiRequestOptions): Promise<unknown>;
 };
 
 export const fixtureQuestTaskRows: QuestTaskRow[] = webQuestTaskRows.map(
@@ -102,26 +107,34 @@ export function useQuestTaskRows(): QuestTaskResourceResult {
   const auth = useAuthGuardSession();
   const session = useMobileSessionSnapshot();
   const shouldFetchBackend = env.accountDataSource === "backend";
-  const sessionScope =
-    typeof session?._id === "string" && session._id
-      ? session._id
-      : typeof session?.access_token === "string" && session.access_token
-        ? `token:${session.access_token}`
-        : "anon";
+  const sessionScope = resolveMobileSessionAccountScope(session);
+  const requestIdentity = useMemo(
+    () => resolveMobileSessionIdentity(session),
+    [session?._id, session?.access_token],
+  );
   const query = useQuery<unknown, Error>({
-    enabled: shouldFetchBackend && auth.ready && auth.isAuthed,
+    enabled:
+      shouldFetchBackend &&
+      auth.ready &&
+      auth.isAuthed &&
+      Boolean(sessionScope) &&
+      Boolean(requestIdentity),
     queryFn: async () => {
       const client = await getSharedMobileApiClient(env.apiUrl);
       if (!client)
         throw new Error("Quest progress session store is unavailable.");
-      return fetchQuestTaskPayload(client);
+      return fetchQuestTaskPayload(client, {
+        expectedSessionIdentity: requestIdentity!,
+      });
     },
-    queryKey: questTaskQueryKey(env.apiUrl, sessionScope, locale),
+    queryKey: questTaskQueryKey(env.apiUrl, sessionScope ?? "anon", locale),
     retry: false,
   });
 
   const retry = () => {
-    if (shouldFetchBackend && auth.isAuthed) void query.refetch();
+    if (shouldFetchBackend && auth.isAuthed && sessionScope && requestIdentity) {
+      void query.refetch();
+    }
   };
 
   if (!shouldFetchBackend) {
@@ -132,6 +145,9 @@ export function useQuestTaskRows(): QuestTaskResourceResult {
   }
   if (!auth.isAuthed) {
     return { error: null, retry, rows: [], status: "ready" };
+  }
+  if (!sessionScope || !requestIdentity) {
+    return { error: null, retry, rows: [], status: "loading" };
   }
   if (query.isPending) {
     return { error: null, retry, rows: [], status: "loading" };
@@ -217,8 +233,11 @@ export function useQuestTaskCatalog(): QuestTaskCatalogResourceResult {
 
 export async function fetchQuestTaskPayload(
   client: QuestTaskBaseClient,
+  requestOptions?: MobileApiRequestOptions,
 ): Promise<unknown> {
-  return client.get(questTaskEndpoint);
+  return requestOptions
+    ? client.get(questTaskEndpoint, requestOptions)
+    : client.get(questTaskEndpoint);
 }
 
 export async function fetchQuestTaskCatalogPayload(

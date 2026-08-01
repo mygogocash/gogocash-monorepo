@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Image, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 
@@ -15,20 +15,27 @@ import { toastErrorMessages, userErrorMessageFromUnknown } from "@mobile/i18n/to
 import { useCopy } from "@mobile/i18n/useCopy";
 import { captureHandledException } from "@mobile/observability/client";
 import { useTheme } from "@mobile/theme/ThemeProvider";
+import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
+import {
+  mobileSessionMatchesIdentity,
+  resolveMobileSessionIdentity,
+  type MobileSessionIdentity,
+} from "@mobile/auth/session";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 
 function formatMoney(amount: number, currency: string) {
   return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount / 100);
 }
 
 // prod-readiness F19: the checkout URL comes from the server (Stripe returns
-// https://checkout.stripe.com/...). Only open a validated http(s) URL so a
+// https://checkout.stripe.com/...). Only open a validated HTTPS URL so a
 // malformed value or non-web scheme can't be launched, and so a bad value is
 // rejected cleanly instead of throwing an unhandled rejection from openURL.
 export function toHttpCheckoutUrl(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
   try {
     const url = new URL(value.trim());
-    if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+    if (url.protocol !== "https:" || url.username || url.password) return null;
     return url.toString();
   } catch {
     return null;
@@ -58,6 +65,39 @@ function useAsyncData<T>(load: () => Promise<T>, fallback: T) {
   }, [refresh]);
 
   return { data, error, loading, refresh };
+}
+
+function useRenderedSessionOwner(): {
+  assertActive: () => Promise<MobileSessionIdentity>;
+  isActive: boolean;
+  ownerIdentity: MobileSessionIdentity | null;
+} {
+  const sessionSnapshot = useMobileSessionSnapshot();
+  const snapshotIdentity = resolveMobileSessionIdentity(sessionSnapshot);
+  const ownerRef = useRef(snapshotIdentity);
+  if (!ownerRef.current && snapshotIdentity) {
+    ownerRef.current = snapshotIdentity;
+  }
+  const ownerIdentity = ownerRef.current;
+  const isActive = Boolean(
+    ownerIdentity && mobileSessionMatchesIdentity(sessionSnapshot, ownerIdentity),
+  );
+  const assertActive = useCallback(async () => {
+    const sessionStore = await getSharedSessionStore();
+    if (
+      !sessionStore ||
+      !ownerIdentity ||
+      !mobileSessionMatchesIdentity(
+        await sessionStore.getSession(),
+        ownerIdentity,
+      )
+    ) {
+      throw new Error("The signed-in account changed.");
+    }
+    return ownerIdentity;
+  }, [ownerIdentity]);
+
+  return { assertActive, isActive, ownerIdentity };
 }
 
 export function CustomerCatalogHomeScreen() {
@@ -117,12 +157,19 @@ export function CustomerProductDetailScreen() {
     null,
   );
   const [adding, setAdding] = useState(false);
+  const { assertActive, isActive } = useRenderedSessionOwner();
 
   async function addToCart() {
     if (!product) return;
     setAdding(true);
     try {
-      await addCommerceCartItem(product._id, product.default_sku, 1);
+      const requestIdentity = await assertActive();
+      await addCommerceCartItem(
+        product._id,
+        product.default_sku,
+        1,
+        requestIdentity,
+      );
       router.push("/catalog/cart");
     } finally {
       setAdding(false);
@@ -143,7 +190,7 @@ export function CustomerProductDetailScreen() {
       <Text style={[styles.title, { color: colors.ink }]}>{product.title}</Text>
       <Text style={[styles.price, { color: colors.ink }]}>{formatMoney(product.price_amount, product.currency)}</Text>
       {product.description ? <Text style={[styles.bodyText, { color: colors.muted }]}>{product.description}</Text> : null}
-      <Pressable disabled={adding} onPress={addToCart} style={[styles.primaryButton, adding ? styles.disabledButton : null]}>
+      <Pressable disabled={adding || !isActive} onPress={addToCart} style={[styles.primaryButton, adding || !isActive ? styles.disabledButton : null]}>
         <Text style={styles.primaryButtonText}>{adding ? "Adding..." : "Add to cart"}</Text>
       </Pressable>
     </ScrollView>
@@ -152,15 +199,24 @@ export function CustomerProductDetailScreen() {
 
 export function CustomerCartScreen() {
   const { colors } = useTheme();
-  const { data: cart, error, loading, refresh } = useAsyncData<CustomerCart | null>(getCommerceCart, null);
+  const { assertActive, isActive, ownerIdentity } = useRenderedSessionOwner();
+  const loadCart = useCallback(() => {
+    if (!ownerIdentity) {
+      return Promise.reject(new Error("No authenticated session is available."));
+    }
+    return getCommerceCart(ownerIdentity);
+  }, [ownerIdentity]);
+  const { data: cart, error, loading, refresh } = useAsyncData<CustomerCart | null>(loadCart, null);
   const [checkingOut, setCheckingOut] = useState(false);
 
   async function checkout() {
     setCheckingOut(true);
     try {
-      const session = await createCommerceCheckoutSession();
+      const requestIdentity = await assertActive();
+      const session = await createCommerceCheckoutSession(requestIdentity);
       const target = toHttpCheckoutUrl(session.checkout_url);
       if (target) {
+        await assertActive();
         await Linking.openURL(target);
       }
     } catch (err) {
@@ -184,7 +240,7 @@ export function CustomerCartScreen() {
       ))}
       {!cart?.items.length && !loading ? <StateText label="Your cart is empty." /> : null}
       {cart?.items.length ? (
-        <Pressable disabled={checkingOut} onPress={checkout} style={[styles.primaryButton, checkingOut ? styles.disabledButton : null]}>
+        <Pressable disabled={checkingOut || !isActive} onPress={checkout} style={[styles.primaryButton, checkingOut || !isActive ? styles.disabledButton : null]}>
           <Text style={styles.primaryButtonText}>{checkingOut ? "Opening checkout..." : `Checkout ${formatMoney(cart.subtotal_amount, cart.currency)}`}</Text>
         </Pressable>
       ) : null}
@@ -194,7 +250,14 @@ export function CustomerCartScreen() {
 
 export function CustomerOrdersScreen() {
   const { colors } = useTheme();
-  const { data: orders, loading, error } = useAsyncData<CustomerOrder[]>(getCommerceOrders, []);
+  const { ownerIdentity } = useRenderedSessionOwner();
+  const loadOrders = useCallback(() => {
+    if (!ownerIdentity) {
+      return Promise.reject(new Error("No authenticated session is available."));
+    }
+    return getCommerceOrders(ownerIdentity);
+  }, [ownerIdentity]);
+  const { data: orders, loading, error } = useAsyncData<CustomerOrder[]>(loadOrders, []);
   return (
     <ScrollView contentContainerStyle={[styles.page, { backgroundColor: colors.background }]}>
       <Text style={[styles.title, { color: colors.ink }]}>Orders</Text>

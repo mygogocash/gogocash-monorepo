@@ -1,0 +1,248 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import test from "node:test";
+
+import { createHash } from "node:crypto";
+
+import { validateProductionMobileOtaEnv as validateProductionMobileOtaEnvRaw } from "./validate-production-mobile-ota-env.mjs";
+import { validateProductionMobileOtaChannel } from "./validate-production-mobile-ota-channel.mjs";
+
+function validEnv(overrides = {}) {
+  return {
+    GOGOCASH_OTA_CHANNEL: "production",
+    GOGOCASH_OTA_PLATFORM: "all",
+    EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
+    EXPO_PUBLIC_API_URL: "https://api.gogocash.co",
+    EXPO_PUBLIC_APP_ENV: "production",
+    EXPO_PUBLIC_EAS_PROJECT_ID: "0039c25f-f88e-491d-8da9-85b8d6e66558",
+    EXPO_PUBLIC_ENABLE_GOGOPASS: "0",
+    EXPO_PUBLIC_ENABLE_GOTOTRACK: "0",
+    EXPO_PUBLIC_FIREBASE_API_KEY: "AIza-public-mobile-key",
+    EXPO_PUBLIC_FIREBASE_APP_ID: "1:123:web:abc123",
+    EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: "gogocash-7518f.firebaseapp.com",
+    EXPO_PUBLIC_FIREBASE_PROJECT_ID: "gogocash-7518f",
+    EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
+    EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID:
+      "production-ios.apps.googleusercontent.com",
+    EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID:
+      "production-web.apps.googleusercontent.com",
+    EXPO_PUBLIC_POSTHOG_HOST: "https://us.i.posthog.com",
+    EXPO_PUBLIC_POSTHOG_KEY: "phc_public_project_key",
+    EXPO_PUBLIC_SENTRY_DSN: "",
+    ...overrides,
+  };
+}
+
+const reviewedEnv = validEnv();
+const testPublicValueFingerprints = Object.fromEntries(
+  [
+    "EXPO_PUBLIC_FIREBASE_API_KEY",
+    "EXPO_PUBLIC_FIREBASE_APP_ID",
+    "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID",
+    "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID",
+    "EXPO_PUBLIC_POSTHOG_KEY",
+  ].map((name) => [
+    name,
+    createHash("sha256").update(reviewedEnv[name]).digest("hex"),
+  ]),
+);
+const validateProductionMobileOtaEnv = (options = {}) =>
+  validateProductionMobileOtaEnvRaw({
+    ...options,
+    expectedPublicValueFingerprints: testPublicValueFingerprints,
+  });
+
+function validAppConfig(env) {
+  return {
+    version: "0.3.2",
+    runtimeVersion: { policy: "appVersion" },
+    extra: {
+      accountDataSource: env.EXPO_PUBLIC_ACCOUNT_DATA_SOURCE,
+      apiUrl: env.EXPO_PUBLIC_API_URL,
+      appEnv: env.EXPO_PUBLIC_APP_ENV,
+      frontendUrl: env.EXPO_PUBLIC_FRONTEND_URL,
+      googleWebClientId: env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID,
+      googleIosClientId: env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID,
+      posthogHost: env.EXPO_PUBLIC_POSTHOG_HOST,
+      posthogKey: env.EXPO_PUBLIC_POSTHOG_KEY,
+      eas: { projectId: env.EXPO_PUBLIC_EAS_PROJECT_ID },
+    },
+  };
+}
+
+test("production OTA preflight > accepts the production all-platform lane", () => {
+  const env = validEnv();
+  assert.deepEqual(
+    validateProductionMobileOtaEnv({
+      env,
+      readAppConfig: () => validAppConfig(env),
+    }),
+    { channel: "production", platform: "all", runtime: "0.3.2" },
+  );
+});
+
+test("production OTA preflight > accepts Android-only production-closed without an iOS client id", () => {
+  const env = validEnv({
+    GOGOCASH_OTA_CHANNEL: "production-closed",
+    GOGOCASH_OTA_PLATFORM: "android",
+    EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID: "",
+  });
+  assert.deepEqual(
+    validateProductionMobileOtaEnv({
+      env,
+      readAppConfig: () => validAppConfig(env),
+    }),
+    {
+      channel: "production-closed",
+      platform: "android",
+      runtime: "0.3.2",
+    },
+  );
+});
+
+test("production OTA preflight > rejects missing or staging-shaped config without exposing values", () => {
+  const env = validEnv({
+    EXPO_PUBLIC_API_URL: "https://api-staging.gogocash.co",
+    EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID: "",
+    EXPO_PUBLIC_POSTHOG_KEY: "private-value-must-not-print",
+  });
+
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    (error) => {
+      assert.match(error.message, /EXPO_PUBLIC_API_URL/);
+      assert.match(error.message, /EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID/);
+      assert.match(error.message, /EXPO_PUBLIC_POSTHOG_KEY/);
+      assert.doesNotMatch(error.message, /api-staging|private-value/);
+      return true;
+    },
+  );
+});
+
+test("production OTA preflight > rejects lane/platform drift and a non-appVersion runtime", () => {
+  const env = validEnv({ GOGOCASH_OTA_PLATFORM: "ios" });
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => ({
+          ...validAppConfig(env),
+          runtimeVersion: "0.3.1",
+        }),
+      }),
+    (error) => {
+      assert.match(error.message, /GOGOCASH_OTA_PLATFORM/);
+      assert.match(error.message, /runtimeVersion policy must equal appVersion/);
+      return true;
+    },
+  );
+});
+
+test("production OTA preflight > rejects shaped staging identities", () => {
+  const env = validEnv({
+    EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID:
+      "staging-web.apps.googleusercontent.com",
+  });
+  assert.throws(
+    () =>
+      validateProductionMobileOtaEnv({
+        env,
+        readAppConfig: () => validAppConfig(env),
+      }),
+    /EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID must match the approved production identity/,
+  );
+});
+
+test("production OTA channel proof > accepts active same-name isolated mappings", () => {
+  for (const channel of ["production", "production-closed"]) {
+    assert.deepEqual(
+      validateProductionMobileOtaChannel(
+        {
+          currentPage: {
+            isPaused: false,
+            name: channel,
+            updateBranches: [{ name: channel }],
+          },
+        },
+        channel,
+      ),
+      { branch: channel, channel },
+    );
+  }
+});
+
+test("production OTA channel proof > rejects paused, shared, or swapped mappings", () => {
+  assert.throws(
+    () =>
+      validateProductionMobileOtaChannel(
+        {
+          currentPage: {
+            isPaused: true,
+            name: "production",
+            updateBranches: [{ name: "production" }],
+          },
+        },
+        "production",
+      ),
+    /must exist and be active/,
+  );
+  assert.throws(
+    () =>
+      validateProductionMobileOtaChannel(
+        {
+          currentPage: {
+            isPaused: false,
+            name: "production-closed",
+            updateBranches: [
+              { name: "production-closed" },
+              { name: "production" },
+            ],
+          },
+        },
+        "production-closed",
+      ),
+    /must map only to branch production-closed/,
+  );
+  assert.throws(
+    () =>
+      validateProductionMobileOtaChannel(
+        {
+          currentPage: {
+            isPaused: false,
+            name: "production",
+            updateBranches: [{ name: "production-closed" }],
+          },
+        },
+        "production",
+      ),
+    /must map only to branch production/,
+  );
+});
+
+test("production OTA wrapper > pins environment, lane matrix, clean promoted source, and no runtime override", () => {
+  const source = fs.readFileSync(
+    new URL("./ota-update-production.sh", import.meta.url),
+    "utf8",
+  );
+  assert.match(source, /production-closed\).*PLATFORM="android"/s);
+  assert.match(source, /production\).*PLATFORM="all"/s);
+  assert.match(source, /git status --porcelain/);
+  assert.match(source, /origin\/main.*origin\/preview.*origin\/production/s);
+  assert.match(source, /eas env:exec production/);
+  assert.match(source, /validate-production-mobile-ota-env\.mjs/);
+  assert.match(
+    source,
+    /for CHANNEL_TO_PROVE in production production-closed; do[\s\S]*eas channel:view[\s\S]*validate-production-mobile-ota-channel\.mjs/,
+  );
+  assert.ok(
+    source.indexOf("eas channel:view") < source.indexOf("eas update"),
+    "channel mapping proof must run before publication",
+  );
+  assert.match(source, /eas update/);
+  assert.match(source, /--environment production/);
+  assert.doesNotMatch(source, /--runtime-version/);
+});

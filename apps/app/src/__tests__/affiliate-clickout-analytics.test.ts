@@ -48,6 +48,15 @@ vi.mock("@mobile/observability/client", () => ({
   captureHandledException,
 }));
 
+vi.mock("@mobile/auth/sharedSessionStore", () => ({
+  getSharedSessionStore: async () => ({
+    getSession: async () => ({
+      _id: "account-a",
+      access_token: "backend-token-a",
+    }),
+  }),
+}));
+
 import {
   ANALYTICS_EVENTS,
   trackAffiliateDeeplinkGenerated,
@@ -266,7 +275,13 @@ describe("D9 affiliate click-out helpers", () => {
 
 describe("openGoLinkTracked > D9 affiliate telemetry", () => {
   const PASTED_URL = "https://shopee.co.th/product/1";
-  const CALL_ARGS = { apiUrl: "https://api.example" };
+  const CALL_ARGS = {
+    apiUrl: "https://api.example",
+    requestIdentity: {
+      accountId: "account-a",
+      accessToken: "backend-token-a",
+    },
+  };
   const offer: GoLinkOfferLike = {
     _id: "offer-mongo-1",
     tracking_link: "https://invl.me/aff_m?offer_id=1",

@@ -4,6 +4,10 @@ import {
   resolveCustomerAccountResourceSessionScope,
 } from "../account/customerAccountResourceQueryKey";
 
+const subjectJwt = `header.${globalThis.btoa(
+  JSON.stringify({ sub: "user-from-jwt" }),
+)}.signature`;
+
 describe("resolveCustomerAccountResourceSessionScope", () => {
   it("wallet > given a signed-in user id > then scopes cache entries to that identity", () => {
     expect(
@@ -14,12 +18,20 @@ describe("resolveCustomerAccountResourceSessionScope", () => {
     ).toBe("user-123");
   });
 
-  it("wallet > given only an access token > then falls back to a token scope", () => {
+  it("wallet > given only a JWT > then uses its non-secret subject scope", () => {
+    expect(
+      resolveCustomerAccountResourceSessionScope("wallet", {
+        access_token: subjectJwt,
+      }),
+    ).toBe("jwt-sub:user-from-jwt");
+  });
+
+  it("wallet > given an opaque bearer > then fails closed without exposing it", () => {
     expect(
       resolveCustomerAccountResourceSessionScope("wallet", {
         access_token: "demo-session",
       }),
-    ).toBe("token:demo-session");
+    ).toBe("anon");
   });
 
   it("topBrand > given any session > then stays on the shared public scope", () => {
@@ -49,11 +61,11 @@ describe("walletMyCashback session scoping", () => {
     ).toBe("user-123");
   });
 
-  it("given only an access token > still scopes per session, not publicly", () => {
+  it("given only a JWT > still scopes per subject, not publicly", () => {
     const scope = resolveCustomerAccountResourceSessionScope("walletMyCashback", {
-      access_token: "demo-session",
+      access_token: subjectJwt,
     });
-    expect(scope).toBe("token:demo-session");
+    expect(scope).toBe("jwt-sub:user-from-jwt");
     expect(scope).not.toBe("public");
   });
 });

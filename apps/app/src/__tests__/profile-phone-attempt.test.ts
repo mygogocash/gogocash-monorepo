@@ -8,6 +8,10 @@ import {
 } from "@mobile/auth/profilePhoneAttempt";
 
 describe("profile phone verification attempt", () => {
+  const ownerIdentity = {
+    accessToken: "backend-user-a",
+    accountId: "user-a",
+  };
   beforeEach(() => {
     clearProfilePhoneAttempt();
   });
@@ -18,12 +22,14 @@ describe("profile phone verification attempt", () => {
     setProfilePhoneAttempt({
       confirmation,
       maskedDestination: "+66 ••• ••• 4567",
+      ownerIdentity,
       phoneE164: "+66631234567",
     });
 
     expect(getProfilePhoneAttempt()).toEqual({
       confirmation,
       maskedDestination: "+66 ••• ••• 4567",
+      ownerIdentity,
       phoneE164: "+66631234567",
     });
   });
@@ -32,6 +38,7 @@ describe("profile phone verification attempt", () => {
     setProfilePhoneAttempt({
       confirmation: { confirm: vi.fn() },
       maskedDestination: "+66 ••• ••• 4567",
+      ownerIdentity,
       phoneE164: "+66631234567",
     });
 

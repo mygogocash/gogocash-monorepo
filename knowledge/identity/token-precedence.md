@@ -1,26 +1,28 @@
 ---
 type: Policy
 title: Token precedence
-description: Native sends the SecureStore backend JWT, never the Firebase ID token.
+description: Every app surface sends the backend session JWT; Firebase tokens are explicit identity proofs only.
 tags: [audience:internal, identity]
 timestamp: 2026-07-28T00:00:00Z
 ---
 
 # Token precedence
 
-## Native (Android / iOS)
+## App API requests (web / Android / iOS)
 
-API calls use the **SecureStore backend JWT only**.
+General API calls use the **persisted backend JWT only**.
 
-Do **not** prefer the Firebase ID token on native.
+Do **not** prefer a Firebase ID token on any platform. Firebase tokens belong
+only in explicit login, registration, phone-claim, or social-link exchanges.
+This prevents a provider credential that survived partial logout from
+overriding a newly established GoGoCash session for another member.
 
 On a 401:
 
-1. If a preferred (web Firebase) token was tried first, retry **once** with the
-   stored access JWT.
-2. Then rotate **once** via `POST /auth/refresh` using the stored
+1. Rotate **once** via `POST /auth/refresh` using the stored
    `refresh_token`, persist the new pair, and retry the original request.
-3. Only then clear the session.
+2. Only then clear the session, coalescing concurrent teardown attempts and
+   verifying that the failed JWT still owns the current session.
 
 Refresh tokens are marked `typ: 'refresh'` and are rejected by
 `FirebaseAuthGuard` as access credentials.

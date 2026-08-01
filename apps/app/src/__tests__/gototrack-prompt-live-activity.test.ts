@@ -20,7 +20,10 @@ import {
 } from "@mobile/gototrack/promptLiveActivityBridge";
 import {
   configureGoGoTrackPromptCoordinator,
+  getGoGoTrackPromptCoordinator,
+  getGoGoTrackPromptCoordinatorAccountScope,
   resetGoGoTrackPromptCoordinatorForTests,
+  syncGoGoTrackPromptCoordinatorAccountScope,
 } from "@mobile/gototrack/promptCoordinatorInstance";
 
 const samplePayload = {
@@ -100,5 +103,42 @@ describe("GoGoTrack Live Activity bridge", () => {
 
     coordinator.dismissFromNative(samplePayload);
     expect(module.endActivationPrompt).toHaveBeenCalledOnce();
+  });
+
+  it("account scope replacement > invalidates A payload and prevents a retained A coordinator from activating under B", async () => {
+    const activateA = vi.fn(async () => ({
+      activationEventId: "activation-a",
+      deeplink: "https://track.example/account-a",
+    }));
+    const activateB = vi.fn(async () => ({
+      activationEventId: "activation-b",
+      deeplink: "https://track.example/account-b",
+    }));
+    const coordinatorA = configureGoGoTrackPromptCoordinator(
+      { activate: activateA },
+      "account-a",
+    );
+    coordinatorA.showNativePrompt(samplePayload);
+
+    syncGoGoTrackPromptCoordinatorAccountScope("account-b");
+    const coordinatorB = configureGoGoTrackPromptCoordinator(
+      { activate: activateB },
+      "account-b",
+    );
+
+    expect(getGoGoTrackPromptCoordinator()).toBe(coordinatorB);
+    expect(getGoGoTrackPromptCoordinatorAccountScope()).toBe("account-b");
+    expect(coordinatorB.getState()).toEqual({
+      activePayload: null,
+      nativePromptActive: false,
+    });
+    await expect(
+      coordinatorA.activateFromNative(samplePayload),
+    ).resolves.toMatchObject({
+      status: "failed",
+      error: expect.objectContaining({ code: "SESSION_CHANGED" }),
+    });
+    expect(activateA).not.toHaveBeenCalled();
+    expect(activateB).not.toHaveBeenCalled();
   });
 });

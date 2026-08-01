@@ -1,4 +1,7 @@
-import type { MobileSession } from "@mobile/auth/session";
+import {
+  resolveMobileSessionAccountScope,
+  type MobileSession,
+} from "@mobile/auth/session";
 import type { RegionCode } from "@mobile/i18n/regionTypes";
 
 import type { CustomerAccountResourceId } from "./customerAccountResourceIds";
@@ -26,15 +29,7 @@ export function resolveCustomerAccountResourceSessionScope(
     return "public";
   }
 
-  if (typeof session?._id === "string" && session._id.length > 0) {
-    return session._id;
-  }
-
-  if (typeof session?.access_token === "string" && session.access_token.length > 0) {
-    return `token:${session.access_token}`;
-  }
-
-  return "anon";
+  return resolveMobileSessionAccountScope(session) ?? "anon";
 }
 
 export function resolveCustomerAccountResourceQueryKey({

@@ -9,6 +9,11 @@
 // process.env read (the same pattern src/config/env.ts uses) is available to
 // components at render time — no expo-constants extra plumbing needed.
 
+import {
+  getMobileUpdateChannel,
+  isProductionUpdateChannel,
+} from "@mobile/config/env";
+
 function resolveFeatureEnabled(value: string | undefined): boolean {
   return value !== "0";
 }
@@ -29,8 +34,21 @@ export function isCreditScoreEnabled(): boolean {
   return resolveFeatureEnabled(process.env.EXPO_PUBLIC_ENABLE_CREDIT_SCORE);
 }
 
+export function resolveGoGoTrackEnabled(
+  value: string | undefined,
+  updateChannel: string | undefined,
+): boolean {
+  if (isProductionUpdateChannel(updateChannel)) {
+    return false;
+  }
+  return resolveFeatureEnabled(value);
+}
+
 export function isGoGoTrackEnabled(): boolean {
-  return resolveFeatureEnabled(process.env.EXPO_PUBLIC_ENABLE_GOTOTRACK);
+  return resolveGoGoTrackEnabled(
+    process.env.EXPO_PUBLIC_ENABLE_GOTOTRACK,
+    getMobileUpdateChannel(),
+  );
 }
 
 // #586 — Involve Commission Xtra shops on the Explore Shops directory. Same

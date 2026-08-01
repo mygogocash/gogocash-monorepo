@@ -1,10 +1,21 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-const { getMobileEnv, getSharedSessionStore } = vi.hoisted(() => ({
+const { getMobileEnv, getSharedSessionStore, sessionState } = vi.hoisted(() => ({
   getMobileEnv: vi.fn(() => ({ apiUrl: "https://api.example.test" })),
   getSharedSessionStore: vi.fn(async () => ({
-    getSession: vi.fn(async () => ({ access_token: "jwt-abc" })),
+    getSession: vi.fn(async () =>
+      sessionState.accessToken
+        ? {
+            access_token: sessionState.accessToken,
+            _id: sessionState.accountId,
+          }
+        : null,
+    ),
   })),
+  sessionState: {
+    accessToken: "jwt-abc" as string | null,
+    accountId: "account-a" as string | null,
+  },
 }));
 
 vi.mock("@mobile/config/env", () => ({ getMobileEnv }));
@@ -19,6 +30,8 @@ import type { GoGoTrackDetector } from "@mobile/gototrack/detector";
 describe("syncBackgroundPromptMonitorConfig", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    sessionState.accessToken = "jwt-abc";
+    sessionState.accountId = "account-a";
   });
 
   it("resolveBackgroundPromptMonitorConfig > includes auth token from session", async () => {
@@ -54,6 +67,146 @@ describe("syncBackgroundPromptMonitorConfig", () => {
       authToken: "jwt-abc",
       apiBaseUrl: "https://api.example.test",
       merchantPackages: ["com.shopee.th"],
+    });
+  });
+
+  it("expected identity > rejects an A config before native write when B owns the store", async () => {
+    sessionState.accessToken = "jwt-b";
+    sessionState.accountId = "account-b";
+    const syncBackgroundPromptConfig = vi.fn(async () => undefined);
+    const detector = { syncBackgroundPromptConfig } as unknown as GoGoTrackDetector;
+
+    await expect(
+      syncBackgroundPromptMonitorConfig(detector, true, [], {
+        accessToken: "jwt-a",
+        accountId: "account-a",
+      }),
+    ).rejects.toMatchObject({ code: "SESSION_CHANGED" });
+
+    expect(syncBackgroundPromptConfig).not.toHaveBeenCalled();
+  });
+
+  it("expected identity > allows same-account token rotation and installs the current token", async () => {
+    sessionState.accessToken = "jwt-a-refreshed";
+    sessionState.accountId = "account-a";
+    const syncBackgroundPromptConfig = vi.fn(async () => undefined);
+    const detector = { syncBackgroundPromptConfig } as unknown as GoGoTrackDetector;
+
+    await syncBackgroundPromptMonitorConfig(detector, true, [], {
+      accessToken: "jwt-a-original",
+      accountId: "account-a",
+    });
+
+    expect(syncBackgroundPromptConfig).toHaveBeenCalledWith({
+      enabled: true,
+      authToken: "jwt-a-refreshed",
+      apiBaseUrl: "https://api.example.test",
+      merchantPackages: [],
+    });
+  });
+
+  it("expected identity > account changes during native write > fails closed with B disabled", async () => {
+    sessionState.accessToken = "jwt-a";
+    sessionState.accountId = "account-a";
+    let releaseNativeWrite: (() => void) | undefined;
+    const syncBackgroundPromptConfig = vi.fn(async () => {
+      if (syncBackgroundPromptConfig.mock.calls.length === 1) {
+        await new Promise<void>((resolve) => {
+          releaseNativeWrite = resolve;
+        });
+      }
+    });
+    const detector = { syncBackgroundPromptConfig } as unknown as GoGoTrackDetector;
+
+    const operation = syncBackgroundPromptMonitorConfig(detector, true, [], {
+      accessToken: "jwt-a",
+      accountId: "account-a",
+    });
+    await vi.waitFor(() =>
+      expect(syncBackgroundPromptConfig).toHaveBeenCalledTimes(1),
+    );
+    sessionState.accessToken = "jwt-b";
+    sessionState.accountId = "account-b";
+    releaseNativeWrite?.();
+
+    await expect(operation).rejects.toMatchObject({ code: "SESSION_CHANGED" });
+    expect(syncBackgroundPromptConfig).toHaveBeenCalledTimes(2);
+    expect(syncBackgroundPromptConfig).toHaveBeenLastCalledWith({
+      enabled: false,
+      authToken: "jwt-b",
+      apiBaseUrl: "https://api.example.test",
+      merchantPackages: [],
+    });
+  });
+
+  it("owned preference side effect > account changes during storage write > fails closed in the same serialized boundary", async () => {
+    sessionState.accessToken = "jwt-a";
+    sessionState.accountId = "account-a";
+    const syncBackgroundPromptConfig = vi.fn(async () => undefined);
+    const detector = { syncBackgroundPromptConfig } as unknown as GoGoTrackDetector;
+    let releasePreferenceWrite: (() => void) | undefined;
+    const persistPreference = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releasePreferenceWrite = resolve;
+        }),
+    );
+
+    const operation = syncBackgroundPromptMonitorConfig(
+      detector,
+      true,
+      [],
+      { accessToken: "jwt-a", accountId: "account-a" },
+      persistPreference,
+    );
+    await vi.waitFor(() => expect(persistPreference).toHaveBeenCalledOnce());
+    sessionState.accessToken = "jwt-b";
+    sessionState.accountId = "account-b";
+    releasePreferenceWrite?.();
+
+    await expect(operation).rejects.toMatchObject({ code: "SESSION_CHANGED" });
+    expect(syncBackgroundPromptConfig).toHaveBeenCalledTimes(2);
+    expect(syncBackgroundPromptConfig).toHaveBeenLastCalledWith({
+      enabled: false,
+      authToken: "jwt-b",
+      apiBaseUrl: "https://api.example.test",
+      merchantPackages: [],
+    });
+  });
+
+  it("syncBackgroundPromptMonitorConfig > given logout supersedes an unresolved enable > then skips the stale enable and applies disable last", async () => {
+    let releaseFirstSessionRead: (() => void) | undefined;
+    let sessionReads = 0;
+    getSharedSessionStore.mockImplementation(async () => ({
+      getSession: vi.fn(async () => {
+        sessionReads += 1;
+        if (sessionReads === 1) {
+          await new Promise<void>((resolve) => {
+            releaseFirstSessionRead = resolve;
+          });
+          return {
+            access_token: "jwt-before-logout",
+            _id: "account-before-logout",
+          };
+        }
+        return null;
+      }),
+    }));
+    const syncBackgroundPromptConfig = vi.fn(async () => undefined);
+    const detector = { syncBackgroundPromptConfig } as unknown as GoGoTrackDetector;
+
+    const enable = syncBackgroundPromptMonitorConfig(detector, true);
+    await vi.waitFor(() => expect(sessionReads).toBe(1));
+    const disable = syncBackgroundPromptMonitorConfig(detector, false);
+    releaseFirstSessionRead?.();
+    await Promise.all([enable, disable]);
+
+    expect(syncBackgroundPromptConfig).toHaveBeenCalledTimes(1);
+    expect(syncBackgroundPromptConfig).toHaveBeenLastCalledWith({
+      enabled: false,
+      authToken: null,
+      apiBaseUrl: "https://api.example.test",
+      merchantPackages: [],
     });
   });
 });

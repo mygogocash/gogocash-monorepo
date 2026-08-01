@@ -96,10 +96,10 @@ describe('API route inventory', () => {
     expect(inventory.routes.length).toBeGreaterThan(300);
     expect(inventory.counts.total).toBe(inventory.routes.length);
     expect(inventory.counts).toEqual({
-      total: 371,
+      total: 372,
       controllers: 50,
-      paths: 319,
-      public: 56,
+      paths: 320,
+      public: 57,
       authenticated: 176,
       role_gated: 132,
       partner_scoped: 1,
@@ -127,7 +127,7 @@ describe('API route inventory', () => {
   // and a template string while authoritative Mongo state never changed, so the
   // API could claim a money mutation completed when nothing was written. The
   // `counts` equality above already fails if either comes back, but it fails as
-  // an opaque `371 !== 370` that names no route. Name them, so a reintroduction
+  // an opaque `372 !== 371` that names no route. Name them, so a reintroduction
   // says what was reintroduced.
   it('never re-advertises the fake-success generic withdrawal mutations (#1248)', () => {
     const withdrawIdRoutes = inventory.routes.filter(
@@ -158,6 +158,11 @@ describe('API route inventory', () => {
   it('classifies representative public, member, role, partner, and internal routes', () => {
     expect(findRoute(inventory, 'POST', '/admin/login')).toMatchObject({
       classification: 'public',
+      roles: [],
+    });
+    expect(findRoute(inventory, 'POST', '/auth/mobile/init')).toMatchObject({
+      classification: 'public',
+      guards: ['RateLimitGuard'],
       roles: [],
     });
     expect(findRoute(inventory, 'POST', '/gototrack/detect')).toMatchObject({

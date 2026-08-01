@@ -11,6 +11,7 @@
  * Usage:
  *   node scripts/store-release-l0-01-firebase-files.mjs \
  *     --android ./google-services.prod.json \
+ *     --android-app-signing-sha1 AA:BB:... \
  *     --ios ./GoogleService-Info.prod.plist
  */
 
@@ -26,6 +27,14 @@ export const IOS_BUNDLE_ID = "co.gogocash.app";
 
 function sha256(value) {
   return createHash("sha256").update(value).digest("hex");
+}
+
+function normalizeSha1Fingerprint(value) {
+  return String(value ?? "").replaceAll(":", "").toUpperCase();
+}
+
+function validSha1Fingerprint(value) {
+  return /^[A-F0-9]{40}$/.test(normalizeSha1Fingerprint(value));
 }
 
 function decodeXmlText(value) {
@@ -61,6 +70,7 @@ function isFirebaseAppIdForProject(value, projectNumber, platform) {
  *   mobilesdkAppId: string,
  *   apiKeyFingerprintSha256: string | null,
  *   webOAuthClientId: string | null,
+ *   androidOAuthCertificateSha1s: string[],
  *   errors: string[],
  * }}
  */
@@ -92,6 +102,7 @@ export function inspectAndroidGoogleServices(googleServices) {
   let mobilesdkAppId = "";
   let apiKeyFingerprintSha256 = null;
   let webOAuthClientId = null;
+  let androidOAuthCertificateSha1s = [];
 
   if (!androidClient) {
     errors.push(
@@ -128,6 +139,23 @@ export function inspectAndroidGoogleServices(googleServices) {
           .filter(Boolean)
       : [];
     webOAuthClientId = webIds[0] ?? null;
+    androidOAuthCertificateSha1s = Array.isArray(androidClient.oauth_client)
+      ? androidClient.oauth_client
+          .filter(
+            (entry) =>
+              Number(entry?.client_type) === 1 &&
+              entry?.android_info?.package_name === ANDROID_PACKAGE &&
+              validSha1Fingerprint(entry?.android_info?.certificate_hash),
+          )
+          .map((entry) =>
+            normalizeSha1Fingerprint(entry.android_info.certificate_hash),
+          )
+      : [];
+    if (androidOAuthCertificateSha1s.length === 0) {
+      errors.push(
+        "ANDROID google-services.json must contain an Android OAuth client with an app-signing SHA-1",
+      );
+    }
   }
 
   return {
@@ -137,6 +165,7 @@ export function inspectAndroidGoogleServices(googleServices) {
     mobilesdkAppId,
     apiKeyFingerprintSha256,
     webOAuthClientId,
+    androidOAuthCertificateSha1s,
     errors,
   };
 }
@@ -206,6 +235,7 @@ function assertProductionProjectId(projectId, surface, errors) {
  *   androidJson?: unknown,
  *   iosPlistText?: string,
  *   androidPath?: string,
+ *   androidAppSigningSha1?: string,
  *   iosPath?: string,
  * }} input
  */
@@ -218,6 +248,18 @@ export function validateProductionFirebaseNativeFiles(input = {}) {
     android = inspectAndroidGoogleServices(input.androidJson);
     errors.push(...android.errors);
     assertProductionProjectId(android.projectId, "ANDROID", errors);
+    const reviewedAppSigningSha1 = normalizeSha1Fingerprint(
+      input.androidAppSigningSha1,
+    );
+    if (!validSha1Fingerprint(reviewedAppSigningSha1)) {
+      errors.push("A reviewed Android app-signing SHA-1 is required");
+    } else if (
+      !android.androidOAuthCertificateSha1s.includes(reviewedAppSigningSha1)
+    ) {
+      errors.push(
+        "ANDROID google-services.json must contain an Android OAuth client matching the reviewed app-signing SHA-1",
+      );
+    }
   } else {
     errors.push("ANDROID google-services.json is required (--android PATH)");
   }
@@ -260,6 +302,7 @@ export function buildEasUploadCommands({
   androidPath,
   iosPath,
   androidFingerprint,
+  androidAppSigningSha1,
   iosFingerprint,
   iosOAuthClientId,
 }) {
@@ -270,6 +313,7 @@ export function buildEasUploadCommands({
     `eas env:create --name GOOGLE_SERVICES_JSON --type file --value ${android} --environment production --visibility secret --non-interactive`,
     `eas env:create --name GOOGLE_SERVICE_INFO_PLIST --type file --value ${ios} --environment production --visibility secret --non-interactive`,
     `eas env:create --name ANDROID_FIREBASE_API_FINGERPRINT_SHA256 --value ${androidFingerprint} --environment production --visibility sensitive --non-interactive`,
+    `eas env:create --name ANDROID_APP_SIGNING_CERT_SHA1 --value ${normalizeSha1Fingerprint(androidAppSigningSha1)} --environment production --visibility plaintext --non-interactive`,
     `eas env:create --name IOS_FIREBASE_API_FINGERPRINT_SHA256 --value ${iosFingerprint} --environment production --visibility sensitive --non-interactive`,
     `eas env:create --name EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID --value ${iosOAuthClientId} --environment production --visibility plaintext --non-interactive`,
     "",
@@ -280,11 +324,17 @@ export function buildEasUploadCommands({
 }
 
 function parseArgs(argv) {
-  const out = { androidPath: null, iosPath: null };
+  const out = {
+    androidAppSigningSha1: null,
+    androidPath: null,
+    iosPath: null,
+  };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--android") {
       out.androidPath = argv[++i] ?? null;
+    } else if (arg === "--android-app-signing-sha1") {
+      out.androidAppSigningSha1 = argv[++i] ?? null;
     } else if (arg === "--ios") {
       out.iosPath = argv[++i] ?? null;
     } else if (arg === "--help" || arg === "-h") {
@@ -296,10 +346,16 @@ function parseArgs(argv) {
 
 function main(argv = process.argv.slice(2)) {
   const args = parseArgs(argv);
-  if (args.help || !args.androidPath || !args.iosPath) {
+  if (
+    args.help ||
+    !args.androidPath ||
+    !args.androidAppSigningSha1 ||
+    !args.iosPath
+  ) {
     console.log(`Usage:
   node scripts/store-release-l0-01-firebase-files.mjs \\
     --android ./google-services.prod.json \\
+    --android-app-signing-sha1 AA:BB:... \\
     --ios ./GoogleService-Info.prod.plist
 
 Validates production Firebase native files for #1124 L0-01.
@@ -333,6 +389,7 @@ Never prints API keys. Rejects ${FORBIDDEN_STAGING_FIREBASE_PROJECT_ID}.`);
 
   const result = validateProductionFirebaseNativeFiles({
     androidJson,
+    androidAppSigningSha1: args.androidAppSigningSha1,
     iosPlistText,
     androidPath: args.androidPath,
     iosPath: args.iosPath,
@@ -372,6 +429,7 @@ Never prints API keys. Rejects ${FORBIDDEN_STAGING_FIREBASE_PROJECT_ID}.`);
       androidPath: args.androidPath,
       iosPath: args.iosPath,
       androidFingerprint: result.android.apiKeyFingerprintSha256,
+      androidAppSigningSha1: args.androidAppSigningSha1,
       iosFingerprint: result.ios.apiKeyFingerprintSha256,
       iosOAuthClientId: result.ios.iosOAuthClientId,
     }),

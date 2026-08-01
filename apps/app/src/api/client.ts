@@ -6,7 +6,11 @@ import {
   trackApiRequestFailed,
   trackApiSlowResponse,
 } from "@mobile/analytics/events";
-import type { MobileSession, MobileSessionStore } from "@mobile/auth/session";
+import {
+  mobileSessionMatchesIdentity,
+  type MobileSessionIdentity,
+  type MobileSessionStore,
+} from "@mobile/auth/session";
 
 export class ApiError extends Error {
   constructor(
@@ -89,12 +93,14 @@ export type MobileApiClientOptions = {
   baseUrl: string;
   fetchImpl?: typeof fetch;
   getConsentId?: () => Promise<string | null>;
-  getPreferredAuthToken?: () => Promise<string | null>;
-  onUnauthorized?: () => void;
+  /** Full token-conditional teardown for an authenticated 401. */
+  invalidateSession?: (failedToken: string) => Promise<void> | void;
   sessionStore: MobileSessionStore;
 };
 
 export type MobileApiRequestOptions = {
+  /** Fail before sending if the stored account no longer owns this operation. */
+  expectedSessionIdentity?: MobileSessionIdentity;
   signal?: AbortSignal;
 };
 
@@ -107,17 +113,106 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
   const fetchImpl = options.fetchImpl ?? fetch;
   const baseUrl = normalizeBaseUrl(options.baseUrl);
 
-  // Coalesce concurrent 401s into one /auth/refresh round-trip.
-  let refreshInFlight: Promise<string | null> | null = null;
+  // Coalesce concurrent 401s for the same credential and bind both refresh and
+  // invalidation to the token that actually failed.
+  let refreshInFlight: {
+    promise: Promise<string | null>;
+    token: string;
+  } | null = null;
+  let lastSuccessfulRotation: {
+    fromToken: string;
+    toToken: string;
+  } | null = null;
+  let invalidationInFlight: {
+    promise: Promise<boolean>;
+    token: string;
+  } | null = null;
 
-  async function rotateAccessToken(): Promise<string | null> {
-    if (refreshInFlight) {
-      return refreshInFlight;
+  async function invalidateAuthenticatedSession(
+    failedToken: string,
+  ): Promise<boolean> {
+    if (invalidationInFlight) {
+      if (invalidationInFlight.token === failedToken) {
+        return invalidationInFlight.promise;
+      }
+      await invalidationInFlight.promise;
+      return invalidateAuthenticatedSession(failedToken);
     }
 
-    refreshInFlight = (async () => {
+    const operation = (async () => {
+      try {
+        const currentSession = await options.sessionStore.getSession();
+        const currentToken =
+          typeof currentSession?.access_token === "string"
+            ? currentSession.access_token
+            : "";
+
+        // A late 401 from session A must never clear a newly established
+        // session B. Only invalidate the credential that actually failed.
+        if (!currentToken || currentToken !== failedToken) {
+          return true;
+        }
+
+        if (options.invalidateSession) {
+          await options.invalidateSession(failedToken);
+        } else {
+          const clearIfMatching =
+            options.sessionStore.clearSessionIfAccessTokenMatches;
+          if (!clearIfMatching) {
+            return false;
+          }
+          await clearIfMatching(failedToken);
+        }
+        return true;
+      } catch {
+        return false;
+      }
+    })();
+    const entry = { promise: operation, token: failedToken };
+    invalidationInFlight = entry;
+    try {
+      return await operation;
+    } finally {
+      if (invalidationInFlight === entry) {
+        invalidationInFlight = null;
+      }
+    }
+  }
+
+  async function rotateAccessToken(
+    failedToken: string,
+  ): Promise<string | null> {
+    if (refreshInFlight) {
+      if (refreshInFlight.token === failedToken) {
+        return refreshInFlight.promise;
+      }
+      await refreshInFlight.promise;
+      return rotateAccessToken(failedToken);
+    }
+
+    // A slower parallel request can receive its old-token 401 just after the
+    // shared refresh finishes. Reuse only successful rotations, and only while
+    // the store still proves that the same account owns the rotated token.
+    if (lastSuccessfulRotation?.fromToken === failedToken) {
+      try {
+        const currentSession = await options.sessionStore.getSession();
+        if (currentSession?.access_token === lastSuccessfulRotation.toToken) {
+          return lastSuccessfulRotation.toToken;
+        }
+      } catch {
+        return null;
+      }
+      lastSuccessfulRotation = null;
+    }
+
+    const operation = (async () => {
       try {
         const session = await options.sessionStore.getSession();
+        const currentToken =
+          typeof session?.access_token === "string" ? session.access_token : "";
+        if (!currentToken || currentToken !== failedToken) {
+          return null;
+        }
         const refreshToken =
           typeof session?.refresh_token === "string"
             ? session.refresh_token.trim()
@@ -150,21 +245,55 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
             ? body.refresh_token.trim()
             : refreshToken;
 
-        const nextSession: MobileSession = {
-          ...(session ?? {}),
+        const updateIfMatching =
+          options.sessionStore.updateSessionIfAccessTokenMatches;
+        if (!updateIfMatching) {
+          return null;
+        }
+        const committed = await updateIfMatching(failedToken, {
           access_token: nextAccess,
           refresh_token: nextRefresh,
+        });
+        if (!committed) {
+          return null;
+        }
+        lastSuccessfulRotation = {
+          fromToken: failedToken,
+          toToken: nextAccess,
         };
-        await options.sessionStore.setSession(nextSession);
         return nextAccess;
       } catch {
         return null;
-      } finally {
-        refreshInFlight = null;
       }
     })();
+    const entry = { promise: operation, token: failedToken };
+    refreshInFlight = entry;
+    try {
+      return await operation;
+    } finally {
+      if (refreshInFlight === entry) {
+        refreshInFlight = null;
+      }
+    }
+  }
 
-    return refreshInFlight;
+  async function readRequestContext(
+    expectedSessionIdentity?: MobileSessionIdentity,
+  ) {
+    if (expectedSessionIdentity) {
+      // First-run consent may touch SecureStore. Resolve it before the
+      // authoritative identity read so an A snapshot cannot sit stale while B
+      // signs in and then be sent after the consent wait finishes.
+      const consentId = await (options.getConsentId?.() ?? null);
+      const session = await options.sessionStore.getSession();
+      return { consentId, session };
+    }
+
+    const [session, consentId] = await Promise.all([
+      options.sessionStore.getSession(),
+      options.getConsentId?.() ?? null,
+    ]);
+    return { consentId, session };
   }
 
   async function request<TResponse>(
@@ -174,56 +303,89 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
     customHeaders: Record<string, string> = {},
     requestOptions: MobileApiRequestOptions = {},
   ): Promise<TResponse> {
-    const [session, preferredToken, consentId] = await Promise.all([
-      options.sessionStore.getSession(),
-      options.getPreferredAuthToken?.() ?? null,
-      options.getConsentId?.() ?? null,
-    ]);
-    const preferredUsed =
-      typeof preferredToken === "string" && preferredToken.length > 0;
+    const { consentId, session } = await readRequestContext(
+      requestOptions.expectedSessionIdentity,
+    );
     const sessionToken =
       typeof session?.access_token === "string" ? session.access_token : "";
-    const initialToken = preferredUsed ? preferredToken : sessionToken;
 
-    return executeRequest<TResponse>({
+    if (
+      requestOptions.expectedSessionIdentity &&
+      !mobileSessionMatchesIdentity(
+        session,
+        requestOptions.expectedSessionIdentity,
+      )
+    ) {
+      throw new ApiError(
+        "Authenticated session changed before request.",
+        0,
+        "SESSION_CHANGED",
+      );
+    }
+
+    let successfulToken = sessionToken;
+    const responseBody = await executeRequest<TResponse>({
       body,
       consentId,
       customHeaders,
-      isAuthRetry: false,
       isRefreshRetry: false,
       method,
       path,
-      preferredUsed,
       signal: requestOptions.signal,
-      sessionToken,
-      token: initialToken,
+      token: sessionToken,
+      onSuccess: (token) => {
+        successfulToken = token;
+      },
     });
+
+    await assertResponseOwner(
+      requestOptions.expectedSessionIdentity,
+      successfulToken,
+    );
+    return responseBody;
+  }
+
+  async function assertResponseOwner(
+    expectedIdentity: MobileSessionIdentity | undefined,
+    successfulToken: string,
+  ): Promise<void> {
+    if (!expectedIdentity) {
+      return;
+    }
+
+    const currentSession = await options.sessionStore.getSession();
+    const responseOwner = expectedIdentity.accountId
+      ? expectedIdentity
+      : { ...expectedIdentity, accessToken: successfulToken };
+    if (!mobileSessionMatchesIdentity(currentSession, responseOwner)) {
+      throw new ApiError(
+        "Authenticated session changed before response handling.",
+        0,
+        "SESSION_CHANGED",
+      );
+    }
   }
 
   async function executeRequest<TResponse>({
     body,
     consentId,
     customHeaders,
-    isAuthRetry,
     isRefreshRetry,
     method,
     path,
-    preferredUsed,
     signal,
-    sessionToken,
     token,
+    onSuccess,
   }: {
     body?: unknown;
     consentId: string | null;
     customHeaders: Record<string, string>;
-    isAuthRetry: boolean;
     isRefreshRetry: boolean;
     method: MobileApiMethod;
     path: string;
-    preferredUsed: boolean;
     signal?: AbortSignal;
-    sessionToken: string;
     token: string;
+    onSuccess: (token: string) => void;
   }): Promise<TResponse> {
     const headers: Record<string, string> = {
       Accept: "application/json",
@@ -267,77 +429,60 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
             ? String(responseBody.message)
             : `Request failed with status ${response.status}`;
 
-        if (
-          response.status === 401 &&
-          !isAuthRetry &&
-          preferredUsed &&
-          sessionToken &&
-          sessionToken !== token
-        ) {
-          return executeRequest<TResponse>({
-            body,
-            consentId,
-            customHeaders,
-            isAuthRetry: true,
-            isRefreshRetry,
-            method,
-            path,
-            preferredUsed: false,
-            signal,
-            sessionToken,
-            token: sessionToken,
-          });
-        }
-
-        // Native path (#1104): expired backend JWT → rotate once via refresh.
+        // Backend JWTs are authoritative on every platform. Firebase ID tokens
+        // are used only by explicit login/link exchanges; refresh rotates the
+        // app session without risking cross-account provider-token precedence.
         if (
           response.status === 401 &&
           !isRefreshRetry &&
           !isAuthRefreshPath(path) &&
           token
         ) {
-          const rotated = await rotateAccessToken();
+          const rotated = await rotateAccessToken(token);
           if (rotated) {
             return executeRequest<TResponse>({
               body,
               consentId,
               customHeaders,
-              isAuthRetry: true,
               isRefreshRetry: true,
               method,
               path,
-              preferredUsed: false,
               signal,
-              sessionToken: rotated,
               token: rotated,
+              onSuccess,
             });
           }
         }
 
         // Only an authenticated request 401-ing means the stored session is
         // bad; a public endpoint's 401 must never force-logout the user.
-        if (response.status === 401 && token) {
-          await options.sessionStore.clearSession();
-          options.onUnauthorized?.();
-        }
+        const sessionInvalidationFailed =
+          response.status === 401 && token
+            ? !(await invalidateAuthenticatedSession(token))
+            : false;
 
         emitApiRequestFailed({
           endpointGroup,
           latencyMs,
-          retryCount: isAuthRetry || isRefreshRetry ? 1 : 0,
+          retryCount: isRefreshRetry ? 1 : 0,
           statusCode: response.status,
         });
         const rateLimitMeta = readRateLimitMeta(responseBody);
         throw new ApiError(
-          errorMessage,
+          sessionInvalidationFailed
+            ? "Could not clear the expired session."
+            : errorMessage,
           response.status,
-          readSafeApiErrorCode(responseBody),
+          sessionInvalidationFailed
+            ? "SESSION_TEARDOWN_FAILED"
+            : readSafeApiErrorCode(responseBody),
           rateLimitMeta.retryAfterSeconds,
           rateLimitMeta.bucket,
         );
       }
 
       emitApiSlowResponseIfNeeded(endpointGroup, latencyMs);
+      onSuccess(token);
       return responseBody as TResponse;
     } catch (error) {
       if (error instanceof ApiError) {
@@ -353,7 +498,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       emitApiRequestFailed({
         endpointGroup,
         latencyMs: Date.now() - startedAt,
-        retryCount: isAuthRetry || isRefreshRetry ? 1 : 0,
+        retryCount: isRefreshRetry ? 1 : 0,
         statusCode: 0,
       });
       throw new ApiError("Network request failed", 0, "NETWORK_ERROR");
@@ -363,21 +508,17 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
   async function executeFormDataRequest<TResponse>({
     formData,
     consentId,
-    isAuthRetry,
     isRefreshRetry,
     path,
-    preferredUsed,
-    sessionToken,
     token,
+    onSuccess,
   }: {
     formData: FormData;
     consentId: string | null;
-    isAuthRetry: boolean;
     isRefreshRetry: boolean;
     path: string;
-    preferredUsed: boolean;
-    sessionToken: string;
     token: string;
+    onSuccess: (token: string) => void;
   }): Promise<TResponse> {
     const headers: Record<string, string> = {
       Accept: "application/json",
@@ -412,66 +553,50 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
 
         if (
           response.status === 401 &&
-          !isAuthRetry &&
-          preferredUsed &&
-          sessionToken &&
-          sessionToken !== token
-        ) {
-          return executeFormDataRequest<TResponse>({
-            formData,
-            consentId,
-            isAuthRetry: true,
-            isRefreshRetry,
-            path,
-            preferredUsed: false,
-            sessionToken,
-            token: sessionToken,
-          });
-        }
-
-        if (
-          response.status === 401 &&
           !isRefreshRetry &&
           !isAuthRefreshPath(path) &&
           token
         ) {
-          const rotated = await rotateAccessToken();
+          const rotated = await rotateAccessToken(token);
           if (rotated) {
             return executeFormDataRequest<TResponse>({
               formData,
               consentId,
-              isAuthRetry: true,
               isRefreshRetry: true,
               path,
-              preferredUsed: false,
-              sessionToken: rotated,
               token: rotated,
+              onSuccess,
             });
           }
         }
 
-        if (response.status === 401 && token) {
-          await options.sessionStore.clearSession();
-          options.onUnauthorized?.();
-        }
+        const sessionInvalidationFailed =
+          response.status === 401 && token
+            ? !(await invalidateAuthenticatedSession(token))
+            : false;
 
         emitApiRequestFailed({
           endpointGroup,
           latencyMs,
-          retryCount: isAuthRetry || isRefreshRetry ? 1 : 0,
+          retryCount: isRefreshRetry ? 1 : 0,
           statusCode: response.status,
         });
         const rateLimitMeta = readRateLimitMeta(responseBody);
         throw new ApiError(
-          errorMessage,
+          sessionInvalidationFailed
+            ? "Could not clear the expired session."
+            : errorMessage,
           response.status,
-          readSafeApiErrorCode(responseBody),
+          sessionInvalidationFailed
+            ? "SESSION_TEARDOWN_FAILED"
+            : readSafeApiErrorCode(responseBody),
           rateLimitMeta.retryAfterSeconds,
           rateLimitMeta.bucket,
         );
       }
 
       emitApiSlowResponseIfNeeded(endpointGroup, latencyMs);
+      onSuccess(token);
       return responseBody as TResponse;
     } catch (error) {
       if (error instanceof ApiError) {
@@ -481,7 +606,7 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       emitApiRequestFailed({
         endpointGroup,
         latencyMs: Date.now() - startedAt,
-        retryCount: isAuthRetry || isRefreshRetry ? 1 : 0,
+        retryCount: isRefreshRetry ? 1 : 0,
         statusCode: 0,
       });
       throw new ApiError("Network request failed", 0, "NETWORK_ERROR");
@@ -489,8 +614,17 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
   }
 
   return {
-    get<TResponse = unknown>(path: string) {
-      return request<TResponse>("GET", path);
+    get<TResponse = unknown>(
+      path: string,
+      requestOptions?: MobileApiRequestOptions,
+    ) {
+      return request<TResponse>(
+        "GET",
+        path,
+        undefined,
+        {},
+        requestOptions,
+      );
     },
     post<TResponse = unknown>(
       path: string,
@@ -504,38 +638,59 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       path: string,
       body?: unknown,
       headers?: Record<string, string>,
+      requestOptions?: MobileApiRequestOptions,
     ) {
-      return request<TResponse>("PATCH", path, body, headers);
+      return request<TResponse>("PATCH", path, body, headers, requestOptions);
     },
     put<TResponse = unknown>(
       path: string,
       body?: unknown,
       headers?: Record<string, string>,
+      requestOptions?: MobileApiRequestOptions,
     ) {
-      return request<TResponse>("PUT", path, body, headers);
+      return request<TResponse>("PUT", path, body, headers, requestOptions);
     },
-    async postFormData<TResponse = unknown>(path: string, formData: FormData) {
-      const [session, preferredToken, consentId] = await Promise.all([
-        options.sessionStore.getSession(),
-        options.getPreferredAuthToken?.() ?? null,
-        options.getConsentId?.() ?? null,
-      ]);
-      const preferredUsed =
-        typeof preferredToken === "string" && preferredToken.length > 0;
+    async postFormData<TResponse = unknown>(
+      path: string,
+      formData: FormData,
+      requestOptions: MobileApiRequestOptions = {},
+    ) {
+      const { consentId, session } = await readRequestContext(
+        requestOptions.expectedSessionIdentity,
+      );
       const sessionToken =
         typeof session?.access_token === "string" ? session.access_token : "";
-      const token = (preferredUsed ? preferredToken : sessionToken) ?? "";
 
-      return executeFormDataRequest<TResponse>({
+      if (
+        requestOptions.expectedSessionIdentity &&
+        !mobileSessionMatchesIdentity(
+          session,
+          requestOptions.expectedSessionIdentity,
+        )
+      ) {
+        throw new ApiError(
+          "Authenticated session changed before request.",
+          0,
+          "SESSION_CHANGED",
+        );
+      }
+
+      let successfulToken = sessionToken;
+      const responseBody = await executeFormDataRequest<TResponse>({
         formData,
         consentId,
-        isAuthRetry: false,
         isRefreshRetry: false,
         path,
-        preferredUsed,
-        sessionToken,
-        token,
+        token: sessionToken,
+        onSuccess: (token) => {
+          successfulToken = token;
+        },
       });
+      await assertResponseOwner(
+        requestOptions.expectedSessionIdentity,
+        successfulToken,
+      );
+      return responseBody;
     },
   };
 }

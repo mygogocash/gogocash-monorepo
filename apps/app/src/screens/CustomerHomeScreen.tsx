@@ -30,6 +30,7 @@ import { AppOpenPopupModal } from "@mobile/components/AppOpenPopupModal";
 import { CustomerLineOfficialFab } from "@mobile/components/CustomerLineOfficialFab";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { resolveMobileSessionIdentity } from "@mobile/auth/session";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
 import { getMobileEnv } from "@mobile/config/env";
@@ -90,6 +91,11 @@ export function CustomerHomeScreen() {
     [styles, colors, surfaces]
   );
   const session = useMobileSessionSnapshot();
+  const snapshotIdentity = resolveMobileSessionIdentity(session);
+  const homeOwnerRef = useRef(snapshotIdentity);
+  if (!homeOwnerRef.current && snapshotIdentity) {
+    homeOwnerRef.current = snapshotIdentity;
+  }
   const mobileTabletGreetingName =
     typeof session?.username === "string" ? session.username.trim() || undefined : undefined;
   const [mobileTabletGoLinkCovered, setMobileTabletGoLinkCovered] = useState(false);
@@ -200,9 +206,14 @@ export function CustomerHomeScreen() {
       router.push(buildLoginRedirectWithCallback("/") as never);
       return;
     }
+    const requestIdentity = homeOwnerRef.current;
+    if (!requestIdentity) {
+      return;
+    }
     void openGoLinkTracked(offer, pastedUrl, {
       apiUrl: getMobileEnv().apiUrl,
-      userId: typeof session?._id === "string" ? session._id : undefined,
+      requestIdentity,
+      userId: requestIdentity.accountId,
     });
   }, [desktopGoLinkResultHref, goLinkMatch.offer, isAuthed, liveGoLink, router, session]);
 

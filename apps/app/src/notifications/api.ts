@@ -18,8 +18,16 @@ export type NotificationPreferencePatch = {
 };
 
 export type NotificationBaseClient = {
-  get<TResponse = unknown>(path: string): Promise<TResponse>;
-  patch<TResponse = unknown>(path: string, body?: unknown): Promise<TResponse>;
+  get<TResponse = unknown>(
+    path: string,
+    options?: MobileApiRequestOptions,
+  ): Promise<TResponse>;
+  patch<TResponse = unknown>(
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+    options?: MobileApiRequestOptions,
+  ): Promise<TResponse>;
 };
 
 const PREFERENCES_PATH = "/notifications/preferences";
@@ -64,17 +72,31 @@ export function coerceNotificationPreferences(raw: unknown): NotificationPrefere
   };
 }
 
-export function createNotificationsApi(client: NotificationBaseClient) {
+export function createNotificationsApi(
+  client: NotificationBaseClient,
+  expectedIdentity?: MobileSessionIdentity,
+) {
+  const requestOptions = expectedIdentity
+    ? { expectedSessionIdentity: expectedIdentity }
+    : undefined;
   return {
     async getPreferences(): Promise<NotificationPreferences> {
-      return coerceNotificationPreferences(await client.get(PREFERENCES_PATH));
+      return coerceNotificationPreferences(
+        requestOptions
+          ? await client.get(PREFERENCES_PATH, requestOptions)
+          : await client.get(PREFERENCES_PATH),
+      );
     },
     async updatePreferences(
       patch: NotificationPreferencePatch
     ): Promise<NotificationPreferences> {
       return coerceNotificationPreferences(
-        await client.patch(PREFERENCES_PATH, patch)
+        requestOptions
+          ? await client.patch(PREFERENCES_PATH, patch, undefined, requestOptions)
+          : await client.patch(PREFERENCES_PATH, patch),
       );
     },
   };
 }
+import type { MobileApiRequestOptions } from "@mobile/api/client";
+import type { MobileSessionIdentity } from "@mobile/auth/session";

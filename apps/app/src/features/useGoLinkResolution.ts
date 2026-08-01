@@ -29,6 +29,11 @@ import {
   type GoLinkXtraShopRow,
 } from "@mobile/features/golinkResolve";
 import { useRegion } from "@mobile/i18n/LocaleProvider";
+import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
+import {
+  mobileSessionMatchesIdentity,
+  type MobileSessionIdentity,
+} from "@mobile/auth/session";
 
 function goLinkBrandId(offer: GoLinkOfferLike): string {
   if (typeof offer._id === "string" && offer._id) return offer._id;
@@ -179,14 +184,28 @@ export async function openGoLinkTracked(
   pastedUrl: string,
   {
     apiUrl,
+    requestIdentity,
     userId,
   }: {
     apiUrl: string;
+    requestIdentity: MobileSessionIdentity;
     userId?: string | null;
   },
 ): Promise<void> {
   const brandId = goLinkBrandId(offer);
   const openStartedAt = Date.now();
+  const assertOwnerActive = async () => {
+    const sessionStore = await getSharedSessionStore();
+    if (
+      !sessionStore ||
+      !mobileSessionMatchesIdentity(
+        await sessionStore.getSession(),
+        requestIdentity,
+      )
+    ) {
+      throw new Error("The signed-in account changed during cashback activation.");
+    }
+  };
 
   if (offer.isXtra && offer.tracking_link) {
     const attributed = appendUserAffSub(offer.tracking_link, userId);
@@ -196,6 +215,7 @@ export async function openGoLinkTracked(
     void registerXtraClick({
       apiUrl,
       offerId: offer.offer_id,
+      requestIdentity,
     }).then((recorded) => {
       if (!recorded) {
         trackAffiliateLinkFailed(null, {
@@ -216,6 +236,7 @@ export async function openGoLinkTracked(
       return;
     }
     try {
+      await assertOwnerActive();
       await Linking.openURL(safeTarget);
       trackAffiliateLinkOpened(null, {
         brandId,
@@ -238,6 +259,7 @@ export async function openGoLinkTracked(
     deeplink: pastedUrl,
     merchantId: offer.merchant_id,
     offerId: offer.offer_id,
+    requestIdentity,
     onFallback: (reason) => {
       trackAffiliateLinkFailed(null, {
         brandId,
@@ -257,6 +279,7 @@ export async function openGoLinkTracked(
     return;
   }
   try {
+    await assertOwnerActive();
     await Linking.openURL(safeTarget);
     trackAffiliateLinkOpened(null, {
       brandId,

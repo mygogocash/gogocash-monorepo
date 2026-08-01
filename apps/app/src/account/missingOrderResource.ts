@@ -1,6 +1,10 @@
 import type { MissingOrderClaim } from "@gogocash/contracts";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { ApiError } from "@mobile/api/client";
+import {
+  resolveMobileSessionAccountScope,
+  type MobileSessionIdentity,
+} from "@mobile/auth/session";
 
 export const MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE =
   "Secure evidence uploads are temporarily unavailable. Submit this claim without attachments.";
@@ -13,6 +17,7 @@ export type MissingOrderSubmission = {
   offerId: string;
   orderId: string;
   purchaseDate: string;
+  requestIdentity: MobileSessionIdentity;
 };
 
 // Customer-visible subset of the canonical claim contract (#19 P4-1): derived
@@ -41,10 +46,22 @@ export type CustomerMissingOrderPage = {
 
 export type MissingOrderListRequest = {
   apiUrl: string;
+  requestIdentity: MobileSessionIdentity;
   page?: number;
   limit?: number;
   search?: string;
 };
+
+export function resolveMissingOrderHistoryQueryKey(
+  apiUrl: string,
+  requestIdentity: MobileSessionIdentity,
+) {
+  return [
+    "missing-orders",
+    apiUrl,
+    resolveMobileSessionAccountScope(requestIdentity) ?? "anon",
+  ] as const;
+}
 
 const MISSING_ORDER_STATUS_LABELS: Record<
   CustomerMissingOrderClaim["status"],
@@ -80,7 +97,9 @@ export async function submitMissingOrder(
   formData.append("note", payload.note);
   formData.append("amount", payload.amount);
 
-  return client.postFormData("/offer/saveMissingOrder", formData);
+  return client.postFormData("/offer/saveMissingOrder", formData, {
+    expectedSessionIdentity: payload.requestIdentity,
+  });
 }
 
 export function mapBrandCatalogToMissingOrderShops(
@@ -98,11 +117,16 @@ export async function listMissingOrders(
     throw new Error("No mobile session store is available.");
   }
 
-  return client.post<CustomerMissingOrderPage>("/offer/missing-order", {
-    page: request.page ?? 1,
-    limit: request.limit ?? 10,
-    search: request.search ?? "",
-  });
+  return client.post<CustomerMissingOrderPage>(
+    "/offer/missing-order",
+    {
+      page: request.page ?? 1,
+      limit: request.limit ?? 10,
+      search: request.search ?? "",
+    },
+    undefined,
+    { expectedSessionIdentity: request.requestIdentity },
+  );
 }
 
 export function formatMissingOrderApiError(error: unknown): string {

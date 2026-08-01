@@ -1,4 +1,6 @@
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
+import type { MobileApiRequestOptions } from "@mobile/api/client";
+import type { MobileSessionIdentity } from "@mobile/auth/session";
 
 export type QuestTaskActivityEventType = "view" | "click";
 
@@ -10,7 +12,12 @@ export type QuestTaskActivityEvent = {
 };
 
 type QuestTaskAnalyticsClient = {
-  post<TResponse>(path: string, body: unknown): Promise<TResponse>;
+  post<TResponse>(
+    path: string,
+    body: unknown,
+    headers?: Record<string, string>,
+    requestOptions?: MobileApiRequestOptions,
+  ): Promise<TResponse>;
 };
 
 type QuestTaskAnalyticsDependencies = {
@@ -30,10 +37,21 @@ export async function recordQuestTaskActivity(
     apiUrl: string;
     questId: string;
     events: QuestTaskActivityEvent[];
+    requestIdentity: MobileSessionIdentity;
   },
   dependencies: QuestTaskAnalyticsDependencies = defaultDependencies,
 ): Promise<boolean> {
-  if (!input.apiUrl || !input.questId || input.events.length === 0) {
+  const accessToken =
+    typeof input.requestIdentity?.accessToken === "string"
+      ? input.requestIdentity.accessToken.trim()
+      : "";
+  if (
+    !input.apiUrl ||
+    !input.questId ||
+    !Array.isArray(input.events) ||
+    input.events.length === 0 ||
+    !accessToken
+  ) {
     return false;
   }
 
@@ -46,6 +64,8 @@ export async function recordQuestTaskActivity(
         questId: input.questId,
         events: input.events,
       },
+      undefined,
+      { expectedSessionIdentity: input.requestIdentity },
     );
     return true;
   } catch {

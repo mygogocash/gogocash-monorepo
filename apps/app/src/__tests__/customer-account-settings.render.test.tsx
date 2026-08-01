@@ -41,17 +41,52 @@ vi.mock("@mobile/auth/useMobileLogout", () => ({
   useMobileLogout: () => ({ logout: mockLogout, pending: false }),
 }));
 
-const getSession = vi.fn(async () => ({ email: "seeker@example.com" }));
+const activeSession = vi.hoisted(() => ({
+  _id: "user-a",
+  access_token: "backend-user-a",
+  email: "seeker@example.com",
+}));
+const sessionState = vi.hoisted(() => ({
+  current: activeSession as
+    | typeof activeSession
+    | {
+        _id: string;
+        access_token: string;
+        email: string;
+      },
+}));
+const getSession = vi.fn(async () => sessionState.current);
 vi.mock("@mobile/auth/sharedSessionStore", () => ({
   getSharedSessionStore: async () => ({ getSession }),
   resetSharedSessionStoreForTests: () => {},
 }));
+
+vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
+  useMobileSessionSnapshot: () => activeSession,
+}));
+
+vi.mock("@mobile/auth/session", async () => {
+  const actual = await vi.importActual<typeof import("@mobile/auth/session")>(
+    "@mobile/auth/session",
+  );
+  return {
+    ...actual,
+    resolveMobileSessionFirebaseId: () => "firebase-user-a",
+  };
+});
 
 // Change-password seam — the section dynamic-imports the module, so mocking it
 // keeps firebase/auth out of the render suite while exercising the UI wiring.
 const hasEmailPasswordCredential = vi.fn(() => false);
 const changeEmailPassword = vi.fn();
 vi.mock("@mobile/auth/emailPasswordAuth", () => ({
+  getEmailPasswordCredentialOwner: () =>
+    hasEmailPasswordCredential()
+      ? Promise.resolve({
+          email: activeSession.email,
+          uid: "firebase-user-a",
+        })
+      : Promise.resolve(null),
   hasEmailPasswordCredential: () => hasEmailPasswordCredential(),
   changeEmailPassword: (...args: unknown[]) => changeEmailPassword(...args),
 }));
@@ -85,8 +120,11 @@ import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 //   - hitSlop: SKIPPED — the only chevron is the back row, whose Pressable target is the
 //     full 48px row (>= 44px), so its tap target already meets the minimum.
 const settingsSource = readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerAccountSettingsScreen.tsx"),
-  "utf8"
+  resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../screens/CustomerAccountSettingsScreen.tsx",
+  ),
+  "utf8",
 );
 
 // The screen now consumes useToast() (PDPA actions), so mount inside a ToastProvider — the same
@@ -99,10 +137,21 @@ const renderScreen = () =>
       createElement(
         LocaleProvider,
         {},
-        createElement(ToastProvider, {}, createElement(CustomerAccountSettingsScreen))
-      )
-    )
+        createElement(
+          ToastProvider,
+          {},
+          createElement(CustomerAccountSettingsScreen),
+        ),
+      ),
+    ),
   );
+
+beforeEach(() => {
+  sessionState.current = activeSession;
+  getSession.mockReset();
+  getSession.mockImplementation(async () => sessionState.current);
+  mockLogout.mockClear();
+});
 
 describe("CustomerAccountSettingsScreen (render)", () => {
   beforeEach(() => {
@@ -111,9 +160,6 @@ describe("CustomerAccountSettingsScreen (render)", () => {
     clientGet.mockResolvedValue(emailOffState);
     clientPatch.mockReset();
     clientPatch.mockResolvedValue(emailOffState);
-    mockLogout.mockClear();
-    getSession.mockReset();
-    getSession.mockResolvedValue({ email: "seeker@example.com" });
   });
 
   afterEach(() => {
@@ -133,7 +179,9 @@ describe("CustomerAccountSettingsScreen (render)", () => {
     expect(screen.getByText("Light")).toBeTruthy();
     expect(screen.getByText("Dark")).toBeTruthy();
     expect(screen.getByText("Your Subscription")).toBeTruthy();
-    expect(screen.getByText("Receive Notifications about Updates")).toBeTruthy();
+    expect(
+      screen.getByText("Receive Notifications about Updates"),
+    ).toBeTruthy();
     expect(screen.getByText("Join our Community")).toBeTruthy();
     // PDPA data rights (web parity): export + deletion actions.
     expect(screen.getByText("Request data export")).toBeTruthy();
@@ -161,7 +209,12 @@ describe("CustomerAccountSettingsScreen (render)", () => {
     renderScreen();
 
     await waitFor(() => {
-      expect(clientGet).toHaveBeenCalledWith("/notifications/preferences");
+      expect(clientGet).toHaveBeenCalledWith("/notifications/preferences", {
+        expectedSessionIdentity: {
+          accessToken: "backend-user-a",
+          accountId: "user-a",
+        },
+      });
     });
     await waitFor(() => {
       expect(emailSwitch().disabled).toBe(false);
@@ -182,9 +235,17 @@ describe("CustomerAccountSettingsScreen (render)", () => {
     fireEvent.click(emailSwitch());
 
     await waitFor(() => {
-      expect(clientPatch).toHaveBeenCalledWith("/notifications/preferences", {
-        email: true,
-      });
+      expect(clientPatch).toHaveBeenCalledWith(
+        "/notifications/preferences",
+        { email: true },
+        undefined,
+        {
+          expectedSessionIdentity: {
+            accessToken: "backend-user-a",
+            accountId: "user-a",
+          },
+        },
+      );
     });
     await waitFor(() => {
       expect(emailSwitch().checked).toBe(true);
@@ -201,7 +262,9 @@ describe("CustomerAccountSettingsScreen (render)", () => {
     fireEvent.click(emailSwitch());
 
     await waitFor(() => {
-      expect(screen.getByText(toastErrorMessages.submitRequestFailed)).toBeTruthy();
+      expect(
+        screen.getByText(toastErrorMessages.submitRequestFailed),
+      ).toBeTruthy();
     });
     expect(emailSwitch().checked).toBe(false);
   });
@@ -214,7 +277,9 @@ describe("CustomerAccountSettingsScreen (render)", () => {
     renderScreen();
 
     expect(
-      await screen.findByText("Verify your email address to receive email notifications.")
+      await screen.findByText(
+        "Verify your email address to receive email notifications.",
+      ),
     ).toBeTruthy();
     expect(emailSwitch().disabled).toBe(true);
   });
@@ -253,7 +318,17 @@ describe("CustomerAccountSettingsScreen (render)", () => {
     fireEvent.click(screen.getByText("Request data export"));
 
     await waitFor(() => {
-      expect(clientPost).toHaveBeenCalledWith("/pdpa/data-export", { locale: "en" });
+      expect(clientPost).toHaveBeenCalledWith(
+        "/pdpa/data-export",
+        { locale: "en" },
+        undefined,
+        {
+          expectedSessionIdentity: {
+            accessToken: "backend-user-a",
+            accountId: "user-a",
+          },
+        },
+      );
     });
     await waitFor(() => {
       expect(screen.getByText(/Request submitted/)).toBeTruthy();
@@ -271,7 +346,9 @@ describe("CustomerAccountSettingsScreen (render)", () => {
       expect(clientPost).toHaveBeenCalled();
     });
     await waitFor(() => {
-      expect(screen.getByText(toastErrorMessages.submitRequestFailed)).toBeTruthy();
+      expect(
+        screen.getByText(toastErrorMessages.submitRequestFailed),
+      ).toBeTruthy();
     });
     expect(screen.getByText("Request data export")).toBeTruthy();
   });
@@ -304,7 +381,9 @@ describe("CustomerAccountSettingsScreen — Wave B foundations deliberately not 
     // strength (dark mode even showed a live mint on-track) invites taps that do
     // nothing. The dimming now applies conditionally — only when disabled.
     expect(settingsSource).toMatch(/switchDisabled:[\s\S]*?opacity: 0\.5/);
-    expect(settingsSource).toMatch(/style=\{disabled \? styles\.switchDisabled : undefined\}/);
+    expect(settingsSource).toMatch(
+      /style=\{disabled \? styles\.switchDisabled : undefined\}/,
+    );
   });
 
   it("uses the web LINE brand logo for the Line notification row (not a generic chat bubble)", () => {
@@ -334,7 +413,9 @@ describe("CustomerAccountSettingsScreen — Wave B foundations deliberately not 
       expect(screen.getByText("Language & Country")).toBeTruthy();
       expect(screen.getByText("English")).toBeTruthy();
       expect(screen.getByText("ไทย")).toBeTruthy();
-      expect(screen.getByLabelText("Change country").textContent).toContain("Thailand");
+      expect(screen.getByLabelText("Change country").textContent).toContain(
+        "Thailand",
+      );
     });
 
     it("given a tap on ไทย > then the Thai locale persists", () => {
@@ -354,7 +435,9 @@ describe("CustomerAccountSettingsScreen — Wave B foundations deliberately not 
       fireEvent.click(screen.getByText("Singapore"));
 
       expect(globalThis.localStorage.getItem("gogocash.region")).toBe("SG");
-      expect(screen.getByLabelText("Change country").textContent).toContain("Singapore");
+      expect(screen.getByLabelText("Change country").textContent).toContain(
+        "Singapore",
+      );
     });
   });
 });
@@ -368,22 +451,80 @@ describe("account deletion (Play policy)", () => {
 
     fireEvent.click(screen.getByText("Request account deletion"));
 
-    expect(await screen.findByText("Tap again to permanently delete")).toBeTruthy();
+    expect(
+      await screen.findByText("Tap again to permanently delete"),
+    ).toBeTruthy();
     expect(clientPost).not.toHaveBeenCalled();
   });
 
   it("given tap + confirm > then POSTs /user/account-deletion and signs out", async () => {
     clientPost.mockClear();
     mockLogout.mockClear();
-    clientPost.mockResolvedValue({ deletionScheduledFor: "2026-08-10T00:00:00.000Z" });
+    clientPost.mockResolvedValue({
+      deletionScheduledFor: "2026-08-10T00:00:00.000Z",
+    });
     renderScreen();
 
     fireEvent.click(screen.getByText("Request account deletion"));
     fireEvent.click(await screen.findByText("Tap again to permanently delete"));
 
     expect(await screen.findByText(/Deletion scheduled/)).toBeTruthy();
-    expect(clientPost).toHaveBeenCalledWith("/user/account-deletion");
-    expect(mockLogout).toHaveBeenCalled();
+    expect(clientPost).toHaveBeenCalledWith(
+      "/user/account-deletion",
+      undefined,
+      undefined,
+      {
+        expectedSessionIdentity: {
+          accessToken: "backend-user-a",
+          accountId: "user-a",
+        },
+      },
+    );
+    expect(mockLogout).toHaveBeenCalledWith({
+      expectedAccessToken: "backend-user-a",
+    });
+  });
+
+  it("does not log out B when A's deletion response arrives after an account switch", async () => {
+    let resolveDeletion: (() => void) | undefined;
+    clientPost.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveDeletion = () =>
+            resolve({
+              deletionScheduledFor: "2026-08-10T00:00:00.000Z",
+            });
+        }),
+    );
+    renderScreen();
+
+    fireEvent.click(screen.getByText("Request account deletion"));
+    fireEvent.click(await screen.findByText("Tap again to permanently delete"));
+    await waitFor(() => {
+      expect(clientPost).toHaveBeenCalledWith(
+        "/user/account-deletion",
+        undefined,
+        undefined,
+        {
+          expectedSessionIdentity: {
+            accessToken: "backend-user-a",
+            accountId: "user-a",
+          },
+        },
+      );
+    });
+    sessionState.current = {
+      _id: "user-b",
+      access_token: "backend-user-b",
+      email: "new@example.com",
+    };
+    getSession.mockImplementation(async () => sessionState.current);
+    resolveDeletion?.();
+
+    await waitFor(() => {
+      expect(screen.getByText(/Deletion scheduled/)).toBeTruthy();
+    });
+    expect(mockLogout).not.toHaveBeenCalled();
   });
 
   it("given the backend rejects > then shows the shared error toast and stays signed in", async () => {
@@ -395,17 +536,26 @@ describe("account deletion (Play policy)", () => {
     fireEvent.click(screen.getByText("Request account deletion"));
     fireEvent.click(await screen.findByText("Tap again to permanently delete"));
 
-    expect(await screen.findByText("Could not complete your request. Please try again.")).toBeTruthy();
+    expect(
+      await screen.findByText(
+        "Could not complete your request. Please try again.",
+      ),
+    ).toBeTruthy();
     expect(mockLogout).not.toHaveBeenCalled();
   });
 
   it("public deletion URL > given Play's Data safety form > then the /account-deletion route exists", () => {
     const route = readFileSync(
-      resolve(dirname(fileURLToPath(import.meta.url)), "../../app/account-deletion.tsx"),
-      "utf8"
+      resolve(
+        dirname(fileURLToPath(import.meta.url)),
+        "../../app/account-deletion.tsx",
+      ),
+      "utf8",
     );
     expect(route).toContain("account");
-    expect(settingsSource).not.toContain("this build has no backend wired here");
+    expect(settingsSource).not.toContain(
+      "this build has no backend wired here",
+    );
   });
 });
 
@@ -420,7 +570,9 @@ describe("CustomerAccountSettingsScreen GoGoPass rollout flag (render)", () => {
     expect(screen.queryByText("Your Subscription")).toBeNull();
     expect(screen.queryByText("Open Stripe Subscription")).toBeNull();
     // Neighbouring sections are untouched.
-    expect(screen.getByText("Receive Notifications about Updates")).toBeTruthy();
+    expect(
+      screen.getByText("Receive Notifications about Updates"),
+    ).toBeTruthy();
     expect(screen.getByText("Join our Community")).toBeTruthy();
   });
 
@@ -466,7 +618,10 @@ describe("CustomerAccountSettingsScreen change-password (render)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Update password" }));
 
     await waitFor(() => {
-      expect(changeEmailPassword).toHaveBeenCalledWith("brand-new-pw");
+      expect(changeEmailPassword).toHaveBeenCalledWith(
+        "brand-new-pw",
+        "firebase-user-a",
+      );
     });
     expect(await screen.findByText(/Password updated/)).toBeTruthy();
   });

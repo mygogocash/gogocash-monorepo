@@ -21,6 +21,13 @@ vi.mock("@mobile/api/sharedClient", () => ({
   getSharedMobileApiClient: vi.fn(),
 }));
 
+vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
+  useMobileSessionSnapshot: () => ({
+    _id: "missing-orders-user",
+    access_token: "missing-orders-user-token",
+  }),
+}));
+
 import { CustomerMissingOrdersScreen } from "@mobile/screens/CustomerMissingOrdersScreen";
 import { ApiError } from "@mobile/api/client";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";

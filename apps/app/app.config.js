@@ -54,8 +54,12 @@ const requireShim = globalThis.require ?? {
   resolve: (specifier) => `${workspaceRoot}/node_modules/${specifier}`,
 };
 
+// Keep aligned with mobileAppConfig.envDefaults.accountDataSource ("backend").
+// OTA publishes evaluate this file; a "fixtures" fallback here baked into
+// update manifests whenever EAS production env omitted ACCOUNT_DATA_SOURCE
+// and disabled live login ("Coming soon").
 const envDefaults = {
-  accountDataSource: "fixtures",
+  accountDataSource: "backend",
   apiUrl: "https://api-staging.gogocash.co",
   appEnv: "staging",
   frontendUrl: "https://app-staging.gogocash.co",
@@ -133,10 +137,15 @@ const googleSignInPlugin = googleIosUrlScheme
     ]
   : "@react-native-google-signin/google-signin";
 
+const isProductionBuildProfile = ["production", "production-closed"].includes(
+  process.env.EAS_BUILD_PROFILE ?? "",
+);
+
 /** @param {ConfigContext} context @returns {ExpoConfig} */
 const enableGototrack =
   (process.env.EXPO_PUBLIC_ENABLE_GOTOTRACK ??
-    ((process.env.EXPO_PUBLIC_APP_ENV ?? envDefaults.appEnv) === "production"
+    (isProductionBuildProfile ||
+    (process.env.EXPO_PUBLIC_APP_ENV ?? envDefaults.appEnv) === "production"
       ? "0"
       : "1")) === "1";
 

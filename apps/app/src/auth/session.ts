@@ -1,15 +1,163 @@
 import type { MobileSessionField } from "@mobile/config/mobileAppConfig";
 import { Platform } from "react-native";
+import {
+  runAuthProviderLifecycle,
+  type AuthProviderLifecycleLease,
+} from "@mobile/auth/authProviderLifecycle";
 import { DEMO_MOBILE_SESSION_TOKEN } from "@mobile/auth/sessionValidity";
 
-export type MobileSession = Partial<Record<MobileSessionField, string | boolean | null>>;
+export type MobileSession = Partial<
+  Record<MobileSessionField, string | boolean | null>
+>;
+
+export type MobileSessionIdentity = {
+  accessToken: string;
+  accountId: string | null;
+};
+
+function readUnverifiedMobileSessionJwtClaims(
+  session:
+    | Pick<MobileSession, "access_token">
+    | MobileSessionIdentity
+    | null
+    | undefined,
+): Record<string, unknown> | null {
+  const rawToken =
+    "accessToken" in (session ?? {})
+      ? (session as MobileSessionIdentity).accessToken
+      : (session as Pick<MobileSession, "access_token"> | null | undefined)
+          ?.access_token;
+  const accessToken = typeof rawToken === "string" ? rawToken.trim() : "";
+  const payload = accessToken.split(".")[1];
+  if (!payload || typeof globalThis.atob !== "function") {
+    return null;
+  }
+
+  try {
+    const base64 = payload.replaceAll("-", "+").replaceAll("_", "/");
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+    const claims = JSON.parse(globalThis.atob(padded)) as unknown;
+    return claims && typeof claims === "object" && !Array.isArray(claims)
+      ? (claims as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Resolve a non-secret local namespace for account-scoped UI/query state.
+ * The JWT claim is intentionally unverified because this never authorizes a
+ * request; the API still verifies the bearer token. Raw credentials must never
+ * enter React keys, query keys, logs, or devtools metadata.
+ */
+export function resolveMobileSessionAccountScope(
+  session:
+    | Pick<MobileSession, "_id" | "access_token">
+    | MobileSessionIdentity
+    | null
+    | undefined,
+): string | null {
+  const directAccountId =
+    "accountId" in (session ?? {})
+      ? (session as MobileSessionIdentity).accountId
+      : (session as Pick<MobileSession, "_id"> | null | undefined)?._id;
+  if (typeof directAccountId === "string" && directAccountId.trim()) {
+    return directAccountId.trim();
+  }
+
+  const claims = readUnverifiedMobileSessionJwtClaims(session);
+  if (claims) {
+    for (const claim of [
+      claims.sub,
+      claims.userId,
+      claims.user_id,
+      claims._id,
+    ]) {
+      if (typeof claim === "string" && claim.trim()) {
+        return `jwt-sub:${claim.trim()}`;
+      }
+    }
+  }
+
+  return null;
+}
+
+/** Firebase principal bound into the backend JWT; local correlation only. */
+export function resolveMobileSessionFirebaseId(
+  session:
+    | Pick<MobileSession, "access_token">
+    | MobileSessionIdentity
+    | null
+    | undefined,
+): string | null {
+  const firebaseId = readUnverifiedMobileSessionJwtClaims(session)?.firebaseId;
+  return typeof firebaseId === "string" && firebaseId.trim()
+    ? firebaseId.trim()
+    : null;
+}
+
+export function resolveMobileSessionIdentity(
+  session: MobileSession | null | undefined,
+): MobileSessionIdentity | null {
+  const accessToken =
+    typeof session?.access_token === "string"
+      ? session.access_token.trim()
+      : "";
+  if (!accessToken) {
+    return null;
+  }
+
+  const accountId =
+    typeof session?._id === "string" && session._id.trim()
+      ? session._id.trim()
+      : null;
+  return { accessToken, accountId };
+}
+
+export function mobileSessionMatchesIdentity(
+  session: MobileSession | null | undefined,
+  identity: MobileSessionIdentity,
+): boolean {
+  const currentAccessToken =
+    typeof session?.access_token === "string"
+      ? session.access_token.trim()
+      : "";
+  if (!currentAccessToken) {
+    return false;
+  }
+
+  if (identity.accountId) {
+    return (
+      typeof session?._id === "string" &&
+      session._id.trim() === identity.accountId
+    );
+  }
+
+  if (currentAccessToken === identity.accessToken) {
+    return true;
+  }
+
+  // Some legacy/backend responses omit `_id`. A normal refresh must not turn
+  // the same account into a false account-switch, so JWT-backed sessions may
+  // fall back to their stable non-secret subject namespace. Opaque tokens stay
+  // strict because there is no safe account-level value to compare.
+  const expectedScope = resolveMobileSessionAccountScope(identity);
+  const currentScope = resolveMobileSessionAccountScope(session);
+  return expectedScope !== null && currentScope === expectedScope;
+}
 
 export type MobileSessionStore = {
+  clearSessionIfAccessTokenMatches?: (
+    expectedAccessToken: string,
+  ) => Promise<boolean> | boolean;
   getSession: () => Promise<MobileSession | null>;
   setSession: (session: MobileSession) => Promise<void> | void;
-  setSessionIfEmpty?: (
-    session: MobileSession,
+  updateSessionIfAccessTokenMatches?: (
+    expectedAccessToken: string,
+    updates: MobileSession,
   ) => Promise<boolean> | boolean;
+  setSessionIfEmpty?: (session: MobileSession) => Promise<boolean> | boolean;
   clearSession: () => Promise<void> | void;
 };
 
@@ -21,8 +169,102 @@ export type SecureStoreLike = {
 
 export const mobileSessionStorageKey = "gogocash.mobile.session.v1";
 
+export class MobileSessionTeardownError extends AggregateError {
+  readonly sessionCleared: boolean;
+
+  constructor(errors: Iterable<unknown>, sessionCleared: boolean) {
+    super(
+      errors,
+      sessionCleared
+        ? "The app session was cleared, but provider cleanup was incomplete."
+        : "Could not clear the saved session. Please try again.",
+    );
+    this.name = "MobileSessionTeardownError";
+    this.sessionCleared = sessionCleared;
+  }
+}
+
+export function didClearAuthoritativeMobileSession(error: unknown): boolean {
+  return error instanceof MobileSessionTeardownError && error.sessionCleared;
+}
+
 type MobileSessionChangeListener = () => void;
 const mobileSessionChangeListeners = new Set<MobileSessionChangeListener>();
+let sessionStoreMutationTail: Promise<void> = Promise.resolve();
+let mobileAuthTransitionTail: Promise<void> = Promise.resolve();
+let mobileAuthIntentGeneration = 0;
+
+export type MobileAuthTransitionLease = {
+  readonly id: symbol;
+};
+
+let activeMobileAuthTransitionLease: MobileAuthTransitionLease | null = null;
+
+/** Start an explicit login/logout intent and invalidate older async attempts. */
+export function beginMobileAuthIntent(): number {
+  mobileAuthIntentGeneration += 1;
+  return mobileAuthIntentGeneration;
+}
+
+/** Snapshot used by ambient/background auth before doing external work. */
+export function captureMobileAuthIntent(): number {
+  return mobileAuthIntentGeneration;
+}
+
+export function isMobileAuthIntentCurrent(generation: number): boolean {
+  return generation === mobileAuthIntentGeneration;
+}
+
+/**
+ * Serialize authoritative session finalization and teardown. Provider SDK
+ * mutations use the separate auth-provider lifecycle queue; login only holds
+ * this short lease for its generation-checked commit, while logout holds it
+ * through teardown so a stale callback cannot restore the cleared session.
+ */
+export function runMobileAuthTransition<T>(
+  operation: (lease: MobileAuthTransitionLease) => Promise<T> | T,
+): Promise<T> {
+  const run = async () => {
+    const lease: MobileAuthTransitionLease = { id: Symbol("mobile-auth") };
+    activeMobileAuthTransitionLease = lease;
+    try {
+      return await operation(lease);
+    } finally {
+      if (activeMobileAuthTransitionLease === lease) {
+        activeMobileAuthTransitionLease = null;
+      }
+    }
+  };
+  const result = mobileAuthTransitionTail.then(run, run);
+  mobileAuthTransitionTail = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
+function enqueueSessionStoreMutation<T>(
+  operation: () => Promise<T> | T,
+): Promise<T> {
+  const result = sessionStoreMutationTail.then(operation, operation);
+  sessionStoreMutationTail = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
+function parseMobileSession(storedValue: string | null): MobileSession | null {
+  if (!storedValue) return null;
+  try {
+    const parsed = JSON.parse(storedValue);
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as MobileSession)
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 /** Announce a session write/clear so reactive consumers (e.g. the header) re-read. */
 export function notifyMobileSessionChange(): void {
@@ -36,12 +278,15 @@ export function notifyMobileSessionChange(): void {
  * to cross-tab `storage` events so sign-in/out in one tab updates the others.
  */
 export function subscribeMobileSessionChange(
-  listener: MobileSessionChangeListener
+  listener: MobileSessionChangeListener,
 ): () => void {
   mobileSessionChangeListeners.add(listener);
 
   let onStorage: ((event: StorageEvent) => void) | undefined;
-  if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  if (
+    typeof window !== "undefined" &&
+    typeof window.addEventListener === "function"
+  ) {
     onStorage = (event) => {
       if (event.key === null || event.key === mobileSessionStorageKey) {
         listener();
@@ -64,36 +309,89 @@ type WebStorageLike = {
   setItem?: (key: string, value: string) => void;
 };
 
-export function createSecureSessionStore(secureStore: SecureStoreLike): MobileSessionStore {
+export function createSecureSessionStore(
+  secureStore: SecureStoreLike,
+): MobileSessionStore {
   return {
-    async getSession() {
-      const storedValue = await secureStore.getItemAsync(mobileSessionStorageKey);
-
-      if (!storedValue) {
-        return null;
-      }
-
-      try {
-        const parsed = JSON.parse(storedValue);
-
-        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-          await secureStore.deleteItemAsync(mobileSessionStorageKey);
-          return null;
+    clearSessionIfAccessTokenMatches(expectedAccessToken) {
+      return enqueueSessionStoreMutation(async () => {
+        const current = parseMobileSession(
+          await secureStore.getItemAsync(mobileSessionStorageKey),
+        );
+        if (current?.access_token !== expectedAccessToken) {
+          return false;
         }
-
-        return parsed as MobileSession;
-      } catch {
         await secureStore.deleteItemAsync(mobileSessionStorageKey);
-        return null;
-      }
+        notifyMobileSessionChange();
+        return true;
+      });
     },
-    async setSession(session) {
-      await secureStore.setItemAsync(mobileSessionStorageKey, JSON.stringify(session));
-      notifyMobileSessionChange();
+    async getSession() {
+      const storedValue = await secureStore.getItemAsync(
+        mobileSessionStorageKey,
+      );
+      const parsed = parseMobileSession(storedValue);
+      if (parsed || !storedValue) return parsed;
+
+      // Corrupt-value cleanup is a mutation too. Re-read under the process-wide
+      // queue so a late parser cannot delete a valid session written meanwhile.
+      await enqueueSessionStoreMutation(async () => {
+        const currentValue = await secureStore.getItemAsync(
+          mobileSessionStorageKey,
+        );
+        if (currentValue === storedValue && !parseMobileSession(currentValue)) {
+          await secureStore.deleteItemAsync(mobileSessionStorageKey);
+          notifyMobileSessionChange();
+        }
+      });
+      return null;
     },
-    async clearSession() {
-      await secureStore.deleteItemAsync(mobileSessionStorageKey);
-      notifyMobileSessionChange();
+    setSession(session) {
+      return enqueueSessionStoreMutation(async () => {
+        await secureStore.setItemAsync(
+          mobileSessionStorageKey,
+          JSON.stringify(session),
+        );
+        notifyMobileSessionChange();
+      });
+    },
+    setSessionIfEmpty(session) {
+      return enqueueSessionStoreMutation(async () => {
+        const current = parseMobileSession(
+          await secureStore.getItemAsync(mobileSessionStorageKey),
+        );
+        if (current) {
+          return false;
+        }
+        await secureStore.setItemAsync(
+          mobileSessionStorageKey,
+          JSON.stringify(session),
+        );
+        notifyMobileSessionChange();
+        return true;
+      });
+    },
+    clearSession() {
+      return enqueueSessionStoreMutation(async () => {
+        await secureStore.deleteItemAsync(mobileSessionStorageKey);
+        notifyMobileSessionChange();
+      });
+    },
+    updateSessionIfAccessTokenMatches(expectedAccessToken, updates) {
+      return enqueueSessionStoreMutation(async () => {
+        const current = parseMobileSession(
+          await secureStore.getItemAsync(mobileSessionStorageKey),
+        );
+        if (current?.access_token !== expectedAccessToken) {
+          return false;
+        }
+        await secureStore.setItemAsync(
+          mobileSessionStorageKey,
+          JSON.stringify({ ...current, ...updates }),
+        );
+        notifyMobileSessionChange();
+        return true;
+      });
     },
   };
 }
@@ -123,58 +421,90 @@ export async function createExpoSecureSessionStore(): Promise<MobileSessionStore
 export function createWebSessionStore(
   storage: WebStorageLike | undefined = typeof window !== "undefined"
     ? window.localStorage
-    : undefined
+    : undefined,
 ): MobileSessionStore | null {
   if (!storage || !storage.getItem || !storage.setItem) {
     return null;
   }
 
   return {
-    async clearSession() {
-      storage.removeItem(mobileSessionStorageKey);
-      notifyMobileSessionChange();
+    clearSession() {
+      return enqueueSessionStoreMutation(() => {
+        storage.removeItem(mobileSessionStorageKey);
+        notifyMobileSessionChange();
+      });
+    },
+    clearSessionIfAccessTokenMatches(expectedAccessToken) {
+      return enqueueSessionStoreMutation(() => {
+        const current = parseMobileSession(
+          storage.getItem?.(mobileSessionStorageKey) ?? null,
+        );
+        if (current?.access_token !== expectedAccessToken) {
+          return false;
+        }
+        storage.removeItem(mobileSessionStorageKey);
+        notifyMobileSessionChange();
+        return true;
+      });
     },
     async getSession() {
       const storedValue = storage.getItem?.(mobileSessionStorageKey);
+      const parsed = parseMobileSession(storedValue ?? null);
+      if (parsed || !storedValue) return parsed;
 
-      if (!storedValue) {
-        return null;
-      }
-
-      try {
-        const parsed = JSON.parse(storedValue);
-        return parsed && typeof parsed === "object" && !Array.isArray(parsed)
-          ? (parsed as MobileSession)
-          : null;
-      } catch {
-        storage.removeItem(mobileSessionStorageKey);
-        return null;
-      }
+      await enqueueSessionStoreMutation(() => {
+        const currentValue = storage.getItem?.(mobileSessionStorageKey) ?? null;
+        if (currentValue === storedValue && !parseMobileSession(currentValue)) {
+          storage.removeItem(mobileSessionStorageKey);
+          notifyMobileSessionChange();
+        }
+      });
+      return null;
     },
-    async setSession(session) {
-      storage.setItem?.(mobileSessionStorageKey, JSON.stringify(session));
-      notifyMobileSessionChange();
+    setSession(session) {
+      return enqueueSessionStoreMutation(() => {
+        storage.setItem?.(mobileSessionStorageKey, JSON.stringify(session));
+        notifyMobileSessionChange();
+      });
     },
     setSessionIfEmpty(session) {
-      const storedValue = storage.getItem?.(mobileSessionStorageKey);
-      if (storedValue) {
-        try {
-          const current = JSON.parse(storedValue) as MobileSession;
-          if (
-            current &&
-            typeof current === "object" &&
-            !Array.isArray(current) &&
-            current.access_token
-          ) {
-            return false;
+      return enqueueSessionStoreMutation(() => {
+        const storedValue = storage.getItem?.(mobileSessionStorageKey);
+        if (storedValue) {
+          try {
+            const current = JSON.parse(storedValue) as MobileSession;
+            if (
+              current &&
+              typeof current === "object" &&
+              !Array.isArray(current) &&
+              current.access_token
+            ) {
+              return false;
+            }
+          } catch {
+            storage.removeItem(mobileSessionStorageKey);
           }
-        } catch {
-          storage.removeItem(mobileSessionStorageKey);
         }
-      }
-      storage.setItem?.(mobileSessionStorageKey, JSON.stringify(session));
-      notifyMobileSessionChange();
-      return true;
+        storage.setItem?.(mobileSessionStorageKey, JSON.stringify(session));
+        notifyMobileSessionChange();
+        return true;
+      });
+    },
+    updateSessionIfAccessTokenMatches(expectedAccessToken, updates) {
+      return enqueueSessionStoreMutation(() => {
+        const current = parseMobileSession(
+          storage.getItem?.(mobileSessionStorageKey) ?? null,
+        );
+        if (current?.access_token !== expectedAccessToken) {
+          return false;
+        }
+        storage.setItem?.(
+          mobileSessionStorageKey,
+          JSON.stringify({ ...current, ...updates }),
+        );
+        notifyMobileSessionChange();
+        return true;
+      });
     },
   };
 }
@@ -202,7 +532,9 @@ export async function createAvailableSessionStore(): Promise<MobileSessionStore 
  * session used by the OAuth callback. Replace with the real Firebase token exchange once the
  * phone-auth backend lands.
  */
-export function buildDemoMobileSession(overrides: MobileSession = {}): MobileSession {
+export function buildDemoMobileSession(
+  overrides: MobileSession = {},
+): MobileSession {
   return {
     access_token: DEMO_MOBILE_SESSION_TOKEN,
     auth_flow: "phone",
@@ -217,28 +549,201 @@ export function buildDemoMobileSession(overrides: MobileSession = {}): MobileSes
  * store). `setSession` fires `notifyMobileSessionChange()`, so reactive consumers — the auth
  * guard and the header — re-read and re-render without a navigator remount.
  */
-export async function persistMobileSession(session: MobileSession): Promise<void> {
-  const store = await createAvailableSessionStore();
-  await store?.setSession(session);
+export async function persistMobileSession(
+  session: MobileSession,
+  transitionLease?: MobileAuthTransitionLease,
+): Promise<void> {
+  const persist = async () => {
+    const store = await createAvailableSessionStore();
+    await store?.setSession(session);
+  };
+
+  if (transitionLease) {
+    if (transitionLease !== activeMobileAuthTransitionLease) {
+      throw new Error("The mobile auth transition lease is no longer active.");
+    }
+    await persist();
+    return;
+  }
+
+  await runMobileAuthTransition(persist);
 }
 
-export async function clearMobileAppSession(
-  options: {
-    secureStore?: MobileSessionStore | null;
-    webStore?: MobileSessionStore | null;
-  } = {}
-) {
+/**
+ * Persist a callback/ambient login only when no newer session already owns the
+ * device. The conditional write runs inside the same global mutation queue as
+ * normal login/logout, closing the late-callback A-overwrites-B race.
+ */
+export async function persistMobileSessionIfEmpty(
+  session: MobileSession,
+  transitionLease?: MobileAuthTransitionLease,
+): Promise<boolean> {
+  const persist = async () => {
+    const store = await createAvailableSessionStore();
+    if (!store) {
+      return false;
+    }
+    if (store.setSessionIfEmpty) {
+      return await store.setSessionIfEmpty(session);
+    }
+
+    // Compatibility fallback for injected legacy stores. Callers still hold
+    // the auth-transition lease, so process-local writers cannot interleave.
+    if (await store.getSession()) {
+      return false;
+    }
+    await store.setSession(session);
+    return true;
+  };
+
+  if (transitionLease) {
+    if (transitionLease !== activeMobileAuthTransitionLease) {
+      throw new Error("The mobile auth transition lease is no longer active.");
+    }
+    return persist();
+  }
+
+  return runMobileAuthTransition(persist);
+}
+
+async function runTeardownWithRetry(
+  operation: () => Promise<void> | void,
+): Promise<unknown | null> {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      await operation();
+      return null;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  return lastError;
+}
+
+async function runConditionalTeardownWithRetry(
+  operation: () => Promise<boolean> | boolean,
+): Promise<{ error: unknown | null; matched: boolean }> {
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const matched = await operation();
+      return !matched && lastError
+        ? { error: lastError, matched: false }
+        : { error: null, matched };
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  return { error: lastError, matched: false };
+}
+
+type ClearMobileAppSessionOptions = {
+  createSecureStore?: () => Promise<MobileSessionStore>;
+  /** Limit automatic teardown to the credential that actually failed. */
+  expectedAccessToken?: string;
+  secureStore?: MobileSessionStore | null;
+  webStore?: MobileSessionStore | null;
+};
+
+let mobileSessionTeardownInFlight: {
+  key: string | null;
+  promise: Promise<boolean>;
+} | null = null;
+
+/**
+ * Coalesce every logout/401 teardown onto one native cleanup operation.
+ * Google Sign-In and RNFB are process-wide SDKs; invoking their sign-out paths
+ * concurrently can race the same native state that this incident hardens.
+ */
+export function clearMobileAppSession(
+  options: ClearMobileAppSessionOptions = {},
+): Promise<boolean> {
+  if (options.expectedAccessToken === undefined) {
+    // Synchronous on user intent: a hung provider attempt cannot commit while
+    // this logout waits for the serialized teardown lease.
+    beginMobileAuthIntent();
+  }
+  if (mobileSessionTeardownInFlight) {
+    if (
+      mobileSessionTeardownInFlight.key ===
+      (options.expectedAccessToken ?? null)
+    ) {
+      return mobileSessionTeardownInFlight.promise;
+    }
+
+    // Different credentials must never share teardown authority. Serialize the
+    // next transition even when the previous one fails, then re-check ownership.
+    return mobileSessionTeardownInFlight.promise.then(
+      () => clearMobileAppSession(options),
+      () => clearMobileAppSession(options),
+    );
+  }
+
+  const teardown = runMobileAuthTransition(() =>
+    // Reserve the singleton provider queue before session deletion can notify
+    // and mount a fresh login screen. The validated lease lets Firebase and
+    // LINE cleanup run inside this reservation without recursively deadlocking.
+    runAuthProviderLifecycle((providerLease) =>
+      clearMobileAppSessionOnce(options, providerLease),
+    ),
+  );
+  const trackedTeardown = teardown.finally(() => {
+    if (mobileSessionTeardownInFlight?.promise === trackedTeardown) {
+      mobileSessionTeardownInFlight = null;
+    }
+  });
+  mobileSessionTeardownInFlight = {
+    key: options.expectedAccessToken ?? null,
+    promise: trackedTeardown,
+  };
+  return trackedTeardown;
+}
+
+async function clearMobileAppSessionOnce(
+  options: ClearMobileAppSessionOptions,
+  providerLease: AuthProviderLifecycleLease,
+): Promise<boolean> {
   const stores: MobileSessionStore[] = [];
+  const sessionStoreErrors: unknown[] = [];
+  const auxiliaryTeardownErrors: unknown[] = [];
+  const expectedAccessToken = options.expectedAccessToken;
+  const isCredentialScoped = expectedAccessToken !== undefined;
+  const revokePendingHandoff = async (): Promise<unknown | null> => {
+    if (Platform.OS === "web") {
+      return null;
+    }
+    return runTeardownWithRetry(async () => {
+      const { clearPendingMobileAuthHandoff } =
+        await import("@mobile/auth/nativeSocialBrowserHandoff");
+      await clearPendingMobileAuthHandoff();
+    });
+  };
+
+  // Explicit logout revokes deferred browser-login authority before deleting
+  // the session or touching any provider SDK. If SecureStore cannot revoke it,
+  // keep the current session intact and report a hard teardown failure.
+  if (!isCredentialScoped) {
+    const handoffError = await revokePendingHandoff();
+    if (handoffError) {
+      throw new MobileSessionTeardownError([handoffError], false);
+    }
+  }
 
   if (options.secureStore !== undefined) {
     if (options.secureStore) {
       stores.push(options.secureStore);
     }
-  } else if (Platform.OS !== "web") {
+  } else if (Platform.OS !== "web" || options.createSecureStore) {
     try {
-      stores.push(await createExpoSecureSessionStore());
-    } catch {
-      // Native-only: web uses localStorage via createWebSessionStore below.
+      stores.push(
+        await (options.createSecureStore ?? createExpoSecureSessionStore)(),
+      );
+    } catch (error) {
+      // Failing to acquire SecureStore is indistinguishable from failing to
+      // delete its token. Explicit logout still attempts provider cleanup;
+      // token-scoped cleanup stops before touching possibly newer SDK state.
+      sessionStoreErrors.push(error);
     }
   }
 
@@ -253,24 +758,96 @@ export async function clearMobileAppSession(
     }
   }
 
-  await Promise.all(stores.map((store) => store.clearSession()));
+  if (
+    isCredentialScoped &&
+    stores.length === 0 &&
+    sessionStoreErrors.length === 0
+  ) {
+    sessionStoreErrors.push(
+      new Error("No session store is available for conditional teardown."),
+    );
+  }
+
+  let matchedEveryStore = stores.length > 0;
+  let matchedAnyStore = false;
+  await Promise.all(
+    stores.map(async (store) => {
+      if (isCredentialScoped) {
+        const clearIfMatching = store.clearSessionIfAccessTokenMatches;
+        if (!clearIfMatching) {
+          matchedEveryStore = false;
+          sessionStoreErrors.push(
+            new Error(
+              "The session store does not support conditional teardown.",
+            ),
+          );
+          return;
+        }
+        const result = await runConditionalTeardownWithRetry(() =>
+          clearIfMatching(expectedAccessToken),
+        );
+        if (result.error) {
+          matchedEveryStore = false;
+          sessionStoreErrors.push(result.error);
+          return;
+        }
+        matchedAnyStore ||= result.matched;
+        matchedEveryStore &&= result.matched;
+        return;
+      }
+
+      const error = await runTeardownWithRetry(() => store.clearSession());
+      if (error) {
+        sessionStoreErrors.push(error);
+      }
+    }),
+  );
+
+  if (isCredentialScoped) {
+    if (sessionStoreErrors.length > 0) {
+      throw new MobileSessionTeardownError(sessionStoreErrors, false);
+    }
+
+    // A mismatch means a newer credential owns at least one authoritative
+    // store. The stale request has no permission to touch process-wide
+    // Firebase, LINE, or GoGoTrack state.
+    if (!matchedAnyStore || !matchedEveryStore) {
+      return false;
+    }
+
+    beginMobileAuthIntent();
+
+    // Ownership was proven by the token-scoped CAS. Revoke a deferred login
+    // before any potentially slow native provider cleanup begins.
+    const handoffError = await revokePendingHandoff();
+    if (handoffError) {
+      auxiliaryTeardownErrors.push(handoffError);
+    }
+  }
 
   // SECURITY (prod-readiness F5): also tear down the Firebase client credential.
   // Both logout paths funnel through here, so this is the DRY place to ensure a
   // logged-out session leaves no lingering (auto-refreshing) Firebase ID token
-  // — which on web the API client would otherwise prefer over the backend JWT,
-  // risking cross-account data on a shared browser. Best-effort and lazily
-  // imported so non-auth callers don't pull the Firebase SDK.
+  // that could silently re-authenticate the previous account during a later
+  // explicit login/link flow. Lazily imported so non-auth callers don't pull
+  // the Firebase SDK; persistent failures are returned as an incomplete-
+  // teardown error after all cleanup attempts run.
+  const firebaseError = await runTeardownWithRetry(async () => {
+    const { signOutFirebaseClient } =
+      await import("@mobile/auth/firebaseClient");
+    await signOutFirebaseClient(providerLease);
+  });
+  if (firebaseError) {
+    auxiliaryTeardownErrors.push(firebaseError);
+  }
   try {
-    const [{ signOutFirebaseClient }, { clearFirebaseIdTokenCache }] =
-      await Promise.all([
-        import("@mobile/auth/firebaseClient"),
-        import("@mobile/auth/firebaseIdTokenCache"),
-      ]);
-    await signOutFirebaseClient();
+    const { clearFirebaseIdTokenCache } =
+      await import("@mobile/auth/firebaseIdTokenCache");
     clearFirebaseIdTokenCache();
-  } catch {
-    // Never block session teardown on Firebase sign-out.
+  } catch (error) {
+    // Cache clearing is part of provider teardown so an explicit login/link flow
+    // cannot reuse a pre-logout Firebase proof token.
+    auxiliaryTeardownErrors.push(error);
   }
 
   // SECURITY (prod-readiness F5b): also disable the native GoGoTrack background
@@ -281,26 +858,39 @@ export async function clearMobileAppSession(
   // this function, so gating the monitor teardown here means callers cannot
   // forget to disable it. Lazy-imported so non-auth callers do not pull the
   // native detector module.
-  try {
+  const monitorError = await runTeardownWithRetry(async () => {
     const [{ gototrackDetector }, { syncBackgroundPromptMonitorConfig }] =
       await Promise.all([
         import("@mobile/gototrack/detectorInstance"),
         import("@mobile/gototrack/syncBackgroundPromptMonitorConfig"),
       ]);
     await syncBackgroundPromptMonitorConfig(gototrackDetector, false);
-  } catch {
-    // Never block session teardown on native monitor sync.
+  });
+  if (monitorError) {
+    auxiliaryTeardownErrors.push(monitorError);
   }
 
   // Also forget the LINE/LIFF client identity. LIFF keeps its own token in
   // localStorage, independent of our session store, so without this
   // liff.isLoggedIn() stays true after logout and the next LINE tap silently
   // re-authenticates the SAME account — making it impossible to switch accounts.
-  // Lazy-imported and best-effort, matching the Firebase/GoGoTrack blocks above.
-  try {
+  // Lazy-imported and retried, matching the Firebase/GoGoTrack blocks above.
+  const lineError = await runTeardownWithRetry(async () => {
     const { clearLineAuthState } = await import("@mobile/auth/lineLogin");
-    await clearLineAuthState();
-  } catch {
-    // Never block session teardown on LINE state cleanup.
+    await clearLineAuthState(providerLease);
+  });
+  if (lineError) {
+    auxiliaryTeardownErrors.push(lineError);
   }
+
+  // Keep the generic user-facing message while AggregateError preserves the
+  // underlying, sanitized SDK/storage causes for handled-error diagnostics.
+  if (sessionStoreErrors.length > 0 || auxiliaryTeardownErrors.length > 0) {
+    throw new MobileSessionTeardownError(
+      [...sessionStoreErrors, ...auxiliaryTeardownErrors],
+      sessionStoreErrors.length === 0,
+    );
+  }
+
+  return true;
 }

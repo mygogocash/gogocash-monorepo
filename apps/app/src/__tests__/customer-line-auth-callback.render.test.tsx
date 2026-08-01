@@ -20,6 +20,7 @@ vi.mock("expo-router", async () => {
 
 const lineAuth = vi.hoisted(() => ({
   exchange: vi.fn(),
+  pendingOwnerScope: "user-a" as string | null,
   resume: vi.fn(),
 }));
 
@@ -48,23 +49,41 @@ vi.mock("@mobile/auth/lineLogin", () => {
 
   return {
     exchangeLineAuth: (...args: unknown[]) => lineAuth.exchange(...args),
+    clearPendingLineLinkOwnerScope: () => {
+      lineAuth.pendingOwnerScope = null;
+    },
     isLineLinkIntent: (value: string | string[] | undefined) =>
       (Array.isArray(value) ? value[0] : value)?.trim() === "link",
     LINE_AUTH_DEFAULT_POST_LINK_PATH: "/profile/info",
     LINE_AUTH_DEFAULT_POST_LOGIN_PATH: "/profile",
     LineAuthExchangeError,
     LineLoginSessionMissingError,
-    navigateAfterLineAuthSuccess: (path: string, replaceFn: (href: string) => void) => {
+    navigateAfterLineAuthSuccess: (
+      path: string,
+      replaceFn: (href: string) => void,
+    ) => {
       replaceFn(path);
     },
+    peekPendingLineLinkOwnerScope: () => lineAuth.pendingOwnerScope,
     resumeLineLogin: (...args: unknown[]) => lineAuth.resume(...args),
   };
 });
 
 const persistMobileSession = vi.hoisted(() => vi.fn());
-vi.mock("@mobile/auth/session", () => ({
-  persistMobileSession: (...args: unknown[]) => persistMobileSession(...args),
-}));
+vi.mock("@mobile/auth/session", async () => {
+  const actual = await vi.importActual<typeof import("@mobile/auth/session")>(
+    "@mobile/auth/session",
+  );
+  return {
+    ...actual,
+    captureMobileAuthIntent: () => 0,
+    isMobileAuthIntentCurrent: () => true,
+    persistMobileSessionIfEmpty: (...args: unknown[]) =>
+      persistMobileSession(...args),
+    runMobileAuthTransition: (operation: (lease: { id: symbol }) => unknown) =>
+      operation({ id: Symbol("test-mobile-auth") }),
+  };
+});
 
 // `intent=link` path only: the member is already signed in, so the screen reads
 // the existing session and calls the link endpoint instead of exchanging.
@@ -120,6 +139,7 @@ describe("CustomerLineAuthCallbackScreen", () => {
     routerState.replace.mockReset();
     lineAuth.resume.mockReset();
     lineAuth.exchange.mockReset();
+    lineAuth.pendingOwnerScope = "user-a";
     persistMobileSession.mockReset();
     hapticsSuccess.mockReset();
     hapticsError.mockReset();
@@ -131,10 +151,11 @@ describe("CustomerLineAuthCallbackScreen", () => {
       access_token: "backend-token",
       provider: "line",
     });
-    persistMobileSession.mockResolvedValue(undefined);
+    persistMobileSession.mockResolvedValue(true);
     sessionStore.getSession.mockReset();
     socialLink.linkLine.mockReset();
     sessionStore.getSession.mockResolvedValue({
+      _id: "user-a",
       access_token: "existing-backend-token",
       provider: "google",
     });
@@ -163,11 +184,14 @@ describe("CustomerLineAuthCallbackScreen", () => {
       apiUrl: "https://api-staging.gogocash.co",
       profile: { displayName: "LINE User", userId: "U123" },
     });
-    expect(persistMobileSession).toHaveBeenCalledWith({
-      access_token: "backend-token",
-      provider: "line",
-      username: "LINE User",
-    });
+    expect(persistMobileSession).toHaveBeenCalledWith(
+      {
+        access_token: "backend-token",
+        provider: "line",
+        username: "LINE User",
+      },
+      expect.objectContaining({ id: expect.anything() }),
+    );
     expect(hapticsSuccess).toHaveBeenCalledOnce();
     expect(persistMobileSession.mock.invocationCallOrder[0]).toBeLessThan(
       routerState.replace.mock.invocationCallOrder[0],
@@ -300,7 +324,9 @@ describe("CustomerLineAuthCallbackScreen", () => {
       });
       expect(persistMobileSession).not.toHaveBeenCalled();
       // Still signed in, so the way out is the profile.
-      expect(screen.getByRole("link", { name: "Back to profile" })).toBeTruthy();
+      expect(
+        screen.getByRole("link", { name: "Back to profile" }),
+      ).toBeTruthy();
       // Link failures must not sticky-park a login banner (#1053).
       expect(peekPendingLineAuthError()).toBeNull();
     });

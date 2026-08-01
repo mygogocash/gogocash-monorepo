@@ -128,14 +128,15 @@ describe("complete_registration wiring (CustomerAuthScreen)", () => {
 describe("logout wiring (useMobileLogout)", () => {
   const source = readSource("src/auth/useMobileLogout.ts");
 
-  it("emits logout with trigger user before session teardown", () => {
+  it("emits logout with trigger user only after authoritative session teardown", () => {
     expect(source).toContain("trackLogout");
     expect(source).toContain('from "@mobile/analytics/events"');
     expect(source).toMatch(/trackLogout\(\s*null,\s*\{\s*trigger:\s*"user"/);
-    const logoutIdx = source.indexOf("trackLogout");
-    const clearIdx = source.indexOf("clearMobileAppSession");
+    const logoutIdx = source.indexOf("trackLogout(null");
+    const clearIdx = source.indexOf("await clearMobileAppSession()");
     expect(logoutIdx).toBeGreaterThan(-1);
-    expect(clearIdx).toBeGreaterThan(logoutIdx);
+    expect(clearIdx).toBeGreaterThan(-1);
+    expect(logoutIdx).toBeGreaterThan(clearIdx);
   });
 });
 

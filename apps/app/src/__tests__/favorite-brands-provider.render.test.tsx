@@ -24,7 +24,8 @@ vi.mock("@mobile/config/env", () => ({
 }));
 
 vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
-  useMobileSessionSnapshot: () => (isAuthed ? { token: "session-token" } : null),
+  useMobileSessionSnapshot: () =>
+    isAuthed ? { _id: "favorites-user", access_token: "session-token" } : null,
 }));
 
 vi.mock("@mobile/auth/sessionValidity", () => ({
@@ -32,8 +33,9 @@ vi.mock("@mobile/auth/sessionValidity", () => ({
 }));
 
 async function renderFavoriteBrandsProvider() {
-  const { render: renderWithoutHarness } =
-    await vi.importActual<typeof import("@testing-library/react")>("@testing-library/react");
+  const { render: renderWithoutHarness } = await vi.importActual<
+    typeof import("@testing-library/react")
+  >("@testing-library/react");
   const { FavoriteBrandsProvider, useFavoriteBrands } =
     await import("@mobile/account/FavoriteBrandsProvider");
 
@@ -42,7 +44,11 @@ async function renderFavoriteBrandsProvider() {
     return createElement(
       "div",
       {},
-      createElement("span", { "data-testid": "favorite-ids" }, favoriteIds.join(",")),
+      createElement(
+        "span",
+        { "data-testid": "favorite-ids" },
+        favoriteIds.join(","),
+      ),
       createElement(
         "button",
         {
@@ -116,11 +122,17 @@ describe("FavoriteBrandsProvider stale fetch guard", () => {
 
     function FavoriteProbe() {
       const { favoriteIds } = useFavoriteBrands();
-      return createElement("span", { "data-testid": "favorite-ids" }, favoriteIds.join(","));
+      return createElement(
+        "span",
+        { "data-testid": "favorite-ids" },
+        favoriteIds.join(","),
+      );
     }
 
     await act(async () => {
-      rerender(createElement(FavoriteBrandsProvider, {}, createElement(FavoriteProbe)));
+      rerender(
+        createElement(FavoriteBrandsProvider, {}, createElement(FavoriteProbe)),
+      );
       await Promise.resolve();
     });
 

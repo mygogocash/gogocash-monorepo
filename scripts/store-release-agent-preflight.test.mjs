@@ -50,6 +50,9 @@ test("store-release agent preflight > given required EAS production names > then
     ),
   );
   assert.ok(
+    REQUIRED_EAS_PRODUCTION_ENV_NAMES.includes("ANDROID_APP_SIGNING_CERT_SHA1"),
+  );
+  assert.ok(
     REQUIRED_EAS_PRODUCTION_ENV_NAMES.includes("EXPO_PUBLIC_POSTHOG_KEY"),
   );
   assert.ok(

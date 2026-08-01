@@ -1,4 +1,6 @@
 import type { CheckWithdrawResponse } from "@mobile/api/walletTypes";
+import type { MobileApiRequestOptions } from "@mobile/api/client";
+import type { MobileSessionIdentity } from "@mobile/auth/session";
 import {
   isManualWithdrawCurrency,
   MANUAL_WITHDRAW_CURRENCIES,
@@ -164,37 +166,87 @@ export type WithdrawBankTransferResponse =
     };
 
 export type WithdrawBaseClient = {
-  get<TResponse = unknown>(path: string): Promise<TResponse>;
+  get<TResponse = unknown>(
+    path: string,
+    requestOptions?: MobileApiRequestOptions,
+  ): Promise<TResponse>;
   patch<TResponse = unknown>(
     path: string,
     body?: unknown,
     headers?: Record<string, string>,
+    requestOptions?: MobileApiRequestOptions,
   ): Promise<TResponse>;
   post<TResponse = unknown>(
     path: string,
     body?: unknown,
     headers?: Record<string, string>,
+    requestOptions?: MobileApiRequestOptions,
   ): Promise<TResponse>;
 };
 
 // Wired by CustomerMoneyActionScreen in backend mode. Real Nest paths:
 // POST /withdraw/check, GET /withdraw/methods-list, POST /withdraw/bank-transfer.
-export function createWithdrawApi(client: WithdrawBaseClient) {
+export function createWithdrawApi(
+  client: WithdrawBaseClient,
+  expectedSessionIdentity?: MobileSessionIdentity,
+) {
+  const requestOptions = expectedSessionIdentity
+    ? { expectedSessionIdentity }
+    : undefined;
+
+  // Preserve the original call arity for public/tests callers while ensuring
+  // authenticated money operations carry their initiating identity all the
+  // way into the shared client's final pre-fetch session check.
+  function get<TResponse>(path: string): Promise<TResponse> {
+    return requestOptions
+      ? client.get<TResponse>(path, requestOptions)
+      : client.get<TResponse>(path);
+  }
+
+  function patch<TResponse>(
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+  ): Promise<TResponse> {
+    if (requestOptions) {
+      return client.patch<TResponse>(path, body, headers, requestOptions);
+    }
+    if (headers) {
+      return client.patch<TResponse>(path, body, headers);
+    }
+    return body === undefined
+      ? client.patch<TResponse>(path)
+      : client.patch<TResponse>(path, body);
+  }
+
+  function post<TResponse>(
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+  ): Promise<TResponse> {
+    if (requestOptions) {
+      return client.post<TResponse>(path, body, headers, requestOptions);
+    }
+    if (headers) {
+      return client.post<TResponse>(path, body, headers);
+    }
+    return body === undefined
+      ? client.post<TResponse>(path)
+      : client.post<TResponse>(path, body);
+  }
+
   return {
     checkBalance() {
-      return client.post<CheckWithdrawResponse>("/withdraw/check");
+      return post<CheckWithdrawResponse>("/withdraw/check");
     },
     listMethods() {
-      return client.get<WithdrawMethodListResponse>("/withdraw/methods-list");
+      return get<WithdrawMethodListResponse>("/withdraw/methods-list");
     },
     createMethod(body: CreateWithdrawMethodRequest) {
-      return client.post<WithdrawMethodMutationResponse>(
-        "/withdraw/methods",
-        body,
-      );
+      return post<WithdrawMethodMutationResponse>("/withdraw/methods", body);
     },
     updateMethod(id: string, body: Partial<CreateWithdrawMethodRequest>) {
-      return client.patch<WithdrawMethodMutationResponse>(
+      return patch<WithdrawMethodMutationResponse>(
         `/withdraw/methods/${id}`,
         body,
       );
@@ -205,7 +257,7 @@ export function createWithdrawApi(client: WithdrawBaseClient) {
       method?: string;
       couponCode?: string;
     }) {
-      return client.post<WithdrawFeePreviewResponse>("/withdraw/preview-fee", {
+      return post<WithdrawFeePreviewResponse>("/withdraw/preview-fee", {
         amount: body.amount,
         currency: body.currency ?? "THB",
         method: body.method ?? "bank_transfer",
@@ -234,7 +286,7 @@ export function createWithdrawApi(client: WithdrawBaseClient) {
         throw new Error("submitBankTransfer requires a positive amount");
       }
 
-      return client.post<WithdrawBankTransferResponse>(
+      return post<WithdrawBankTransferResponse>(
         "/withdraw/bank-transfer",
         {
           account_name: accountName,
@@ -274,7 +326,7 @@ export function createWithdrawApi(client: WithdrawBaseClient) {
         throw new Error("requestManual requires a positive amount");
       }
 
-      const response = await client.post<
+      const response = await post<
         {
           success?: boolean;
           data?: WithdrawBankTransferRecord;

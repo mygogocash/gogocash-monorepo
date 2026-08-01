@@ -109,6 +109,12 @@ describe("Quest live rank request budget", () => {
       expect(mocks.get).toHaveBeenCalledTimes(1);
       expect(mocks.get).toHaveBeenLastCalledWith(
         "/point/quest-live-rank/2026-07-01/2026-07-31",
+        {
+          expectedSessionIdentity: {
+            accessToken: "test-token",
+            accountId: "69701fc66e498fea442c9e17",
+          },
+        },
       );
 
       await act(async () => {
@@ -204,6 +210,26 @@ describe("Quest live rank request budget", () => {
       });
       expect(mocks.get).toHaveBeenCalledTimes(2);
       expect(hook.result.current.myRank.data.pointsValue).toBe("200");
+      expect(mocks.get).toHaveBeenNthCalledWith(
+        1,
+        "/point/quest-live-rank/2026-07-01/2026-07-31",
+        {
+          expectedSessionIdentity: {
+            accessToken: "token-a",
+            accountId: "user-a",
+          },
+        },
+      );
+      expect(mocks.get).toHaveBeenNthCalledWith(
+        2,
+        "/point/quest-live-rank/2026-07-01/2026-07-31",
+        {
+          expectedSessionIdentity: {
+            accessToken: "token-b",
+            accountId: "user-b",
+          },
+        },
+      );
 
       const liveRankKeys = queryClient
         .getQueryCache()

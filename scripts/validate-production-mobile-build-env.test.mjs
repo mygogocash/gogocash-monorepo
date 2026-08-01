@@ -5,16 +5,28 @@ import test from "node:test";
 import { validateProductionMobileBuildEnv as validateProductionMobileBuildEnvRaw } from "./validate-production-mobile-build-env.mjs";
 
 const testPosthogKey = "phc_public_project_key";
-const testPosthogKeySha256 = createHash("sha256")
-  .update(testPosthogKey)
-  .digest("hex");
 const testNativeFirebaseApiFingerprintSha256 = createHash("sha256")
   .update("firebase-public-api-key")
   .digest("hex");
+const testAndroidAppSigningCertSha1 = "00112233445566778899AABBCCDDEEFF00112233";
+const testPublicValueFingerprints = Object.fromEntries(
+  Object.entries({
+    EXPO_PUBLIC_FIREBASE_API_KEY: "firebase-public-api-key",
+    EXPO_PUBLIC_FIREBASE_APP_ID: "1:123:web:def456",
+    EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID:
+      "production-web.apps.googleusercontent.com",
+    EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID:
+      "production-ios.apps.googleusercontent.com",
+    EXPO_PUBLIC_POSTHOG_KEY: testPosthogKey,
+  }).map(([name, value]) => [
+    name,
+    createHash("sha256").update(value).digest("hex"),
+  ]),
+);
 const validateProductionMobileBuildEnv = (options = {}) =>
   validateProductionMobileBuildEnvRaw({
     ...options,
-    expectedPosthogProjectFingerprintSha256: testPosthogKeySha256,
+    expectedPublicValueFingerprints: testPublicValueFingerprints,
   });
 
 const validGoogleServices = {
@@ -31,6 +43,14 @@ const validGoogleServices = {
       api_key: [{ current_key: "firebase-public-api-key" }],
       oauth_client: [
         {
+          client_id: "production-android.apps.googleusercontent.com",
+          client_type: 1,
+          android_info: {
+            package_name: "co.gogocash.app",
+            certificate_hash: testAndroidAppSigningCertSha1,
+          },
+        },
+        {
           client_id: "production-web.apps.googleusercontent.com",
           client_type: 3,
         },
@@ -45,6 +65,7 @@ function validEnv(overrides = {}) {
     EAS_BUILD_PLATFORM: "android",
     ANDROID_FIREBASE_API_FINGERPRINT_SHA256:
       testNativeFirebaseApiFingerprintSha256,
+    ANDROID_APP_SIGNING_CERT_SHA1: testAndroidAppSigningCertSha1,
     EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
     EXPO_PUBLIC_API_URL: "https://api.gogocash.co",
     EXPO_PUBLIC_APP_ENV: "production",
@@ -177,7 +198,26 @@ test("rejects a PostHog key from another project", () => {
         env: validEnv({ EXPO_PUBLIC_POSTHOG_KEY: "phc_staging_project_key" }),
         readFile,
       }),
-    /must match the approved production project/,
+    /must match the approved production identity/,
+  );
+});
+
+test("rejects a shaped but unapproved Google web client on iOS", () => {
+  assert.throws(
+    () =>
+      validateProductionMobileBuildEnv({
+        env: validEnv({
+          EAS_BUILD_PLATFORM: "ios",
+          EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID:
+            "production-ios.apps.googleusercontent.com",
+          EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID:
+            "staging-web.apps.googleusercontent.com",
+          GOOGLE_SERVICES_JSON: "",
+          GOOGLE_SERVICE_INFO_PLIST: "/secrets/GoogleService-Info.plist",
+        }),
+        readFile: () => validGoogleServiceInfoPlist,
+      }),
+    /EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID must match the approved production identity/,
   );
 });
 
@@ -257,6 +297,42 @@ test("fails closed when the Android native API key does not match the approved f
           }),
       }),
     /native API key must match the approved fingerprint/,
+  );
+});
+
+test("fails closed when the Android OAuth client for the reviewed app-signing SHA-1 is absent", () => {
+  assert.throws(
+    () =>
+      validateProductionMobileBuildEnv({
+        env: validEnv(),
+        readFile: () =>
+          JSON.stringify({
+            ...validGoogleServices,
+            client: [
+              {
+                ...validGoogleServices.client[0],
+                oauth_client: validGoogleServices.client[0].oauth_client.filter(
+                  (entry) => entry.client_type !== 1,
+                ),
+              },
+            ],
+          }),
+      }),
+    /Android OAuth client.*app-signing SHA-1/,
+  );
+});
+
+test("fails closed when the reviewed Android app-signing SHA-1 is not in google-services.json", () => {
+  assert.throws(
+    () =>
+      validateProductionMobileBuildEnv({
+        env: validEnv({
+          ANDROID_APP_SIGNING_CERT_SHA1:
+            "FFEEDDCCBBAA99887766554433221100FFEEDDCC",
+        }),
+        readFile,
+      }),
+    /Android OAuth client.*app-signing SHA-1/,
   );
 });
 

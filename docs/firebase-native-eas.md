@@ -81,6 +81,14 @@ fingerprints in the EAS production environment. The build gate compares them
 without logging either raw API key; production never falls back to the
 committed staging files.
 
+Production Android Google Sign-In also requires
+`ANDROID_APP_SIGNING_CERT_SHA1`. This is the public Play App Signing certificate
+SHA-1, normalized by the validator, and is deliberately independent from the
+API-key SHA-256 pins above. Register it on Firebase app `co.gogocash.app`, then
+re-download `google-services.json`; the build gate requires a matching type-1
+Android OAuth client in that file. The Play certificate SHA-256 remains a
+separate Digital Asset Links/App Links requirement.
+
 **Test numbers:** Firebase console → Authentication → Sign-in method → Phone →
 "Phone numbers for testing". `+66 999999999` / `654321` is registered; test
 numbers skip real SMS and work on native once the Android app is registered.
