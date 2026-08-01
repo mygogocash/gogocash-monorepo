@@ -369,6 +369,10 @@ export function CustomerShopDetailScreen({
       $exception_fingerprint: fingerprint,
       ...(typeof detail?.status === "number" ? { status: detail.status } : {}),
       ...(detail?.code ? { code: detail.code } : {}),
+      // #1284 — which RateLimitGuard dimension refused. Context, NOT part of
+      // the fingerprint above: `rate_limited:self` must keep its identity so
+      // the open issue accumulates instead of being re-keyed into a new one.
+      ...(detail?.scope ? { scope: detail.scope } : {}),
     });
   };
 

@@ -112,13 +112,21 @@ export class RateLimitGuard implements CanActivate {
           {
             key: `${routeKey}::principal:${this.hashPrincipal(principal)}`,
             max: opts.max,
+            scope: 'principal' as const,
           },
           {
             key: `${routeKey}::client:${clientKey}`,
             max: configuredClientMax,
+            scope: 'client' as const,
           },
         ]
-      : [{ key: `${routeKey}::${clientKey}`, max: opts.max }];
+      : [
+          {
+            key: `${routeKey}::${clientKey}`,
+            max: opts.max,
+            scope: 'client' as const,
+          },
+        ];
     const states = buckets.map((bucket) => ({
       ...bucket,
       recent: (this.hits.get(bucket.key) ?? []).filter(
@@ -141,6 +149,20 @@ export class RateLimitGuard implements CanActivate {
           message:
             "You're making requests too quickly. Please wait a moment and try again.",
           retry_after_seconds: retryAfterSeconds,
+          // WHICH dimension refused, not which bucket instance (#1284). The two
+          // have opposite remedies and are indistinguishable from the client
+          // today: `principal` means this member out-paced their own budget,
+          // while `client` means the shared per-client ceiling refused them —
+          // and when CF_EDGE_SECRET is set without the matching edge header,
+          // every caller collapses into one `edge-unverified` client bucket, so
+          // `client` can refuse a member who did nothing wrong.
+          //
+          // Deliberately coarse: no key, no hash, no IP, no counts. It reveals
+          // no other member's activity and nothing an authenticated caller
+          // cannot already infer from being throttled, but it is the difference
+          // between "raise the member budget" and "fix the edge header", which
+          // otherwise only the server `rate-limit hit` warn can settle.
+          scope: blocked.scope,
         },
         429,
       );

@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import {
   FIREBASE_NOT_CONFIGURED_CODE,
+  isOtpCodeError,
+  isOtpCodeExpiredError,
+  isOtpInvalidCodeError,
   sendErrorCopy,
   toExpectedPhoneAuthOutcome,
   toSendErrorKind,
@@ -123,6 +126,45 @@ describe("toExpectedPhoneAuthOutcome", () => {
         "confirm",
       ),
     ).toBe("code-expired");
+  });
+
+  // #1283 — Firebase throws `auth/session-expired` (not only the documented
+  // `auth/code-expired`) when the ConfirmationResult's verification session
+  // outlives its window. Both carry "The sms code has expired. Please re-send
+  // the verification code to try again."; recognising only one of them filed a
+  // production Error Tracking issue for an ordinary slow-typing member.
+  it.each(["auth/code-expired", "auth/session-expired"])(
+    "treats %s as the expired-SMS outcome, not an exception",
+    (code) => {
+      expect(isOtpCodeExpiredError(firebaseError(code))).toBe(true);
+      expect(isOtpInvalidCodeError(firebaseError(code))).toBe(false);
+      expect(toExpectedPhoneAuthOutcome(firebaseError(code), "confirm")).toBe(
+        "code-expired",
+      );
+    },
+  );
+
+  // The expired pair must stay distinct from a wrong/missing code: expired means
+  // Resend, invalid means retype. Collapsing them would show the wrong remedy.
+  it("keeps session-expired out of the invalid-code bucket while staying an OTP error", () => {
+    expect(isOtpCodeError(firebaseError("auth/session-expired"))).toBe(true);
+    expect(
+      toExpectedPhoneAuthOutcome(
+        firebaseError("auth/invalid-verification-code"),
+        "confirm",
+      ),
+    ).toBe("code");
+  });
+
+  // A session that expired anywhere other than code confirmation is still a
+  // real exception — the guard above must not widen into the exchange/persist
+  // steps, where an expired session means our own token handling failed.
+  it("leaves session-expired on the exception path outside the confirm step", () => {
+    for (const step of ["send", "exchange", "persist"] as const) {
+      expect(
+        toExpectedPhoneAuthOutcome(firebaseError("auth/session-expired"), step),
+      ).toBeNull();
+    }
   });
 
   // #1187 — provider-side SMS refusals must leave Error Tracking (there is no

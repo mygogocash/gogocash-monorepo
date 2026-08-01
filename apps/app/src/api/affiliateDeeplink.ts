@@ -84,6 +84,18 @@ export type MintFallbackDetail = {
   status?: number;
   /** API error `code` for this fallback, when the mint got one. */
   code?: string;
+  /**
+   * Which RateLimitGuard dimension refused a 429 (#1284): `principal` = this
+   * member out-paced their own per-member budget; `client` = the shared
+   * per-client ceiling refused them, which under an unverified edge is one
+   * bucket for ALL callers and so throttles members who did nothing wrong.
+   *
+   * Reported as exception CONTEXT, never folded into the fingerprint. The
+   * grouping key is deliberately frozen: re-keying `rate_limited:self` would
+   * orphan the existing issue and re-open it as new, which is exactly the
+   * failure mintFallbackFingerprint exists to prevent (#1236 / #1243).
+   */
+  scope?: "principal" | "client";
 };
 
 class MintTimeoutError extends Error {
@@ -138,6 +150,22 @@ function readApiErrorCode(error: unknown): string | undefined {
     return SAFE_MINT_FALLBACK_CODE.test(code) ? code : undefined;
   }
   return undefined;
+}
+
+/**
+ * The RateLimitGuard dimension that refused a 429 (#1284).
+ *
+ * Closed set, not a passthrough, for the same reason `readApiErrorCode` is
+ * regex-gated: this value reaches PostHog as exception context, so an
+ * unrecognised server string must be dropped rather than forwarded. An older
+ * API that does not send `scope` yields undefined and the context key is simply
+ * omitted — no fingerprint change, no re-grouping.
+ */
+function readRateLimitScope(
+  error: unknown,
+): MintFallbackDetail["scope"] | undefined {
+  const scope = (error as { scope?: unknown } | null)?.scope;
+  return scope === "principal" || scope === "client" ? scope : undefined;
 }
 
 /**
@@ -454,9 +482,11 @@ export async function activateManualTrackingLink({
       // without the code a 429 from /involve/manual-click's RateLimitGuard is
       // indistinguishable from an Involve provider cap in error tracking.
       const code = readApiErrorCode(error);
+      const scope = readRateLimitScope(error);
       onFallback?.(fallbackReasonForStatus(status), {
         status,
         ...(code ? { code } : {}),
+        ...(scope ? { scope } : {}),
       });
     } else if (
       error instanceof MintTimeoutError ||
@@ -587,12 +617,16 @@ export async function mintUserTrackingLink({
     const status = readHttpStatus(error);
     if (status !== null) {
       const code = readApiErrorCode(error);
+      const scope = readRateLimitScope(error);
       // Carry the API error `code` alongside the status so a 429 is triageable:
       // our own RateLimitGuard (RATE_LIMITED) and Involve's provider cap
       // (PROVIDER_RATE_LIMITED) both surface as 429 and must not share an issue.
+      // `scope` splits the RATE_LIMITED half further (#1284) — member budget vs
+      // shared client ceiling — as context only, never as a grouping key.
       onFallback?.(fallbackReasonForStatus(status), {
         status,
         ...(code ? { code } : {}),
+        ...(scope ? { scope } : {}),
       });
     } else if (
       error instanceof MintTimeoutError ||

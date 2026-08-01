@@ -253,6 +253,84 @@ describe('RateLimitGuard authenticated-principal bucketing', () => {
     expect(() => guard.canActivate(makeContext())).toThrow(HttpException);
   });
 
+  // #1284 — production could not tell whether a member was refused by their own
+  // budget or by the shared client ceiling, and the two remedies are opposite
+  // (raise the member budget vs fix the edge header). Only the server warn log
+  // carried it, so a client-side error-tracking issue was untriageable.
+  it('reports which dimension refused: the member budget', () => {
+    process.env.CF_EDGE_SECRET = 'edge-secret';
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const guard = new RateLimitGuard({
+      get: jest.fn().mockReturnValue({
+        windowMs: 60_000,
+        max: 1,
+        authenticatedPrincipal: { maxPerClient: 50 },
+      }),
+    } as unknown as Reflector);
+
+    expect(guard.canActivate(makeContext('user-a'))).toBe(true);
+    try {
+      guard.canActivate(makeContext('user-a'));
+      throw new Error('expected limiter to reject');
+    } catch (error) {
+      expect((error as HttpException).getResponse()).toMatchObject({
+        code: 'RATE_LIMITED',
+        scope: 'principal',
+      });
+    }
+  });
+
+  it('reports which dimension refused: the shared client ceiling', () => {
+    process.env.CF_EDGE_SECRET = 'edge-secret';
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const guard = new RateLimitGuard({
+      get: jest.fn().mockReturnValue({
+        windowMs: 60_000,
+        max: 50,
+        authenticatedPrincipal: { maxPerClient: 2 },
+      }),
+    } as unknown as Reflector);
+
+    // Three DIFFERENT members, none near their own budget of 50: the only thing
+    // that can refuse user-c is the ceiling they involuntarily share.
+    expect(guard.canActivate(makeContext('user-a'))).toBe(true);
+    expect(guard.canActivate(makeContext('user-b'))).toBe(true);
+    try {
+      guard.canActivate(makeContext('user-c'));
+      throw new Error('expected limiter to reject');
+    } catch (error) {
+      expect((error as HttpException).getResponse()).toMatchObject({
+        code: 'RATE_LIMITED',
+        scope: 'client',
+      });
+    }
+  });
+
+  // The discriminator must never carry the bucket identity it discriminates on.
+  it('keeps the principal hash, client key and counts out of the 429 body', () => {
+    process.env.CF_EDGE_SECRET = 'edge-secret';
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const guard = new RateLimitGuard({
+      get: jest.fn().mockReturnValue({
+        windowMs: 60_000,
+        max: 1,
+        authenticatedPrincipal: { maxPerClient: 50 },
+      }),
+    } as unknown as Reflector);
+
+    expect(guard.canActivate(makeContext('user-a'))).toBe(true);
+    try {
+      guard.canActivate(makeContext('user-a'));
+      throw new Error('expected limiter to reject');
+    } catch (error) {
+      const body = JSON.stringify((error as HttpException).getResponse());
+      expect(body).not.toContain('user-a');
+      expect(body).not.toContain('10.0.0.1');
+      expect(body).not.toContain('edge-unverified');
+      expect(body).not.toContain('create-affiliate');
+    }
+  });
+
   it('returns a stable code and bounded retry metadata on 429', () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-07-28T00:00:00Z'));
     const guard = new RateLimitGuard({

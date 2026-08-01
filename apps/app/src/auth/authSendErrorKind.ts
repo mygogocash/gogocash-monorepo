@@ -102,7 +102,25 @@ const OTP_INVALID_CODE_ERROR_CODES = new Set([
   "auth/missing-verification-code",
 ]);
 
-const OTP_CODE_EXPIRED_ERROR_CODE = "auth/code-expired";
+/**
+ * Firebase reports an elapsed SMS window under TWO codes, not one.
+ *
+ * `auth/code-expired` is the documented one. `auth/session-expired` is what the
+ * JS SDK actually throws when the `ConfirmationResult`'s verification session
+ * outlives its window — same user-visible cause, same remedy, and it carries the
+ * byte-identical message "The sms code has expired. Please re-send the
+ * verification code to try again."
+ *
+ * Recognising only the first is why #1283 existed: the second fell through
+ * `toExpectedPhoneAuthOutcome` to null, so an ordinary "took too long to type
+ * the code" became an Error Tracking issue with an auto-generated fingerprint
+ * and a GitHub issue, while the member saw the generic failure copy instead of
+ * the Resend affordance.
+ */
+const OTP_CODE_EXPIRED_ERROR_CODES = new Set([
+  "auth/code-expired",
+  "auth/session-expired",
+]);
 
 /** True when Firebase says the digits are wrong / missing — not expired. */
 export function isOtpInvalidCodeError(error: unknown): boolean {
@@ -113,7 +131,7 @@ export function isOtpInvalidCodeError(error: unknown): boolean {
 /** True when the SMS session expired — user must Resend, not retype. */
 export function isOtpCodeExpiredError(error: unknown): boolean {
   const code = (error as { code?: unknown } | null)?.code;
-  return code === OTP_CODE_EXPIRED_ERROR_CODE;
+  return typeof code === "string" && OTP_CODE_EXPIRED_ERROR_CODES.has(code);
 }
 
 /** True only when the failure is genuinely about the entered code / session —
