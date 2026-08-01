@@ -1,8 +1,9 @@
 import { act, fireEvent, render, renderHook } from "@testing-library/react";
-import { Animated, Dimensions } from "react-native";
+import { Animated, Dimensions, UIManager } from "react-native";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { lightColors } from "@mobile/theme/colorPalettes";
+import { motion } from "@mobile/theme/motion";
 
 const reducedMotion = vi.hoisted(() => ({ value: false }));
 
@@ -84,8 +85,17 @@ vi.mock("react-native", async () => {
   };
 });
 
-import { useWalletReveal } from "@mobile/hooks/useWalletReveal";
+import { useWalletReveal, WALLET_REVEAL_NAVIGATE_AT } from "@mobile/hooks/useWalletReveal";
 import { WalletRevealOverlay } from "@mobile/components/WalletRevealOverlay";
+import {
+  measureWalletFabOrigin,
+  WALLET_FAB_MEASURE_FALLBACK_MS,
+} from "@mobile/lib/measureWalletFabOrigin";
+
+// Single source of truth for the reveal's 60% navigate point (minors fix):
+// tests below derive the millisecond value from the same constants the
+// production code uses instead of hardcoding 192 (or 191/+1).
+const WALLET_REVEAL_NAVIGATE_MS = motion.duration.emphasis * WALLET_REVEAL_NAVIGATE_AT;
 
 // --- CustomerMobileBottomNav > Wallet FAB wiring mocks ---
 //
@@ -122,6 +132,13 @@ import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottom
 import { buildProtectedLoginRedirect } from "@mobile/auth/routeGuard";
 import * as protectedBottomNavPressModule from "@mobile/auth/protectedBottomNavPress";
 
+// reducedMotion.value is shared module state (vi.hoisted) with no scope of
+// its own — reset it before every test in this file so a test that forgets
+// to set it explicitly can't inherit whatever the previous test left behind.
+beforeEach(() => {
+  reducedMotion.value = false;
+});
+
 describe("useWalletReveal", () => {
   it("given reduced motion > then navigates immediately without animating", () => {
     reducedMotion.value = true;
@@ -157,7 +174,7 @@ describe("useWalletReveal", () => {
       const { result } = renderHook(() => useWalletReveal());
       act(() => { result.current.start({ x: 1, y: 2 }, onNavigate); });
 
-      act(() => { vi.advanceTimersByTime(191); });
+      act(() => { vi.advanceTimersByTime(WALLET_REVEAL_NAVIGATE_MS - 1); });
       expect(onNavigate).not.toHaveBeenCalled();
 
       act(() => { vi.advanceTimersByTime(1); });
@@ -186,19 +203,54 @@ describe("useWalletReveal", () => {
     expect(result.current.active).toBe(false);
   });
 
+  it("given a second tap starts before the first reveal finishes > then the new reveal stays active and its own navigation still fires", () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false });
+    try {
+      reducedMotion.value = false;
+      const firstOnNavigate = vi.fn();
+      const secondOnNavigate = vi.fn();
+      const { result } = renderHook(() => useWalletReveal());
+
+      act(() => { result.current.start({ x: 1, y: 2 }, firstOnNavigate); });
+      expect(result.current.active).toBe(true);
+
+      // Re-tap partway through the first reveal, well before it completes.
+      act(() => { vi.advanceTimersByTime(50); });
+      act(() => { result.current.start({ x: 3, y: 4 }, secondOnNavigate); });
+
+      // The bug: stopping the first animation synchronously ran its
+      // completion callback with finished:false, and that callback didn't
+      // check `finished` — so it called setActive(false) right after this
+      // start()'s setActive(true), and the second reveal's circle never
+      // rendered even though its animation kept running invisibly for 320ms.
+      expect(result.current.active).toBe(true);
+      expect(result.current.origin).toEqual({ x: 3, y: 4 });
+
+      act(() => { vi.advanceTimersByTime(WALLET_REVEAL_NAVIGATE_MS); });
+
+      expect(secondOnNavigate).toHaveBeenCalledTimes(1);
+      expect(firstOnNavigate).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("given unmount mid-animation > then the animation stops and no late navigate fires", () => {
     vi.useFakeTimers();
-    reducedMotion.value = false;
-    const onNavigate = vi.fn();
-    const { result, unmount } = renderHook(() => useWalletReveal());
-    act(() => { result.current.start({ x: 1, y: 2 }, onNavigate); });
+    try {
+      reducedMotion.value = false;
+      const onNavigate = vi.fn();
+      const { result, unmount } = renderHook(() => useWalletReveal());
+      act(() => { result.current.start({ x: 1, y: 2 }, onNavigate); });
 
-    act(() => { unmount(); });
-    expect(animatedMocks.state.lastAnimation?.stopped).toBe(true);
+      act(() => { unmount(); });
+      expect(animatedMocks.state.lastAnimation?.stopped).toBe(true);
 
-    act(() => { vi.advanceTimersByTime(500); });
-    expect(onNavigate).not.toHaveBeenCalled();
-    vi.useRealTimers();
+      act(() => { vi.advanceTimersByTime(500); });
+      expect(onNavigate).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -315,6 +367,82 @@ function hexToRgb(hex: string): string {
   // with an explicit two-decimal alpha, even for fully opaque colours.
   return `rgba(${parseInt(r, 16)}, ${parseInt(g, 16)}, ${parseInt(b, 16)}, 1.00)`;
 }
+
+describe("measureWalletFabOrigin", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("given no node (a missing ref) > then onSettled fires synchronously with null", () => {
+    const onSettled = vi.fn();
+
+    const cancel = measureWalletFabOrigin(null, onSettled);
+
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(onSettled).toHaveBeenCalledWith(null);
+    // The returned cancel function must be safe to call even though nothing
+    // is pending.
+    expect(() => cancel()).not.toThrow();
+  });
+
+  it("given measureInWindow resolves normally > then onSettled receives the measured centre", () => {
+    const onSettled = vi.fn();
+    const node = {
+      measureInWindow: (cb: (x: number, y: number, width: number, height: number) => void) => {
+        cb(100, 200, 64, 64);
+      },
+    };
+
+    measureWalletFabOrigin(node, onSettled);
+
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(onSettled).toHaveBeenCalledWith({ x: 132, y: 232 });
+  });
+
+  it("given measureInWindow never invokes its callback > then a fallback timer still settles with null", () => {
+    vi.useFakeTimers();
+    const onSettled = vi.fn();
+    // Mirrors RN's dead-callback bug: the shadow node is already gone, so
+    // the real implementation's `if (node != null)` guard never runs and
+    // the callback is silently dropped.
+    const node = { measureInWindow: () => {} };
+
+    measureWalletFabOrigin(node, onSettled);
+    expect(onSettled).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(WALLET_FAB_MEASURE_FALLBACK_MS);
+
+    expect(onSettled).toHaveBeenCalledTimes(1);
+    expect(onSettled).toHaveBeenCalledWith(null);
+  });
+
+  it("given cancel is called before measureInWindow resolves > then a later callback is ignored", () => {
+    vi.useFakeTimers();
+    const onSettled = vi.fn();
+    // A mutable holder, not a bare `let` — TS narrows a `let` that's only
+    // ever reassigned inside a nested closure to its initial `null` type at
+    // any read after the call, which makes the later optional call below a
+    // type error even though the reassignment does happen synchronously.
+    const captured: {
+      callback: ((x: number, y: number, width: number, height: number) => void) | null;
+    } = { callback: null };
+    const node = {
+      measureInWindow: (cb: (x: number, y: number, width: number, height: number) => void) => {
+        captured.callback = cb;
+      },
+    };
+
+    const cancel = measureWalletFabOrigin(node, onSettled);
+    cancel();
+
+    // A measurement that resolves after cancellation (the unmount case)
+    // must not settle, and the fallback must not fire either.
+    captured.callback?.(100, 200, 64, 64);
+    vi.advanceTimersByTime(WALLET_FAB_MEASURE_FALLBACK_MS);
+
+    expect(onSettled).not.toHaveBeenCalled();
+  });
+});
 
 describe("CustomerMobileBottomNav > Wallet FAB", () => {
   // react-native-web's measureInWindow (UIManager) resolves via a real
@@ -479,6 +607,61 @@ describe("CustomerMobileBottomNav > Wallet FAB", () => {
     expect(queryByTestId("wallet-reveal-circle")).toBeNull();
 
     rectSpy.mockRestore();
+  });
+
+  it("given the FAB's measureInWindow never invokes its callback > then tapping Wallet still navigates, with no reveal", () => {
+    reducedMotion.value = false;
+    authGuardState.isAuthed = true;
+    authGuardState.ready = true;
+    // Simulates the dead-tap bug directly: the underlying measurement never
+    // calls back at all (not even with a zero-size rect), so navigation can
+    // only happen through the fallback path, never the measure callback.
+    const measureSpy = vi
+      .spyOn(UIManager, "measureInWindow")
+      .mockImplementation(() => {});
+
+    const { getByLabelText, queryByTestId } = render(
+      <CustomerMobileBottomNav bottomInset={0} />,
+    );
+
+    act(() => {
+      fireEvent.click(getByLabelText("Wallet"));
+    });
+    act(() => {
+      vi.advanceTimersByTime(WALLET_FAB_MEASURE_FALLBACK_MS);
+    });
+
+    expect(routerPush).toHaveBeenCalledWith("/wallet");
+    expect(queryByTestId("wallet-reveal-circle")).toBeNull();
+
+    measureSpy.mockRestore();
+  });
+
+  it("given the nav unmounts while a measurement is in flight > then no late navigation fires", () => {
+    reducedMotion.value = false;
+    authGuardState.isAuthed = true;
+    authGuardState.ready = true;
+
+    const { getByLabelText, unmount } = render(
+      <CustomerMobileBottomNav bottomInset={0} />,
+    );
+
+    act(() => {
+      fireEvent.click(getByLabelText("Wallet"));
+    });
+    // Unmount before the real measureInWindow setTimeout(0) round trip
+    // resolves — mid measure round-trip, exactly the scenario the review
+    // flagged: a late callback must not be able to fire walletReveal.start
+    // (and its navigate timer) after teardown.
+    act(() => {
+      unmount();
+    });
+
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+
+    expect(routerPush).not.toHaveBeenCalledWith("/wallet");
   });
 
   it("given a tap on a non-Wallet tab (Quest) > then it navigates normally without haptics or the reveal", () => {

@@ -1,5 +1,5 @@
 import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
-import { type ComponentType, useRef, useState } from "react";
+import { type ComponentType, useEffect, useRef, useState } from "react";
 import {
   Modal,
   Platform,
@@ -30,6 +30,7 @@ import {
 } from "@mobile/components/goLinkNavTab";
 import { useWalletReveal } from "@mobile/hooks/useWalletReveal";
 import { haptics } from "@mobile/lib/haptics";
+import { measureWalletFabOrigin } from "@mobile/lib/measureWalletFabOrigin";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
@@ -88,6 +89,18 @@ export function CustomerMobileBottomNav({
   const styles = useThemedStyles(createBottomNavStyles);
   const walletReveal = useWalletReveal();
   const walletFabRef = useRef<View | null>(null);
+  // Cancels an in-flight FAB measurement (see measureWalletFabOrigin). Must
+  // be invoked on unmount: otherwise a measureInWindow callback that
+  // resolves after teardown can still start a reveal — and its navigate
+  // timer — that nothing is left to own or cancel.
+  const walletMeasureCancelRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      walletMeasureCancelRef.current?.();
+    };
+  }, []);
+
   const activeRouteId = resolveBottomNavActiveRouteId({
     activeRouteId: activeRouteIdOverride,
     callbackUrl,
@@ -122,14 +135,17 @@ export function CustomerMobileBottomNav({
       // Fire-and-forget: haptics never throws (src/lib/haptics.ts) and must not
       // delay navigation.
       void haptics.impact();
-      walletFabRef.current?.measureInWindow((x, y, width, height) => {
-        walletReveal.start(
-          width > 0 && height > 0
-            ? { x: x + width / 2, y: y + height / 2 }
-            : null,
-          () => router.push("/wallet" as never),
-        );
-      });
+
+      // Cancel any measurement still in flight from a previous tap before
+      // starting a new one, so a stale callback can't fire the wrong reveal.
+      walletMeasureCancelRef.current?.();
+      walletMeasureCancelRef.current = measureWalletFabOrigin(
+        walletFabRef.current,
+        (origin) => {
+          walletMeasureCancelRef.current = null;
+          walletReveal.start(origin, () => router.push("/wallet" as never));
+        },
+      );
       return;
     }
 

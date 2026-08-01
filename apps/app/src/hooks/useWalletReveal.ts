@@ -41,6 +41,17 @@ export function useWalletReveal(): WalletReveal {
 
       setOrigin(nextOrigin);
       setActive(true);
+
+      // A second tap before the first reveal finishes must not swallow it.
+      // Stop the in-flight animation explicitly here — rather than relying
+      // on progress.setValue's implicit stop a couple of lines down — so
+      // the completion callback below is what decides whether `active`
+      // stays true, not incidental ordering. That callback only treats the
+      // reveal as over when `finished` is true: a stop() runs synchronously
+      // and would otherwise report finished:false right after the
+      // setActive(true) above, clobbering it back to false in the same
+      // batch.
+      animation.current?.stop();
       progress.setValue(0);
 
       const navigateTimer = setTimeout(
@@ -48,15 +59,18 @@ export function useWalletReveal(): WalletReveal {
         motion.duration.emphasis * WALLET_REVEAL_NAVIGATE_AT,
       );
 
-      animation.current = Animated.timing(progress, {
+      const nextAnimation = Animated.timing(progress, {
         toValue: 1,
         duration: motion.duration.emphasis,
         easing: motion.easing.out,
         useNativeDriver: true,
       });
-      animation.current.start(() => {
+      animation.current = nextAnimation;
+      nextAnimation.start(({ finished }) => {
         clearTimeout(navigateTimer);
-        setActive(false);
+        if (finished) {
+          setActive(false);
+        }
         animation.current = null;
       });
     },
