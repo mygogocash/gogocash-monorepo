@@ -4,6 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 const reducedMotion = vi.hoisted(() => ({ value: false }));
 
 const animatedMocks = vi.hoisted(() => {
+  // Storage for capturing animation callbacks and instances
+  const state = {
+    lastCallback: undefined as ((result: { finished: boolean }) => void) | undefined,
+    lastAnimation: undefined as MockCompositeAnimation | undefined,
+  };
+
   class MockAnimatedValue {
     constructor(private value: number = 0) {}
     setValue(v: number) { this.value = v; }
@@ -11,22 +17,23 @@ const animatedMocks = vi.hoisted(() => {
   }
 
   class MockCompositeAnimation {
-    private callback?: () => void;
+    private callback?: (result: { finished: boolean }) => void;
 
-    start(callback?: () => void) {
+    start(callback?: (result: { finished: boolean }) => void) {
       this.callback = callback;
-      if (callback) setTimeout(callback, 0);
+      state.lastCallback = callback;
+      if (callback) setTimeout(() => callback({ finished: true }), 0);
     }
 
     stop() {
-      // Match real Animated.timing().stop() semantics: invoke callback
+      // Match real Animated.timing().stop() semantics: invoke callback with finished=false
       if (this.callback) {
-        this.callback();
+        this.callback({ finished: false });
       }
     }
   }
 
-  return { MockAnimatedValue, MockCompositeAnimation };
+  return { MockAnimatedValue, MockCompositeAnimation, state };
 });
 
 vi.mock("@mobile/hooks/useReducedMotion", () => ({
@@ -73,20 +80,34 @@ describe("useWalletReveal", () => {
     expect(result.current.active).toBe(false);
   });
 
-  it("given motion is allowed > then activates and records the origin", () => {
+  it("given motion allowed > then schedules onNavigate at 60% of animation duration", () => {
     reducedMotion.value = false;
     const onNavigate = vi.fn();
+    const setTimeoutSpy = vi.spyOn(global, 'setTimeout');
+
     const { result } = renderHook(() => useWalletReveal());
 
     act(() => {
-      result.current.start({ x: 187, y: 700 }, onNavigate);
+      result.current.start({ x: 1, y: 2 }, onNavigate);
     });
 
-    expect(result.current.active).toBe(true);
-    expect(result.current.origin).toEqual({ x: 187, y: 700 });
+    // Verify setTimeout was called with 192ms delay (60% of 320ms)
+    const navigateTimerCall = setTimeoutSpy.mock.calls.find(
+      ([_, delay]) => delay === 192
+    );
+    expect(navigateTimerCall).toBeDefined();
+    expect(navigateTimerCall?.[0]).toBe(onNavigate);
+
+    // Verify the animation callback is also queued via setTimeout
+    expect(setTimeoutSpy).toHaveBeenCalledWith(
+      expect.any(Function),
+      0
+    );
+
+    setTimeoutSpy.mockRestore();
   });
 
-  it("given motion is allowed > then progress value is initialized and animation would start", () => {
+  it("given motion allowed > then active returns to false when animation completes", () => {
     reducedMotion.value = false;
     const onNavigate = vi.fn();
     const { result } = renderHook(() => useWalletReveal());
@@ -95,31 +116,49 @@ describe("useWalletReveal", () => {
       result.current.start({ x: 100, y: 200 }, onNavigate);
     });
 
-    // Verify active state and origin are set (animation START side effects)
     expect(result.current.active).toBe(true);
-    expect(result.current.origin).toEqual({ x: 100, y: 200 });
-    // Progress value is created and set to 0 to start animation
-    expect(result.current.progress.getValue()).toBe(0);
-  });
 
-  it("given unmount during animation > then cleanup runs without error", () => {
-    reducedMotion.value = false;
-    const onNavigate = vi.fn();
-    const { result, unmount } = renderHook(() => useWalletReveal());
-
+    // Get the stored callback from the mock and invoke it with finished=true
     act(() => {
-      result.current.start({ x: 100, y: 200 }, onNavigate);
+      animatedMocks.state.lastCallback?.({ finished: true });
     });
 
-    expect(result.current.active).toBe(true);
+    expect(result.current.active).toBe(false);
+  });
 
-    // Unmount triggers the cleanup function in useEffect
-    // The cleanup calls animation.current.stop() which now properly invokes the callback
-    // This should not throw an error
-    expect(() => {
+  it("given unmount during animation > then stop() is called and clears navigation", () => {
+    vi.useFakeTimers();
+    try {
+      reducedMotion.value = false;
+      const onNavigate = vi.fn();
+
+      const { result, unmount } = renderHook(() => useWalletReveal());
+
+      act(() => {
+        result.current.start({ x: 100, y: 200 }, onNavigate);
+      });
+
+      expect(result.current.active).toBe(true);
+      expect(onNavigate).not.toHaveBeenCalled();
+
+      // Unmount calls cleanup, which calls animation.stop()
       act(() => {
         unmount();
       });
-    }).not.toThrow();
+
+      // The cleanup effect's stop() call invokes the animation callback with finished=false,
+      // which sets active to false. Advancing timers after unmount verifies the 192ms
+      // navigation timer was cleared during cleanup.
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+
+      // If cleanup worked, onNavigate was NOT called (it would only be called at 192ms
+      // if the timer wasn't cleared). With the real hook's clearTimeout in cleanup,
+      // this verifies the timer is gone.
+      expect(onNavigate).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
