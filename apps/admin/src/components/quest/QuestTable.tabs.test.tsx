@@ -1407,10 +1407,10 @@ describe("QuestTable management tabs", () => {
     renderQuestTable("create");
 
     fireEvent.change(screen.getByLabelText("Quest start date and time"), {
-      target: { value: "2026-07-01T09:30" },
+      target: { value: "2099-07-01T09:30" },
     });
     fireEvent.change(screen.getByLabelText("Quest end date and time"), {
-      target: { value: "2026-07-31T22:15" },
+      target: { value: "2099-07-31T22:15" },
     });
 
     expect(
@@ -1432,10 +1432,10 @@ describe("QuestTable management tabs", () => {
     renderQuestTable("create");
 
     fireEvent.change(screen.getByLabelText("Quest start date and time"), {
-      target: { value: "2026-07-01T09:30" },
+      target: { value: "2099-07-01T09:30" },
     });
     fireEvent.change(screen.getByLabelText("Quest end date and time"), {
-      target: { value: "2026-07-31T22:15" },
+      target: { value: "2099-07-31T22:15" },
     });
     for (const label of [
       "Banner EN",
@@ -1472,10 +1472,10 @@ describe("QuestTable management tabs", () => {
     renderQuestTable("create");
 
     fireEvent.change(screen.getByLabelText("Quest start date and time"), {
-      target: { value: "2026-07-01T09:30" },
+      target: { value: "2099-07-01T09:30" },
     });
     fireEvent.change(screen.getByLabelText("Quest end date and time"), {
-      target: { value: "2026-07-31T22:15" },
+      target: { value: "2099-07-31T22:15" },
     });
     for (const label of [
       "Banner EN",
@@ -1512,10 +1512,10 @@ describe("QuestTable management tabs", () => {
     ).not.toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText("Quest start date and time"), {
-      target: { value: "2026-07-01T09:30" },
+      target: { value: "2099-07-01T09:30" },
     });
     fireEvent.change(screen.getByLabelText("Quest end date and time"), {
-      target: { value: "2026-07-31T22:15" },
+      target: { value: "2099-07-31T22:15" },
     });
     const bannerFiles = {
       banner_en: new File(["banner-en"], "banner-en.png", {
@@ -1557,8 +1557,8 @@ describe("QuestTable management tabs", () => {
     const formData = questQueries.saveQuestCampaign.mock.calls.at(
       -1,
     )?.[0] as FormData;
-    expect(formData.get("start_date")).toBe("2026-07-01T02:30:00.000Z");
-    expect(formData.get("end_date")).toBe("2026-07-31T15:15:00.000Z");
+    expect(formData.get("start_date")).toBe("2099-07-01T02:30:00.000Z");
+    expect(formData.get("end_date")).toBe("2099-07-31T15:15:00.000Z");
     expect(formData.get("banner_en")).toBe(bannerFiles.banner_en);
     expect(formData.get("banner_th")).toBe(bannerFiles.banner_th);
     expect(formData.get("sub_banner_en")).toBe(bannerFiles.sub_banner_en);
@@ -1642,6 +1642,42 @@ describe("QuestTable management tabs", () => {
     ).toBeVisible();
   });
 
+  it("blocks Save and create when the campaign window already opened (#1299)", async () => {
+    const user = userEvent.setup();
+    renderQuestTable("create");
+
+    expect(
+      await screen.findByRole("heading", { name: "Create quest" }),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Quest start date and time"), {
+      target: { value: "2020-08-01T00:00" },
+    });
+    fireEvent.change(screen.getByLabelText("Quest end date and time"), {
+      target: { value: "2099-08-31T23:59" },
+    });
+    for (const label of [
+      "Banner EN",
+      "Banner TH",
+      "Sub banner EN",
+      "Sub banner TH",
+    ]) {
+      await user.upload(
+        screen.getByLabelText(label),
+        new File([label], `${label.replaceAll(" ", "-")}.png`, {
+          type: "image/png",
+        }),
+      );
+    }
+
+    expect(
+      await screen.findByText(/The quest start time must be in the future/i),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Save and create quest" }),
+    ).toBeDisabled();
+    expect(questQueries.saveQuestCampaign).not.toHaveBeenCalled();
+  });
+
   it("adopts the committed campaign and retries only later settings when the draft is unchanged (#340)", async () => {
     const user = userEvent.setup();
     questQueries.saveQuestCampaign.mockResolvedValue({
@@ -1655,10 +1691,10 @@ describe("QuestTable management tabs", () => {
     renderQuestTable("create");
 
     fireEvent.change(screen.getByLabelText("Quest start date and time"), {
-      target: { value: "2026-07-01T09:30" },
+      target: { value: "2099-07-01T09:30" },
     });
     fireEvent.change(screen.getByLabelText("Quest end date and time"), {
-      target: { value: "2026-07-31T22:15" },
+      target: { value: "2099-07-31T22:15" },
     });
     for (const label of [
       "Banner EN",
@@ -1704,10 +1740,10 @@ describe("QuestTable management tabs", () => {
     renderQuestTable("create");
 
     fireEvent.change(screen.getByLabelText("Quest start date and time"), {
-      target: { value: "2026-07-01T09:30" },
+      target: { value: "2099-07-01T09:30" },
     });
     fireEvent.change(screen.getByLabelText("Quest end date and time"), {
-      target: { value: "2026-07-31T22:15" },
+      target: { value: "2099-07-31T22:15" },
     });
     for (const label of [
       "Banner EN",
@@ -2208,10 +2244,10 @@ describe("QuestTable management tabs", () => {
     renderQuestTable("create");
 
     fireEvent.change(screen.getByLabelText("Quest start date and time"), {
-      target: { value: "2026-07-01T09:30" },
+      target: { value: "2099-07-01T09:30" },
     });
     fireEvent.change(screen.getByLabelText("Quest end date and time"), {
-      target: { value: "2026-07-31T22:15" },
+      target: { value: "2099-07-31T22:15" },
     });
     for (const label of [
       "Banner EN",

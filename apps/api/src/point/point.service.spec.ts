@@ -4274,5 +4274,27 @@ describe('PointService', () => {
       expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
       expect(questMediaWrite.execute).not.toHaveBeenCalled();
     });
+
+    it('rejects a brand-new campaign whose start window already began', async () => {
+      questModel.findById.mockResolvedValue(null);
+
+      await expect(
+        service.createQuest(
+          dto({
+            start_date: new Date(Date.now() - 60_000),
+            end_date: new Date('2099-06-30T00:00:00.000Z'),
+          }),
+          allFiles(),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'QUEST_TASK_CONFIG_FROZEN',
+          freeze_reason: 'QUEST_ALREADY_STARTED',
+        }),
+      });
+      expect(questMediaWrite.execute).not.toHaveBeenCalled();
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
   });
 });

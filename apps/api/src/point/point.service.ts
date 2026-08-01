@@ -2394,6 +2394,14 @@ export class PointService {
           'Direct Quest creation is disabled while revision workflow is enabled. Create a future revision from an existing Quest.',
       });
     }
+    if (isCreateRequest) {
+      // Runs before banner validation, media upload, and persistence so a
+      // rejected window never commits a campaign the task and reward stages
+      // would then refuse to configure.
+      this.questEconomicMutationPolicy.assertFutureStartWindow(
+        new Date(createQuestDto.start_date),
+      );
+    }
     const questId = createQuestDto._id
       ? requireObjectId(String(createQuestDto._id), 'quest id')
       : deterministicQuestId(requestKey);

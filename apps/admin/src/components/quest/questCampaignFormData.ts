@@ -61,6 +61,31 @@ export function hasCompleteQuestBannerSet(
   return BANNER_FIELDS.every(({ draftKey }) => isBrowserFile(draft[draftKey]));
 }
 
+/**
+ * A new campaign must open in the future. The API freezes task and reward
+ * economics the moment a quest starts, so a campaign created on or after its
+ * own start time commits its banners and then loses its tasks and rewards to
+ * the freeze. Mirrors the rule the revision editor already enforces.
+ */
+export function validateQuestCreateSchedule(
+  startIso: string,
+  endIso: string,
+  now: Date = new Date(),
+): string | null {
+  const start = new Date(startIso).getTime();
+  const end = new Date(endIso).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end)) {
+    return "Choose a valid quest start and end time.";
+  }
+  if (start <= now.getTime()) {
+    return "The quest start time must be in the future. Tasks and rewards cannot be configured once the campaign has started.";
+  }
+  if (end <= start) {
+    return "The quest end time must be after its start time.";
+  }
+  return null;
+}
+
 export function questCampaignFingerprint(
   input: Omit<QuestCampaignFormInput, "requestKey">,
 ): string {

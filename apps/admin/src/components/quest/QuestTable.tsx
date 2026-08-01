@@ -113,6 +113,7 @@ import {
   nextQuestCampaignRequest,
   questCampaignFingerprint,
   sanitizeQuestCampaignText,
+  validateQuestCreateSchedule,
   type QuestCampaignRequest,
 } from "./questCampaignFormData";
 
@@ -932,6 +933,13 @@ export default function QuestTable({
     creatingNew && !hasCompleteQuestBannerSet(campaignDraft)
       ? QUEST_BANNERS_REQUIRED_MESSAGE
       : null;
+  const scheduleValidationError =
+    creatingNew && campaignDraft.startDate && campaignDraft.endDate
+      ? validateQuestCreateSchedule(
+          bangkokDateTimeInputToISOString(campaignDraft.startDate),
+          bangkokDateTimeInputToISOString(campaignDraft.endDate),
+        )
+      : null;
   const combinedDirty =
     campaignDirty || tasksDirty || rewardsDirty || hasIncompleteSettingsSave;
   const derivedCampaignStatus =
@@ -1678,6 +1686,14 @@ export default function QuestTable({
                   }
                 />
               </div>
+              {scheduleValidationError ? (
+                <p
+                  className="text-xs text-red-600 md:col-span-2 dark:text-red-400"
+                  role="alert"
+                >
+                  {scheduleValidationError}
+                </p>
+              ) : null}
               <div>
                 <Label>Status derived from schedule</Label>
                 <div
@@ -3241,6 +3257,7 @@ export default function QuestTable({
                 !campaignDraft.startDate ||
                 !campaignDraft.endDate ||
                 Boolean(bannerValidationError) ||
+                Boolean(scheduleValidationError) ||
                 Boolean(taskValidationError) ||
                 Boolean(rewardValidationError) ||
                 saveAllMutation.isPending

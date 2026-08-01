@@ -4,6 +4,7 @@ import {
   buildQuestCampaignFormData,
   nextQuestCampaignRequest,
   sanitizeQuestCampaignText,
+  validateQuestCreateSchedule,
 } from "./questCampaignFormData";
 
 function file(name: string) {
@@ -137,5 +138,47 @@ describe("questCampaignFormData", () => {
     expect(retry).toBe(first);
     expect(changed.requestKey).not.toBe(first.requestKey);
     expect(changed.fingerprint).toBe("fingerprint-b");
+  });
+
+  describe("validateQuestCreateSchedule", () => {
+    const now = new Date("2026-08-01T00:22:00.000Z");
+
+    it("accepts a window that opens after now", () => {
+      expect(
+        validateQuestCreateSchedule(
+          "2026-08-02T00:00:00.000Z",
+          "2026-08-31T16:59:00.000Z",
+          now,
+        ),
+      ).toBeNull();
+    });
+
+    it("rejects a window that already opened", () => {
+      expect(
+        validateQuestCreateSchedule(
+          "2026-08-01T00:00:00.000Z",
+          "2026-08-31T16:59:00.000Z",
+          now,
+        ),
+      ).toBe(
+        "The quest start time must be in the future. Tasks and rewards cannot be configured once the campaign has started.",
+      );
+    });
+
+    it("rejects an end time that is not after the start", () => {
+      expect(
+        validateQuestCreateSchedule(
+          "2026-08-02T00:00:00.000Z",
+          "2026-08-02T00:00:00.000Z",
+          now,
+        ),
+      ).toBe("The quest end time must be after its start time.");
+    });
+
+    it("rejects an unparseable window", () => {
+      expect(validateQuestCreateSchedule("", "", now)).toBe(
+        "Choose a valid quest start and end time.",
+      );
+    });
   });
 });

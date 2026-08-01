@@ -86,6 +86,29 @@ export class QuestEconomicMutationPolicy {
     };
   }
 
+  /**
+   * A brand-new campaign has no prior record to diff against, so the
+   * `assertEconomicMutationAllowed` freeze check never fires for it. Creating a
+   * campaign whose window already opened would still strand it: every later
+   * economic stage (tasks, rewards) refuses to write to a started quest, so the
+   * campaign lands live with no tasks and no rewards.
+   */
+  assertFutureStartWindow(startDate: Date, now = new Date()): void {
+    if (
+      !Number.isNaN(startDate.getTime()) &&
+      startDate.getTime() > now.getTime()
+    ) {
+      return;
+    }
+
+    throw new ConflictException({
+      code: QUEST_TASK_CONFIG_FROZEN,
+      message:
+        'Quest economics can only be configured before the campaign starts. Choose a start time in the future.',
+      freeze_reason: QUEST_ALREADY_STARTED,
+    });
+  }
+
   assertEconomicMutationAllowed(
     quest: QuestEconomicRecord,
     state?: QuestEconomicState,

@@ -80,4 +80,32 @@ describe('QuestEconomicMutationPolicy', () => {
       }),
     );
   });
+
+  describe('assertFutureStartWindow', () => {
+    it('allows a start window that is still ahead of now', () => {
+      expect(() =>
+        policy.assertFutureStartWindow(
+          new Date('2026-08-01T00:00:00.000Z'),
+          now,
+        ),
+      ).not.toThrow();
+    });
+
+    for (const [label, startDate] of [
+      ['a window that already opened', new Date('2026-07-23T09:59:59.000Z')],
+      ['a window opening exactly now', new Date(now)],
+      ['an unparseable window', new Date('not-a-date')],
+    ] as const) {
+      it(`rejects ${label}`, () => {
+        expect(() => policy.assertFutureStartWindow(startDate, now)).toThrow(
+          expect.objectContaining({
+            response: expect.objectContaining({
+              code: 'QUEST_TASK_CONFIG_FROZEN',
+              freeze_reason: 'QUEST_ALREADY_STARTED',
+            }),
+          }),
+        );
+      });
+    }
+  });
 });
