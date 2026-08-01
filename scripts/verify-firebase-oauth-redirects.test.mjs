@@ -12,6 +12,8 @@ import {
   handlerUrl,
   parseGateArg,
   readSameOriginHostsFromSource,
+  resolveVerdict,
+  shouldRetryVerdict,
   summarize,
 } from "./verify-firebase-oauth-redirects.mjs";
 
@@ -92,6 +94,42 @@ test("OAUTH_LANES > given the shipped rewrite list > then covers every same-orig
 
   assert.ok(shipped.length > 0, "expected to parse hosts from firebaseClient.ts");
   assert.deepEqual([...shipped].sort(), [...covered].sort());
+});
+
+// Google replicates OAuth client changes across regions over minutes-to-hours,
+// so a freshly registered URI intermittently returns redirect_uri_mismatch from
+// stale replicas (measured 2/15 on production, 4/15 on preview, ~10 min after
+// the console save). The asymmetry that makes retrying sound: Google will never
+// serve a sign-in page for an *unregistered* URI, so "registered" is always
+// trustworthy while "mismatch" may be stale. Retry mismatches; trust a pass.
+test("shouldRetryVerdict > given a mismatch > then retries", () => {
+  assert.equal(shouldRetryVerdict("redirect_uri_mismatch"), true);
+});
+
+test("shouldRetryVerdict > given registered > then does not retry", () => {
+  assert.equal(shouldRetryVerdict("registered"), false);
+});
+
+test("shouldRetryVerdict > given a real config error > then does not retry", () => {
+  assert.equal(shouldRetryVerdict("invalid_request"), false);
+});
+
+test("resolveVerdict > given one registered among stale mismatches > then registered", () => {
+  assert.equal(
+    resolveVerdict(["redirect_uri_mismatch", "redirect_uri_mismatch", "registered"]),
+    "registered",
+  );
+});
+
+test("resolveVerdict > given every attempt mismatched > then reports the mismatch", () => {
+  assert.equal(
+    resolveVerdict(["redirect_uri_mismatch", "redirect_uri_mismatch"]),
+    "redirect_uri_mismatch",
+  );
+});
+
+test("resolveVerdict > given no attempts > then unknown", () => {
+  assert.equal(resolveVerdict([]), "unknown");
 });
 
 test("summarize > given all hosts registered > then exits zero", () => {

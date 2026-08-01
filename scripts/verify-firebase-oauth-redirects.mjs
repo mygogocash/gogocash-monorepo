@@ -119,6 +119,29 @@ export function readSameOriginHostsFromSource(source) {
   return [...block[1].matchAll(/"([^"]+)"/g)].map((match) => match[1]);
 }
 
+/**
+ * Google replicates OAuth client changes across regions over minutes-to-hours,
+ * so a freshly registered URI intermittently returns `redirect_uri_mismatch`
+ * from stale replicas (measured 2/15 on production, 4/15 on preview roughly ten
+ * minutes after the console save). A single sample therefore produces false
+ * reds, and a flaky gate is a broken gate.
+ *
+ * Only mismatches are retried. Google never serves a sign-in page for an
+ * unregistered URI, so "registered" is always trustworthy; other 400s are real
+ * configuration errors that retrying would only mask.
+ */
+export function shouldRetryVerdict(verdict) {
+  return verdict === "redirect_uri_mismatch";
+}
+
+/** First trustworthy pass wins; otherwise report what Google last said. */
+export function resolveVerdict(verdicts) {
+  if (verdicts.includes("registered")) {
+    return "registered";
+  }
+  return verdicts.at(-1) ?? "unknown";
+}
+
 export function summarize(results, gatedLanes) {
   const failures = [];
   const warnings = [];
@@ -138,12 +161,37 @@ export function summarize(results, gatedLanes) {
   return { exitCode: failures.length > 0 ? 1 : 0, failures, warnings };
 }
 
-async function probe(clientId, host) {
+/**
+ * Four attempts puts a false red at roughly 0.5% even at the worst per-sample
+ * mismatch rate observed during propagation (27%), while a genuinely missing
+ * URI still fails every attempt and reports in ~10s.
+ */
+export const PROBE_ATTEMPTS = 4;
+export const PROBE_RETRY_DELAY_MS = 3000;
+
+async function probeOnce(clientId, host) {
   const response = await fetch(buildAuthorizeUrl(clientId, handlerUrl(host)), {
     headers: { "User-Agent": PROBE_USER_AGENT },
     redirect: "follow",
   });
   return classifyGoogleResponse(await response.text());
+}
+
+async function probe(clientId, host) {
+  const verdicts = [];
+
+  for (let attempt = 1; attempt <= PROBE_ATTEMPTS; attempt += 1) {
+    const verdict = await probeOnce(clientId, host);
+    verdicts.push(verdict);
+    if (!shouldRetryVerdict(verdict)) {
+      break;
+    }
+    if (attempt < PROBE_ATTEMPTS) {
+      await new Promise((resolve) => setTimeout(resolve, PROBE_RETRY_DELAY_MS));
+    }
+  }
+
+  return resolveVerdict(verdicts);
 }
 
 async function main(argv) {
