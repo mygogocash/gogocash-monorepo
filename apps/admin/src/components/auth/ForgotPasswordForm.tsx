@@ -93,13 +93,15 @@ export function AuthShell({
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center pt-6 sm:pt-8">
         <div className="w-full text-center">
           <div className="mb-6 flex justify-center sm:mb-8">
+            {/* See SignInForm: an inline `height: auto` beats the h-12/sm:h-14
+                classes on specificity and renders the 1024x1024 source at its
+                intrinsic size. */}
             <Image
               src="/images/logo/gogocash-logo.png"
               alt="GoGoCash"
-              width={180}
-              height={56}
+              width={128}
+              height={128}
               className="h-12 w-auto rounded-[22%] [corner-shape:squircle] sm:h-14"
-              style={{ width: "auto", height: "auto" }}
               priority
             />
           </div>

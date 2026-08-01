@@ -91,13 +91,16 @@ export default function SignInForm() {
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center pt-6 sm:pt-8">
         <div className="w-full text-center">
           <div className="mb-6 flex justify-center sm:mb-8">
+            {/* The source is a 1024x1024 square. Height comes from the utility
+                classes and `w-auto` keeps the aspect ratio, which is what
+                next/image asks for — an inline `height: auto` here would beat
+                the classes on specificity and render the logo full-size. */}
             <Image
               src="/images/logo/gogocash-logo.png"
               alt="GoGoCash"
-              width={180}
-              height={56}
+              width={128}
+              height={128}
               className="h-12 w-auto rounded-[22%] [corner-shape:squircle] sm:h-14"
-              style={{ width: "auto", height: "auto" }}
               priority
             />
           </div>

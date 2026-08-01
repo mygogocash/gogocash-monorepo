@@ -76,6 +76,18 @@ describe("SignInForm", () => {
     ).toHaveAttribute("name", "remember");
   });
 
+  it("given the sign-in page > then the logo cannot render at its intrinsic 1024px size (#admin-signin-scroll)", () => {
+    render(<SignInForm />);
+
+    const logo = screen.getByRole("img", { name: "GoGoCash" });
+
+    // The source is a 1024x1024 square. Height is constrained by a utility
+    // class, so an inline `height` would win on specificity and let the logo
+    // render full-size, pushing the form below the fold.
+    expect(logo.style.height).toBe("");
+    expect(logo.getAttribute("class")).toMatch(/(^|\s)h-\d/);
+  });
+
   it("given quick access is clicked > then it submits local mock credentials", async () => {
     delete process.env.NEXT_PUBLIC_API_URL;
     authMock.signIn.mockResolvedValue({ ok: true });
