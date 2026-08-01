@@ -60,6 +60,8 @@
         "SENTRY_DISABLE_AUTO_UPLOAD": "true",
         "EXPO_PUBLIC_ENABLE_GOTOTRACK": "0",
         "EXPO_PUBLIC_ENABLE_GOGOPASS": "0",
+        "EXPO_PUBLIC_GOLINK_COMING_SOON": "0",
+        "EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS": "0",
         "EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED": "true",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
@@ -87,6 +89,7 @@
         "EXPO_PUBLIC_ENABLE_GOGOPASS": "0",
         "EXPO_PUBLIC_GOLINK_COMING_SOON": "0",
         "EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS": "0",
+        "EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED": "true",
         "EAS_USE_CACHE": "1",
         "EAS_GRADLE_CACHE": "1",
         "ORG_GRADLE_PROJECT_reactNativeArchitectures": "arm64-v8a,armeabi-v7a",
@@ -173,7 +176,8 @@
         "ascAppId": "6795988412"
       },
       "android": {
-        "track": "production"
+        "track": "production",
+        "releaseStatus": "draft"
       }
     },
     "production-closed": {

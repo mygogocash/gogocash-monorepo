@@ -276,6 +276,49 @@ describe("GoGoCash mobile launch contract", () => {
     }
   });
 
+  // #1289 item 2. The `$`-sigil checks above only reject an UNEXPANDED
+  // placeholder. A real inlined value — "EXPO_PUBLIC_POSTHOG_KEY": "phc_live…"
+  // — sailed straight through, which is the one shape that actually does
+  // damage: eas.json's inline `env` wins over the EAS environment, so a
+  // committed key silently SHADOWS the expo.dev value that
+  // docs/posthog-native-verification.md makes the single sanctioned carrier.
+  // Same placeholder-that-validates class as the fake Sentry DSN, just
+  // inverted — here the well-formed value is the problem.
+  const posthogKeyViolations = (eas: {
+    build: Record<string, { env?: Record<string, string> }>;
+  }): string[] =>
+    Object.entries(eas.build)
+      .filter(([, profile]) => profile.env?.EXPO_PUBLIC_POSTHOG_KEY !== undefined)
+      .map(([name]) => `build.${name}.env.EXPO_PUBLIC_POSTHOG_KEY`);
+
+  it("EAS launch contract > given eas.json > then no profile inlines the PostHog key at all", () => {
+    const eas = JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
+    ) as { build: Record<string, { env?: Record<string, string> }> };
+
+    expect(posthogKeyViolations(eas)).toEqual([]);
+  });
+
+  // The load-bearing failing case: a guard that only rejects the sigil is not a
+  // guard against the value. Both forms must bite.
+  it.each([
+    ["a real project key", "phc_UM5i50kvCKW8wTXrInMjQrFWzTplgEpTbAm44WxDuBW"],
+    ["an unexpanded sigil", "$EXPO_PUBLIC_POSTHOG_KEY"],
+    ["an empty string", ""],
+  ])("EAS launch contract > given %s inlined > then the guard rejects it", (_label, value) => {
+    const eas = JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
+    ) as { build: Record<string, { env?: Record<string, string> }> };
+    eas.build.production.env = {
+      ...eas.build.production.env,
+      EXPO_PUBLIC_POSTHOG_KEY: value,
+    };
+
+    expect(posthogKeyViolations(eas)).toEqual([
+      "build.production.env.EXPO_PUBLIC_POSTHOG_KEY",
+    ]);
+  });
+
   it("EAS launch contract > given store profiles > then EAS environments are bound for PostHog/Firebase secrets — #1124 L1-02", () => {
     const eas = JSON.parse(
       fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),

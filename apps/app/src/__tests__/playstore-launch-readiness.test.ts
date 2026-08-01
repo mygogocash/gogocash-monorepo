@@ -86,6 +86,90 @@ describe("Play Store launch readiness", () => {
     });
   });
 
+  // #1289 item 1. `track: "production"` and `releaseStatus` are two halves of
+  // one decision and must never drift apart. With the track live and no status,
+  // `eas submit --profile production` resolves to an IMMEDIATE 100% rollout —
+  // and there is no rollback for a rolled-out store binary, only a new upload.
+  // "draft" stages the release in Play so a human presses go.
+  //
+  // Asserted as a whole-object equality on purpose: a `toMatchObject` here
+  // would keep passing if `releaseStatus` were deleted again, which is exactly
+  // the regression this pins.
+  it("production submit > given no rollback exists for a store binary > then the release stages as a draft", () => {
+    expect(easJson.submit.production.android).toEqual({
+      track: "production",
+      releaseStatus: "draft",
+    });
+  });
+
+  // Pinning the invariant catches a NEW submit entry added without a status.
+  //
+  // `preview` is the one deliberate exception: it targets Play's `internal`
+  // track, which is never visible to real users, so staging every dev upload as
+  // a draft would add a manual promotion step for no safety gain. The risk this
+  // guard exists for — "no rollback for a binary already rolled out" — only
+  // applies to tracks that reach people. Naming the exception here means a new
+  // PUBLIC track still fails closed instead of inheriting a silent skip.
+  const INTERNAL_ONLY_SUBMIT_ENTRIES = new Set(["preview"]);
+
+  it("submit entries > given any user-facing android track > then each declares an explicit releaseStatus", () => {
+    const submit = easJson.submit as Record<
+      string,
+      { android?: { track?: string; releaseStatus?: string } }
+    >;
+    const missing = Object.entries(submit)
+      .filter(([name]) => !INTERNAL_ONLY_SUBMIT_ENTRIES.has(name))
+      .filter(([, entry]) => entry.android && !entry.android.releaseStatus)
+      .map(([name]) => name);
+    expect(missing).toEqual([]);
+  });
+
+  it("submit entries > given the internal-track exception > then it really is internal-only", () => {
+    for (const name of INTERNAL_ONLY_SUBMIT_ENTRIES) {
+      expect(easJson.submit[name]?.android?.track, name).toBe("internal");
+    }
+  });
+
+  // #1289 items 3 + 4. `featureFlags.ts` resolves `value !== "0"`, so an
+  // ABSENT key means ENABLED — a missing pin is an opt-in, never neutrality.
+  // The three store-distributed profiles must therefore agree on the KEY SET,
+  // not merely on the values they happen to set: closedtest was shipping
+  // GoLink and Involve Xtra Shops that production deliberately hides, so
+  // testers rehearsed against a build that was not the release.
+  //
+  // beta failed the opposite way — `myCashbackSurfaces.ts` requires the literal
+  // "true", so an absent MYCASHBACK_CLAIM_ENABLED left the claim wiring dark.
+  // Between the two, beta diverged from production in BOTH directions.
+  it("store-distributed profiles > given unset means enabled > then closedtest/beta/production pin the same surface flags", () => {
+    const surfaceFlags = [
+      "EXPO_PUBLIC_ENABLE_GOTOTRACK",
+      "EXPO_PUBLIC_ENABLE_GOGOPASS",
+      "EXPO_PUBLIC_GOLINK_COMING_SOON",
+      "EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS",
+      "EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED",
+    ];
+    const storeProfiles = ["closedtest", "beta", "production"] as const;
+
+    const missing = storeProfiles.flatMap((profile) =>
+      surfaceFlags
+        .filter((flag) => easJson.build[profile].env?.[flag] === undefined)
+        .map((flag) => `${profile}.${flag}`),
+    );
+    expect(missing).toEqual([]);
+
+    // Same key set is necessary but not sufficient — the values must agree too,
+    // or "parity" passes while the surfaces still differ.
+    for (const flag of surfaceFlags) {
+      const values = storeProfiles.map(
+        (profile) => `${profile}=${easJson.build[profile].env?.[flag]}`,
+      );
+      const distinct = new Set(
+        storeProfiles.map((profile) => easJson.build[profile].env?.[flag]),
+      );
+      expect(distinct.size, `${flag} diverges: ${values.join(" ")}`).toBe(1);
+    }
+  });
+
   it("beta profile > given the Railway beta rollout > then it builds a store AAB on the beta channel against api-beta", () => {
     // Railway beta (2026-07): store-distributed build so existing users can
     // exercise the new stack at beta.gogocash.co before the canonical
