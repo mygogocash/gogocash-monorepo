@@ -4,6 +4,7 @@ import Script from "next/script";
 import "./globals.css";
 import ClientProviders from "@/components/providers/ClientProviders";
 import InternalMockBanner from "@/components/InternalMockBanner";
+import { isAdminApiConfigured } from "@/lib/adminApiMode";
 
 const outfit = Outfit({
   subsets: ["latin"],
@@ -29,6 +30,15 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // The top inset only reserves room for InternalMockBanner, which is
+  // `fixed top-0` and renders nothing once a real API is configured. Keeping it
+  // unconditional left 32px of dead space at the top of every page in
+  // production. Published as a custom property so full-viewport layouts can
+  // subtract it instead of stacking a second viewport height on top of it.
+  const reservesMockBannerSpace = !isAdminApiConfigured(
+    process.env.NEXT_PUBLIC_API_URL,
+  );
+  const topInset = reservesMockBannerSpace ? "2rem" : "0px";
   return (
     <html lang="en" className="min-h-full" suppressHydrationWarning>
       <head>
@@ -37,7 +47,8 @@ export default function RootLayout({
         ) : null}
       </head>
       <body
-        className={`${outfit.className} min-h-screen min-h-[100dvh] pt-8 bg-white dark:bg-gray-900`}
+        className={`${outfit.className} min-h-screen min-h-[100dvh] pt-[var(--app-top-inset)] bg-white dark:bg-gray-900`}
+        style={{ "--app-top-inset": topInset } as React.CSSProperties}
         suppressHydrationWarning
       >
         <Script id="gogocash-theme-init" strategy="beforeInteractive">

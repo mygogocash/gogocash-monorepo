@@ -23,7 +23,11 @@ export default function PageTransition({
     <div
       key={pathname}
       className={`${animationClass} ${className}`.trim()}
-      style={{ minHeight: "inherit" }}
+      // `inherit` copied the body's 100dvh verbatim, ignoring that the body
+      // spends part of that box on --app-top-inset padding — so the child was
+      // always taller than the space it sits in. Resolves to plain 100dvh
+      // whenever the inset is 0, which is every production page.
+      style={{ minHeight: "calc(100dvh - var(--app-top-inset, 0px))" }}
     >
       {children}
     </div>
