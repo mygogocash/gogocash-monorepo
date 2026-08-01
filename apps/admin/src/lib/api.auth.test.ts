@@ -201,4 +201,54 @@ describe("apiClient auth headers", () => {
       }
     }
   });
+
+  it.each([
+    ["true", true],
+    ["false", false],
+  ])(
+    'given "Keep me logged in" is %s > then the login body carries rememberMe',
+    async (_label, rememberMe) => {
+      const windowDescriptor = Object.getOwnPropertyDescriptor(
+        globalThis,
+        "window",
+      );
+      // @ts-expect-error delete window for the server-side authorize() path
+      delete globalThis.window;
+      process.env.API_URL = "http://gogocash-api.railway.internal:8080";
+
+      try {
+        const { apiClient } = await import("./api");
+        axiosMock.request.mockResolvedValue({
+          data: {
+            _id: "a1",
+            username: "admin",
+            email: "admin@gogocash.co",
+            token: "nest-jwt",
+          },
+        });
+
+        await apiClient.login({
+          email: "admin@gogocash.co",
+          password: "secret",
+          rememberMe,
+        });
+
+        // The flag decides a 30-day vs 7-day admin token server-side
+        // (user-admin-service.login). JSON.stringify drops `undefined`, so a
+        // regression upstream would silently vanish from the payload and every
+        // admin would quietly drop to 7 days — assert the body, not just the URL.
+        const sent = axiosMock.request.mock.calls.at(-1)?.[0] as {
+          data?: Record<string, unknown>;
+        };
+        expect(sent?.data).toMatchObject({
+          email: "admin@gogocash.co",
+          rememberMe,
+        });
+      } finally {
+        if (windowDescriptor) {
+          Object.defineProperty(globalThis, "window", windowDescriptor);
+        }
+      }
+    },
+  );
 });
