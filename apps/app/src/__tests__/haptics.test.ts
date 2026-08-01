@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { haptics } from "@mobile/lib/haptics";
 
@@ -83,5 +83,44 @@ describe("haptics web/native guard", () => {
     });
 
     await expect(haptics.success({ platformOS: "ios", loadModule })).resolves.toBeUndefined();
+  });
+});
+
+// Every test above injects `platformOS`, so the PRODUCTION default path was
+// never exercised. That gap shipped the #1302 login/logout fatal: the default
+// resolved platform through `await import("react-native")`, and Metro's
+// metroImportAll enumerates the react-native barrel — invoking lazy getters
+// like `PushNotificationIOS`, which builds a NativeEventEmitter over an
+// unlinked native module. That throw surfaces through Metro's
+// guardedLoadModule as ErrorUtils.reportFatalError, i.e. OUTSIDE runHaptic's
+// try/catch, so it aborts the process instead of degrading silently.
+describe("haptics default platform detection (production path)", () => {
+  const globals = globalThis as { document?: unknown };
+  const originalDocument = globals.document;
+
+  afterEach(() => {
+    if (originalDocument === undefined) {
+      delete globals.document;
+    } else {
+      globals.document = originalDocument;
+    }
+  });
+
+  it("given no injected platformOS and a document-less (native) runtime > then the haptics module loads", async () => {
+    delete globals.document;
+    const loadModule = vi.fn(async () => makeModule());
+
+    await haptics.success({ loadModule });
+
+    expect(loadModule).toHaveBeenCalled();
+  });
+
+  it("given no injected platformOS and a web runtime > then the haptics module is never loaded", async () => {
+    globals.document = {};
+    const loadModule = vi.fn(async () => makeModule());
+
+    await haptics.success({ loadModule });
+
+    expect(loadModule).not.toHaveBeenCalled();
   });
 });
