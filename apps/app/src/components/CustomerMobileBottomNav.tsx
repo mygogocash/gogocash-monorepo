@@ -1,5 +1,5 @@
 import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
-import { type ComponentType, useState } from "react";
+import { type ComponentType, useRef, useState } from "react";
 import {
   Modal,
   Platform,
@@ -18,6 +18,7 @@ import {
 
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { WalletRevealOverlay } from "@mobile/components/WalletRevealOverlay";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { queueProtectedBottomNavWhileSessionHydrates } from "@mobile/auth/protectedBottomNavPress";
 import { mobileShellLayout, webMobileBottomNavItems } from "@mobile/design/webDesignParity";
@@ -27,6 +28,8 @@ import {
   GoLinkSoonBadge,
   isGoLinkComingSoonTab,
 } from "@mobile/components/goLinkNavTab";
+import { useWalletReveal } from "@mobile/hooks/useWalletReveal";
+import { haptics } from "@mobile/lib/haptics";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
@@ -83,6 +86,8 @@ export function CustomerMobileBottomNav({
   const { colors, resolved } = useTheme();
   const surfaces = getThemeSurfaces(colors, resolved);
   const styles = useThemedStyles(createBottomNavStyles);
+  const walletReveal = useWalletReveal();
+  const walletFabRef = useRef<View | null>(null);
   const activeRouteId = resolveBottomNavActiveRouteId({
     activeRouteId: activeRouteIdOverride,
     callbackUrl,
@@ -96,6 +101,21 @@ export function CustomerMobileBottomNav({
       } else {
         setGoLinkSheetOpen(true);
       }
+      return;
+    }
+
+    if (href === "/wallet") {
+      // Fire-and-forget: haptics never throws (src/lib/haptics.ts) and must not
+      // delay navigation.
+      void haptics.impact();
+      walletFabRef.current?.measureInWindow((x, y, width, height) => {
+        walletReveal.start(
+          width > 0 && height > 0
+            ? { x: x + width / 2, y: y + height / 2 }
+            : null,
+          () => router.push("/wallet" as never),
+        );
+      });
       return;
     }
 
@@ -167,6 +187,7 @@ export function CustomerMobileBottomNav({
                 ])}
               >
                 <View
+                  ref={emphasized ? walletFabRef : undefined}
                   style={[
                     styles.bottomNavIcon,
                     emphasized ? styles.bottomNavIconEmphasized : null,
@@ -210,6 +231,11 @@ export function CustomerMobileBottomNav({
           />
         </Modal>
       ) : null}
+      <WalletRevealOverlay
+        origin={walletReveal.origin}
+        progress={walletReveal.progress}
+        active={walletReveal.active}
+      />
     </>
   );
 }

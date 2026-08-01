@@ -1,6 +1,6 @@
-import { act, render, renderHook } from "@testing-library/react";
+import { act, fireEvent, render, renderHook } from "@testing-library/react";
 import { Animated, Dimensions } from "react-native";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { lightColors } from "@mobile/theme/colorPalettes";
 
@@ -86,6 +86,31 @@ vi.mock("react-native", async () => {
 
 import { useWalletReveal } from "@mobile/hooks/useWalletReveal";
 import { WalletRevealOverlay } from "@mobile/components/WalletRevealOverlay";
+
+// --- CustomerMobileBottomNav > Wallet FAB wiring mocks ---
+//
+// Mirrors the expo-router mock shape from bottom-nav-selection.render.test.tsx
+// (push/replace/back/navigate) rather than mobile-logout-monitor's replace-only
+// shape, since the nav under test calls router.push.
+const routerPush = vi.hoisted(() => vi.fn());
+const hapticsImpact = vi.hoisted(() => vi.fn(async () => {}));
+
+vi.mock("expo-router", () => ({
+  useRouter: () => ({
+    push: routerPush,
+    replace: vi.fn(),
+    back: vi.fn(),
+    navigate: vi.fn(),
+  }),
+  usePathname: () => "/",
+  useLocalSearchParams: () => ({}),
+}));
+
+vi.mock("@mobile/lib/haptics", () => ({
+  haptics: { impact: hapticsImpact },
+}));
+
+import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 
 describe("useWalletReveal", () => {
   it("given reduced motion > then navigates immediately without animating", () => {
@@ -280,3 +305,140 @@ function hexToRgb(hex: string): string {
   // with an explicit two-decimal alpha, even for fully opaque colours.
   return `rgba(${parseInt(r, 16)}, ${parseInt(g, 16)}, ${parseInt(b, 16)}, 1.00)`;
 }
+
+describe("CustomerMobileBottomNav > Wallet FAB", () => {
+  // react-native-web's measureInWindow (UIManager) resolves via a real
+  // setTimeout(fn, 0), even when reduced motion short-circuits straight to
+  // onNavigate — so every tap needs one timer flush before asserting.
+  function pressAndFlushWallet(getByLabelText: (text: string) => HTMLElement) {
+    act(() => {
+      fireEvent.click(getByLabelText("Wallet"));
+    });
+    act(() => {
+      vi.advanceTimersByTime(0);
+    });
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    routerPush.mockClear();
+    hapticsImpact.mockClear();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("given reduced motion > then tapping Wallet still navigates and the overlay never renders", () => {
+    reducedMotion.value = true;
+    const { getByLabelText, queryByTestId } = render(
+      <CustomerMobileBottomNav bottomInset={0} />,
+    );
+
+    pressAndFlushWallet(getByLabelText);
+
+    expect(routerPush).toHaveBeenCalledWith("/wallet");
+    expect(queryByTestId("wallet-reveal-circle")).toBeNull();
+  });
+
+  it("given motion allowed > then tapping Wallet starts the reveal with an origin derived from the measured FAB centre", () => {
+    reducedMotion.value = false;
+    const dimensionsSpy = vi
+      .spyOn(Dimensions, "get")
+      .mockReturnValue({ width: 400, height: 800, scale: 1, fontScale: 1 });
+    const rectSpy = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockReturnValue({
+        x: 100,
+        y: 200,
+        left: 100,
+        top: 200,
+        width: 64,
+        height: 64,
+        right: 164,
+        bottom: 264,
+        toJSON: () => ({}),
+      } as DOMRect);
+
+    try {
+      const { getByLabelText, getByTestId } = render(
+        <CustomerMobileBottomNav bottomInset={0} />,
+      );
+
+      pressAndFlushWallet(getByLabelText);
+
+      const circle = getByTestId("wallet-reveal-circle");
+      const style = getComputedStyle(circle);
+      const expectedRadius = Math.ceil(Math.sqrt(400 * 400 + 800 * 800));
+      // The measured rect's centre: x + width / 2, y + height / 2.
+      const expectedCentreX = 100 + 64 / 2;
+      const expectedCentreY = 200 + 64 / 2;
+
+      expect(style.left).toBe(`${expectedCentreX - expectedRadius}px`);
+      expect(style.top).toBe(`${expectedCentreY - expectedRadius}px`);
+    } finally {
+      dimensionsSpy.mockRestore();
+      rectSpy.mockRestore();
+    }
+  });
+
+  it("given the FAB measures zero width/height > then the reveal is skipped but navigation still happens", () => {
+    reducedMotion.value = false;
+    const rectSpy = vi
+      .spyOn(Element.prototype, "getBoundingClientRect")
+      .mockReturnValue({
+        x: 0,
+        y: 0,
+        left: 0,
+        top: 0,
+        width: 0,
+        height: 0,
+        right: 0,
+        bottom: 0,
+        toJSON: () => ({}),
+      } as DOMRect);
+
+    try {
+      const { getByLabelText, queryByTestId } = render(
+        <CustomerMobileBottomNav bottomInset={0} />,
+      );
+
+      pressAndFlushWallet(getByLabelText);
+
+      // Navigation must never be gated on measurement: a null origin still
+      // reaches onNavigate synchronously (useWalletReveal's null-origin path),
+      // so the overlay never activates either.
+      expect(routerPush).toHaveBeenCalledWith("/wallet");
+      expect(queryByTestId("wallet-reveal-circle")).toBeNull();
+    } finally {
+      rectSpy.mockRestore();
+    }
+  });
+
+  it("given a tap on Wallet > then haptics.impact fires", () => {
+    reducedMotion.value = true;
+    const { getByLabelText } = render(<CustomerMobileBottomNav bottomInset={0} />);
+
+    pressAndFlushWallet(getByLabelText);
+
+    expect(hapticsImpact).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a tap on a non-Wallet tab (Quest) > then it navigates normally without haptics or the reveal", () => {
+    reducedMotion.value = true;
+    const { getByLabelText, queryByTestId } = render(
+      <CustomerMobileBottomNav bottomInset={0} />,
+    );
+
+    act(() => {
+      fireEvent.click(getByLabelText("Quest"));
+    });
+    act(() => {
+      vi.advanceTimersByTime(0);
+    });
+
+    expect(routerPush).toHaveBeenCalledWith("/quest");
+    expect(hapticsImpact).not.toHaveBeenCalled();
+    expect(queryByTestId("wallet-reveal-circle")).toBeNull();
+  });
+});
