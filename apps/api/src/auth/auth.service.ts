@@ -54,6 +54,7 @@ import { AccountRegistrationService } from 'src/quest-task-engine/account-regist
 import { refereeQualifiesForReferralBonus } from 'src/quest-task-engine/referral-bonus-eligibility';
 import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
 import { verifyTelegramInitData } from './telegram-initdata';
+import { LegalDocumentService } from 'src/legal-documents/legal-document.service';
 import {
   evaluateMiniPayUnlink,
   evaluateSocialUnlink,
@@ -68,12 +69,6 @@ import {
 type FirebaseSignInOptions = {
   allowPhoneRegistration?: boolean;
 };
-
-/**
- * Terms of Use version recorded with Thai majority attestation at registration.
- * Keep in sync with apps/app Terms **Version:** line (currently 2.2).
- */
-const TERMS_VERSION_ACCEPTED_AT_REGISTRATION = '2.2';
 
 /** Thai majority attestation required for every new-account mint path. */
 function assertAgeAttestedForRegistration(
@@ -128,6 +123,7 @@ export class AuthService {
     @InjectModel(MobileAuthHandoff.name)
     private mobileAuthHandoffModel: Model<MobileAuthHandoffDocument>,
     private readonly accountRegistration: AccountRegistrationService,
+    private readonly legalDocuments: LegalDocumentService,
     // `user_identities` dual-write (#1060 Phase 4). Optional so the existing
     // `new AuthService(...)` unit-test constructors still compile — the DI
     // container always provides it in production because UserModule exports it.
@@ -137,6 +133,13 @@ export class AuthService {
     @Optional()
     private readonly userIdentityService?: UserIdentityService,
   ) {}
+
+  private registrationTermsAcceptance(evidence: {
+    terms_version?: string;
+    terms_content_sha256?: string;
+  }) {
+    return this.legalDocuments.registrationTermsAcceptance(evidence);
+  }
 
   async signIn(payload: SignInDto): Promise<never> {
     // Retained only so old clients fail closed instead of falling through to an
@@ -296,6 +299,7 @@ export class AuthService {
       // identity from an unlisted provider must fail closed in both modes.
       assertRegistrationSourceEnabled(registrationSource);
 
+      const termsAcceptance = await this.registrationTermsAcceptance(payload);
       const newUser = {
         address:
           payload?.address && payload?.address !== 'undefined'
@@ -315,7 +319,7 @@ export class AuthService {
           : {}),
         provider: data?.firebase?.sign_in_provider,
         age_attested_at: new Date(),
-        terms_version_accepted: TERMS_VERSION_ACCEPTED_AT_REGISTRATION,
+        ...termsAcceptance,
       };
       const user = (
         await this.accountRegistration.registerVerified({
@@ -408,6 +412,7 @@ export class AuthService {
       });
       if (!existingTelegramUser) {
         assertAgeAttestedForRegistration(payload.age_attested);
+        await this.registrationTermsAcceptance(payload);
       }
 
       // Single-use. Freshness only bounds HOW LONG a captured callback stays
@@ -425,13 +430,16 @@ export class AuthService {
         id: payload.id,
         username: payload.username,
         age_attested: payload.age_attested,
+        terms_version: payload.terms_version,
+        terms_content_sha256: payload.terms_content_sha256,
       });
     } catch (error: any) {
       // Preserve UnauthorizedException / BadRequestException (age gate) so the
       // client sees the real code; wrap anything else in a 401.
       if (
         error instanceof UnauthorizedException ||
-        error instanceof BadRequestException
+        error instanceof BadRequestException ||
+        (error instanceof HttpException && error.getStatus() === 428)
       ) {
         throw error;
       }
@@ -449,7 +457,14 @@ export class AuthService {
    * initData carries no email/country (Telegram doesn't share them), so those
    * are left undefined and the shared path falls back accordingly.
    */
-  async signInTelegramMiniApp(initData: string, ageAttested?: boolean) {
+  async signInTelegramMiniApp(
+    initData: string,
+    ageAttested?: boolean,
+    termsEvidence: {
+      terms_version?: string;
+      terms_content_sha256?: string;
+    } = {},
+  ) {
     try {
       const telegramMiniAppBotToken = this.getTelegramMiniAppBotToken();
       if (!telegramMiniAppBotToken) {
@@ -484,6 +499,7 @@ export class AuthService {
       });
       if (!existingTelegramUser) {
         assertAgeAttestedForRegistration(ageAttested);
+        await this.registrationTermsAcceptance(termsEvidence);
       }
 
       // Same single-use burn as the Widget path, under its own scope so the two
@@ -500,11 +516,13 @@ export class AuthService {
         id: tgUser.id,
         username: tgUser.username || '',
         age_attested: ageAttested,
+        ...termsEvidence,
       });
     } catch (error: any) {
       if (
         error instanceof UnauthorizedException ||
-        error instanceof BadRequestException
+        error instanceof BadRequestException ||
+        (error instanceof HttpException && error.getStatus() === 428)
       ) {
         throw error;
       }
@@ -591,6 +609,8 @@ export class AuthService {
     referral_id?: string;
     /** Thai majority attestation — required when minting a new account. */
     age_attested?: boolean;
+    terms_version?: string;
+    terms_content_sha256?: string;
   }) {
     const telegramId = data.id.toString();
 
@@ -675,31 +695,26 @@ export class AuthService {
     }
     assertRegistrationSourceEnabled('telegram');
     assertAgeAttestedForRegistration(data.age_attested);
-    const user = await this.userService.createFromFirebase({
-      email: data?.email,
-      username: data?.username || '',
-      id_twitter: userExist?.id_twitter || '',
-      id_telegram: telegramId,
-      address: '',
-      id_firebase: userExist?.id_firebase || `telegram_${data.id}`,
-      country: toIso2Server(userExist?.country || data?.country),
-      provider: userExist?.provider || 'telegram',
-      id_crossmint: userExist?.id_crossmint || '',
-      age_attested_at: new Date(),
-      terms_version_accepted: TERMS_VERSION_ACCEPTED_AT_REGISTRATION,
-    });
-    if (data?.referral_id && data.referral_id !== 'undefined') {
-      const refData = await this.userService.findOne({
-        _id: new Types.ObjectId(data?.referral_id),
-      });
-      if (refData && user._id?.toString() !== data.referral_id?.toString()) {
-        await this.updatePoint({
-          user_id: user._id.toString(),
-          referral_id: data.referral_id,
-        });
-      }
-    }
-
+    const termsAcceptance = await this.registrationTermsAcceptance(data);
+    const user = (
+      await this.accountRegistration.registerVerified({
+        source: 'telegram',
+        user: {
+          email: data?.email,
+          username: data?.username || '',
+          id_twitter: userExist?.id_twitter || '',
+          id_telegram: telegramId,
+          address: '',
+          id_firebase: userExist?.id_firebase || `telegram_${data.id}`,
+          country: toIso2Server(userExist?.country || data?.country),
+          provider: userExist?.provider || 'telegram',
+          id_crossmint: userExist?.id_crossmint || '',
+          age_attested_at: new Date(),
+          ...termsAcceptance,
+        },
+        referral_id: data.referral_id,
+      })
+    ).user as UserDocument;
     if (user?.disabled) {
       throw new Error('Your account has been disabled');
     }
@@ -718,7 +733,13 @@ export class AuthService {
 
   async verifyTelegramAuth(data: TelegramAuthDto): Promise<boolean> {
     // age_attested is a GoGoCash sibling field — never part of Telegram's HMAC.
-    const { hash, age_attested: _ageAttested, ...payload } = data;
+    const {
+      hash,
+      age_attested: _ageAttested,
+      terms_version: _termsVersion,
+      terms_content_sha256: _termsContentSha256,
+      ...payload
+    } = data;
     const telegramLoginBotToken = this.getTelegramLoginBotToken();
     if (!telegramLoginBotToken) {
       return false;
@@ -1847,6 +1868,9 @@ export class AuthService {
     if (!existing) {
       assertAgeAttestedForRegistration(payload.age_attested);
     }
+    const termsAcceptance = existing
+      ? undefined
+      : await this.registrationTermsAcceptance(payload);
 
     // Single-use nonce — atomically consume so replay of the same message
     // body+signature within the freshness window fails the second time. The
@@ -1896,7 +1920,7 @@ export class AuthService {
           country: '',
           provider: 'minipay',
           age_attested_at: new Date(),
-          terms_version_accepted: TERMS_VERSION_ACCEPTED_AT_REGISTRATION,
+          ...termsAcceptance,
         },
         referral_id,
       });
@@ -2120,6 +2144,7 @@ export class AuthService {
 
       // Create new user — Thai majority attestation required (Terms §3.1).
       assertAgeAttestedForRegistration(payload.age_attested);
+      const termsAcceptance = await this.registrationTermsAcceptance(payload);
       const newUser = {
         email: payload.email,
         username: payload.username || 'LINE User',
@@ -2132,7 +2157,7 @@ export class AuthService {
         id_twitter: '',
         email_verified: !!payload.email,
         age_attested_at: new Date(),
-        terms_version_accepted: TERMS_VERSION_ACCEPTED_AT_REGISTRATION,
+        ...termsAcceptance,
         ...(payload.picture_url ? { avatar_url: payload.picture_url } : {}),
       };
       const user = (
@@ -2234,6 +2259,10 @@ export class AuthService {
   async signInWithEmailOtp(
     email: string,
     ageAttested?: boolean,
+    termsEvidence: {
+      terms_version?: string;
+      terms_content_sha256?: string;
+    } = {},
   ): Promise<{ user: any; token: string; refresh_token: string }> {
     try {
       // Find existing user by email
@@ -2267,20 +2296,27 @@ export class AuthService {
       assertRegistrationSourceEnabled('email_otp');
       // Latent path today (no controller caller), but fail closed if wired later.
       assertAgeAttestedForRegistration(ageAttested);
+      const termsAcceptance =
+        await this.registrationTermsAcceptance(termsEvidence);
 
       // Create new user - email already verified via OTP
-      const user = await this.userService.createFromFirebase({
-        email: email,
-        username: email.split('@')[0], // Use email prefix as username
-        id_firebase: `email_${email}`, // Generate unique firebase ID
-        country: '',
-        provider: 'email',
-        address: '',
-        id_crossmint: '',
-        id_twitter: '',
-        age_attested_at: new Date(),
-        terms_version_accepted: TERMS_VERSION_ACCEPTED_AT_REGISTRATION,
-      });
+      const user = (
+        await this.accountRegistration.registerVerified({
+          source: 'email_otp',
+          user: {
+            email: email,
+            username: email.split('@')[0], // Use email prefix as username
+            id_firebase: `email_${email}`, // Generate unique firebase ID
+            country: '',
+            provider: 'email',
+            address: '',
+            id_crossmint: '',
+            id_twitter: '',
+            age_attested_at: new Date(),
+            ...termsAcceptance,
+          },
+        })
+      ).user as UserDocument;
 
       if (user?.disabled) {
         throw new Error('Your account has been disabled');

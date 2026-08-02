@@ -2,6 +2,8 @@ import { Body, Controller, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
@@ -12,6 +14,7 @@ import { PdpaConsentService } from './pdpa-consent.service';
 
 @ApiTags('pdpa')
 @Controller('pdpa')
+@TermsAccess('essential')
 export class PdpaController {
   constructor(
     private readonly exportService: PdpaExportService,
@@ -38,7 +41,7 @@ export class PdpaController {
    * Session-bound data export. Subject is always req.user.sub — any body id
    * fields are ignored (DTO only allows locale).
    */
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('data-export')

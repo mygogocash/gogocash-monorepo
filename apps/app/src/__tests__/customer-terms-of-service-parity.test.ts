@@ -4,9 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
-// Source-signal parity for Terms of Service (/terms-of-service), which
-// renders the SAME canonical Terms document as /term-of-use — two URLs
-// (SEO + ads compliance) mapping to one legal text.
+// Source-signal parity for the sole canonical Terms of Service page.
 const mobileRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const read = (relativePath: string) => readFileSync(resolve(mobileRoot, relativePath), "utf8");
 const screenSource = read("src/screens/CustomerTermsOfServiceScreen.tsx");
@@ -14,8 +12,8 @@ const designSource = read("src/design/webDesignParity.ts");
 const routeSource = read("app/terms-of-service.tsx");
 
 describe("Terms of Service page parity (/terms-of-service)", () => {
-  it("shares the Terms of Use markdown as its canonical source", () => {
-    expect(screenSource).toContain("currentTermOfUseMarkdown");
+  it("uses the canonical Terms of Service markdown source", () => {
+    expect(screenSource).toContain("currentTermsOfServiceMarkdown");
     expect(screenSource).toContain("parseLegalMarkdown");
   });
 
@@ -46,7 +44,7 @@ describe("Terms of Service page parity (/terms-of-service)", () => {
     expect(screenSource).toContain("@mobile/legal/legalMarkdown");
   });
 
-  it("carries a distinct testID from Terms of Use for a11y + e2e disambiguation", () => {
+  it("carries the canonical accessibility and e2e article id", () => {
     expect(screenSource).toContain('testID="terms-of-service-article"');
   });
 });

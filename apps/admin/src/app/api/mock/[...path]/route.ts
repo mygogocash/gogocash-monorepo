@@ -65,6 +65,12 @@ export function generateStaticParams() {
   add("admin", "invite");
   add("admin", "update-fee-rate");
   add("admin", "update-conversion", "600001");
+  add("admin", "legal-documents");
+  for (const slug of ["terms-of-service", "privacy-notice"]) {
+    add("admin", "legal-documents", slug);
+    add("admin", "legal-documents", slug, "history");
+    add("admin", "legal-documents", slug, "drafts");
+  }
 
   const seen = new Set<string>();
   const out: { path: string[] }[] = [];

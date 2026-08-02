@@ -11,6 +11,8 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { UpdateNotificationPreferencesDto } from './dto/update-notification-preferences.dto';
 import {
   NotificationPreferenceService,
@@ -19,10 +21,11 @@ import {
 
 @ApiTags('notifications')
 @Controller('notifications')
+@TermsAccess('current_required')
 export class NotificationController {
   constructor(private readonly preferences: NotificationPreferenceService) {}
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Get('preferences')
@@ -30,7 +33,7 @@ export class NotificationController {
     return this.preferences.getPreferences(this.requireSubject(req));
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   // PATCH (not PUT): the mobile shared client only exposes get/post/patch, and

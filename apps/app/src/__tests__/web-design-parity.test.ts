@@ -794,7 +794,6 @@ describe("GoGoCash web design parity", () => {
         title: "Resources",
         items: [
           { label: "Privacy Notice", href: "/privacy-notice" },
-          { label: "Terms of Use", href: "/term-of-use" },
           { label: "Terms of Service", href: "/terms-of-service" },
           {
             label: "Learn Center",
@@ -934,14 +933,14 @@ describe("GoGoCash web design parity", () => {
         activePrefix: "/privacy-center",
       },
       {
+        label: "Legal documents",
+        href: "/legal",
+        activePrefix: "/legal",
+      },
+      {
         label: "Privacy Notice",
         href: "/privacy-notice",
         activePrefix: "/privacy-notice",
-      },
-      {
-        label: "Terms of Use",
-        href: "/term-of-use",
-        activePrefix: "/term-of-use",
       },
       {
         label: "Terms of Service",

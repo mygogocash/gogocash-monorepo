@@ -387,7 +387,6 @@ describe("i18n screen copy coverage — CustomerProfileScreen", () => {
       "Age Verification",
       "Consent Preferences",
       "Privacy Notice",
-      "Terms of Use",
       "Terms of Service",
       "Help Center",
       "Connect with GoGoCash",

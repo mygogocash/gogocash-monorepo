@@ -96,12 +96,12 @@ describe('API route inventory', () => {
     expect(inventory.routes.length).toBeGreaterThan(300);
     expect(inventory.counts.total).toBe(inventory.routes.length);
     expect(inventory.counts).toEqual({
-      total: 381,
-      controllers: 50,
-      paths: 328,
-      public: 57,
-      authenticated: 177,
-      role_gated: 140,
+      total: 393,
+      controllers: 52,
+      paths: 339,
+      public: 60,
+      authenticated: 179,
+      role_gated: 147,
       partner_scoped: 1,
       internal: 6,
     });
@@ -167,14 +167,18 @@ describe('API route inventory', () => {
     });
     expect(findRoute(inventory, 'POST', '/gototrack/detect')).toMatchObject({
       classification: 'authenticated',
-      guards: ['FirebaseAuthGuard', 'RateLimitGuard'],
+      guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
       roles: [],
     });
     expect(
       findRoute(inventory, 'POST', '/user/mycashback/claim/email/request'),
     ).toMatchObject({
       classification: 'authenticated',
-      guards: ['FirebaseAuthGuard', 'MyCashbackLinkingClosedGuard'],
+      guards: [
+        'FirebaseAuthGuard',
+        'TermsAcceptanceGuard',
+        'MyCashbackLinkingClosedGuard',
+      ],
       roles: [],
     });
     expect(

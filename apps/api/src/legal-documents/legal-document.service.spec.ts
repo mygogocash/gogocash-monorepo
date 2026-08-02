@@ -1,0 +1,212 @@
+import {
+  assertLegalMarkdown,
+  canonicalizeLegalMarkdown,
+  evaluateTermsAcceptance,
+  isSafeLegalSlug,
+  isSafeLegalVersion,
+  legalContentSha256,
+  registrationAcceptanceDecision,
+  LegalDocumentService,
+} from './legal-document.service';
+
+describe('legal document content boundary', () => {
+  it('canonicalizes line endings and Unicode before hashing', () => {
+    const composed = canonicalizeLegalMarkdown('English\r\nภาษาไทย e\u0301');
+    expect(composed).toBe('English\nภาษาไทย é');
+    expect(legalContentSha256('English\r\nภาษาไทย e\u0301')).toBe(
+      legalContentSha256('English\nภาษาไทย é'),
+    );
+  });
+
+  it('accepts safe extensible slugs and rejects traversal or uppercase aliases', () => {
+    expect(isSafeLegalSlug('terms-of-service')).toBe(true);
+    expect(isSafeLegalSlug('merchant-program-2027')).toBe(true);
+    expect(isSafeLegalSlug('../terms')).toBe(false);
+    expect(isSafeLegalSlug('Terms')).toBe(false);
+    expect(isSafeLegalSlug('a'.repeat(81))).toBe(false);
+  });
+
+  it('accepts bounded semantic versions and rejects unsafe route input', () => {
+    expect(isSafeLegalVersion('2.2')).toBe(true);
+    expect(isSafeLegalVersion('2.2.1')).toBe(true);
+    expect(isSafeLegalVersion('../2.2')).toBe(false);
+    expect(isSafeLegalVersion('1'.repeat(33))).toBe(false);
+  });
+
+  it('accepts exactly 150 KB and rejects the next byte', () => {
+    const exact = `aก${'a'.repeat(150 * 1024 - 4)}`;
+    expect(Buffer.byteLength(assertLegalMarkdown(exact), 'utf8')).toBe(
+      150 * 1024,
+    );
+    expect(() => assertLegalMarkdown(`${exact}a`)).toThrow(/150 KB/);
+  });
+
+  it('applies the cap to UTF-8 bytes, not JavaScript character count', () => {
+    expect(() => assertLegalMarkdown('ก'.repeat(60 * 1024))).toThrow(/150 KB/);
+  });
+
+  it.each([
+    ['missing Thai', '# Terms\n\nEnglish only'],
+    ['missing English', '# ข้อกำหนด\n\nภาษาไทยเท่านั้น'],
+    ['raw HTML', '# Terms ข้อกำหนด\n\n<script>alert(1)</script>'],
+    ['unsafe link', '# Terms ข้อกำหนด\n\n[open](javascript:alert(1))'],
+    [
+      'control in link',
+      '# Terms ข้อกำหนด\n\n[open](https://example.com/\u0001)',
+    ],
+  ])('rejects %s at the approved Markdown boundary', (_case, markdown) => {
+    expect(() => assertLegalMarkdown(markdown)).toThrow();
+  });
+
+  it('allows only bounded HTTPS and mailto Markdown links', () => {
+    expect(() =>
+      assertLegalMarkdown(
+        '# Terms ข้อกำหนด\n\n[Site](https://gogocash.co/legal) [Email](mailto:dpo@gogocash.co)',
+      ),
+    ).not.toThrow();
+  });
+
+  it.each([
+    ['H4 heading', '#### Hidden'],
+    ['blockquote', '> quoted'],
+    ['fenced code', '```js\ncode\n```'],
+    ['image', '![alt](https://gogocash.co/image.png)'],
+    ['reference link', '[label][ref]'],
+    ['strikethrough', '~~deleted~~'],
+    ['task list', '- [x] done'],
+  ])('rejects unsupported %s constructs', (_case, construct) => {
+    expect(() =>
+      assertLegalMarkdown(`# Terms ข้อกำหนด\n\n${construct}`),
+    ).toThrow(/unsupported/i);
+  });
+
+  it('enforces canonical headings and exact bilingual version metadata', () => {
+    const valid =
+      '# Terms of Service\n\n**Version:** 2.2\n\n# เงื่อนไขการใช้งาน\n\n**เวอร์ชัน:** 2.2';
+    expect(() =>
+      assertLegalMarkdown(valid, {
+        type: 'terms_of_service',
+        version: '2.2',
+      }),
+    ).not.toThrow();
+    expect(() =>
+      assertLegalMarkdown(
+        valid.replace('**เวอร์ชัน:** 2.2', '**เวอร์ชัน:** 2.1'),
+        {
+          type: 'terms_of_service',
+          version: '2.2',
+        },
+      ),
+    ).toThrow(/version metadata/i);
+  });
+
+  it('grandfathers only hashless 2.2 evidence and requires every newer hash', () => {
+    expect(
+      evaluateTermsAcceptance(
+        { version: '2.2', contentSha256: 'a'.repeat(64) },
+        { version: '2.2' },
+      ),
+    ).toEqual({ required: false, grandfathered: true });
+    expect(
+      evaluateTermsAcceptance(
+        { version: '2.3', contentSha256: 'b'.repeat(64) },
+        { version: '2.3' },
+      ),
+    ).toEqual({ required: true, grandfathered: false });
+  });
+
+  it('accepts exact registration evidence and only grandfathers fully missing baseline 2.2 evidence', () => {
+    const current22 = { version: '2.2', contentSha256: 'a'.repeat(64) };
+    expect(registrationAcceptanceDecision(current22, {})).toEqual({
+      accepted: true,
+      legacyBaseline: true,
+    });
+    expect(
+      registrationAcceptanceDecision(current22, {
+        terms_version: '2.2',
+        terms_content_sha256: 'a'.repeat(64),
+      }),
+    ).toEqual({ accepted: true, legacyBaseline: false });
+    expect(
+      registrationAcceptanceDecision(current22, { terms_version: '2.2' }),
+    ).toEqual({ accepted: false, legacyBaseline: false });
+    expect(
+      registrationAcceptanceDecision(
+        { version: '2.3', contentSha256: 'b'.repeat(64) },
+        {},
+      ),
+    ).toEqual({ accepted: false, legacyBaseline: false });
+  });
+
+  it('returns 428 with the current target for stale registration evidence', async () => {
+    const service = new LegalDocumentService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    jest.spyOn(service, 'currentTermsTarget').mockResolvedValue({
+      version: '2.3',
+      contentSha256: 'b'.repeat(64),
+      effectiveAt: '2026-09-01T00:00:00.000Z',
+    });
+
+    await expect(
+      service.registrationTermsAcceptance({
+        terms_version: '2.2',
+        terms_content_sha256: 'a'.repeat(64),
+      }),
+    ).rejects.toMatchObject({ status: 428 });
+  });
+
+  it('emits null hash and acceptedAt for a hashless grandfathered 2.2 record', async () => {
+    const revisionModel = {
+      findOne: jest.fn().mockReturnValue({
+        sort: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue({
+            version: '2.2',
+            content_sha256: 'a'.repeat(64),
+            effective_at: new Date('2026-08-02T00:00:00.000Z'),
+          }),
+        }),
+      }),
+    };
+    const userModel = {
+      findById: jest.fn().mockReturnValue({
+        select: jest.fn().mockReturnValue({
+          lean: jest.fn().mockResolvedValue({
+            terms_version_accepted: '2.2',
+            age_attested_at: new Date('2026-07-01T00:00:00.000Z'),
+          }),
+        }),
+      }),
+    };
+    const service = new LegalDocumentService(
+      {} as never,
+      revisionModel as never,
+      {} as never,
+      userModel as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      service.acceptanceStatus('507f1f77bcf86cd799439011'),
+    ).resolves.toEqual({
+      required: false,
+      grandfathered: true,
+      current: {
+        version: '2.2',
+        contentSha256: 'a'.repeat(64),
+        effectiveAt: '2026-08-02T00:00:00.000Z',
+      },
+      accepted: {
+        version: '2.2',
+        contentSha256: null,
+        acceptedAt: null,
+      },
+    });
+  });
+});

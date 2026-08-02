@@ -114,3 +114,22 @@ export type {
   QuestMediaSlotKey,
   QuestMediaSurface,
 } from "./quest-media";
+export {
+  LEGAL_DOCUMENT_MAX_MARKDOWN_BYTES,
+  LEGAL_DOCUMENT_MAX_SLUG_LENGTH,
+  LEGAL_DOCUMENT_SLUG_PATTERN,
+  LEGAL_DOCUMENT_TYPES,
+} from "./legal-documents";
+export { parseLegalMarkdown } from "./legal-markdown";
+export type { LegalMarkdownBlock } from "./legal-markdown";
+export type {
+  AcceptLegalTermsRequest,
+  LegalDocumentContent,
+  LegalDocumentIndexResponse,
+  LegalDocumentNavigation,
+  LegalDocumentSummary,
+  LegalDocumentType,
+  LegalTermsAcceptanceStatusResponse,
+  LegalTermsAcceptanceTarget,
+  LegalTermsAcceptedEvidence,
+} from "./legal-documents";

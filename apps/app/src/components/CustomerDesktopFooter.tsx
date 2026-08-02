@@ -23,6 +23,7 @@ import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { getThemeSurfaces, type ThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { radii, typography } from "@mobile/theme/tokens";
+import { useLegalFooterSections } from "@mobile/legal/legalNavigation";
 
 type FooterSocialIconName = BrandSocialIconName;
 
@@ -43,6 +44,7 @@ export function CustomerDesktopFooter({
   const footerGrid = getDesktopFooterGrid(viewportWidth);
   const tc = useCopy();
   const styles = useFooterStyles();
+  const footerSections = useLegalFooterSections();
   const copyright = tc(webDesktopFooter.copyrightTemplate).replace(
     "{year}",
     String(new Date().getFullYear())
@@ -72,7 +74,7 @@ export function CustomerDesktopFooter({
           </View>
 
           <View style={[styles.sectionGrid, { gap: footerGrid.gap }]}>
-            {webDesktopFooter.sections.map((section) => (
+            {footerSections.map((section) => (
               <View
                 key={section.title}
                 style={[styles.footerColumn, { flexBasis: footerGrid.columnBasis }]}

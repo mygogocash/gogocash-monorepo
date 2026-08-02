@@ -168,6 +168,7 @@ export async function exchangeMiniPaySiweAuth({
   ageAttested,
   referralId,
   signature,
+  termsEvidence,
 }: {
   address: string;
   ageAttested?: boolean;
@@ -176,6 +177,7 @@ export async function exchangeMiniPaySiweAuth({
   message: string;
   referralId?: string;
   signature: string;
+  termsEvidence?: import("@mobile/legal/registrationTermsEvidence").RegistrationTermsEvidence;
 }): Promise<MobileSession> {
   const baseUrl = apiUrl.replace(/\/+$/, "");
   const payload: Record<string, string | boolean> = {
@@ -185,6 +187,7 @@ export async function exchangeMiniPaySiweAuth({
   };
   if (ageAttested === true) {
     payload.age_attested = true;
+    if (termsEvidence) Object.assign(payload, termsEvidence);
   }
   if (referralId?.trim()) {
     payload.referral_id = referralId.trim();
@@ -225,6 +228,7 @@ export async function signInWithMiniPaySiwe(options?: {
   fetchImpl?: typeof fetch;
   provider?: MiniPayEthereumProvider | null;
   referralId?: string;
+  termsEvidence?: import("@mobile/legal/registrationTermsEvidence").RegistrationTermsEvidence;
 }): Promise<MobileSession> {
   if (Platform.OS !== "web") {
     throw new Error("MiniPay SIWE is only available on web.");
@@ -266,6 +270,7 @@ export async function signInWithMiniPaySiwe(options?: {
     message,
     referralId: options?.referralId,
     signature,
+    termsEvidence: options?.termsEvidence,
   });
 }
 

@@ -61,6 +61,8 @@ import { NotificationService } from 'src/notification/notification.service';
 import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { CrossmintAuthGuard } from './jwt-auth.guard';
 import { isLinkableSocialProvider } from './social-link-policy';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 
 // Route-scoped strict validation for the UNAUTHENTICATED OTP endpoints. These
 // take `email` straight into a Mongo selector (otp.service `findOne({ email })`),
@@ -427,6 +429,10 @@ export class AuthController {
     const user = await this.auth.signInTelegramMiniApp(
       body.initData,
       body.age_attested,
+      {
+        terms_version: body.terms_version,
+        terms_content_sha256: body.terms_content_sha256,
+      },
     );
     await this.notifyNewSignIn(user, 'telegram_miniapp');
     return { message: 'Login successful!', ...user };
@@ -448,7 +454,8 @@ export class AuthController {
   }
 
   @Post('firebase')
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   async authWithFirebase(
@@ -472,7 +479,8 @@ export class AuthController {
   // attach an identity to the one you already have.
 
   @Get('social-links')
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Linked social identities for the current member' })
@@ -483,7 +491,8 @@ export class AuthController {
   }
 
   @Post('link/social')
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('current_required')
   @RateLimit({ windowMs: 60_000, max: 10 })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -501,7 +510,8 @@ export class AuthController {
   }
 
   @Post('link/line')
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('current_required')
   @RateLimit({ windowMs: 60_000, max: 10 })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -524,7 +534,8 @@ export class AuthController {
   }
 
   @Post('link/telegram')
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('current_required')
   @RateLimit({ windowMs: 60_000, max: 10 })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -537,7 +548,8 @@ export class AuthController {
   }
 
   @Delete('link/:provider')
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('current_required')
   @RateLimit({ windowMs: 60_000, max: 10 })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -561,7 +573,8 @@ export class AuthController {
   // domain-binding checks. See #1060 Phase 11.
 
   @Post('identities/minipay/link')
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('current_required')
   @RateLimit({ windowMs: 60_000, max: 10 })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -574,7 +587,8 @@ export class AuthController {
   }
 
   @Delete('identities/minipay')
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('current_required')
   @RateLimit({ windowMs: 60_000, max: 10 })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -608,7 +622,8 @@ export class AuthController {
    * not make a private URL scheme exclusive to the legitimate native app.
    */
   @Post('mobile/handoff')
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('essential')
   @RateLimit({ windowMs: 60_000, max: 20 })
   @ApiSecurity('access-token')
   @ApiBearerAuth()

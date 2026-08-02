@@ -37,7 +37,6 @@ const PROFILE_MENU_ICONS: Record<string, ProfileMenuIcon> = {
   "Privacy Notice": ShieldCheckIcon,
   "Privacy Policy": ShieldCheckIcon,
   "Terms of Service": FileTextIcon,
-  "Terms of Use": FileTextIcon,
 };
 
 export function getProfileMenuIcon(label: string): ProfileMenuIcon {

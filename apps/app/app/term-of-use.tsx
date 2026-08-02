@@ -1,5 +1,5 @@
-import { CustomerTermOfUseScreen } from "@mobile/screens/CustomerTermOfUseScreen";
+import { Redirect } from "expo-router";
 
 export default function TermOfUseRoute() {
-  return <CustomerTermOfUseScreen />;
+  return <Redirect href="/terms-of-service" />;
 }

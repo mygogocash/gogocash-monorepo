@@ -34,7 +34,6 @@ import { copyToClipboard } from "@mobile/lib/clipboard";
 import {
   mobileShellLayout,
   profileInviteUrl,
-  profileHubMenuItems,
   profileHubSubNavItems,
   webProfileWalletSummary,
 } from "@mobile/design/webDesignParity";
@@ -46,11 +45,13 @@ import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { LogoutConfirmCard } from "@mobile/components/LogoutConfirmCard";
 import { getProfileMenuIcon, type ProfileMenuIcon } from "@mobile/components/profileMenuIcons";
 import { useSyncProfileSessionFields } from "@mobile/hooks/useSyncProfileSessionFields";
+import { useLegalProfileMenuItems } from "@mobile/legal/legalNavigation";
 
 export function CustomerProfileScreen() {
   const styles = useThemedStyles(createProfileScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+  const profileMenuItems = useLegalProfileMenuItems();
   const session = useMobileSessionSnapshot();
   const { amount: profileWalletAmount } = useProfileWalletAmount();
   const { width } = useWindowDimensions();
@@ -149,7 +150,7 @@ export function CustomerProfileScreen() {
             </View>
           ) : null}
           <View style={styles.profileNavGroup}>
-            {filterHiddenProfileMenuItems(profileHubMenuItems)
+            {filterHiddenProfileMenuItems(profileMenuItems)
               .filter((item) => item.label !== "Profile")
               .map((item) =>
                 item.label === "Invite your Friends" ? (

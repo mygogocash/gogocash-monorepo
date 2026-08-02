@@ -98,6 +98,11 @@ describe("@gogocash/brand-shell", () => {
       destinationId: "customer-cookie-settings",
       href: "https://preview.gogocash.co/privacy-center",
     });
+    const legalLabels = shell.footer.sections
+      .flatMap((section) => section.items)
+      .map((item) => item.label)
+      .filter((label) => label.startsWith("Terms"));
+    expect(legalLabels).toEqual(["Terms of Service"]);
   });
 
   it("keeps the brand foundation aligned with the customer CI", () => {

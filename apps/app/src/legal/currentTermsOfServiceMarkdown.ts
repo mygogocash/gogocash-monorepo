@@ -50,9 +50,20 @@ function insertBeforeOnce(
   return source.replace(marker, `${insertion}${marker}`);
 }
 
-function buildCurrentTermOfUseMarkdown() {
+function buildCurrentTermsOfServiceMarkdown() {
   let document: string = baseTermOfUseMarkdown;
 
+  document = replaceOnce(document, "# Terms of Use", "# Terms of Service");
+  document = replaceOnce(
+    document,
+    'These Terms of Use ("**Terms**") govern your use of the GoGoCash service,',
+    'These Terms of Service ("**Terms**") govern your use of the GoGoCash service,',
+  );
+  document = replaceOnce(
+    document,
+    'These Terms replace and supersede any previous "Terms of Service" or "Terms of Use" published at gogocash.co.',
+    "These Terms replace and supersede all previous terms and conditions published at gogocash.co.",
+  );
   document = replaceOnce(
     document,
     "**Effective Date:** 1 August 2026",
@@ -90,4 +101,5 @@ function buildCurrentTermOfUseMarkdown() {
   return document;
 }
 
-export const currentTermOfUseMarkdown = buildCurrentTermOfUseMarkdown();
+export const currentTermsOfServiceMarkdown =
+  buildCurrentTermsOfServiceMarkdown();

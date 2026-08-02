@@ -92,16 +92,16 @@ describe("filterGoGoPassMenuItems", () => {
 
 describe("GoGoPass hidden surfaces (wiring)", () => {
   it("profile menu + hub + desktop rail > given the flag > then rows render through filterGoGoPassMenuItems", () => {
-    // All three consumers of profileHubMenuItems must share the ONE filter so a
+    // All three consumers of the merged profile menu must share the ONE filter so a
     // surface can't be missed when the flag flips.
     expect(readMobileFile("src/components/CustomerProfileMenu.tsx")).toContain(
-      "filterHiddenProfileMenuItems(profileHubMenuItems)",
+      "filterHiddenProfileMenuItems(profileMenuItems)",
     );
     expect(readMobileFile("src/screens/CustomerProfileScreen.tsx")).toContain(
-      "filterHiddenProfileMenuItems(profileHubMenuItems)",
+      "filterHiddenProfileMenuItems(profileMenuItems)",
     );
     expect(readMobileFile("src/components/AccountPageShell.tsx")).toContain(
-      "filterHiddenProfileMenuItems(profileHubMenuItems)",
+      "filterHiddenProfileMenuItems(profileMenuItems)",
     );
   });
 

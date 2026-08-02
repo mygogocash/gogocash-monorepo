@@ -28,6 +28,7 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
 /**
  * The controller is a thin authorization/identity boundary in front of
@@ -171,6 +172,8 @@ describe('WithdrawController unsupported mutation routes (HTTP)', () => {
       .useValue(authenticatedGuard)
       .overrideGuard(RateLimitGuard)
       .useValue(authenticatedGuard)
+      .overrideGuard(TermsAcceptanceGuard)
+      .useValue(authenticatedGuard)
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -226,6 +229,8 @@ describe('WithdrawController', () => {
       .overrideGuard(RolesGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(RateLimitGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(TermsAcceptanceGuard)
       .useValue({ canActivate: () => true })
       .compile();
 

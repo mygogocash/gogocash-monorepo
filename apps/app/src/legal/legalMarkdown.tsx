@@ -1,5 +1,9 @@
 import { Fragment, type ReactNode } from "react";
 import { Linking, StyleSheet, Text, View } from "react-native";
+import {
+  parseLegalMarkdown,
+  type LegalMarkdownBlock,
+} from "@gogocash/contracts";
 
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { spacing, typography } from "@mobile/theme/tokens";
@@ -10,13 +14,8 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 // (`` `code` ``) — the extra markdown features the landing-page's
 // content/legal/term-of-use.md relies on but the privacy-policy markdown does
 // not. Keeping the privacy parser untouched preserves its parity contracts.
-export type LegalMarkdownBlock =
-  | { kind: "heading"; level: 1 | 2 | 3; text: string }
-  | { kind: "hr" }
-  | { kind: "list"; items: string[] }
-  | { kind: "orderedList"; items: string[]; startNumber: number }
-  | { kind: "table"; headers: string[]; rows: string[][] }
-  | { kind: "paragraph"; text: string };
+export { parseLegalMarkdown };
+export type { LegalMarkdownBlock };
 
 export type LegalInlineFragment =
   | { kind: "text"; text: string }
@@ -24,139 +23,12 @@ export type LegalInlineFragment =
   | { kind: "code"; text: string }
   | { kind: "link"; text: string; href: string };
 
-const ORDERED_LIST_RE = /^(\d+)\.\s+(.+)$/;
-const HEADING_RE = /^(#{1,3})\s+(.+)$/;
-/** GFM table separator: `|---|:---|---` (colons optional for alignment). */
-const TABLE_SEPARATOR_RE = /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?\s*$/;
-
-function splitTableRow(line: string): string[] {
-  const trimmed = line.trim();
-  const withoutEdges = trimmed
-    .replace(/^\|/, "")
-    .replace(/\|$/, "");
-  return withoutEdges.split("|").map((cell) => cell.trim());
-}
-
-function isTableSeparator(line: string): boolean {
-  return TABLE_SEPARATOR_RE.test(line.trim());
-}
 // Fresh instance per call — `extractInlineFragments` recurses into bold content,
 // and a shared global regex would leak `lastIndex` between outer/inner invocations
 // and infinite-loop. Order matters: bold first (bold can wrap a link), then
 // link, then code.
 function createInlineRegex(): RegExp {
   return /\*\*(.+?)\*\*|\[([^\]]+)\]\(([^)]+)\)|`([^`]+)`/g;
-}
-
-export function parseLegalMarkdown(markdown: string): LegalMarkdownBlock[] {
-  const blocks: LegalMarkdownBlock[] = [];
-  const paragraphLines: string[] = [];
-  const lines = markdown.split(/\r?\n/);
-
-  const flushParagraph = () => {
-    if (paragraphLines.length === 0) {
-      return;
-    }
-    blocks.push({ kind: "paragraph", text: paragraphLines.join("").trim() });
-    paragraphLines.length = 0;
-  };
-
-  const pushParagraphLine = (line: string) => {
-    const hasHardBreak = /\s{2,}$/.test(line);
-    paragraphLines.push(line.trimEnd());
-    paragraphLines.push(hasHardBreak ? "\n" : " ");
-  };
-
-  for (let index = 0; index < lines.length; index += 1) {
-    const line = lines[index];
-    const trimmed = line.trim();
-
-    if (!trimmed) {
-      flushParagraph();
-      continue;
-    }
-
-    if (trimmed === "---") {
-      flushParagraph();
-      blocks.push({ kind: "hr" });
-      continue;
-    }
-
-    // GFM pipe tables — header row + separator, then zero-or-more data rows.
-    // Required for the Thai Privacy Notice purpose / processor tables.
-    if (trimmed.startsWith("|") && index + 1 < lines.length) {
-      const separator = lines[index + 1]?.trim() ?? "";
-      if (isTableSeparator(separator)) {
-        flushParagraph();
-        const headers = splitTableRow(trimmed);
-        const rows: string[][] = [];
-        index += 2;
-        while (index < lines.length) {
-          const rowLine = lines[index].trim();
-          if (!rowLine.startsWith("|") || isTableSeparator(rowLine)) {
-            index -= 1;
-            break;
-          }
-          rows.push(splitTableRow(rowLine));
-          index += 1;
-        }
-        blocks.push({ kind: "table", headers, rows });
-        continue;
-      }
-    }
-
-    const heading = HEADING_RE.exec(trimmed);
-    if (heading) {
-      flushParagraph();
-      blocks.push({
-        kind: "heading",
-        level: heading[1].length as 1 | 2 | 3,
-        text: heading[2],
-      });
-      continue;
-    }
-
-    if (trimmed.startsWith("- ")) {
-      const items: string[] = [];
-      flushParagraph();
-      while (index < lines.length) {
-        const itemLine = lines[index].trim();
-        if (!itemLine.startsWith("- ")) {
-          index -= 1;
-          break;
-        }
-        items.push(itemLine.slice(2));
-        index += 1;
-      }
-      blocks.push({ items, kind: "list" });
-      continue;
-    }
-
-    const orderedStart = ORDERED_LIST_RE.exec(trimmed);
-    if (orderedStart) {
-      flushParagraph();
-      const items: string[] = [orderedStart[2]];
-      const startNumber = Number(orderedStart[1]);
-      index += 1;
-      while (index < lines.length) {
-        const itemLine = lines[index].trim();
-        const itemMatch = ORDERED_LIST_RE.exec(itemLine);
-        if (!itemMatch) {
-          index -= 1;
-          break;
-        }
-        items.push(itemMatch[2]);
-        index += 1;
-      }
-      blocks.push({ items, kind: "orderedList", startNumber });
-      continue;
-    }
-
-    pushParagraphLine(line);
-  }
-
-  flushParagraph();
-  return blocks;
 }
 
 export function extractInlineFragments(text: string): LegalInlineFragment[] {
@@ -417,7 +289,9 @@ export function LegalMarkdownBlockView({
         : block.level === 2
           ? [styles.legalH2, isDesktop ? styles.legalH2Desktop : null]
           : [styles.legalH3, isDesktop ? styles.legalH3Desktop : null];
-    return <Text style={headingStyle}>{renderLegalInline(block.text, styles)}</Text>;
+    return (
+      <Text style={headingStyle}>{renderLegalInline(block.text, styles)}</Text>
+    );
   }
 
   if (block.kind === "hr") {
@@ -516,7 +390,9 @@ export function LegalMarkdownBlockView({
 
   if (block.kind === "paragraph") {
     return (
-      <Text style={[styles.legalBody, isDesktop ? styles.legalBodyDesktop : null]}>
+      <Text
+        style={[styles.legalBody, isDesktop ? styles.legalBodyDesktop : null]}
+      >
         {renderLegalInline(block.text, styles)}
       </Text>
     );

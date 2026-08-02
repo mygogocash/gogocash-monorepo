@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -19,17 +20,13 @@ import {
   parseLegalMarkdown,
   useLegalMarkdownStyles,
 } from "@mobile/legal/legalMarkdown";
-import { currentTermOfUseMarkdown } from "@mobile/legal/currentTermOfUseMarkdown";
+import { currentTermsOfServiceMarkdown } from "@mobile/legal/currentTermsOfServiceMarkdown";
+import { useRuntimeLegalDocument } from "@mobile/legal/useRuntimeLegalDocument";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing } from "@mobile/theme/tokens";
 
-// Terms of Service intentionally shares its markdown source with Terms of Use —
-// per the canonical landing-page mapping, two URLs (SEO / ads compliance) point
-// at the same legal document. The user-visible title differs.
 const legalArticleMaxWidth = webTermsOfServicePage.legalArticleMaxWidth;
-const legalBlocks = parseLegalMarkdown(currentTermOfUseMarkdown);
-
 export function CustomerTermsOfServiceScreen() {
   const styles = useThemedStyles(createTermsOfServiceScreenStyles);
   const insets = useSafeAreaInsets();
@@ -37,6 +34,8 @@ export function CustomerTermsOfServiceScreen() {
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const tc = useCopy();
   const session = useMobileSessionSnapshot();
+  const legal = useRuntimeLegalDocument("terms-of-service");
+  const markdown = legal.document?.markdown ?? currentTermsOfServiceMarkdown;
 
   if (isDesktop && session) {
     return (
@@ -49,7 +48,7 @@ export function CustomerTermsOfServiceScreen() {
           title={tc(webTermsOfServicePage.title)}
         >
           <View style={styles.inShellArticleCard}>
-            <TermsOfServiceArticle isDesktop />
+            <TermsOfServiceArticle isDesktop markdown={markdown} />
           </View>
         </AccountPageShell>
       </View>
@@ -77,7 +76,7 @@ export function CustomerTermsOfServiceScreen() {
           showsVerticalScrollIndicator={false}
         >
           <TabletFrame>
-            <TermsOfServiceArticle isDesktop={isDesktop} />
+            <TermsOfServiceArticle isDesktop={isDesktop} markdown={markdown} />
           </TabletFrame>
           {isDesktop ? (
             <CustomerDesktopFooterSlot
@@ -96,10 +95,17 @@ export function CustomerTermsOfServiceScreen() {
   );
 }
 
-function TermsOfServiceArticle({ isDesktop }: { isDesktop: boolean }) {
+function TermsOfServiceArticle({
+  isDesktop,
+  markdown,
+}: {
+  isDesktop: boolean;
+  markdown: string;
+}) {
   const styles = useThemedStyles(createTermsOfServiceScreenStyles);
   const markdownStyles = useLegalMarkdownStyles();
   const tc = useCopy();
+  const legalBlocks = useMemo(() => parseLegalMarkdown(markdown), [markdown]);
   return (
     <View
       accessibilityLabel={tc(webTermsOfServicePage.articleLabel)}

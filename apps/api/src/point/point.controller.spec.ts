@@ -13,6 +13,7 @@ import { QuestRevisionService } from './quest-revision.service';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
 /**
  * PointController is a thin HTTP delegator: it forwards each route to the right
@@ -99,6 +100,8 @@ describe('PointController', () => {
       .overrideGuard(FirebaseAuthGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(AuthAdminGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(TermsAcceptanceGuard)
       .useValue({ canActivate: () => true })
       .compile();
 
@@ -504,6 +507,7 @@ describe('PointController', () => {
       const method = PointController.prototype.questSocial;
       expect(Reflect.getMetadata(GUARDS_METADATA, method)).toEqual([
         FirebaseAuthGuard,
+        TermsAcceptanceGuard,
         RateLimitGuard,
       ]);
       expect(Reflect.getMetadata(RATE_LIMIT_KEY, method)).toEqual({
@@ -530,6 +534,7 @@ describe('PointController', () => {
       const method = PointController.prototype.updateQuestSocial;
       expect(Reflect.getMetadata(GUARDS_METADATA, method)).toEqual([
         FirebaseAuthGuard,
+        TermsAcceptanceGuard,
         RateLimitGuard,
       ]);
       expect(Reflect.getMetadata(RATE_LIMIT_KEY, method)).toEqual({

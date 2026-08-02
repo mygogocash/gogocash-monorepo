@@ -246,12 +246,14 @@ export async function exchangeTelegramAuth({
   apiUrl,
   fetchImpl = fetch,
   payload,
+  termsEvidence,
 }: {
   /** Thai majority attestation — sibling field; API strips it before HMAC. */
   ageAttested?: boolean;
   apiUrl: string;
   fetchImpl?: typeof fetch;
   payload: TelegramAuthPayload;
+  termsEvidence?: import("@mobile/legal/registrationTermsEvidence").RegistrationTermsEvidence;
 }): Promise<MobileSession> {
   const baseUrl = apiUrl.replace(/\/+$/, "");
   const response = await fetchImpl(`${baseUrl}/auth/log-in/telegram`, {
@@ -260,6 +262,7 @@ export async function exchangeTelegramAuth({
     body: JSON.stringify({
       ...payload,
       ...(ageAttested === true ? { age_attested: true } : {}),
+      ...(ageAttested === true && termsEvidence ? termsEvidence : {}),
     }),
     headers: {
       Accept: "application/json",

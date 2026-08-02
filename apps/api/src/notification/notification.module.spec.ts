@@ -21,6 +21,7 @@ import { NotificationPreferenceService } from './notification-preference.service
 import { NotificationService } from './notification.service';
 import { NotificationDelivery } from './schemas/notification-delivery.schema';
 import { NotificationPreference } from './schemas/notification-preference.schema';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
 const importsOf = (mod: unknown): unknown[] =>
   (Reflect.getMetadata(MODULE_METADATA.IMPORTS, mod) as unknown[]) ?? [];
@@ -124,6 +125,8 @@ describe('NotificationModule wiring', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       imports: [NotificationModule],
     })
+      .overrideGuard(TermsAcceptanceGuard)
+      .useValue({ canActivate: () => true })
       .overrideProvider(getModelToken(User.name))
       .useValue(model)
       .overrideProvider(getModelToken(NotificationPreference.name))

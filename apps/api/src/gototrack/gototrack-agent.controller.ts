@@ -17,6 +17,8 @@ import {
 } from '@nestjs/swagger';
 import { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AgentActivateCashbackDto } from './dto/agent-activate-cashback.dto';
@@ -33,6 +35,7 @@ const getRequestUserId = (req: Request) => {
 
 @ApiTags('GoGoTrack Agent')
 @Controller('agent/v1/gototrack')
+@TermsAccess('current_required')
 export class GototrackAgentController {
   constructor(private readonly agentService: GototrackAgentService) {}
 
@@ -44,7 +47,7 @@ export class GototrackAgentController {
   // an accident rather than a decision. Auth first, then the rate limit, per
   // knowledge/identity/guard-ordering.md.
   @Get('merchants/search')
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 60 })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -63,7 +66,7 @@ export class GototrackAgentController {
   // DETECT_RATE_LIMIT exists specifically so a second detect surface joins the
   // ceiling instead of silently doubling it.
   @Post('match-merchant')
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
   @RateLimit(DETECT_RATE_LIMIT)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -82,7 +85,7 @@ export class GototrackAgentController {
   // GototrackController.activate protects — the budget must stay shared so
   // the two routes to the same provider call can't drift apart.
   @Post('activate-cashback')
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
   @RateLimit(ACTIVATE_RATE_LIMIT)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -99,7 +102,7 @@ export class GototrackAgentController {
   }
 
   @Get('timeline')
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiOperation({

@@ -161,6 +161,11 @@ server {
         return 301 /privacy-notice;
     }
 
+    # Retired Terms of Use URL → sole canonical Terms of Service page.
+    location = /term-of-use {
+        return 301 /terms-of-service;
+    }
+
     # Source maps must never be public. Without this, bare paths like
     # /index.js.map hit location / try_files and return the SPA shell as 200.
     # Regex beats the prefix /_expo/ and /assets/ locations, so missing maps

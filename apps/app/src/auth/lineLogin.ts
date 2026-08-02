@@ -649,6 +649,7 @@ export async function exchangeLineAuth({
   country,
   fetchImpl = fetch,
   profile,
+  termsEvidence,
 }: {
   accessToken: string;
   /** Thai majority attestation — required by the API for new registrations. */
@@ -657,6 +658,7 @@ export async function exchangeLineAuth({
   country?: string;
   fetchImpl?: typeof fetch;
   profile: LineProfilePayload;
+  termsEvidence?: import("@mobile/legal/registrationTermsEvidence").RegistrationTermsEvidence;
 }): Promise<MobileSession> {
   const baseUrl = apiUrl.replace(/\/+$/, "");
   let response: Response;
@@ -668,6 +670,7 @@ export async function exchangeLineAuth({
         ...(profile.pictureUrl ? { picture_url: profile.pictureUrl } : {}),
         ...(country ? { country } : {}),
         ...(ageAttested === true ? { age_attested: true } : {}),
+        ...(ageAttested === true && termsEvidence ? termsEvidence : {}),
       }),
       headers: {
         Accept: "application/json",
