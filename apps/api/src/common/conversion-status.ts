@@ -35,10 +35,7 @@ export function foldPaidToApproved(normalized: string): string {
  * TODO(paid-unify): drop 'paid' after conversion-paid-status.migration reports
  * `residual_non_canonical: 0` on production.
  */
-export const STORED_APPROVED_CONVERSION_STATUSES = [
-  'approved',
-  'paid',
-] as const;
+const STORED_APPROVED_CONVERSION_STATUSES = ['approved', 'paid'] as const;
 
 /**
  * Mongo predicate matching every stored spelling of approved — the server-side

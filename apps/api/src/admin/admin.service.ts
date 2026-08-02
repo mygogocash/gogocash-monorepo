@@ -96,7 +96,7 @@ import {
 import { UserService } from 'src/user/user.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { STORED_APPROVED_CONVERSION_STATUSES } from 'src/common/conversion-status';
+import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
 import {
@@ -2965,15 +2965,20 @@ export class AdminService {
       // also hit a hypothetical "unapproved"). Keep case-insensitivity, drop
       // the substring behaviour.
       const canonical = normalizeConversionStatus(status);
-      const spellings: readonly string[] =
+      filter.conversion_status =
         canonical === 'approved'
-          ? STORED_APPROVED_CONVERSION_STATUSES
-          : [canonical];
-      filter.conversion_status = {
-        $in: spellings.map(
-          (spelling) => new RegExp(`^${escapeRegexLiteral(spelling)}$`, 'i'),
-        ),
-      };
+          ? // Reuse the shared matcher rather than rebuild it: it already
+            // tolerates padding as well as casing, and deriving from one source
+            // is what stops the admin filter drifting from the balance gate.
+            approvedConversionStatusMongoMatch()
+          : {
+              // Same shape for every other status: `\s*` mirrors the `.trim()`
+              // in canonicalConversionStatus, so a padded '  pending  ' row is
+              // still reachable from the filter that claims to list it.
+              $in: [
+                new RegExp(`^\\s*${escapeRegexLiteral(canonical)}\\s*$`, 'i'),
+              ],
+            };
     }
     return mongoFilter(filter);
   }

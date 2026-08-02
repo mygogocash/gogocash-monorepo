@@ -62,13 +62,17 @@ function num(value: unknown): number {
  * while the transaction list still renders the row as "Success".
  */
 function isApprovedConversionStatus(status: string): boolean {
-  const s = status.toLowerCase();
+  // Trim as well as lowercase, mirroring the API canonicaliser. Without it a
+  // padded "  PAID  " misses this check AND is not caught by the rejected list
+  // below, so it lands in the PENDING accumulator — settled money reported as
+  // still-pending in the wallet summary.
+  const s = status.trim().toLowerCase();
   return s === "approved" || s === "paid";
 }
 
 /** Same vocabulary as wallet tx rows — pending = not success and not failed. */
 function isPendingConversionStatus(status: string): boolean {
-  const s = status.toLowerCase();
+  const s = status.trim().toLowerCase();
   if (isApprovedConversionStatus(s)) return false;
   if (s === "rejected" || s === "failed" || s === "cancelled") return false;
   return true;
@@ -102,7 +106,9 @@ export function resolveWalletListCheckMetricExtras(
 
   const withdrawn = payload.withdrawSumThbApproved;
   const withdrawnAmountTHB =
-    withdrawn != null && typeof withdrawn === "object" && !Array.isArray(withdrawn)
+    withdrawn != null &&
+    typeof withdrawn === "object" &&
+    !Array.isArray(withdrawn)
       ? num((withdrawn as { netAmount?: unknown }).netAmount)
       : 0;
 
@@ -149,20 +155,14 @@ export function mapCheckWithdrawToWalletMetrics(
 
   return fixtureMetrics.map((metric, index) => {
     let amountTHB = 0;
-    if (
-      index === 0 ||
-      /total\s*(cashback|accumulated)/i.test(metric.label)
-    ) {
+    if (index === 0 || /total\s*(cashback|accumulated)/i.test(metric.label)) {
       amountTHB = totalAccumulated;
     } else if (
       index === 1 ||
       /withdrawable.*gogocash|pending\s*cashback/i.test(metric.label)
     ) {
       amountTHB = gogocashWithdrawable;
-    } else if (
-      index === 2 ||
-      /withdrawable.*mycashback/i.test(metric.label)
-    ) {
+    } else if (index === 2 || /withdrawable.*mycashback/i.test(metric.label)) {
       amountTHB = myCashbackWithdrawable;
     } else if (
       index === 3 ||
