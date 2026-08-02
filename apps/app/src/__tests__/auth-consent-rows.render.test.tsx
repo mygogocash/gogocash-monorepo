@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 // Same seam mock customer-auth.render.test.tsx uses: CustomerDesktopHeader reaches
@@ -10,7 +10,8 @@ vi.mock("expo-localization", () => ({
 
 import { CustomerAuthScreen } from "@mobile/screens/CustomerAuthScreen";
 
-const PRIVACY_LABEL = "I have read and understand";
+const COMBINED_LEGAL_CONSENT_LABEL =
+  "I have read and understand Privacy Notice and Terms of Service";
 const AGE_LABEL =
   "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.";
 
@@ -24,12 +25,57 @@ function renderRegister() {
 }
 
 function consentRows() {
-  const privacy = screen.getByRole("checkbox", { name: PRIVACY_LABEL });
+  const privacy = screen.getByRole("checkbox", {
+    name: COMBINED_LEGAL_CONSENT_LABEL,
+  });
+  const privacyRow = screen.getByTestId("legal-consent-row");
   const age = screen.getByRole("checkbox", { name: AGE_LABEL });
-  return { age, privacy };
+  return { age, privacy, privacyRow };
 }
 
 describe("Auth consent rows — alignment + focus ring", () => {
+  it("uses one checkbox to acknowledge both canonical legal documents", () => {
+    renderRegister();
+
+    const consent = screen.getByRole("checkbox", {
+      name: COMBINED_LEGAL_CONSENT_LABEL,
+    });
+    const privacyNoticeLink = screen.getByRole("link", {
+      name: "Privacy Notice",
+    });
+    const termsOfServiceLink = screen.getByRole("link", {
+      name: "Terms of Service",
+    });
+    const checkboxMark = screen.getByTestId("legal-consent-checkbox-mark");
+    const uncheckedColor = getComputedStyle(checkboxMark).backgroundColor;
+
+    expect(consent.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(privacyNoticeLink);
+    fireEvent.click(termsOfServiceLink);
+    expect(getComputedStyle(checkboxMark).backgroundColor).toBe(uncheckedColor);
+    expect(consent.getAttribute("aria-checked")).toBe("false");
+
+    fireEvent.click(consent);
+    expect(getComputedStyle(checkboxMark).backgroundColor).not.toBe(
+      uncheckedColor,
+    );
+    expect(consent.getAttribute("aria-checked")).toBe("true");
+  });
+
+  it("uses a brand focus indicator for keyboard users", () => {
+    renderRegister();
+    const { privacy } = consentRows();
+    const checkboxMark = screen.getByTestId("legal-consent-checkbox-mark");
+    const restingBorderColor = getComputedStyle(checkboxMark).borderColor;
+
+    fireEvent.focus(privacy);
+
+    expect(getComputedStyle(checkboxMark).borderColor).not.toBe(
+      restingBorderColor,
+    );
+    expect(getComputedStyle(checkboxMark).boxShadow).not.toBe("none");
+  });
+
   it("renders both consent rows on the register surface", () => {
     renderRegister();
     const { age, privacy } = consentRows();
@@ -39,10 +85,10 @@ describe("Auth consent rows — alignment + focus ring", () => {
 
   it("left-aligns both rows so the 1-line and 3-line rows share a text origin", () => {
     renderRegister();
-    const { age, privacy } = consentRows();
+    const { age, privacyRow } = consentRows();
 
     for (const [name, row] of [
-      ["privacy", privacy],
+      ["privacy", privacyRow],
       ["age", age],
     ] as const) {
       const computed = getComputedStyle(row);
@@ -57,8 +103,8 @@ describe("Auth consent rows — alignment + focus ring", () => {
 
   it("gives both rows identical box metrics so they read as one control group", () => {
     renderRegister();
-    const { age, privacy } = consentRows();
-    const p = getComputedStyle(privacy);
+    const { age, privacyRow } = consentRows();
+    const p = getComputedStyle(privacyRow);
     const a = getComputedStyle(age);
 
     for (const prop of [

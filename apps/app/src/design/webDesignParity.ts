@@ -673,6 +673,8 @@ export const webAuthPage = {
   phonePlaceholder: "Phone Number",
   privacyLead: "I have read and understand",
   privacyNoticeLabel: "Privacy Notice",
+  legalConsentJoiner: "and",
+  termsOfServiceLabel: "Terms of Service",
   // Terms §3.1 Thai majority attestation — required on register only.
   ageAttestationLabel:
     "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.",

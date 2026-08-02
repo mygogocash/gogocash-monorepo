@@ -116,7 +116,9 @@ function enterPhoneAndConsent(options?: { attestAge?: boolean }) {
     target: { value: "0812346789" },
   });
   fireEvent.click(
-    screen.getByRole("checkbox", { name: "I have read and understand" }),
+    screen.getByRole("checkbox", {
+      name: "I have read and understand Privacy Notice and Terms of Service",
+    }),
   );
   if (options?.attestAge) {
     fireEvent.click(
@@ -222,7 +224,9 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
       target: { value: "081234678" },
     });
     fireEvent.click(
-      screen.getByRole("checkbox", { name: "I have read and understand" }),
+      screen.getByRole("checkbox", {
+        name: "I have read and understand Privacy Notice and Terms of Service",
+      }),
     );
     fireEvent.click(
       screen.getByRole("checkbox", {
@@ -490,7 +494,9 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
 
     render(createElement(CustomerAuthScreen, { mode: "login" }));
     fireEvent.click(
-      screen.getByRole("checkbox", { name: "I have read and understand" }),
+      screen.getByRole("checkbox", {
+        name: "I have read and understand Privacy Notice and Terms of Service",
+      }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Use email instead" }));
     fireEvent.change(screen.getByLabelText("Email address"), {

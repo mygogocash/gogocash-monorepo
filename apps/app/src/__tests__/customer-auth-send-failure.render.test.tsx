@@ -50,7 +50,9 @@ function enterPhonePrivacyAndAge() {
     target: { value: "0812346789" },
   });
   fireEvent.click(
-    screen.getByRole("checkbox", { name: "I have read and understand" }),
+    screen.getByRole("checkbox", {
+      name: "I have read and understand Privacy Notice and Terms of Service",
+    }),
   );
   fireEvent.click(
     screen.getByRole("checkbox", {

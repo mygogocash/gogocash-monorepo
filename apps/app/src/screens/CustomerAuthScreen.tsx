@@ -140,6 +140,10 @@ const webConsentCheckboxGlowStyle = {
   boxShadow: "0 4px 12px rgba(0, 204, 153, 0.45)",
 } as unknown as ViewStyle;
 
+const webConsentCheckboxFocusStyle = {
+  boxShadow: "0 0 0 4px rgba(0, 204, 153, 0.28)",
+} as unknown as ViewStyle;
+
 // Premium OTP cell motion (web-only transform smoothing; native shows states instantly).
 const webOtpBoxMotionStyle = {
   transitionDuration: motion.cssTransition.duration,
@@ -326,6 +330,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     useState(otpResendDurationSeconds);
   const [phoneLocal, setPhoneLocal] = useState("");
   const [phoneFocused, setPhoneFocused] = useState(false);
+  const [legalConsentFocused, setLegalConsentFocused] = useState(false);
   const [privacyAccepted, setPrivacyAccepted] = useState(() =>
     mode === "register" || mode === "login"
       ? peekPendingPrivacyAcceptance()
@@ -1678,49 +1683,78 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   }, [liveAuth, nativeReturnRequested, requestedSocialProviderId, authSocialProviders]);
 
   // Shared by the phone and email forms — consent is one screen-level state.
+  const legalConsentAccessibilityLabel = [
+    tc(webAuthPage.privacyLead),
+    tc(webAuthPage.privacyNoticeLabel),
+    tc(webAuthPage.legalConsentJoiner),
+    tc(webAuthPage.termsOfServiceLabel),
+  ].join(" ");
   const privacyConsentRow = (
-                    <MotionPressable
-                      accessibilityLabel={webAuthPage.privacyLead}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: privacyAccepted }}
-                      hoverLift={false}
-                      onPress={() => setPrivacyAccepted((accepted) => !accepted)}
-                      pressScale={motion.scale.subtlePress}
+                    <View
                       style={[
                         styles.privacyWrap,
                         usesMobileFormLayout ? styles.privacyWrapMobile : null,
                       ]}
+                      testID="legal-consent-row"
                     >
-                      <View style={styles.checkboxHitArea}>
+                      <MotionPressable
+                        accessibilityLabel={legalConsentAccessibilityLabel}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: privacyAccepted }}
+                        aria-checked={privacyAccepted}
+                        hoverLift={false}
+                        onBlur={() => setLegalConsentFocused(false)}
+                        onFocus={() => setLegalConsentFocused(true)}
+                        onPress={() =>
+                          setPrivacyAccepted((accepted) => !accepted)
+                        }
+                        pressScale={motion.scale.subtlePress}
+                        style={styles.legalConsentCheckboxControl}
+                      >
                         <View
                           style={[
                             styles.checkbox,
                             webConsentCheckboxMotionStyle,
                             privacyAccepted ? styles.checkboxChecked : null,
                             privacyAccepted ? webConsentCheckboxGlowStyle : null,
+                            legalConsentFocused ? styles.checkboxFocused : null,
+                            legalConsentFocused ? webConsentCheckboxFocusStyle : null,
                           ]}
+                          testID="legal-consent-checkbox-mark"
                         >
                           <Animated.View style={consentCheckmarkMotion}>
                             <Check color={colors.white} size={14} weight="bold" />
                           </Animated.View>
                         </View>
-                      </View>
+                      </MotionPressable>
                       <View
                         style={[
                           styles.privacyCopy,
                           usesMobileFormLayout ? styles.privacyCopyMobile : null,
                         ]}
                       >
-                        <Text style={styles.privacyText}>{tc(webAuthPage.privacyLead)} </Text>
+                        <Text style={styles.privacyText}>
+                          {tc(webAuthPage.privacyLead)}{" "}
+                        </Text>
                         <Link asChild href="/privacy-notice">
-                          <Pressable onPress={(event) => event.stopPropagation()}>
+                          <Pressable accessibilityRole="link">
                             <Text style={styles.privacyLink}>
                               {tc(webAuthPage.privacyNoticeLabel)}
                             </Text>
                           </Pressable>
                         </Link>
+                        <Text style={styles.privacyText}>
+                          {` ${tc(webAuthPage.legalConsentJoiner)} `}
+                        </Text>
+                        <Link asChild href="/terms-of-service">
+                          <Pressable accessibilityRole="link">
+                            <Text style={styles.privacyLink}>
+                              {tc(webAuthPage.termsOfServiceLabel)}
+                            </Text>
+                          </Pressable>
+                        </Link>
                       </View>
-                    </MotionPressable>
+                    </View>
   );
 
   // Terms §3.1 Thai majority — required on create-account surfaces (login phone
@@ -3093,6 +3127,16 @@ function createAuthScreenStyles(colors: ThemeColors) {
     justifyContent: "center",
     width: 22,
   },
+  legalConsentCheckboxControl: {
+    alignItems: "center",
+    height: 44,
+    justifyContent: "center",
+    marginHorizontal: -11,
+    marginVertical: -11,
+    outlineColor: "transparent",
+    outlineWidth: 0,
+    width: 44,
+  },
   checkbox: {
     alignItems: "center",
     backgroundColor: colors.card,
@@ -3107,6 +3151,9 @@ function createAuthScreenStyles(colors: ThemeColors) {
   },
   checkboxChecked: {
     backgroundColor: colors.primary,
+    borderColor: colors.primary,
+  },
+  checkboxFocused: {
     borderColor: colors.primary,
   },
   privacyCopy: {
