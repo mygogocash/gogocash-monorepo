@@ -126,7 +126,9 @@ describe('CreateAffiliateIntegrationDto', () => {
   it.each([
     ['unknown source', { source: 'partner_x' }],
     ['unknown sync_mode', { sync_mode: 'auto' }],
-    ['non-url tracking_link', { tracking_link: 'not-a-url' }],
+    // require_tld:false still accepts bare host-like tokens; pin a scheme that
+    // IsUrl rejects so the decorator stays load-bearing for unsafe destinations.
+    ['javascript tracking_link', { tracking_link: 'javascript:alert(1)' }],
     ['negative commission', { commission_store: -1 }],
     ['negative max_cap', { max_cap: -5 }],
     ['non-objectid integration_id', { integration_id: 'offer-77' }],
