@@ -149,6 +149,12 @@ describe('QuestProvisionalScoreCoordinator gap scanner', () => {
     );
   });
 
+  // Jest's default 5s budget is not enough for this one under a full
+  // `--runInBand` run: it drives fake timers across a deliberately slow enqueue,
+  // so its wall-clock cost tracks how contended the machine is rather than how
+  // much work the test does. It passes in isolation and times out in CI, which
+  // is the flake documented in #1370 — an explicit budget is the remedy that
+  // issue recommends, and it keeps a genuine hang still failing.
   it('renews lease ownership while a slow conversion enqueue is in flight', async () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-07-28T05:15:00.000Z'));
@@ -212,7 +218,7 @@ describe('QuestProvisionalScoreCoordinator gap scanner', () => {
     } finally {
       jest.useRealTimers();
     }
-  });
+  }, 30_000);
 
   it('fails closed without checkpointing when the heartbeat loses its lease', async () => {
     jest.useFakeTimers();
