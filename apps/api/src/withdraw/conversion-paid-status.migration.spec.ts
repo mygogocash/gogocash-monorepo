@@ -13,24 +13,54 @@ type Row = {
 };
 
 /**
- * Journal stand-in. By default every row is treated as already journaled, so
- * the existing cases exercise the fold rather than the lifecycle gate; pass an
- * explicit identity list to model a sweep that missed some rows.
+ * A `quest_conversion_transitions` document as the REAL schema stores it: the
+ * tuple (source, provider_account, provider_conversion_id) plus the outcome.
+ * There is deliberately no `conversion_identity` field — inventing one here is
+ * what previously let a query that matches nothing in production pass its spec.
  */
-function fakeLifecycle(identities?: string[]): PaidStatusLifecycleCollection {
+type TransitionDoc = {
+  source: string;
+  provider_account: string;
+  provider_conversion_id: string;
+  to_status: string;
+  quarantined?: boolean;
+};
+
+function fakeLifecycle(docs: TransitionDoc[]): PaidStatusLifecycleCollection {
   return {
     find: (filter) => ({
       toArray: () => {
-        const wanted = (
-          (filter.conversion_identity as { $in: string[] } | undefined)?.$in ??
-          []
-        ).filter((id) => identities === undefined || identities.includes(id));
+        const clauses =
+          (filter.$or as Array<Record<string, string>> | undefined) ?? [];
+        const wantedStatus = filter.to_status;
         return Promise.resolve(
-          wanted.map((conversion_identity) => ({ conversion_identity })),
+          docs.filter(
+            (doc) =>
+              doc.to_status === wantedStatus &&
+              doc.quarantined !== true &&
+              clauses.some(
+                (clause) =>
+                  clause.source === doc.source &&
+                  clause.provider_account === doc.provider_account &&
+                  clause.provider_conversion_id === doc.provider_conversion_id,
+              ),
+          ),
         );
       },
     }),
   };
+}
+
+/** The journal a fully successful lifecycle sweep would have written. */
+function journaledFor(rows: Row[]): TransitionDoc[] {
+  return rows
+    .filter((row) => row.conversion_id !== undefined)
+    .map((row) => ({
+      source: row.source ?? 'involve',
+      provider_account: 'default',
+      provider_conversion_id: String(row.conversion_id),
+      to_status: 'approved',
+    }));
 }
 
 /**
@@ -95,7 +125,7 @@ describe('migrateConversionPaidStatus', () => {
     const rows = seed();
     const report = await migrateConversionPaidStatus(
       fakeCollection(rows),
-      fakeLifecycle(),
+      fakeLifecycle(journaledFor(rows)),
       {
         apply: false,
       },
@@ -112,7 +142,7 @@ describe('migrateConversionPaidStatus', () => {
     const rows = seed();
     const report = await migrateConversionPaidStatus(
       fakeCollection(rows),
-      fakeLifecycle(),
+      fakeLifecycle(journaledFor(rows)),
       {
         apply: true,
       },
@@ -127,9 +157,13 @@ describe('migrateConversionPaidStatus', () => {
 
   it('given apply > then never touches a non-paid row', async () => {
     const rows = seed();
-    await migrateConversionPaidStatus(fakeCollection(rows), fakeLifecycle(), {
-      apply: true,
-    });
+    await migrateConversionPaidStatus(
+      fakeCollection(rows),
+      fakeLifecycle(journaledFor(rows)),
+      {
+        apply: true,
+      },
+    );
 
     expect(rows.find((r) => r._id === 'b')?.conversion_status).toBe('approved');
     expect(rows.find((r) => r._id === 'd')?.conversion_status).toBe('rejected');
@@ -144,7 +178,7 @@ describe('migrateConversionPaidStatus', () => {
     ];
     const report = await migrateConversionPaidStatus(
       fakeCollection(rows),
-      fakeLifecycle(),
+      fakeLifecycle(journaledFor(rows)),
       {
         apply: true,
       },
@@ -157,14 +191,22 @@ describe('migrateConversionPaidStatus', () => {
   it('given a second run > then it is idempotent', async () => {
     const rows = seed();
     const collection = fakeCollection(rows);
-    await migrateConversionPaidStatus(collection, fakeLifecycle(), {
-      apply: true,
-    });
+    await migrateConversionPaidStatus(
+      collection,
+      fakeLifecycle(journaledFor(rows)),
+      {
+        apply: true,
+      },
+    );
 
     const second: ConversionPaidStatusMigrationReport =
-      await migrateConversionPaidStatus(collection, fakeLifecycle(), {
-        apply: true,
-      });
+      await migrateConversionPaidStatus(
+        collection,
+        fakeLifecycle(journaledFor(rows)),
+        {
+          apply: true,
+        },
+      );
 
     expect(second.needs_backfill).toBe(0);
     expect(second.modified).toBe(0);
@@ -175,7 +217,7 @@ describe('migrateConversionPaidStatus', () => {
     const rows = seed();
     const report = await migrateConversionPaidStatus(
       fakeCollection(rows),
-      fakeLifecycle(),
+      fakeLifecycle(journaledFor(rows)),
       {
         apply: true,
       },
@@ -188,7 +230,7 @@ describe('migrateConversionPaidStatus', () => {
     const rows = seed();
     const report = await migrateConversionPaidStatus(
       fakeCollection(rows),
-      fakeLifecycle(),
+      fakeLifecycle(journaledFor(rows)),
       {
         apply: true,
       },
@@ -239,7 +281,7 @@ describe('migrateConversionPaidStatus', () => {
 
     const report = await migrateConversionPaidStatus(
       collection,
-      fakeLifecycle(),
+      fakeLifecycle(journaledFor(rows)),
       {
         apply: true,
       },
@@ -277,7 +319,7 @@ describe('migrateConversionPaidStatus', () => {
     ];
     const report = await migrateConversionPaidStatus(
       fakeCollection(rows),
-      fakeLifecycle(),
+      fakeLifecycle(journaledFor(rows)),
       {
         apply: true,
       },
@@ -305,7 +347,7 @@ describe('migrateConversionPaidStatus', () => {
     ];
     const report = await migrateConversionPaidStatus(
       fakeCollection(rows),
-      fakeLifecycle(),
+      fakeLifecycle(journaledFor(rows)),
       {
         apply: true,
       },
@@ -345,7 +387,14 @@ describe('migrateConversionPaidStatus', () => {
     const report = await migrateConversionPaidStatus(
       fakeCollection(rows),
       // Only the first row made it into quest_conversion_transitions.
-      fakeLifecycle(['involve:default:journaled']),
+      fakeLifecycle([
+        {
+          source: 'involve',
+          provider_account: 'default',
+          provider_conversion_id: 'journaled',
+          to_status: 'approved',
+        },
+      ]),
       { apply: true },
     );
 
@@ -365,13 +414,104 @@ describe('migrateConversionPaidStatus', () => {
     expect(report.residual_non_canonical).toBe(1);
   });
 
+  /**
+   * Guards the exact defect that shipped once already: the lookup queried a
+   * `conversion_identity` field, which exists on quest_task_conversion_state
+   * but NOT on quest_conversion_transitions. In production it matched nothing,
+   * so every candidate was reported unjournaled and the backfill could never be
+   * applied — while a test double that invented the field passed happily.
+   *
+   * So assert the query shape against the real schema rather than against the
+   * double's behaviour. These are exactly the fields declared on
+   * QuestConversionTransition.
+   */
+  it('given the lifecycle lookup > then it queries the persisted tuple, never conversion_identity', async () => {
+    const rows: Row[] = [
+      { _id: 'k', conversion_id: 'k', conversion_status: 'paid' },
+    ];
+    const seen: Array<Record<string, unknown>> = [];
+    const spyLifecycle: PaidStatusLifecycleCollection = {
+      find: (filter) => {
+        seen.push(filter);
+        return { toArray: () => Promise.resolve([]) };
+      },
+    };
+
+    await migrateConversionPaidStatus(fakeCollection(rows), spyLifecycle, {
+      apply: false,
+    });
+
+    expect(seen).toHaveLength(1);
+    const filter = seen[0];
+    expect(JSON.stringify(filter)).not.toContain('conversion_identity');
+    expect(filter.to_status).toBe('approved');
+    expect(filter.quarantined).toEqual({ $ne: true });
+    expect(filter.$or).toEqual([
+      {
+        source: 'involve',
+        provider_account: 'default',
+        provider_conversion_id: 'k',
+      },
+    ]);
+  });
+
+  /**
+   * A transition row is also written for quarantined outcomes, so its mere
+   * presence is not proof the sweep succeeded. Only a non-quarantined
+   * transition INTO the canonical approved state counts.
+   */
+  it('given only a quarantined transition > then the row is not treated as swept', async () => {
+    const rows: Row[] = [
+      { _id: 'q', conversion_id: 'q', conversion_status: 'paid' },
+    ];
+    const report = await migrateConversionPaidStatus(
+      fakeCollection(rows),
+      fakeLifecycle([
+        {
+          source: 'involve',
+          provider_account: 'default',
+          provider_conversion_id: 'q',
+          to_status: 'approved',
+          quarantined: true,
+        },
+      ]),
+      { apply: true },
+    );
+
+    expect(rows[0].conversion_status).toBe('paid');
+    expect(report.skipped_missing_lifecycle).toEqual(['q']);
+    expect(report.modified).toBe(0);
+  });
+
+  /** A transition that did not land on approved is not a successful sweep. */
+  it('given only a non-approved transition > then the row is not treated as swept', async () => {
+    const rows: Row[] = [
+      { _id: 'p', conversion_id: 'p', conversion_status: 'paid' },
+    ];
+    const report = await migrateConversionPaidStatus(
+      fakeCollection(rows),
+      fakeLifecycle([
+        {
+          source: 'involve',
+          provider_account: 'default',
+          provider_conversion_id: 'p',
+          to_status: 'pending',
+        },
+      ]),
+      { apply: true },
+    );
+
+    expect(rows[0].conversion_status).toBe('paid');
+    expect(report.skipped_missing_lifecycle).toEqual(['p']);
+  });
+
   it('given a row with no derivable provider identity > then it is skipped, not rewritten', async () => {
     // No conversion_id and no provider_conversion_id: it can never have been
     // journaled, so it must not be canonicalised.
     const rows: Row[] = [{ _id: 'nameless', conversion_status: 'paid' }];
     const report = await migrateConversionPaidStatus(
       fakeCollection(rows),
-      fakeLifecycle(),
+      fakeLifecycle(journaledFor(rows)),
       { apply: true },
     );
 
@@ -386,7 +526,7 @@ describe('migrateConversionPaidStatus', () => {
     ];
     const report = await migrateConversionPaidStatus(
       fakeCollection(rows),
-      fakeLifecycle(),
+      fakeLifecycle(journaledFor(rows)),
       {
         apply: true,
       },

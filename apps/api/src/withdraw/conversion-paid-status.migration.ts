@@ -2,7 +2,10 @@ import {
   approvedConversionStatusMongoMatch,
   CANONICAL_APPROVED_CONVERSION_STATUS,
 } from 'src/common/conversion-status';
-import { canonicalConversionIdentity } from 'src/quest-task-engine/conversion-provider-identity';
+import {
+  canonicalConversionAddress,
+  type CanonicalConversionAddress,
+} from 'src/quest-task-engine/conversion-provider-identity';
 
 /**
  * Backfill: fold every NON-CANONICAL spelling of the approved state into the
@@ -95,13 +98,48 @@ export type PaidStatusMigrationCollection = {
   ): Promise<{ modifiedCount: number }>;
 };
 
-/** `quest_conversion_transitions` — the journal the lifecycle sweep writes. */
+/**
+ * `quest_conversion_transitions` — the journal the lifecycle sweep writes.
+ *
+ * Rows are addressed by the persisted TUPLE (`source`, `provider_account`,
+ * `provider_conversion_id`), which is also the unique index. There is no
+ * `conversion_identity` field on this collection — that lives on
+ * `quest_task_conversion_state`, a different collection.
+ */
 export type PaidStatusLifecycleCollection = {
   find(
     filter: Record<string, unknown>,
     options?: Record<string, unknown>,
-  ): { toArray(): Promise<Array<{ conversion_identity?: unknown }>> };
+  ): {
+    toArray(): Promise<
+      Array<{
+        source?: unknown;
+        provider_account?: unknown;
+        provider_conversion_id?: unknown;
+      }>
+    >;
+  };
 };
+
+/**
+ * Join key for a transition tuple. NUL-separated because the parts are free
+ * text: a space or colon could appear inside a provider_conversion_id and make
+ * two distinct tuples collide into one key.
+ */
+function addressKey(address: {
+  source: string;
+  provider_account: string;
+  provider_conversion_id: string;
+}): string {
+  return [
+    address.source,
+    address.provider_account,
+    address.provider_conversion_id,
+  ].join('\u0000');
+}
+
+/** Mongo `$or` is bounded per query; keep each round trip sane. */
+const LIFECYCLE_LOOKUP_CHUNK = 500;
 
 /** One row this run rewrote, with the value it held beforehand. */
 export type ConversionPaidStatusPreimage = {
@@ -209,32 +247,63 @@ export async function migrateConversionPaidStatus(
     .toArray();
 
   // Machine-verified lifecycle receipt. `changeConversionPaid()` reports every
-  // ATTEMPTED row as modified and the endpoint discards its result, so its
-  // success cannot be taken on trust — `upsertConversion` has non-throwing
-  // failure outcomes (quarantined / duplicate / stale / null). Ask the journal
-  // directly which of these rows actually landed a transition.
-  const identityByRow = new Map<number, string>();
+  // ATTEMPTED row as modified, so its success cannot be taken on trust —
+  // `upsertConversion` has non-throwing failure outcomes (quarantined /
+  // duplicate / stale / null). Ask the journal directly which of these rows
+  // actually landed an approved transition.
+  //
+  // Addressed by the PERSISTED TUPLE. quest_conversion_transitions has no
+  // `conversion_identity` field (that is on quest_task_conversion_state), and
+  // querying one would silently match nothing, marking every candidate as
+  // unjournaled and making the backfill permanently inapplicable.
+  const addressByRow = new Map<number, string>();
+  const wanted = new Map<string, CanonicalConversionAddress>();
   candidates.forEach((row, index) => {
     try {
-      identityByRow.set(index, canonicalConversionIdentity(row));
+      const address = canonicalConversionAddress(row);
+      const key = addressKey(address);
+      addressByRow.set(index, key);
+      wanted.set(key, address);
     } catch {
       // No derivable provider identity — it can never have been journaled.
     }
   });
 
   const journaled = new Set<string>();
-  const wantedIdentities = [...new Set(identityByRow.values())];
-  if (wantedIdentities.length > 0) {
+  const addresses = [...wanted.values()];
+  for (let i = 0; i < addresses.length; i += LIFECYCLE_LOOKUP_CHUNK) {
+    const chunk = addresses.slice(i, i + LIFECYCLE_LOOKUP_CHUNK);
     const rows = await lifecycleTransitions
       .find(
-        { conversion_identity: { $in: wantedIdentities } },
-        { projection: { conversion_identity: 1 } },
+        {
+          $or: chunk.map((address) => ({
+            source: address.source,
+            provider_account: address.provider_account,
+            provider_conversion_id: address.provider_conversion_id,
+          })),
+          // A transition row exists for quarantined outcomes too, so its mere
+          // presence is not proof the sweep succeeded. Require a genuine,
+          // non-quarantined transition INTO the canonical approved state.
+          to_status: CANONICAL_APPROVED_CONVERSION_STATUS,
+          quarantined: { $ne: true },
+        },
+        {
+          projection: {
+            source: 1,
+            provider_account: 1,
+            provider_conversion_id: 1,
+          },
+        },
       )
       .toArray();
     for (const row of rows) {
-      if (typeof row.conversion_identity === 'string') {
-        journaled.add(row.conversion_identity);
-      }
+      journaled.add(
+        addressKey({
+          source: String(row.source ?? ''),
+          provider_account: String(row.provider_account ?? ''),
+          provider_conversion_id: String(row.provider_conversion_id ?? ''),
+        }),
+      );
     }
   }
 
@@ -243,8 +312,8 @@ export async function migrateConversionPaidStatus(
   const skippedMissingLifecycle: string[] = [];
 
   for (const [index, row] of candidates.entries()) {
-    const identity = identityByRow.get(index);
-    if (identity === undefined || !journaled.has(identity)) {
+    const key = addressByRow.get(index);
+    if (key === undefined || !journaled.has(key)) {
       skippedMissingLifecycle.push(String(row._id));
       continue;
     }
