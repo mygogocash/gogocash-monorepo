@@ -18,12 +18,19 @@ describe("legal reacceptance gate operations", () => {
     expect(source).toContain('nextState === "active"');
   });
 
-  it("offers logout with authoritative session, query, identity, and route cleanup", () => {
-    expect(source).toContain("clearMobileAppSession");
-    expect(source).toContain("didClearAuthoritativeMobileSession");
-    expect(source).toContain("queryClient.clear()");
-    expect(source).toContain("resetObservabilityIdentity()");
-    expect(source).toContain('router.replace("/login"');
-    expect(source).toContain("Log out");
+  it("keeps the app mounted and presents a non-modal dismissible notice", () => {
+    expect(source).toContain("{children}");
+    expect(source).toContain('pointerEvents: "box-none"');
+    expect(source).toContain('testID="legal-reacceptance-notice"');
+    expect(source).toContain("Not now");
+    expect(source).not.toContain("accessibilityViewIsModal");
+    expect(source).not.toContain("CustomerRouteState");
+  });
+
+  it("retains exact-revision acceptance and server-side error observability", () => {
+    expect(source).toContain("canAcceptTermsRevision");
+    expect(source).toContain("acceptCurrentTerms");
+    expect(source).toContain('step: "acceptance-status"');
+    expect(source).toContain('step: "record-acceptance"');
   });
 });
