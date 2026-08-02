@@ -1,5 +1,35 @@
 import { BadRequestException } from '@nestjs/common';
-import { assertSafeTrackingLink } from './safe-tracking-link';
+import {
+  assertSafeTrackingLink,
+  safeTrackingUrlOrNull,
+} from './safe-tracking-link';
+
+/**
+ * Soft-null twin of `assertSafeTrackingLink`. Affiliate commercial sync and
+ * coupon destination filters call this so a bad partner URL is dropped from
+ * the patch instead of failing the whole sync — but only when the same
+ * protocol / credentials / private-host rules reject it.
+ */
+describe('safeTrackingUrlOrNull', () => {
+  it('given a safe https url > returns the trimmed value', () => {
+    expect(
+      safeTrackingUrlOrNull('  https://invol.co/aff_m?offer_id=1  '),
+    ).toBe('https://invol.co/aff_m?offer_id=1');
+  });
+
+  it.each([
+    ['non-string', 77],
+    ['empty string', ''],
+    ['whitespace', '   '],
+    ['relative path', '/relative/path'],
+    ['javascript scheme', 'javascript:alert(1)'],
+    ['embedded credentials', 'https://user:pw@invol.co/aff_m'],
+    ['private host', 'https://10.1.2.3/track'],
+    ['loopback host', 'https://localhost/track'],
+  ])('given %s > returns null instead of throwing', (_name, value) => {
+    expect(safeTrackingUrlOrNull(value)).toBeNull();
+  });
+});
 
 describe('assertSafeTrackingLink', () => {
   it('given an https url > returns the trimmed value', () => {

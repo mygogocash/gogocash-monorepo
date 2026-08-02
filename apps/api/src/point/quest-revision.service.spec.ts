@@ -94,6 +94,8 @@ describe('QuestRevisionService', () => {
       banner_th: 'https://cdn.example/banner-th.png',
       sub_banner_en: 'https://cdn.example/sub-en.png',
       sub_banner_th: 'https://cdn.example/sub-th.png',
+      sub_banner_right_en: 'https://cdn.example/sub-right-en.png',
+      sub_banner_right_th: 'https://cdn.example/sub-right-th.png',
       banner_assets: {},
       rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
       tasks: [],
@@ -194,6 +196,14 @@ describe('QuestRevisionService', () => {
         revision_number: 1,
         publication_status: 'draft',
         reward_model: 'task_v2',
+        // Right sub-banner slots (#1310) must clone with the left/hero slots —
+        // a missed key uploads and stores fine but never reaches the next draft.
+        banner_en: source.banner_en,
+        banner_th: source.banner_th,
+        sub_banner_en: source.sub_banner_en,
+        sub_banner_th: source.sub_banner_th,
+        sub_banner_right_en: source.sub_banner_right_en,
+        sub_banner_right_th: source.sub_banner_right_th,
         tasks: [
           expect.objectContaining({
             task_type: 'brand_purchase',
