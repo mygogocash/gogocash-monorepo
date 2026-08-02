@@ -11,7 +11,7 @@ import {
 import { Model, Types, type PipelineStage } from 'mongoose';
 import { PostHog } from 'posthog-node';
 
-import { STORED_APPROVED_CONVERSION_STATUSES } from 'src/common/conversion-status';
+import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { createPostHogClient } from './create-posthog-client';
@@ -211,7 +211,7 @@ export class PersonProfileSyncService {
           // rejected rows must never inflate the "approved" aggregates below.
           // Matches every stored spelling: rows written before the ingest fold
           // still carry `paid`, which means the same thing as `approved`.
-          conversion_status: { $in: [...STORED_APPROVED_CONVERSION_STATUSES] },
+          conversion_status: approvedConversionStatusMongoMatch(),
         },
       },
       {

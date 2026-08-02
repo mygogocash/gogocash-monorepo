@@ -52,14 +52,19 @@ describe('buildUserConversionScopeFilter (P1-COLLSCAN)', () => {
     expect(JSON.stringify(filter)).not.toContain('$regex');
   });
 
-  it('buildApprovedUserConversionsFilter > given a user id > then adds approved status', () => {
-    expect(buildApprovedUserConversionsFilter(HEX24)).toEqual({
-      conversion_status: { $in: ['approved', 'paid'] },
+  const matchesStatus = (status: string): boolean =>
+    buildApprovedUserConversionsFilter(HEX24).conversion_status.$in.some(
+      (pattern) => pattern.test(status),
+    );
+
+  it('buildApprovedUserConversionsFilter > given a user id > then scopes by user and approved status', () => {
+    expect(buildApprovedUserConversionsFilter(HEX24)).toMatchObject({
       $or: [
         { user_id: new Types.ObjectId(HEX24) },
         { aff_sub1: affSub1ForUserId(HEX24) },
       ],
     });
+    expect(matchesStatus('approved')).toBe(true);
   });
 
   /**
@@ -68,17 +73,24 @@ describe('buildUserConversionScopeFilter (P1-COLLSCAN)', () => {
    * earned, so the withdrawable-balance predicate must accept both spellings.
    */
   it('buildApprovedUserConversionsFilter > given a legacy paid row > then it is not excluded from the balance', () => {
-    const filter = buildApprovedUserConversionsFilter(HEX24);
-    const matched = filter.conversion_status.$in;
+    expect(matchesStatus('paid')).toBe(true);
+  });
 
-    expect(matched).toContain('paid');
-    expect(matched).toContain('approved');
+  /**
+   * Regression: `listCheckWithdrawNew` and the mobile wallet mapper lowercase
+   * before comparing, so a row stored as 'Paid' is DISPLAYED as approved
+   * cashback. A case-sensitive gate would exclude that same row from the
+   * withdrawable balance — the wallet would show money the member cannot draw.
+   * The backfill migration matches /^paid$/i, so the expand phase must accept
+   * every variant the migration promises to fix.
+   */
+  it('buildApprovedUserConversionsFilter > given mixed-case legacy rows > then they still count toward the balance', () => {
+    for (const spelling of ['Paid', 'PAID', 'pAiD', 'Approved', 'APPROVED']) {
+      expect(matchesStatus(spelling)).toBe(true);
+    }
   });
 
   it('buildApprovedUserConversionsFilter > then never matches a rejected or quarantined row', () => {
-    const matched = buildApprovedUserConversionsFilter(HEX24).conversion_status
-      .$in as string[];
-
     for (const excluded of [
       'rejected',
       'pending',
@@ -86,8 +98,21 @@ describe('buildUserConversionScopeFilter (P1-COLLSCAN)', () => {
       'declined',
       'cancelled',
       'reversed',
+      '',
     ]) {
-      expect(matched).not.toContain(excluded);
+      expect(matchesStatus(excluded)).toBe(false);
+    }
+  });
+
+  /** Anchored: never substring-match a longer status that merely contains one. */
+  it('buildApprovedUserConversionsFilter > then does not substring-match a longer status', () => {
+    for (const near of [
+      'unapproved',
+      'approved_pending',
+      'prepaid',
+      'paid_x',
+    ]) {
+      expect(matchesStatus(near)).toBe(false);
     }
   });
 });

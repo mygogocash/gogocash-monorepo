@@ -2752,10 +2752,21 @@ describe('PointService', () => {
         expect.objectContaining({
           // Both stored spellings — legacy rows carry `paid`, which means the
           // same as `approved`, and quest rank must agree with the balance.
-          conversion_status: { $in: ['approved', 'paid'] },
           user_id: { $exists: true, $ne: null },
         }),
       );
+      // Both stored spellings, case-insensitively — quest rank must agree with
+      // the withdrawable balance, which uses the same matcher.
+      const statusPatterns = matchStage.conversion_status.$in as RegExp[];
+      for (const included of ['approved', 'paid', 'Paid', 'APPROVED']) {
+        expect(statusPatterns.some((p) => p.test(included))).toBe(true);
+      }
+      for (const excluded of ['pending', 'rejected', 'quarantined']) {
+        expect(statusPatterns.some((p) => p.test(excluded))).toBe(false);
+      }
+      // P1-COLLSCAN: the USER scope must never use $regex (that forced a
+      // collection scan on every balance check). Status patterns are RegExp
+      // objects, which JSON.stringify elides — this still guards the scope.
       expect(JSON.stringify(matchStage)).not.toContain('$regex');
     });
 

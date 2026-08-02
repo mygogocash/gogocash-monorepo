@@ -1,6 +1,6 @@
 import { Types } from 'mongoose';
 
-import { STORED_APPROVED_CONVERSION_STATUSES } from 'src/common/conversion-status';
+import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 
 /**
  * P1-COLLSCAN helper: extract the 24-hex Mongo ObjectId a conversion's legacy
@@ -75,7 +75,7 @@ export function buildApprovedUserConversionsFilter(
   userId: string | Types.ObjectId,
 ) {
   return {
-    conversion_status: { $in: [...STORED_APPROVED_CONVERSION_STATUSES] },
+    conversion_status: approvedConversionStatusMongoMatch(),
     ...buildUserConversionScopeFilter(userId),
   };
 }

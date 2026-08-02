@@ -1,4 +1,5 @@
 import {
+  approvedConversionStatusMongoMatch,
   CANONICAL_APPROVED_CONVERSION_STATUS,
   canonicalConversionStatus,
   foldPaidToApproved,
@@ -59,5 +60,45 @@ describe('canonicalConversionStatus', () => {
 
   it('given quarantined > then preserves the app-owned sentinel', () => {
     expect(canonicalConversionStatus('quarantined')).toBe('quarantined');
+  });
+});
+
+describe('approvedConversionStatusMongoMatch', () => {
+  const matches = (status: string): boolean =>
+    approvedConversionStatusMongoMatch().$in.some((p) => p.test(status));
+
+  it('given either stored spelling > then matches', () => {
+    expect(matches('approved')).toBe(true);
+    expect(matches('paid')).toBe(true);
+  });
+
+  /**
+   * The JS-side read paths lowercase before comparing, so a 'Paid' row is shown
+   * as approved cashback. The Mongo gate must agree or the wallet displays money
+   * the withdrawable balance excludes.
+   */
+  it('given mixed case > then still matches', () => {
+    for (const s of ['Paid', 'PAID', 'pAiD', 'Approved', 'APPROVED']) {
+      expect(matches(s)).toBe(true);
+    }
+  });
+
+  it('given a non-approved status > then never matches', () => {
+    for (const s of ['pending', 'rejected', 'quarantined', 'declined', '']) {
+      expect(matches(s)).toBe(false);
+    }
+  });
+
+  it('given a status that merely contains one > then does not substring-match', () => {
+    for (const s of ['unapproved', 'prepaid', 'approved_pending']) {
+      expect(matches(s)).toBe(false);
+    }
+  });
+
+  it('given repeated calls > then returns a fresh object (mongoose mutates filters)', () => {
+    const a = approvedConversionStatusMongoMatch();
+    const b = approvedConversionStatusMongoMatch();
+    expect(a).not.toBe(b);
+    expect(a.$in).not.toBe(b.$in);
   });
 });

@@ -4,8 +4,8 @@ import { Model, Types } from 'mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import {
+  approvedConversionStatusMongoMatch,
   canonicalConversionStatus,
-  STORED_APPROVED_CONVERSION_STATUSES,
 } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import {
@@ -223,7 +223,7 @@ export class TransactionsService {
       const canonical = canonicalConversionStatus(status);
       filter.conversion_status =
         canonical === 'approved'
-          ? { $in: [...STORED_APPROVED_CONVERSION_STATUSES] }
+          ? approvedConversionStatusMongoMatch()
           : status;
     }
 

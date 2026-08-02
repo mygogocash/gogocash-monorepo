@@ -41,6 +41,33 @@ export const STORED_APPROVED_CONVERSION_STATUSES = [
 ] as const;
 
 /**
+ * Mongo predicate matching every stored spelling of approved, CASE-INSENSITIVELY.
+ *
+ * Case matters here: the read paths that canonicalise in JS (`listCheckWithdrawNew`,
+ * the mobile wallet mapper) lowercase before comparing, so a row stored as `'Paid'`
+ * is reported to the member as approved cashback. A case-SENSITIVE `$in` would
+ * exclude that same row from the withdrawable-balance gate — the wallet would show
+ * money the member cannot draw. The backfill migration also matches `/^paid$/i`,
+ * so the expand phase has to accept the same variants it promises to fix.
+ *
+ * Returns a fresh object per call: Mongoose mutates filter objects in place.
+ *
+ * Anchored (`^…$`) so this never substring-matches a longer status.
+ *
+ * TODO(paid-unify): collapse to an exact `'approved'` match once the backfill
+ * migration reports a zero residual count.
+ */
+export function approvedConversionStatusMongoMatch(): {
+  $in: RegExp[];
+} {
+  return {
+    $in: STORED_APPROVED_CONVERSION_STATUSES.map(
+      (spelling) => new RegExp(`^${spelling}$`, 'i'),
+    ),
+  };
+}
+
+/**
  * Read-path canonicaliser for a status already stored in Mongo.
  *
  * Unlike the write-path normalizers (`normalizeConversionStatus` in

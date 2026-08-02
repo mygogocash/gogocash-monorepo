@@ -36,7 +36,7 @@ import {
 } from './dto/create-quest.dto';
 import { SocialReward } from './schemas/social-reward.schema';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { STORED_APPROVED_CONVERSION_STATUSES } from 'src/common/conversion-status';
+import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { requireObjectId } from 'src/common/mongo-query';
 import { deriveQuestStatus, withDerivedQuestStatus } from './quest-status';
 import { createHash } from 'node:crypto';
@@ -572,7 +572,7 @@ export class PointService {
       // Mirrors buildApprovedUserConversionsFilter: match every stored spelling
       // of approved so quest rank agrees with the withdrawable balance.
       filter = {
-        conversion_status: { $in: [...STORED_APPROVED_CONVERSION_STATUSES] },
+        conversion_status: approvedConversionStatusMongoMatch(),
         user_id: { $exists: true, $ne: null },
       };
     }
