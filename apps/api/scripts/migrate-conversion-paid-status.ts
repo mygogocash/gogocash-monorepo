@@ -1,30 +1,37 @@
+/**
+ * Backfill every non-canonical spelling of the approved state — `paid`, `Paid`,
+ * `PAID`, `Approved`, `APPROVED`, padded variants — to the canonical
+ * `'approved'`. Scope is derived from the same matcher the read paths use, so a
+ * row the balance counts as approved today cannot be left behind for the
+ * contract phase to strand.
+ *
+ * This rewrites `conversion_status`, which drives withdrawable balances, quest
+ * ranks and purchase-point awards. It is a money-path write, so it carries the
+ * repo's strictest runner gates rather than the lighter index-migration ones.
+ *
+ * Run:
+ *   npm run migrate:conversion-paid-status:dry
+ *   npm run migrate:conversion-paid-status -- \
+ *     --apply \
+ *     --confirm-audit-reviewed \
+ *     --confirm-target=<hosts>/<database>
+ *
+ * Dry run is the default and never writes.
+ *
+ * Record the printed `affected_ids` — it is the rollback set. Rolling back means
+ * restoring each id's prior value; a blind reverse update would flip
+ * genuinely-approved rows. Prior values are not all `paid` (mixed-case and
+ * padded `Approved` rows are folded too), so capture them first if an exact
+ * revert matters.
+ *
+ * The contract-phase gate is `residual_non_canonical: 0` on production.
+ */
+import 'dotenv/config';
 import { MongoClient } from 'mongodb';
 import {
   migrateConversionPaidStatus,
   type PaidStatusMigrationCollection,
 } from '../src/withdraw/conversion-paid-status.migration';
-
-/**
- * Backfill every non-canonical spelling of the approved state — `paid`, `Paid`,
- * `PAID`, `Approved`, `APPROVED`, … — to the canonical `'approved'`. Scope is
- * derived from the same matcher the read paths use, so a row the balance counts
- * as approved today cannot be left behind for contraction to strand.
- *
- * Dry-run by default; `--apply` writes and additionally requires
- * `--confirm-database=<name>`.
- *
- *   Dry run: MONGO_URI=... npm run migrate:conversion-paid-status:dry
- *   Apply:   MONGO_URI=... npm run migrate:conversion-paid-status -- \
- *              --apply --confirm-database=<db>
- *
- * Record the printed `affected_ids` — it is the rollback set. Rolling back
- * means restoring each id's prior value; a blind reverse update would flip
- * genuinely-approved rows. Note the prior values are not all `paid` (mixed-case
- * `Approved` rows are folded too), so capture them first if an exact revert
- * matters.
- *
- * The contract-phase gate is `residual_non_canonical: 0` on production.
- */
 
 function argument(name: string): string | undefined {
   const prefix = `--${name}=`;
@@ -33,18 +40,61 @@ function argument(name: string): string | undefined {
     ?.slice(prefix.length);
 }
 
+/**
+ * Host(s) + database from the URI, with any credentials stripped so the target
+ * can be echoed and confirmed without leaking a password.
+ *
+ * The database is returned as null when the URI omits it: `client.db()` would
+ * then silently fall back to MongoDB's `test` default, and a confirmation value
+ * naming that default would "pass" while pointing somewhere unintended.
+ */
+function sanitizedMongoTarget(uri: string): {
+  hosts: string;
+  database: string | null;
+} {
+  const match = /^mongodb(?:\+srv)?:\/\/([^/?]+)(?:\/([^?]*))?(?:\?.*)?$/i.exec(
+    uri.trim(),
+  );
+  if (!match) throw new Error('MONGO_URI is not a valid MongoDB URI.');
+  const hosts = match[1].slice(match[1].lastIndexOf('@') + 1).toLowerCase();
+  const database = match[2] ? decodeURIComponent(match[2]).trim() : '';
+  return { hosts, database: database || null };
+}
+
 async function main() {
   const uri = process.env.MONGO_URI;
   if (!uri) throw new Error('MONGO_URI is required.');
+
   const apply = process.argv.includes('--apply');
+  const configuredTarget = sanitizedMongoTarget(uri);
+
+  if (apply && !configuredTarget.database) {
+    throw new Error(
+      'Apply requires MONGO_URI to include an explicit database name; an implicit MongoDB default is not safe.',
+    );
+  }
+  if (apply && !process.argv.includes('--confirm-audit-reviewed')) {
+    throw new Error(
+      'Apply requires a reviewed dry run and --confirm-audit-reviewed.',
+    );
+  }
+  // Host-qualified on purpose: a bare database name is satisfied by any cluster
+  // that happens to use it, so staging and production would confirm identically.
+  const expectedTarget = `${configuredTarget.hosts}/${configuredTarget.database ?? 'test'}`;
+  if (apply && argument('confirm-target') !== expectedTarget) {
+    throw new Error(`Apply requires --confirm-target=${expectedTarget}.`);
+  }
 
   const client = new MongoClient(uri);
   await client.connect();
   try {
     const database = client.db();
-    if (apply && argument('confirm-database') !== database.databaseName) {
+    if (
+      configuredTarget.database &&
+      configuredTarget.database !== database.databaseName
+    ) {
       throw new Error(
-        `Apply requires --confirm-database=${database.databaseName}.`,
+        'Connected database does not match the explicit MONGO_URI database.',
       );
     }
     const report = await migrateConversionPaidStatus(
@@ -55,10 +105,7 @@ async function main() {
     );
     console.log(
       JSON.stringify(
-        {
-          database: database.databaseName,
-          ...report,
-        },
+        { target: expectedTarget, database: database.databaseName, ...report },
         null,
         2,
       ),
@@ -68,7 +115,7 @@ async function main() {
   }
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
+void main().catch((error) => {
+  console.error(error instanceof Error ? error.message : String(error));
+  process.exitCode = 1;
 });
