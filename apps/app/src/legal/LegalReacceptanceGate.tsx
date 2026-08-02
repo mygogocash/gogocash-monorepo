@@ -23,6 +23,7 @@ import {
   type LegalAcceptanceApi,
   type TermsAcceptanceStatus,
 } from "./legalAcceptance";
+import { subscribeLegalAcceptanceRecheck } from "./legalAcceptanceRecheck";
 import { useRuntimeLegalDocument } from "./useRuntimeLegalDocument";
 
 type GateState =
@@ -68,9 +69,17 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
     const subscription = AppState.addEventListener("change", (nextState) => {
       if (nextState === "active") retry();
     });
+    // #1359 — the 60s poll and the AppState hook are both guesses about when a
+    // new Terms revision landed; the API knows for certain and says so with a
+    // 428. Subscribing turns that answer into an immediate re-check, so the
+    // notice appears on the refusal that prompted it rather than up to a minute
+    // later. Matters most on Expo web, where the AppState transition above does
+    // not fire the way it does on native and the poll is the only recovery.
+    const unsubscribeRecheck = subscribeLegalAcceptanceRecheck(retry);
     return () => {
       clearInterval(interval);
       subscription.remove();
+      unsubscribeRecheck();
     };
   }, [backendAcceptanceEnabled, isAuthed, retry]);
 

@@ -11,6 +11,7 @@ import {
   type MobileSessionIdentity,
   type MobileSessionStore,
 } from "@mobile/auth/session";
+import { requestLegalAcceptanceRecheck } from "@mobile/legal/legalAcceptanceRecheck";
 
 export class ApiError extends Error {
   constructor(
@@ -461,6 +462,21 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
             ? !(await invalidateAuthenticatedSession(token))
             : false;
 
+        // #1359 — TermsAcceptanceGuard answers 428 TERMS_REACCEPTANCE_REQUIRED
+        // on every guarded endpoint, but LegalReacceptanceGate only learns of a
+        // new Terms version from a 60s poll (and an AppState hook that does not
+        // fire on Expo web). Inside that window the API refuses a member the
+        // gate still believes is current, and each caller invented its own dead
+        // end: Shop Detail showed a wall no retry clears, GoGoLink silently
+        // dropped to an untracked link and cost the member their cashback.
+        //
+        // Handled here for the same reason the 401 above is: it is a fact about
+        // the session, not about one endpoint, so one place covers every caller.
+        // Requires a token — an unauthenticated 428 has no member to gate.
+        if (response.status === 428 && token) {
+          requestLegalAcceptanceRecheck();
+        }
+
         emitApiRequestFailed({
           endpointGroup,
           latencyMs,
@@ -574,6 +590,21 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
           response.status === 401 && token
             ? !(await invalidateAuthenticatedSession(token))
             : false;
+
+        // #1359 — TermsAcceptanceGuard answers 428 TERMS_REACCEPTANCE_REQUIRED
+        // on every guarded endpoint, but LegalReacceptanceGate only learns of a
+        // new Terms version from a 60s poll (and an AppState hook that does not
+        // fire on Expo web). Inside that window the API refuses a member the
+        // gate still believes is current, and each caller invented its own dead
+        // end: Shop Detail showed a wall no retry clears, GoGoLink silently
+        // dropped to an untracked link and cost the member their cashback.
+        //
+        // Handled here for the same reason the 401 above is: it is a fact about
+        // the session, not about one endpoint, so one place covers every caller.
+        // Requires a token — an unauthenticated 428 has no member to gate.
+        if (response.status === 428 && token) {
+          requestLegalAcceptanceRecheck();
+        }
 
         emitApiRequestFailed({
           endpointGroup,

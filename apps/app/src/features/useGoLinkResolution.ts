@@ -254,6 +254,7 @@ export async function openGoLinkTracked(
   }
 
   const fallback = buildGoLinkTrackingUrl(offer.tracking_link ?? "", pastedUrl);
+  let blockedOnTerms = false;
   const minted = await mintUserTrackingLink({
     apiUrl,
     deeplink: pastedUrl,
@@ -261,6 +262,27 @@ export async function openGoLinkTracked(
     offerId: offer.offer_id,
     requestIdentity,
     onFallback: (reason) => {
+      // #1359 — `fallback` is the SHARED partner link: `appendUserAffSub` only
+      // runs on the Xtra path above, so this URL carries no member identity and
+      // opening it credits GoGoCash as publisher and the member nothing.
+      //
+      // A 428 must not take that path. The shared client fires the gate
+      // re-check on this same status, but that re-render is async React state
+      // while this navigation is immediate, so stopping here is what actually
+      // keeps the member in the app to accept.
+      //
+      // Every other reason still opens the fallback. That is pre-existing
+      // behaviour, reported through the typed `affiliate_link_failed` event
+      // below rather than error tracking (the D9 telemetry design — see
+      // affiliate-clickout-analytics.test.ts, which asserts this path raises no
+      // handled exception). It is NOT disclosed to the member the way Shop
+      // Detail discloses it ("Continue without cashback"), because
+      // `openGoLinkTracked` returns void and has no failure surface to
+      // disclose through. Tracked separately; needs a UI decision, not a
+      // silent behaviour change here.
+      if (reason === "terms_required") {
+        blockedOnTerms = true;
+      }
       trackAffiliateLinkFailed(null, {
         brandId,
         failureStage: "mint",
@@ -268,6 +290,7 @@ export async function openGoLinkTracked(
       });
     },
   });
+  if (!minted && blockedOnTerms) return;
   const target = minted ? buildGoLinkTrackingUrl(minted, pastedUrl) : fallback;
   const safeTarget = safeHttpUrl(target);
   if (!safeTarget) {
