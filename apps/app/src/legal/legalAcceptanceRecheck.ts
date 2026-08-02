@@ -40,7 +40,37 @@ export function subscribeLegalAcceptanceRecheck(
  * skip its neighbours, and isolates throws: this is the remedy path, so one
  * faulty subscriber must not be able to restore the dead end it removes.
  */
+let guardedRejection = false;
+
+/**
+ * Whether a guarded request has been refused for re-acceptance this session.
+ *
+ * The gate's allowlist (`isLegalReacceptanceAllowedPath`) is all-or-nothing: on
+ * /wallet, /withdraw, /missing-orders and /profile it steps aside entirely so a
+ * member is never trapped away from the legal documents, account deletion, or
+ * their own balance while re-acceptance is pending. That policy is right, and
+ * this does not change it.
+ *
+ * What it does distinguish is *browsing* one of those paths from having tried
+ * to do something there that the API refused. The first should stay unblocked;
+ * the second means the member is stuck on a remedy they cannot see. A 428 is
+ * exactly that second signal, so the gate can use this to render the Terms even
+ * on an allowlisted path — but only after an attempt was actually refused.
+ */
+export function sawGuardedTermsRejection(): boolean {
+  return guardedRejection;
+}
+
+/**
+ * Clear the latch — call once acceptance succeeds, so a later visit to an
+ * allowlisted path is browsing again rather than a permanently-latched block.
+ */
+export function resetGuardedTermsRejection(): void {
+  guardedRejection = false;
+}
+
 export function requestLegalAcceptanceRecheck(): void {
+  guardedRejection = true;
   for (const listener of [...listeners]) {
     try {
       listener();

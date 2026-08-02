@@ -32,7 +32,11 @@ import {
   type LegalAcceptanceApi,
   type TermsAcceptanceStatus,
 } from "./legalAcceptance";
-import { subscribeLegalAcceptanceRecheck } from "./legalAcceptanceRecheck";
+import {
+  resetGuardedTermsRejection,
+  sawGuardedTermsRejection,
+  subscribeLegalAcceptanceRecheck,
+} from "./legalAcceptanceRecheck";
 import { useRuntimeLegalDocument } from "./useRuntimeLegalDocument";
 
 type GateState =
@@ -141,10 +145,19 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
     };
   }, [backendAcceptanceEnabled, generation, isAuthed, sessionIdentity]);
 
+  // The allowlist keeps legal documents, account deletion, and the member's own
+  // money reachable while re-acceptance is pending — nobody gets trapped or
+  // locked out of their balance. That stands.
+  //
+  // #1359 follow-up: it also hid the requirement. A member who tapped a guarded
+  // action on /withdraw got a 428, the client re-checked, the gate agreed
+  // acceptance was required — and then rendered nothing, because the path was
+  // allowlisted. The remedy existed and was invisible. Browsing an allowlisted
+  // path still bypasses; having had a guarded request actually refused does not.
   if (
     !isAuthed ||
     !backendAcceptanceEnabled ||
-    isLegalReacceptanceAllowedPath(pathname)
+    (isLegalReacceptanceAllowedPath(pathname) && !sawGuardedTermsRejection())
   )
     return <>{children}</>;
   if (state.kind === "loading") {
@@ -182,7 +195,13 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
           contentSha256: current.contentSha256,
           version: current.version,
         })
-          .then((status) => setState({ kind: "ready", status }))
+          .then((status) => {
+            // Clear the guarded-rejection latch: the refusal that set it is
+            // resolved, so an allowlisted path goes back to being browsable
+            // rather than staying latched shut for the rest of the session.
+            resetGuardedTermsRejection();
+            setState({ kind: "ready", status });
+          })
           .catch(() => setState({ kind: "error" }))
           .finally(() => setAccepting(false));
       }}
