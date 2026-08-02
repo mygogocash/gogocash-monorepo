@@ -5,8 +5,12 @@ import {
 } from '../src/withdraw/conversion-paid-status.migration';
 
 /**
- * Backfill legacy `conversion_status: 'paid'` rows to the canonical
- * `'approved'`. Dry-run by default; `--apply` writes and additionally requires
+ * Backfill every non-canonical spelling of the approved state — `paid`, `Paid`,
+ * `PAID`, `Approved`, `APPROVED`, … — to the canonical `'approved'`. Scope is
+ * derived from the same matcher the read paths use, so a row the balance counts
+ * as approved today cannot be left behind for contraction to strand.
+ *
+ * Dry-run by default; `--apply` writes and additionally requires
  * `--confirm-database=<name>`.
  *
  *   Dry run: MONGO_URI=... npm run migrate:conversion-paid-status:dry
@@ -14,10 +18,12 @@ import {
  *              --apply --confirm-database=<db>
  *
  * Record the printed `affected_ids` — it is the rollback set. Rolling back
- * means re-setting `conversion_status: 'paid'` on exactly those ids; a blind
- * reverse update would flip genuinely-approved rows.
+ * means restoring each id's prior value; a blind reverse update would flip
+ * genuinely-approved rows. Note the prior values are not all `paid` (mixed-case
+ * `Approved` rows are folded too), so capture them first if an exact revert
+ * matters.
  *
- * The Phase-3 contract gate is `residual_paid: 0` on production.
+ * The contract-phase gate is `residual_non_canonical: 0` on production.
  */
 
 function argument(name: string): string | undefined {

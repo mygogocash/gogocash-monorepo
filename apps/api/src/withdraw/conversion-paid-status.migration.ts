@@ -1,30 +1,53 @@
+import {
+  approvedConversionStatusMongoMatch,
+  CANONICAL_APPROVED_CONVERSION_STATUS,
+} from 'src/common/conversion-status';
+
 /**
- * Backfill: fold legacy `conversion_status: 'paid'` rows into the single
- * canonical `'approved'` state.
+ * Backfill: fold every NON-CANONICAL spelling of the approved state into the
+ * single canonical `'approved'`.
  *
  * Ingest has folded `paid -> approved` since the network normalizers landed, so
  * only rows written BEFORE that still carry `paid`. They mean exactly the same
  * thing — the merchant confirmed the sale — but every money-path predicate that
- * matches `'approved'` had to be widened to `$in: ['approved','paid']` to see
- * them. This migration removes the reason for that widening.
+ * matches `'approved'` had to be widened to see them. This migration removes
+ * the reason for that widening.
  *
  * Sequencing (per the repo's expand -> backfill -> contract rule):
- *   1. EXPAND   — read paths accept both spellings (already shipped).
+ *   1. EXPAND   — read paths accept every spelling (already shipped).
  *   2. BACKFILL — this migration.
- *   3. CONTRACT — only once `residual_paid` reads 0, drop `'paid'` from
- *      STORED_APPROVED_CONVERSION_STATUSES and its call sites.
+ *   3. CONTRACT — only once `residual_non_canonical` reads 0, narrow the read
+ *      paths to an exact `'approved'` match.
  *
- * Match is case-insensitive on purpose: dashboard.service.ts defensively
- * `$toLower`s the field, so mixed casing ('Paid', 'PAID') is not ruled out.
+ * Scope is derived from `approvedConversionStatusMongoMatch()` — the exact
+ * matcher the read paths use — minus the canonical literal. This is deliberate
+ * and load-bearing: the read matcher is case-insensitive, so it also counts
+ * `'Approved'` / `'APPROVED'` as approved money. A migration that folded only
+ * `paid` would leave those rows in place, they would pass a `paid`-only
+ * residual gate, and then CONTRACTING reads to an exact `'approved'` match
+ * would silently drop them out of withdrawable balances, profile aggregates
+ * and quest ranks. Deriving one from the other makes that drift impossible.
  *
- * Rollback: re-set `conversion_status: 'paid'` on exactly the `_id` set this
- * report records. A blind reverse update would flip genuinely-approved rows.
+ * Case-insensitivity is not hypothetical: dashboard.service.ts defensively
+ * `$toLower`s this field, so mixed casing is not ruled out in stored data.
+ *
+ * Rollback: restore the previous value on exactly the `_id` set this report
+ * records. A blind reverse update would flip genuinely-approved rows.
  */
 
-/** Case-insensitive, fully-anchored match for the legacy spelling. */
-const LEGACY_PAID_STATUS_FILTER = {
-  conversion_status: { $regex: '^paid$', $options: 'i' },
-} as const;
+/**
+ * Every row the read paths treat as approved but that is NOT stored in the
+ * canonical form — i.e. exactly the rows contraction would strand.
+ * Fresh object per call: mongoose mutates filter objects in place.
+ */
+function nonCanonicalApprovedFilter(): Record<string, unknown> {
+  return {
+    conversion_status: {
+      ...approvedConversionStatusMongoMatch(),
+      $ne: CANONICAL_APPROVED_CONVERSION_STATUS,
+    },
+  };
+}
 
 export type PaidStatusMigrationCollection = {
   countDocuments(filter: Record<string, unknown>): Promise<number>;
@@ -41,17 +64,21 @@ export type PaidStatusMigrationCollection = {
 export type ConversionPaidStatusMigrationReport = {
   /** Total conversions in the collection. */
   total: number;
-  /** Rows still stored as `paid` (any casing) when the run started. */
+  /**
+   * Rows the read paths count as approved but that are not stored canonically
+   * when the run started — `paid`, `Paid`, `PAID`, `Approved`, `APPROVED`, …
+   */
   needs_backfill: number;
   /** `_id`s that were (or would be) rewritten — the rollback set. */
   affected_ids: string[];
   /** Rows actually rewritten. Always 0 on a dry run. */
   modified: number;
   /**
-   * Rows still stored as `paid` AFTER the run. The Phase-3 contract gate:
-   * this must read 0 before any read path narrows back to `'approved'`.
+   * Non-canonical approved rows remaining AFTER the run. The contract-phase
+   * gate: this must read 0 before any read path narrows to an exact
+   * `'approved'` match, or those rows drop out of every balance.
    */
-  residual_paid: number;
+  residual_non_canonical: number;
   applied: boolean;
 };
 
@@ -66,28 +93,27 @@ export async function migrateConversionPaidStatus(
   const { apply } = options;
 
   const total = await collection.countDocuments({});
-  const needsBackfill = await collection.countDocuments({
-    ...LEGACY_PAID_STATUS_FILTER,
-  });
+  const needsBackfill = await collection.countDocuments(
+    nonCanonicalApprovedFilter(),
+  );
 
   // Capture the rollback set BEFORE writing — after the update these rows are
   // indistinguishable from rows that were always `approved`.
   const affected = await collection
-    .find({ ...LEGACY_PAID_STATUS_FILTER }, { projection: { _id: 1 } })
+    .find(nonCanonicalApprovedFilter(), { projection: { _id: 1 } })
     .toArray();
   const affectedIds = affected.map((doc) => String(doc._id));
 
   let modified = 0;
   if (apply && needsBackfill > 0) {
-    const result = await collection.updateMany(
-      { ...LEGACY_PAID_STATUS_FILTER },
-      { $set: { conversion_status: 'approved' } },
-    );
+    const result = await collection.updateMany(nonCanonicalApprovedFilter(), {
+      $set: { conversion_status: CANONICAL_APPROVED_CONVERSION_STATUS },
+    });
     modified = result.modifiedCount;
   }
 
-  const residualPaid = apply
-    ? await collection.countDocuments({ ...LEGACY_PAID_STATUS_FILTER })
+  const residualNonCanonical = apply
+    ? await collection.countDocuments(nonCanonicalApprovedFilter())
     : needsBackfill;
 
   return {
@@ -95,7 +121,7 @@ export async function migrateConversionPaidStatus(
     needs_backfill: needsBackfill,
     affected_ids: affectedIds,
     modified,
-    residual_paid: residualPaid,
+    residual_non_canonical: residualNonCanonical,
     applied: apply,
   };
 }

@@ -33,7 +33,7 @@ export function foldPaidToApproved(normalized: string): string {
  * collapses to `['approved']` and every call site contracts with it.
  *
  * TODO(paid-unify): drop 'paid' after conversion-paid-status.migration reports
- * `db.conversions.countDocuments({ conversion_status: /^paid$/i }) === 0`.
+ * `residual_non_canonical: 0` on production.
  */
 export const STORED_APPROVED_CONVERSION_STATUSES = [
   'approved',
@@ -55,7 +55,9 @@ export const STORED_APPROVED_CONVERSION_STATUSES = [
  * Anchored (`^…$`) so this never substring-matches a longer status.
  *
  * TODO(paid-unify): collapse to an exact `'approved'` match once the backfill
- * migration reports a zero residual count.
+ * migration reports `residual_non_canonical: 0`. The migration derives its own
+ * scope from THIS matcher, so widening it here automatically widens the
+ * backfill — they cannot drift apart.
  */
 export function approvedConversionStatusMongoMatch(): {
   $in: RegExp[];
