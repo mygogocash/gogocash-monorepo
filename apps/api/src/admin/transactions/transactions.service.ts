@@ -4,7 +4,7 @@ import { Model, Types } from 'mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import {
-  approvedConversionStatusMongoMatch,
+  anomalousApprovedConversionStatusMongoMatch,
   canonicalConversionStatus,
 } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
@@ -223,7 +223,12 @@ export class TransactionsService {
       const canonical = canonicalConversionStatus(status);
       filter.conversion_status =
         canonical === 'approved'
-          ? approvedConversionStatusMongoMatch()
+          ? // Tolerant: mapConversion() canonicalises for display, so an
+            // anomalous 'Approved' / '  PAID  ' row shows as Approved in the
+            // unfiltered list and CSV. An exact filter would then remove the
+            // very row the page just showed. Paginated operator endpoint, not
+            // an unscoped high-volume read, so the regex is affordable here.
+            anomalousApprovedConversionStatusMongoMatch()
           : status;
     }
 
