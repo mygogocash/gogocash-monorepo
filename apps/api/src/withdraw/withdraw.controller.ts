@@ -118,8 +118,6 @@ export class WithdrawController {
   listCheckWithdraw(@Req() req: Request) {
     const user = req['user'] as any;
     const id = user?.sub;
-    // return this.withdrawService.listCheckWithdraw(id);
-
     return this.withdrawService.listCheckWithdrawNew(id);
   }
 
