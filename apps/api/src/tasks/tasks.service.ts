@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Model, QueryFilter, Types } from 'mongoose';
@@ -40,6 +40,9 @@ import {
   approvedConversionStatusMongoMatch,
   CANONICAL_APPROVED_CONVERSION_STATUS,
 } from 'src/common/conversion-status';
+import { canonicalConversionAddress } from 'src/quest-task-engine/conversion-provider-identity';
+import { QuestConversionTransition } from 'src/quest-task-engine/schemas/quest-conversion-transition.schema';
+import { QuestTaskTransactionService } from 'src/quest-task-engine/quest-task-transaction.service';
 
 @Injectable()
 export class TasksService {
@@ -56,6 +59,9 @@ export class TasksService {
     private readonly pointService: PointService,
     private readonly notifications: NotificationService,
     private readonly analytics: AnalyticsService,
+    @InjectModel(QuestConversionTransition.name)
+    private questConversionTransitionModel: Model<QuestConversionTransition>,
+    private readonly questTaskTransactions: QuestTaskTransactionService,
   ) {}
 
   private buildReferralBonusHook() {
@@ -96,50 +102,98 @@ export class TasksService {
   }
 
   async changeConversionPaid() {
+    // REFUSE if the durable journal is not active. With the task-v2 fence
+    // absent and the flag off, ConversionLifecycleService.ingest() takes its
+    // legacy branch and rewrites the row to `approved` WITHOUT writing a
+    // transition or outbox event. The row then leaves both this sweep's filter
+    // and the backfill's non-canonical filter, so residual reads zero and the
+    // quest lifecycle event is lost silently and permanently.
+    if (!(await this.questTaskTransactions.durableJournalRequired())) {
+      throw new ServiceUnavailableException(
+        'Quest task-v2 durable journal is not active; sweeping conversion statuses now would ' +
+          'canonicalise rows through the legacy path without journaling a transition, losing ' +
+          'their quest lifecycle event permanently. Prepare the canonical fence first.',
+      );
+    }
+
     // Same scope as the backfill migration: every stored spelling of approved
-    // that is NOT already canonical. An exact 'paid' match would leave 'Paid',
-    // 'PAID' and '  PAID  ' rows behind while reporting success — an operator
-    // could then narrow reads to exact 'approved' and drop them from balances.
-    // The `$ne` is load-bearing: without it this would re-ingest every
-    // already-canonical row through the authoritative lifecycle.
-    const conversions = await this.conversionModel
-      .find({
-        conversion_status: {
-          ...approvedConversionStatusMongoMatch(),
-          $ne: CANONICAL_APPROVED_CONVERSION_STATUS,
+    // that is NOT already canonical. The `$ne` is load-bearing: without it this
+    // would re-ingest every already-canonical row through the lifecycle.
+    const candidates = await this.conversionModel
+      .find(
+        {
+          conversion_status: {
+            ...approvedConversionStatusMongoMatch(),
+            $ne: CANONICAL_APPROVED_CONVERSION_STATUS,
+          },
         },
-      })
+        { _id: 1 },
+      )
       .lean();
+
     const upserted: string[] = [];
     const notUpserted: string[] = [];
-    for (const conversion of conversions) {
-      const sourcePayload = {
-        ...(conversion as unknown as Record<string, unknown>),
-      };
+    const skippedChangedUnderfoot: string[] = [];
+
+    for (const candidate of candidates) {
+      // Re-read immediately before writing, and only proceed while the row is
+      // STILL non-canonical. The previous shape snapshotted every row up front
+      // and then replayed a stale payload with `authoritative: true`, so a
+      // postback that reversed a row to `rejected` mid-sweep was forced back to
+      // `approved` — making deliberately reversed cashback withdrawable again.
+      const fresh = (await this.conversionModel
+        .findOne({
+          _id: candidate._id,
+          conversion_status: {
+            ...approvedConversionStatusMongoMatch(),
+            $ne: CANONICAL_APPROVED_CONVERSION_STATUS,
+          },
+        })
+        .lean()) as unknown as Record<string, unknown> | null;
+      if (!fresh) {
+        skippedChangedUnderfoot.push(String(candidate._id));
+        continue;
+      }
+
+      const sourcePayload = { ...fresh };
       delete sourcePayload._id;
       delete sourcePayload.__v;
       delete sourcePayload.createdAt;
       delete sourcePayload.updatedAt;
-      const result = await this.conversionIngestService.upsertConversion(
+      await this.conversionIngestService.upsertConversion(
         { ...sourcePayload, conversion_status: 'approved' },
         { adapter: 'admin', authoritative: true },
       );
-      // upsertConversion fails NON-THROWINGLY (quarantined / duplicate / stale
-      // all return null), so counting attempts would report success for rows
-      // that were never journaled. The backfill migration keys off the real
-      // transition journal, so this receipt must describe what actually landed.
-      if (result) {
-        upserted.push(String(conversion._id));
+
+      // upsertConversion returns a TRUTHY payload even for quarantined,
+      // duplicate and stale outcomes, so its return value proves nothing. Ask
+      // the journal whether a non-quarantined approved transition now exists —
+      // the same evidence the backfill migration requires before it will touch
+      // the row.
+      const address = canonicalConversionAddress(fresh);
+      const journaled = await this.questConversionTransitionModel
+        .exists({
+          source: address.source,
+          provider_account: address.provider_account,
+          provider_conversion_id: address.provider_conversion_id,
+          to_status: CANONICAL_APPROVED_CONVERSION_STATUS,
+          quarantined: { $ne: true },
+        })
+        .exec();
+      if (journaled) {
+        upserted.push(String(candidate._id));
       } else {
-        notUpserted.push(String(conversion._id));
+        notUpserted.push(String(candidate._id));
       }
     }
+
     return {
       acknowledged: true,
-      scanned: conversions.length,
-      matchedCount: conversions.length,
+      scanned: candidates.length,
+      matchedCount: candidates.length,
       modifiedCount: upserted.length,
       not_upserted: notUpserted,
+      skipped_changed_underfoot: skippedChangedUnderfoot,
     };
   }
 

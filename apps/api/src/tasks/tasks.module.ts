@@ -3,6 +3,11 @@ import { JwtModule } from '@nestjs/jwt';
 import { TasksService } from './tasks.service';
 import { TasksController } from './tasks.controller';
 import { InvolveModule } from 'src/involve/involve.module';
+import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
+import {
+  QuestConversionTransition,
+  QuestConversionTransitionSchema,
+} from 'src/quest-task-engine/schemas/quest-conversion-transition.schema';
 import { AffiliateModule } from 'src/affiliate/affiliate.module';
 import { CacheModule } from '@nestjs/cache-manager';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -71,6 +76,8 @@ import {
 @Module({
   imports: [
     CacheModule.register(),
+    // TasksService asserts durableJournalRequired() before sweeping statuses.
+    QuestTaskEngineModule,
     PointModule,
     // InvolveModule stays: JobService (a provider here) uses InvolveService for
     // conversion pulls. AffiliateModule adds the seam the update-offers route
@@ -97,6 +104,10 @@ import {
       { name: User.name, schema: UserSchema },
       { name: Category.name, schema: CategorySchema },
       { name: Conversion.name, schema: ConversionSchema },
+      {
+        name: QuestConversionTransition.name,
+        schema: QuestConversionTransitionSchema,
+      },
       { name: FeeRate.name, schema: FeeRateSchema },
       { name: Quest.name, schema: QuestSchema },
       { name: SocialReward.name, schema: SocialRewardSchema },

@@ -13,6 +13,8 @@ import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { NotificationService } from 'src/notification/notification.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { PointService } from 'src/point/point.service';
+import { QuestConversionTransition } from 'src/quest-task-engine/schemas/quest-conversion-transition.schema';
+import { QuestTaskTransactionService } from 'src/quest-task-engine/quest-task-transaction.service';
 import {
   legacyQuestPayoutConfigChecksum,
   legacyRewardManifestHash,
@@ -65,6 +67,8 @@ interface Mocks {
     addPointsToUser: jest.Mock;
   };
   notifications: { dispatch: jest.Mock };
+  questConversionTransitionModel: { exists: jest.Mock };
+  questTaskTransactions: { durableJournalRequired: jest.Mock };
   constructedPoints: Array<{ data: Record<string, unknown>; save: jest.Mock }>;
 }
 
@@ -159,6 +163,16 @@ async function buildService(): Promise<{
   const analytics = {
     capture: jest.fn().mockResolvedValue(undefined),
   };
+  // Truthy exists() = a non-quarantined approved transition was journaled.
+  const questConversionTransitionModel = {
+    exists: jest
+      .fn()
+      .mockReturnValue({ exec: jest.fn().mockResolvedValue({ _id: 't1' }) }),
+  };
+  // The sweep refuses to run unless the durable journal is active.
+  const questTaskTransactions = {
+    durableJournalRequired: jest.fn().mockResolvedValue(true),
+  };
 
   const moduleRef: TestingModule = await Test.createTestingModule({
     providers: [
@@ -184,6 +198,14 @@ async function buildService(): Promise<{
       { provide: PointService, useValue: pointService },
       { provide: NotificationService, useValue: notifications },
       { provide: AnalyticsService, useValue: analytics },
+      {
+        provide: getModelToken(QuestConversionTransition.name),
+        useValue: questConversionTransitionModel,
+      },
+      {
+        provide: QuestTaskTransactionService,
+        useValue: questTaskTransactions,
+      },
     ],
   }).compile();
 
@@ -199,6 +221,8 @@ async function buildService(): Promise<{
       conversionIngestService,
       pointService,
       notifications,
+      questConversionTransitionModel,
+      questTaskTransactions,
       constructedPoints: constructed,
     },
   };
@@ -242,6 +266,12 @@ describe('TasksService', () => {
       mocks.conversionModel.find.mockReturnValueOnce({
         lean: jest.fn().mockResolvedValue(conversions),
       });
+      // Each row is re-read immediately before its write.
+      for (const conversion of conversions) {
+        mocks.conversionModel.findOne.mockReturnValueOnce({
+          lean: jest.fn().mockResolvedValue(conversion),
+        });
+      }
 
       await expect(service.changeConversionPaid()).resolves.toEqual({
         acknowledged: true,
@@ -249,6 +279,7 @@ describe('TasksService', () => {
         matchedCount: 2,
         modifiedCount: 2,
         not_upserted: [],
+        skipped_changed_underfoot: [],
       });
     });
 
@@ -271,9 +302,19 @@ describe('TasksService', () => {
       mocks.conversionModel.find.mockReturnValueOnce({
         lean: jest.fn().mockResolvedValue(conversions),
       });
-      mocks.conversionIngestService.upsertConversion
-        .mockResolvedValueOnce({ conversion_id: 11 })
-        .mockResolvedValueOnce(null);
+      for (const conversion of conversions) {
+        mocks.conversionModel.findOne.mockReturnValueOnce({
+          lean: jest.fn().mockResolvedValue(conversion),
+        });
+      }
+      // upsertConversion returns a TRUTHY payload even when the outcome was
+      // quarantined/duplicate/stale, so the receipt is derived from the JOURNAL:
+      // the second row has no approved transition.
+      mocks.questConversionTransitionModel.exists
+        .mockReturnValueOnce({
+          exec: jest.fn().mockResolvedValue({ _id: 't' }),
+        })
+        .mockReturnValueOnce({ exec: jest.fn().mockResolvedValue(null) });
 
       await expect(service.changeConversionPaid()).resolves.toEqual({
         acknowledged: true,
@@ -281,6 +322,7 @@ describe('TasksService', () => {
         matchedCount: 2,
         modifiedCount: 1,
         not_upserted: ['quarantined-row'],
+        skipped_changed_underfoot: [],
       });
 
       // Same scope as the backfill migration: every stored spelling of approved
@@ -313,6 +355,59 @@ describe('TasksService', () => {
         { adapter: 'admin', authoritative: true },
       );
       expect(mocks.conversionModel.updateMany).not.toHaveBeenCalled();
+    });
+
+    /**
+     * With the task-v2 fence absent and the flag off, ConversionLifecycleService
+     * takes its LEGACY branch and rewrites the row to `approved` without writing
+     * a transition. The row then leaves both this sweep's filter and the
+     * backfill's non-canonical filter, so residual reads zero while the quest
+     * lifecycle event is lost silently and permanently.
+     */
+    it('given the durable journal is not active > then it refuses to sweep', async () => {
+      const { service, mocks } = await buildService();
+      mocks.questTaskTransactions.durableJournalRequired.mockResolvedValue(
+        false,
+      );
+
+      await expect(service.changeConversionPaid()).rejects.toThrow(
+        /durable journal is not active/i,
+      );
+      expect(mocks.conversionModel.find).not.toHaveBeenCalled();
+      expect(
+        mocks.conversionIngestService.upsertConversion,
+      ).not.toHaveBeenCalled();
+    });
+
+    /**
+     * A postback can reverse a row to `rejected` mid-sweep. Replaying the
+     * snapshot payload with `authoritative: true` would force it back to
+     * `approved` and make deliberately reversed cashback withdrawable again, so
+     * each row is re-read and skipped when it is no longer non-canonical.
+     */
+    it('given a row reversed mid-sweep > then it is skipped, not forced back to approved', async () => {
+      const { service, mocks } = await buildService();
+      const conversions = [
+        { _id: 'stable', conversion_id: 21, conversion_status: 'paid' },
+        { _id: 'reversed', conversion_id: 22, conversion_status: 'paid' },
+      ];
+      mocks.conversionModel.find.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(conversions),
+      });
+      mocks.conversionModel.findOne
+        .mockReturnValueOnce({
+          lean: jest.fn().mockResolvedValue(conversions[0]),
+        })
+        // Re-read finds nothing: the row is no longer non-canonical approved.
+        .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue(null) });
+
+      const result = await service.changeConversionPaid();
+
+      expect(result.modifiedCount).toBe(1);
+      expect(result.skipped_changed_underfoot).toEqual(['reversed']);
+      expect(
+        mocks.conversionIngestService.upsertConversion,
+      ).toHaveBeenCalledTimes(1);
     });
 
     it('does not directly mutate source rows when there are no paid conversions', async () => {
