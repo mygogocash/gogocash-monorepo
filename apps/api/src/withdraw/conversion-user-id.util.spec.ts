@@ -52,19 +52,46 @@ describe('buildUserConversionScopeFilter (P1-COLLSCAN)', () => {
     expect(JSON.stringify(filter)).not.toContain('$regex');
   });
 
-  const matchesStatus = (status: string): boolean =>
-    buildApprovedUserConversionsFilter(HEX24).conversion_status.$in.some(
-      (pattern) => pattern.test(status),
-    );
+  const branches = () =>
+    buildApprovedUserConversionsFilter(HEX24).$or as Array<
+      Record<string, unknown>
+    >;
 
-  it('buildApprovedUserConversionsFilter > given a user id > then scopes by user and approved status', () => {
-    expect(buildApprovedUserConversionsFilter(HEX24)).toMatchObject({
-      $or: [
-        { user_id: new Types.ObjectId(HEX24) },
-        { aff_sub1: affSub1ForUserId(HEX24) },
-      ],
+  const userBranch = () =>
+    branches().find((b) => b.user_id !== undefined) as {
+      conversion_status: { $in: RegExp[] };
+    };
+  const affSubBranch = () =>
+    branches().find((b) => b.aff_sub1 !== undefined) as {
+      conversion_status: { $in: string[] };
+    };
+
+  const matchesStatus = (status: string): boolean =>
+    userBranch().conversion_status.$in.some((pattern) => pattern.test(status));
+
+  it('buildApprovedUserConversionsFilter > given a user id > then scopes each branch on its own', () => {
+    expect(branches()).toHaveLength(2);
+    expect(userBranch()).toMatchObject({ user_id: new Types.ObjectId(HEX24) });
+    expect(affSubBranch()).toMatchObject({
+      aff_sub1: affSub1ForUserId(HEX24),
     });
     expect(matchesStatus('approved')).toBe(true);
+  });
+
+  /**
+   * Status lives INSIDE each branch. With it beside the `$or`, Mongo needed
+   * every branch indexed to build an index-union plan — and aff_sub1 has none —
+   * so the balance check degraded to a collection scan.
+   */
+  it('buildApprovedUserConversionsFilter > then no branch carries a bare top-level status', () => {
+    const filter = buildApprovedUserConversionsFilter(HEX24) as Record<
+      string,
+      unknown
+    >;
+    expect(filter.conversion_status).toBeUndefined();
+    for (const branch of branches()) {
+      expect(branch.conversion_status).toBeDefined();
+    }
   });
 
   /**
@@ -77,25 +104,24 @@ describe('buildUserConversionScopeFilter (P1-COLLSCAN)', () => {
   });
 
   /**
-   * Regression: `listCheckWithdrawNew` and the mobile wallet mapper lowercase
-   * before comparing, so a row stored as 'Paid' is DISPLAYED as approved
-   * cashback. A case-sensitive gate would exclude that same row from the
-   * withdrawable balance — the wallet would show money the member cannot draw.
-   * The backfill migration matches /^paid$/i, so the expand phase must accept
-   * every variant the migration promises to fix.
+   * Tolerant on the user_id branch only. listCheckWithdrawNew and the wallet
+   * mapper canonicalise in JS, so a 'Paid' row is displayed as settled cashback;
+   * an exact gate there would make that money visible but not withdrawable.
+   * Affordable because the branch seeks on the indexed user_id prefix.
    */
-  /**
-   * Tolerant HERE specifically. listCheckWithdrawNew and the wallet mapper
-   * canonicalise in JS, so a 'Paid' row is displayed as settled cashback; an
-   * exact gate would make that money visible but not withdrawable until the
-   * backfill runs. Affordable because this predicate is always user-scoped —
-   * `user_id` is the index prefix, so the regex only filters that member's rows.
-   * Unscoped reads keep the exact, indexable matcher.
-   */
-  it('buildApprovedUserConversionsFilter > given mixed-case or padded rows > then they still count toward the balance', () => {
+  it('buildApprovedUserConversionsFilter > given mixed-case or padded rows > then the user branch still counts them', () => {
     for (const spelling of ['Paid', 'PAID', 'pAiD', '  paid  ', 'Approved']) {
       expect(matchesStatus(spelling)).toBe(true);
     }
+  });
+
+  /**
+   * The aff_sub1 branch keeps EXACT statuses: that field is unindexed, so a
+   * case-insensitive regex would be unseekable on both fields and take the plan
+   * back to a scan.
+   */
+  it('buildApprovedUserConversionsFilter > then the unindexed aff_sub1 branch stays exact and indexable', () => {
+    expect(affSubBranch().conversion_status.$in).toEqual(['approved', 'paid']);
   });
 
   it('buildApprovedUserConversionsFilter > then never matches a rejected or quarantined row', () => {
@@ -109,6 +135,7 @@ describe('buildUserConversionScopeFilter (P1-COLLSCAN)', () => {
       '',
     ]) {
       expect(matchesStatus(excluded)).toBe(false);
+      expect(affSubBranch().conversion_status.$in).not.toContain(excluded);
     }
   });
 
