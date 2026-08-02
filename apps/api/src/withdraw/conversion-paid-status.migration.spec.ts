@@ -22,6 +22,7 @@ type TransitionDoc = {
   source: string;
   provider_account: string;
   provider_conversion_id: string;
+  transition_version: number;
   to_status: string;
   quarantined?: boolean;
 };
@@ -32,18 +33,17 @@ function fakeLifecycle(docs: TransitionDoc[]): PaidStatusLifecycleCollection {
       toArray: () => {
         const clauses =
           (filter.$or as Array<Record<string, string>> | undefined) ?? [];
-        const wantedStatus = filter.to_status;
+        // The real query filters on the TUPLE only; the migration resolves the
+        // latest transition per tuple itself, so the double must not pre-filter
+        // on to_status or it would hide exactly the stale-history case.
         return Promise.resolve(
-          docs.filter(
-            (doc) =>
-              doc.to_status === wantedStatus &&
-              doc.quarantined !== true &&
-              clauses.some(
-                (clause) =>
-                  clause.source === doc.source &&
-                  clause.provider_account === doc.provider_account &&
-                  clause.provider_conversion_id === doc.provider_conversion_id,
-              ),
+          docs.filter((doc) =>
+            clauses.some(
+              (clause) =>
+                clause.source === doc.source &&
+                clause.provider_account === doc.provider_account &&
+                clause.provider_conversion_id === doc.provider_conversion_id,
+            ),
           ),
         );
       },
@@ -59,6 +59,7 @@ function journaledFor(rows: Row[]): TransitionDoc[] {
       source: row.source ?? 'involve',
       provider_account: 'default',
       provider_conversion_id: String(row.conversion_id),
+      transition_version: 1,
       to_status: 'approved',
     }));
 }
@@ -392,6 +393,7 @@ describe('migrateConversionPaidStatus', () => {
           source: 'involve',
           provider_account: 'default',
           provider_conversion_id: 'journaled',
+          transition_version: 1,
           to_status: 'approved',
         },
       ]),
@@ -444,8 +446,6 @@ describe('migrateConversionPaidStatus', () => {
     expect(seen).toHaveLength(1);
     const filter = seen[0];
     expect(JSON.stringify(filter)).not.toContain('conversion_identity');
-    expect(filter.to_status).toBe('approved');
-    expect(filter.quarantined).toEqual({ $ne: true });
     expect(filter.$or).toEqual([
       {
         source: 'involve',
@@ -471,6 +471,7 @@ describe('migrateConversionPaidStatus', () => {
           source: 'involve',
           provider_account: 'default',
           provider_conversion_id: 'q',
+          transition_version: 1,
           to_status: 'approved',
           quarantined: true,
         },
@@ -481,6 +482,72 @@ describe('migrateConversionPaidStatus', () => {
     expect(rows[0].conversion_status).toBe('paid');
     expect(report.skipped_missing_lifecycle).toEqual(['q']);
     expect(report.modified).toBe(0);
+  });
+
+  /**
+   * Historical existence is not proof. A row can have been approved, then
+   * reversed, and its re-sweep can then fail or quarantine. The stale approved
+   * transition is still on file, so an existence check would authorise
+   * canonicalising a row whose CURRENT lifecycle state is reversed — and the
+   * requalified transition and outbox event would never be produced.
+   */
+  it('given an approved transition superseded by a reversal > then the row is not treated as swept', async () => {
+    const rows: Row[] = [
+      { _id: 'rev', conversion_id: 'rev', conversion_status: 'paid' },
+    ];
+    const report = await migrateConversionPaidStatus(
+      fakeCollection(rows),
+      fakeLifecycle([
+        {
+          source: 'involve',
+          provider_account: 'default',
+          provider_conversion_id: 'rev',
+          transition_version: 1,
+          to_status: 'approved',
+        },
+        {
+          source: 'involve',
+          provider_account: 'default',
+          provider_conversion_id: 'rev',
+          transition_version: 2,
+          to_status: 'rejected',
+        },
+      ]),
+      { apply: true },
+    );
+
+    expect(rows[0].conversion_status).toBe('paid');
+    expect(report.skipped_missing_lifecycle).toEqual(['rev']);
+    expect(report.modified).toBe(0);
+  });
+
+  it('given a later approved transition after a reversal > then the row is swept', async () => {
+    const rows: Row[] = [
+      { _id: 'req', conversion_id: 'req', conversion_status: 'paid' },
+    ];
+    const report = await migrateConversionPaidStatus(
+      fakeCollection(rows),
+      fakeLifecycle([
+        {
+          source: 'involve',
+          provider_account: 'default',
+          provider_conversion_id: 'req',
+          transition_version: 2,
+          to_status: 'rejected',
+        },
+        {
+          source: 'involve',
+          provider_account: 'default',
+          provider_conversion_id: 'req',
+          transition_version: 3,
+          to_status: 'approved',
+        },
+      ]),
+      { apply: true },
+    );
+
+    expect(rows[0].conversion_status).toBe('approved');
+    expect(report.modified).toBe(1);
   });
 
   /** A transition that did not land on approved is not a successful sweep. */
@@ -495,6 +562,7 @@ describe('migrateConversionPaidStatus', () => {
           source: 'involve',
           provider_account: 'default',
           provider_conversion_id: 'p',
+          transition_version: 1,
           to_status: 'pending',
         },
       ]),

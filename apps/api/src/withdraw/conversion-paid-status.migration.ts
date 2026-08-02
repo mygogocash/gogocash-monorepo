@@ -116,6 +116,9 @@ export type PaidStatusLifecycleCollection = {
         source?: unknown;
         provider_account?: unknown;
         provider_conversion_id?: unknown;
+        transition_version?: unknown;
+        to_status?: unknown;
+        quarantined?: unknown;
       }>
     >;
   };
@@ -269,7 +272,16 @@ export async function migrateConversionPaidStatus(
     }
   });
 
-  const journaled = new Set<string>();
+  // Proof must be the LATEST transition for the tuple, not merely that an
+  // approved one exists somewhere in history. A row that was approved, then
+  // reversed, and whose re-sweep then failed or quarantined still has an old
+  // approved transition on file; matching that would authorise canonicalising a
+  // row whose current lifecycle state is reversed, and the requalified
+  // transition + outbox event would never be produced.
+  const latestByTuple = new Map<
+    string,
+    { version: number; approved: boolean }
+  >();
   const addresses = [...wanted.values()];
   for (let i = 0; i < addresses.length; i += LIFECYCLE_LOOKUP_CHUNK) {
     const chunk = addresses.slice(i, i + LIFECYCLE_LOOKUP_CHUNK);
@@ -281,30 +293,41 @@ export async function migrateConversionPaidStatus(
             provider_account: address.provider_account,
             provider_conversion_id: address.provider_conversion_id,
           })),
-          // A transition row exists for quarantined outcomes too, so its mere
-          // presence is not proof the sweep succeeded. Require a genuine,
-          // non-quarantined transition INTO the canonical approved state.
-          to_status: CANONICAL_APPROVED_CONVERSION_STATUS,
-          quarantined: { $ne: true },
         },
         {
           projection: {
             source: 1,
             provider_account: 1,
             provider_conversion_id: 1,
+            transition_version: 1,
+            to_status: 1,
+            quarantined: 1,
           },
         },
       )
       .toArray();
     for (const row of rows) {
-      journaled.add(
-        addressKey({
-          source: String(row.source ?? ''),
-          provider_account: String(row.provider_account ?? ''),
-          provider_conversion_id: String(row.provider_conversion_id ?? ''),
-        }),
-      );
+      const key = addressKey({
+        source: String(row.source ?? ''),
+        provider_account: String(row.provider_account ?? ''),
+        provider_conversion_id: String(row.provider_conversion_id ?? ''),
+      });
+      const version =
+        typeof row.transition_version === 'number' ? row.transition_version : 0;
+      const current = latestByTuple.get(key);
+      if (current !== undefined && current.version >= version) continue;
+      latestByTuple.set(key, {
+        version,
+        approved:
+          row.to_status === CANONICAL_APPROVED_CONVERSION_STATUS &&
+          row.quarantined !== true,
+      });
     }
+  }
+
+  const journaled = new Set<string>();
+  for (const [key, latest] of latestByTuple) {
+    if (latest.approved) journaled.add(key);
   }
 
   const affected: ConversionPaidStatusPreimage[] = [];
