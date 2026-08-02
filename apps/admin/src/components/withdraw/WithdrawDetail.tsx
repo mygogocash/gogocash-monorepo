@@ -66,6 +66,10 @@ import UserActiveBenefits from "@/components/withdraw/UserActiveBenefits";
 import { VerifiedPill } from "@/components/withdraw/VerifiedPill";
 import type { MyCashbackResponse } from "@/types/user";
 import toast from "react-hot-toast";
+import {
+  canonicalConversionStatus,
+  isApprovedConversionStatus,
+} from "@/lib/conversionStatus";
 
 const WithdrawDetailDataGrid = dynamic(
   () => import("./WithdrawDetailLazyGrids"),
@@ -361,7 +365,7 @@ const WithdrawDetail = () => {
         renderCell: (params) => {
           return (
             <span
-              className={`${params.value === "approved" ? "text-green-600" : params.value === "pending" ? "text-yellow-600" : "text-red-600"} `}
+              className={`${isApprovedConversionStatus(params.value) ? "text-green-600" : canonicalConversionStatus(params.value) === "pending" ? "text-yellow-600" : "text-red-600"} `}
             >
               {params.value}
             </span>

@@ -1,3 +1,4 @@
+import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { canonicalConversionIdentity } from '../quest-task-engine/conversion-provider-identity';
 import { resolveConversionUserId } from 'src/withdraw/conversion-user-id.util';
 
@@ -67,7 +68,10 @@ export async function reverseCompletedPurchaseConversion(
     now?: Date;
   },
 ) {
-  const status = String(conversion.conversion_status ?? '').toLowerCase();
+  // Canonical (trims as well as lowercases). Neither 'paid' nor 'approved' is
+  // reversible, so the paid->approved fold cannot change a branch here — this
+  // strictly adds .trim(), so a padded ' rejected ' is still clawed back.
+  const status = canonicalConversionStatus(conversion.conversion_status);
   if (!REVERSIBLE_STATUSES.has(status)) {
     throw new Error(
       `Purchase conversion status ${status || '(unset)'} is not reversible`,

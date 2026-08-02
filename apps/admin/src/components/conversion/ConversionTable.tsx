@@ -15,6 +15,7 @@ import client from "@/lib/axios/client";
 import { Modal } from "@/components/ui/modal";
 import NoData from "@/components/common/NoData";
 import { devError } from "@/lib/devConsole";
+import { canonicalConversionStatus } from "@/lib/conversionStatus";
 
 export default function ConversionTable() {
   const router = useRouter();
@@ -637,7 +638,12 @@ export default function ConversionTable() {
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <select
-                          value={list.conversion_status ?? ""}
+                          // Canonical so a legacy "paid"/"Paid" row preselects
+                          // the Approved option instead of rendering blank —
+                          // blank invites an admin to overwrite a settled status.
+                          value={canonicalConversionStatus(
+                            list.conversion_status,
+                          )}
                           onClick={(e) => e.stopPropagation()}
                           onMouseDown={(e) => e.stopPropagation()}
                           onChange={(e) =>

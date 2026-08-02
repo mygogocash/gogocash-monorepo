@@ -246,9 +246,25 @@ describe('TasksService', () => {
         modifiedCount: 2,
       });
 
-      expect(mocks.conversionModel.find).toHaveBeenCalledWith({
-        conversion_status: 'paid',
-      });
+      // Same scope as the backfill migration: every stored spelling of approved
+      // EXCEPT the canonical one. Matching only lowercase 'paid' would report
+      // success while leaving 'Paid' / '  PAID  ' rows behind for the contract
+      // phase to drop; omitting the $ne would re-ingest every already-canonical
+      // row through the authoritative lifecycle.
+      const filter = mocks.conversionModel.find.mock.calls[0][0] as {
+        conversion_status: { $in: RegExp[]; $ne: string };
+      };
+      expect(filter.conversion_status.$ne).toBe('approved');
+      for (const swept of ['paid', 'Paid', 'PAID', '  PAID  ']) {
+        expect(filter.conversion_status.$in.some((p) => p.test(swept))).toBe(
+          true,
+        );
+      }
+      for (const untouched of ['pending', 'rejected', 'quarantined']) {
+        expect(
+          filter.conversion_status.$in.some((p) => p.test(untouched)),
+        ).toBe(false);
+      }
       expect(
         mocks.conversionIngestService.upsertConversion,
       ).toHaveBeenCalledTimes(2);

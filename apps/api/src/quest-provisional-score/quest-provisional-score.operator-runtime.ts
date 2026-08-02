@@ -587,9 +587,18 @@ export function selectQuestScoreCanary<
         row.hasCurrentScoreState !== true &&
         row.hasLegacyPurchasePoint !== true,
     ),
+    // normalizeQuestConversionStatus deliberately does NOT fold paid->approved
+    // (both are separately eligible), so a window whose only approved-family
+    // rows are spelled 'paid' could not satisfy this canary class and the
+    // operator run would abort. Prefer an exact 'approved' row so selection —
+    // and therefore classification_hash — is byte-identical whenever one
+    // exists; fall back to 'paid' only when none does.
     ordered.find(
       (row) => !row.quarantineCode && row.normalizedStatus === 'approved',
-    ),
+    ) ??
+      ordered.find(
+        (row) => !row.quarantineCode && row.normalizedStatus === 'paid',
+      ),
     ordered.find(
       (row) =>
         row.normalizedStatus === 'rejected' && hasPriorActiveEvidence(row),

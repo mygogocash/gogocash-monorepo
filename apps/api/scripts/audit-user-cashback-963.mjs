@@ -11,7 +11,9 @@
 import { MongoClient, ObjectId } from 'mongodb';
 
 const USER_ID = (process.env.USER_ID || '695603b1e1e210338c1d2bd8').trim();
-const EMAIL = (process.env.EMAIL || 'benzakoong@gmail.com').trim().toLowerCase();
+const EMAIL = (process.env.EMAIL || 'benzakoong@gmail.com')
+  .trim()
+  .toLowerCase();
 const LABEL = process.env.LABEL || 'mongo';
 const SAMPLE_N = Number(process.env.SAMPLE_N || 8);
 
@@ -27,6 +29,22 @@ function redactUri(uri) {
 
 function affSub1(userId) {
   return `user_id:${userId}`;
+}
+
+// Mirror of approvedConversionStatusMongoMatch() in
+// apps/api/src/common/conversion-status.ts. Legacy rows may store 'paid',
+// mixed case, or surrounding whitespace; an exact 'approved' match would
+// understate this audit's totals and hide the very rows it exists to find.
+const APPROVED_STATUS_MATCH = {
+  $in: [/^\s*approved\s*$/i, /^\s*paid\s*$/i],
+};
+
+// Same fold the API applies on read: trim, lowercase, paid -> approved.
+function canonicalConversionStatus(value) {
+  const normalized = String(value ?? '')
+    .trim()
+    .toLowerCase();
+  return normalized === 'paid' ? 'approved' : normalized;
 }
 
 function exactScope(oid) {
@@ -97,7 +115,16 @@ async function auditUser(db, oid) {
     $or: [
       { user_id: resolvedOid },
       { aff_sub1: { $regex: resolvedId, $options: 'i' } },
-      ...(EMAIL ? [{ aff_sub1: { $regex: EMAIL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' } }] : []),
+      ...(EMAIL
+        ? [
+            {
+              aff_sub1: {
+                $regex: EMAIL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+                $options: 'i',
+              },
+            },
+          ]
+        : []),
     ],
   };
 
@@ -114,11 +141,16 @@ async function auditUser(db, oid) {
     conversions.countDocuments(exactFilter),
     conversions.countDocuments(looseFilter),
     conversions
-      .find({ ...exactFilter, conversion_status: 'approved' })
-      .project({ payout: 1, conversion_status: 1, offer_id: 1, conversion_id: 1 })
+      .find({ ...exactFilter, conversion_status: APPROVED_STATUS_MATCH })
+      .project({
+        payout: 1,
+        conversion_status: 1,
+        offer_id: 1,
+        conversion_id: 1,
+      })
       .toArray(),
     conversions
-      .find({ ...looseFilter, conversion_status: 'approved' })
+      .find({ ...looseFilter, conversion_status: APPROVED_STATUS_MATCH })
       .project({ payout: 1, conversion_status: 1 })
       .toArray(),
     conversions
@@ -137,14 +169,16 @@ async function auditUser(db, oid) {
         $and: [
           looseFilter,
           {
-            $nor: [
-              { user_id: resolvedOid },
-              { aff_sub1: affSub1(resolvedId) },
-            ],
+            $nor: [{ user_id: resolvedOid }, { aff_sub1: affSub1(resolvedId) }],
           },
         ],
       })
-      .project({ conversion_id: 1, conversion_status: 1, payout: 1, aff_sub1: 1 })
+      .project({
+        conversion_id: 1,
+        conversion_status: 1,
+        payout: 1,
+        aff_sub1: 1,
+      })
       .limit(20)
       .toArray(),
     withdrawals.countDocuments({
@@ -176,15 +210,20 @@ async function auditUser(db, oid) {
   if (linkedIds.length > 0) {
     mcbByLink = await mycashbacks
       .find({ _id: { $in: linkedIds } })
-      .project({ phoneNumber: 1, email: 1, balance: 1, availableBalance: 1, totalCashback: 1 })
+      .project({
+        phoneNumber: 1,
+        email: 1,
+        balance: 1,
+        availableBalance: 1,
+        totalCashback: 1,
+      })
       .toArray()
       .catch(() => []);
   }
 
-  const phoneCandidates = [
-    user?.verified_phone_e164,
-    user?.mobile,
-  ].filter((v) => typeof v === 'string' && v.trim());
+  const phoneCandidates = [user?.verified_phone_e164, user?.mobile].filter(
+    (v) => typeof v === 'string' && v.trim(),
+  );
 
   const contactOr = [];
   if (EMAIL) contactOr.push({ email: EMAIL }, { email: user?.email });
@@ -220,7 +259,7 @@ async function auditUser(db, oid) {
 
   const statusTotals = {};
   for (const row of exactAll) {
-    const st = row.conversion_status || 'unknown';
+    const st = canonicalConversionStatus(row.conversion_status) || 'unknown';
     statusTotals[st] = (statusTotals[st] || 0) + rowPayout(row);
   }
 
@@ -291,7 +330,7 @@ async function sampleOtherUsers(db) {
     .aggregate([
       {
         $match: {
-          conversion_status: 'approved',
+          conversion_status: APPROVED_STATUS_MATCH,
           aff_sub1: { $regex: '^user_id:[0-9a-fA-F]{24}$' },
         },
       },
@@ -314,22 +353,29 @@ async function sampleOtherUsers(db) {
     const oid = new ObjectId(hex);
     const exact = await conversions.countDocuments(exactScope(oid));
     const loose = await conversions.countDocuments({
-      $or: [
-        { user_id: oid },
-        { aff_sub1: { $regex: hex, $options: 'i' } },
-      ],
+      $or: [{ user_id: oid }, { aff_sub1: { $regex: hex, $options: 'i' } }],
     });
     const user = await users.findOne(
       { _id: oid },
-      { projection: { mycashback_linked_ids: 1, email: 1, mobile: 1, verified_phone_e164: 1 } },
+      {
+        projection: {
+          mycashback_linked_ids: 1,
+          email: 1,
+          mobile: 1,
+          verified_phone_e164: 1,
+        },
+      },
     );
     const linkedCount = Array.isArray(user?.mycashback_linked_ids)
       ? user.mycashback_linked_ids.length
       : 0;
     let mcbContactThb = 0;
     const contactOr = [];
-    if (user?.email) contactOr.push({ email: String(user.email).toLowerCase() });
-    for (const phone of [user?.verified_phone_e164, user?.mobile].filter(Boolean)) {
+    if (user?.email)
+      contactOr.push({ email: String(user.email).toLowerCase() });
+    for (const phone of [user?.verified_phone_e164, user?.mobile].filter(
+      Boolean,
+    )) {
       contactOr.push({ phoneNumber: phone });
     }
     if (contactOr.length > 0) {

@@ -17,6 +17,10 @@ import Button from "@/components/ui/button/Button";
 import { devError } from "@/lib/devConsole";
 import { validateOptionalAmount } from "@/lib/formValidation";
 import { isDirty } from "@/lib/isDirty";
+import {
+  canonicalConversionStatus,
+  isApprovedConversionStatus,
+} from "@/lib/conversionStatus";
 
 const STATUS_OPTIONS = [
   { value: "pending", label: "Pending" },
@@ -262,11 +266,15 @@ export default function CreatedConversionTable() {
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span
                           className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold capitalize ${
-                            list.conversion_status === "approved"
+                            isApprovedConversionStatus(list.conversion_status)
                               ? "bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-200"
-                              : list.conversion_status === "pending"
+                              : canonicalConversionStatus(
+                                    list.conversion_status,
+                                  ) === "pending"
                                 ? "bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-200"
-                                : list.conversion_status === "rejected"
+                                : canonicalConversionStatus(
+                                      list.conversion_status,
+                                    ) === "rejected"
                                   ? "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-200"
                                   : "bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200"
                           }`}

@@ -36,7 +36,10 @@ import {
   buildCashbackConfirmedNotifyHook,
   buildReferralBonusNotifyHook,
 } from 'src/notification/reward-notify.hooks';
-import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
+import {
+  approvedConversionStatusMongoMatch,
+  CANONICAL_APPROVED_CONVERSION_STATUS,
+} from 'src/common/conversion-status';
 
 @Injectable()
 export class TasksService {
@@ -93,8 +96,19 @@ export class TasksService {
   }
 
   async changeConversionPaid() {
+    // Same scope as the backfill migration: every stored spelling of approved
+    // that is NOT already canonical. An exact 'paid' match would leave 'Paid',
+    // 'PAID' and '  PAID  ' rows behind while reporting success — an operator
+    // could then narrow reads to exact 'approved' and drop them from balances.
+    // The `$ne` is load-bearing: without it this would re-ingest every
+    // already-canonical row through the authoritative lifecycle.
     const conversions = await this.conversionModel
-      .find({ conversion_status: 'paid' })
+      .find({
+        conversion_status: {
+          ...approvedConversionStatusMongoMatch(),
+          $ne: CANONICAL_APPROVED_CONVERSION_STATUS,
+        },
+      })
       .lean();
     for (const conversion of conversions) {
       const sourcePayload = {

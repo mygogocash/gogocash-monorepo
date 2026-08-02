@@ -54,8 +54,14 @@ export type ListCheckResponse = {
 };
 
 /** True when the payload looks like a /withdraw/list-check response. */
-export function isListCheckResponse(payload: unknown): payload is ListCheckResponse {
-  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+export function isListCheckResponse(
+  payload: unknown,
+): payload is ListCheckResponse {
+  if (
+    typeof payload !== "object" ||
+    payload === null ||
+    Array.isArray(payload)
+  ) {
     return false;
   }
   const p = payload as Record<string, unknown>;
@@ -96,7 +102,10 @@ function formatSigned(amount: number, sign: "+" | "-"): string {
   const abs = Number.isFinite(amount) ? Math.abs(amount) : 0;
   return (
     sign +
-    abs.toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 })
+    abs.toLocaleString("en-US", {
+      maximumFractionDigits: 2,
+      minimumFractionDigits: 2,
+    })
   );
 }
 
@@ -111,7 +120,10 @@ function dateLabel(ts: number): string {
 
 // Both conversions and withdrawals use the same status vocabulary.
 function mapStatus(raw: string): WalletTxStatus {
-  const s = raw.toLowerCase();
+  // Trim before comparing, mirroring the API canonicaliser: a padded legacy
+  // "  PAID  " would otherwise fall through to "pending" and a settled row
+  // would render as still-processing.
+  const s = raw.trim().toLowerCase();
   if (s === "approved" || s === "paid") return "success";
   if (s === "rejected" || s === "failed" || s === "cancelled") return "failed";
   return "pending";
@@ -226,14 +238,21 @@ export function resolveConversionIdentifiers(
   return identifiers;
 }
 
-export function resolveEarnInfo(conversion: Record<string, unknown>, status: WalletTxStatus): {
+export function resolveEarnInfo(
+  conversion: Record<string, unknown>,
+  status: WalletTxStatus,
+): {
   info: string;
   infoIsOrderId: boolean;
   infoIsStatusFallback: boolean;
 } {
   const productTitle = resolveConversionProductTitle(conversion);
   if (productTitle) {
-    return { info: productTitle, infoIsOrderId: false, infoIsStatusFallback: false };
+    return {
+      info: productTitle,
+      infoIsOrderId: false,
+      infoIsStatusFallback: false,
+    };
   }
   // When structured identifiers are present, leave `info` empty — the wallet
   // renders labeled copyable ID slots instead of stuffing IDs into prose (#1019).
@@ -241,7 +260,11 @@ export function resolveEarnInfo(conversion: Record<string, unknown>, status: Wal
   if (identifiers.length > 0) {
     return { info: "", infoIsOrderId: false, infoIsStatusFallback: false };
   }
-  return { info: EARN_INFO[status], infoIsOrderId: false, infoIsStatusFallback: true };
+  return {
+    info: EARN_INFO[status],
+    infoIsOrderId: false,
+    infoIsStatusFallback: true,
+  };
 }
 
 /** Render helper for the wallet info line — keeps Order ID label i18n-safe. */
@@ -324,8 +347,12 @@ function mapWithdraw(raw: unknown, i: number): WalletTxRow {
  */
 export function mapListCheckToWalletTxRows(payload: unknown): WalletTxRow[] {
   if (!isListCheckResponse(payload)) return [];
-  const conversions = Array.isArray(payload.allConversions) ? payload.allConversions : [];
-  const withdrawals = Array.isArray(payload.withdrawList) ? payload.withdrawList : [];
+  const conversions = Array.isArray(payload.allConversions)
+    ? payload.allConversions
+    : [];
+  const withdrawals = Array.isArray(payload.withdrawList)
+    ? payload.withdrawList
+    : [];
   const rows = [
     ...conversions.map((c, i) => mapConversion(c, i)),
     ...withdrawals.map((w, i) => mapWithdraw(w, i)),

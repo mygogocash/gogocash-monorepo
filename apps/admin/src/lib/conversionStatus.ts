@@ -1,0 +1,28 @@
+/**
+ * Client-side mirror of the API's `canonicalConversionStatus`
+ * (apps/api/src/common/conversion-status.ts).
+ *
+ * Affiliate networks report a settled commission as `paid`; GoGoCash stores one
+ * canonical `approved`. Legacy rows written before the ingest fold may still
+ * carry `paid`, and — because nothing constrained the field — mixed case or
+ * surrounding whitespace too.
+ *
+ * Every admin surface that branches on conversion status must go through this,
+ * or a settled row renders in the rejected colour, drops out of a total, or
+ * fails to preselect in a dropdown. Trim BEFORE lowercasing, exactly as the API
+ * does, so '  PAID  ' and 'Paid' resolve the same way.
+ *
+ * Note this deliberately does NOT default a missing status to anything: a read
+ * must never invent a status. Absent stays absent ('').
+ */
+export function canonicalConversionStatus(value: unknown): string {
+  const normalized = String(value ?? "")
+    .trim()
+    .toLowerCase();
+  return normalized === "paid" ? "approved" : normalized;
+}
+
+/** True when the row is settled — either stored spelling, any casing/padding. */
+export function isApprovedConversionStatus(value: unknown): boolean {
+  return canonicalConversionStatus(value) === "approved";
+}
