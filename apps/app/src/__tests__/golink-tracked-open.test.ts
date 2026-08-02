@@ -200,3 +200,68 @@ describe("openGoLinkTracked > terms re-acceptance", () => {
     expect(openURL).toHaveBeenCalledTimes(1);
   });
 });
+
+// #1359 follow-up — GoGoLink had no failure surface at all: `openGoLinkTracked`
+// returned void, so neither the screen nor any caller could tell an attributed
+// click-out from an unattributed one. That is what made the untracked fallback
+// SILENT — the member is sent to the merchant earning nothing and is never told,
+// while Shop Detail discloses the same outcome ("Continue without cashback").
+//
+// Returning the outcome is the seam that makes disclosure possible at all. It
+// deliberately does not change what gets opened: the "losing attribution is bad,
+// but losing the sale is worse" trade-off in the docstring stays intact.
+describe("openGoLinkTracked > outcome", () => {
+  it("given a successful mint > reports the click-out as attributed", async () => {
+    openURL.mockClear();
+    mintUserTrackingLink.mockResolvedValueOnce("https://invl.me/minted");
+
+    const outcome = await openGoLinkTracked(
+      { tracking_link: "https://invl.me/aff_m?offer_id=1", merchant_id: 1, offer_id: 2 },
+      PASTED_URL,
+      CALL_ARGS,
+    );
+
+    expect(outcome).toEqual({ attributed: true });
+    expect(openURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("given a mint failure that still opens > reports it unattributed, with the reason", async () => {
+    openURL.mockClear();
+    mintUserTrackingLink.mockImplementationOnce(
+      async ({ onFallback }: { onFallback?: (reason: string) => void }) => {
+        onFallback?.("server_error");
+        return null;
+      },
+    );
+
+    const outcome = await openGoLinkTracked(
+      { tracking_link: "https://invl.me/aff_m?offer_id=1", merchant_id: 1, offer_id: 2 },
+      PASTED_URL,
+      CALL_ARGS,
+    );
+
+    // The member DID reach the merchant — the sale is intact — but earns
+    // nothing on it, which is exactly what has to be disclosable.
+    expect(openURL).toHaveBeenCalledTimes(1);
+    expect(outcome).toEqual({ attributed: false, reason: "server_error" });
+  });
+
+  it("given a 428 > reports unattributed without opening anything", async () => {
+    openURL.mockClear();
+    mintUserTrackingLink.mockImplementationOnce(
+      async ({ onFallback }: { onFallback?: (reason: string) => void }) => {
+        onFallback?.("terms_required");
+        return null;
+      },
+    );
+
+    const outcome = await openGoLinkTracked(
+      { tracking_link: "https://invl.me/aff_m?offer_id=1", merchant_id: 1, offer_id: 2 },
+      PASTED_URL,
+      CALL_ARGS,
+    );
+
+    expect(openURL).not.toHaveBeenCalled();
+    expect(outcome).toEqual({ attributed: false, reason: "terms_required" });
+  });
+});

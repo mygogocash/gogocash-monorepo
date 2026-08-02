@@ -6,7 +6,14 @@ import { createElement } from "react";
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
+import { ToastProvider } from "@mobile/components/Toast";
 import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
+
+// #1359 — the screen discloses an unattributed click-out ("this purchase will
+// not earn cashback") through useToast(), which throws without a provider. Same
+// wrapping the Shop Detail render test already needs for the same reason.
+const renderScreen = () =>
+  render(createElement(ToastProvider, null, createElement(CustomerGoLinkScreen, {})));
 
 // Wave B (B5) per-screen UX adoption for the GoLink sheet/popover surface. This screen drives every
 // overlay (the bottom sheet, the guideline dialog, and the result dialog) through a SINGLE motion seam —
@@ -29,11 +36,11 @@ const golinkSource = readFileSync(
 
 describe("CustomerGoLinkScreen (render)", () => {
   it("mounts the GoLink sheet without throwing", () => {
-    expect(() => render(createElement(CustomerGoLinkScreen, {}))).not.toThrow();
+    expect(() => renderScreen()).not.toThrow();
   });
 
   it("renders the paste-link input so the sheet surface is present", () => {
-    render(createElement(CustomerGoLinkScreen, {}));
+    renderScreen();
     expect(screen.getAllByPlaceholderText("Paste your product or shop link here").length).toBeGreaterThan(
       0
     );

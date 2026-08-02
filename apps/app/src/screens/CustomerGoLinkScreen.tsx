@@ -25,6 +25,7 @@ import golinkBannerIllustrationImage from "../../assets/golink-banner-illustrati
 import golinkResultProductImage from "../../assets/golink-result-product-demo.png";
 import golinkResultShopBadgeImage from "../../assets/golink-result-shop-badge.png";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
+import { useToast } from "@mobile/hooks/useToast";
 import {
   GoLinkGuidelineFlowIllustration,
   GoLinkGuidelineStepIllustration,
@@ -195,6 +196,7 @@ export function CustomerGoLinkScreen({
   // mode keeps the design-parity demo product + fixture Shop Now route. The
   // hook is shared with the home hero card so every dialog caller resolves.
   const env = getMobileEnv();
+  const { show: showToast } = useToast();
   const { isAuthed } = useAuthGuardSession();
   const session = useMobileSessionSnapshot();
   const snapshotIdentity = resolveMobileSessionIdentity(session);
@@ -208,19 +210,32 @@ export function CustomerGoLinkScreen({
     productPreview: goLinkProductPreview,
   } = useGoLinkResolution(goLinkResultOpen, goLinkResultHref);
 
-  const openGoLinkTrackedUrl = (
+  const openGoLinkTrackedUrl = async (
     offer: GoLinkOfferLike,
     pastedUrl: string,
   ) => {
     const requestIdentity = formOwnerRef.current;
     if (!requestIdentity) {
-      return Promise.resolve();
+      return;
     }
-    return openGoLinkTracked(offer, pastedUrl, {
+    const outcome = await openGoLinkTracked(offer, pastedUrl, {
       apiUrl: env.apiUrl,
       requestIdentity,
       userId: requestIdentity.accountId,
     });
+    // #1359 — an unattributed open still reaches the merchant, so the sale is
+    // intact, but the member earns nothing on it. Shop Detail says so out loud
+    // ("Continue without cashback"); this path used to say nothing at all.
+    //
+    // `terms_required` is excluded: nothing was opened, and the re-acceptance
+    // notice is already on screen saying the actionable thing. A second message
+    // would only compete with it.
+    if (!outcome?.attributed && outcome?.reason !== "terms_required") {
+      showToast(
+        "Cashback tracking could not be activated, so this purchase will not earn GoGoCash cashback.",
+        { durationMs: 6000 },
+      );
+    }
   };
   const dismissGoLink = useCallback(() => {
     if (onClose) {
