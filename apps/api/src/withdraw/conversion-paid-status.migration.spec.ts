@@ -152,6 +152,30 @@ describe('migrateConversionPaidStatus', () => {
     expect(rows.every((r) => r.conversion_status === 'approved')).toBe(true);
   });
 
+  /**
+   * `canonicalConversionStatus` trims, so the wallet reports '  PAID  ' as
+   * approved cashback. If the migration's filter did not, the balance gate
+   * would withhold that money AND the run would report residual_non_canonical:
+   * 0 while leaving the row stranded for contraction to drop.
+   */
+  it('given padded rows > then they are normalised to a clean canonical value', async () => {
+    const rows: Row[] = [
+      { _id: 'p1', conversion_status: '  PAID  ' },
+      { _id: 'p2', conversion_status: ' approved' },
+      { _id: 'p3', conversion_status: '\tpaid\n' },
+      { _id: 'p4', conversion_status: 'approved' },
+    ];
+    const report = await migrateConversionPaidStatus(fakeCollection(rows), {
+      apply: true,
+    });
+
+    expect(report.modified).toBe(3);
+    expect(report.affected_ids.sort()).toEqual(['p1', 'p2', 'p3']);
+    expect(report.residual_non_canonical).toBe(0);
+    // Stored value carries no padding afterwards.
+    expect(rows.every((r) => r.conversion_status === 'approved')).toBe(true);
+  });
+
   it('given a collection with no paid rows > then reports a clean contract gate', async () => {
     const rows: Row[] = [{ _id: 'only', conversion_status: 'approved' }];
     const report = await migrateConversionPaidStatus(fakeCollection(rows), {

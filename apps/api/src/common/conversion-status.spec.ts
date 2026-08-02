@@ -102,3 +102,70 @@ describe('approvedConversionStatusMongoMatch', () => {
     expect(a.$in).not.toBe(b.$in);
   });
 });
+
+/**
+ * The invariant that actually matters, pinned directly.
+ *
+ * `canonicalConversionStatus` (JS, used by the wallet + display paths) and
+ * `approvedConversionStatusMongoMatch` (Mongo, used by the balance gate and the
+ * backfill) must recognise the SAME set of values. Every time these drifted,
+ * the same bug appeared: the wallet showed money the withdrawable balance
+ * excluded, and the migration reported a clean residual while stranding rows.
+ *
+ * Drift has been found three times — case, then mixed-case-approved, then
+ * padding — so assert the correspondence itself rather than each variant.
+ */
+describe('canonicalConversionStatus <-> approvedConversionStatusMongoMatch parity', () => {
+  const mongoMatches = (status: string): boolean =>
+    approvedConversionStatusMongoMatch().$in.some((p) => p.test(status));
+
+  const VARIANTS = [
+    'approved',
+    'Approved',
+    'APPROVED',
+    'aPPRoved',
+    ' approved',
+    'approved ',
+    '  APPROVED  ',
+    '\tapproved\n',
+    'paid',
+    'Paid',
+    'PAID',
+    'pAiD',
+    ' paid',
+    'paid ',
+    '  PAID  ',
+    '\tpaid\n',
+  ];
+
+  it.each(VARIANTS)(
+    'given %p > then JS canonicalises to approved AND Mongo matches it',
+    (variant) => {
+      expect(canonicalConversionStatus(variant)).toBe('approved');
+      expect(mongoMatches(variant)).toBe(true);
+    },
+  );
+
+  const NON_APPROVED = [
+    'pending',
+    'rejected',
+    'quarantined',
+    'declined',
+    'cancelled',
+    'reversed',
+    'unapproved',
+    'prepaid',
+    'approved_pending',
+    'paid_x',
+    '',
+    '   ',
+  ];
+
+  it.each(NON_APPROVED)(
+    'given %p > then JS does NOT canonicalise to approved AND Mongo does not match',
+    (variant) => {
+      expect(canonicalConversionStatus(variant)).not.toBe('approved');
+      expect(mongoMatches(variant)).toBe(false);
+    },
+  );
+});

@@ -41,18 +41,28 @@ export const STORED_APPROVED_CONVERSION_STATUSES = [
 ] as const;
 
 /**
- * Mongo predicate matching every stored spelling of approved, CASE-INSENSITIVELY.
+ * Mongo predicate matching every stored spelling of approved — the server-side
+ * mirror of `canonicalConversionStatus`.
  *
- * Case matters here: the read paths that canonicalise in JS (`listCheckWithdrawNew`,
- * the mobile wallet mapper) lowercase before comparing, so a row stored as `'Paid'`
- * is reported to the member as approved cashback. A case-SENSITIVE `$in` would
- * exclude that same row from the withdrawable-balance gate — the wallet would show
- * money the member cannot draw. The backfill migration also matches `/^paid$/i`,
- * so the expand phase has to accept the same variants it promises to fix.
+ * These two MUST recognise the same set. `canonicalConversionStatus` does
+ * `.trim().toLowerCase()`, so the JS read paths (`listCheckWithdrawNew`, the
+ * mobile wallet mapper) report `'Paid'` and `'  PAID  '` alike as approved
+ * cashback. Any variant this predicate fails to match is money the wallet
+ * displays but `POST /withdraw/check` withholds — and, because the backfill
+ * derives its scope from this same function, a variant missed here is also a
+ * row the migration silently strands while reporting `residual_non_canonical: 0`.
+ *
+ * Hence `\s*` on both ends (mirrors `.trim()`) and the `i` flag (mirrors
+ * `.toLowerCase()`), still anchored so it never substring-matches a longer
+ * status like `'unapproved'` or `'prepaid'`.
+ *
+ * Known limit: Mongo evaluates this with PCRE, whose `\s` is ASCII-only, while
+ * JS `.trim()` also strips Unicode spaces (e.g. U+00A0). A row padded with
+ * exotic whitespace would still diverge. Nothing writes such values — ingest
+ * lowercases and trims — so this is a theoretical residue, not a live gap; the
+ * contract phase removes it entirely by making every row exactly `'approved'`.
  *
  * Returns a fresh object per call: Mongoose mutates filter objects in place.
- *
- * Anchored (`^…$`) so this never substring-matches a longer status.
  *
  * TODO(paid-unify): collapse to an exact `'approved'` match once the backfill
  * migration reports `residual_non_canonical: 0`. The migration derives its own
@@ -64,7 +74,7 @@ export function approvedConversionStatusMongoMatch(): {
 } {
   return {
     $in: STORED_APPROVED_CONVERSION_STATUSES.map(
-      (spelling) => new RegExp(`^${spelling}$`, 'i'),
+      (spelling) => new RegExp(`^\\s*${spelling}\\s*$`, 'i'),
     ),
   };
 }
