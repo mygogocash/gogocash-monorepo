@@ -16,6 +16,13 @@ const cookieBannerSource = fs.readFileSync(
   "utf8",
 );
 
+/**
+ * Style assertions must read code, not prose. A `// No paddingTop: ...` comment
+ * explaining why a property was removed is not a property, and a regex that
+ * cannot tell the two apart is not a receipt.
+ */
+const cookieBannerCode = cookieBannerSource.replace(/\/\/.*$/gm, "");
+
 function renderCookieBanner() {
   return render(
     createElement(
@@ -62,6 +69,95 @@ describe("CustomerCookieConsentBanner", () => {
     expect(cookieBannerSource).toContain(
       "isDesktop ? null : styles.cookieSettingsButtonMobile",
     );
+  });
+
+  // #1331 — iOS TestFlight: the sheet grew unbounded with the copy (measured at
+  // 806pt of an 844pt screen with long copy / large Dynamic Type), and its
+  // bottom padding was a flat 24pt that knew nothing about the home indicator.
+  // An overlay whose CTAs you cannot reach is undismissable, and the same banner
+  // mounts on CustomerAuthScreen — which is how a cookie bug blocked login.
+  it("native sheet > given long copy or large text > then height is capped and only the copy scrolls", () => {
+    // Capped as a fraction of the viewport, so the sheet can never take the screen.
+    expect(cookieBannerSource).toContain("MOBILE_MAX_HEIGHT_RATIO");
+    expect(cookieBannerSource).toMatch(
+      /maxHeight:\s*Math\.round\(windowHeight\s*\*\s*MOBILE_MAX_HEIGHT_RATIO\)/,
+    );
+    // The copy scrolls; the CTA stack is a SIBLING of the ScrollView, never a
+    // child, so it cannot be pushed below the fold.
+    expect(cookieBannerSource).toMatch(/<ScrollView[\s\S]*?\{textCluster\}[\s\S]*?<\/ScrollView>/);
+    expect(cookieBannerCode).toMatch(/cookieActionsMobile:\s*\{[^}]*flexShrink:\s*0/s);
+    expect(cookieBannerCode).toMatch(/cookieCopyScroll:\s*\{[^}]*flexShrink:\s*1/s);
+  });
+
+  it("native sheet > bottom padding > tracks the real safe-area inset, not a flat 24pt", () => {
+    expect(cookieBannerSource).toContain(
+      'import { useSafeAreaInsets } from "react-native-safe-area-context"',
+    );
+    expect(cookieBannerSource).toMatch(
+      /paddingBottom:\s*Math\.max\(insets\.bottom,\s*isDesktop\s*\?\s*24\s*:\s*MIN_BOTTOM_INSET\)/,
+    );
+    // The old flat value must be gone from both content paddings, or the inline
+    // override is racing a static style that already reserved the wrong space.
+    expect(cookieBannerCode).not.toMatch(
+      /cookieBannerContent(Mobile|Desktop):\s*\{[^}]*paddingBottom:/s,
+    );
+    // Dead 24pt above the cookie icon in a flex-start cluster: pure height, no
+    // alignment value. It made the sheet taller for nothing.
+    expect(cookieBannerCode).not.toMatch(
+      /cookieIconWrapMobile:\s*\{[^}]*paddingTop:/s,
+    );
+  });
+
+  it("web accept > given the consent write fails > then surfaces the failure instead of a dead button", async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 500 }));
+    renderCookieBanner();
+
+    fireEvent.click(screen.getByRole("button", { name: "Accept all cookies" }));
+
+    // The banner deliberately stays (consent must not be silently lost), but the
+    // user now learns why the tap did nothing and can retry.
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "We could not save your choice. Check your connection and try again.",
+        ),
+      ).toBeTruthy();
+    });
+    expect(
+      window.localStorage.getItem(webCookieConsentBanner.dismissedStorageKey),
+    ).toBeNull();
+  });
+
+  it("web reject > given the consent write fails > then surfaces the failure too", async () => {
+    vi.mocked(globalThis.fetch).mockResolvedValue(new Response(null, { status: 500 }));
+    renderCookieBanner();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reject non-essential" }));
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          "We could not save your choice. Check your connection and try again.",
+        ),
+      ).toBeTruthy();
+    });
+  });
+
+  it("web accept > given a successful write > then no failure message is shown", async () => {
+    renderCookieBanner();
+
+    fireEvent.click(screen.getByRole("button", { name: "Accept all cookies" }));
+
+    await waitFor(() => {
+      expect(
+        window.localStorage.getItem(webCookieConsentBanner.dismissedStorageKey),
+      ).toBe("1");
+    });
+    expect(
+      screen.queryByText(
+        "We could not save your choice. Check your connection and try again.",
+      ),
+    ).toBeNull();
   });
 
   afterEach(() => {
