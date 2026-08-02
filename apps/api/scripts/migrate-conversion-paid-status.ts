@@ -39,6 +39,7 @@ import 'dotenv/config';
 import { MongoClient } from 'mongodb';
 import {
   migrateConversionPaidStatus,
+  type PaidStatusLifecycleCollection,
   type PaidStatusMigrationCollection,
 } from '../src/withdraw/conversion-paid-status.migration';
 
@@ -126,8 +127,21 @@ async function main() {
       database.collection(
         'conversions',
       ) as unknown as PaidStatusMigrationCollection,
+      database.collection(
+        'quest_conversion_transitions',
+      ) as unknown as PaidStatusLifecycleCollection,
       { apply },
     );
+    if (report.skipped_missing_lifecycle.length > 0) {
+      console.error(
+        `\n${report.skipped_missing_lifecycle.length} row(s) have no quest_conversion_transitions entry and were NOT rewritten.\n` +
+          'The lifecycle sweep either never reached them or failed non-throwingly ' +
+          '(quarantined / duplicate / stale). They still count toward ' +
+          'residual_non_canonical, so the contract phase stays blocked until they ' +
+          'are reconciled. Re-run the lifecycle sweep and inspect its receipt.',
+      );
+      process.exitCode = 1;
+    }
     console.log(
       JSON.stringify(
         { target: expectedTarget, database: database.databaseName, ...report },

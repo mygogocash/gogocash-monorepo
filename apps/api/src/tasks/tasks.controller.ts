@@ -77,7 +77,10 @@ export class TasksController {
     if (!isFirebaseCronSecret(id)) {
       return { message: 'error' };
     }
-    await this.tasksService.changeConversionPaid();
+    // Return the receipt: the backfill migration will not touch a row that has
+    // no lifecycle transition, so the operator needs to see which rows this
+    // sweep actually journaled (`not_upserted` are the ones it did not).
+    return this.tasksService.changeConversionPaid();
   }
 
   @Get('update-status-conversions-is-pending/:id')

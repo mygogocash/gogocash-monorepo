@@ -144,7 +144,10 @@ async function buildService(): Promise<{
   const { PointModel, constructed } = makePointModelMock();
   const involveService = { getConversionAll: jest.fn() };
   const conversionIngestService = {
-    upsertConversion: jest.fn().mockResolvedValue(undefined),
+    // Truthy = the lifecycle journaled the row. upsertConversion returns null
+    // on its NON-THROWING failures (quarantined / duplicate / stale), which the
+    // receipt must report as not_upserted rather than counting as success.
+    upsertConversion: jest.fn().mockResolvedValue({ conversion_id: 1 }),
   };
   const pointService = {
     getSpacialPointNextRound: jest.fn(),
@@ -242,8 +245,42 @@ describe('TasksService', () => {
 
       await expect(service.changeConversionPaid()).resolves.toEqual({
         acknowledged: true,
+        scanned: 2,
         matchedCount: 2,
         modifiedCount: 2,
+        not_upserted: [],
+      });
+    });
+
+    /**
+     * `upsertConversion` fails NON-THROWINGLY — quarantined, duplicate and
+     * stale outcomes all return null. Counting attempts would report those rows
+     * as swept, and the backfill migration would then canonicalise them and
+     * strand their quest transition permanently. The receipt must name them.
+     */
+    it('given a row the lifecycle did not journal > then it is reported, not counted as modified', async () => {
+      const { service, mocks } = await buildService();
+      const conversions = [
+        { _id: 'ok-row', conversion_id: 11, conversion_status: 'paid' },
+        {
+          _id: 'quarantined-row',
+          conversion_id: 12,
+          conversion_status: 'Paid',
+        },
+      ];
+      mocks.conversionModel.find.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(conversions),
+      });
+      mocks.conversionIngestService.upsertConversion
+        .mockResolvedValueOnce({ conversion_id: 11 })
+        .mockResolvedValueOnce(null);
+
+      await expect(service.changeConversionPaid()).resolves.toEqual({
+        acknowledged: true,
+        scanned: 2,
+        matchedCount: 2,
+        modifiedCount: 1,
+        not_upserted: ['quarantined-row'],
       });
 
       // Same scope as the backfill migration: every stored spelling of approved

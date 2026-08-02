@@ -110,6 +110,8 @@ export class TasksService {
         },
       })
       .lean();
+    const upserted: string[] = [];
+    const notUpserted: string[] = [];
     for (const conversion of conversions) {
       const sourcePayload = {
         ...(conversion as unknown as Record<string, unknown>),
@@ -118,15 +120,26 @@ export class TasksService {
       delete sourcePayload.__v;
       delete sourcePayload.createdAt;
       delete sourcePayload.updatedAt;
-      await this.conversionIngestService.upsertConversion(
+      const result = await this.conversionIngestService.upsertConversion(
         { ...sourcePayload, conversion_status: 'approved' },
         { adapter: 'admin', authoritative: true },
       );
+      // upsertConversion fails NON-THROWINGLY (quarantined / duplicate / stale
+      // all return null), so counting attempts would report success for rows
+      // that were never journaled. The backfill migration keys off the real
+      // transition journal, so this receipt must describe what actually landed.
+      if (result) {
+        upserted.push(String(conversion._id));
+      } else {
+        notUpserted.push(String(conversion._id));
+      }
     }
     return {
       acknowledged: true,
+      scanned: conversions.length,
       matchedCount: conversions.length,
-      modifiedCount: conversions.length,
+      modifiedCount: upserted.length,
+      not_upserted: notUpserted,
     };
   }
 

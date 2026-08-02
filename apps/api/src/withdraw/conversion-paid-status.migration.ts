@@ -2,6 +2,7 @@ import {
   approvedConversionStatusMongoMatch,
   CANONICAL_APPROVED_CONVERSION_STATUS,
 } from 'src/common/conversion-status';
+import { canonicalConversionIdentity } from 'src/quest-task-engine/conversion-provider-identity';
 
 /**
  * Backfill: fold every NON-CANONICAL spelling of the approved state into the
@@ -22,19 +23,30 @@ import {
  *   4. CONTRACT — only once `residual_non_canonical` reads 0, narrow the read
  *      paths to an exact `'approved'` match.
  *
- * STEP 2 MUST PRECEDE STEP 3, and the runner enforces it with
- * `--confirm-lifecycle-swept`. This migration writes `conversion_status`
+ * STEP 2 MUST PRECEDE STEP 3. This migration writes `conversion_status`
  * directly. `changeConversionPaid()` instead re-ingests each row through
  * `ConversionIngestService.upsertConversion(..., { authoritative: true })`,
  * which records a quest conversion transition and emits the outbox event that
  * carries the purchase into v2 quest progress and rewards.
  *
- * Run this first and that is lost irrecoverably through the normal tooling: the
- * row becomes exactly `'approved'`, so it no longer matches
+ * Canonicalise first and that is lost irrecoverably through the normal tooling:
+ * the row becomes exactly `'approved'`, so it no longer matches
  * `changeConversionPaid()`'s non-canonical filter and can never be routed
- * through the lifecycle afterwards. The purchase stays absent from quest
- * progress unless the provider happens to resend it. The status bytes would
- * look correct while the member quietly loses quest credit.
+ * through the lifecycle afterwards. The status bytes would look correct while
+ * the member quietly loses quest credit.
+ *
+ * The ordering is ENFORCED PER ROW, not asserted. `--confirm-lifecycle-swept`
+ * alone would be worthless: `changeConversionPaid()` reports every ATTEMPTED
+ * row as modified, the endpoint discards its result entirely, and
+ * `upsertConversion` fails non-throwingly (quarantined / duplicate / stale /
+ * null). An operator can therefore run the sweep, see nothing wrong, and still
+ * have rows that were never journaled.
+ *
+ * So each candidate is checked against `quest_conversion_transitions` before it
+ * is touched. A row with no transition is skipped and reported under
+ * `skipped_missing_lifecycle`; because it is skipped, it keeps
+ * `residual_non_canonical` above zero, which blocks the contract phase until it
+ * is genuinely reconciled.
  *
  * Scope is derived from `approvedConversionStatusMongoMatch()` — the exact
  * matcher the read paths use — minus the canonical literal. This is deliberate
@@ -75,12 +87,20 @@ export type PaidStatusMigrationCollection = {
     filter: Record<string, unknown>,
     options?: Record<string, unknown>,
   ): {
-    toArray(): Promise<Array<{ _id: unknown; conversion_status?: unknown }>>;
+    toArray(): Promise<Array<Record<string, unknown> & { _id: unknown }>>;
   };
   updateOne(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
   ): Promise<{ modifiedCount: number }>;
+};
+
+/** `quest_conversion_transitions` — the journal the lifecycle sweep writes. */
+export type PaidStatusLifecycleCollection = {
+  find(
+    filter: Record<string, unknown>,
+    options?: Record<string, unknown>,
+  ): { toArray(): Promise<Array<{ conversion_identity?: unknown }>> };
 };
 
 /** One row this run rewrote, with the value it held beforehand. */
@@ -115,6 +135,18 @@ export type ConversionPaidStatusMigrationReport = {
    * the rollback set. Non-empty means the collection was live during the run.
    */
   skipped_changed_underfoot: string[];
+  /**
+   * Rows with NO entry in `quest_conversion_transitions` — the lifecycle sweep
+   * either never reached them or failed on them non-throwingly (quarantined,
+   * duplicate, stale, or `upsertConversion` returning null).
+   *
+   * These are left untouched on purpose. Canonicalising them would make them
+   * exactly `'approved'`, after which `changeConversionPaid()` can never find
+   * them again and the purchase silently loses its quest transition and outbox
+   * event forever. Leaving them also keeps `residual_non_canonical` above zero,
+   * so the contract phase stays blocked until they are genuinely reconciled.
+   */
+  skipped_missing_lifecycle: string[];
   /** Rows actually rewritten. Always 0 on a dry run; equals affected.length. */
   modified: number;
   /**
@@ -126,7 +158,7 @@ export type ConversionPaidStatusMigrationReport = {
   applied: boolean;
 };
 
-function statusOf(row: { conversion_status?: unknown }): string {
+function statusOf(row: Record<string, unknown>): string {
   return typeof row.conversion_status === 'string' ? row.conversion_status : '';
 }
 
@@ -150,6 +182,7 @@ function statusOf(row: { conversion_status?: unknown }): string {
  */
 export async function migrateConversionPaidStatus(
   collection: PaidStatusMigrationCollection,
+  lifecycleTransitions: PaidStatusLifecycleCollection,
   options: { apply: boolean },
 ): Promise<ConversionPaidStatusMigrationReport> {
   const { apply } = options;
@@ -159,38 +192,79 @@ export async function migrateConversionPaidStatus(
     nonCanonicalApprovedFilter(),
   );
 
-  // Capture ids AND preimages before writing: afterwards these rows are
-  // indistinguishable from rows that were always canonical.
+  // Capture ids, preimages AND provider identity before writing: afterwards
+  // these rows are indistinguishable from rows that were always canonical.
   const candidates = await collection
     .find(nonCanonicalApprovedFilter(), {
-      projection: { _id: 1, conversion_status: 1 },
+      projection: {
+        _id: 1,
+        conversion_status: 1,
+        source: 1,
+        provider_account: 1,
+        network_account: 1,
+        provider_conversion_id: 1,
+        conversion_id: 1,
+      },
     })
     .toArray();
 
-  const affected: ConversionPaidStatusPreimage[] = [];
-  const skippedChangedUnderfoot: string[] = [];
+  // Machine-verified lifecycle receipt. `changeConversionPaid()` reports every
+  // ATTEMPTED row as modified and the endpoint discards its result, so its
+  // success cannot be taken on trust — `upsertConversion` has non-throwing
+  // failure outcomes (quarantined / duplicate / stale / null). Ask the journal
+  // directly which of these rows actually landed a transition.
+  const identityByRow = new Map<number, string>();
+  candidates.forEach((row, index) => {
+    try {
+      identityByRow.set(index, canonicalConversionIdentity(row));
+    } catch {
+      // No derivable provider identity — it can never have been journaled.
+    }
+  });
 
-  if (apply) {
-    for (const row of candidates) {
-      const previousStatus = statusOf(row);
-      const result = await collection.updateOne(
-        // Pinned to the observed bytes — if anything moved this row since the
-        // scan, this matches nothing and the row is left alone.
-        { _id: row._id, conversion_status: previousStatus },
-        { $set: { conversion_status: CANONICAL_APPROVED_CONVERSION_STATUS } },
-      );
-      if (result.modifiedCount > 0) {
-        affected.push({
-          _id: String(row._id),
-          previous_status: previousStatus,
-        });
-      } else {
-        skippedChangedUnderfoot.push(String(row._id));
+  const journaled = new Set<string>();
+  const wantedIdentities = [...new Set(identityByRow.values())];
+  if (wantedIdentities.length > 0) {
+    const rows = await lifecycleTransitions
+      .find(
+        { conversion_identity: { $in: wantedIdentities } },
+        { projection: { conversion_identity: 1 } },
+      )
+      .toArray();
+    for (const row of rows) {
+      if (typeof row.conversion_identity === 'string') {
+        journaled.add(row.conversion_identity);
       }
     }
-  } else {
-    for (const row of candidates) {
-      affected.push({ _id: String(row._id), previous_status: statusOf(row) });
+  }
+
+  const affected: ConversionPaidStatusPreimage[] = [];
+  const skippedChangedUnderfoot: string[] = [];
+  const skippedMissingLifecycle: string[] = [];
+
+  for (const [index, row] of candidates.entries()) {
+    const identity = identityByRow.get(index);
+    if (identity === undefined || !journaled.has(identity)) {
+      skippedMissingLifecycle.push(String(row._id));
+      continue;
+    }
+
+    const previousStatus = statusOf(row);
+    if (!apply) {
+      affected.push({ _id: String(row._id), previous_status: previousStatus });
+      continue;
+    }
+
+    const result = await collection.updateOne(
+      // Pinned to the observed bytes — if anything moved this row since the
+      // scan, this matches nothing and the row is left alone.
+      { _id: row._id, conversion_status: previousStatus },
+      { $set: { conversion_status: CANONICAL_APPROVED_CONVERSION_STATUS } },
+    );
+    if (result.modifiedCount > 0) {
+      affected.push({ _id: String(row._id), previous_status: previousStatus });
+    } else {
+      skippedChangedUnderfoot.push(String(row._id));
     }
   }
 
@@ -203,6 +277,7 @@ export async function migrateConversionPaidStatus(
     needs_backfill: needsBackfill,
     affected,
     skipped_changed_underfoot: skippedChangedUnderfoot,
+    skipped_missing_lifecycle: skippedMissingLifecycle,
     modified: apply ? affected.length : 0,
     residual_non_canonical: residualNonCanonical,
     applied: apply,
