@@ -27,10 +27,10 @@ import { InvolvePostbackTokenGuard } from '../involve/involve-postback-token.gua
 import { TermsAcceptanceGuard } from '../legal-documents/terms-acceptance.guard';
 import { OptimisePostbackTokenGuard } from '../optimise/optimise-postback-token.guard';
 import { PartnerCredentialGuard } from '../partner/partner-credential.guard';
+import { MyCashbackLinkingClosedGuard } from '../user/mycashback-linking-closed.guard';
 import { CategoryIntegrityReadinessGuard } from '../policy/category-integrity-readiness.guard';
 import { PolicyQaFailureInjectionGuard } from '../policy/policy-qa-failure-injection.guard';
 import { PolicyTransactionCapabilityGuard } from '../policy/policy-transaction-capability.guard';
-import { MyCashbackLinkingClosedGuard } from '../user/mycashback-linking-closed.guard';
 import {
   DEPLOYMENT_REVISION_HEADER,
   DEPLOYMENT_REVISION_SCHEMA,

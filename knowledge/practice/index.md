@@ -27,6 +27,7 @@ working-style rules in the same bucket as domain truth.
 
 ## Directives — how to work
 
+- [AI CTO Co-Founder Mandate](./claude-mandate.md) — consolidated Claude operating mandate
 - [role](./role.md) — the seat, the ownership scope, the voice
 - [lock-in-loop](./lock-in-loop.md) — the five-step CTO workflow
 - [discovery](./discovery.md) — continuous discovery before building
