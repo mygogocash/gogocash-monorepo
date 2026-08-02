@@ -6,7 +6,7 @@ import {
   Trash as TrashIcon,
 } from "@mobile/theme/icons";
 import type { ReactNode } from "react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Image,
   type ImageSourcePropType,
@@ -14,16 +14,42 @@ import {
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   useWindowDimensions,
   View,
 } from "react-native";
 
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { isGoGoPassEnabled } from "@mobile/config/featureFlags";
 import { AppearanceSection } from "@mobile/components/AppearanceSection";
+import { LanguageRegionSection } from "@mobile/components/LanguageRegionSection";
 import { LineAppIcon } from "@mobile/components/LineAppIcon";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
+import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
+import {
+  mobileSessionMatchesIdentity,
+  resolveMobileSessionFirebaseId,
+  resolveMobileSessionIdentity,
+} from "@mobile/auth/session";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { useLocale } from "@mobile/i18n/LocaleProvider";
+import {
+  authEmailErrorMessages,
+  authEmailNoticeMessages,
+  toastErrorMessages,
+  userErrorMessageFromUnknown,
+} from "@mobile/i18n/toastMessages";
 import { useToast } from "@mobile/hooks/useToast";
+import { useMobileLogout } from "@mobile/auth/useMobileLogout";
+import { createPdpaApi } from "@mobile/pdpa/api";
+import {
+  createNotificationsApi,
+  notificationPreferencesFallback,
+  type NotificationPreferences,
+} from "@mobile/notifications/api";
 import { mobileShellLayout, webAccountSettingsPage } from "@mobile/design/webDesignParity";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -77,8 +103,12 @@ export function CustomerAccountSettingsScreen() {
           (web parity: the SubPage topbar is md:hidden). */}
       {isDesktop ? null : <AccountSettingsTopBar />}
       <View style={styles.content}>
+        <LanguageRegionSection />
         <AppearanceSection />
-        <SubscriptionSection />
+        <ChangePasswordSection />
+        {/* GoGoPass rollout flag: the Stripe subscription card is a GoGoPass
+            surface — hidden builds drop it, neighbouring sections stay. */}
+        {isGoGoPassEnabled() ? <SubscriptionSection /> : null}
         <NotificationSection />
         <CommunitySection />
         <PdpaDataRightsSection />
@@ -111,6 +141,200 @@ function AccountSettingsTopBar() {
   );
 }
 
+// Minimum matches Firebase's own weak-password floor (authEmailErrorMessages.weakPassword).
+const MIN_PASSWORD_LENGTH = 6;
+
+// Self-service password change for members who signed in with email/password.
+// Hidden for phone/social-only accounts (no credential to change) and in
+// fixtures mode. Uses Firebase updatePassword directly — the credential lives
+// in Firebase, so there is no API round-trip (mirrors the reset flow on the
+// auth screen). Together they give migrated users a way in and a way to rotate.
+function ChangePasswordSection() {
+  const styles = useThemedStyles(createAccountSettingsScreenStyles);
+  const { colors } = useTheme();
+  const tc = useCopy();
+  const toast = useToast();
+  const [available, setAvailable] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [pending, setPending] = useState(false);
+  const pendingRef = useRef(false);
+  const sessionSnapshot = useMobileSessionSnapshot();
+  const snapshotIdentity = resolveMobileSessionIdentity(sessionSnapshot);
+  const formOwnerRef = useRef(snapshotIdentity);
+  if (!formOwnerRef.current && snapshotIdentity) {
+    formOwnerRef.current = snapshotIdentity;
+  }
+  const firebaseOwnerRef = useRef<{ email: string | null; uid: string } | null>(
+    null,
+  );
+
+  useEffect(() => {
+    // Fixtures mode has no real Firebase session — nothing to change.
+    if (getMobileEnv().accountDataSource !== "backend") {
+      return undefined;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const { getEmailPasswordCredentialOwner } = await import(
+          "@mobile/auth/emailPasswordAuth"
+        );
+        const firebaseOwner = await getEmailPasswordCredentialOwner();
+        const backendEmail =
+          typeof sessionSnapshot?.email === "string"
+            ? sessionSnapshot.email.trim().toLowerCase()
+            : "";
+        const firebaseEmail = firebaseOwner?.email?.trim().toLowerCase() ?? "";
+        const backendFirebaseId = resolveMobileSessionFirebaseId(sessionSnapshot);
+        const identitiesAgree =
+          Boolean(formOwnerRef.current && firebaseOwner) &&
+          Boolean(
+            formOwnerRef.current &&
+              mobileSessionMatchesIdentity(
+                sessionSnapshot,
+                formOwnerRef.current,
+              ),
+          ) &&
+          Boolean(
+            firebaseOwner &&
+              backendFirebaseId &&
+              backendFirebaseId === firebaseOwner.uid,
+          ) &&
+          Boolean(backendEmail && firebaseEmail && backendEmail === firebaseEmail);
+        if (!cancelled) {
+          firebaseOwnerRef.current = identitiesAgree ? firebaseOwner : null;
+          setAvailable(identitiesAgree);
+        }
+      } catch {
+        // Leave hidden — a probe failure must not render a control that can't work.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [sessionSnapshot?._id, sessionSnapshot?.access_token, sessionSnapshot?.email]);
+
+  if (!available) {
+    return null;
+  }
+
+  const canSubmit =
+    newPassword.length >= MIN_PASSWORD_LENGTH &&
+    confirmPassword.length > 0 &&
+    !pending;
+
+  const submit = async () => {
+    if (pendingRef.current) {
+      return;
+    }
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      toast.show(tc(authEmailErrorMessages.weakPassword));
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      toast.show(tc("Passwords do not match. Please check them and try again."));
+      return;
+    }
+    pendingRef.current = true;
+    setPending(true);
+    try {
+      const backendOwner = formOwnerRef.current;
+      const firebaseOwner = firebaseOwnerRef.current;
+      const sessionStore = await getSharedSessionStore();
+      if (
+        !backendOwner ||
+        !firebaseOwner ||
+        !sessionStore ||
+        !mobileSessionMatchesIdentity(
+          await sessionStore.getSession(),
+          backendOwner,
+        )
+      ) {
+        const { NO_CURRENT_USER_CODE } = await import(
+          "@mobile/auth/emailAuthErrorKind"
+        );
+        throw Object.assign(new Error("The signed-in account changed."), {
+          code: NO_CURRENT_USER_CODE,
+        });
+      }
+      const { changeEmailPassword } = await import("@mobile/auth/emailPasswordAuth");
+      await changeEmailPassword(newPassword, firebaseOwner.uid);
+      if (
+        !mobileSessionMatchesIdentity(
+          await sessionStore.getSession(),
+          backendOwner,
+        )
+      ) {
+        const { NO_CURRENT_USER_CODE } = await import(
+          "@mobile/auth/emailAuthErrorKind"
+        );
+        throw Object.assign(new Error("The signed-in account changed."), {
+          code: NO_CURRENT_USER_CODE,
+        });
+      }
+      setNewPassword("");
+      setConfirmPassword("");
+      toast.show(tc(authEmailNoticeMessages.passwordChanged));
+    } catch (error) {
+      // Never surface raw Firebase error text — map to approved screen copy.
+      const { emailAuthErrorCopy, toEmailAuthErrorKind } = await import(
+        "@mobile/auth/emailAuthErrorKind"
+      );
+      toast.show(tc(emailAuthErrorCopy[toEmailAuthErrorKind(error)]));
+    } finally {
+      pendingRef.current = false;
+      setPending(false);
+    }
+  };
+
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>{tc("Password")}</Text>
+      <View style={styles.subscriptionCard}>
+        <Text style={styles.subscriptionDescription}>
+          {tc("Change the password you use to sign in with email.")}
+        </Text>
+        <TextInput
+          accessibilityLabel={tc("New password")}
+          autoCapitalize="none"
+          autoComplete="new-password"
+          editable={!pending}
+          onChangeText={setNewPassword}
+          placeholder={tc("New password")}
+          placeholderTextColor={colors.muted}
+          secureTextEntry
+          style={styles.passwordField}
+          value={newPassword}
+        />
+        <TextInput
+          accessibilityLabel={tc("Confirm new password")}
+          autoCapitalize="none"
+          autoComplete="new-password"
+          editable={!pending}
+          onChangeText={setConfirmPassword}
+          placeholder={tc("Confirm new password")}
+          placeholderTextColor={colors.muted}
+          secureTextEntry
+          style={styles.passwordField}
+          value={confirmPassword}
+        />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: !canSubmit }}
+          disabled={!canSubmit}
+          onPress={() => void submit()}
+          style={[styles.passwordButton, !canSubmit ? styles.passwordButtonDisabled : null]}
+        >
+          <Text style={styles.subscriptionButtonText}>
+            {pending ? tc("Updating…") : tc("Update password")}
+          </Text>
+        </Pressable>
+      </View>
+    </View>
+  );
+}
+
 function SubscriptionSection() {
   const styles = useThemedStyles(createAccountSettingsScreenStyles);
   const tc = useCopy();
@@ -134,16 +358,93 @@ function SubscriptionSection() {
   );
 }
 
+// Email notifications are live (Resend transport + per-user opt-in persisted by
+// the API). The toggle reflects SERVER state, never a hardcoded default: the
+// backend treats "no stored preference" as opted-out, so showing ON locally
+// would promise emails that never arrive. LINE stays "Coming soon" — no sender.
 function NotificationSection() {
   const styles = useThemedStyles(createAccountSettingsScreenStyles);
   const tc = useCopy();
-  // Defaults match the web (Figma): Line off, Email on. The toggles are display-only
-  // ("Coming soon"), so the value is fixed — there is no setter wired.
-  const [isLineEnabled] = useState(false);
-  const [isEmailEnabled] = useState(true);
-  const enabledById: Record<NotificationRowModel["id"], boolean> = {
-    email: isEmailEnabled,
-    line: isLineEnabled,
+  const toast = useToast();
+  const [preferences, setPreferences] = useState<NotificationPreferences>(
+    notificationPreferencesFallback
+  );
+  const [loaded, setLoaded] = useState(false);
+  const [pendingChannel, setPendingChannel] = useState<NotificationRowModel["id"] | null>(
+    null
+  );
+  const env = getMobileEnv();
+  const sessionSnapshot = useMobileSessionSnapshot();
+  const snapshotIdentity = resolveMobileSessionIdentity(sessionSnapshot);
+  const formOwnerRef = useRef(snapshotIdentity);
+  if (!formOwnerRef.current && snapshotIdentity) {
+    formOwnerRef.current = snapshotIdentity;
+  }
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const requestIdentity = formOwnerRef.current;
+        if (env.accountDataSource === "backend" && !requestIdentity) {
+          return;
+        }
+        const client = await getSharedMobileApiClient(env.apiUrl);
+        if (!client) {
+          return;
+        }
+        const next = await createNotificationsApi(
+          client,
+          requestIdentity ?? undefined,
+        ).getPreferences();
+        if (!cancelled) {
+          setPreferences(next);
+        }
+      } catch {
+        // Leave the fail-safe fallback in place; a read failure must not render
+        // the toggle as ON.
+      } finally {
+        if (!cancelled) {
+          setLoaded(true);
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [env.accountDataSource, env.apiUrl, sessionSnapshot?._id, sessionSnapshot?.access_token]);
+
+  const submitEmailToggle = async (nextEnabled: boolean) => {
+    if (pendingChannel) {
+      return;
+    }
+    setPendingChannel("email");
+    // Optimistic flip so the switch feels immediate; rolled back on failure.
+    const previous = preferences;
+    setPreferences({
+      ...previous,
+      email: { ...previous.email, enabled: nextEnabled },
+    });
+    try {
+      const requestIdentity = formOwnerRef.current;
+      if (env.accountDataSource === "backend" && !requestIdentity) {
+        throw new Error("The signed-in account changed.");
+      }
+      const client = await getSharedMobileApiClient(env.apiUrl);
+      if (!client) {
+        throw new Error("No session client");
+      }
+      const confirmed = await createNotificationsApi(
+        client,
+        requestIdentity ?? undefined,
+      ).updatePreferences({ email: nextEnabled });
+      setPreferences(confirmed);
+    } catch (error) {
+      setPreferences(previous);
+      toast.show(tc(userErrorMessageFromUnknown(error, toastErrorMessages.submitRequestFailed)));
+    } finally {
+      setPendingChannel(null);
+    }
   };
 
   return (
@@ -151,23 +452,44 @@ function NotificationSection() {
       <Text style={styles.sectionTitle}>{tc(webAccountSettingsPage.notifications.title)}</Text>
       <View style={styles.notificationStack}>
         {webAccountSettingsPage.notifications.rows.map((row) => (
-          <NotificationRow enabled={enabledById[row.id]} key={row.id} row={row} />
+          <NotificationRow
+            enabled={row.id === "email" ? preferences.email.enabled : false}
+            key={row.id}
+            // Disabled until the server state has arrived, so a tap cannot race
+            // the initial read and write a value the member never saw.
+            interactive={row.id === "email" && loaded && preferences.email.available}
+            onToggle={row.id === "email" ? submitEmailToggle : undefined}
+            pending={pendingChannel === row.id}
+            row={row}
+          />
         ))}
       </View>
+      {loaded && !preferences.email.available && !preferences.email.comingSoon ? (
+        <Text style={styles.notificationNote}>
+          {tc(webAccountSettingsPage.notifications.unverifiedEmailNote)}
+        </Text>
+      ) : null}
     </View>
   );
 }
 
 function NotificationRow({
   enabled,
+  interactive,
+  onToggle,
+  pending,
   row,
 }: {
   enabled: boolean;
+  interactive: boolean;
+  onToggle?: (next: boolean) => Promise<void>;
+  pending: boolean;
   row: NotificationRowModel;
 }) {
   const styles = useThemedStyles(createAccountSettingsScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+  const disabled = !interactive || pending;
 
   return (
     <View style={styles.notificationRow}>
@@ -181,16 +503,22 @@ function NotificationRow({
         <Text numberOfLines={1} style={styles.notificationLabel}>
           {tc(row.label)}
         </Text>
-        <View style={styles.comingSoonPill}>
-          <Text style={styles.comingSoonText}>
-            {tc(webAccountSettingsPage.notifications.comingSoonLabel)}
-          </Text>
-        </View>
+        {row.comingSoon ? (
+          <View style={styles.comingSoonPill}>
+            <Text style={styles.comingSoonText}>
+              {tc(webAccountSettingsPage.notifications.comingSoonLabel)}
+            </Text>
+          </View>
+        ) : null}
       </View>
       <Switch
         accessibilityLabel={tc(row.label)}
-        disabled
+        disabled={disabled}
         ios_backgroundColor={colors.border}
+        onValueChange={(next) => {
+          void onToggle?.(next);
+        }}
+        style={disabled ? styles.switchDisabled : undefined}
         thumbColor={colors.white}
         trackColor={{ false: colors.border, true: colors.primary }}
         value={enabled}
@@ -250,16 +578,161 @@ function CommunityCard({
 // Web parity accent for PDPA delete actions (web: text-[#c45c00]).
 const PDPA_DANGER = "#C45C00";
 
-// PDPA data portability + erasure (web parity: PdpaDataRightsSection). Copy comes from the synced
-// i18n catalog via tc(). The web POSTs to /api/pdpa/data-subject-requests then toasts on success;
-// this build has no backend wired here, so both actions confirm via the same success toast.
+function maskEmailForDisplay(email: string): string {
+  const trimmed = email.trim();
+  const atIndex = trimmed.indexOf("@");
+  if (atIndex <= 0) {
+    return "****";
+  }
+  return `${trimmed.slice(0, 1)}***${trimmed.slice(atIndex)}`;
+}
+
+// PDPA data portability + erasure (web parity: PdpaDataRightsSection).
+// Export posts to Nest POST /pdpa/data-export. Deletion is REAL (Google Play
+// policy, 2026-07-11): a two-tap confirm POSTs /user/account-deletion — the
+// backend schedules a 30-day anonymizing purge (cancellable by support within
+// the window) — then the session signs out.
 function PdpaDataRightsSection() {
   const styles = useThemedStyles(createAccountSettingsScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+  const { locale } = useLocale();
   const toast = useToast();
+  const { logout } = useMobileLogout();
+  const [confirmingDeletion, setConfirmingDeletion] = useState(false);
+  const [deletionPending, setDeletionPending] = useState(false);
+  const [exportPending, setExportPending] = useState(false);
+  const exportPendingRef = useRef(false);
+  const sessionSnapshot = useMobileSessionSnapshot();
+  const snapshotIdentity = resolveMobileSessionIdentity(sessionSnapshot);
+  const sectionOwnerRef = useRef(snapshotIdentity);
+  if (!sectionOwnerRef.current && snapshotIdentity) {
+    sectionOwnerRef.current = snapshotIdentity;
+  }
+  const sectionReady = Boolean(sectionOwnerRef.current);
+  const deletionOwnerRef = useRef(sectionOwnerRef.current);
 
-  const submitRequest = () => toast.show(tc("Request submitted"));
+  useEffect(() => {
+    if (
+      confirmingDeletion &&
+      deletionOwnerRef.current &&
+      snapshotIdentity &&
+      !mobileSessionMatchesIdentity(
+        sessionSnapshot,
+        deletionOwnerRef.current,
+      )
+    ) {
+      deletionOwnerRef.current = null;
+      setConfirmingDeletion(false);
+    }
+  }, [confirmingDeletion, sessionSnapshot, snapshotIdentity]);
+
+  const submitExportRequest = async () => {
+    if (exportPendingRef.current) {
+      return;
+    }
+    exportPendingRef.current = true;
+    setExportPending(true);
+    try {
+      const env = getMobileEnv();
+      const sessionStore = await getSharedSessionStore();
+      const initiatingSession = await sessionStore?.getSession();
+      const requestIdentity = sectionOwnerRef.current;
+      if (
+        !sessionStore ||
+        !initiatingSession ||
+        !requestIdentity ||
+        !mobileSessionMatchesIdentity(initiatingSession, requestIdentity)
+      ) {
+        throw new Error("No authenticated session is available.");
+      }
+      const client = await getSharedMobileApiClient(env.apiUrl);
+      if (!client) {
+        toast.show(tc(toastErrorMessages.submitRequestFailed));
+        return;
+      }
+      await createPdpaApi(client, requestIdentity).requestDataExport({ locale });
+      const currentSession = await sessionStore.getSession();
+      if (!mobileSessionMatchesIdentity(currentSession, requestIdentity)) {
+        throw new Error("The signed-in account changed during data export.");
+      }
+      const email =
+        typeof initiatingSession.email === "string"
+          ? initiatingSession.email.trim()
+          : "";
+      const masked = email ? maskEmailForDisplay(email) : null;
+      toast.show(
+        masked
+          ? `${tc("Request submitted")} — we'll email ${masked}`
+          : tc("Request submitted")
+      );
+    } catch (error) {
+      toast.show(tc(userErrorMessageFromUnknown(error, toastErrorMessages.submitRequestFailed)));
+    } finally {
+      exportPendingRef.current = false;
+      setExportPending(false);
+    }
+  };
+
+  const requestAccountDeletion = async () => {
+    if (!confirmingDeletion) {
+      const sessionStore = await getSharedSessionStore();
+      const ownerIdentity = sectionOwnerRef.current;
+      if (
+        !sessionStore ||
+        !ownerIdentity ||
+        !mobileSessionMatchesIdentity(
+          await sessionStore.getSession(),
+          ownerIdentity,
+        )
+      ) {
+        toast.show(tc(toastErrorMessages.submitRequestFailed));
+        return;
+      }
+      deletionOwnerRef.current = ownerIdentity;
+      setConfirmingDeletion(true);
+      return;
+    }
+    if (deletionPending) {
+      return;
+    }
+    setDeletionPending(true);
+    try {
+      const sessionStore = await getSharedSessionStore();
+      const initiatingSession = await sessionStore?.getSession();
+      const requestIdentity = deletionOwnerRef.current;
+      if (
+        !sessionStore ||
+        !requestIdentity ||
+        !mobileSessionMatchesIdentity(initiatingSession, requestIdentity)
+      ) {
+        deletionOwnerRef.current = null;
+        setConfirmingDeletion(false);
+        throw new Error("No authenticated session is available.");
+      }
+      const client = await getSharedMobileApiClient(getMobileEnv().apiUrl);
+      if (!client) {
+        throw new Error("No session client");
+      }
+      await client.post("/user/account-deletion", undefined, undefined, {
+        expectedSessionIdentity: requestIdentity,
+      });
+      toast.show(tc("Deletion scheduled. Your account will be permanently removed in 30 days."));
+      const currentSession = await sessionStore.getSession();
+      if (!mobileSessionMatchesIdentity(currentSession, requestIdentity)) {
+        return;
+      }
+      const currentAccessToken = resolveMobileSessionIdentity(currentSession)?.accessToken;
+      if (currentAccessToken) {
+        await logout({ expectedAccessToken: currentAccessToken });
+      }
+    } catch {
+      toast.show(tc("Could not complete your request. Please try again."));
+    } finally {
+      setDeletionPending(false);
+      setConfirmingDeletion(false);
+    }
+  };
 
   return (
     <View style={styles.pdpaSection}>
@@ -277,7 +750,15 @@ function PdpaDataRightsSection() {
               "We’ll send your data export to the email address you provided. This may take a little time depending on how much data we store.",
             )}
           </Text>
-          <Pressable accessibilityRole="button" onPress={submitRequest} style={styles.pdpaPrimaryButton}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: exportPending || !sectionReady }}
+            disabled={exportPending || !sectionReady}
+            onPress={() => {
+              void submitExportRequest();
+            }}
+            style={styles.pdpaPrimaryButton}
+          >
             <Text style={styles.pdpaPrimaryButtonText}>{tc("Request data export")}</Text>
           </Pressable>
           <Text style={styles.pdpaFootnote}>
@@ -295,8 +776,16 @@ function PdpaDataRightsSection() {
               "Deletion is permanent for data we are allowed to erase. Some records must be kept or anonymized where the law requires (for example tax or fraud rules).",
             )}
           </Text>
-          <Pressable accessibilityRole="button" onPress={submitRequest} style={styles.pdpaDangerButton}>
-            <Text style={styles.pdpaDangerButtonText}>{tc("Request account deletion")}</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ disabled: deletionPending || !sectionReady }}
+            disabled={deletionPending || !sectionReady}
+            onPress={() => void requestAccountDeletion()}
+            style={styles.pdpaDangerButton}
+          >
+            <Text style={styles.pdpaDangerButtonText}>
+              {tc(confirmingDeletion ? "Tap again to permanently delete" : "Request account deletion")}
+            </Text>
           </Pressable>
           <Text style={styles.pdpaFootnote}>
             {tc("Some records may be anonymized instead of deleted where the law requires retention.")}
@@ -387,6 +876,32 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     fontSize: 14,
     fontWeight: "600",
   },
+  passwordField: {
+    backgroundColor: colors.card,
+    borderColor: colors.border,
+    borderRadius: 12,
+    borderWidth: 1,
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 15,
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 10,
+    width: "100%",
+  },
+  passwordButton: {
+    alignItems: "center",
+    backgroundColor: colors.primary,
+    borderRadius: 12,
+    justifyContent: "center",
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 8,
+    width: "100%",
+  },
+  passwordButtonDisabled: {
+    opacity: 0.58,
+  },
   subscriptionDisabledNote: {
     color: colors.muted,
     fontFamily: typography.family,
@@ -395,6 +910,11 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
   },
   notificationStack: {
     gap: 8,
+  },
+  // Coming-soon switches are functionally disabled; dim them so they READ as
+  // disabled instead of inviting taps (user report 2026-07-10).
+  switchDisabled: {
+    opacity: 0.5,
   },
   notificationRow: {
     alignItems: "center",
@@ -421,6 +941,12 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     fontFamily: typography.family,
     fontSize: 16,
     minWidth: 0,
+  },
+  notificationNote: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: 12,
+    lineHeight: 18,
   },
   comingSoonPill: {
     backgroundColor: colors.border,
@@ -538,4 +1064,3 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
   },
 });
 }
-

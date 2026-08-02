@@ -39,7 +39,7 @@ export async function seedLocalCustomer(
           country: 'TH',
         },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
 
     const jwtService = new JwtService();

@@ -6,11 +6,14 @@ import type {
   DashboardInsightRangeValue,
 } from "@/types/api";
 import {
+  calendarMonthRangeToken,
   customRangeToken,
+  matchCalendarMonthRange,
   parseCustomRange,
   parseIsoDateLocal,
   presetRangeDates,
 } from "@/lib/insightRange";
+import type { CalendarMonthRangeId } from "@/lib/insightRange";
 import { formatDate } from "@/lib/dateFormat";
 import DatePicker from "@/components/form/date-picker";
 
@@ -21,6 +24,17 @@ const OPTIONS: { value: DashboardInsightRange; label: string }[] = [
   { value: "all", label: "All" },
 ];
 
+/**
+ * Calendar-month windows sit beside the rolling presets: "this month" is
+ * month-to-date (1st → today), which is a different question from the last 30
+ * days. They ride on the existing `custom:<from>:<to>` token, so the API needs no
+ * new range vocabulary.
+ */
+const MONTH_OPTIONS: { id: CalendarMonthRangeId; label: string }[] = [
+  { id: "this-month", label: "This month" },
+  { id: "last-month", label: "Last month" },
+];
+
 function formatCustomLabel(from: string, to: string): string {
   const f = parseIsoDateLocal(from);
   const t = parseIsoDateLocal(to);
@@ -29,7 +43,12 @@ function formatCustomLabel(from: string, to: string): string {
 }
 
 /** Full, human-readable label for a range (used for the KPI window line). */
-export function insightRangeLabel(range: DashboardInsightRangeValue): string {
+export function insightRangeLabel(
+  range: DashboardInsightRangeValue,
+  now: Date = new Date(),
+): string {
+  const month = matchCalendarMonthRange(range, now);
+  if (month) return month === "this-month" ? "This month" : "Last month";
   const custom = parseCustomRange(range);
   if (custom) return formatCustomLabel(custom.from, custom.to);
   switch (range) {
@@ -49,7 +68,10 @@ export function insightRangeLabel(range: DashboardInsightRangeValue): string {
 /** Compact label for inline chips (e.g. "Conversions (30d)"). */
 export function insightRangeShortLabel(
   range: DashboardInsightRangeValue,
+  now: Date = new Date(),
 ): string {
+  const month = matchCalendarMonthRange(range, now);
+  if (month) return month === "this-month" ? "This month" : "Last month";
   if (parseCustomRange(range)) return "Custom";
   switch (range) {
     case "7d":
@@ -82,6 +104,7 @@ type Props = {
 
 export function DashboardInsightRangeControl({ value, onChange }: Props) {
   const custom = parseCustomRange(value);
+  const monthSelection = matchCalendarMonthRange(value, new Date());
   const [prevValue, setPrevValue] = useState(value);
   const [from, setFrom] = useState<string>(
     () => presetRangeDates(value, new Date()).from,
@@ -135,6 +158,25 @@ export function DashboardInsightRangeControl({ value, onChange }: Props) {
               {opt.label}
             </button>
           ))}
+        </div>
+        <div
+          className="grid w-full min-w-0 grid-cols-2 gap-0.5 rounded-lg bg-gray-100 p-0.5 sm:flex sm:w-auto sm:flex-wrap sm:justify-start dark:bg-gray-900"
+          role="presentation"
+        >
+          {MONTH_OPTIONS.map((opt) => {
+            const active = monthSelection === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onChange(calendarMonthRangeToken(opt.id, new Date()))}
+                className={buttonClass(active)}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 

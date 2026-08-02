@@ -1,0 +1,356 @@
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+import {
+  clearPendingLineLinkOwnerScope,
+  exchangeLineAuth,
+  isLineLinkIntent,
+  LINE_AUTH_DEFAULT_POST_LINK_PATH,
+  LINE_AUTH_DEFAULT_POST_LOGIN_PATH,
+  LineAuthExchangeError,
+  LineLoginSessionMissingError,
+  navigateAfterLineAuthSuccess,
+  peekPendingLineLinkOwnerScope,
+  resumeLineLogin,
+} from "@mobile/auth/lineLogin";
+import {
+  consumePendingAgeAttestation,
+  peekPendingAgeAttestation,
+} from "@mobile/auth/pendingAgeAttestation";
+import { setPendingLineAuthError } from "@mobile/auth/pendingLineAuthError";
+import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
+import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
+import {
+  linkLineAccount,
+  SocialLinkError,
+} from "@mobile/auth/socialLinkClient";
+import {
+  buildLoginRedirectWithCallback,
+  sanitizeCallbackPath,
+} from "@mobile/auth/routeGuard";
+import {
+  captureMobileAuthIntent,
+  isMobileAuthIntentCurrent,
+  mobileSessionMatchesIdentity,
+  persistMobileSessionIfEmpty,
+  resolveMobileSessionAccountScope,
+  resolveMobileSessionIdentity,
+  runMobileAuthTransition,
+} from "@mobile/auth/session";
+import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
+import { getMobileEnv } from "@mobile/config/env";
+import { useCopy } from "@mobile/i18n/useCopy";
+import { haptics } from "@mobile/lib/haptics";
+import { useRuntimeLegalDocument } from "@mobile/legal/useRuntimeLegalDocument";
+import {
+  getRegistrationTermsEvidence,
+  type RegistrationTermsEvidence,
+} from "@mobile/legal/registrationTermsEvidence";
+
+type LineCallbackState =
+  | "account-disabled"
+  | "account-link-failed"
+  | "error"
+  | "pending"
+  | "provider-unavailable"
+  | "session-expired"
+  | "success";
+
+const lineCallbackCopy: Record<
+  LineCallbackState,
+  { body: string; title: string }
+> = {
+  "account-disabled": {
+    body: "This GoGoCash account is disabled. Contact support if you need help.",
+    title: "Account unavailable",
+  },
+  "account-link-failed": {
+    body: "We could not link your LINE account. Please try again or contact support.",
+    title: "Could not finish LINE sign-in",
+  },
+  error: {
+    body: "Something went wrong. Please try again.",
+    title: "Could not sign in with LINE",
+  },
+  pending: {
+    body: "Finishing your secure LINE sign-in.",
+    title: "Signing you in with LINE",
+  },
+  "provider-unavailable": {
+    body: "LINE sign-in is temporarily unavailable. Please try again.",
+    title: "LINE sign-in is unavailable",
+  },
+  "session-expired": {
+    body: "Return to sign in and try LINE again.",
+    title: "LINE sign-in expired",
+  },
+  success: {
+    body: "Your GoGoCash session is ready. Redirecting now.",
+    title: "Signed in with LINE",
+  },
+};
+
+// A Profile-initiated link returns to the same route with `intent=link`. The
+// member is ALREADY signed in, so the wording must not suggest a sign-in — and
+// on failure it must not send them to the login screen, which would look like
+// their session broke.
+const lineLinkCopy: Partial<
+  Record<LineCallbackState, { body: string; title: string }>
+> = {
+  "account-link-failed": {
+    body: "We couldn't link your LINE account. Please try again from your profile.",
+    title: "Could not link LINE",
+  },
+  error: {
+    body: "Something went wrong. Please try again from your profile.",
+    title: "Could not link LINE",
+  },
+  pending: {
+    body: "Attaching your LINE account to your GoGoCash profile.",
+    title: "Linking your LINE account",
+  },
+  "session-expired": {
+    body: "Your LINE session expired. Start linking again from your profile.",
+    title: "LINE linking expired",
+  },
+  success: {
+    body: "Your LINE account is linked. Redirecting now.",
+    title: "LINE account linked",
+  },
+};
+
+export function CustomerLineAuthCallbackScreen() {
+  const params = useLocalSearchParams<{
+    callbackUrl?: string | string[];
+    intent?: string | string[];
+  }>();
+  const { replace } = useRouter();
+  const tc = useCopy();
+  const termsDocument = useRuntimeLegalDocument("terms-of-service").document;
+  const registrationTermsEvidence = getRegistrationTermsEvidence(termsDocument);
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<LineCallbackState>("pending");
+  const completionRef = useRef<Promise<void> | null>(null);
+  const isLinkIntent = isLineLinkIntent(params.intent);
+  const callbackPath = useMemo(
+    () =>
+      sanitizeCallbackPath(
+        normalizeParam(params.callbackUrl),
+        isLinkIntent
+          ? LINE_AUTH_DEFAULT_POST_LINK_PATH
+          : LINE_AUTH_DEFAULT_POST_LOGIN_PATH,
+      ),
+    [isLinkIntent, params.callbackUrl],
+  );
+  const signInHref = useMemo(
+    () => buildLoginRedirectWithCallback(callbackPath),
+    [callbackPath],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    const completion =
+      completionRef.current ??
+      (isLinkIntent
+        ? completeLineLink(getMobileEnv().apiUrl)
+        : completeLineCallback(getMobileEnv().apiUrl, registrationTermsEvidence));
+    completionRef.current = completion;
+
+    void completion.then(
+      () => {
+        if (cancelled) {
+          return;
+        }
+        setState("success");
+        void haptics.success();
+        navigateAfterLineAuthSuccess(callbackPath, (href) => {
+          replace(href as never);
+        });
+      },
+      (error: unknown) => {
+        if (cancelled) {
+          return;
+        }
+        const failureState = toLineCallbackFailureState(error);
+        setState(failureState);
+        // Sign-in failures: park copy for /login so the toast flash is not the
+        // only signal (#1053). Link-intent stays on profile — do not sticky-park.
+        if (!isLinkIntent) {
+          const failureCopy = lineCallbackCopy[failureState];
+          setPendingLineAuthError({
+            body: failureCopy.body,
+            kind: failureState,
+            title: failureCopy.title,
+          });
+        }
+        void haptics.error();
+      },
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [attempt, callbackPath, isLinkIntent, replace]);
+
+  const retry = useCallback(() => {
+    completionRef.current = null;
+    setState("pending");
+    setAttempt((current) => current + 1);
+  }, []);
+
+  const retryable =
+    state === "account-link-failed" ||
+    state === "error" ||
+    state === "provider-unavailable";
+  const copy =
+    (isLinkIntent ? lineLinkCopy[state] : undefined) ?? lineCallbackCopy[state];
+  // On the link path the member is still signed in, so the way out is their
+  // profile. Sign-in stays available for a genuine re-auth (session-expired).
+  const backToProfile = {
+    href: LINE_AUTH_DEFAULT_POST_LINK_PATH,
+    label: tc("Back to profile"),
+  };
+  const backToSignIn = { href: signInHref, label: tc("Back to sign in") };
+
+  return (
+    <CustomerRouteState
+      action={
+        retryable
+          ? { label: tc("Try again"), onPress: retry }
+          : state === "account-disabled" || state === "session-expired"
+            ? isLinkIntent && state === "session-expired"
+              ? backToProfile
+              : backToSignIn
+            : undefined
+      }
+      body={tc(copy.body)}
+      secondaryAction={
+        retryable
+          ? isLinkIntent
+            ? backToProfile
+            : backToSignIn
+          : isLinkIntent && state === "session-expired"
+            ? backToSignIn
+            : undefined
+      }
+      testID="line-auth-callback-state"
+      title={tc(copy.title)}
+      variant={
+        state === "pending"
+          ? "loading"
+          : state === "success"
+            ? "success"
+            : state === "session-expired"
+              ? "unauthenticated"
+              : "error"
+      }
+    />
+  );
+}
+
+async function completeLineCallback(
+  apiUrl: string,
+  termsEvidence?: RegistrationTermsEvidence,
+): Promise<void> {
+  const intentGeneration = captureMobileAuthIntent();
+  const { accessToken, profile } = await resumeLineLogin();
+  const ageAttested = peekPendingAgeAttestation();
+  const session = await exchangeLineAuth({
+    accessToken,
+    ...(ageAttested ? { ageAttested: true, termsEvidence } : {}),
+    apiUrl,
+    profile,
+  });
+  consumePendingAgeAttestation();
+  // Prefer LINE profile fields when the API user row is still sparse.
+  if (!session.username && profile.displayName) {
+    session.username = profile.displayName;
+  }
+  if (!session.avatar_url && profile.pictureUrl) {
+    session.avatar_url = profile.pictureUrl;
+  }
+  await runMobileAuthTransition(async (transitionLease) => {
+    if (!isMobileAuthIntentCurrent(intentGeneration)) {
+      throw new Error("A newer authentication action superseded this callback.");
+    }
+    if (!(await persistMobileSessionIfEmpty(session, transitionLease))) {
+      throw new Error("A newer signed-in session already owns this device.");
+    }
+  });
+}
+
+/**
+ * Link path: the LIFF credential is attached to the session the member already
+ * holds. Nothing is persisted locally — the account row changed server-side, and
+ * the Profile section re-reads `/auth/social-links` when it mounts.
+ */
+async function completeLineLink(apiUrl: string): Promise<void> {
+  const { accessToken, profile } = await resumeLineLogin();
+  const pendingOwnerScope = peekPendingLineLinkOwnerScope();
+  const store = await getSharedSessionStore();
+  const session = await store?.getSession();
+  const requestIdentity = resolveMobileSessionIdentity(session);
+  const currentOwnerScope = resolveMobileSessionAccountScope(requestIdentity);
+  if (
+    !pendingOwnerScope ||
+    !store ||
+    !session ||
+    !requestIdentity ||
+    currentOwnerScope !== pendingOwnerScope ||
+    !hasUsableMobileSessionToken(session, getMobileEnv().accountDataSource)
+  ) {
+    clearPendingLineLinkOwnerScope();
+    throw new SocialLinkError("SESSION_REAUTH_REQUIRED");
+  }
+
+  await linkLineAccount({
+    apiUrl,
+    backendAccessToken: requestIdentity.accessToken,
+    idLine: profile.userId,
+    lineAccessToken: accessToken,
+  });
+  if (!mobileSessionMatchesIdentity(await store.getSession(), requestIdentity)) {
+    clearPendingLineLinkOwnerScope();
+    throw new SocialLinkError("SESSION_REAUTH_REQUIRED");
+  }
+  clearPendingLineLinkOwnerScope();
+}
+
+function toLineCallbackFailureState(error: unknown): LineCallbackState {
+  if (error instanceof SocialLinkError) {
+    if (error.code === "SESSION_REAUTH_REQUIRED") {
+      return "session-expired";
+    }
+    if (error.code === "PROVIDER_UNAVAILABLE") {
+      return "provider-unavailable";
+    }
+    return "account-link-failed";
+  }
+  if (error instanceof LineLoginSessionMissingError) {
+    return "session-expired";
+  }
+  if (error instanceof LineAuthExchangeError) {
+    if (error.kind === "session-expired") {
+      return "session-expired";
+    }
+    if (error.kind === "account-disabled") {
+      return "account-disabled";
+    }
+    if (error.kind === "provider-unavailable") {
+      return "provider-unavailable";
+    }
+    if (error.kind === "account-link-failed") {
+      return "account-link-failed";
+    }
+  }
+
+  return "error";
+}
+
+function normalizeParam(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) {
+    return value[0] ?? "";
+  }
+
+  return value ?? "";
+}

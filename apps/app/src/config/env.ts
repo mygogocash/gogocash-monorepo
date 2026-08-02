@@ -8,7 +8,11 @@ export type MobileEnv = {
   frontendUrl: string;
   posthogHost: string;
   posthogKey: string;
+  /** GA4 web measurement id (G-…). Empty = client GA stays dark. */
+  gaMeasurementId: string;
   sentryDsn: string;
+  /** Immutable expo-updates lane; unavailable in Expo Go/local web. */
+  updateChannel?: string;
 };
 
 export function getMobileEnv(): MobileEnv {
@@ -26,12 +30,72 @@ export function getMobileEnv(): MobileEnv {
       envDefaults.frontendUrl,
     posthogHost: process.env.EXPO_PUBLIC_POSTHOG_HOST?.trim() || expoExtra.posthogHost || "",
     posthogKey: process.env.EXPO_PUBLIC_POSTHOG_KEY?.trim() || expoExtra.posthogKey || "",
+    gaMeasurementId:
+      process.env.EXPO_PUBLIC_GA4_MEASUREMENT_ID?.trim() ||
+      expoExtra.gaMeasurementId ||
+      "",
     sentryDsn: process.env.EXPO_PUBLIC_SENTRY_DSN?.trim() || expoExtra.sentryDsn || "",
+    updateChannel: getMobileUpdateChannel(),
   });
 }
 
+/**
+ * Production hosts, matched independently of `appEnv`.
+ *
+ * `envDefaults.appEnv` is "staging", so a deploy that forgot
+ * EXPO_PUBLIC_APP_ENV resolved to "staging" and every check below was skipped —
+ * on a build that was nevertheless pointed at the production API. Treating the
+ * URLs themselves as evidence of production means the guards cannot be disabled
+ * by omitting a variable.
+ */
+const PRODUCTION_HOSTS = [
+  // Canonical production (Railway post-cutover).
+  "api.gogocash.co",
+  "app.gogocash.co",
+  // Former beta aliases — same Railway production services. Keep matching them
+  // so builds that still point at *-beta (or leave EXPO_PUBLIC_APP_ENV at
+  // "staging") still trip production guards, including
+  // shouldBlockProductionFixtureData.
+  "beta.gogocash.co",
+  "api-beta.gogocash.co",
+] as const;
+
+function isProductionHost(url: string): boolean {
+  try {
+    const { host } = new URL(url);
+    return PRODUCTION_HOSTS.some((production) => host === production);
+  } catch {
+    return false;
+  }
+}
+
+/** True when this build is production by declaration OR by where it points. */
+export function isProductionMobileEnv(env: MobileEnv): boolean {
+  return (
+    isProductionUpdateChannel(env.updateChannel) ||
+    env.appEnv === "production" ||
+    isProductionHost(env.apiUrl) ||
+    isProductionHost(env.frontendUrl)
+  );
+}
+
 export function validateMobileEnv(env: MobileEnv): MobileEnv {
-  if (env.appEnv !== "production") {
+  if (isProductionUpdateChannel(env.updateChannel)) {
+    const apiUrl = env.apiUrl.replace(/\/+$/, "");
+    const frontendUrl = env.frontendUrl.replace(/\/+$/, "");
+    if (
+      env.appEnv !== "production" ||
+      env.accountDataSource !== "backend" ||
+      apiUrl !== "https://api.gogocash.co" ||
+      frontendUrl !== "https://app.gogocash.co"
+    ) {
+      throw new Error(
+        "Production update channel requires the exact production mobile identity.",
+      );
+    }
+  }
+
+  if (!isProductionMobileEnv(env)) {
     return env;
   }
 
@@ -48,6 +112,25 @@ export function validateMobileEnv(env: MobileEnv): MobileEnv {
   }
 
   return env;
+}
+
+export function isProductionUpdateChannel(channel: string | undefined): boolean {
+  return channel === "production" || channel === "production-closed";
+}
+
+export function getMobileUpdateChannel(): string | undefined {
+  try {
+    const updates = require("expo-updates") as {
+      channel?: unknown;
+      default?: { channel?: unknown };
+    };
+    const channel = updates.channel ?? updates.default?.channel;
+    return typeof channel === "string" && channel.trim()
+      ? channel.trim()
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function parseAccountDataSource(value: string | undefined): AccountDataSource {
@@ -75,6 +158,10 @@ function getExpoRuntimeExtra(): Partial<MobileEnv> {
     frontendUrl: typeof extra.frontendUrl === "string" ? extra.frontendUrl.trim() : undefined,
     posthogHost: typeof extra.posthogHost === "string" ? extra.posthogHost.trim() : undefined,
     posthogKey: typeof extra.posthogKey === "string" ? extra.posthogKey.trim() : undefined,
+    gaMeasurementId:
+      typeof extra.gaMeasurementId === "string"
+        ? extra.gaMeasurementId.trim()
+        : undefined,
     sentryDsn: typeof extra.sentryDsn === "string" ? extra.sentryDsn.trim() : undefined,
   };
 }

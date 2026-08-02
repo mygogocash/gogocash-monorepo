@@ -1,38 +1,115 @@
 import {
+  BadGatewayException,
+  ConflictException,
+  ForbiddenException,
+  HttpException,
   Injectable,
+  InternalServerErrorException,
+  Logger,
+  Optional,
+  ServiceUnavailableException,
   UnauthorizedException,
   BadRequestException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
-import * as https from 'https';
-// Crossmint deprecated — auth now flows via Firebase + SIWE only.
 import { UserService } from 'src/user/user.service';
 import {
   LineAuthDto,
   MiniPaySiweDto,
+  MiniPaySiweLinkDto,
   SignInDto,
   SignInFirebaseDto,
   TelegramAuthDto,
 } from './dto/auth.dto';
 import { ethers } from 'ethers';
+import { assertMiniPayEnabled } from 'src/common/minipay-gate';
+import { isUserIdentitiesReadPrimary } from 'src/common/identity-read-flip';
+import { validateMiniPaySiweMessage } from './minipay-siwe-message';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Point, PointDocument } from 'src/point/schemas/point.schema';
-import { getAdminAuth } from './firebase-admin.provider';
+import { getAdminAuth, verifyFirebaseIdToken } from './firebase-admin.provider';
 import { JwtService } from '@nestjs/jwt';
 import * as crypto from 'crypto';
-import { SiweNonce, SiweNonceDocument } from './schemas/siwe-nonce.schema';
+import {
+  SIWE_NONCE_TTL_SECONDS,
+  SiweNonce,
+  SiweNonceDocument,
+} from './schemas/siwe-nonce.schema';
+import {
+  TELEGRAM_AUTH_REPLAY_RETENTION_SLACK_SECONDS,
+  TelegramAuthReplay,
+  TelegramAuthReplayDocument,
+} from './schemas/telegram-auth-replay.schema';
+import {
+  MOBILE_AUTH_HANDOFF_TTL_SECONDS,
+  MobileAuthHandoff,
+  MobileAuthHandoffDocument,
+} from './schemas/mobile-auth-handoff.schema';
 import { UserDocument } from 'src/user/schemas/user.schema';
+import { UserIdentityService } from 'src/user/user-identity.service';
 import { toIso2Server } from 'src/utils/country';
+import { AccountRegistrationService } from 'src/quest-task-engine/account-registration.service';
+import { refereeQualifiesForReferralBonus } from 'src/quest-task-engine/referral-bonus-eligibility';
+import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
+import { verifyTelegramInitData } from './telegram-initdata';
+import { LegalDocumentService } from 'src/legal-documents/legal-document.service';
+import {
+  evaluateMiniPayUnlink,
+  evaluateSocialUnlink,
+  firebaseSocialIdentityField,
+  firebaseSocialProviderFromSignInProvider,
+  isMiniPayPrimaryAccount,
+  listUsableSignInMethods,
+  SOCIAL_IDENTITY_FIELDS,
+  type LinkableSocialProvider,
+} from './social-link-policy';
+
+type FirebaseSignInOptions = {
+  allowPhoneRegistration?: boolean;
+};
+
+/** Thai majority attestation required for every new-account mint path. */
+function assertAgeAttestedForRegistration(
+  ageAttested: boolean | undefined,
+): void {
+  if (ageAttested !== true) {
+    throw new BadRequestException({
+      code: 'AGE_ATTESTATION_REQUIRED',
+      message:
+        'You must confirm you are at least 20 years of age to create an account.',
+    });
+  }
+}
+
+/** Widget freshness window (seconds) enforced in {@link AuthService.signInTelegram}. */
+const TELEGRAM_WIDGET_MAX_AGE_SECONDS = 60;
+
+/** Future-skew tolerance the Mini App verifier applies to `auth_date`. */
+const TELEGRAM_INITDATA_FUTURE_SKEW_SECONDS = 60;
+
+/**
+ * MongoDB duplicate-key. On the replay collection this is not an error state:
+ * it means a concurrent request inserted the same digest first, so THIS request
+ * is the replay.
+ */
+function isDuplicateKeyError(error: unknown): boolean {
+  const code = (error as { code?: number } | null | undefined)?.code;
+  return code === 11000 || code === 11001;
+}
+
+function phoneLoginLookupCandidates(phoneE164: string): string[] {
+  const thaiLegacyPhone = /^\+66\d{8,9}$/.test(phoneE164)
+    ? `0${phoneE164.slice(3)}`
+    : null;
+
+  return thaiLegacyPhone ? [phoneE164, thaiLegacyPhone] : [phoneE164];
+}
+
 @Injectable()
 export class AuthService {
-  private baseUrl: string;
-  private projectId: string;
-  private secret: string;
-  private httpsAgent: https.Agent;
-  private crossmint: any;
-  private crossmintAuth: any;
+  private readonly logger = new Logger(AuthService.name);
 
   constructor(
     private readonly config: ConfigService,
@@ -41,145 +118,189 @@ export class AuthService {
     @InjectModel(Point.name) private pointModel: Model<PointDocument>,
     @InjectModel(SiweNonce.name)
     private siweNonceModel: Model<SiweNonceDocument>,
-  ) {
-    this.baseUrl = this.config.get<string>('env.CROSSMINT_BASE_URL') ?? '';
-    this.projectId = this.config.get<string>('env.CROSSMINT_PROJECT_ID') ?? '';
-    this.secret = this.config.get<string>('env.CROSSMINT_SECRET') ?? '';
-    this.httpsAgent = new https.Agent({ rejectUnauthorized: true });
-    // Crossmint SDK removed; signIn() path will throw if invoked.
-    this.crossmint = null;
-    this.crossmintAuth = null;
-  }
+    @InjectModel(TelegramAuthReplay.name)
+    private telegramAuthReplayModel: Model<TelegramAuthReplayDocument>,
+    @InjectModel(MobileAuthHandoff.name)
+    private mobileAuthHandoffModel: Model<MobileAuthHandoffDocument>,
+    private readonly accountRegistration: AccountRegistrationService,
+    private readonly legalDocuments: LegalDocumentService,
+    // `user_identities` dual-write (#1060 Phase 4). Optional so the existing
+    // `new AuthService(...)` unit-test constructors still compile — the DI
+    // container always provides it in production because UserModule exports it.
+    // When absent, dual-write is a no-op and column-authoritative reads keep
+    // working; when present, it mirrors the MiniPay signature success into the
+    // identity registry.
+    @Optional()
+    private readonly userIdentityService?: UserIdentityService,
+  ) {}
 
-  private headers() {
-    return { Authorization: `Bearer ${this.secret}` };
-  }
-
-  async signUp(email: string, password: string) {
-    const res = await axios.post(
-      `${this.baseUrl}/signup`,
-      { email, password, projectId: this.projectId },
-      { headers: this.headers() },
-    );
-    return res.data;
+  private registrationTermsAcceptance(evidence: {
+    terms_version?: string;
+    terms_content_sha256?: string;
+  }) {
+    return this.legalDocuments.registrationTermsAcceptance(evidence);
   }
 
   async signIn(payload: SignInDto): Promise<never> {
-    // Crossmint deprecated. Callers should use Firebase or SIWE sign-in flows.
+    // Retained only so old clients fail closed instead of falling through to an
+    // unverified identity path. Do not perform provider or database access.
     void payload;
     throw new UnauthorizedException(
-      'Crossmint sign-in is disabled. Use /auth/log-in (Firebase) or /auth/minipay-siwe instead.',
+      'This sign-in method is no longer available. Please sign in with your usual method.',
     );
-    // unreachable code preserved below for reference during migration
-    /*
-    const data = await this.crossmintAuth.getUser(payload.id_crossmint);
-    // console.log('data', data);
-    if (!data.id) {
-      throw new Error('User not found in Crossmint');
-    }
-    // console.log('payload', data.id);
-    const userExist = await this.userService.findOne({
-      id_crossmint: data.id,
-    });
-    // console.log('userExist', userExist);
-    if (userExist) {
-      if (userExist.address) {
-        const user = await this.userService.update(userExist._id, {
-          email: data.email,
-          username: data?.twitter
-            ? data.twitter.username
-            : data?.email?.split('@')[0],
-          id_twitter: data?.twitter ? data.twitter.id : '',
-          address: payload.address,
-        });
-        return user;
-      }
-      return userExist;
-    }
-    const user = await this.userService.createFromCrossmint({
-      address: payload.address,
-      id_crossmint: data.id,
-      email: data.email,
-      username: data?.twitter
-        ? data.twitter.username
-        : data?.email?.split('@')[0],
-      id_twitter: data?.twitter ? data.twitter.id : '',
-    });
-
-    if (
-      payload.referral_id &&
-      payload?.referral_id != 'undefined' &&
-      payload?.referral_id != 'null'
-    ) {
-      const refData = await this.userService.findOne({
-        _id: new Types.ObjectId(payload.referral_id),
-      });
-      if (refData && user._id?.toString() !== payload.referral_id?.toString()) {
-        await this.updatePoint({
-          user_id: user._id.toString(),
-          referral_id: payload.referral_id,
-        });
-      }
-    }
-    // Update points for referral if referral_id is provided
-    return user; // { accessToken, refreshToken, user }
-    */
   }
 
-  async signInFirebase(token: string, payload: SignInFirebaseDto) {
+  async signInFirebase(
+    token: string,
+    payload: SignInFirebaseDto,
+    options: FirebaseSignInOptions = {},
+  ) {
+    let data: Awaited<
+      ReturnType<ReturnType<typeof getAdminAuth>['verifyIdToken']>
+    >;
     try {
-      const data = await getAdminAuth().verifyIdToken(token);
-      if (!data) {
-        throw new Error('User not found in Gogocash');
-      }
+      data = await verifyFirebaseIdToken(token);
+    } catch (error: any) {
+      this.logger.warn(
+        `Firebase sign-in verification failed: ${error?.message ?? 'unknown error'}`,
+      );
+      throw new UnauthorizedException(
+        "Your sign-in couldn't be verified. Please sign in again.",
+      );
+    }
+
+    if (!data) {
+      throw new UnauthorizedException(
+        "Your sign-in couldn't be verified. Please sign in again.",
+      );
+    }
+
+    try {
+      const isPhoneSignIn = data.firebase?.sign_in_provider === 'phone';
       // console.log('payload', data.id);
       let userExist = await this.userService.findOne({
         id_firebase: data.uid,
       });
-      if (!userExist && data.email) {
+
+      // A Google/Facebook identity LINKED from Profile lives in its own field,
+      // because `id_firebase` is single-valued and already holds whatever the
+      // account originally registered with. Resolving it here is what turns the
+      // link into a working sign-in method instead of a decorative row.
+      const linkedSocialField = firebaseSocialIdentityField(
+        data.firebase?.sign_in_provider,
+      );
+      let resolvedByLinkedSocial = false;
+      if (!userExist && linkedSocialField) {
+        userExist = await this.userService.findOne({
+          [linkedSocialField]: data.uid,
+        });
+        resolvedByLinkedSocial = Boolean(userExist);
+      }
+
+      if (!userExist && data.email && data.email_verified === true) {
         userExist = await this.userService.findOne({
           email: data.email,
         });
       }
       if (!userExist && data.phone_number) {
-        userExist = await this.userService.findOne({
-          mobile: data.phone_number,
-        });
+        userExist = await this.findUserByPhone(data.phone_number);
       }
 
       if (userExist) {
-        const user = await this.userService.update(userExist._id, {
-          email: userExist?.email || data.email,
-          username: userExist?.username
-            ? userExist?.username
+        if (userExist.disabled) {
+          throw new ForbiddenException(
+            'This account is disabled. Contact support.',
+          );
+        }
+
+        // A verified phone is an additional sign-in method for an existing
+        // account. Do not replace the original Firebase/social identity or
+        // provider when the account was resolved by its linked phone number.
+        //
+        // A Google/Facebook identity linked from Profile is the same case: the
+        // account was resolved by a SECONDARY credential, so overwriting
+        // `id_firebase` would re-point the JWT identity binding
+        // (`FirebaseAuthGuard`) at it and orphan whatever the member originally
+        // registered with.
+        const preserveOriginalIdentity =
+          (isPhoneSignIn || resolvedByLinkedSocial) &&
+          Boolean(userExist.id_firebase);
+
+        // Firebase has already proved ownership of this E.164 number. Claim it
+        // through the database's sparse unique index before issuing a session;
+        // this closes the check-then-update race across API replicas and also
+        // backfills legacy mobile-only accounts as they sign in.
+        const verifiedPhoneUser =
+          isPhoneSignIn && data.phone_number
+            ? (await this.userService.claimVerifiedPhone(
+                userExist._id,
+                data.phone_number,
+              )) || userExist
+            : userExist;
+
+        const user = await this.userService.update(verifiedPhoneUser._id, {
+          email: verifiedPhoneUser?.email || data.email,
+          username: verifiedPhoneUser?.username
+            ? verifiedPhoneUser?.username
             : data?.twitter
               ? data.twitter.username
               : data?.name || data?.email?.split('@')[0],
           id_twitter:
-            userExist?.id_twitter || (data?.twitter ? data.twitter.id : ''),
+            verifiedPhoneUser?.id_twitter ||
+            (data?.twitter ? data.twitter.id : ''),
           address:
             payload?.address && payload?.address !== 'undefined'
               ? payload?.address
               : '',
-          id_firebase: data.uid,
+          id_firebase: preserveOriginalIdentity
+            ? verifiedPhoneUser.id_firebase
+            : data.uid,
           country: toIso2Server(payload?.country),
-          provider: data?.firebase?.sign_in_provider,
+          provider: preserveOriginalIdentity
+            ? verifiedPhoneUser.provider ||
+              (isPhoneSignIn ? 'phone' : data?.firebase?.sign_in_provider)
+            : data?.firebase?.sign_in_provider,
         });
         if (user?.disabled) {
-          throw new Error('Your account has been disabled');
+          throw new ForbiddenException(
+            'This account is disabled. Contact support.',
+          );
         }
-        const accessToken = await this.generateToken({
+        const tokens = await this.issueSessionTokens({
           userId: user._id.toString(),
           firebaseId: user.id_firebase,
         });
         return {
           user,
-          token: accessToken,
+          token: tokens.token,
+          refresh_token: tokens.refresh_token,
           is_new_user: false,
           auth_flow: 'login' as const,
         };
       }
-      const user = await this.userService.createFromFirebase({
+
+      if (isPhoneSignIn && options.allowPhoneRegistration !== true) {
+        throw new UnauthorizedException({
+          code: 'PHONE_LINK_REQUIRED',
+          message:
+            'This phone number is not linked to your GoGoCash account. Sign in with your original method, then link it from Profile.',
+        });
+      }
+
+      // Thai majority (Terms §3.1): new accounts only. Existing users above
+      // already returned without needing this flag.
+      assertAgeAttestedForRegistration(payload?.age_attested);
+
+      const registrationSource = `firebase:${String(
+        data.firebase?.sign_in_provider ?? '',
+      )}`;
+      // The registration-source policy is independent of the task-v2 rollout
+      // flag. Existing accounts may continue to log in, but a newly verified
+      // identity from an unlisted provider must fail closed in both modes.
+      assertRegistrationSourceEnabled(registrationSource);
+
+      const termsAcceptance = await this.registrationTermsAcceptance(payload);
+      const newUser = {
         address:
           payload?.address && payload?.address !== 'undefined'
             ? payload?.address
@@ -193,50 +314,78 @@ export class AuthService {
         id_firebase: data.uid,
         country: toIso2Server(payload?.country),
         mobile: data?.phone_number ? data.phone_number : '',
+        ...(isPhoneSignIn && data.phone_number
+          ? { verified_phone_e164: data.phone_number }
+          : {}),
         provider: data?.firebase?.sign_in_provider,
-      });
-      if (payload?.referral_id && payload.referral_id !== 'undefined') {
-        const refData = await this.userService.findOne({
-          _id: new Types.ObjectId(payload?.referral_id),
-        });
-        if (
-          refData &&
-          user._id?.toString() !== payload.referral_id?.toString()
-        ) {
-          await this.updatePoint({
-            user_id: user._id.toString(),
-            referral_id: payload.referral_id,
-          });
-        }
-      }
+        age_attested_at: new Date(),
+        ...termsAcceptance,
+      };
+      const user = (
+        await this.accountRegistration.registerVerified({
+          source: registrationSource,
+          user: newUser,
+          referral_id: payload?.referral_id,
+        })
+      ).user as UserDocument;
 
       if (user?.disabled) {
-        throw new Error('Your account has been disabled');
+        throw new ForbiddenException(
+          'This account is disabled. Contact support.',
+        );
       }
-      const accessToken = await this.generateToken({
+      const tokens = await this.issueSessionTokens({
         userId: user._id.toString(),
         firebaseId: user.id_firebase,
       });
       return {
         user,
-        token: accessToken,
+        token: tokens.token,
+        refresh_token: tokens.refresh_token,
         is_new_user: true,
         auth_flow: 'register' as const,
       };
     } catch (error: any) {
-      throw new UnauthorizedException(
-        error?.message || 'Invalid Firebase token',
+      if (error instanceof HttpException) throw error;
+
+      // The identity token was already verified above, so failures here are
+      // account-system failures rather than bad credentials.
+      this.logger.error(
+        `Firebase account sign-in failed: ${error?.message ?? 'unknown error'}`,
+        error?.stack,
+      );
+      throw new InternalServerErrorException(
+        "We couldn't finish signing you in. Please try again or contact support.",
       );
     }
+  }
+
+  async isPhoneLoginEligible(phoneE164: string): Promise<boolean> {
+    const user = await this.findUserByPhone(phoneE164);
+    return Boolean(user && user.disabled !== true);
+  }
+
+  private async findUserByPhone(phoneE164: string) {
+    const canonicalUser = await this.userService.findOne({
+      verified_phone_e164: phoneE164,
+    });
+    if (canonicalUser) return canonicalUser;
+
+    for (const mobile of phoneLoginLookupCandidates(phoneE164)) {
+      const user = await this.userService.findOne({ mobile });
+      if (user) return user;
+    }
+
+    return null;
   }
 
   async signInTelegram(payload: TelegramAuthDto) {
     try {
       // Verify the Telegram-provided HMAC. Without this, anyone can POST
-      // arbitrary {id, email} and impersonate any Telegram-linked user.
+      // an arbitrary identity and impersonate a Telegram-linked user.
       // Also reject stale payloads (>60s) to prevent replay of captured
       // legitimate logins.
-      if (!process.env.TELEGRAM_BOT_TOKEN) {
+      if (!this.getTelegramLoginBotToken()) {
         throw new UnauthorizedException(
           'Telegram login is not configured on this server',
         );
@@ -245,124 +394,366 @@ export class AuthService {
       if (!valid) {
         throw new UnauthorizedException('Invalid Telegram signature');
       }
-      const ageSeconds =
-        Math.floor(Date.now() / 1000) - Number(payload.auth_date || 0);
-      if (!Number.isFinite(ageSeconds) || ageSeconds < 0 || ageSeconds > 60) {
+      const authDate = Number(payload.auth_date || 0);
+      const ageSeconds = Math.floor(Date.now() / 1000) - authDate;
+      if (
+        !Number.isFinite(ageSeconds) ||
+        ageSeconds < 0 ||
+        ageSeconds > TELEGRAM_WIDGET_MAX_AGE_SECONDS
+      ) {
         throw new UnauthorizedException('Telegram auth payload expired');
       }
-      const data = payload;
 
-      let userExist = await this.userService.findOne({
-        id_telegram: data.id.toString(),
+      // Age gate before burn: a missing attestation must not consume a
+      // one-use Telegram callback the user can still retry after checking
+      // the Terms §3.1 box.
+      const existingTelegramUser = await this.userService.findOne({
+        id_telegram: payload.id.toString(),
       });
-
-      // Cross-provider collision guard: if no user matches by Telegram ID
-      // but the email matches an existing record from a DIFFERENT provider
-      // (Firebase, MiniPay, etc.), refuse to merge silently. An attacker
-      // with a Telegram account using the victim's email could otherwise
-      // hijack the victim's record. Require the user to verify ownership
-      // through the original provider (or an OTP linking flow we don't
-      // ship yet) before linking accounts.
-      if (!userExist && data.email) {
-        const emailMatch = await this.userService.findOne({
-          email: data.email,
-        });
-        const alreadyLinkedToTelegram =
-          emailMatch &&
-          (emailMatch.id_telegram === data.id.toString() ||
-            emailMatch.provider === 'telegram');
-        if (emailMatch && !alreadyLinkedToTelegram) {
-          throw new UnauthorizedException(
-            'An account already exists for this email under a different sign-in method. ' +
-              'Please sign in with your original method, then link Telegram from your profile.',
-          );
-        }
-        userExist = emailMatch;
+      if (!existingTelegramUser) {
+        assertAgeAttestedForRegistration(payload.age_attested);
+        await this.registrationTermsAcceptance(payload);
       }
 
-      if (userExist) {
-        const user = await this.userService.update(userExist._id, {
-          email: userExist?.email || data.email,
-          username: userExist.username || data?.username || '',
-          id_twitter: userExist?.id_twitter || '',
-          id_telegram: data.id.toString(),
-          address: userExist?.address || '',
-          id_firebase: userExist?.id_firebase || `telegram_${data.id}`,
-          country: toIso2Server(userExist?.country || data?.country),
-          provider: userExist?.provider || 'telegram',
-        });
-        if (user?.disabled) {
-          throw new Error('Your account has been disabled');
-        }
-        const accessToken = await this.generateToken({
-          userId: user._id.toString(),
-          firebaseId: user.id_firebase,
-        });
-        return {
-          user,
-          token: accessToken,
-          is_new_user: false,
-          auth_flow: 'login' as const,
-        };
+      // Single-use. Freshness only bounds HOW LONG a captured callback stays
+      // redeemable; this is what stops it being redeemed TWICE inside that
+      // window. Burned after verification (so an unverified payload can never
+      // poison the store) and before the session is minted (so the loser of a
+      // double-submit gets no token).
+      await this.consumeTelegramSignature(
+        'widget',
+        payload.hash,
+        authDate + TELEGRAM_WIDGET_MAX_AGE_SECONDS,
+      );
+
+      return await this.finalizeTelegramLogin({
+        id: payload.id,
+        username: payload.username,
+        age_attested: payload.age_attested,
+        terms_version: payload.terms_version,
+        terms_content_sha256: payload.terms_content_sha256,
+      });
+    } catch (error: any) {
+      // Preserve UnauthorizedException / BadRequestException (age gate) so the
+      // client sees the real code; wrap anything else in a 401.
+      if (
+        error instanceof UnauthorizedException ||
+        error instanceof BadRequestException ||
+        (error instanceof HttpException && error.getStatus() === 428)
+      ) {
+        throw error;
       }
-      const user = await this.userService.createFromFirebase({
-        email: data?.email,
-        username: data?.username || '',
+      throw new UnauthorizedException('Telegram login failed');
+    }
+  }
+
+  /**
+   * Telegram Mini App auto-login. Verifies the raw `initData` query string with
+   * the WebAppData-keyed HMAC (see `verifyTelegramInitData`) — this is the
+   * algorithm the Login Widget's SHA256(bot_token) secret CANNOT satisfy — then
+   * reuses the exact same find-or-create-by-id_telegram + session-mint path as
+   * the widget login via {@link finalizeTelegramLogin}.
+   *
+   * initData carries no email/country (Telegram doesn't share them), so those
+   * are left undefined and the shared path falls back accordingly.
+   */
+  async signInTelegramMiniApp(
+    initData: string,
+    ageAttested?: boolean,
+    termsEvidence: {
+      terms_version?: string;
+      terms_content_sha256?: string;
+    } = {},
+  ) {
+    try {
+      const telegramMiniAppBotToken = this.getTelegramMiniAppBotToken();
+      if (!telegramMiniAppBotToken) {
+        throw new UnauthorizedException(
+          'Telegram login is not configured on this server',
+        );
+      }
+      const maxAgeSeconds =
+        Number(process.env.TELEGRAM_INITDATA_MAX_AGE_SECONDS) || 86_400;
+      const result = verifyTelegramInitData(initData, telegramMiniAppBotToken, {
+        maxAgeSeconds,
+        futureSkewSeconds: TELEGRAM_INITDATA_FUTURE_SKEW_SECONDS,
+      });
+      if (!result.valid) {
+        throw new UnauthorizedException('Invalid Telegram initData');
+      }
+      const tgUser = result.user as
+        { id?: number | string; username?: string } | null | undefined;
+      if (tgUser?.id === undefined || tgUser?.id === null) {
+        throw new UnauthorizedException('Invalid Telegram initData');
+      }
+      // Belt-and-braces: `valid: true` always carries both, but a missing one
+      // would mean we cannot pin this redemption, and an auth path must fail
+      // closed rather than skip the single-use check.
+      if (!result.hash || typeof result.authDate !== 'number') {
+        throw new UnauthorizedException('Invalid Telegram initData');
+      }
+
+      // Age gate before burn — same rationale as the Widget path.
+      const existingTelegramUser = await this.userService.findOne({
+        id_telegram: tgUser.id.toString(),
+      });
+      if (!existingTelegramUser) {
+        assertAgeAttestedForRegistration(ageAttested);
+        await this.registrationTermsAcceptance(termsEvidence);
+      }
+
+      // Same single-use burn as the Widget path, under its own scope so the two
+      // HMAC families can never consume each other's slot. The Mini App window
+      // is much wider (24h by default), which makes replay protection MORE
+      // important here, not less.
+      await this.consumeTelegramSignature(
+        'miniapp',
+        result.hash,
+        result.authDate + maxAgeSeconds + TELEGRAM_INITDATA_FUTURE_SKEW_SECONDS,
+      );
+
+      return await this.finalizeTelegramLogin({
+        id: tgUser.id,
+        username: tgUser.username || '',
+        age_attested: ageAttested,
+        ...termsEvidence,
+      });
+    } catch (error: any) {
+      if (
+        error instanceof UnauthorizedException ||
+        error instanceof BadRequestException ||
+        (error instanceof HttpException && error.getStatus() === 428)
+      ) {
+        throw error;
+      }
+      throw new UnauthorizedException('Telegram login failed');
+    }
+  }
+
+  /**
+   * Redeem an ALREADY-VERIFIED Telegram signature exactly once, or refuse.
+   *
+   * The whole control is the single conditional write below. `findOneAndUpdate`
+   * with `upsert: true` + `$setOnInsert` + `returnDocument: 'before'` returns
+   * the document as it was BEFORE the operation, so `null` means "this call
+   * performed the insert" and anything else means "already redeemed". Reading
+   * first and then writing would let two concurrent submissions of the same
+   * captured payload both observe "unused" and both mint a session; there is no
+   * window here because MongoDB applies the match-and-insert as one operation,
+   * and the unique index on `signature_digest` arbitrates the one case an
+   * upsert alone cannot (two inserts racing on a digest that exists in
+   * neither's snapshot) by failing the loser with a duplicate key.
+   *
+   * Fails closed: if the store cannot be reached we cannot prove single use, so
+   * the login is refused rather than allowed unprotected.
+   *
+   * @param scope        Namespace keeping Widget and Mini App hashes distinct.
+   * @param signature    The verified Telegram `hash` (never stored as-is).
+   * @param expiresAtSec Epoch seconds at which this payload stops being fresh.
+   */
+  private async consumeTelegramSignature(
+    scope: 'widget' | 'miniapp',
+    signature: string,
+    expiresAtSec: number,
+  ): Promise<void> {
+    if (typeof signature !== 'string' || signature.length === 0) {
+      throw new UnauthorizedException('Telegram login failed');
+    }
+
+    const digest = crypto
+      .createHash('sha256')
+      .update(`${scope}:${signature}`)
+      .digest('hex');
+    const expiresAt = new Date(
+      (expiresAtSec + TELEGRAM_AUTH_REPLAY_RETENTION_SLACK_SECONDS) * 1000,
+    );
+
+    let priorRedemption: unknown;
+    try {
+      priorRedemption = await this.telegramAuthReplayModel.findOneAndUpdate(
+        { signature_digest: digest },
+        { $setOnInsert: { signature_digest: digest, expires_at: expiresAt } },
+        { upsert: true, returnDocument: 'before' },
+      );
+    } catch (error: unknown) {
+      if (isDuplicateKeyError(error)) {
+        throw new UnauthorizedException(
+          'This Telegram sign-in has already been used. Please sign in again.',
+        );
+      }
+      this.logger.error(
+        `Telegram replay guard unavailable (${scope}); refusing login`,
+      );
+      throw new UnauthorizedException('Telegram login failed');
+    }
+
+    if (priorRedemption) {
+      throw new UnauthorizedException(
+        'This Telegram sign-in has already been used. Please sign in again.',
+      );
+    }
+  }
+
+  /**
+   * Shared find-or-create-by-id_telegram + session-mint logic used by BOTH the
+   * Login Widget path ({@link signInTelegram}) and the Mini App path
+   * ({@link signInTelegramMiniApp}). Callers are responsible for verifying the
+   * Telegram signature + auth_date freshness BEFORE calling this, and for
+   * burning the payload single-use via {@link consumeTelegramSignature}.
+   */
+  private async finalizeTelegramLogin(data: {
+    id: number | string;
+    email?: string;
+    username?: string;
+    country?: string;
+    referral_id?: string;
+    /** Thai majority attestation — required when minting a new account. */
+    age_attested?: boolean;
+    terms_version?: string;
+    terms_content_sha256?: string;
+  }) {
+    const telegramId = data.id.toString();
+
+    // Duplicate-account preflight (#620B). `findOne` returns an ARBITRARY match,
+    // so if two accounts ever bound the same Telegram identity, which one this
+    // login lands in — and therefore whose balance the session can spend — would
+    // be decided by Mongo's document order. `uniq_user_id_telegram` stops new
+    // duplicates; this refuses to authenticate against any that predate the
+    // index build, which on hosted databases is a separate operator step.
+    const telegramIdHolders = await this.userService.countBy({
+      id_telegram: telegramId,
+    });
+    if (!Number.isInteger(telegramIdHolders)) {
+      // Cannot prove the identity is unambiguous → do not sign anyone in.
+      throw new UnauthorizedException('Telegram login failed');
+    }
+    if (telegramIdHolders > 1) {
+      this.logger.error(
+        `Telegram id is bound to ${telegramIdHolders} accounts; refusing login`,
+      );
+      throw new UnauthorizedException(
+        'This Telegram account is linked to more than one GoGoCash account. Please contact support.',
+      );
+    }
+
+    let userExist = await this.userService.findOne({
+      id_telegram: telegramId,
+    });
+
+    // Cross-provider collision guard: if no user matches by Telegram ID
+    // but the email matches an existing record from a DIFFERENT provider
+    // (Firebase, MiniPay, etc.), refuse to merge silently. An attacker
+    // with a Telegram account using the victim's email could otherwise
+    // hijack the victim's record. Require the user to verify ownership
+    // through the original provider (or an OTP linking flow we don't
+    // ship yet) before linking accounts.
+    if (!userExist && data.email) {
+      const emailMatch = await this.userService.findOne({
+        email: data.email,
+      });
+      const alreadyLinkedToTelegram =
+        emailMatch &&
+        (emailMatch.id_telegram === telegramId ||
+          emailMatch.provider === 'telegram');
+      if (emailMatch && !alreadyLinkedToTelegram) {
+        throw new UnauthorizedException(
+          'An account already exists for this email under a different sign-in method. ' +
+            'Please sign in with your original method, then link Telegram from your profile.',
+        );
+      }
+      userExist = emailMatch;
+    }
+
+    if (userExist) {
+      if (userExist.disabled) {
+        throw new UnauthorizedException('Telegram login failed');
+      }
+      const user = await this.userService.update(userExist._id, {
+        email: userExist?.email || data.email,
+        username: userExist.username || data?.username || '',
         id_twitter: userExist?.id_twitter || '',
-        id_telegram: data.id.toString(),
-        address: '',
+        id_telegram: telegramId,
+        address: userExist?.address || '',
         id_firebase: userExist?.id_firebase || `telegram_${data.id}`,
         country: toIso2Server(userExist?.country || data?.country),
         provider: userExist?.provider || 'telegram',
-        id_crossmint: userExist?.id_crossmint || '',
       });
-      if (payload?.referral_id && payload.referral_id !== 'undefined') {
-        const refData = await this.userService.findOne({
-          _id: new Types.ObjectId(payload?.referral_id),
-        });
-        if (
-          refData &&
-          user._id?.toString() !== payload.referral_id?.toString()
-        ) {
-          await this.updatePoint({
-            user_id: user._id.toString(),
-            referral_id: payload.referral_id,
-          });
-        }
-      }
-
       if (user?.disabled) {
         throw new Error('Your account has been disabled');
       }
-      const accessToken = await this.generateToken({
+      const tokens = await this.issueSessionTokens({
         userId: user._id.toString(),
         firebaseId: user.id_firebase,
       });
       return {
         user,
-        token: accessToken,
-        is_new_user: true,
-        auth_flow: 'register' as const,
+        token: tokens.token,
+        refresh_token: tokens.refresh_token,
+        is_new_user: false,
+        auth_flow: 'login' as const,
       };
-    } catch (error: any) {
-      // Preserve UnauthorizedException so 401 reaches the client; wrap
-      // anything else in a 401 too so we never leak DB/SDK details.
-      if (error instanceof UnauthorizedException) throw error;
-      throw new UnauthorizedException('Telegram login failed');
     }
+    assertRegistrationSourceEnabled('telegram');
+    assertAgeAttestedForRegistration(data.age_attested);
+    const termsAcceptance = await this.registrationTermsAcceptance(data);
+    const user = (
+      await this.accountRegistration.registerVerified({
+        source: 'telegram',
+        user: {
+          email: data?.email,
+          username: data?.username || '',
+          id_twitter: userExist?.id_twitter || '',
+          id_telegram: telegramId,
+          address: '',
+          id_firebase: userExist?.id_firebase || `telegram_${data.id}`,
+          country: toIso2Server(userExist?.country || data?.country),
+          provider: userExist?.provider || 'telegram',
+          id_crossmint: userExist?.id_crossmint || '',
+          age_attested_at: new Date(),
+          ...termsAcceptance,
+        },
+        referral_id: data.referral_id,
+      })
+    ).user as UserDocument;
+    if (user?.disabled) {
+      throw new Error('Your account has been disabled');
+    }
+    const tokens = await this.issueSessionTokens({
+      userId: user._id.toString(),
+      firebaseId: user.id_firebase,
+    });
+    return {
+      user,
+      token: tokens.token,
+      refresh_token: tokens.refresh_token,
+      is_new_user: true,
+      auth_flow: 'register' as const,
+    };
   }
 
-  async verifyTelegramAuth(data: any): Promise<boolean> {
-    const { hash, ...payload } = data;
+  async verifyTelegramAuth(data: TelegramAuthDto): Promise<boolean> {
+    // age_attested is a GoGoCash sibling field — never part of Telegram's HMAC.
+    const {
+      hash,
+      age_attested: _ageAttested,
+      terms_version: _termsVersion,
+      terms_content_sha256: _termsContentSha256,
+      ...payload
+    } = data;
+    const telegramLoginBotToken = this.getTelegramLoginBotToken();
+    if (!telegramLoginBotToken) {
+      return false;
+    }
 
     const dataCheckString = Object.keys(payload)
+      .filter((key) => payload[key as keyof typeof payload] !== undefined)
       .sort()
       .map((key) => `${key}=${payload[key]}`)
       .join('\n');
 
     const secretKey = crypto
       .createHash('sha256')
-      .update(process.env.TELEGRAM_BOT_TOKEN)
+      .update(telegramLoginBotToken)
       .digest();
 
     const computedHash = crypto
@@ -379,6 +770,30 @@ export class AuthService {
       Buffer.from(hash, 'hex'),
     );
   }
+
+  /**
+   * Login Widget verification is independently gated from the Telegram poller.
+   * Requiring the dedicated variable prevents a poller-only deployment from
+   * accidentally enabling the public Widget authentication endpoint.
+   */
+  private getTelegramLoginBotToken(): string {
+    return this.normalizeTelegramBotToken(process.env.TELEGRAM_LOGIN_BOT_TOKEN);
+  }
+
+  /**
+   * Mini App initData must be verified by the bot that launched the Mini App.
+   * This remains the poller-owned token and never falls back to the Widget
+   * verifier token.
+   */
+  private getTelegramMiniAppBotToken(): string {
+    return this.normalizeTelegramBotToken(process.env.TELEGRAM_BOT_TOKEN);
+  }
+
+  private normalizeTelegramBotToken(candidate: string | undefined): string {
+    const normalized = candidate?.trim();
+    return normalized && normalized !== 'PLACEHOLDER' ? normalized : '';
+  }
+
   async signInAi(email: string) {
     try {
       if (!email) return null;
@@ -399,6 +814,20 @@ export class AuthService {
         action: 'referral',
       });
       if (!point) {
+        // #1060 Phase 5 sybil gate. MiniPay SIWE is live on main, so we now
+        // reach `updatePoint` with sessions that were minted from a wallet
+        // signature alone — no phone verification. Refuse to credit the flat
+        // 50-point referral bonus unless the referee holds a Firebase-verified
+        // phone. Fail closed if the referee cannot be loaded.
+        const referee = await this.userService.findOne({
+          _id: new Types.ObjectId(payload.user_id),
+        });
+        if (!refereeQualifiesForReferralBonus(referee)) {
+          this.logger.warn(
+            `Refusing referral bonus for referrer=${payload.referral_id}: referee=${payload.user_id} has no verified phone`,
+          );
+          return;
+        }
         const pointEntry = new this.pointModel({
           user_id: new Types.ObjectId(payload.referral_id),
           referral_id: new Types.ObjectId(payload.user_id),
@@ -425,57 +854,638 @@ export class AuthService {
     });
     return res;
   }
-  async signOut(refreshToken: string) {
-    const res = await axios.post(
-      `${this.baseUrl}/signout`,
-      { refreshToken },
-      { headers: this.headers() },
-    );
-    return res.data;
-  }
-
-  async refresh(refreshToken: string) {
-    const res = await axios.post(
-      `${this.baseUrl}/refresh`,
-      { refreshToken, projectId: this.projectId },
-      { headers: this.headers() },
-    );
-    return res.data; // { accessToken, refreshToken }
-  }
-
   async verifyPhone(token: string, id: string) {
+    let decoded: Awaited<
+      ReturnType<ReturnType<typeof getAdminAuth>['verifyIdToken']>
+    >;
+    try {
+      decoded = await verifyFirebaseIdToken(token);
+    } catch (error: any) {
+      this.logger.warn(
+        `Phone verification token failed: ${error?.message ?? 'unknown error'}`,
+      );
+      throw new UnauthorizedException(
+        'Your phone verification expired. Request a new code and try again.',
+      );
+    }
+
+    if (
+      decoded.firebase?.sign_in_provider !== 'phone' ||
+      typeof decoded.phone_number !== 'string' ||
+      !/^\+[1-9]\d{7,14}$/.test(decoded.phone_number)
+    ) {
+      throw new BadRequestException(
+        'Verify this phone number with a new code before linking it.',
+      );
+    }
+
     try {
       const user = await this.userService.findOne({
         _id: new Types.ObjectId(id),
       });
       if (!user) {
-        throw new UnauthorizedException('user not found');
+        throw new UnauthorizedException(
+          'Your session has expired. Sign in again before linking a phone number.',
+        );
       }
-      // console.log('token', token);
-      // const admin = getAdminAuth();
-      const decoded = await getAdminAuth().verifyIdToken(token); // const decoded = verifyIdToken(token);
-      // console.log('decode', decoded);
-      // console.log('user', user);
-      const checkMobileDup = await this.userService.findOne({
-        mobile: decoded.phone_number,
-      });
-      if (
-        checkMobileDup &&
-        checkMobileDup._id.toString() !== user._id.toString()
-      ) {
-        throw new UnauthorizedException('Mobile number already in use');
+
+      const phoneOwner = await this.findUserByPhone(decoded.phone_number);
+      if (phoneOwner && phoneOwner._id.toString() !== user._id.toString()) {
+        throw new ConflictException(
+          'This phone number is already linked to another account. Use a different number or contact support.',
+        );
       }
-      const userUpdate = await this.userService.update(user._id, {
-        mobile: decoded.phone_number,
-      });
-      // console.log('userUpdate', userUpdate);
+
+      const userUpdate = await this.userService.claimVerifiedPhone(
+        user._id,
+        decoded.phone_number,
+      );
 
       return { uid: decoded.uid, user: userUpdate };
     } catch (error: any) {
-      throw new UnauthorizedException(
-        error?.message || 'Invalid Firebase token',
+      if (error instanceof HttpException) throw error;
+
+      this.logger.error(
+        `Phone account linking failed: ${error?.message ?? 'unknown error'}`,
+        error?.stack,
+      );
+      throw new InternalServerErrorException(
+        "We couldn't link this phone number right now. Please try again or contact support.",
       );
     }
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Social account linking (Profile → "Link to your Social Media")
+  //
+  // Every method below is authenticated as an EXISTING member: the backend JWT
+  // says who you are, the provider credential proves you own the identity being
+  // attached. That split is the whole security model — same shape as
+  // {@link verifyPhone} — and it is why none of these mint a session.
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /** Resolve the authenticated member, or fail closed. */
+  private async requireLinkableUser(userId: string) {
+    if (!Types.ObjectId.isValid(userId ?? '')) {
+      throw new UnauthorizedException(
+        'Your session has expired. Sign in again before linking an account.',
+      );
+    }
+    const user = await this.userService.findOne({
+      _id: new Types.ObjectId(userId),
+    });
+    if (!user) {
+      throw new UnauthorizedException(
+        'Your session has expired. Sign in again before linking an account.',
+      );
+    }
+    if (user.disabled) {
+      throw new ForbiddenException(
+        'This account is disabled. Contact support.',
+      );
+    }
+    return user;
+  }
+
+  private socialLinkSummary(user: {
+    id_firebase?: string;
+    provider?: string;
+    verified_phone_e164?: string;
+    id_google?: string;
+    id_facebook?: string;
+    id_line?: string;
+    id_telegram?: string;
+  }) {
+    const methods = listUsableSignInMethods(user);
+    return {
+      // Booleans only: the app needs "is this linked", never the provider id of
+      // an account it is not currently authenticating with.
+      links: {
+        google: Boolean(user.id_google),
+        facebook: Boolean(user.id_facebook),
+        line: Boolean(user.id_line),
+        telegram: Boolean(user.id_telegram),
+      },
+      can_unlink: {
+        google: evaluateSocialUnlink(user, 'google').allowed,
+        facebook: evaluateSocialUnlink(user, 'facebook').allowed,
+        line: evaluateSocialUnlink(user, 'line').allowed,
+        telegram: evaluateSocialUnlink(user, 'telegram').allowed,
+      },
+      sign_in_methods: methods,
+    };
+  }
+
+  /** GET /auth/social-links — what the Profile section renders from. */
+  async getSocialLinks(userId: string) {
+    const user = await this.requireLinkableUser(userId);
+    return this.socialLinkSummary(user);
+  }
+
+  /**
+   * Attach a verified provider identity to the authenticated account.
+   *
+   * The unique partial index on each `id_*` field is the real arbiter (two
+   * replicas can both read "free"); `countBy` runs first only so the common case
+   * gets a specific message instead of a duplicate-key conflict.
+   */
+  private async attachSocialIdentity(
+    userId: string,
+    provider: LinkableSocialProvider,
+    identity: string,
+  ) {
+    const trimmedIdentity = identity?.trim() ?? '';
+    if (!trimmedIdentity) {
+      throw new BadRequestException(
+        "We couldn't read that account. Start the linking step again.",
+      );
+    }
+
+    const user = await this.requireLinkableUser(userId);
+    const field = SOCIAL_IDENTITY_FIELDS[provider];
+    const current = (user as unknown as Record<string, unknown>)[field];
+
+    // Idempotent: re-tapping Link after a slow response must not 409.
+    if (current === trimmedIdentity) {
+      return {
+        provider,
+        already_linked: true,
+        ...this.socialLinkSummary(user),
+      };
+    }
+    if (typeof current === 'string' && current.trim()) {
+      throw new ConflictException({
+        code: 'SOCIAL_LINK_DIFFERENT_ACCOUNT_LINKED',
+        message: `A different ${provider} account is already linked to your profile. Unlink it first, then link the new one.`,
+      });
+    }
+
+    const holders = await this.userService.countBy({
+      [field]: trimmedIdentity,
+    });
+    if (!Number.isInteger(holders)) {
+      throw new InternalServerErrorException(
+        "We couldn't link this account right now. Please try again.",
+      );
+    }
+    if (holders > 0) {
+      throw new ConflictException({
+        code: 'SOCIAL_LINK_IDENTITY_TAKEN',
+        message:
+          'This account is already linked to another GoGoCash member. Sign in with that account, or unlink it there first.',
+      });
+    }
+
+    const updated = await this.userService.claimSocialIdentity(
+      user._id,
+      field,
+      trimmedIdentity,
+    );
+    if (!updated) {
+      throw new InternalServerErrorException(
+        "We couldn't link this account right now. Please try again.",
+      );
+    }
+
+    return {
+      provider,
+      already_linked: false,
+      ...this.socialLinkSummary(updated),
+    };
+  }
+
+  /**
+   * Link a Google or Facebook identity, proved by a Firebase ID token from the
+   * client-side provider popup.
+   *
+   * Stored in `id_google` / `id_facebook` rather than `id_firebase`: that field
+   * is single-valued and unique, and already holds whatever credential the
+   * member registered with. `signInFirebase` resolves both fields, so the link
+   * becomes a working sign-in method rather than a decoration.
+   */
+  async linkFirebaseSocialIdentity(token: string, userId: string) {
+    let decoded: Awaited<
+      ReturnType<ReturnType<typeof getAdminAuth>['verifyIdToken']>
+    >;
+    try {
+      decoded = await verifyFirebaseIdToken(token);
+    } catch (error: any) {
+      this.logger.warn(
+        `Social link token failed: ${error?.message ?? 'unknown error'}`,
+      );
+      throw new UnauthorizedException(
+        "We couldn't verify that account. Start the linking step again.",
+      );
+    }
+
+    const provider = firebaseSocialProviderFromSignInProvider(
+      decoded?.firebase?.sign_in_provider,
+    );
+    if (!provider || !decoded?.uid) {
+      throw new BadRequestException({
+        code: 'SOCIAL_LINK_PROVIDER_MISMATCH',
+        message:
+          'Only Google and Facebook can be linked this way. Use the matching option on your profile.',
+      });
+    }
+
+    return this.attachSocialIdentity(userId, provider, decoded.uid);
+  }
+
+  /**
+   * Link a LINE identity. Mirrors {@link signInLine}'s verification exactly —
+   * channel-scoped token, then profile lookup to prove the token belongs to the
+   * claimed LINE user id — because a link is an identity claim of the same
+   * weight as a login.
+   */
+  async linkLineIdentity(payload: {
+    userId: string;
+    accessToken?: string;
+    idLine: string;
+  }) {
+    if (!payload.accessToken) {
+      throw new UnauthorizedException(
+        'Your LINE session is missing. Start LINE linking again.',
+      );
+    }
+
+    const verifiedLineToken = await this.verifyLineAccessToken(
+      payload.accessToken,
+    );
+    const expectedLineChannelId = this.config
+      .get<string>('env.LINE_CHANNEL_ID')
+      ?.trim();
+    if (!expectedLineChannelId) {
+      throw new ServiceUnavailableException(
+        'LINE linking is not configured. Please try again later.',
+      );
+    }
+    if (verifiedLineToken?.client_id !== expectedLineChannelId) {
+      throw new UnauthorizedException(
+        "We couldn't verify this LINE session. Start LINE linking again.",
+      );
+    }
+
+    const lineProfile = await this.getLineProfile(payload.accessToken);
+    if (!lineProfile?.userId || lineProfile.userId !== payload.idLine) {
+      throw new UnauthorizedException(
+        "We couldn't verify this LINE account. Start LINE linking again.",
+      );
+    }
+
+    return this.attachSocialIdentity(payload.userId, 'line', payload.idLine);
+  }
+
+  /**
+   * Link a Telegram identity from a Login Widget callback.
+   *
+   * Verifies the HMAC, the freshness window and burns the signature under the
+   * SAME `widget` scope the login path uses, so one captured callback cannot be
+   * redeemed twice — as a login and then again as a link.
+   */
+  async linkTelegramIdentity(payload: {
+    userId: string;
+    telegram: TelegramAuthDto;
+  }) {
+    if (!this.getTelegramLoginBotToken()) {
+      throw new ServiceUnavailableException(
+        'Telegram linking is not configured on this server',
+      );
+    }
+    const valid = await this.verifyTelegramAuth(payload.telegram);
+    if (!valid) {
+      throw new UnauthorizedException('Invalid Telegram signature');
+    }
+    const authDate = Number(payload.telegram.auth_date || 0);
+    const ageSeconds = Math.floor(Date.now() / 1000) - authDate;
+    if (
+      !Number.isFinite(ageSeconds) ||
+      ageSeconds < 0 ||
+      ageSeconds > TELEGRAM_WIDGET_MAX_AGE_SECONDS
+    ) {
+      throw new UnauthorizedException('Telegram auth payload expired');
+    }
+
+    await this.consumeTelegramSignature(
+      'widget',
+      payload.telegram.hash,
+      authDate + TELEGRAM_WIDGET_MAX_AGE_SECONDS,
+    );
+
+    return this.attachSocialIdentity(
+      payload.userId,
+      'telegram',
+      payload.telegram.id.toString(),
+    );
+  }
+
+  /**
+   * Remove a linked social identity.
+   *
+   * Refuses when it would leave the member with no way back in, and when the
+   * provider IS the account's primary Firebase credential (clearing the link
+   * field would report success while that sign-in kept working). See
+   * `social-link-policy.ts`.
+   */
+  async unlinkSocialIdentity(userId: string, provider: LinkableSocialProvider) {
+    const user = await this.requireLinkableUser(userId);
+    const decision = evaluateSocialUnlink(user, provider);
+
+    // Machine codes as well as prose: the client renders a DIFFERENT message for
+    // each refusal, and matching on prose would break the moment the copy is
+    // reworded or translated.
+    if (!decision.allowed) {
+      if (decision.reason === 'not-linked') {
+        throw new BadRequestException({
+          code: 'SOCIAL_UNLINK_NOT_LINKED',
+          message: `No ${provider} account is linked to your profile.`,
+        });
+      }
+      if (decision.reason === 'primary-method') {
+        throw new ConflictException({
+          code: 'SOCIAL_UNLINK_PRIMARY_METHOD',
+          message: `${provider} is how this account signs in, so it cannot be unlinked. Add another sign-in method first, or contact support.`,
+        });
+      }
+      throw new ConflictException({
+        code: 'SOCIAL_UNLINK_LAST_METHOD',
+        message:
+          'This is the only way you can sign in, so it cannot be unlinked. Add another sign-in method first.',
+      });
+    }
+
+    const updated = await this.userService.releaseSocialIdentity(
+      user._id,
+      SOCIAL_IDENTITY_FIELDS[provider],
+    );
+    if (!updated) {
+      throw new InternalServerErrorException(
+        "We couldn't unlink this account right now. Please try again.",
+      );
+    }
+
+    return { provider, unlinked: true, ...this.socialLinkSummary(updated) };
+  }
+
+  // ── MiniPay (partner) identity link/unlink ────────────────────────────────
+  //
+  // Sibling to the social-identity path above, but on its own SIWE-verified
+  // route because MiniPay is a PARTNER provider (see LINKABLE_SOCIAL_PROVIDERS
+  // docstring in social-link-policy.ts). Adding it to the generic link paths
+  // would bypass the SIWE nonce + domain-binding checks that make wallet
+  // proofs replay-safe.
+
+  private async findMiniPayIdentityOwner(address: string) {
+    if (!this.userIdentityService) return null;
+    return this.userIdentityService.findByProviderExternal(
+      'minipay',
+      address.toLowerCase(),
+    );
+  }
+
+  private miniPayLinkSummary(user: UserDocument, hasIdentity: boolean) {
+    // Kept boolean-only to match the social link shape and to avoid leaking
+    // wallet address details in an envelope that gets rendered client-side.
+    const decision = evaluateMiniPayUnlink(
+      {
+        id_firebase: user.id_firebase,
+        provider: user.provider,
+        verified_phone_e164: user.verified_phone_e164,
+        id_google: user.id_google,
+        id_facebook: user.id_facebook,
+        id_line: user.id_line,
+        id_telegram: user.id_telegram,
+        address: user.address,
+      },
+      hasIdentity,
+    );
+    const walletPresent = hasIdentity || Boolean(user.address?.trim());
+    return {
+      linked: walletPresent,
+      is_primary_sign_in: isMiniPayPrimaryAccount({
+        id_firebase: user.id_firebase,
+      }),
+      can_unlink: decision.allowed,
+    };
+  }
+
+  /**
+   * Attach a MiniPay wallet to the authenticated account.
+   *
+   * The SIWE proof is exactly what `signInMiniPaySiwe` verifies: signature
+   * recovers the address, `Issued At` is fresh, the message's domain +
+   * chain_id match this environment, and the single-use nonce is consumed
+   * atomically. Only then is the wallet mirrored into `user_identities` (the
+   * source of truth downstream partner services join on) and — as a
+   * dual-write, per Phase 11 canary policy — reflected onto `User.address`.
+   *
+   * Refuses when the wallet is currently owned by a different member: the
+   * partial unique index on `user_identities.(provider, external_user_id)`
+   * arbitrates the race, but the check-first branch returns a nicer error
+   * for the common non-racing case.
+   */
+  async linkMiniPayIdentity(userId: string, payload: MiniPaySiweLinkDto) {
+    assertMiniPayEnabled();
+    if (!this.userIdentityService) {
+      // Fail loud: the identity registry is required for the money-path
+      // guarantees this endpoint promises. A silent no-op would create the
+      // impression the wallet was linked while partner ingestion still
+      // quarantines its events.
+      throw new ServiceUnavailableException(
+        'Wallet linking is not configured on this environment.',
+      );
+    }
+
+    const user = await this.requireLinkableUser(userId);
+    const { address, message, signature } = payload;
+
+    let recovered: string;
+    try {
+      recovered = ethers.verifyMessage(message, signature);
+    } catch {
+      throw new UnauthorizedException(
+        "We couldn't verify your wallet. Please reconnect your wallet and try again.",
+      );
+    }
+    if (recovered.toLowerCase() !== address.toLowerCase()) {
+      throw new UnauthorizedException('Signature does not match address');
+    }
+
+    const expectedDomains = (process.env.SIWE_EXPECTED_DOMAIN ?? '')
+      .split(',')
+      .map((entry) => entry.trim().toLowerCase())
+      .filter((entry) => entry.length > 0);
+    if (expectedDomains.length === 0) {
+      throw new ServiceUnavailableException(
+        'Wallet linking is not configured on this environment.',
+      );
+    }
+    const expectedChainId = Number(process.env.CHAIN_ID_WITHDRAW_CELO);
+    if (!Number.isSafeInteger(expectedChainId) || expectedChainId < 1) {
+      throw new ServiceUnavailableException(
+        'Wallet linking is not configured on this environment.',
+      );
+    }
+    const { nonce } = validateMiniPaySiweMessage({
+      address,
+      expectedChainId,
+      expectedDomains,
+      message,
+    });
+
+    // Single-use nonce burn, address-bound. Same primitives as the sign-in
+    // path so a nonce issued for wallet A cannot be replayed here to link
+    // wallet B onto the authenticated account.
+    const oldestAcceptedNonce = new Date(
+      Date.now() - SIWE_NONCE_TTL_SECONDS * 1000,
+    );
+    const consumed = await this.siweNonceModel.findOneAndDelete({
+      nonce,
+      address: address.toLowerCase(),
+      createdAt: { $gte: oldestAcceptedNonce },
+    });
+    if (!consumed) {
+      throw new UnauthorizedException('Your wallet sign-in request expired.');
+    }
+
+    const normalisedAddress = address.toLowerCase();
+
+    // Refuse takeover: if this wallet is already the active identity for
+    // another user, the DB unique index would refuse the insert; we check
+    // first so the common non-racing case returns a specific error rather
+    // than "duplicate key".
+    const existingOwner =
+      await this.findMiniPayIdentityOwner(normalisedAddress);
+    if (existingOwner) {
+      if (String(existingOwner.user_id) === String(user._id)) {
+        // Idempotent: caller already owns this wallet. Refresh the mirror
+        // column and return the current shape.
+        if (user.address?.toLowerCase() !== normalisedAddress) {
+          const refreshed = (await this.userService.update(user._id, {
+            address: normalisedAddress,
+          })) as UserDocument | null;
+          if (refreshed) {
+            return {
+              already_linked: true,
+              ...this.miniPayLinkSummary(refreshed, true),
+            };
+          }
+        }
+        return {
+          already_linked: true,
+          ...this.miniPayLinkSummary(user, true),
+        };
+      }
+      throw new ConflictException({
+        code: 'PARTNER_IDENTITY_TAKEN',
+        message:
+          'This wallet is already linked to another GoGoCash member. Sign in with that account, or unlink it there first.',
+      });
+    }
+
+    try {
+      await this.userIdentityService.link({
+        user_id: user._id,
+        provider: 'minipay',
+        external_user_id: normalisedAddress,
+        verified_by: 'siwe',
+      });
+    } catch (error) {
+      if (error instanceof ConflictException) {
+        // Race lost to a concurrent link — same shape as the check above.
+        throw new ConflictException({
+          code: 'PARTNER_IDENTITY_TAKEN',
+          message:
+            'This wallet is already linked to another GoGoCash member. Sign in with that account, or unlink it there first.',
+        });
+      }
+      throw error;
+    }
+
+    // Dual-write to the column so column-authoritative readers (including
+    // the sign-in fallback when the canary is off) resolve the wallet
+    // without waiting for the read-primary flip.
+    const updated = (await this.userService.update(user._id, {
+      address: normalisedAddress,
+    })) as UserDocument | null;
+    const finalUser = updated ?? user;
+
+    return {
+      already_linked: false,
+      ...this.miniPayLinkSummary(finalUser, true),
+    };
+  }
+
+  /**
+   * Detach the MiniPay wallet from the authenticated account.
+   *
+   * Refuses if MiniPay is the only remaining way in — this is a money
+   * account, so a self-inflicted lockout is not an inconvenience, it is a
+   * support ticket. See {@link evaluateMiniPayUnlink}.
+   *
+   * On accept, releases the `user_identities` row (partial unique index
+   * frees the pair for future re-grant) and clears the `User.address`
+   * column so column-authoritative readers agree with the registry.
+   */
+  async unlinkMiniPayIdentity(userId: string) {
+    const user = await this.requireLinkableUser(userId);
+    const identity = await this.findMiniPayIdentityOwner(user.address ?? '');
+    const hasIdentity = Boolean(identity);
+
+    const decision = evaluateMiniPayUnlink(
+      {
+        id_firebase: user.id_firebase,
+        provider: user.provider,
+        verified_phone_e164: user.verified_phone_e164,
+        id_google: user.id_google,
+        id_facebook: user.id_facebook,
+        id_line: user.id_line,
+        id_telegram: user.id_telegram,
+        address: user.address,
+      },
+      hasIdentity,
+    );
+    if (!decision.allowed) {
+      if (decision.reason === 'not-linked') {
+        throw new BadRequestException({
+          code: 'PARTNER_UNLINK_NOT_LINKED',
+          message: 'No MiniPay wallet is linked to your profile.',
+        });
+      }
+      throw new ConflictException({
+        code: 'PARTNER_UNLINK_LAST_METHOD',
+        message:
+          'MiniPay is how this account signs in, so it cannot be unlinked. Add another sign-in method first, or contact support.',
+      });
+    }
+
+    if (this.userIdentityService && user.address) {
+      try {
+        await this.userIdentityService.release({
+          user_id: user._id,
+          provider: 'minipay',
+          external_user_id: user.address,
+        });
+      } catch (error) {
+        this.logger.warn(
+          `MiniPay unlink identity release failed for user=${user._id.toString()}: ${(error as Error)?.message ?? 'unknown'}`,
+        );
+      }
+    }
+
+    // Clear the column so column-authoritative readers stop resolving this
+    // wallet on the released account. This is safe because MiniPay-primary
+    // accounts are refused above by the last-method rule; only accounts
+    // with a real Firebase/social credential reach this line.
+    const updated = (await this.userService.update(user._id, {
+      address: '',
+    })) as UserDocument | null;
+    const finalUser = updated ?? user;
+
+    return {
+      unlinked: true,
+      ...this.miniPayLinkSummary(finalUser, false),
+    };
   }
 
   async generateToken(payload: { userId: string; firebaseId: string }) {
@@ -489,15 +1499,264 @@ export class AuthService {
   }
 
   /**
-   * Issue a single-use SIWE nonce. The client embeds this in the EIP-4361
-   * `Nonce:` field before signing; the server consumes (deletes) it on
-   * verification. TTL on the collection prunes unused nonces after 5 min.
+   * Long-lived companion to {@link generateToken}. Marked `typ: 'refresh'` so
+   * FirebaseAuthGuard rejects it as an access credential — only
+   * {@link refreshSession} may consume it.
    */
-  async issueSiweNonce(): Promise<{ nonce: string }> {
+  async generateRefreshToken(payload: {
+    userId: string;
+    firebaseId: string;
+  }): Promise<string> {
+    const jwtSecret = process.env.JWT_SECRET;
+    return this.jwtService.sign(
+      { ...payload, typ: 'refresh' },
+      {
+        secret: jwtSecret,
+        expiresIn: '30d',
+      },
+    );
+  }
+
+  /** Access (1d) + refresh (30d) pair issued on every successful login. */
+  async issueSessionTokens(payload: {
+    userId: string;
+    firebaseId: string;
+  }): Promise<{ token: string; refresh_token: string }> {
+    const [token, refresh_token] = await Promise.all([
+      this.generateToken(payload),
+      this.generateRefreshToken(payload),
+    ]);
+    return { token, refresh_token };
+  }
+
+  /**
+   * Rotate an expired backend access JWT using a refresh token.
+   * Native clients store the refresh token in SecureStore; web prefers a
+   * fresh Firebase ID token and only hits this path as a fallback.
+   */
+  async refreshSession(
+    refreshToken: string,
+  ): Promise<{ token: string; refresh_token: string }> {
+    const raw = String(refreshToken ?? '').trim();
+    if (!raw) {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
+    let decoded: {
+      userId?: string;
+      firebaseId?: string;
+      typ?: string;
+    };
+    try {
+      decoded = this.jwtService.verify(raw, {
+        secret: process.env.JWT_SECRET,
+      });
+    } catch {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
+    if (decoded.typ !== 'refresh' || !decoded.userId) {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
+    let userId: Types.ObjectId;
+    try {
+      userId = new Types.ObjectId(decoded.userId);
+    } catch {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
+    const user = await this.userService.findOne({ _id: userId });
+    if (!user || user.disabled) {
+      throw new UnauthorizedException('Invalid or expired refresh token');
+    }
+
+    return this.issueSessionTokens({
+      userId: user._id.toString(),
+      firebaseId: String(user.id_firebase ?? decoded.firebaseId ?? ''),
+    });
+  }
+
+  /**
+   * Issue a single-use SIWE nonce bound to `address`. The client embeds this
+   * in the EIP-4361 `Nonce:` field before signing; the server consumes
+   * (deletes) it on verification only when the sign-in address matches.
+   * TTL on the collection prunes unused nonces after 5 min.
+   */
+  async issueSiweNonce(address: string): Promise<{ nonce: string }> {
+    assertMiniPayEnabled();
+    const normalised = String(address ?? '')
+      .trim()
+      .toLowerCase();
+    if (!/^0x[0-9a-f]{40}$/.test(normalised)) {
+      throw new BadRequestException(
+        'address must be a 0x-prefixed 40-char hex string',
+      );
+    }
     // 16 random bytes → 32-char hex. EIP-4361 says nonce >= 8 chars alphanum.
     const nonce = crypto.randomBytes(16).toString('hex');
-    await this.siweNonceModel.create({ nonce });
+    await this.siweNonceModel.create({ address: normalised, nonce });
     return { nonce };
+  }
+
+  /**
+   * Mint a one-time native handoff code after web social login.
+   * The browser deep-links `code` + `state` into the app; the app exchanges
+   * them via {@link exchangeMobileAuthHandoff}.
+   */
+  issueMobileAuthInitiation(): {
+    code_challenge: string;
+    code_verifier: string;
+    state: string;
+  } {
+    const state = crypto.randomBytes(16).toString('hex');
+    const codeVerifier = crypto.randomBytes(32).toString('hex');
+    const codeChallenge = crypto
+      .createHash('sha256')
+      .update(codeVerifier)
+      .digest('base64url');
+    return {
+      code_challenge: codeChallenge,
+      code_verifier: codeVerifier,
+      state,
+    };
+  }
+
+  async issueMobileAuthHandoff(input: {
+    userId: string;
+    state: string;
+    codeChallenge: string;
+  }): Promise<{ code: string; state: string }> {
+    const userId = String(input.userId ?? '').trim();
+    const state = String(input.state ?? '').trim();
+    const codeChallenge = String(input.codeChallenge ?? '').trim();
+    if (
+      !Types.ObjectId.isValid(userId) ||
+      !/^[0-9a-f]{32}$/i.test(state) ||
+      !/^[A-Za-z0-9_-]{43}$/.test(codeChallenge)
+    ) {
+      throw new UnauthorizedException(
+        'Your session is missing. Please sign in again.',
+      );
+    }
+
+    const user = await this.userService.findOne({
+      _id: new Types.ObjectId(userId),
+    });
+    if (!user || user.disabled) {
+      throw new UnauthorizedException(
+        'Your session is missing. Please sign in again.',
+      );
+    }
+
+    const code = crypto.randomBytes(32).toString('hex');
+    const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+    const stateHash = crypto.createHash('sha256').update(state).digest('hex');
+
+    const userRecord = user as UserDocument & {
+      wallet?: string;
+      membership_tier?: string;
+    };
+    const session: Record<string, string | boolean | null> = {
+      _id: userId,
+      provider:
+        typeof userRecord.provider === 'string' && userRecord.provider.trim()
+          ? userRecord.provider
+          : 'firebase',
+    };
+    if (userRecord.email) session.email = String(userRecord.email);
+    if (userRecord.username) session.username = String(userRecord.username);
+    if (userRecord.country) session.region = String(userRecord.country);
+    if (userRecord.mobile) session.mobile = String(userRecord.mobile);
+    const wallet = userRecord.wallet ?? userRecord.address;
+    if (wallet) session.wallet = String(wallet);
+    if (userRecord.birthdate) session.birthdate = String(userRecord.birthdate);
+    if (userRecord.gender) session.gender = String(userRecord.gender);
+    if (userRecord.id_telegram) {
+      session.id_telegram = String(userRecord.id_telegram);
+    }
+    if (userRecord.avatar_url) {
+      session.avatar_url = String(userRecord.avatar_url);
+    }
+    if (userRecord.membership_tier) {
+      session.membership_tier = String(userRecord.membership_tier);
+    }
+
+    await this.mobileAuthHandoffModel.create({
+      code_hash: codeHash,
+      code_challenge: codeChallenge,
+      state_hash: stateHash,
+      user_id: userId,
+      session,
+    });
+
+    return { code, state };
+  }
+
+  /**
+   * Atomically consume a handoff code and return the MobileSession payload
+   * the native callback screen persists.
+   */
+  async exchangeMobileAuthHandoff(input: {
+    code: string;
+    code_verifier: string;
+    state: string;
+  }): Promise<Record<string, string | boolean | null>> {
+    const code = String(input.code ?? '').trim();
+    const codeVerifier = String(input.code_verifier ?? '').trim();
+    const state = String(input.state ?? '').trim();
+    if (
+      !/^[0-9a-f]{64}$/i.test(code) ||
+      !/^[0-9a-f]{64}$/i.test(codeVerifier) ||
+      !/^[0-9a-f]{32}$/i.test(state)
+    ) {
+      throw new UnauthorizedException(
+        'This sign-in link is invalid or has expired. Please try again.',
+      );
+    }
+
+    const codeHash = crypto.createHash('sha256').update(code).digest('hex');
+    const stateHash = crypto.createHash('sha256').update(state).digest('hex');
+    const codeChallenge = crypto
+      .createHash('sha256')
+      .update(codeVerifier)
+      .digest('base64url');
+    const createdAfter = new Date(
+      Date.now() - MOBILE_AUTH_HANDOFF_TTL_SECONDS * 1000,
+    );
+    const consumed = await this.mobileAuthHandoffModel.findOneAndDelete({
+      code_hash: codeHash,
+      code_challenge: codeChallenge,
+      state_hash: stateHash,
+      createdAt: { $gte: createdAfter },
+    });
+
+    if (!consumed) {
+      throw new UnauthorizedException(
+        'This sign-in link is invalid or has expired. Please try again.',
+      );
+    }
+
+    // Mint a fresh access+refresh pair so native handoff always gets a
+    // rotatable session without persisting the browser's bearer token.
+    const user = await this.userService.findOne({
+      _id: new Types.ObjectId(String(consumed.user_id)),
+    });
+    if (!user || user.disabled) {
+      throw new UnauthorizedException(
+        'This sign-in link is invalid or has expired. Please try again.',
+      );
+    }
+    const tokens = await this.issueSessionTokens({
+      userId: user._id.toString(),
+      firebaseId: String(user.id_firebase ?? ''),
+    });
+
+    return {
+      ...(consumed.session ?? {}),
+      access_token: tokens.token,
+      refresh_token: tokens.refresh_token,
+    };
   }
 
   /**
@@ -518,74 +1777,120 @@ export class AuthService {
    * NextAuth `minipay_siwe` branch consumes it uniformly.
    */
   async signInMiniPaySiwe(payload: MiniPaySiweDto) {
+    assertMiniPayEnabled();
     const { address, message, signature, referral_id } = payload;
 
     let recovered: string;
     try {
       recovered = ethers.verifyMessage(message, signature);
     } catch {
-      throw new UnauthorizedException('Invalid SIWE signature');
+      throw new UnauthorizedException(
+        "We couldn't verify your wallet. Please reconnect your wallet and try again.",
+      );
     }
     if (recovered.toLowerCase() !== address.toLowerCase()) {
       throw new UnauthorizedException('Signature does not match address');
     }
 
     // EIP-4361 domain binding: a SIWE signature is only valid for the domain it
-    // was issued for. Without this, a message the wallet signed for ANOTHER
-    // site could be replayed here to authenticate that wallet. Enforced when
-    // SIWE_EXPECTED_DOMAIN is configured (e.g. 'api.gogocash.co') so the control
-    // ships without breaking the current MiniPay flow until the value is set.
-    const expectedDomain = process.env.SIWE_EXPECTED_DOMAIN;
-    if (expectedDomain) {
-      const domainMatch = /^(\S+) wants you to sign in/m.exec(message);
-      if (!domainMatch || domainMatch[1] !== expectedDomain) {
-        throw new UnauthorizedException('SIWE domain mismatch');
-      }
-      const uriMatch = /^URI:\s*(\S+)/m.exec(message);
-      let uriHost: string | null = null;
-      try {
-        uriHost = uriMatch ? new URL(uriMatch[1]).host : null;
-      } catch {
-        uriHost = null;
-      }
-      if (uriHost !== expectedDomain) {
-        throw new UnauthorizedException('SIWE URI mismatch');
-      }
-    }
-
-    // Pull `Issued At` out of the SIWE message (EIP-4361 field order is stable).
-    const issuedAtMatch = /^Issued At:\s*(\S+)/m.exec(message.slice(0, 4096));
-    if (!issuedAtMatch) {
-      throw new UnauthorizedException('Missing Issued At in SIWE message');
-    }
-    const issuedAt = new Date(issuedAtMatch[1].trim());
-    if (Number.isNaN(issuedAt.getTime())) {
-      throw new UnauthorizedException('Malformed Issued At in SIWE message');
-    }
-    const ageMs = Date.now() - issuedAt.getTime();
-    // Accept 60 s of client clock skew; 5 min freshness window past that.
-    if (ageMs < -60_000 || ageMs > 5 * 60_000) {
-      throw new UnauthorizedException('SIWE message expired or in the future');
-    }
-
-    // Single-use nonce — atomically consume so replay of the same message
-    // body+signature within the freshness window fails the second time.
-    const nonceMatch = /^Nonce:\s*(\S+)/m.exec(message);
-    if (!nonceMatch) {
-      throw new UnauthorizedException('Missing Nonce in SIWE message');
-    }
-    const nonce = nonceMatch[1];
-    const consumed = await this.siweNonceModel.findOneAndDelete({ nonce });
-    if (!consumed) {
-      throw new UnauthorizedException(
-        'Nonce invalid, expired, or already used',
+    // was issued for. Without this, a message the wallet already signed for
+    // ANOTHER site can be replayed here to authenticate that wallet — account
+    // takeover, not a degraded feature.
+    //
+    // FAIL CLOSED. This used to be `if (expectedDomain) { ... }`, so an unset
+    // SIWE_EXPECTED_DOMAIN silently disabled the only anti-replay control on
+    // this endpoint, leaving a deploy checklist as the sole thing standing
+    // between MiniPay and that hole. A missing value is a misconfiguration and
+    // must be loud, per the security baseline (validate required env at the
+    // boundary rather than degrading silently).
+    //
+    // Accepts a comma-separated allow-list because ONE Railway service answers
+    // on several customer hostnames (app / beta / apex / www), the client binds
+    // the message to `location.host`, and the alias->canonical redirect only
+    // fires on /login, /register and /auth/line-callback — while MiniPay
+    // auto-login runs on every route. A single exact host would 401 every
+    // sign-in that starts anywhere but app.gogocash.co.
+    const expectedDomains = (process.env.SIWE_EXPECTED_DOMAIN ?? '')
+      .split(',')
+      .map((entry) => entry.trim().toLowerCase())
+      .filter((entry) => entry.length > 0);
+    if (expectedDomains.length === 0) {
+      throw new ServiceUnavailableException(
+        'Wallet sign-in is not configured on this environment.',
       );
     }
+    const expectedChainId = Number(process.env.CHAIN_ID_WITHDRAW_CELO);
+    if (!Number.isSafeInteger(expectedChainId) || expectedChainId < 1) {
+      throw new ServiceUnavailableException(
+        'Wallet sign-in is not configured on this environment.',
+      );
+    }
+    const { nonce } = validateMiniPaySiweMessage({
+      address,
+      expectedChainId,
+      expectedDomains,
+      message,
+    });
 
     const syntheticFirebaseId = `minipay:${address.toLowerCase()}`;
-    const existing = (await this.userService.findOne({
-      id_firebase: syntheticFirebaseId,
-    })) as UserDocument | null;
+    // Canary read-flip (#1060 Phase 11). When USER_IDENTITIES_READ_PRIMARY is
+    // exactly 'true', resolve the current owner via the identity registry
+    // FIRST, then fall back to the `id_firebase` column. Writes stay dual
+    // (see below), so unsetting the env var is a safe revert with no
+    // reconciliation. The fallback matters because a legacy account that
+    // predates the dual-write migration may still be reachable only through
+    // its `id_firebase` column.
+    let existing: UserDocument | null = null;
+    if (isUserIdentitiesReadPrimary() && this.userIdentityService) {
+      try {
+        const identity = await this.userIdentityService.findByProviderExternal(
+          'minipay',
+          address.toLowerCase(),
+        );
+        if (identity) {
+          existing = (await this.userService.findOne({
+            _id: identity.user_id,
+          })) as UserDocument | null;
+        }
+      } catch (error) {
+        // A `user_identities` lookup failure never blocks sign-in: the
+        // column-authoritative path below is still the source of truth.
+        this.logger.warn(
+          `MiniPay SIWE identity read canary failed: ${(error as Error)?.message ?? 'unknown'}`,
+        );
+      }
+    }
+    if (!existing) {
+      existing = (await this.userService.findOne({
+        id_firebase: syntheticFirebaseId,
+      })) as UserDocument | null;
+    }
+    if (!existing) {
+      assertAgeAttestedForRegistration(payload.age_attested);
+    }
+    const termsAcceptance = existing
+      ? undefined
+      : await this.registrationTermsAcceptance(payload);
+
+    // Single-use nonce — atomically consume so replay of the same message
+    // body+signature within the freshness window fails the second time. The
+    // createdAt predicate is required because Mongo TTL deletion is
+    // asynchronous; a stale row can remain briefly after its five-minute TTL.
+    // The new-account age gate runs first so an auto-login attempt cannot burn
+    // the nonce before the member reaches the explicit consent surface.
+    const oldestAcceptedNonce = new Date(
+      Date.now() - SIWE_NONCE_TTL_SECONDS * 1000,
+    );
+    // Address-bound consume: a nonce issued for wallet A must not authenticate
+    // wallet B even when the SIWE message+signature for B are otherwise valid.
+    const consumed = await this.siweNonceModel.findOneAndDelete({
+      nonce,
+      address: address.toLowerCase(),
+      createdAt: { $gte: oldestAcceptedNonce },
+    });
+    if (!consumed) {
+      throw new UnauthorizedException('Your wallet sign-in request expired.');
+    }
 
     let user: UserDocument;
     let isNewUser: boolean;
@@ -603,45 +1908,63 @@ export class AuthService {
       user = updated;
       isNewUser = false;
     } else {
-      const created = (await this.userService.createFromFirebase({
-        address: address.toLowerCase(),
-        id_crossmint: '',
-        email: '',
-        username: `MiniPay ${address.slice(0, 6)}…${address.slice(-4)}`,
-        id_twitter: '',
-        id_firebase: syntheticFirebaseId,
-        country: '',
-        provider: 'minipay',
-      })) as UserDocument | null;
-      if (!created) {
+      const registration = await this.accountRegistration.registerVerified({
+        source: 'minipay_siwe',
+        user: {
+          address: address.toLowerCase(),
+          id_crossmint: '',
+          email: '',
+          username: `MiniPay ${address.slice(0, 6)}…${address.slice(-4)}`,
+          id_twitter: '',
+          id_firebase: syntheticFirebaseId,
+          country: '',
+          provider: 'minipay',
+          age_attested_at: new Date(),
+          ...termsAcceptance,
+        },
+        referral_id,
+      });
+      const registered = registration.user as UserDocument | null;
+      if (!registered) {
         throw new UnauthorizedException('Failed to provision wallet session');
       }
-      if (created.disabled) {
+      if (registered.disabled) {
         throw new UnauthorizedException('Your account has been disabled');
       }
-      user = created;
-      if (referral_id && referral_id !== 'undefined') {
-        const ref = await this.userService.findOne({
-          _id: new Types.ObjectId(referral_id),
-        });
-        if (ref && user._id?.toString() !== referral_id) {
-          await this.updatePoint({
-            user_id: user._id.toString(),
-            referral_id,
-          });
-        }
-      }
-      isNewUser = true;
+      user = registered;
+      isNewUser = registration.created;
     }
 
-    const token = await this.generateToken({
+    // #1060 Phase 4 dual-write. `User.address` remains authoritative for reads;
+    // this mirror row is the future join key downstream services (partner
+    // program, sybil scoring) will point at. Runs AFTER the user upsert so the
+    // link always points at a committed account, and swallows failures because
+    // a stale mirror never invalidates a signature that already passed SIWE —
+    // the backfill reconciles missing rows.
+    if (this.userIdentityService) {
+      try {
+        await this.userIdentityService.link({
+          user_id: user._id,
+          provider: 'minipay',
+          external_user_id: address.toLowerCase(),
+          verified_by: 'siwe',
+        });
+      } catch (error) {
+        this.logger.warn(
+          `MiniPay SIWE identity dual-write failed for user=${user._id.toString()}: ${(error as Error)?.message ?? 'unknown'}`,
+        );
+      }
+    }
+
+    const tokens = await this.issueSessionTokens({
       userId: user._id.toString(),
       firebaseId: syntheticFirebaseId,
     });
 
     return {
       user,
-      token,
+      token: tokens.token,
+      refresh_token: tokens.refresh_token,
       is_new_user: isNewUser,
       auth_flow: (isNewUser ? 'register' : 'login') as 'register' | 'login',
     };
@@ -696,24 +2019,37 @@ export class AuthService {
     try {
       // STEP 0: Verify LINE access token and user identity
       // CRITICAL: Must verify token belongs to the claimed user ID
-      if (accessToken) {
-        try {
-          // First, verify the token is valid
-          await this.verifyLineAccessToken(accessToken);
+      if (!accessToken) {
+        throw new UnauthorizedException(
+          'Your LINE sign-in session is missing. Start LINE sign-in again.',
+        );
+      }
 
-          // CRITICAL: Verify the token belongs to the claimed LINE user ID
-          // This prevents attackers from using their valid token with someone else's LINE ID
-          const lineProfile = await this.getLineProfile(accessToken);
-          if (lineProfile.userId !== payload.id_line) {
-            throw new Error(
-              'LINE User ID mismatch - token does not belong to claimed user',
-            );
-          }
-        } catch (verifyError: any) {
-          throw new Error(verifyError?.message || 'Invalid LINE access token');
-        }
-      } else {
-        throw new Error('LINE access token is required for authentication');
+      // First, verify the token is valid and was issued for GoGoCash's
+      // environment-specific LINE Login channel. A token from another LINE
+      // channel is valid LINE identity, but not valid GoGoCash identity.
+      const verifiedLineToken = await this.verifyLineAccessToken(accessToken);
+      const expectedLineChannelId = this.config
+        .get<string>('env.LINE_CHANNEL_ID')
+        ?.trim();
+      if (!expectedLineChannelId) {
+        throw new ServiceUnavailableException(
+          'LINE sign-in is not configured. Please try another sign-in method.',
+        );
+      }
+      if (verifiedLineToken?.client_id !== expectedLineChannelId) {
+        throw new UnauthorizedException(
+          "We couldn't verify this LINE sign-in session. Start LINE sign-in again.",
+        );
+      }
+
+      // CRITICAL: Verify the token belongs to the claimed LINE user ID.
+      // This prevents attackers from using their valid token with someone else's LINE ID.
+      const lineProfile = await this.getLineProfile(accessToken);
+      if (lineProfile.userId !== payload.id_line) {
+        throw new UnauthorizedException(
+          "We couldn't verify this LINE account. Start LINE sign-in again.",
+        );
       }
 
       // STEP 1: Verify temporary OTP token if email is provided
@@ -759,28 +2095,57 @@ export class AuthService {
       }
 
       if (userExist) {
+        if (userExist.disabled) {
+          throw new ForbiddenException(
+            'This account is disabled. Contact support.',
+          );
+        }
+
         // Update existing user - link LINE ID to account if not already linked
         const user = await this.userService.update(userExist._id, {
           username: userExist.username || payload.username,
           id_line: payload.id_line, // Link LINE ID to account
+          // Backend JWTs are bound to both the Mongo user id and this identity
+          // by FirebaseAuthGuard. Persist the same synthetic value used in the
+          // JWT for legacy LINE rows that predate id_firebase population.
+          id_firebase: userExist.id_firebase || `line_${payload.id_line}`,
           provider: userExist.provider || 'line',
           email_verified: payload.email ? true : userExist.email_verified,
+          // Keep the LINE profile photo when the account has none yet.
+          ...(payload.picture_url && !userExist.avatar_url
+            ? { avatar_url: payload.picture_url }
+            : {}),
         });
 
         if (user?.disabled) {
-          throw new Error('Your account has been disabled');
+          throw new ForbiddenException(
+            'This account is disabled. Contact support.',
+          );
         }
 
-        const jwtToken = await this.generateToken({
+        const tokens = await this.issueSessionTokens({
           userId: user._id.toString(),
           firebaseId: user.id_firebase || `line_${payload.id_line}`,
         });
 
-        return { user, token: jwtToken };
+        // LINE was the only provider returning a bare {user, token}, so no caller
+        // could tell a returning member from a fresh registration — even though
+        // `mobileSessionFields` already lists both keys. The security.new_sign_in
+        // alert needs the distinction to avoid warning someone about the account
+        // they just created.
+        return {
+          user,
+          token: tokens.token,
+          refresh_token: tokens.refresh_token,
+          is_new_user: false,
+          auth_flow: 'login' as const,
+        };
       }
 
-      // Create new user - frontend enforces email requirement
-      const user = await this.userService.createFromFirebase({
+      // Create new user — Thai majority attestation required (Terms §3.1).
+      assertAgeAttestedForRegistration(payload.age_attested);
+      const termsAcceptance = await this.registrationTermsAcceptance(payload);
+      const newUser = {
         email: payload.email,
         username: payload.username || 'LINE User',
         id_line: payload.id_line,
@@ -791,36 +2156,46 @@ export class AuthService {
         id_crossmint: '',
         id_twitter: '',
         email_verified: !!payload.email,
-      });
-
-      // Handle referral
-      if (payload?.referral_id && payload.referral_id !== 'undefined') {
-        const refData = await this.userService.findOne({
-          _id: new Types.ObjectId(payload.referral_id),
-        });
-        if (
-          refData &&
-          user._id?.toString() !== payload.referral_id?.toString()
-        ) {
-          await this.updatePoint({
-            user_id: user._id.toString(),
-            referral_id: payload.referral_id,
-          });
-        }
-      }
+        age_attested_at: new Date(),
+        ...termsAcceptance,
+        ...(payload.picture_url ? { avatar_url: payload.picture_url } : {}),
+      };
+      const user = (
+        await this.accountRegistration.registerVerified({
+          source: 'line',
+          user: newUser,
+          referral_id: payload.referral_id,
+        })
+      ).user as UserDocument;
 
       if (user?.disabled) {
-        throw new Error('Your account has been disabled');
+        throw new ForbiddenException(
+          'This account is disabled. Contact support.',
+        );
       }
 
-      const jwtToken = await this.generateToken({
+      const tokens = await this.issueSessionTokens({
         userId: user._id.toString(),
         firebaseId: user.id_firebase || `line_${payload.id_line}`,
       });
 
-      return { user, token: jwtToken };
-    } catch (error) {
-      throw new Error(error?.message || 'LINE login failed');
+      return {
+        user,
+        token: tokens.token,
+        refresh_token: tokens.refresh_token,
+        is_new_user: true,
+        auth_flow: 'register' as const,
+      };
+    } catch (error: any) {
+      if (error instanceof HttpException) throw error;
+
+      this.logger.error(
+        `LINE account sign-in failed: ${error?.message ?? 'unknown error'}`,
+        error?.stack,
+      );
+      throw new InternalServerErrorException(
+        "We couldn't finish LINE sign-in. Try another sign-in method or contact support.",
+      );
     }
   }
 
@@ -837,8 +2212,16 @@ export class AuthService {
         },
       );
       return response.data;
-    } catch {
-      throw new Error('Invalid LINE access token');
+    } catch (error: any) {
+      const status = error?.response?.status;
+      if (status === 400 || status === 401) {
+        throw new UnauthorizedException(
+          'Your LINE sign-in session expired. Start LINE sign-in again.',
+        );
+      }
+      throw new BadGatewayException(
+        'LINE sign-in is temporarily unavailable. Please try again later.',
+      );
     }
   }
 
@@ -853,8 +2236,16 @@ export class AuthService {
         headers: { Authorization: `Bearer ${accessToken}` },
       });
       return response.data;
-    } catch {
-      throw new Error('Failed to verify LINE user identity');
+    } catch (error: any) {
+      const status = error?.response?.status;
+      if (status === 400 || status === 401) {
+        throw new UnauthorizedException(
+          'Your LINE sign-in session expired. Start LINE sign-in again.',
+        );
+      }
+      throw new BadGatewayException(
+        'LINE sign-in is temporarily unavailable. Please try again later.',
+      );
     }
   }
 
@@ -862,11 +2253,17 @@ export class AuthService {
    * Sign in with Email OTP verification
    * This method handles email-based authentication after OTP verification
    * @param email - User's verified email address
-   * @returns Object with user and JWT access token
+   * @param ageAttested - Thai majority attestation; required when minting a new account
+   * @returns Object with user, JWT access token, and refresh token
    */
   async signInWithEmailOtp(
     email: string,
-  ): Promise<{ user: any; token: string }> {
+    ageAttested?: boolean,
+    termsEvidence: {
+      terms_version?: string;
+      terms_content_sha256?: string;
+    } = {},
+  ): Promise<{ user: any; token: string; refresh_token: string }> {
     try {
       // Find existing user by email
       const userExist = await this.userService.findOne({
@@ -884,36 +2281,57 @@ export class AuthService {
           throw new Error('Your account has been disabled');
         }
 
-        const accessToken = await this.generateToken({
+        const tokens = await this.issueSessionTokens({
           userId: user._id.toString(),
           firebaseId: user.id_firebase || `email_${email}`,
         });
 
-        return { user, token: accessToken };
+        return {
+          user,
+          token: tokens.token,
+          refresh_token: tokens.refresh_token,
+        };
       }
 
+      assertRegistrationSourceEnabled('email_otp');
+      // Latent path today (no controller caller), but fail closed if wired later.
+      assertAgeAttestedForRegistration(ageAttested);
+      const termsAcceptance =
+        await this.registrationTermsAcceptance(termsEvidence);
+
       // Create new user - email already verified via OTP
-      const user = await this.userService.createFromFirebase({
-        email: email,
-        username: email.split('@')[0], // Use email prefix as username
-        id_firebase: `email_${email}`, // Generate unique firebase ID
-        country: '',
-        provider: 'email',
-        address: '',
-        id_crossmint: '',
-        id_twitter: '',
-      });
+      const user = (
+        await this.accountRegistration.registerVerified({
+          source: 'email_otp',
+          user: {
+            email: email,
+            username: email.split('@')[0], // Use email prefix as username
+            id_firebase: `email_${email}`, // Generate unique firebase ID
+            country: '',
+            provider: 'email',
+            address: '',
+            id_crossmint: '',
+            id_twitter: '',
+            age_attested_at: new Date(),
+            ...termsAcceptance,
+          },
+        })
+      ).user as UserDocument;
 
       if (user?.disabled) {
         throw new Error('Your account has been disabled');
       }
 
-      const accessToken = await this.generateToken({
+      const tokens = await this.issueSessionTokens({
         userId: user._id.toString(),
         firebaseId: user.id_firebase || `email_${email}`,
       });
 
-      return { user, token: accessToken };
+      return {
+        user,
+        token: tokens.token,
+        refresh_token: tokens.refresh_token,
+      };
     } catch (error) {
       throw new Error(error?.message || 'Email OTP login failed');
     }

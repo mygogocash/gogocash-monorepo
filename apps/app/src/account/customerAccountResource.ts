@@ -8,6 +8,7 @@ import {
   type CustomerAccountResourceId,
 } from "@mobile/account/customerAccountResourceIds";
 import {
+  AUTH_SCOPED_CUSTOMER_ACCOUNT_RESOURCE_IDS,
   resolveCustomerAccountResourceQueryKey,
   resolveCustomerAccountResourceSessionScope,
 } from "@mobile/account/customerAccountResourceQueryKey";
@@ -28,7 +29,7 @@ export {
   AUTH_SCOPED_CUSTOMER_ACCOUNT_RESOURCE_IDS,
   resolveCustomerAccountResourceQueryKey,
   resolveCustomerAccountResourceSessionScope,
-} from "@mobile/account/customerAccountResourceQueryKey";
+};
 export {
   BRAND_CATALOG_PAGE_LIMIT,
   resolveCustomerAccountResourceEndpoint,
@@ -36,8 +37,16 @@ export {
   shouldFetchCustomerAccountResourceFromBackend,
   type CustomerAccountResourceRequest,
 } from "@mobile/account/customerAccountResourceEndpoints";
-import { normalizeCheckWithdrawResponse } from "@mobile/api/walletTypes";
+import {
+  normalizeCheckMyCashbackResponse,
+  normalizeCheckWithdrawResponse,
+} from "@mobile/api/walletTypes";
+import { isUserProfileResponse } from "@mobile/api/profileTypes";
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
+import {
+  resolveMobileSessionIdentity,
+  type MobileSessionIdentity,
+} from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
@@ -45,17 +54,14 @@ import { useLocale } from "@mobile/i18n/LocaleProvider";
 export const accountDataSourceEnvName = "EXPO_PUBLIC_ACCOUNT_DATA_SOURCE";
 
 export type CustomerAccountResourceStatus =
-  | "disabled"
-  | "empty"
-  | "error"
-  | "loading"
-  | "offline"
-  | "ready";
+  "disabled" | "empty" | "error" | "loading" | "offline" | "ready";
 
 export type CustomerAccountResourceResult<TData> = {
   data: TData | null;
   endpoint: string;
   error: Error | null;
+  /** Account identity that the backend response was requested for. */
+  requestIdentity?: MobileSessionIdentity;
   retry: () => void;
   source: AccountDataSource;
   status: CustomerAccountResourceStatus;
@@ -73,16 +79,34 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
   fixtureData,
   merchantId,
   resourceId,
-}: CustomerAccountResourceOptions<TFixture>): CustomerAccountResourceResult<TFixture | TBackend> {
+}: CustomerAccountResourceOptions<TFixture>): CustomerAccountResourceResult<
+  TFixture | TBackend
+> {
   const env = useMemo(() => getMobileEnv(), []);
   const session = useMobileSessionSnapshot();
   const { region } = useLocale();
-  const endpoint = resolveCustomerAccountResourceEndpoint({ merchantId, regionCode: region, resourceId });
-  const sessionScope = resolveCustomerAccountResourceSessionScope(resourceId, session);
+  const endpoint = resolveCustomerAccountResourceEndpoint({
+    merchantId,
+    regionCode: region,
+    resourceId,
+  });
+  const sessionScope = resolveCustomerAccountResourceSessionScope(
+    resourceId,
+    session,
+  );
+  const requestIdentity = useMemo(
+    () => resolveMobileSessionIdentity(session),
+    [session?._id, session?.access_token],
+  );
+  const isAuthScoped = (
+    AUTH_SCOPED_CUSTOMER_ACCOUNT_RESOURCE_IDS as readonly string[]
+  ).includes(resourceId);
   const shouldFetch = shouldFetchCustomerAccountResourceFromBackend({
     accountDataSource: env.accountDataSource,
     apiUrl: env.apiUrl,
-    enabled,
+    enabled:
+      enabled &&
+      (!isAuthScoped || (Boolean(requestIdentity) && sessionScope !== "anon")),
     resourceId,
   });
   const query = useQuery<TBackend, Error>({
@@ -94,13 +118,30 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
       const client = await getSharedMobileApiClient(env.apiUrl);
 
       if (!client) {
-        throw new ApiError("No mobile session store is available.", 0, "SESSION_STORE_UNAVAILABLE");
+        throw new ApiError(
+          "No mobile session store is available.",
+          0,
+          "SESSION_STORE_UNAVAILABLE",
+        );
       }
 
-      const request = resolveCustomerAccountResourceRequest({ merchantId, regionCode: region, resourceId });
+      const request = resolveCustomerAccountResourceRequest({
+        merchantId,
+        regionCode: region,
+        resourceId,
+      });
+      const requestOptions =
+        isAuthScoped && requestIdentity
+          ? { expectedSessionIdentity: requestIdentity }
+          : undefined;
       return request.method === "POST"
-        ? client.post<TBackend>(request.path, request.body)
-        : client.get<TBackend>(request.path);
+        ? client.post<TBackend>(
+            request.path,
+            request.body,
+            undefined,
+            requestOptions,
+          )
+        : client.get<TBackend>(request.path, requestOptions);
     },
     queryKey: resolveCustomerAccountResourceQueryKey({
       apiUrl: env.apiUrl,
@@ -120,7 +161,8 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
   };
 
   const fixturesHybridFetch =
-    env.accountDataSource === "fixtures" && isPublicAdminConfiguredResource(resourceId);
+    env.accountDataSource === "fixtures" &&
+    isPublicAdminConfiguredResource(resourceId);
 
   if (!enabled) {
     return {
@@ -141,6 +183,21 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
       retry,
       source: env.accountDataSource,
       status: "disabled",
+    };
+  }
+
+  if (
+    isAuthScoped &&
+    env.accountDataSource === "backend" &&
+    (!requestIdentity || sessionScope === "anon")
+  ) {
+    return {
+      data: null,
+      endpoint,
+      error: null,
+      retry,
+      source: env.accountDataSource,
+      status: "loading",
     };
   }
 
@@ -195,8 +252,45 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
       error: query.error,
       retry,
       source: env.accountDataSource,
-      status: isCustomerAccountResourceOffline(query.error) ? "offline" : "error",
+      status: isCustomerAccountResourceOffline(query.error)
+        ? "offline"
+        : "error",
     };
+  }
+
+  if (resourceId === "profile") {
+    if (!isUserProfileResponse(query.data)) {
+      return {
+        data: null,
+        endpoint,
+        error: new ApiError(
+          "Unexpected profile response shape.",
+          0,
+          "PROFILE_RESPONSE_MALFORMED",
+        ),
+        retry,
+        source: "backend",
+        status: "error",
+      };
+    }
+
+    if (
+      requestIdentity?.accountId &&
+      query.data._id.trim() !== requestIdentity.accountId
+    ) {
+      return {
+        data: null,
+        endpoint,
+        error: new ApiError(
+          "Profile response did not match the active account.",
+          0,
+          "PROFILE_IDENTITY_MISMATCH",
+        ),
+        retry,
+        source: "backend",
+        status: "error",
+      };
+    }
   }
 
   // POST /withdraw/check includes a `data: Conversion[]` field. An empty conversion
@@ -211,6 +305,63 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
         retry,
         source: "backend",
         status: "ready",
+      };
+    }
+    // Money rule (prod-readiness F6 + withdraw false-insufficient P0):
+    // POST /withdraw/check (checkWithdraw) ALWAYS returns netAmountTHB +
+    // totalPayoutTHB for a real wallet — even a zero-balance one returns both as
+    // 0, which normalizes to "ready" above. So a payload that FAILS to normalize
+    // is never a legitimate empty wallet; it is an unusable response (a
+    // 200-wrapped error envelope like { message: "..." }, schema drift, or an
+    // empty/absent body from an auth-refresh or proxy edge). It must NOT fall
+    // through to the generic "empty"/"ready" branches: "empty" was being coerced
+    // to a fake ฿0 by the withdraw screen, which then blocked funded members with
+    // a bogus "Insufficient available balance." Surface it as a blocking,
+    // retryable error so the form shows a wallet-load error + retry instead.
+    return {
+      data: null,
+      endpoint,
+      error: new ApiError(
+        "Unexpected wallet response shape.",
+        0,
+        "WALLET_RESPONSE_MALFORMED",
+      ),
+      retry,
+      source: "backend",
+      status: "error",
+    };
+  }
+
+  // POST /withdraw/check-my-cashback. Same money rule as `wallet` above: a
+  // recognised payload passes through, and anything non-empty that is NOT this
+  // endpoint's shape must NOT reach the generic "ready" branch — the profile card
+  // would otherwise add an unvalidated figure into "AVAILABLE TO WITHDRAW". An
+  // empty payload is a legitimate "no linked accounts" answer and falls through
+  // to "empty", which the resolver reads as no MyCashback row.
+  if (resourceId === "walletMyCashback") {
+    const myCashbackPayload = normalizeCheckMyCashbackResponse(query.data);
+    if (myCashbackPayload) {
+      return {
+        data: myCashbackPayload as TFixture | TBackend,
+        endpoint,
+        error: null,
+        retry,
+        source: "backend",
+        status: "ready",
+      };
+    }
+    if (!isCustomerAccountResourcePayloadEmpty(query.data)) {
+      return {
+        data: null,
+        endpoint,
+        error: new ApiError(
+          "Unexpected MyCashback wallet response shape.",
+          0,
+          "WALLET_MYCASHBACK_RESPONSE_MALFORMED",
+        ),
+        retry,
+        source: "backend",
+        status: "error",
       };
     }
   }
@@ -230,13 +381,27 @@ export function useCustomerAccountResource<TFixture, TBackend = unknown>({
     data: query.data ?? null,
     endpoint,
     error: null,
+    requestIdentity: requestIdentity ?? undefined,
     retry,
     source: "backend",
     status: "ready",
   };
 }
 
-export function isCustomerAccountResourcePayloadEmpty(payload: unknown): boolean {
+// Money rule (prod-readiness F6): true when a wallet response came back
+// non-empty but is NOT a valid check-withdraw payload — a malformed 200 the
+// wallet screen must treat as an error rather than silently rendering the demo
+// fixture balances. An empty payload is a legitimate zero-balance wallet.
+export function isMalformedWalletPayload(payload: unknown): boolean {
+  return (
+    normalizeCheckWithdrawResponse(payload) === null &&
+    !isCustomerAccountResourcePayloadEmpty(payload)
+  );
+}
+
+export function isCustomerAccountResourcePayloadEmpty(
+  payload: unknown,
+): boolean {
   if (payload == null) {
     return true;
   }
@@ -265,7 +430,10 @@ function isCustomerAccountResourceOffline(error: Error): boolean {
     return true;
   }
 
-  return error instanceof ApiError && (error.status === 0 || error.code === "NETWORK_ERROR");
+  // Status 0 also represents local fail-closed guards such as SESSION_CHANGED
+  // and SESSION_STORE_UNAVAILABLE. Those are actionable account errors, not
+  // connectivity failures, so only the explicit network code is "offline".
+  return error instanceof ApiError && error.code === "NETWORK_ERROR";
 }
 
 function isWebRuntimeOffline() {

@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
 import {
   Table,
   TableBody,
@@ -24,7 +25,8 @@ import { RemoteOrBlobImage } from "@/components/common/RemoteOrBlobImage";
 import { appLinks } from "@/lib/appLinks";
 import { formatDate } from "@/lib/dateFormat";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
-import { isActiveGoGoCashOffer } from "@/lib/isActiveGoGoCashOffer";
+import { pathImage } from "@/utils/helper";
+import { getMembershipTiers } from "@/lib/api/adminModulesApi";
 import {
   defaultQuestTaskWording,
   normalizeQuestTaskWordingDraft,
@@ -32,30 +34,56 @@ import {
   shouldReplaceQuestWording,
 } from "@/lib/questTaskWording";
 import {
-  QUEST_STATUS_VALUES,
+  deriveQuestStatus,
   questStatusBadgeColor,
   questStatusLabel,
 } from "@/lib/questStatus";
 import { usePermissions } from "@/hooks/usePermissions";
+import { MediaSlotInput } from "./MediaSlotInput";
+import {
+  QUEST_BANNER_FIELDS,
+} from "./questBannerFields";
 import { fetchOffersList, offersListQueryKey } from "@/lib/query/offersQueries";
 import {
+  createQuestRevision,
   fetchAdminQuests,
+  fetchQuestEffectiveTasks,
   fetchQuestLeaderboard,
+  fetchQuestManagementCapabilities,
   fetchQuestTaskDeeplinkSummary,
+  fetchQuestTaskInsights,
+  questEffectiveTasksQueryKey,
   questLeaderboardQueryKey,
   questListQueryKey,
+  questManagementCapabilitiesQueryKey,
   questTaskDeeplinkSummaryQueryKey,
+  questTaskInsightsQueryKey,
+  publishQuestRevision,
   saveQuestCampaign,
   saveQuestRewards,
   saveQuestTasks,
 } from "@/lib/query/questQueries";
 import type { Offer, OffersQuery } from "@/types/api";
+import type { MembershipTier } from "@/types/adminModules";
 import type {
+  QuestAudience,
+  QuestEffectiveTask,
+  QuestEffectiveTaskCatalogSource,
+  QuestEffectiveTaskSource,
   QuestReward,
+  QuestRewardModel,
+  QuestRevisionResponse,
   QuestTask,
+  QuestTaskConfigSavePayload,
   QuestTaskDeeplinkSummary,
+  QuestTaskInsightRow,
+  QuestTaskType,
   ResponseQuestDate,
 } from "@/types/quest";
+import {
+  insightsForTask,
+  QuestTaskInsightsStrip,
+} from "@/components/quest/QuestTaskInsightsStrip";
 import {
   buildQuestRewardSavePayload,
   type RewardDistributionDraft,
@@ -69,20 +97,36 @@ import {
   toBangkokDateTimeInput,
 } from "./questDateTime";
 import {
+  adoptCommittedQuestTaskKeys,
+  adoptSavedQuestTaskKeys,
   buildQuestTaskPayloads,
   sameJson,
   type TaskDraft,
   validateQuestTasks,
   defaultQuestTaskPoints,
   normalizeQuestTaskPoints,
+  switchQuestTaskType,
 } from "./questTaskEditor";
 import { QuestTaskBrandSelect } from "./QuestTaskBrandSelect";
+import { QuestTaskPartnerActionFields } from "./QuestTaskPartnerActionFields";
+import { QuestTaskTypeSelect } from "./QuestTaskTypeSelect";
 import { QuestTaskWordingFields } from "./QuestTaskWordingFields";
+import {
+  bannerOnlyCampaignInput,
+  buildQuestCampaignFormData,
+  clearedQuestBanners,
+  hasPendingQuestBanner,
+  hasCompleteQuestBannerSet,
+  nextQuestCampaignRequest,
+  questCampaignFingerprint,
+  sanitizeQuestCampaignText,
+  validateQuestCreateSchedule,
+  type QuestCampaignRequest,
+} from "./questCampaignFormData";
 
 type CampaignDraft = {
   startDate: string;
   endDate: string;
-  status: string;
   facebookPage: string;
   facebookPost: string;
   line: string;
@@ -90,7 +134,19 @@ type CampaignDraft = {
   bannerTh: File | null;
   subBannerEn: File | null;
   subBannerTh: File | null;
+  subBannerRightEn: File | null;
+  subBannerRightTh: File | null;
 };
+
+type TaskConfigDraft = {
+  audienceKind: QuestAudience["kind"];
+  tierIds: string[];
+  maxAwardsPerUser: string;
+  maxReferralsPerUser: string;
+};
+
+const QUEST_BANNERS_REQUIRED_MESSAGE =
+  "Upload Banner EN, Banner TH, Sub banner EN, and Sub banner TH before creating the quest.";
 
 const OFFERS_QUERY: OffersQuery = {
   search: "",
@@ -100,6 +156,7 @@ const OFFERS_QUERY: OffersQuery = {
 };
 const EMPTY_QUESTS: ResponseQuestDate[] = [];
 const EMPTY_OFFERS: Offer[] = [];
+const EMPTY_MEMBERSHIP_TIERS: MembershipTier[] = [];
 
 type QuestDetailTab = "tasks" | "leaderboard" | "rewards";
 
@@ -257,10 +314,12 @@ function RewardDistributionSelect({
 }
 
 function getTaskOfferId(task: QuestTask): string {
+  if (!task.offer) return "";
   return typeof task.offer === "string" ? task.offer : task.offer._id;
 }
 
 function getTaskOffer(task: QuestTask): Offer | null {
+  if (!task.offer) return null;
   return typeof task.offer === "string" ? null : task.offer;
 }
 
@@ -293,15 +352,107 @@ function makeCampaignDraft(quest?: ResponseQuestDate | null): CampaignDraft {
   return {
     startDate: toBangkokDateTimeInput(quest?.start_date),
     endDate: toBangkokDateTimeInput(quest?.end_date),
-    status: quest?.status ?? "open",
-    facebookPage: quest?.facebook_page ?? "",
-    facebookPost: quest?.facebook_post ?? "",
-    line: quest?.line ?? "",
+    facebookPage: sanitizeQuestCampaignText(quest?.facebook_page),
+    facebookPost: sanitizeQuestCampaignText(quest?.facebook_post),
+    line: sanitizeQuestCampaignText(quest?.line),
     bannerEn: null,
     bannerTh: null,
     subBannerEn: null,
     subBannerTh: null,
+    subBannerRightEn: null,
+    subBannerRightTh: null,
   };
+}
+
+function makeTaskConfigDraft(
+  quest?: ResponseQuestDate | null,
+): TaskConfigDraft {
+  return {
+    audienceKind: quest?.audience?.kind ?? "all",
+    tierIds:
+      quest?.audience?.kind === "membership_tiers"
+        ? [...new Set(quest.audience.tier_ids)].sort()
+        : [],
+    maxAwardsPerUser:
+      quest?.reward_caps?.max_awards_per_user == null
+        ? ""
+        : String(quest.reward_caps.max_awards_per_user),
+    maxReferralsPerUser:
+      quest?.reward_caps?.max_referrals_per_user == null
+        ? ""
+        : String(quest.reward_caps.max_referrals_per_user),
+  };
+}
+
+function optionalPositiveInteger(value: string): number | null {
+  if (!value.trim()) return null;
+  return Number(value);
+}
+
+function buildTaskConfigPayload(
+  draft: TaskConfigDraft,
+): Pick<QuestTaskConfigSavePayload, "audience" | "reward_caps"> {
+  const tierIds = [...new Set(draft.tierIds.map((value) => value.trim()))]
+    .filter(Boolean)
+    .sort();
+  return {
+    audience:
+      draft.audienceKind === "membership_tiers"
+        ? { kind: "membership_tiers", tier_ids: tierIds }
+        : { kind: "all" },
+    reward_caps: {
+      max_awards_per_user: optionalPositiveInteger(draft.maxAwardsPerUser),
+      max_referrals_per_user: optionalPositiveInteger(
+        draft.maxReferralsPerUser,
+      ),
+    },
+  };
+}
+
+function validateTaskConfig(draft: TaskConfigDraft): string | null {
+  const { audience } = buildTaskConfigPayload(draft);
+  if (
+    draft.audienceKind === "membership_tiers" &&
+    audience.kind === "membership_tiers" &&
+    audience.tier_ids.length === 0
+  ) {
+    return "Add at least one membership tier for the selected audience.";
+  }
+  for (const [label, value] of [
+    ["Max awards per user", draft.maxAwardsPerUser],
+    ["Max referrals per user", draft.maxReferralsPerUser],
+  ] as const) {
+    if (
+      value.trim() &&
+      (!Number.isSafeInteger(Number(value)) || Number(value) < 1)
+    ) {
+      return `${label} must be a positive whole number or left blank.`;
+    }
+  }
+  return null;
+}
+
+function questTaskSaveErrorMessage(error: unknown): string {
+  const responseData =
+    error && typeof error === "object" && "response" in error
+      ? (error as { response?: { data?: { code?: unknown } } }).response?.data
+      : undefined;
+  if (responseData?.code === "QUEST_TASK_CONFIG_FROZEN") {
+    return "Quest economics are frozen because the campaign started or progress exists. Only customer wording and notes can be edited; create a future quest revision for economic changes.";
+  }
+  if (
+    responseData?.code === "QUEST_CONFIG_REVISION_CONFLICT" ||
+    responseData?.code === "QUEST_TASK_CONFIG_REVISION_CONFLICT"
+  ) {
+    return "Quest task settings changed in another session. Reload the quest, review the latest settings, and retry.";
+  }
+  if (responseData?.code === "QUEST_TASK_V2_UNAVAILABLE") {
+    return "Referral and spend tasks are not available in this environment. Save a brand-only legacy quest, or enable the task-v2 worker and replica-set transaction topology first.";
+  }
+  return getApiErrorMessage(
+    error,
+    "Couldn't save the complete quest. The campaign may have been created, so review the settings and retry to finish it.",
+  );
 }
 
 function makeTaskDrafts(quest?: ResponseQuestDate | null): TaskDraft[] {
@@ -311,12 +462,11 @@ function makeTaskDrafts(quest?: ResponseQuestDate | null): TaskDraft[] {
       const offer = getTaskOffer(task);
       const wording = normalizeQuestTaskWordingDraft(task);
       return {
-        clientId: `${getTaskOfferId(task)}-${index}`,
-        offer: getTaskOfferId(task),
-        offer_id: Number(task.offer_id),
-        merchant_id: Number(task.merchant_id),
-        extra_point: normalizeQuestTaskPoints(
-          Number(task.extra_point),
+        clientId: task.task_key || `${task.task_type}-${index}`,
+        task_key: task.task_key,
+        task_type: task.task_type ?? "brand_purchase",
+        points: normalizeQuestTaskPoints(
+          Number(task.points ?? task.extra_point),
           offer,
         ),
         sort_order: index,
@@ -324,6 +474,28 @@ function makeTaskDrafts(quest?: ResponseQuestDate | null): TaskDraft[] {
         wording_en: wording.wording_en,
         wording_th: wording.wording_th,
         notes: task.notes ?? "",
+        ...(task.task_type === "friend_referral"
+          ? { completion_rule: task.completion_rule ?? "account_created" }
+          : {}),
+        ...(task.task_type === "spend_target"
+          ? {
+              spend_scope: "any_shop_via_ggc" as const,
+              target_thb_minor: Number(task.target_thb_minor ?? 0),
+            }
+          : {}),
+        ...(task.task_type === "partner_action"
+          ? {
+              partner_key: task.partner_key ?? "",
+              action_key: task.action_key ?? "",
+            }
+          : {}),
+        ...(task.task_type === "brand_purchase" || !task.task_type
+          ? {
+              offer: getTaskOfferId(task),
+              offer_id: Number(task.offer_id),
+              merchant_id: Number(task.merchant_id),
+            }
+          : {}),
       };
     });
 }
@@ -401,58 +573,275 @@ function summaryForTask(
   summaries: QuestTaskDeeplinkSummary[],
   task: TaskDraft,
 ): QuestTaskDeeplinkSummary | undefined {
+  if (task.task_type !== "brand_purchase") return undefined;
   return summaries.find(
     (s) => s.offer_id === task.offer_id && s.merchant_id === task.merchant_id,
   );
 }
 
-export default function QuestTable() {
+const EFFECTIVE_TASK_SOURCE_LABELS: Record<QuestEffectiveTaskSource, string> = {
+  quest_task: "Quest task",
+  legacy_offer_fallback: "Legacy Offer fallback",
+  legacy_system_rule: "Legacy system rule",
+};
+
+const EFFECTIVE_CATALOG_SOURCE_LABELS: Record<
+  QuestEffectiveTaskCatalogSource,
+  string
+> = {
+  canonical: "Canonical Quest tasks",
+  legacy_compatibility: "Legacy compatibility catalog",
+  none: "No customer tasks",
+};
+
+function effectiveTaskLabel(task: QuestEffectiveTask): string {
+  if (task.offer?.name.trim()) return task.offer.name.trim();
+  if (task.source === "legacy_system_rule") {
+    return task.wording_en.trim() || "Legacy bonus rule";
+  }
+  if (task.task_kind === "friend_referral") return "Invite a friend";
+  if (
+    task.task_kind === "spend_target" &&
+    task.target?.kind === "spend_thb_minor"
+  ) {
+    const target = Number(task.target.target_thb_minor ?? 0) / 100;
+    return target > 0
+      ? `Spend ${target.toLocaleString()} THB through GoGoCash`
+      : "Spend through GoGoCash";
+  }
+  return task.task_key;
+}
+
+/** Prize pool across every rank, in the currency the tiers already carry. */
+function sumRewardTotal(
+  rewards: readonly { reward: number; currency: string }[],
+): string {
+  if (rewards.length === 0) return "—";
+  const total = rewards.reduce(
+    (sum, entry) => sum + Number(entry.reward ?? 0),
+    0,
+  );
+  return `${total.toLocaleString()} ${rewards[0]?.currency ?? "THB"}`;
+}
+
+function formatQuestFreezeReason(reason: string | null | undefined): string {
+  if (!reason) {
+    return "Quest economics are frozen by the server for this campaign.";
+  }
+  if (reason === "QUEST_ECONOMICS_WINDOW_CLOSED") {
+    return "Quest economics are frozen because the earning window has closed. Rank prizes are paid from the final standings.";
+  }
+  if (reason === "QUEST_ALREADY_STARTED") {
+    return "Quest economics are frozen because the campaign has started.";
+  }
+  if (reason === "QUEST_HAS_EFFECTS") {
+    return "Quest economics are frozen because the campaign started or participant progress exists.";
+  }
+  if (reason === "QUEST_REVISION_PUBLISHED") {
+    return "Quest economics are frozen because this revision is published. Create a new future revision to make economic changes.";
+  }
+  return reason;
+}
+
+type QuestRevisionDraftInput = {
+  startDate: string;
+  endDate: string;
+  reason: string;
+};
+
+type IdempotentQuestCommand = {
+  fingerprint: string;
+  requestKey: string;
+};
+
+const EMPTY_QUEST_REVISION_DRAFT: QuestRevisionDraftInput = {
+  startDate: "",
+  endDate: "",
+  reason: "",
+};
+
+const QUEST_REVISION_BLOCKER_LABELS: Record<string, string> = {
+  QUEST_REVISION_WORKFLOW_DISABLED:
+    "Future revision creation is disabled by the server rollout gate.",
+  QUEST_TASK_V2_UNAVAILABLE:
+    "Quest task-v2 must be enabled before this revision can publish.",
+  QUEST_REVISION_PUBLISH_NOT_READY:
+    "Publishing remains disabled until the server publication lock is ready.",
+  QUEST_REVISION_PREFLIGHT_REQUIRED:
+    "Publishing remains disabled until the server verifies the future window, source revision, offers, and campaign overlap.",
+  QUEST_REVISION_WINDOW_INVALID:
+    "Choose a valid future campaign window before publishing.",
+  QUEST_REVISION_SOURCE_STALE:
+    "The source Quest changed or its revision lineage is incomplete. Create a fresh revision.",
+  QUEST_REVISION_OFFERS_UNAVAILABLE:
+    "One or more brand tasks reference a missing, disabled, or unapproved offer.",
+  QUEST_REVISION_WINDOW_OVERLAP:
+    "This campaign window overlaps another published Quest.",
+  QUEST_REVISION_NOT_DRAFT: "Only a future revision draft can be published.",
+  QUEST_REVISION_TASKS_REQUIRED:
+    "Add at least one enabled canonical Quest task.",
+  QUEST_REVISION_REWARDS_REQUIRED: "Configure at least one rank reward.",
+  QUEST_REVISION_MEDIA_REQUIRED:
+    "Provide all four required Quest banner assets.",
+  QUEST_REVISION_DECISION_REQUIRED:
+    "Resolve the listed product decisions before publishing.",
+};
+
+function revisionBlockerLabel(blocker: string): string {
+  return QUEST_REVISION_BLOCKER_LABELS[blocker] ?? blocker;
+}
+
+function questRevisionSourceId(quest: ResponseQuestDate): string | null {
+  if (!quest.revision_of) return null;
+  return typeof quest.revision_of === "string"
+    ? quest.revision_of
+    : quest.revision_of._id;
+}
+
+function nextIdempotentQuestCommand(
+  current: IdempotentQuestCommand | null,
+  fingerprint: string,
+  prefix: "quest-revision" | "quest-publish",
+): IdempotentQuestCommand {
+  if (current?.fingerprint === fingerprint) return current;
+  const id =
+    typeof globalThis.crypto?.randomUUID === "function"
+      ? globalThis.crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  return {
+    fingerprint,
+    requestKey: `${prefix}:${id}`,
+  };
+}
+
+function validateQuestRevisionDraft(
+  draft: QuestRevisionDraftInput,
+): string | null {
+  const reason = draft.reason.trim();
+  if (reason.length < 4) {
+    return "Add a revision reason with at least 4 characters.";
+  }
+  if (!draft.startDate || !draft.endDate) {
+    return "Choose a future start and end time in Bangkok time.";
+  }
+  const start = new Date(
+    bangkokDateTimeInputToISOString(draft.startDate),
+  ).getTime();
+  const end = new Date(
+    bangkokDateTimeInputToISOString(draft.endDate),
+  ).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end)) {
+    return "Choose valid revision dates.";
+  }
+  if (start <= Date.now()) {
+    return "The revision start time must be in the future.";
+  }
+  if (end <= start) {
+    return "The revision end time must be after its start time.";
+  }
+  return null;
+}
+
+export type QuestTableView = "list" | "create" | "edit";
+
+export default function QuestTable({
+  view = "list",
+  questId,
+}: {
+  view?: QuestTableView;
+  questId?: string;
+}) {
   const queryClient = useQueryClient();
   const { role } = usePermissions();
   const canEditCampaign = role === "super_admin";
   const canEditTasks = role === "super_admin";
+  const canInspectEffectiveTasks = role === "super_admin";
 
-  const [selectedQuestId, setSelectedQuestId] = useState<string | null>(null);
-  const [creatingNew, setCreatingNew] = useState(false);
+  // Consent for a live reward change, held in a ref so the value the mutation
+  // reads is the one the operator just confirmed rather than a re-render away.
+  const liveRewardChangeConfirmedRef = useRef(false);
+  const [liveRewardPromptOpen, setLiveRewardPromptOpen] = useState(false);
+  const [selectedQuestId, setSelectedQuestId] = useState<string | null>(
+    questId ?? null,
+  );
+  const [creatingNew, setCreatingNew] = useState(view === "create");
   const [campaignDraft, setCampaignDraft] = useState<CampaignDraft>(
     makeCampaignDraft(null),
   );
   const [taskDrafts, setTaskDrafts] = useState<TaskDraft[]>([]);
+  const [taskConfigDraft, setTaskConfigDraft] = useState<TaskConfigDraft>(
+    makeTaskConfigDraft(null),
+  );
   const [rewardDrafts, setRewardDrafts] = useState<RewardDraft[]>([]);
   const [rewardDistributionDraft, setRewardDistributionDraft] =
     useState<RewardDistributionDraft>(makeRewardDistributionDraft(null));
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [revisionDraft, setRevisionDraft] = useState<QuestRevisionDraftInput>(
+    EMPTY_QUEST_REVISION_DRAFT,
+  );
+  const [revisionFeedbackByQuest, setRevisionFeedbackByQuest] = useState<
+    Record<string, QuestRevisionResponse>
+  >({});
+  const [revisionError, setRevisionError] = useState<string | null>(null);
+  const [publishError, setPublishError] = useState<string | null>(null);
+  const [hasIncompleteSettingsSave, setHasIncompleteSettingsSave] =
+    useState(false);
   const [offerLookup, setOfferLookup] = useState<Record<string, Offer>>({});
   const [activeDetailTab, setActiveDetailTab] =
     useState<QuestDetailTab>("tasks");
+  const campaignRequestRef = useRef<QuestCampaignRequest | null>(null);
+  // A separate key series from `campaignRequestRef`: a banner-only save and a
+  // full save are different requests, and sharing one key would let the
+  // idempotency check treat them as a retry of each other.
+  const bannerRequestRef = useRef<QuestCampaignRequest | null>(null);
+  const revisionRequestRef = useRef<IdempotentQuestCommand | null>(null);
+  const publishRequestRef = useRef<IdempotentQuestCommand | null>(null);
+  const committedCampaignRef = useRef<{
+    draftFingerprint: string;
+    quest: ResponseQuestDate;
+    taskKeySourceTasks?: QuestTask[];
+    campaignTasks?: QuestTask[];
+    taskFingerprint?: string;
+    taskQuest?: ResponseQuestDate;
+    taskRewardModel?: QuestRewardModel;
+  } | null>(null);
 
   const questsQuery = useQuery({
     queryKey: questListQueryKey,
     queryFn: fetchAdminQuests,
   });
   const quests = questsQuery.data ?? EMPTY_QUESTS;
+  const managementCapabilitiesQuery = useQuery({
+    queryKey: questManagementCapabilitiesQueryKey,
+    queryFn: fetchQuestManagementCapabilities,
+  });
+  const directCreateEnabled =
+    managementCapabilitiesQuery.data?.direct_create_enabled === true;
 
   const selectedQuest = useMemo(() => {
+    if (view === "list") return null;
     if (creatingNew) return null;
     if (selectedQuestId) {
       return quests.find((quest) => quest._id === selectedQuestId) ?? null;
     }
-    // selectedQuestId is null in this branch (the truthy case returns above),
-    // so the previous find() always missed — fall back to the first quest.
-    return quests[0] ?? null;
-  }, [creatingNew, quests, selectedQuestId]);
+    return null;
+  }, [creatingNew, quests, selectedQuestId, view]);
 
   const offersQuery = useQuery({
     queryKey: offersListQueryKey(OFFERS_QUERY),
     queryFn: () => fetchOffersList(OFFERS_QUERY),
+    enabled: view !== "list",
     staleTime: 30_000,
   });
   const offers = offersQuery.data?.data ?? EMPTY_OFFERS;
-  const activeOffers = useMemo(
-    () => offers.filter(isActiveGoGoCashOffer),
-    [offers],
-  );
+  const membershipTiersQuery = useQuery({
+    queryKey: ["admin", "membership", "tiers", "quest-audience"],
+    queryFn: getMembershipTiers,
+    enabled: view !== "list",
+    staleTime: 30_000,
+  });
+  const membershipTiers = membershipTiersQuery.data ?? EMPTY_MEMBERSHIP_TIERS;
   const offersById = useMemo(() => {
     const map = new Map<string, Offer>();
     for (const offer of offers) {
@@ -473,14 +862,37 @@ export default function QuestTable() {
   const deeplinkSummaryQuery = useQuery({
     queryKey: questTaskDeeplinkSummaryQueryKey(selectedQuest?._id ?? ""),
     queryFn: () => fetchQuestTaskDeeplinkSummary(selectedQuest?._id ?? ""),
-    enabled: Boolean(selectedQuest?._id),
+    enabled: view !== "list" && Boolean(selectedQuest?._id),
   });
   const deeplinkSummaries = deeplinkSummaryQuery.data?.data ?? [];
+
+  const taskInsightsQuery = useQuery({
+    queryKey: questTaskInsightsQueryKey(selectedQuest?._id ?? ""),
+    queryFn: () => fetchQuestTaskInsights(selectedQuest?._id ?? ""),
+    enabled: view !== "list" && !creatingNew && Boolean(selectedQuest?._id),
+  });
+  const taskInsights: QuestTaskInsightRow[] =
+    taskInsightsQuery.data?.tasks ?? [];
+  const taskInsightsUnavailable = taskInsightsQuery.isError;
+
+  const effectiveTasksQuery = useQuery({
+    queryKey: questEffectiveTasksQueryKey(selectedQuest?._id ?? ""),
+    queryFn: () => fetchQuestEffectiveTasks(selectedQuest?._id ?? ""),
+    enabled:
+      canInspectEffectiveTasks &&
+      view !== "list" &&
+      !creatingNew &&
+      Boolean(selectedQuest?._id),
+  });
+  // Never authorize writes from stale capabilities after a failed refresh.
+  const effectiveTaskCatalog = effectiveTasksQuery.isError
+    ? undefined
+    : effectiveTasksQuery.data;
 
   const leaderboardQuery = useQuery({
     queryKey: questLeaderboardQueryKey(selectedQuest?._id ?? ""),
     queryFn: () => fetchQuestLeaderboard(selectedQuest?._id ?? ""),
-    enabled: Boolean(selectedQuest?._id),
+    enabled: view === "edit" && Boolean(selectedQuest?._id),
   });
   const leaderboardRows = leaderboardQuery.data?.data ?? [];
   const leaderboardRewards = leaderboardQuery.data?.rewards ?? [];
@@ -495,6 +907,7 @@ export default function QuestTable() {
     setDraftSourceQuestId(activeQuestId);
     setCampaignDraft(makeCampaignDraft(selectedQuest));
     setTaskDrafts(makeTaskDrafts(selectedQuest));
+    setTaskConfigDraft(makeTaskConfigDraft(selectedQuest));
     setRewardDrafts(makeRewardDrafts(selectedQuest));
     setRewardDistributionDraft(makeRewardDistributionDraft(selectedQuest));
     setSaveError(null);
@@ -505,8 +918,22 @@ export default function QuestTable() {
     [selectedQuest],
   );
   const tasksBaseline = useMemo(
-    () => buildQuestTaskPayloads(makeTaskDrafts(selectedQuest)),
-    [selectedQuest],
+    () => ({
+      ...buildTaskConfigPayload(makeTaskConfigDraft(selectedQuest)),
+      tasks: buildQuestTaskPayloads(makeTaskDrafts(selectedQuest), offersById),
+    }),
+    [selectedQuest, offersById],
+  );
+  const taskConfigPayload = useMemo(
+    () => buildTaskConfigPayload(taskConfigDraft),
+    [taskConfigDraft],
+  );
+  const currentTaskPayloads = useMemo(
+    () =>
+      taskDrafts.every((task) => task.task_type)
+        ? buildQuestTaskPayloads(taskDrafts, offersById)
+        : null,
+    [taskDrafts, offersById],
   );
   const rewardsBaseline = useMemo(
     () =>
@@ -523,42 +950,225 @@ export default function QuestTable() {
   const campaignDirty =
     creatingNew || !sameJson(campaignDraft, campaignBaseline);
   const tasksDirty = !sameJson(
-    buildQuestTaskPayloads(taskDrafts),
+    currentTaskPayloads
+      ? { ...taskConfigPayload, tasks: currentTaskPayloads }
+      : { ...taskConfigPayload, drafts: taskDrafts },
     tasksBaseline,
   );
   const rewardsDirty = !sameJson(rewardsPayload, rewardsBaseline);
-  const taskValidationError = validateQuestTasks(taskDrafts);
+  const taskValidationError =
+    validateQuestTasks(taskDrafts, offersById) ??
+    validateTaskConfig(taskConfigDraft);
   const rewardValidationError =
     validateQuestRewards(rewardDrafts) ??
     validateQuestRewardDistribution(rewardDistributionDraft);
+  const bannerValidationError =
+    creatingNew && !hasCompleteQuestBannerSet(campaignDraft)
+      ? QUEST_BANNERS_REQUIRED_MESSAGE
+      : null;
+  const scheduleValidationError =
+    creatingNew && campaignDraft.startDate && campaignDraft.endDate
+      ? validateQuestCreateSchedule(
+          bangkokDateTimeInputToISOString(campaignDraft.startDate),
+          bangkokDateTimeInputToISOString(campaignDraft.endDate),
+        )
+      : null;
+  const combinedDirty =
+    campaignDirty || tasksDirty || rewardsDirty || hasIncompleteSettingsSave;
+  const derivedCampaignStatus =
+    campaignDraft.startDate && campaignDraft.endDate
+      ? deriveQuestStatus(
+          bangkokDateTimeInputToISOString(campaignDraft.startDate),
+          bangkokDateTimeInputToISOString(campaignDraft.endDate),
+        )
+      : "scheduled";
 
-  const campaignMutation = useMutation({
+  const saveAllMutation = useMutation({
     mutationFn: async () => {
-      const fd = new FormData();
-      if (selectedQuest?._id) fd.append("_id", selectedQuest._id);
-      fd.append(
-        "start_date",
-        bangkokDateTimeInputToISOString(campaignDraft.startDate),
-      );
-      fd.append(
-        "end_date",
-        bangkokDateTimeInputToISOString(campaignDraft.endDate),
-      );
-      fd.append("status", campaignDraft.status);
-      fd.append("facebook_page", campaignDraft.facebookPage.trim());
-      fd.append("facebook_post", campaignDraft.facebookPost.trim());
-      fd.append("line", campaignDraft.line.trim());
-      if (campaignDraft.bannerEn)
-        fd.append("banner_en", campaignDraft.bannerEn);
-      if (campaignDraft.bannerTh)
-        fd.append("banner_th", campaignDraft.bannerTh);
-      if (campaignDraft.subBannerEn) {
-        fd.append("sub_banner_en", campaignDraft.subBannerEn);
+      const committedCampaign = committedCampaignRef.current;
+      const campaignIdentity = committedCampaign?.quest ?? selectedQuest;
+      const isInitialCreate = creatingNew && !committedCampaign;
+      const questIdForSave = isInitialCreate
+        ? null
+        : (campaignIdentity?._id ?? selectedQuestId);
+      const campaignInput = {
+        campaignRevision: isInitialCreate
+          ? 0
+          : (campaignIdentity?.campaign_revision ?? 0),
+        configRevision: isInitialCreate
+          ? 0
+          : (campaignIdentity?.config_revision ?? 0),
+        questId: questIdForSave,
+        startDate: bangkokDateTimeInputToISOString(campaignDraft.startDate),
+        endDate: bangkokDateTimeInputToISOString(campaignDraft.endDate),
+        facebookPage: campaignDraft.facebookPage,
+        facebookPost: campaignDraft.facebookPost,
+        line: campaignDraft.line,
+        bannerEn: campaignDraft.bannerEn,
+        bannerTh: campaignDraft.bannerTh,
+        subBannerEn: campaignDraft.subBannerEn,
+        subBannerTh: campaignDraft.subBannerTh,
+        subBannerRightEn: campaignDraft.subBannerRightEn,
+        subBannerRightTh: campaignDraft.subBannerRightTh,
+      };
+      const draftFingerprint = questCampaignFingerprint({
+        ...campaignInput,
+        campaignRevision: 0,
+        configRevision: 0,
+        questId: null,
+      });
+      let campaign =
+        committedCampaign?.draftFingerprint === draftFingerprint
+          ? committedCampaign.quest
+          : null;
+      const didSaveCampaignStage = !campaign;
+      const taskKeySourceTasks = didSaveCampaignStage
+        ? campaignIdentity?.tasks
+        : (committedCampaign?.taskKeySourceTasks ?? campaignIdentity?.tasks);
+      if (!campaign) {
+        const fingerprint = questCampaignFingerprint(campaignInput);
+        campaignRequestRef.current = nextQuestCampaignRequest(
+          campaignRequestRef.current,
+          fingerprint,
+        );
+        const fd = buildQuestCampaignFormData({
+          ...campaignInput,
+          requestKey: campaignRequestRef.current.requestKey,
+        });
+        campaign = await saveQuestCampaign(fd);
+        committedCampaignRef.current = {
+          draftFingerprint,
+          quest: campaign,
+          taskKeySourceTasks,
+          campaignTasks: campaign.tasks,
+        };
+
+        // Adopt a committed create before saving its settings. Pinning both the
+        // draft source and id preserves in-progress task/reward drafts, while a
+        // later campaign change becomes an id+revision CAS update instead of a
+        // second deterministic create.
+        queryClient.setQueryData<ResponseQuestDate[]>(
+          questListQueryKey,
+          (current = []) => [
+            campaign!,
+            ...current.filter((item) => item._id !== campaign!._id),
+          ],
+        );
+        setSelectedQuestId(campaign._id);
+        setDraftSourceQuestId(campaign._id);
+        setCreatingNew(false);
+        setHasIncompleteSettingsSave(true);
       }
-      if (campaignDraft.subBannerTh) {
-        fd.append("sub_banner_th", campaignDraft.subBannerTh);
+      const campaignTasks = didSaveCampaignStage
+        ? campaign.tasks
+        : (committedCampaign?.campaignTasks ?? campaign.tasks);
+
+      const draftTaskPayloads =
+        currentTaskPayloads ?? buildQuestTaskPayloads(taskDrafts, offersById);
+      const campaignTaskPayloads = adoptCommittedQuestTaskKeys(
+        draftTaskPayloads,
+        taskKeySourceTasks,
+        campaignTasks,
+      );
+      const taskRewardModel: QuestRewardModel =
+        taskDrafts.some(
+          (task) =>
+            task.task_type === "friend_referral" ||
+            task.task_type === "spend_target",
+        ) ||
+        taskConfigPayload.audience.kind !== "all" ||
+        taskConfigPayload.reward_caps.max_awards_per_user !== null ||
+        taskConfigPayload.reward_caps.max_referrals_per_user !== null
+          ? "task_v2"
+          : isInitialCreate
+            ? "legacy_v1"
+            : (committedCampaign?.taskRewardModel ??
+              campaign.reward_model ??
+              "legacy_v1");
+      const taskPayload: QuestTaskConfigSavePayload = {
+        reward_model: taskRewardModel,
+        expected_config_revision: Number(campaign.config_revision ?? 0),
+        timezone: "Asia/Bangkok",
+        audience: taskConfigPayload.audience,
+        reward_caps: taskConfigPayload.reward_caps,
+        // A schedule revision rotates task identities atomically in the
+        // campaign endpoint. Adopt those committed keys before the task save
+        // so its config CAS continues from the server's new identity set.
+        tasks: campaignTaskPayloads,
+      };
+      const taskFingerprint = JSON.stringify({
+        ...taskPayload,
+        expected_config_revision: 0,
+      });
+      const hasCommittedTaskStage = Boolean(
+        committedCampaign?.taskFingerprint === taskFingerprint &&
+        committedCampaign.taskQuest,
+      );
+      const mustSaveTaskStage =
+        isInitialCreate ||
+        tasksDirty ||
+        Boolean(committedCampaign && !committedCampaign.taskFingerprint);
+      const didSaveTaskStage = !hasCommittedTaskStage && mustSaveTaskStage;
+      const taskQuest = hasCommittedTaskStage
+        ? (committedCampaign?.taskQuest ?? campaign)
+        : didSaveTaskStage
+          ? await saveQuestTasks(campaign._id, taskPayload)
+          : campaign;
+      const committedTaskPayloads = didSaveTaskStage
+        ? adoptSavedQuestTaskKeys(campaignTaskPayloads, taskQuest.tasks)
+        : campaignTaskPayloads;
+      const committedTaskFingerprint = JSON.stringify({
+        ...taskPayload,
+        expected_config_revision: 0,
+        tasks: committedTaskPayloads,
+      });
+      if (didSaveTaskStage && taskQuest.tasks?.length === taskDrafts.length) {
+        const savedTaskKeys = taskQuest.tasks.map((task) => task.task_key);
+        setTaskDrafts((current) =>
+          current.length === savedTaskKeys.length
+            ? current.map((task, index) => ({
+                ...task,
+                task_key: savedTaskKeys[index] ?? task.task_key,
+              }))
+            : current,
+        );
       }
-      return saveQuestCampaign(fd);
+      committedCampaignRef.current = {
+        draftFingerprint,
+        quest: {
+          ...taskQuest,
+          ...campaign,
+          config_revision: Math.max(
+            Number(taskQuest.config_revision ?? 0),
+            Number(campaign.config_revision ?? 0),
+          ),
+          tasks: taskQuest.tasks ?? campaign.tasks,
+        },
+        taskKeySourceTasks,
+        campaignTasks,
+        taskFingerprint: committedTaskFingerprint,
+        taskQuest,
+        taskRewardModel,
+      };
+      const rewardQuest = await saveQuestRewards(campaign._id, {
+        ...rewardsPayload,
+        expected_config_revision: Number(
+          taskQuest.config_revision ?? campaign.config_revision ?? 0,
+        ),
+        // Only ever true once the operator has confirmed the live-change
+        // dialog. Defaulting this to the campaign being live would have the
+        // client grant its own consent, which is the opposite of the point.
+        ...(liveRewardChangeConfirmedRef.current
+          ? { acknowledge_live_reward_change: true }
+          : {}),
+      });
+      return {
+        ...campaign,
+        ...taskQuest,
+        ...rewardQuest,
+        tasks: taskQuest.tasks ?? campaign.tasks,
+        rewards: rewardQuest.rewards ?? campaign.rewards,
+      };
     },
     onSuccess: (quest) => {
       queryClient.setQueryData<ResponseQuestDate[]>(
@@ -570,74 +1180,208 @@ export default function QuestTable() {
       );
       setCreatingNew(false);
       setSelectedQuestId(quest._id);
+      setDraftSourceQuestId(null);
+      setHasIncompleteSettingsSave(false);
+      committedCampaignRef.current = null;
       setSaveError(null);
+      void queryClient.invalidateQueries({ queryKey: questListQueryKey });
+      void queryClient.invalidateQueries({
+        queryKey: questTaskDeeplinkSummaryQueryKey(quest._id),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: questEffectiveTasksQueryKey(quest._id),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: questLeaderboardQueryKey(quest._id),
+      });
     },
     onError: (error) => {
-      setSaveError(getApiErrorMessage(error, "Save failed"));
+      setSaveError(questTaskSaveErrorMessage(error));
     },
   });
 
-  const taskMutation = useMutation({
-    mutationFn: () =>
-      saveQuestTasks(
-        selectedQuest?._id ?? "",
-        buildQuestTaskPayloads(taskDrafts),
-      ),
-    onSuccess: () => {
-      setSaveError(null);
-      queryClient.invalidateQueries({ queryKey: questListQueryKey });
-      if (selectedQuest?._id) {
-        queryClient.invalidateQueries({
-          queryKey: questTaskDeeplinkSummaryQueryKey(selectedQuest._id),
-        });
+  /**
+   * Save the banners and nothing else.
+   *
+   * Deliberately its own mutation rather than a flag on `saveAllMutation`:
+   * that one exists to sequence campaign → tasks → rewards with committed
+   * fingerprints between the stages, and a "skip everything after stage one"
+   * condition threaded through it would be far easier to get wrong than a
+   * separate call to the same endpoint.
+   *
+   * The request still carries the schedule and social links — `questPatch`
+   * `$set`s them unconditionally — but takes them from the saved quest, so
+   * they round-trip unchanged. See `bannerOnlyCampaignInput`.
+   */
+  const saveBannersMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedQuest) {
+        throw new Error("Select a Quest before saving its banners.");
       }
+      const banners = bannerOnlyCampaignInput(campaignBaseline, campaignDraft);
+      const input = {
+        ...banners,
+        startDate: bangkokDateTimeInputToISOString(banners.startDate),
+        endDate: bangkokDateTimeInputToISOString(banners.endDate),
+        questId: selectedQuest._id,
+        campaignRevision: Number(selectedQuest.campaign_revision ?? 0),
+        configRevision: Number(selectedQuest.config_revision ?? 0),
+      };
+      bannerRequestRef.current = nextQuestCampaignRequest(
+        bannerRequestRef.current,
+        questCampaignFingerprint(input),
+      );
+      return saveQuestCampaign(
+        buildQuestCampaignFormData({
+          ...input,
+          requestKey: bannerRequestRef.current.requestKey,
+        }),
+      );
     },
-    onError: (error) => {
-      setSaveError(getApiErrorMessage(error, "Save failed"));
-    },
-  });
-
-  const rewardMutation = useMutation({
-    mutationFn: () =>
-      saveQuestRewards(selectedQuest?._id ?? "", rewardsPayload),
-    onSuccess: () => {
+    onSuccess: (quest) => {
+      queryClient.setQueryData<ResponseQuestDate[]>(
+        questListQueryKey,
+        (current = []) => [
+          quest,
+          ...current.filter((item) => item._id !== quest._id),
+        ],
+      );
+      // The pending files are the saved image now; leaving them selected would
+      // re-upload them on the next save.
+      setCampaignDraft((draft) => ({ ...draft, ...clearedQuestBanners() }));
+      // This save advanced campaign_revision, which invalidates the identity a
+      // partially-completed `saveAllMutation` parked here. Left in place, the
+      // next full save would CAS against the revision this one superseded.
+      committedCampaignRef.current = null;
       setSaveError(null);
-      queryClient.invalidateQueries({ queryKey: questListQueryKey });
-      if (selectedQuest?._id) {
-        queryClient.invalidateQueries({
-          queryKey: questLeaderboardQueryKey(selectedQuest._id),
-        });
-      }
+      void queryClient.invalidateQueries({ queryKey: questListQueryKey });
     },
     onError: (error) => {
-      setSaveError(getApiErrorMessage(error, "Save failed"));
+      setSaveError(questTaskSaveErrorMessage(error));
     },
   });
 
-  const beginCreate = () => {
-    setCreatingNew(true);
-    setSelectedQuestId(null);
-    setDraftSourceQuestId(null);
-    setCampaignDraft(makeCampaignDraft(null));
-    setTaskDrafts([]);
-    setRewardDrafts([]);
-    setRewardDistributionDraft(makeRewardDistributionDraft(null));
-    setSaveError(null);
-    setActiveDetailTab("tasks");
-  };
+  const createRevisionMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedQuest) {
+        throw new Error("Select a source Quest before creating a revision.");
+      }
+      const validationError = validateQuestRevisionDraft(revisionDraft);
+      if (validationError) throw new Error(validationError);
+      const commandInput = {
+        sourceQuestId: selectedQuest._id,
+        expectedCampaignRevision: Number(selectedQuest.campaign_revision ?? 0),
+        expectedConfigRevision: Number(selectedQuest.config_revision ?? 0),
+        startDate: bangkokDateTimeInputToISOString(revisionDraft.startDate),
+        endDate: bangkokDateTimeInputToISOString(revisionDraft.endDate),
+        reason: revisionDraft.reason.trim(),
+      };
+      const fingerprint = JSON.stringify(commandInput);
+      revisionRequestRef.current = nextIdempotentQuestCommand(
+        revisionRequestRef.current,
+        fingerprint,
+        "quest-revision",
+      );
+      return createQuestRevision(selectedQuest._id, {
+        request_key: revisionRequestRef.current.requestKey,
+        expected_campaign_revision: commandInput.expectedCampaignRevision,
+        expected_config_revision: commandInput.expectedConfigRevision,
+        start_date: commandInput.startDate,
+        end_date: commandInput.endDate,
+        reason: commandInput.reason,
+      });
+    },
+    onSuccess: (response) => {
+      const draft = response.quest;
+      setRevisionFeedbackByQuest((current) => ({
+        ...current,
+        [draft._id]: response,
+      }));
+      queryClient.setQueryData<ResponseQuestDate[]>(
+        questListQueryKey,
+        (current = []) => [
+          draft,
+          ...current.filter((item) => item._id !== draft._id),
+        ],
+      );
+      setRevisionError(null);
+      setSelectedQuestId(draft._id);
+      setDraftSourceQuestId(null);
+      void queryClient.invalidateQueries({ queryKey: questListQueryKey });
+      void queryClient.invalidateQueries({
+        queryKey: questEffectiveTasksQueryKey(draft._id),
+      });
+    },
+    onError: (error) => {
+      setRevisionError(
+        getApiErrorMessage(
+          error,
+          "Couldn't create the future Quest revision. Review the schedule and retry.",
+        ),
+      );
+    },
+  });
+
+  const publishRevisionMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedQuest || selectedQuest.publication_status !== "draft") {
+        throw new Error("Only a selected Quest revision draft can publish.");
+      }
+      const commandInput = {
+        questId: selectedQuest._id,
+        expectedCampaignRevision: Number(selectedQuest.campaign_revision ?? 0),
+        expectedConfigRevision: Number(selectedQuest.config_revision ?? 0),
+      };
+      const fingerprint = JSON.stringify(commandInput);
+      publishRequestRef.current = nextIdempotentQuestCommand(
+        publishRequestRef.current,
+        fingerprint,
+        "quest-publish",
+      );
+      return publishQuestRevision(selectedQuest._id, {
+        request_key: publishRequestRef.current.requestKey,
+        expected_campaign_revision: commandInput.expectedCampaignRevision,
+        expected_config_revision: commandInput.expectedConfigRevision,
+      });
+    },
+    onSuccess: (response) => {
+      const published = response.quest;
+      queryClient.setQueryData<ResponseQuestDate[]>(
+        questListQueryKey,
+        (current = []) =>
+          current.map((item) =>
+            item._id === published._id ? published : item,
+          ),
+      );
+      setRevisionFeedbackByQuest((current) => {
+        const next = { ...current };
+        delete next[published._id];
+        return next;
+      });
+      setPublishError(null);
+      setDraftSourceQuestId(null);
+      void queryClient.invalidateQueries({ queryKey: questListQueryKey });
+      void queryClient.invalidateQueries({
+        queryKey: questEffectiveTasksQueryKey(published._id),
+      });
+    },
+    onError: (error) => {
+      setPublishError(
+        getApiErrorMessage(
+          error,
+          "Couldn't publish the Quest revision. Reload readiness and retry.",
+        ),
+      );
+    },
+  });
 
   const addTask = () => {
-    const used = new Set(taskDrafts.map((task) => task.offer));
-    const offer = activeOffers.find((item) => !used.has(item._id));
-    if (!offer) return;
     setTaskDrafts((current) => [
       ...current,
       {
-        clientId: `new-${offer._id}-${Date.now()}`,
-        offer: offer._id,
-        offer_id: offer.offer_id,
-        merchant_id: offer.merchant_id,
-        extra_point: defaultQuestTaskPoints(offer),
+        clientId: `new-task-${Date.now()}`,
+        task_type: null,
+        points: 50,
         sort_order: current.length,
         enabled: true,
         wording_en: "",
@@ -647,12 +1391,22 @@ export default function QuestTable() {
     ]);
   };
 
+  const updateTaskType = (index: number, taskType: QuestTaskType) => {
+    setTaskDrafts((current) =>
+      current.map((task, i) =>
+        i === index ? switchQuestTaskType(task, taskType) : task,
+      ),
+    );
+  };
+
   const updateTaskOffer = (index: number, offer: Offer) => {
     setOfferLookup((current) => ({ ...current, [offer._id]: offer }));
     setTaskDrafts((current) =>
       current.map((task, i) => {
         if (i !== index) return task;
-        const previousOffer = offersById.get(task.offer);
+        const previousOffer = task.offer
+          ? offersById.get(task.offer)
+          : undefined;
         const previousEnDefault = defaultQuestTaskWording(previousOffer, "en");
         const previousThDefault = defaultQuestTaskWording(previousOffer, "th");
         const replaceEn = shouldReplaceQuestWording(
@@ -665,12 +1419,13 @@ export default function QuestTable() {
         );
         return {
           ...task,
+          task_type: "brand_purchase" as const,
           offer: offer._id,
           offer_id: offer.offer_id,
           merchant_id: offer.merchant_id,
-          extra_point:
-            Number(task.extra_point) >= 2 && Number(task.extra_point) <= 10000
-              ? Number(task.extra_point)
+          points:
+            Number(task.points) >= 2 && Number(task.points) <= 10000
+              ? Number(task.points)
               : defaultQuestTaskPoints(offer),
           wording_en: replaceEn ? "" : (task.wording_en ?? ""),
           wording_th: replaceTh ? "" : (task.wording_th ?? ""),
@@ -727,147 +1482,289 @@ export default function QuestTable() {
     setRewardDrafts((current) => current.filter((_, i) => i !== index));
   };
 
+  if (view === "list") {
+    return (
+      <div className="min-w-0 overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
+        <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-5">
+          <div className="min-w-0">
+            <h3 className="truncate text-base font-medium text-gray-800 dark:text-white/90">
+              Quest Management
+            </h3>
+            <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+              Total: {quests.length}
+            </p>
+          </div>
+          <Link
+            href="/quest/create"
+            aria-disabled={!canEditCampaign || !directCreateEnabled}
+            title={
+              !directCreateEnabled
+                ? "Direct creation is unavailable. Open a Quest and create a future revision."
+                : undefined
+            }
+            className={`bg-brand-500 shadow-theme-xs hover:bg-brand-600 inline-flex h-9 items-center justify-center rounded-lg px-4 text-sm font-medium text-white transition ${
+              canEditCampaign && directCreateEnabled
+                ? ""
+                : "pointer-events-none opacity-50"
+            }`}
+          >
+            Create quest
+          </Link>
+        </div>
+
+        <div className="overflow-x-auto border-t border-gray-100 dark:border-gray-700">
+          {questsQuery.isLoading ? (
+            <div className="p-6 text-sm text-gray-500">Loading quests...</div>
+          ) : questsQuery.isError ? (
+            <div role="alert" className="p-6 text-sm text-red-600">
+              {getApiErrorMessage(
+                questsQuery.error,
+                "Couldn't load quests. Please retry or contact an administrator.",
+              )}
+            </div>
+          ) : quests.length === 0 ? (
+            <NoData>No quests found.</NoData>
+          ) : (
+            <Table className="min-w-[760px]">
+              <TableHeader>
+                <TableRow>
+                  <TableCell isHeader className="px-5 py-3">
+                    Campaign
+                  </TableCell>
+                  <TableCell isHeader className="px-5 py-3">
+                    Schedule
+                  </TableCell>
+                  <TableCell isHeader className="px-5 py-3">
+                    Status
+                  </TableCell>
+                  <TableCell isHeader className="px-5 py-3 text-right">
+                    Tasks
+                  </TableCell>
+                  <TableCell isHeader className="px-5 py-3 text-right">
+                    Action
+                  </TableCell>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {quests.map((quest) => {
+                  const status = deriveQuestStatus(
+                    quest.start_date,
+                    quest.end_date,
+                  );
+                  return (
+                    <TableRow key={quest._id}>
+                      <TableCell className="px-5 py-4 text-xs text-gray-600 dark:text-gray-300">
+                        <span className="font-mono">{quest._id.slice(-8)}</span>
+                        {quest.revision_number ? (
+                          <span className="mt-1 block font-sans text-[11px] font-medium text-gray-500 dark:text-gray-400">
+                            Revision {quest.revision_number} ·{" "}
+                            {quest.publication_status ?? "legacy"}
+                          </span>
+                        ) : null}
+                      </TableCell>
+                      <TableCell className="px-5 py-4 text-sm text-gray-700 dark:text-gray-300">
+                        {formatDate(quest.start_date)} -{" "}
+                        {formatDate(quest.end_date)}
+                      </TableCell>
+                      <TableCell className="px-5 py-4">
+                        <Badge size="sm" color={questStatusBadgeColor(status)}>
+                          {questStatusLabel(status)}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="px-5 py-4 text-right text-sm text-gray-700 dark:text-gray-300">
+                        {quest.tasks?.length ?? 0}
+                      </TableCell>
+                      <TableCell className="px-5 py-4 text-right">
+                        <Link
+                          href={`/quest/${quest._id}/edit`}
+                          className="text-brand-600 hover:text-brand-700 dark:text-brand-400 text-sm font-medium hover:underline"
+                        >
+                          Edit
+                        </Link>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (
+    creatingNew &&
+    managementCapabilitiesQuery.isSuccess &&
+    !directCreateEnabled
+  ) {
+    return (
+      <div className="rounded-2xl border border-amber-300 bg-amber-50 p-6 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200">
+        <p>
+          Direct Quest creation is disabled while revision workflow is active.
+          Open an existing Quest and create a future revision instead.
+        </p>
+        <Link
+          href="/quest"
+          className="mt-4 inline-block font-medium underline underline-offset-2"
+        >
+          Back to quest list
+        </Link>
+      </div>
+    );
+  }
+
+  if (view === "edit" && (questsQuery.isLoading || !selectedQuest)) {
+    return (
+      <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center dark:border-gray-800 dark:bg-white/[0.03]">
+        <p
+          role={!questsQuery.isLoading ? "alert" : undefined}
+          className="text-sm text-gray-600 dark:text-gray-300"
+        >
+          {questsQuery.isLoading
+            ? "Loading quest…"
+            : questsQuery.isError
+              ? getApiErrorMessage(
+                  questsQuery.error,
+                  "Couldn't load this quest. Please retry or return to the quest list.",
+                )
+              : "Quest not found. It may have been removed."}
+        </p>
+        {!questsQuery.isLoading && (
+          <Link
+            href="/quest"
+            className="text-brand-600 dark:text-brand-400 mt-4 inline-block text-sm font-medium hover:underline"
+          >
+            Back to quest list
+          </Link>
+        )}
+      </div>
+    );
+  }
+
   const selectedQuestLabel = selectedQuest
     ? `${formatDate(selectedQuest.start_date)} - ${formatDate(selectedQuest.end_date)}`
     : "New Quest";
+  const mutationCapabilities = effectiveTaskCatalog?.capabilities;
+  const capabilityContractUnavailable =
+    canInspectEffectiveTasks &&
+    !creatingNew &&
+    Boolean(selectedQuest) &&
+    !mutationCapabilities;
+  const canEditCampaignEconomics =
+    canEditCampaign &&
+    (creatingNew || mutationCapabilities?.can_edit_campaign_economics === true);
+  // A running campaign no longer freezes task or reward economics — only a
+  // closed earning window does. `*_live` is optional on the wire, so an older
+  // server that omits it falls back to the stricter flag rather than opening
+  // an editor the API would refuse.
+  const canEditTaskEconomics =
+    canEditTasks &&
+    (creatingNew ||
+      mutationCapabilities?.can_edit_task_economics === true ||
+      mutationCapabilities?.can_edit_task_economics_live === true);
+  const canEditRewards =
+    canEditTasks &&
+    (creatingNew ||
+      mutationCapabilities?.can_edit_rewards === true ||
+      mutationCapabilities?.can_edit_rewards_live === true);
+  // Audience and per-user caps are NOT task economics. They are the terms an
+  // entrant joined under, so the live unfreeze must not reach them — raising a
+  // cap mid-campaign retroactively changes how much anyone could have earned.
+  const canEditQuestEligibility =
+    canEditTasks &&
+    (creatingNew || mutationCapabilities?.can_edit_task_economics === true);
+  // True only while the campaign is running, i.e. the edit is permitted but
+  // changes terms entrants are already competing under. On its own this is
+  // NOT consent — it only means consent has to be asked for.
+  const rewardsNeedLiveAcknowledgement =
+    !creatingNew &&
+    mutationCapabilities?.can_edit_rewards === false &&
+    mutationCapabilities?.can_edit_rewards_live === true;
+  const canEditPresentation =
+    canEditCampaign &&
+    (creatingNew || mutationCapabilities?.can_edit_presentation === true);
+  const canEditTaskPresentation =
+    canEditTasks &&
+    (creatingNew || mutationCapabilities?.can_edit_presentation === true);
+  const revisionFeedback = selectedQuest
+    ? revisionFeedbackByQuest[selectedQuest._id]
+    : undefined;
+  const revisionWorkflow = effectiveTasksQuery.isFetching
+    ? undefined
+    : effectiveTaskCatalog?.revision_workflow;
+  const isRevisionDraft =
+    !creatingNew && selectedQuest?.publication_status === "draft";
+  const revisionBlockedDecisions = Array.from(
+    new Set([
+      ...(selectedQuest?.blocked_decisions ?? []),
+      ...(revisionFeedback?.blocked_decisions ?? []),
+    ]),
+  );
+  const revisionValidationError =
+    !creatingNew && selectedQuest && !isRevisionDraft
+      ? validateQuestRevisionDraft(revisionDraft)
+      : null;
+  const revisionCreationAvailable =
+    canEditCampaign &&
+    !isRevisionDraft &&
+    revisionWorkflow?.can_create_revision === true;
+  const canCreateRevision =
+    revisionCreationAvailable && !revisionValidationError;
+  const canPublishRevision =
+    canEditCampaign &&
+    isRevisionDraft &&
+    revisionWorkflow?.can_publish === true &&
+    revisionBlockedDecisions.length === 0 &&
+    !combinedDirty &&
+    !capabilityContractUnavailable;
+  // Frozen means genuinely unwritable, not merely "started" — a running
+  // campaign is editable now, so showing the freeze banner there would tell
+  // the operator the opposite of the truth.
+  // This banner sits in the CAMPAIGN section, so it must speak for campaign
+  // economics — window, audience, caps — not for tasks. A freeze_reason alone
+  // no longer implies frozen: QUEST_ALREADY_STARTED is set for every running
+  // campaign, which is now the editable case for task and reward economics.
+  const campaignEconomicsFrozen =
+    mutationCapabilities?.can_edit_campaign_economics === false;
+  const taskEconomicsFrozen =
+    !creatingNew &&
+    Boolean(mutationCapabilities) &&
+    mutationCapabilities?.can_edit_task_economics === false &&
+    mutationCapabilities?.can_edit_task_economics_live !== true;
 
   return (
     <div className="min-w-0 overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
-      <div className="flex flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-5">
-        <div className="min-w-0">
-          <h3 className="truncate text-base font-medium text-gray-800 dark:text-white/90">
-            Quest Management
-          </h3>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            Total: {quests.length}
-          </p>
-        </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="primary"
-          onClick={beginCreate}
-          disabled={!canEditCampaign}
-        >
-          New Quest
-        </Button>
-      </div>
-
       <div className="border-t border-gray-100 dark:border-gray-700">
-        <div
-          data-testid="quest-campaign-selector"
-          aria-label="Quest campaigns"
-          className="border-b border-gray-100 p-4 sm:p-5 dark:border-gray-700"
-        >
-          {questsQuery.isLoading ? (
-            <div className="text-sm text-gray-500">Loading quests...</div>
-          ) : !creatingNew && quests.length === 0 ? (
-            <div className="rounded-xl border border-gray-100 dark:border-gray-700">
-              <NoData>No quests found.</NoData>
-            </div>
-          ) : (
-            <div className="flex gap-3 overflow-x-auto pb-1">
-              {creatingNew && (
-                <button
-                  type="button"
-                  aria-pressed="true"
-                  className="border-brand-300 bg-brand-50 shadow-theme-xs dark:border-brand-500/40 dark:bg-brand-500/10 min-w-[240px] rounded-xl border p-4 text-left transition"
-                  onClick={() => {
-                    setCreatingNew(true);
-                    setSelectedQuestId(null);
-                  }}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="text-brand-700 dark:text-brand-300 truncate font-mono text-xs">
-                        unsaved
-                      </div>
-                      <div className="mt-1 text-sm font-semibold text-gray-900 dark:text-white">
-                        New Quest draft
-                      </div>
-                    </div>
-                    <Badge size="sm" color="warning">
-                      draft
-                    </Badge>
-                  </div>
-                  <div className="text-brand-700 dark:text-brand-300 mt-3 text-xs">
-                    {campaignDraft.startDate && campaignDraft.endDate
-                      ? `${formatDate(campaignDraft.startDate)} - ${formatDate(campaignDraft.endDate)}`
-                      : "Set dates and save to create this campaign."}
-                  </div>
-                </button>
-              )}
-              {quests.map((quest) => {
-                const active = !creatingNew && selectedQuest?._id === quest._id;
-                return (
-                  <button
-                    key={quest._id}
-                    type="button"
-                    aria-pressed={active}
-                    className={`min-w-[240px] rounded-xl border p-4 text-left transition ${
-                      active
-                        ? "border-brand-300 bg-brand-50 shadow-theme-xs dark:border-brand-500/40 dark:bg-brand-500/10"
-                        : "border-gray-100 bg-white hover:border-gray-200 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900/30 dark:hover:bg-gray-900/70"
-                    }`}
-                    onClick={() => {
-                      setCreatingNew(false);
-                      setSelectedQuestId(quest._id);
-                    }}
-                  >
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="truncate font-mono text-xs text-gray-500">
-                          {quest._id.slice(-8)}
-                        </div>
-                        <div className="mt-1 text-sm font-semibold text-gray-900 dark:text-white">
-                          {formatDate(quest.start_date)} -{" "}
-                          {formatDate(quest.end_date)}
-                        </div>
-                      </div>
-                      <Badge
-                        size="sm"
-                        color={questStatusBadgeColor(quest.status)}
-                      >
-                        {questStatusLabel(quest.status)}
-                      </Badge>
-                    </div>
-                    <div
-                      className={`mt-3 text-xs ${
-                        active
-                          ? "text-brand-700 dark:text-brand-300"
-                          : "text-gray-500 dark:text-gray-400"
-                      }`}
-                    >
-                      {quest.tasks?.length ?? 0} task
-                      {(quest.tasks?.length ?? 0) === 1 ? "" : "s"}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
         <div data-testid="quest-detail-editor" className="min-w-0 p-4 sm:p-6">
           <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div>
               <h4 className="text-lg font-semibold text-gray-900 dark:text-white">
-                {selectedQuestLabel}
+                {creatingNew ? "Create quest" : selectedQuestLabel}
               </h4>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                Campaign saves and task point values require super admin access.
+                Configure the campaign, tasks, and rewards. Server capabilities
+                lock economic fields when a Quest is no longer safe to change.
               </p>
             </div>
-            {selectedQuest && (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                onClick={() => setDetailsOpen(true)}
+            <div className="flex items-center gap-2">
+              <Link
+                href="/quest"
+                className="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-900"
               >
-                Preview
-              </Button>
-            )}
+                Back to quest list
+              </Link>
+              {selectedQuest && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setDetailsOpen(true)}
+                >
+                  Preview
+                </Button>
+              )}
+            </div>
           </div>
 
           {saveError && (
@@ -882,6 +1779,7 @@ export default function QuestTable() {
                 <DatePicker
                   id="quest-campaign-start-date"
                   label="Start date and time"
+                  required
                   ariaLabel="Quest start date and time"
                   hint={BANGKOK_TIMEZONE_LABEL}
                   enableTime
@@ -890,7 +1788,7 @@ export default function QuestTable() {
                   altFormat={ADMIN_DATETIME_ALT_FORMAT}
                   minuteIncrement={1}
                   value={campaignDraft.startDate}
-                  disabled={!canEditCampaign}
+                  disabled={!canEditCampaignEconomics}
                   onValueChange={(value) =>
                     setCampaignDraft((draft) => ({
                       ...draft,
@@ -903,6 +1801,7 @@ export default function QuestTable() {
                 <DatePicker
                   id="quest-campaign-end-date"
                   label="End date and time"
+                  required
                   ariaLabel="Quest end date and time"
                   hint={BANGKOK_TIMEZONE_LABEL}
                   enableTime
@@ -911,7 +1810,7 @@ export default function QuestTable() {
                   altFormat={ADMIN_DATETIME_ALT_FORMAT}
                   minuteIncrement={1}
                   value={campaignDraft.endDate}
-                  disabled={!canEditCampaign}
+                  disabled={!canEditCampaignEconomics}
                   onValueChange={(value) =>
                     setCampaignDraft((draft) => ({
                       ...draft,
@@ -920,27 +1819,27 @@ export default function QuestTable() {
                   }
                 />
               </div>
-              <div>
-                <Label htmlFor="quest-campaign-status">Status</Label>
-                <select
-                  id="quest-campaign-status"
-                  name="status"
-                  value={campaignDraft.status}
-                  disabled={!canEditCampaign}
-                  onChange={(e) =>
-                    setCampaignDraft((draft) => ({
-                      ...draft,
-                      status: e.target.value,
-                    }))
-                  }
-                  className="focus:border-brand-300 focus:ring-brand-500/10 h-11 w-full rounded-lg border border-gray-300 bg-white px-4 text-sm text-gray-800 focus:ring-3 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+              {scheduleValidationError ? (
+                <p
+                  className="text-xs text-red-600 md:col-span-2 dark:text-red-400"
+                  role="alert"
                 >
-                  {QUEST_STATUS_VALUES.map((status) => (
-                    <option key={status} value={status}>
-                      {questStatusLabel(status)}
-                    </option>
-                  ))}
-                </select>
+                  {scheduleValidationError}
+                </p>
+              ) : null}
+              <div>
+                <Label>Status derived from schedule</Label>
+                <div
+                  aria-label="Derived quest status"
+                  className="flex h-11 items-center rounded-lg border border-gray-200 bg-gray-50 px-4 dark:border-gray-700 dark:bg-gray-900"
+                >
+                  <Badge
+                    size="sm"
+                    color={questStatusBadgeColor(derivedCampaignStatus)}
+                  >
+                    {questStatusLabel(derivedCampaignStatus)}
+                  </Badge>
+                </div>
               </div>
               <div>
                 <Label htmlFor="quest-campaign-facebook-page">
@@ -950,7 +1849,7 @@ export default function QuestTable() {
                   id="quest-campaign-facebook-page"
                   name="facebook_page"
                   value={campaignDraft.facebookPage}
-                  disabled={!canEditCampaign}
+                  disabled={!canEditCampaignEconomics}
                   onChange={(e) =>
                     setCampaignDraft((draft) => ({
                       ...draft,
@@ -967,7 +1866,7 @@ export default function QuestTable() {
                   id="quest-campaign-facebook-post"
                   name="facebook_post"
                   value={campaignDraft.facebookPost}
-                  disabled={!canEditCampaign}
+                  disabled={!canEditCampaignEconomics}
                   onChange={(e) =>
                     setCampaignDraft((draft) => ({
                       ...draft,
@@ -982,7 +1881,7 @@ export default function QuestTable() {
                   id="quest-campaign-line-link"
                   name="line"
                   value={campaignDraft.line}
-                  disabled={!canEditCampaign}
+                  disabled={!canEditCampaignEconomics}
                   onChange={(e) =>
                     setCampaignDraft((draft) => ({
                       ...draft,
@@ -993,66 +1892,499 @@ export default function QuestTable() {
               </div>
             </div>
 
-            <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-              {[
-                ["Banner EN", "bannerEn"],
-                ["Banner TH", "bannerTh"],
-                ["Sub banner EN", "subBannerEn"],
-                ["Sub banner TH", "subBannerTh"],
-              ].map(([label, key]) => {
-                const fieldId = `quest-campaign-${key}`;
+            <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {QUEST_BANNER_FIELDS.map((field) => {
+                const resolvedBanner = pathImage(
+                  selectedQuest?.[field.slotKey],
+                  "banner",
+                );
+                // `pathImage` substitutes a placeholder rather than returning
+                // nothing, so an unset slot arrives here looking like an image.
+                const currentUrl =
+                  !creatingNew &&
+                  resolvedBanner &&
+                  !resolvedBanner.includes("placehold.co")
+                    ? resolvedBanner
+                    : null;
                 return (
-                  <div key={key}>
-                    <Label htmlFor={fieldId}>{label}</Label>
-                    <input
-                      id={fieldId}
-                      name={key}
-                      type="file"
-                      accept="image/*"
-                      disabled={!canEditCampaign}
-                      onChange={(e) => {
-                        const file = e.target.files?.[0] ?? null;
-                        setCampaignDraft((draft) => ({
-                          ...draft,
-                          [key]: file,
-                        }));
-                      }}
-                      className="block w-full rounded-lg border border-gray-300 px-3 py-2 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
-                    />
-                  </div>
+                  <MediaSlotInput
+                    key={field.draftKey}
+                    field={field}
+                    currentUrl={currentUrl}
+                    provenance={
+                      creatingNew
+                        ? undefined
+                        : selectedQuest?.banner_asset_provenance?.[
+                            field.slotKey
+                          ]
+                    }
+                    file={campaignDraft[field.draftKey]}
+                    creatingNew={creatingNew}
+                    disabled={!canEditPresentation}
+                    onSelect={(file) =>
+                      setCampaignDraft((draft) => ({
+                        ...draft,
+                        [field.draftKey]: file,
+                      }))
+                    }
+                  />
                 );
               })}
             </div>
-
-            <div className="mt-4 flex justify-end">
-              <Button
-                type="button"
-                size="sm"
-                variant="primary"
-                disabled={
-                  !canEditCampaign ||
-                  !campaignDirty ||
-                  !campaignDraft.startDate ||
-                  !campaignDraft.endDate ||
-                  campaignMutation.isPending
-                }
-                onClick={() => campaignMutation.mutate()}
+            {bannerValidationError ? (
+              <p
+                className="mt-2 text-xs text-red-600 dark:text-red-400"
+                role="alert"
               >
-                Save campaign
-              </Button>
-            </div>
+                {bannerValidationError}
+              </p>
+            ) : null}
+            {!creatingNew && selectedQuest ? (
+              <div className="mt-3 flex items-center gap-3">
+                <button
+                  type="button"
+                  disabled={
+                    !canEditPresentation ||
+                    !hasPendingQuestBanner(campaignDraft) ||
+                    saveBannersMutation.isPending
+                  }
+                  onClick={() => saveBannersMutation.mutate()}
+                  className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {saveBannersMutation.isPending
+                    ? "Saving banners…"
+                    : "Save banners only"}
+                </button>
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Uploads the images above. The schedule and links keep their
+                  saved values, so unsaved edits elsewhere are not committed.
+                </p>
+              </div>
+            ) : null}
           </section>
+
+          {!creatingNew && selectedQuest && canInspectEffectiveTasks ? (
+            <section
+              aria-labelledby="quest-revision-heading"
+              className="mb-5 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900/30"
+            >
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <h5
+                    id="quest-revision-heading"
+                    className="text-sm font-semibold text-gray-900 dark:text-white"
+                  >
+                    Quest revision workflow
+                  </h5>
+                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                    Prepare future economics in an isolated draft. The source
+                    Quest remains unchanged until a separately validated draft
+                    is published.
+                  </p>
+                </div>
+                <Badge size="sm" color={isRevisionDraft ? "warning" : "light"}>
+                  {isRevisionDraft
+                    ? "Draft"
+                    : selectedQuest.publication_status === "published"
+                      ? "Published"
+                      : "Legacy source"}
+                </Badge>
+              </div>
+
+              {isRevisionDraft ? (
+                <div className="mt-4 space-y-4">
+                  <dl className="grid gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs sm:grid-cols-2 dark:border-gray-700 dark:bg-gray-900">
+                    <div>
+                      <dt className="text-gray-500 dark:text-gray-400">
+                        Revision
+                      </dt>
+                      <dd className="mt-1 font-semibold text-gray-900 dark:text-white">
+                        #{selectedQuest.revision_number ?? "—"} ·{" "}
+                        {selectedQuest.publication_status}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-gray-500 dark:text-gray-400">
+                        Source Quest
+                      </dt>
+                      <dd className="mt-1 font-mono text-gray-900 dark:text-white">
+                        {questRevisionSourceId(selectedQuest)?.slice(-8) ?? "—"}
+                      </dd>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <dt className="text-gray-500 dark:text-gray-400">
+                        Revision reason
+                      </dt>
+                      <dd className="mt-1 text-gray-900 dark:text-white">
+                        {selectedQuest.revision_reason || "No reason recorded."}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  {revisionFeedback?.warnings.map((warning) => (
+                    <div
+                      key={warning.code}
+                      role="status"
+                      className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+                    >
+                      <span className="font-semibold">{warning.code}:</span>{" "}
+                      {warning.message}
+                    </div>
+                  ))}
+
+                  {revisionBlockedDecisions.length > 0 ? (
+                    <div
+                      role="alert"
+                      className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+                    >
+                      <p className="font-semibold">
+                        Product decisions required before publication
+                      </p>
+                      <ul className="mt-1 list-disc pl-5">
+                        {revisionBlockedDecisions.map((decision) => (
+                          <li key={decision}>
+                            <code>{decision}</code>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+
+                  {revisionWorkflow ? (
+                    revisionWorkflow.blockers.length > 0 ? (
+                      <div
+                        role="status"
+                        className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                      >
+                        <p className="font-semibold">Publication readiness</p>
+                        <ul className="mt-1 list-disc pl-5">
+                          {revisionWorkflow.blockers.map((blocker) => (
+                            <li key={blocker}>
+                              {revisionBlockerLabel(blocker)}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : (
+                      <p
+                        role="status"
+                        className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200"
+                      >
+                        Snapshot preflight passed. Publishing will revalidate
+                        the draft before committing.
+                      </p>
+                    )
+                  ) : (
+                    <p role="status" className="text-sm text-gray-500">
+                      Publication remains disabled until server readiness is
+                      available.
+                    </p>
+                  )}
+
+                  {combinedDirty ? (
+                    <p className="text-xs text-amber-700 dark:text-amber-300">
+                      Save all draft changes before publishing.
+                    </p>
+                  ) : null}
+                  {publishError ? (
+                    <p
+                      role="alert"
+                      className="text-sm text-red-600 dark:text-red-400"
+                    >
+                      {publishError}
+                    </p>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    disabled={
+                      !canPublishRevision ||
+                      publishRevisionMutation.isPending ||
+                      saveAllMutation.isPending
+                    }
+                    onClick={() => publishRevisionMutation.mutate()}
+                  >
+                    {publishRevisionMutation.isPending
+                      ? "Publishing revision…"
+                      : "Publish revision"}
+                  </Button>
+                </div>
+              ) : (
+                <div className="mt-4">
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <DatePicker
+                      id="quest-revision-start-date"
+                      label="Future start date and time"
+                      required
+                      ariaLabel="Revision start date and time"
+                      hint={BANGKOK_TIMEZONE_LABEL}
+                      enableTime
+                      altInput
+                      dateFormat={ADMIN_DATETIME_VALUE_FORMAT}
+                      altFormat={ADMIN_DATETIME_ALT_FORMAT}
+                      minuteIncrement={1}
+                      value={revisionDraft.startDate}
+                      disabled={!revisionCreationAvailable}
+                      onValueChange={(value) =>
+                        setRevisionDraft((draft) => ({
+                          ...draft,
+                          startDate: value,
+                        }))
+                      }
+                    />
+                    <DatePicker
+                      id="quest-revision-end-date"
+                      label="Future end date and time"
+                      required
+                      ariaLabel="Revision end date and time"
+                      hint={BANGKOK_TIMEZONE_LABEL}
+                      enableTime
+                      altInput
+                      dateFormat={ADMIN_DATETIME_VALUE_FORMAT}
+                      altFormat={ADMIN_DATETIME_ALT_FORMAT}
+                      minuteIncrement={1}
+                      value={revisionDraft.endDate}
+                      disabled={!revisionCreationAvailable}
+                      onValueChange={(value) =>
+                        setRevisionDraft((draft) => ({
+                          ...draft,
+                          endDate: value,
+                        }))
+                      }
+                    />
+                    <div className="md:col-span-2">
+                      <Label htmlFor="quest-revision-reason">
+                        Revision reason
+                      </Label>
+                      <textarea
+                        id="quest-revision-reason"
+                        aria-label="Revision reason"
+                        rows={3}
+                        maxLength={500}
+                        value={revisionDraft.reason}
+                        disabled={!revisionCreationAvailable}
+                        onChange={(event) => {
+                          const value = event.currentTarget.value;
+                          setRevisionDraft((draft) => ({
+                            ...draft,
+                            reason: value,
+                          }));
+                        }}
+                        className="focus:border-brand-300 focus:ring-brand-500/10 dark:focus:border-brand-800 w-full rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 outline-none focus:ring-3 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:text-white/90"
+                      />
+                      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                        Explain why this future revision is needed. The reason
+                        becomes part of its lineage record.
+                      </p>
+                    </div>
+                  </div>
+
+                  {!revisionWorkflow ? (
+                    <p role="status" className="mt-3 text-sm text-gray-500">
+                      Revision creation remains disabled until server
+                      capabilities are available.
+                    </p>
+                  ) : !revisionWorkflow.workflow_enabled ? (
+                    <p
+                      role="status"
+                      className="mt-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                    >
+                      {revisionBlockerLabel("QUEST_REVISION_WORKFLOW_DISABLED")}
+                    </p>
+                  ) : revisionValidationError ? (
+                    <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+                      {revisionValidationError}
+                    </p>
+                  ) : null}
+
+                  {revisionError ? (
+                    <p
+                      role="alert"
+                      className="mt-3 text-sm text-red-600 dark:text-red-400"
+                    >
+                      {revisionError}
+                    </p>
+                  ) : null}
+
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="mt-4"
+                    disabled={
+                      !canCreateRevision || createRevisionMutation.isPending
+                    }
+                    onClick={() => createRevisionMutation.mutate()}
+                  >
+                    {createRevisionMutation.isPending
+                      ? "Creating future revision…"
+                      : "Create future revision"}
+                  </Button>
+                </div>
+              )}
+            </section>
+          ) : null}
+
+          {!creatingNew && selectedQuest && canInspectEffectiveTasks ? (
+            <section
+              aria-labelledby="effective-quest-tasks-heading"
+              className="mb-5 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900/40"
+            >
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                <div>
+                  <h5
+                    id="effective-quest-tasks-heading"
+                    className="text-sm font-semibold text-gray-900 dark:text-white"
+                  >
+                    Effective customer tasks
+                  </h5>
+                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                    This catalog is the server-owned view rendered to customers.
+                    Stored Quest tasks and legacy compatibility rows are shown
+                    separately so the Admin count cannot hide live tasks.
+                  </p>
+                </div>
+                {effectiveTaskCatalog ? (
+                  <div className="flex shrink-0 flex-wrap gap-2 text-xs">
+                    <span className="rounded-full bg-white px-2.5 py-1 font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200">
+                      Stored: {effectiveTaskCatalog.stored_task_count}
+                    </span>
+                    <span className="bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300 rounded-full px-2.5 py-1 font-medium">
+                      Effective: {effectiveTaskCatalog.effective_task_count}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+
+              {effectiveTasksQuery.isLoading ? (
+                <p role="status" className="mt-4 text-sm text-gray-500">
+                  Loading effective customer tasks…
+                </p>
+              ) : effectiveTasksQuery.isError ? (
+                <div
+                  role="alert"
+                  className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-900/50 dark:bg-red-950/30 dark:text-red-200"
+                >
+                  <p>
+                    {getApiErrorMessage(
+                      effectiveTasksQuery.error,
+                      "Couldn't load the effective customer task catalog. Economic controls are disabled until the server confirms edit capabilities.",
+                    )}
+                  </p>
+                  <button
+                    type="button"
+                    className="mt-1 font-medium underline"
+                    onClick={() => void effectiveTasksQuery.refetch()}
+                  >
+                    Retry task catalog
+                  </button>
+                </div>
+              ) : effectiveTaskCatalog ? (
+                <>
+                  <div
+                    role="note"
+                    className="mt-4 rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+                  >
+                    <span className="font-semibold">
+                      {
+                        EFFECTIVE_CATALOG_SOURCE_LABELS[
+                          effectiveTaskCatalog.catalog_source
+                        ]
+                      }
+                      .
+                    </span>{" "}
+                    {effectiveTaskCatalog.catalog_source ===
+                    "legacy_compatibility"
+                      ? "These compatibility rows describe current customer behavior and are not managed in the Offers module. Create a future Quest revision for economic changes."
+                      : effectiveTaskCatalog.catalog_source === "canonical"
+                        ? "Customer definitions come from this Quest's stored task configuration."
+                        : "This Quest currently exposes no customer task definitions."}
+                  </div>
+
+                  {/*
+                    Gated on the same notion as the task banner: a running
+                    campaign is editable, so a freeze_reason of
+                    QUEST_ALREADY_STARTED must not be announced as a freeze.
+                  */}
+                  {mutationCapabilities?.freeze_reason &&
+                  campaignEconomicsFrozen ? (
+                    <p
+                      role="status"
+                      className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+                    >
+                      {formatQuestFreezeReason(
+                        mutationCapabilities.freeze_reason,
+                      )}
+                    </p>
+                  ) : null}
+
+                  {effectiveTaskCatalog.tasks.length > 0 ? (
+                    <div className="mt-4 space-y-2">
+                      {effectiveTaskCatalog.tasks.map((task, index) => (
+                        <article
+                          key={task.task_key}
+                          data-testid="effective-quest-task"
+                          className="grid gap-3 rounded-lg border border-gray-200 bg-white px-3 py-3 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center dark:border-gray-700 dark:bg-gray-900"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <span className="text-xs font-semibold text-gray-400">
+                                {index + 1}
+                              </span>
+                              <span className="text-sm font-semibold text-gray-900 dark:text-white">
+                                {effectiveTaskLabel(task)}
+                              </span>
+                              <span className="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-600 dark:bg-gray-800 dark:text-gray-300">
+                                {EFFECTIVE_TASK_SOURCE_LABELS[task.source]}
+                              </span>
+                            </div>
+                            <p className="mt-1 text-xs text-gray-600 dark:text-gray-300">
+                              EN: {task.wording_en || effectiveTaskLabel(task)}
+                            </p>
+                            {task.wording_th ? (
+                              <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
+                                TH: {task.wording_th}
+                              </p>
+                            ) : null}
+                            <p className="mt-1 text-[11px] text-gray-400 dark:text-gray-500">
+                              Key: {task.task_key} ·{" "}
+                              {task.editable_fields.length > 0
+                                ? `Editable: ${task.editable_fields.join(", ")}`
+                                : "Read-only compatibility definition"}
+                            </p>
+                          </div>
+                          <div className="bg-brand-50 text-brand-700 dark:bg-brand-500/10 dark:text-brand-300 justify-self-start rounded-full px-3 py-1 text-sm font-semibold sm:justify-self-end">
+                            +{Number(task.points)} points
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="mt-4 text-sm text-gray-500 dark:text-gray-400">
+                      No customer tasks are exposed for this Quest.
+                    </p>
+                  )}
+                </>
+              ) : null}
+            </section>
+          ) : null}
 
           <div
             role="tablist"
             aria-label="Quest campaign management"
-            className="mb-5 grid gap-2 rounded-xl bg-gray-100 p-1 sm:grid-cols-3 dark:bg-gray-900"
+            className={`mb-5 grid gap-2 rounded-xl bg-gray-100 p-1 dark:bg-gray-900 ${
+              view === "create" ? "sm:grid-cols-2" : "sm:grid-cols-3"
+            }`}
           >
-            {QUEST_DETAIL_TABS.map((tab) => {
+            {QUEST_DETAIL_TABS.filter(
+              (tab) => view !== "create" || tab.key !== "leaderboard",
+            ).map((tab) => {
               const active = activeDetailTab === tab.key;
               const count =
                 tab.key === "tasks"
-                  ? taskDrafts.length
+                  ? (effectiveTaskCatalog?.effective_task_count ??
+                    taskDrafts.length)
                   : tab.key === "leaderboard"
                     ? leaderboardRows.length
                     : rewardDrafts.length;
@@ -1098,39 +2430,243 @@ export default function QuestTable() {
                     </p>
                   )}
                 </div>
-                <div className="flex gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={!canEditTasks || activeOffers.length === 0}
-                    onClick={addTask}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={!canEditTaskEconomics}
+                  onClick={addTask}
+                >
+                  Add task
+                </Button>
+              </div>
+
+              {taskEconomicsFrozen && (
+                <p
+                  role="status"
+                  className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+                >
+                  {formatQuestFreezeReason(mutationCapabilities?.freeze_reason)}{" "}
+                  {canEditTaskPresentation
+                    ? "Customer wording and notes remain editable."
+                    : "Presentation changes are also disabled."}
+                </p>
+              )}
+              {capabilityContractUnavailable &&
+              !effectiveTasksQuery.isLoading ? (
+                <p
+                  role="status"
+                  className="mb-4 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300"
+                >
+                  Economic controls remain disabled until the server confirms
+                  this Quest&rsquo;s mutation capabilities.
+                </p>
+              ) : null}
+
+              <div className="mb-4 grid gap-4 rounded-xl border border-gray-100 bg-gray-50 p-4 md:grid-cols-2 xl:grid-cols-4 dark:border-gray-700 dark:bg-gray-900/40">
+                <div>
+                  <label
+                    htmlFor="quest-task-audience"
+                    className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
                   >
-                    Add brand
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="primary"
-                    disabled={
-                      !canEditTasks ||
-                      !selectedQuest ||
-                      !tasksDirty ||
-                      Boolean(taskValidationError) ||
-                      taskMutation.isPending
+                    Audience
+                  </label>
+                  <select
+                    id="quest-task-audience"
+                    aria-label="Quest audience"
+                    value={taskConfigDraft.audienceKind}
+                    disabled={!canEditQuestEligibility}
+                    onChange={(event) => {
+                      const audienceKind = event.currentTarget
+                        .value as QuestAudience["kind"];
+                      setTaskConfigDraft((current) => ({
+                        ...current,
+                        audienceKind,
+                      }));
+                    }}
+                    className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                  >
+                    <option value="all">All customers</option>
+                    <option value="membership_tiers">Membership tiers</option>
+                  </select>
+                </div>
+                {taskConfigDraft.audienceKind === "membership_tiers" && (
+                  <fieldset
+                    className="rounded-lg border border-gray-200 bg-white p-3 md:col-span-2 dark:border-gray-700 dark:bg-gray-900"
+                    aria-describedby="quest-task-tier-help"
+                  >
+                    <legend className="px-1 text-xs font-medium text-gray-500 dark:text-gray-400">
+                      Membership tiers
+                    </legend>
+                    <p
+                      id="quest-task-tier-help"
+                      className="mb-2 text-xs text-gray-500 dark:text-gray-400"
+                    >
+                      Select active tiers. Saved inactive tiers remain visible
+                      but cannot be newly selected.
+                    </p>
+                    {membershipTiersQuery.isLoading ? (
+                      <p role="status" className="text-sm text-gray-500">
+                        Loading membership tiers…
+                      </p>
+                    ) : membershipTiersQuery.isError ? (
+                      <div role="alert" className="text-sm text-red-600">
+                        <p>Could not load membership tiers.</p>
+                        <button
+                          type="button"
+                          className="mt-1 underline"
+                          onClick={() => void membershipTiersQuery.refetch()}
+                        >
+                          Retry tier loading
+                        </button>
+                      </div>
+                    ) : membershipTiers.length === 0 &&
+                      taskConfigDraft.tierIds.length === 0 ? (
+                      <p role="status" className="text-sm text-gray-500">
+                        No active membership tiers are available.
+                      </p>
+                    ) : (
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        {[
+                          ...membershipTiers,
+                          ...taskConfigDraft.tierIds
+                            .filter(
+                              (tierId) =>
+                                !membershipTiers.some(
+                                  (tier) => tier.id === tierId,
+                                ),
+                            )
+                            .map((tierId): MembershipTier => ({
+                              id: tierId,
+                              name: `Unavailable tier (${tierId})`,
+                              description: "",
+                              monthlyPrice: 0,
+                              annualPrice: 0,
+                              color: "#64748b",
+                              icon: "star",
+                              benefits: [],
+                              cashbackRate: 0,
+                              maxCashbackPerMonth: 0,
+                              isActive: false,
+                              memberCount: 0,
+                            })),
+                        ].map((tier) => {
+                          const checked = taskConfigDraft.tierIds.includes(
+                            tier.id,
+                          );
+                          const inactive = !tier.isActive;
+                          return (
+                            <label
+                              key={tier.id}
+                              className="flex items-start gap-2 rounded-md border border-gray-100 px-2 py-2 text-sm dark:border-gray-800"
+                            >
+                              <input
+                                type="checkbox"
+                                name="quest-membership-tier"
+                                value={tier.id}
+                                checked={checked}
+                                disabled={
+                                  !canEditQuestEligibility ||
+                                  (inactive && !checked)
+                                }
+                                onChange={(event) => {
+                                  const checked = event.currentTarget.checked;
+                                  setTaskConfigDraft((current) => ({
+                                    ...current,
+                                    tierIds: checked
+                                      ? [...current.tierIds, tier.id]
+                                      : current.tierIds.filter(
+                                          (tierId) => tierId !== tier.id,
+                                        ),
+                                  }));
+                                }}
+                              />
+                              <span>
+                                {tier.name}
+                                {inactive ? " (inactive)" : ""}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </fieldset>
+                )}
+                <div>
+                  <label
+                    htmlFor="quest-task-max-awards"
+                    className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                  >
+                    Max awards per user
+                  </label>
+                  <Input
+                    id="quest-task-max-awards"
+                    name="quest-task-max-awards"
+                    type="number"
+                    min="1"
+                    value={taskConfigDraft.maxAwardsPerUser}
+                    disabled={!canEditQuestEligibility}
+                    placeholder="No cap"
+                    onChange={(event) =>
+                      setTaskConfigDraft((current) => ({
+                        ...current,
+                        maxAwardsPerUser: event.target.value,
+                      }))
                     }
-                    onClick={() => taskMutation.mutate()}
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="quest-task-max-referrals"
+                    className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
                   >
-                    Save tasks
-                  </Button>
+                    Max referrals per user
+                  </label>
+                  <Input
+                    id="quest-task-max-referrals"
+                    name="quest-task-max-referrals"
+                    type="number"
+                    min="1"
+                    value={taskConfigDraft.maxReferralsPerUser}
+                    disabled={!canEditQuestEligibility}
+                    placeholder="No cap"
+                    onChange={(event) =>
+                      setTaskConfigDraft((current) => ({
+                        ...current,
+                        maxReferralsPerUser: event.target.value,
+                      }))
+                    }
+                  />
                 </div>
               </div>
 
               <div className="space-y-4">
                 {taskDrafts.map((task, index) => {
-                  const offer = offersById.get(task.offer);
+                  const offer = task.offer
+                    ? offersById.get(task.offer)
+                    : undefined;
+                  const serverTask = effectiveTaskCatalog?.tasks.find(
+                    (effectiveTask) =>
+                      Boolean(task.task_key) &&
+                      effectiveTask.task_key === task.task_key,
+                  );
+                  const canEditTaskWording =
+                    canEditTaskPresentation &&
+                    (creatingNew ||
+                      !task.task_key ||
+                      Boolean(
+                        serverTask?.editable_fields.includes("wording_en") &&
+                        serverTask.editable_fields.includes("wording_th"),
+                      ));
+                  const canEditTaskNotes =
+                    canEditTaskPresentation &&
+                    (creatingNew ||
+                      !task.task_key ||
+                      serverTask?.editable_fields.includes("notes") === true);
                   const summary = summaryForTask(deeplinkSummaries, task);
+                  const insight = insightsForTask(taskInsights, task.task_key);
                   const taskFieldPrefix = `quest-task-${index}`;
+                  const typeFieldId = `${taskFieldPrefix}-type`;
                   const brandFieldId = `${taskFieldPrefix}-brand`;
                   const pointsFieldId = `${taskFieldPrefix}-points`;
                   const enabledFieldId = `${taskFieldPrefix}-enabled`;
@@ -1145,33 +2681,53 @@ export default function QuestTable() {
                           <div className="bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold">
                             {index + 1}
                           </div>
-                          <RemoteOrBlobImage
-                            src={offerLogo(offer)}
-                            alt={offerLabel(offer)}
-                            width={44}
-                            height={44}
-                            className="h-11 w-11 shrink-0 rounded-full object-cover"
-                          />
                           <div className="min-w-0 flex-1">
-                            <label
-                              htmlFor={brandFieldId}
-                              className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
-                            >
-                              Brand
-                            </label>
-                            <QuestTaskBrandSelect
-                              id={brandFieldId}
-                              disabled={!canEditTasks}
-                              valueOfferId={task.offer}
-                              selectedOffer={offer}
-                              onSelect={(nextOffer) =>
-                                updateTaskOffer(index, nextOffer)
+                            <QuestTaskTypeSelect
+                              id={typeFieldId}
+                              value={task.task_type}
+                              disabled={!canEditTaskEconomics}
+                              onChange={(taskType) =>
+                                updateTaskType(index, taskType)
                               }
                             />
-                            <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-                              <span>Offer {task.offer_id}</span>
-                              <span>Brand {task.merchant_id}</span>
-                            </div>
+                            {task.task_type === "brand_purchase" && (
+                              <div className="mt-3">
+                                <label
+                                  htmlFor={brandFieldId}
+                                  className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                                >
+                                  Brand
+                                </label>
+                                <div className="flex items-center gap-3">
+                                  {offer && (
+                                    <RemoteOrBlobImage
+                                      src={offerLogo(offer)}
+                                      alt={offerLabel(offer)}
+                                      width={40}
+                                      height={40}
+                                      className="h-10 w-10 shrink-0 rounded-full object-cover"
+                                    />
+                                  )}
+                                  <div className="min-w-0 flex-1">
+                                    <QuestTaskBrandSelect
+                                      id={brandFieldId}
+                                      disabled={!canEditTaskEconomics}
+                                      valueOfferId={task.offer ?? ""}
+                                      selectedOffer={offer}
+                                      onSelect={(nextOffer) =>
+                                        updateTaskOffer(index, nextOffer)
+                                      }
+                                    />
+                                  </div>
+                                </div>
+                                {offer && (
+                                  <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                                    <span>Offer {task.offer_id}</span>
+                                    <span>Brand {task.merchant_id}</span>
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
                         </div>
 
@@ -1180,7 +2736,7 @@ export default function QuestTable() {
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={!canEditTasks || index === 0}
+                            disabled={!canEditTaskEconomics || index === 0}
                             onClick={() => moveTask(index, -1)}
                           >
                             Up
@@ -1190,7 +2746,8 @@ export default function QuestTable() {
                             size="sm"
                             variant="outline"
                             disabled={
-                              !canEditTasks || index === taskDrafts.length - 1
+                              !canEditTaskEconomics ||
+                              index === taskDrafts.length - 1
                             }
                             onClick={() => moveTask(index, 1)}
                           >
@@ -1200,7 +2757,7 @@ export default function QuestTable() {
                             type="button"
                             size="sm"
                             variant="outline"
-                            disabled={!canEditTasks}
+                            disabled={!canEditTaskEconomics}
                             onClick={() => removeTask(index)}
                           >
                             Remove
@@ -1208,137 +2765,270 @@ export default function QuestTable() {
                         </div>
                       </div>
 
-                      <div className="mt-4 grid gap-4 lg:grid-cols-[140px_minmax(280px,1fr)] xl:grid-cols-[140px_minmax(360px,1fr)_minmax(240px,320px)]">
-                        <div>
-                          <label
-                            htmlFor={pointsFieldId}
-                            className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
-                          >
-                            Points
-                          </label>
-                          <input
-                            id={pointsFieldId}
-                            name={pointsFieldId}
-                            type="number"
-                            min={2}
-                            max={10000}
-                            value={task.extra_point}
-                            disabled={!canEditTasks}
-                            onChange={(e) =>
-                              setTaskDrafts((current) =>
-                                current.map((row, i) =>
-                                  i === index
-                                    ? {
-                                        ...row,
-                                        extra_point: Number(e.target.value),
-                                      }
-                                    : row,
-                                ),
-                              )
-                            }
-                            className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-center text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
-                          />
-                        </div>
+                      {task.task_type && (
+                        <>
+                          <div className="mt-4 grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
+                            {task.task_type === "friend_referral" && (
+                              <div>
+                                <label
+                                  htmlFor={`${taskFieldPrefix}-completion-rule`}
+                                  className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                                >
+                                  Complete invitation rule
+                                </label>
+                                <select
+                                  id={`${taskFieldPrefix}-completion-rule`}
+                                  aria-label="Complete invitation rule"
+                                  value={
+                                    task.completion_rule ?? "account_created"
+                                  }
+                                  disabled={!canEditTaskEconomics}
+                                  onChange={(event) => {
+                                    // Capture synchronously — same currentTarget-nulled
+                                    // crash as the spend-target field (React clears
+                                    // event.currentTarget before the updater runs).
+                                    const nextRule = event.target
+                                      .value as NonNullable<
+                                      TaskDraft["completion_rule"]
+                                    >;
+                                    setTaskDrafts((current) =>
+                                      current.map((row, i) =>
+                                        i === index
+                                          ? {
+                                              ...row,
+                                              completion_rule: nextRule,
+                                            }
+                                          : row,
+                                      ),
+                                    );
+                                  }}
+                                  className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                                >
+                                  <option value="account_created">
+                                    Friend creates an account
+                                  </option>
+                                  <option value="first_earning_conversion">
+                                    Friend completes an earning conversion
+                                  </option>
+                                </select>
+                              </div>
+                            )}
+                            {task.task_type === "partner_action" && (
+                              // Self-contained field group so the partner
+                              // surface can evolve independently — see
+                              // QuestTaskPartnerActionFields for the
+                              // click ≠ mint completion-rule copy.
+                              <QuestTaskPartnerActionFields
+                                idPrefix={taskFieldPrefix}
+                                disabled={!canEditTaskEconomics}
+                                value={{
+                                  partner_key: task.partner_key ?? "",
+                                  action_key: task.action_key ?? "",
+                                }}
+                                onChange={(next) =>
+                                  setTaskDrafts((current) =>
+                                    current.map((row, i) =>
+                                      i === index
+                                        ? {
+                                            ...row,
+                                            partner_key: next.partner_key,
+                                            action_key: next.action_key,
+                                          }
+                                        : row,
+                                    ),
+                                  )
+                                }
+                              />
+                            )}
+                            {task.task_type === "spend_target" && (
+                              <div>
+                                <label
+                                  htmlFor={`${taskFieldPrefix}-spend-target`}
+                                  className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                                >
+                                  Spend target (THB)
+                                </label>
+                                <input
+                                  id={`${taskFieldPrefix}-spend-target`}
+                                  aria-label="Spend target (THB)"
+                                  type="number"
+                                  min={0.01}
+                                  step={0.01}
+                                  value={
+                                    Number(task.target_thb_minor ?? 0) / 100
+                                  }
+                                  disabled={!canEditTaskEconomics}
+                                  onChange={(event) => {
+                                    // Capture the value SYNCHRONOUSLY. React nulls
+                                    // event.currentTarget after the handler returns, and
+                                    // the setTaskDrafts functional updater runs later (in
+                                    // the reducer) — reading event.currentTarget.value
+                                    // there threw "Cannot read properties of null" and
+                                    // crashed the editor. Guard NaN so a mid-edit value
+                                    // never poisons the draft.
+                                    const nextThb = Number(event.target.value);
+                                    const nextMinor = Number.isFinite(nextThb)
+                                      ? Math.round(nextThb * 100)
+                                      : 0;
+                                    setTaskDrafts((current) =>
+                                      current.map((row, i) =>
+                                        i === index
+                                          ? {
+                                              ...row,
+                                              target_thb_minor: nextMinor,
+                                            }
+                                          : row,
+                                      ),
+                                    );
+                                  }}
+                                  className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                                />
+                              </div>
+                            )}
+                            <div>
+                              <label
+                                htmlFor={pointsFieldId}
+                                className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                              >
+                                Points
+                              </label>
+                              <input
+                                id={pointsFieldId}
+                                name={pointsFieldId}
+                                type="number"
+                                min={2}
+                                max={10000}
+                                value={task.points}
+                                disabled={!canEditTaskEconomics}
+                                onChange={(e) =>
+                                  setTaskDrafts((current) =>
+                                    current.map((row, i) =>
+                                      i === index
+                                        ? {
+                                            ...row,
+                                            points: Number(e.target.value),
+                                          }
+                                        : row,
+                                    ),
+                                  )
+                                }
+                                className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-center text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                              />
+                            </div>
 
-                        <div>
-                          <div className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">
-                            Customer wording
+                            <div>
+                              <div className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">
+                                Customer wording
+                              </div>
+                              <QuestTaskWordingFields
+                                idPrefix={taskFieldPrefix}
+                                disabled={!canEditTaskWording}
+                                offer={offer}
+                                value={{
+                                  wording_en: task.wording_en ?? "",
+                                  wording_th: task.wording_th ?? "",
+                                }}
+                                onChange={(next) =>
+                                  setTaskDrafts((current) =>
+                                    current.map((row, i) =>
+                                      i === index
+                                        ? {
+                                            ...row,
+                                            wording_en: next.wording_en,
+                                            wording_th: next.wording_th,
+                                          }
+                                        : row,
+                                    ),
+                                  )
+                                }
+                              />
+                            </div>
+
+                            <div className="rounded-lg border border-gray-100 bg-gray-50 p-3 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-800/50 dark:text-gray-300">
+                              <div className="mb-2 flex items-center justify-between gap-3">
+                                <label
+                                  htmlFor={enabledFieldId}
+                                  className="text-xs font-medium text-gray-500 uppercase dark:text-gray-400"
+                                >
+                                  Enabled
+                                </label>
+                                <input
+                                  id={enabledFieldId}
+                                  name={enabledFieldId}
+                                  type="checkbox"
+                                  checked={task.enabled !== false}
+                                  disabled={!canEditTaskEconomics}
+                                  onChange={(e) =>
+                                    setTaskDrafts((current) =>
+                                      current.map((row, i) =>
+                                        i === index
+                                          ? {
+                                              ...row,
+                                              enabled: e.target.checked,
+                                            }
+                                          : row,
+                                      ),
+                                    )
+                                  }
+                                  className="h-4 w-4 rounded border-gray-300"
+                                />
+                              </div>
+                              <div>
+                                Generated: {summary?.generated_count ?? 0}
+                              </div>
+                              <div>
+                                Latest click:{" "}
+                                {summary?.latest_click
+                                  ? formatDate(summary.latest_click)
+                                  : "—"}
+                              </div>
+                              <QuestTaskInsightsStrip
+                                insight={insight}
+                                unavailable={taskInsightsUnavailable}
+                              />
+                              {task.task_type === "brand_purchase" &&
+                                task.offer && (
+                                  <a
+                                    href={
+                                      summary?.customer_path
+                                        ? appLinks.path(summary.customer_path)
+                                        : appLinks.offer(task.offer)
+                                    }
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="text-brand-600 dark:text-brand-400 mt-1 inline-block hover:underline"
+                                  >
+                                    Customer page
+                                  </a>
+                                )}
+                            </div>
                           </div>
-                          <QuestTaskWordingFields
-                            idPrefix={taskFieldPrefix}
-                            disabled={!canEditTasks}
-                            offer={offer}
-                            value={{
-                              wording_en: task.wording_en ?? "",
-                              wording_th: task.wording_th ?? "",
-                            }}
-                            onChange={(next) =>
-                              setTaskDrafts((current) =>
-                                current.map((row, i) =>
-                                  i === index
-                                    ? {
-                                        ...row,
-                                        wording_en: next.wording_en,
-                                        wording_th: next.wording_th,
-                                      }
-                                    : row,
-                                ),
-                              )
-                            }
-                          />
-                        </div>
 
-                        <div className="rounded-lg border border-gray-100 bg-gray-50 p-3 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-800/50 dark:text-gray-300">
-                          <div className="mb-2 flex items-center justify-between gap-3">
+                          <div className="mt-4">
                             <label
-                              htmlFor={enabledFieldId}
-                              className="text-xs font-medium text-gray-500 uppercase dark:text-gray-400"
+                              htmlFor={notesFieldId}
+                              className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
                             >
-                              Enabled
+                              Notes
                             </label>
-                            <input
-                              id={enabledFieldId}
-                              name={enabledFieldId}
-                              type="checkbox"
-                              checked={task.enabled !== false}
-                              disabled={!canEditTasks}
+                            <Input
+                              id={notesFieldId}
+                              name={notesFieldId}
+                              value={task.notes ?? ""}
+                              disabled={!canEditTaskNotes}
                               onChange={(e) =>
                                 setTaskDrafts((current) =>
                                   current.map((row, i) =>
                                     i === index
-                                      ? { ...row, enabled: e.target.checked }
+                                      ? { ...row, notes: e.target.value }
                                       : row,
                                   ),
                                 )
                               }
-                              className="h-4 w-4 rounded border-gray-300"
                             />
                           </div>
-                          <div>Generated: {summary?.generated_count ?? 0}</div>
-                          <div>
-                            Latest click:{" "}
-                            {summary?.latest_click
-                              ? formatDate(summary.latest_click)
-                              : "—"}
-                          </div>
-                          <a
-                            href={
-                              summary?.customer_path
-                                ? appLinks.path(summary.customer_path)
-                                : appLinks.offer(task.offer)
-                            }
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="text-brand-600 dark:text-brand-400 mt-1 inline-block hover:underline"
-                          >
-                            Customer page
-                          </a>
-                        </div>
-                      </div>
-
-                      <div className="mt-4">
-                        <label
-                          htmlFor={notesFieldId}
-                          className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
-                        >
-                          Notes
-                        </label>
-                        <Input
-                          id={notesFieldId}
-                          name={notesFieldId}
-                          value={task.notes ?? ""}
-                          disabled={!canEditTasks}
-                          onChange={(e) =>
-                            setTaskDrafts((current) =>
-                              current.map((row, i) =>
-                                i === index
-                                  ? { ...row, notes: e.target.value }
-                                  : row,
-                              ),
-                            )
-                          }
-                        />
-                      </div>
+                        </>
+                      )}
                     </article>
                   );
                 })}
@@ -1504,25 +3194,10 @@ export default function QuestTable() {
                     type="button"
                     size="sm"
                     variant="outline"
-                    disabled={!canEditTasks}
+                    disabled={!canEditRewards}
                     onClick={addReward}
                   >
                     Add rank reward
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="primary"
-                    disabled={
-                      !canEditTasks ||
-                      !selectedQuest ||
-                      !rewardsDirty ||
-                      Boolean(rewardValidationError) ||
-                      rewardMutation.isPending
-                    }
-                    onClick={() => rewardMutation.mutate()}
-                  >
-                    Save rewards
                   </Button>
                 </div>
               </div>
@@ -1546,7 +3221,7 @@ export default function QuestTable() {
                         </div>
                         <RewardDistributionSelect
                           value={rewardDistributionDraft.mode}
-                          disabled={!canEditTasks}
+                          disabled={!canEditRewards}
                           onChange={(mode) => {
                             setRewardDistributionDraft((draft) => ({
                               mode,
@@ -1575,7 +3250,7 @@ export default function QuestTable() {
                               max={365}
                               aria-label="Reward distribution delay days"
                               value={rewardDistributionDraft.delayDays}
-                              disabled={!canEditTasks}
+                              disabled={!canEditRewards}
                               onChange={(e) =>
                                 setRewardDistributionDraft((draft) => ({
                                   ...draft,
@@ -1631,7 +3306,7 @@ export default function QuestTable() {
                             min={1}
                             max={1000}
                             value={reward.rank}
-                            disabled={!canEditTasks}
+                            disabled={!canEditRewards}
                             onChange={(e) =>
                               updateReward(index, {
                                 rank: Number(e.target.value),
@@ -1654,7 +3329,7 @@ export default function QuestTable() {
                             min={0}
                             max={1000000}
                             value={reward.reward}
-                            disabled={!canEditTasks}
+                            disabled={!canEditRewards}
                             onChange={(e) =>
                               updateReward(index, {
                                 reward: Number(e.target.value),
@@ -1674,7 +3349,7 @@ export default function QuestTable() {
                             id={currencyFieldId}
                             name={currencyFieldId}
                             value={reward.currency}
-                            disabled={!canEditTasks}
+                            disabled={!canEditRewards}
                             onChange={(e) =>
                               updateReward(index, {
                                 currency: e.target.value.toUpperCase(),
@@ -1686,7 +3361,7 @@ export default function QuestTable() {
                           type="button"
                           size="sm"
                           variant="outline"
-                          disabled={!canEditTasks}
+                          disabled={!canEditRewards}
                           onClick={() => removeReward(index)}
                         >
                           Remove
@@ -1705,8 +3380,113 @@ export default function QuestTable() {
               </div>
             </section>
           )}
+
+          <div className="mt-8 flex flex-col items-end gap-2 border-t border-gray-200 pt-6 dark:border-gray-700">
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              disabled={
+                !canEditCampaign ||
+                !canEditTasks ||
+                (creatingNew && !directCreateEnabled) ||
+                (!creatingNew && capabilityContractUnavailable) ||
+                !combinedDirty ||
+                !campaignDraft.startDate ||
+                !campaignDraft.endDate ||
+                Boolean(bannerValidationError) ||
+                Boolean(scheduleValidationError) ||
+                Boolean(taskValidationError) ||
+                Boolean(rewardValidationError) ||
+                saveAllMutation.isPending
+              }
+              onClick={() => {
+                if (rewardsNeedLiveAcknowledgement && rewardsDirty) {
+                  setLiveRewardPromptOpen(true);
+                  return;
+                }
+                liveRewardChangeConfirmedRef.current = false;
+                saveAllMutation.mutate();
+              }}
+            >
+              {saveAllMutation.isPending
+                ? "Saving complete quest…"
+                : creatingNew
+                  ? "Save and create quest"
+                  : "Save quest changes"}
+            </Button>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              One action coordinates campaign, task, and reward settings. If a
+              stage fails, review the error before retrying.
+            </p>
+          </div>
         </div>
       </div>
+
+      {/*
+        The live reward-change confirmation. The API refuses a reward edit on a
+        running campaign without `acknowledge_live_reward_change`; this is where
+        that acknowledgement is actually earned. Sending it automatically would
+        make the client grant its own consent and reduce the API gate to
+        ceremony.
+      */}
+      <Modal
+        isOpen={liveRewardPromptOpen}
+        onClose={() => setLiveRewardPromptOpen(false)}
+      >
+        <div className="p-4">
+          <h4 className="text-lg font-semibold text-gray-900 dark:text-white">
+            This campaign is already running
+          </h4>
+          <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
+            Entrants are competing for the current prize tiers. Changing them
+            now changes what they are playing for.
+          </p>
+          <dl className="mt-4 space-y-2 text-sm">
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-gray-500 dark:text-gray-400">
+                Current total
+              </dt>
+              <dd
+                data-testid="live-reward-current-total"
+                className="font-medium text-gray-900 dark:text-white"
+              >
+                {sumRewardTotal(rewardsBaseline.rewards)}
+              </dd>
+            </div>
+            <div className="flex items-center justify-between gap-4">
+              <dt className="text-gray-500 dark:text-gray-400">New total</dt>
+              <dd
+                data-testid="live-reward-next-total"
+                className="font-medium text-gray-900 dark:text-white"
+              >
+                {sumRewardTotal(rewardsPayload.rewards)}
+              </dd>
+            </div>
+          </dl>
+          <p className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+            The banner artwork still shows the previous amounts. Re-upload it
+            separately if the figures are printed on the image.
+          </p>
+          <div className="mt-5 flex justify-end gap-3">
+            <Button
+              variant="outline"
+              onClick={() => setLiveRewardPromptOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                liveRewardChangeConfirmedRef.current = true;
+                setLiveRewardPromptOpen(false);
+                saveAllMutation.mutate();
+              }}
+            >
+              Change prize tiers
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       <Modal isOpen={detailsOpen} onClose={() => setDetailsOpen(false)}>
         <div className="p-4">
@@ -1714,33 +3494,62 @@ export default function QuestTable() {
             Customer Quest task preview
           </h4>
           <div className="mt-4 space-y-3">
-            {taskDrafts
-              .filter((task) => task.enabled !== false)
-              .map((task) => {
-                const offer = offersById.get(task.offer);
-                return (
+            {!creatingNew && effectiveTaskCatalog
+              ? effectiveTaskCatalog.tasks.map((task) => (
                   <div
-                    key={`preview-${task.clientId}`}
+                    key={`preview-effective-${task.task_key}`}
                     className="flex items-center justify-between gap-4 border-b border-gray-100 pb-3 dark:border-gray-700"
                   >
                     <div className="flex min-w-0 items-center gap-3">
-                      <RemoteOrBlobImage
-                        src={offerLogo(offer)}
-                        alt={offerLabel(offer)}
-                        width={40}
-                        height={40}
-                        className="h-10 w-10 rounded-full object-cover"
-                      />
+                      {task.offer?.logo_uri ? (
+                        <RemoteOrBlobImage
+                          src={task.offer.logo_uri}
+                          alt={task.offer.name}
+                          width={40}
+                          height={40}
+                          className="h-10 w-10 rounded-full object-cover"
+                        />
+                      ) : null}
                       <span className="truncate text-sm text-gray-900 dark:text-white">
-                        {customerTaskWording(task, offer)}
+                        {task.wording_en || effectiveTaskLabel(task)}
                       </span>
                     </div>
                     <span className="shrink-0 rounded-full bg-emerald-500 px-3 py-1 text-sm font-semibold text-white">
-                      +{task.extra_point} Points
+                      +{task.points} Points
                     </span>
                   </div>
-                );
-              })}
+                ))
+              : taskDrafts
+                  .filter((task) => task.enabled !== false)
+                  .map((task) => {
+                    const offer = task.offer
+                      ? offersById.get(task.offer)
+                      : undefined;
+                    return (
+                      <div
+                        key={`preview-${task.clientId}`}
+                        className="flex items-center justify-between gap-4 border-b border-gray-100 pb-3 dark:border-gray-700"
+                      >
+                        <div className="flex min-w-0 items-center gap-3">
+                          {task.task_type === "brand_purchase" && offer && (
+                            <RemoteOrBlobImage
+                              src={offerLogo(offer)}
+                              alt={offerLabel(offer)}
+                              width={40}
+                              height={40}
+                              className="h-10 w-10 rounded-full object-cover"
+                            />
+                          )}
+                          <span className="truncate text-sm text-gray-900 dark:text-white">
+                            {customerTaskWording(task, offer)}
+                          </span>
+                        </div>
+                        <span className="shrink-0 rounded-full bg-emerald-500 px-3 py-1 text-sm font-semibold text-white">
+                          +{task.points} Points
+                        </span>
+                      </div>
+                    );
+                  })}
           </div>
         </div>
       </Modal>

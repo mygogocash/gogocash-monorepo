@@ -1,3 +1,59 @@
+// prod-readiness F14/F15/F17/F18: the display/leaderboard/cron FX helpers used
+// an un-cached, un-timed fetch that failed hard on any transient blip (silent
+// under-reporting on dashboards; a mid-loop NaN throw that aborted the whole
+// point-payout batch). Backport the withdraw path's fetchRate resilience: a
+// short in-memory cache + request timeout + serve-last-known on failure, so a
+// transient outage is absorbed rather than corrupting output. Only a genuine
+// COLD-CACHE outage still returns the legacy null/[] sentinel, so every existing
+// caller contract is preserved.
+const FX_TTL_MS = 10 * 60 * 1000;
+const FX_TIMEOUT_MS = 5000;
+const fxRatesCache = new Map<
+  string,
+  { rates: Record<string, number>; expiresAt: number }
+>();
+
+async function fetchExchangeRates(
+  base: string,
+): Promise<Record<string, number> | null> {
+  const now = Date.now();
+  const cached = fxRatesCache.get(base);
+  if (cached && cached.expiresAt > now) {
+    return cached.rates;
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), FX_TIMEOUT_MS);
+    try {
+      const response = await fetch(
+        `https://api.exchangerate-api.com/v4/latest/${base}`,
+        { signal: controller.signal },
+      );
+      if (!response.ok) {
+        throw new Error(`Failed to fetch exchange rate for ${base}`);
+      }
+      const data = await response.json();
+      const rates = data?.rates;
+      if (!rates || typeof rates !== 'object') {
+        throw new Error(`Exchange rates not found for ${base}`);
+      }
+      fxRatesCache.set(base, { rates, expiresAt: now + FX_TTL_MS });
+      return rates;
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (error) {
+    // Fail-soft: serve the last-known rates through a transient outage. Only a
+    // cold cache falls through to the caller's null/[] sentinel.
+    if (cached) {
+      return cached.rates;
+    }
+    console.error(`Error fetching exchange rates for ${base}:`, error);
+    return null;
+  }
+}
+
 async function convertToUSD(
   currency: string,
   amount: number,
@@ -6,28 +62,12 @@ async function convertToUSD(
     return { usdAmount: amount, exchangeRate: 1 };
   }
 
-  try {
-    // Using a free currency conversion API (you can replace with your preferred service)
-    const response = await fetch(
-      `https://api.exchangerate-api.com/v4/latest/${currency}`,
-    );
-
-    if (!response.ok) {
-      throw new Error(`Failed to fetch exchange rate for ${currency}`);
-    }
-
-    const data = await response.json();
-    const exchangeRate = data.rates.USD;
-
-    if (!exchangeRate) {
-      throw new Error(`USD exchange rate not found for ${currency}`);
-    }
-
-    return { usdAmount: amount * exchangeRate, exchangeRate };
-  } catch (error) {
-    console.error(`Error converting ${currency} to USD:`, error);
+  const rates = await fetchExchangeRates(currency);
+  const exchangeRate = rates?.USD;
+  if (!exchangeRate || !Number.isFinite(exchangeRate)) {
     return { usdAmount: null, exchangeRate: null };
   }
+  return { usdAmount: amount * exchangeRate, exchangeRate };
 }
 
 async function convertToTHB(
@@ -38,54 +78,18 @@ async function convertToTHB(
     return { amount: amount, exchangeRate: 1 };
   }
 
-  try {
-    // Using a free currency conversion API (you can replace with your preferred service)
-    const response = await fetch(
-      `https://api.exchangerate-api.com/v4/latest/${currency}`,
-    );
-
-    if (!response.ok) {
-      throw new Error(`Failed to fetch exchange rate for ${currency}`);
-    }
-
-    const data = await response.json();
-    const exchangeRate = data.rates.THB;
-
-    if (!exchangeRate) {
-      throw new Error(`USD exchange rate not found for ${currency}`);
-    }
-
-    return { amount: amount * exchangeRate, exchangeRate };
-  } catch (error) {
-    console.error(`Error converting ${currency} to USD:`, error);
+  const rates = await fetchExchangeRates(currency);
+  const exchangeRate = rates?.THB;
+  if (!exchangeRate || !Number.isFinite(exchangeRate)) {
     return { amount: null, exchangeRate: null };
   }
+  return { amount: amount * exchangeRate, exchangeRate };
 }
 
 async function rateCurrencyUSD(): Promise<{ [key: string]: number }[]> {
-  const currency = 'USD';
-  try {
-    // Using a free currency conversion API (you can replace with your preferred service)
-    const response = await fetch(
-      `https://api.exchangerate-api.com/v4/latest/${currency}`,
-    );
-
-    if (!response.ok) {
-      throw new Error(`Failed to fetch exchange rate for ${currency}`);
-    }
-
-    const data = await response.json();
-    const exchangeRate = data.rates;
-
-    if (!exchangeRate) {
-      throw new Error(`USD exchange rate not found for ${currency}`);
-    }
-
-    return exchangeRate;
-  } catch (error) {
-    console.error(`Error converting ${currency} to USD:`, error);
-    return [];
-  }
+  const rates = await fetchExchangeRates('USD');
+  // Preserve the legacy sentinel: callers read rate['THB'] and guard on it.
+  return (rates as unknown as { [key: string]: number }[]) ?? [];
 }
 
 const thaiBanks = [

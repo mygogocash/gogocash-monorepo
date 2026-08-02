@@ -1,11 +1,30 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("expo-constants", () => ({
+  default: {
+    expoConfig: {
+      version: "1.0.0",
+      ios: { buildNumber: "1" },
+      android: { versionCode: 1 },
+    },
+  },
+}));
 
 import {
   buildPageViewArgs,
   getMobilePageType,
   shouldTrackPageView,
 } from "@mobile/analytics/pageTracking";
-import { trackPageView, type MobileAnalyticsClient } from "@mobile/analytics/events";
+import { trackPageView } from "@mobile/analytics/events";
+import {
+  _resetAnalyticsAmbientForTesting,
+  registerAnalyticsAdapter,
+  unregisterAnalyticsAdapter,
+} from "@mobile/analytics/bus";
+import {
+  writeGranularConsent,
+  _resetConsentCacheForTesting,
+} from "@mobile/pdpa/cookieConsentStorage";
 
 // Slice 2 — page-view route tracking. The mapping + dedup logic is extracted into
 // pure functions so it is unit-testable without React/expo-router/PostHog. Source
@@ -69,18 +88,50 @@ describe("buildPageViewArgs", () => {
       loginState: "guest",
     });
   });
+
+  it("includes referrerPageType when the tracker supplies a previous page type", () => {
+    expect(buildPageViewArgs("/wallet", true, "home")).toEqual({
+      pageType: "wallet",
+      pagePath: "/wallet",
+      loginState: "authenticated",
+      referrerPageType: "home",
+    });
+  });
 });
 
 describe("page-view tracker integration with trackPageView", () => {
-  it("captures page_view with the web property shape via the events helper", () => {
+  beforeEach(async () => {
+    _resetConsentCacheForTesting();
+    _resetAnalyticsAmbientForTesting();
+    unregisterAnalyticsAdapter("PH");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ recorded: true }), { status: 200 })),
+    );
+    await writeGranularConsent({ product_analytics: true });
+  });
+
+  afterEach(() => {
+    unregisterAnalyticsAdapter("PH");
+    vi.unstubAllGlobals();
+  });
+
+  it("captures page_view via the bus with schema props (no site_name)", () => {
     const capture = vi.fn();
-    const client: MobileAnalyticsClient = { capture };
-    trackPageView(client, buildPageViewArgs("/shop/x", true));
-    expect(capture).toHaveBeenCalledWith("page_view", {
+    registerAnalyticsAdapter({
+      name: "PH",
+      track: (event, props) => {
+        capture(event, props);
+      },
+    });
+    trackPageView(null, buildPageViewArgs("/shop/x", true));
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(capture.mock.calls[0][0]).toBe("page_view");
+    expect(capture.mock.calls[0][1]).toMatchObject({
       page_type: "merchant_detail",
       page_path: "/shop/x",
       login_state: "authenticated",
-      site_name: "GoGoCash",
     });
+    expect(capture.mock.calls[0][1]).not.toHaveProperty("site_name");
   });
 });

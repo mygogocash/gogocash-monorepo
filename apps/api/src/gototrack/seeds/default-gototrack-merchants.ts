@@ -45,14 +45,20 @@ const candidate = (
 // Disabled by default until ops maps each row to verified Involve offer and
 // network merchant IDs. These rows freeze the first MVP detection target list.
 export const defaultGototrackMerchants: GototrackMerchantSeed[] = [
-  candidate(
-    'shopee',
-    'Shopee',
-    ['com.shopee.th'],
-    ['shopee.co.th'],
-    SHOPEE_TH_OFFER_ID,
-    SHOPEE_TH_NETWORK_MERCHANT_ID,
-  ),
+  // #953 Route C v1 — Shopee is the only seed row with real Involve ids.
+  // Keep it enabled so a fresh seed (or `--enable shopee`) serves a non-empty
+  // catalog; every other candidate stays disabled until ops maps ids.
+  {
+    ...candidate(
+      'shopee',
+      'Shopee',
+      ['com.shopee.th'],
+      ['shopee.co.th'],
+      SHOPEE_TH_OFFER_ID,
+      SHOPEE_TH_NETWORK_MERCHANT_ID,
+    ),
+    enabled: true,
+  },
   candidate('lazada', 'Lazada', ['com.lazada.android'], ['lazada.co.th']),
   candidate('temu', 'Temu', ['com.einnovation.temu'], ['temu.com']),
   candidate('tiktok-shop', 'TikTok Shop', [], ['shop.tiktok.com']),

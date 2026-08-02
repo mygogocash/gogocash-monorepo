@@ -16,9 +16,14 @@ import type { Offer } from "@/types/api";
 import type { ResponseQuestDate } from "@/types/quest";
 
 const questQueries = vi.hoisted(() => ({
+  createQuestRevision: vi.fn(),
   fetchAdminQuests: vi.fn(),
+  fetchQuestEffectiveTasks: vi.fn(),
   fetchQuestLeaderboard: vi.fn(),
+  fetchQuestManagementCapabilities: vi.fn(),
   fetchQuestTaskDeeplinkSummary: vi.fn(),
+  fetchQuestTaskInsights: vi.fn(),
+  publishQuestRevision: vi.fn(),
   saveQuestCampaign: vi.fn(),
   saveQuestRewards: vi.fn(),
   saveQuestTasks: vi.fn(),
@@ -28,9 +33,17 @@ const offersQueries = vi.hoisted(() => ({
   fetchOffersList: vi.fn(),
 }));
 
+const membershipApi = vi.hoisted(() => ({
+  getMembershipTiers: vi.fn(),
+}));
+
+const permissions = vi.hoisted(() => ({
+  role: "super_admin",
+}));
+
 vi.mock("@/hooks/usePermissions", () => ({
   usePermissions: () => ({
-    role: "super_admin",
+    role: permissions.role,
     can: () => true,
   }),
 }));
@@ -38,6 +51,10 @@ vi.mock("@/hooks/usePermissions", () => ({
 vi.mock("@/lib/query/offersQueries", () => ({
   fetchOffersList: offersQueries.fetchOffersList,
   offersListQueryKey: () => ["offers", "list", "quest-test"],
+}));
+
+vi.mock("@/lib/api/adminModulesApi", () => ({
+  getMembershipTiers: membershipApi.getMembershipTiers,
 }));
 
 vi.mock("@/components/form/date-picker", () => ({
@@ -48,6 +65,7 @@ vi.mock("@/components/form/date-picker", () => ({
     id,
     label,
     onValueChange,
+    required,
     value,
   }: {
     ariaLabel?: string;
@@ -56,14 +74,17 @@ vi.mock("@/components/form/date-picker", () => ({
     id: string;
     label?: string;
     onValueChange?: (value: string) => void;
+    required?: boolean;
     value?: string;
   }) => (
     <label>
       {label}
+      {required ? <span>*</span> : null}
       <input
         aria-label={ariaLabel}
         data-datepicker-component="true"
         data-testid={id}
+        data-required={required ? "true" : "false"}
         disabled={disabled}
         value={value ?? ""}
         onChange={(event) => onValueChange?.(event.currentTarget.value)}
@@ -86,25 +107,39 @@ vi.mock("./QuestTaskBrandSelect", () => ({
     onSelect: (offer: Offer) => void;
     selectedOffer: Offer | null | undefined;
     valueOfferId: string;
-  }) => (
-    <select
-      id={id}
-      aria-label="Brand"
-      disabled={disabled}
-      value={valueOfferId}
-      onChange={(event) => {
-        if (selectedOffer && event.currentTarget.value === selectedOffer._id) {
-          onSelect(selectedOffer);
-        }
-      }}
-    >
-      {selectedOffer ? (
-        <option value={selectedOffer._id}>
-          {selectedOffer.offer_name_display || selectedOffer.offer_name}
+  }) => {
+    const option =
+      selectedOffer ??
+      ({
+        _id: "offer-1",
+        disabled: false,
+        extra_point: 50,
+        logo: "",
+        logo_circle: "",
+        logo_desktop: "",
+        logo_mobile: "",
+        merchant_id: 700101,
+        offer_id: 900101,
+        offer_name: "Klook Travel - CPS",
+        offer_name_display: "Klook Travel",
+      } as Offer);
+    return (
+      <select
+        id={id}
+        aria-label="Brand"
+        disabled={disabled}
+        value={valueOfferId}
+        onChange={(event) => {
+          if (event.currentTarget.value === option._id) onSelect(option);
+        }}
+      >
+        <option value="">Select a brand</option>
+        <option value={option._id}>
+          {option.offer_name_display || option.offer_name}
         </option>
-      ) : null}
-    </select>
-  ),
+      </select>
+    );
+  },
 }));
 
 vi.mock("./QuestTaskWordingFields", () => ({
@@ -145,20 +180,37 @@ vi.mock("./QuestTaskWordingFields", () => ({
 }));
 
 vi.mock("@/lib/query/questQueries", () => ({
+  createQuestRevision: questQueries.createQuestRevision,
   fetchAdminQuests: questQueries.fetchAdminQuests,
+  fetchQuestEffectiveTasks: questQueries.fetchQuestEffectiveTasks,
   fetchQuestLeaderboard: questQueries.fetchQuestLeaderboard,
+  fetchQuestManagementCapabilities:
+    questQueries.fetchQuestManagementCapabilities,
   fetchQuestTaskDeeplinkSummary: questQueries.fetchQuestTaskDeeplinkSummary,
+  fetchQuestTaskInsights: questQueries.fetchQuestTaskInsights,
   questLeaderboardQueryKey: (questId: string) => [
     "quest",
     questId,
     "leaderboard",
   ],
+  questEffectiveTasksQueryKey: (questId: string) => [
+    "quest",
+    questId,
+    "effective-tasks",
+  ],
   questListQueryKey: ["quest", "list"],
+  questManagementCapabilitiesQueryKey: ["quest", "management-capabilities"],
   questTaskDeeplinkSummaryQueryKey: (questId: string) => [
     "quest",
     questId,
     "task-deeplinks",
   ],
+  questTaskInsightsQueryKey: (questId: string) => [
+    "quest",
+    questId,
+    "task-insights",
+  ],
+  publishQuestRevision: questQueries.publishQuestRevision,
   saveQuestCampaign: questQueries.saveQuestCampaign,
   saveQuestRewards: questQueries.saveQuestRewards,
   saveQuestTasks: questQueries.saveQuestTasks,
@@ -178,6 +230,39 @@ const offer = {
   offer_name_display: "Klook Travel",
 } as Offer;
 
+const activeTierId = "6942b79d7b9f8214ada6eed5";
+const inactiveTierId = "5942b79d7b9f8214ada6eed5";
+const membershipTiers = [
+  {
+    id: activeTierId,
+    name: "GoGoPass Plus",
+    description: "",
+    monthlyPrice: 199,
+    annualPrice: 0,
+    color: "#16a34a",
+    icon: "star",
+    benefits: [],
+    cashbackRate: 5,
+    maxCashbackPerMonth: 0,
+    isActive: true,
+    memberCount: 3,
+  },
+  {
+    id: inactiveTierId,
+    name: "Legacy VIP",
+    description: "",
+    monthlyPrice: 0,
+    annualPrice: 0,
+    color: "#64748b",
+    icon: "star",
+    benefits: [],
+    cashbackRate: 0,
+    maxCashbackPerMonth: 0,
+    isActive: false,
+    memberCount: 0,
+  },
+];
+
 const quest = {
   _id: "quest-1",
   __v: 0,
@@ -188,6 +273,14 @@ const quest = {
   facebook_page: "https://facebook.example/page",
   facebook_post: "https://facebook.example/post",
   line: "line-demo",
+  config_revision: 0,
+  reward_model: "legacy_v1",
+  timezone: "Asia/Bangkok",
+  audience: { kind: "all" },
+  reward_caps: {
+    max_awards_per_user: null,
+    max_referrals_per_user: null,
+  },
   reward_distribution_delay_days: 7,
   reward_distribution_mode: "after_days",
   reward_distribution_scheduled_at: "2026-07-07T00:00:00.000Z",
@@ -201,11 +294,14 @@ const quest = {
     {
       enabled: true,
       extra_point: 50,
+      points: 50,
       merchant_id: 700101,
       notes: "",
       offer,
       offer_id: 900101,
       sort_order: 0,
+      task_key: "task_brand_existing_1234",
+      task_type: "brand_purchase",
       wording: "Make an order on Klook Travel",
     },
   ],
@@ -229,6 +325,7 @@ const newQuest = {
   facebook_page: "",
   facebook_post: "",
   line: "",
+  reward_model: "task_v2",
   reward_distribution_delay_days: 0,
   reward_distribution_mode: "campaign_end",
   reward_distribution_scheduled_at: "2026-07-31T15:15:00.000Z",
@@ -238,20 +335,130 @@ const newQuest = {
   updatedAt: "2026-07-01T00:00:00.000Z",
 } satisfies ResponseQuestDate;
 
-function renderQuestTable() {
+const revisionDraftQuest = {
+  ...quest,
+  _id: "quest-draft-1",
+  banner_en: "banner-en.png",
+  banner_th: "banner-th.png",
+  campaign_revision: 0,
+  config_revision: 0,
+  end_date: "2030-08-31T16:59:00.000Z",
+  publication_status: "draft",
+  revision_number: 1,
+  revision_of: "quest-1",
+  revision_reason: "Prepare the August campaign.",
+  reward_model: "task_v2",
+  start_date: "2030-07-31T17:00:00.000Z",
+  status: "scheduled",
+  sub_banner_en: "sub-banner-en.png",
+  sub_banner_th: "sub-banner-th.png",
+  updatedAt: "2026-07-23T00:00:00.000Z",
+} satisfies ResponseQuestDate;
+
+function effectiveCatalogFor(
+  sourceQuest: ResponseQuestDate,
+  capabilities: {
+    can_edit_campaign_economics?: boolean;
+    can_edit_task_economics?: boolean;
+    can_edit_task_economics_live?: boolean;
+    can_edit_rewards?: boolean;
+    can_edit_rewards_live?: boolean;
+    can_edit_presentation?: boolean;
+    can_create_revision?: boolean;
+    freeze_reason?: string | null;
+  } = {},
+) {
+  const tasks = (sourceQuest.tasks ?? []).map((task) => {
+    const taskOffer =
+      task.offer && typeof task.offer === "object" ? task.offer : undefined;
+    return {
+      task_key: task.task_key,
+      task_kind: task.task_type,
+      points: task.points,
+      sort_order: task.sort_order,
+      wording_en: task.wording_en ?? task.wording ?? "",
+      wording_th: task.wording_th ?? "",
+      offer: taskOffer
+        ? {
+            id: taskOffer._id,
+            name: taskOffer.offer_name_display || taskOffer.offer_name,
+          }
+        : undefined,
+      source: "quest_task" as const,
+      editable_fields: ["wording_en", "wording_th", "notes"],
+    };
+  });
+  return {
+    contract_version: 1 as const,
+    quest_id: sourceQuest._id,
+    config_revision: Number(sourceQuest.config_revision ?? 0),
+    catalog_source:
+      tasks.length > 0 ? ("canonical" as const) : ("none" as const),
+    stored_task_count: tasks.length,
+    effective_task_count: tasks.length,
+    capabilities: {
+      can_edit_campaign_economics: true,
+      can_edit_task_economics: true,
+      can_edit_task_economics_live: true,
+      can_edit_rewards: true,
+      can_edit_rewards_live: true,
+      can_edit_presentation: true,
+      can_create_revision: false,
+      freeze_reason: null as
+        | "QUEST_ALREADY_STARTED"
+        | "QUEST_HAS_EFFECTS"
+        | "QUEST_REVISION_PUBLISHED"
+        | "QUEST_ECONOMICS_WINDOW_CLOSED"
+        | null,
+      ...capabilities,
+    },
+    revision_workflow: {
+      workflow_enabled: true,
+      task_v2_enabled: true,
+      publish_ready: false,
+      can_create_revision: true,
+      can_publish: false,
+      blockers: [
+        "QUEST_REVISION_PUBLISH_NOT_READY",
+        "QUEST_REVISION_NOT_DRAFT",
+      ],
+    },
+    tasks,
+  };
+}
+
+function renderQuestTable(
+  view: "list" | "create" | "edit" = "edit",
+  questId = "quest-1",
+) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const result = render(
     <QueryClientProvider client={queryClient}>
-      <QuestTable />
+      <QuestTable view={view} questId={view === "edit" ? questId : undefined} />
     </QueryClientProvider>,
+  );
+  return { ...result, queryClient };
+}
+
+async function waitForEffectiveCatalog() {
+  await screen.findByText(
+    /Canonical Quest tasks|Legacy compatibility catalog|No customer tasks/i,
   );
 }
 
 describe("QuestTable management tabs", () => {
   beforeEach(() => {
+    permissions.role = "super_admin";
     questQueries.fetchAdminQuests.mockResolvedValue([quest]);
+    questQueries.fetchQuestManagementCapabilities.mockResolvedValue({
+      revision_workflow_enabled: false,
+      direct_create_enabled: true,
+    });
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(quest),
+    );
     questQueries.fetchQuestTaskDeeplinkSummary.mockResolvedValue({
       data: [
         {
@@ -269,6 +476,28 @@ describe("QuestTable management tabs", () => {
           wording: "Make an order on Klook Travel",
         },
       ],
+    });
+    questQueries.fetchQuestTaskInsights.mockResolvedValue({
+      tasks: [
+        {
+          taskKey: "task_brand_existing_1234",
+          taskType: "brand_purchase",
+          clicks: 3,
+          clickPeople: 2,
+          clickPeopleAuthed: 1,
+          views: 10,
+          viewPeople: 5,
+          clickThroughRatePct: 30,
+        },
+      ],
+      totals: {
+        clicks: 3,
+        clickPeople: 2,
+        clickPeopleAuthed: 1,
+        views: 10,
+        viewPeople: 5,
+        clickThroughRatePct: 30,
+      },
     });
     questQueries.fetchQuestLeaderboard.mockResolvedValue({
       data_source: "quest_range",
@@ -308,6 +537,12 @@ describe("QuestTable management tabs", () => {
       total: 1,
       totalPages: 1,
     });
+    membershipApi.getMembershipTiers.mockResolvedValue(membershipTiers);
+    questQueries.saveQuestCampaign.mockResolvedValue(quest);
+    questQueries.saveQuestTasks.mockResolvedValue(quest);
+    questQueries.saveQuestRewards.mockResolvedValue(quest);
+    questQueries.createQuestRevision.mockReset();
+    questQueries.publishQuestRevision.mockReset();
   });
 
   afterEach(() => {
@@ -321,10 +556,10 @@ describe("QuestTable management tabs", () => {
 
     const tasksTab = await screen.findByRole("tab", { name: /Quest tasks/i });
     expect(tasksTab).toHaveAttribute("aria-selected", "true");
-    expect(screen.getByRole("button", { name: "Save tasks" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Add task" })).toBeVisible();
     expect(
-      screen.queryByRole("button", { name: "Save rewards" }),
-    ).not.toBeInTheDocument();
+      screen.getByRole("button", { name: "Save quest changes" }),
+    ).toBeVisible();
 
     await user.click(screen.getByRole("tab", { name: /Leaderboard/i }));
 
@@ -333,12 +568,14 @@ describe("QuestTable management tabs", () => {
     );
     expect(tasksTab).toHaveAttribute("aria-selected", "false");
     expect(
-      screen.queryByRole("button", { name: "Save tasks" }),
+      screen.queryByRole("button", { name: "Add task" }),
     ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("tab", { name: /Rewards/i }));
 
-    expect(screen.getByRole("button", { name: "Save rewards" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Add rank reward" }),
+    ).toBeVisible();
     expect(
       screen.getByRole("combobox", { name: "Reward distribution schedule" }),
     ).toHaveTextContent("Automatically after campaign ends");
@@ -348,6 +585,796 @@ describe("QuestTable management tabs", () => {
     );
     expect(screen.getByDisplayValue("1200")).toBeVisible();
     expect(screen.queryByText("Leader One")).not.toBeInTheDocument();
+  });
+
+  it("starts a new task with Task type and clears incompatible fields when switching", async () => {
+    const user = userEvent.setup();
+    renderQuestTable("create");
+
+    await user.click(await screen.findByRole("button", { name: "Add task" }));
+
+    const taskType = screen.getByRole("combobox", { name: "Task type" });
+    expect(taskType).toHaveValue("");
+    expect(screen.queryByRole("combobox", { name: "Brand" })).toBeNull();
+
+    await user.selectOptions(taskType, "friend_referral");
+    expect(
+      screen.getByRole("combobox", { name: "Complete invitation rule" }),
+    ).toHaveValue("account_created");
+    expect(screen.getByLabelText("Points")).toBeVisible();
+
+    await user.selectOptions(taskType, "spend_target");
+    expect(
+      screen.queryByRole("combobox", { name: "Complete invitation rule" }),
+    ).toBeNull();
+    expect(screen.getByLabelText("Spend target (THB)")).toHaveValue(1000);
+    expect(screen.queryByRole("combobox", { name: "Brand" })).toBeNull();
+
+    await user.selectOptions(taskType, "brand_purchase");
+    expect(screen.getByRole("combobox", { name: "Brand" })).toBeVisible();
+    expect(screen.queryByLabelText("Spend target (THB)")).toBeNull();
+  });
+
+  it("editing spend-target amount or referral completion rule does not crash (currentTarget-in-updater regression)", async () => {
+    // Regression: these onChange handlers read event.currentTarget inside the
+    // setTaskDrafts functional updater, which runs AFTER React nulls
+    // currentTarget → "Cannot read properties of null (reading 'value')" tripped
+    // the quest error boundary. Handlers must capture the value synchronously.
+    const user = userEvent.setup();
+    renderQuestTable("create");
+    await user.click(await screen.findByRole("button", { name: "Add task" }));
+    const taskType = screen.getByRole("combobox", { name: "Task type" });
+
+    await user.selectOptions(taskType, "spend_target");
+    const spend = screen.getByLabelText("Spend target (THB)");
+    await user.clear(spend);
+    await user.type(spend, "500");
+    expect(spend).toHaveValue(500);
+    fireEvent.change(spend, { target: { value: "2500" } });
+    expect(spend).toHaveValue(2500);
+
+    await user.selectOptions(taskType, "friend_referral");
+    const rule = screen.getByRole("combobox", {
+      name: "Complete invitation rule",
+    });
+    fireEvent.change(rule, { target: { value: "first_earning_conversion" } });
+    expect(rule).toHaveValue("first_earning_conversion");
+  });
+
+  it("upgrades a saved brand-only legacy quest to task-v2 for a canonical membership audience", async () => {
+    const user = userEvent.setup();
+    questQueries.fetchAdminQuests.mockResolvedValue([
+      {
+        ...quest,
+        reward_model: "legacy_v1",
+        start_date: "2099-07-01T00:00:00.000Z",
+        end_date: "2099-07-31T00:00:00.000Z",
+      },
+    ]);
+    renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    await user.selectOptions(
+      await screen.findByRole("combobox", { name: "Quest audience" }),
+      "membership_tiers",
+    );
+    const activeTier = await screen.findByRole("checkbox", {
+      name: "GoGoPass Plus",
+    });
+    expect(activeTier).not.toBeChecked();
+    expect(
+      screen.getByRole("checkbox", { name: "Legacy VIP (inactive)" }),
+    ).toBeDisabled();
+    await user.click(activeTier);
+    await user.click(
+      screen.getByRole("button", { name: "Save quest changes" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.saveQuestTasks).toHaveBeenCalledWith(
+        "quest-1",
+        expect.objectContaining({
+          reward_model: "task_v2",
+          audience: {
+            kind: "membership_tiers",
+            tier_ids: [activeTierId],
+          },
+        }),
+      ),
+    );
+    expect(
+      questQueries.saveQuestTasks.mock.calls[0]?.[1]?.audience?.tier_ids,
+    ).not.toContain("GoGoPass Plus");
+  });
+
+  it("creates a brand-only membership quest as task-v2", async () => {
+    const user = userEvent.setup();
+    questQueries.saveQuestCampaign.mockResolvedValue(newQuest);
+    questQueries.saveQuestTasks.mockResolvedValue(newQuest);
+    questQueries.saveQuestRewards.mockResolvedValue(newQuest);
+    renderQuestTable("create");
+
+    await user.click(await screen.findByRole("button", { name: "Add task" }));
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Task type" }),
+      "brand_purchase",
+    );
+    await screen.findByRole("option", { name: "Klook Travel" });
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Brand" }),
+      offer._id,
+    );
+    await user.type(screen.getByLabelText("English"), "Buy from Klook");
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Quest audience" }),
+      "membership_tiers",
+    );
+    await user.click(
+      await screen.findByRole("checkbox", { name: "GoGoPass Plus" }),
+    );
+    fireEvent.change(screen.getByLabelText("Quest start date and time"), {
+      target: { value: "2099-07-01T09:30" },
+    });
+    fireEvent.change(screen.getByLabelText("Quest end date and time"), {
+      target: { value: "2099-07-31T22:15" },
+    });
+    for (const label of [
+      "Banner EN",
+      "Banner TH",
+      "Sub banner EN",
+      "Sub banner TH",
+    ]) {
+      await user.upload(
+        screen.getByLabelText(label),
+        new File([label], `${label.replaceAll(" ", "-")}.png`, {
+          type: "image/png",
+        }),
+      );
+    }
+    await user.click(
+      screen.getByRole("button", { name: "Save and create quest" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.saveQuestTasks).toHaveBeenCalledWith(
+        "quest-2",
+        expect.objectContaining({
+          reward_model: "task_v2",
+          audience: {
+            kind: "membership_tiers",
+            tier_ids: [activeTierId],
+          },
+          tasks: [expect.objectContaining({ task_type: "brand_purchase" })],
+        }),
+      ),
+    );
+  });
+
+  it("upgrades a saved brand-only legacy quest to task-v2 for a non-null reward cap", async () => {
+    const user = userEvent.setup();
+    questQueries.fetchAdminQuests.mockResolvedValue([
+      {
+        ...quest,
+        reward_model: "legacy_v1",
+        start_date: "2099-07-01T00:00:00.000Z",
+        end_date: "2099-07-31T00:00:00.000Z",
+      },
+    ]);
+    renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    await user.type(await screen.findByLabelText("Max awards per user"), "2");
+    await user.click(
+      screen.getByRole("button", { name: "Save quest changes" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.saveQuestTasks).toHaveBeenCalledWith(
+        "quest-1",
+        expect.objectContaining({
+          reward_model: "task_v2",
+          audience: { kind: "all" },
+          reward_caps: {
+            max_awards_per_user: 2,
+            max_referrals_per_user: null,
+          },
+        }),
+      ),
+    );
+  });
+
+  /**
+   * A running campaign now permits task edits — only a closed earning window
+   * freezes them. Showing the freeze banner while a campaign runs told the
+   * operator the opposite of what the API would accept.
+   */
+  /**
+   * The API refuses a live reward change without acknowledge_live_reward_change.
+   * If the client sent that flag purely because the campaign is running, the
+   * gate would be ceremony — the client granting its own consent. These pin
+   * that the acknowledgement is earned from the operator.
+   */
+  it("asks before changing prize tiers on a running campaign, and sends nothing if declined", async () => {
+    const user = userEvent.setup();
+    questQueries.fetchAdminQuests.mockResolvedValue([quest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(quest, {
+        can_edit_rewards: false,
+        can_edit_rewards_live: true,
+        freeze_reason: "QUEST_ALREADY_STARTED",
+      }),
+    );
+    renderQuestTable();
+
+    await user.click(await screen.findByRole("tab", { name: /Rewards/i }));
+    const reward = screen.getByLabelText("Reward");
+    await user.clear(reward);
+    await user.type(reward, "9999");
+    await user.click(
+      screen.getByRole("button", { name: /Save quest changes/i }),
+    );
+
+    expect(
+      await screen.findByText(/campaign is already running/i),
+    ).toBeVisible();
+    expect(questQueries.saveQuestRewards).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(questQueries.saveQuestRewards).not.toHaveBeenCalled();
+  });
+
+  /**
+   * Six bare file inputs told an operator nothing about where an image lands
+   * or how large it should be. Placement and spec both come from the media
+   * registry, so a dimension change reaches the editor without an edit here.
+   */
+  it("labels each banner slot with where it renders and the size it wants", async () => {
+    questQueries.fetchAdminQuests.mockResolvedValue([quest]);
+    renderQuestTable();
+
+    expect(
+      await screen.findByTestId("quest-detail-editor"),
+    ).toBeInTheDocument();
+    // Hero pair, from QUEST_MEDIA_SLOTS width/height.
+    expect(screen.getAllByText(/Main banner/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/1200×675px/).length).toBe(2);
+    expect(screen.getAllByText(/1216×930px/).length).toBe(2);
+    expect(screen.getAllByText(/484×320px/).length).toBe(2);
+    // The aria-labels the upload inputs are queried by must survive.
+    expect(screen.getByLabelText("Banner EN")).toBeInTheDocument();
+    expect(screen.getByLabelText("Sub banner right TH")).toBeInTheDocument();
+  });
+
+  it("does not show the economics freeze banner while a campaign is still running", async () => {
+    questQueries.fetchAdminQuests.mockResolvedValue([quest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(quest, {
+        can_edit_task_economics: false,
+        can_edit_task_economics_live: true,
+        freeze_reason: "QUEST_ALREADY_STARTED",
+      }),
+    );
+    renderQuestTable();
+
+    expect(
+      await screen.findByTestId("quest-detail-editor"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText(
+        /economics are frozen because the campaign has started/i,
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it("explains a closed earning window instead of printing the raw freeze code", async () => {
+    questQueries.fetchAdminQuests.mockResolvedValue([quest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(quest, {
+        can_edit_task_economics: false,
+        can_edit_task_economics_live: false,
+        can_edit_rewards: false,
+        can_edit_rewards_live: false,
+        freeze_reason: "QUEST_ECONOMICS_WINDOW_CLOSED",
+      }),
+    );
+    renderQuestTable();
+
+    expect(
+      (await screen.findAllByText(/earning window has closed/i))[0],
+    ).toBeVisible();
+    expect(
+      screen.queryByText("QUEST_ECONOMICS_WINDOW_CLOSED"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("round-trips selected ids and keeps an inactive frozen tier readable", async () => {
+    const frozenTierQuest = {
+      ...quest,
+      reward_model: "task_v2" as const,
+      task_v2_state_frozen_at: "2026-06-02T00:00:00.000Z",
+      audience: {
+        kind: "membership_tiers" as const,
+        tier_ids: [inactiveTierId, activeTierId],
+      },
+    };
+    questQueries.fetchAdminQuests.mockResolvedValue([frozenTierQuest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(frozenTierQuest, {
+        can_edit_task_economics: false,
+        can_edit_rewards: false,
+        freeze_reason: "QUEST_HAS_EFFECTS",
+      }),
+    );
+    renderQuestTable();
+
+    expect(
+      await screen.findByRole("checkbox", { name: "GoGoPass Plus" }),
+    ).toBeChecked();
+    const inactiveTier = screen.getByRole("checkbox", {
+      name: "Legacy VIP (inactive)",
+    });
+    expect(inactiveTier).toBeChecked();
+    expect(inactiveTier).toBeDisabled();
+  });
+
+  it("shows membership-tier loading, error retry, and empty states", async () => {
+    const membershipQuest = {
+      ...quest,
+      reward_model: "task_v2" as const,
+      audience: { kind: "membership_tiers" as const, tier_ids: [] },
+    };
+    questQueries.fetchAdminQuests.mockResolvedValue([membershipQuest]);
+    membershipApi.getMembershipTiers.mockReturnValueOnce(
+      new Promise(() => undefined),
+    );
+    const loading = renderQuestTable();
+    expect(await screen.findByText("Loading membership tiers…")).toBeVisible();
+    loading.unmount();
+
+    membershipApi.getMembershipTiers.mockRejectedValueOnce(
+      new Error("tier endpoint unavailable"),
+    );
+    renderQuestTable();
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load membership tiers",
+    );
+    expect(
+      screen.getByRole("button", { name: "Retry tier loading" }),
+    ).toBeVisible();
+    cleanup();
+
+    membershipApi.getMembershipTiers.mockResolvedValueOnce([]);
+    renderQuestTable();
+    expect(
+      await screen.findByText("No active membership tiers are available."),
+    ).toBeVisible();
+  });
+
+  it("surfaces the API membership-tier rejection as actionable save copy", async () => {
+    const user = userEvent.setup();
+    const apiMessage =
+      "One or more selected membership tiers no longer exist or are inactive. Reload the tier list and choose active tiers.";
+    questQueries.fetchAdminQuests.mockResolvedValue([
+      {
+        ...quest,
+        reward_model: "task_v2",
+        start_date: "2099-07-01T00:00:00.000Z",
+        end_date: "2099-07-31T00:00:00.000Z",
+      },
+    ]);
+    questQueries.saveQuestTasks.mockRejectedValueOnce({
+      response: { data: { message: apiMessage } },
+    });
+    renderQuestTable();
+    await waitForEffectiveCatalog();
+    await user.selectOptions(
+      await screen.findByRole("combobox", { name: "Quest audience" }),
+      "membership_tiers",
+    );
+    await user.click(
+      await screen.findByRole("checkbox", { name: "GoGoPass Plus" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Save quest changes" }),
+    );
+
+    expect(await screen.findByText(apiMessage)).toBeVisible();
+  });
+
+  it("keeps eligibility frozen after campaign start while task and reward economics stay editable", async () => {
+    const frozenQuest = {
+      ...quest,
+      reward_model: "task_v2" as const,
+      task_v2_state_frozen_at: "2026-06-02T00:00:00.000Z",
+    };
+    questQueries.fetchAdminQuests.mockResolvedValue([frozenQuest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(frozenQuest, {
+        can_edit_campaign_economics: false,
+        can_edit_task_economics: false,
+        can_edit_rewards: false,
+        can_edit_presentation: true,
+        can_create_revision: true,
+        freeze_reason: "QUEST_HAS_EFFECTS",
+      }),
+    );
+    renderQuestTable();
+
+    expect(
+      (
+        await screen.findAllByText(
+          /Quest economics are frozen because the campaign started/i,
+        )
+      )[0],
+    ).toBeVisible();
+    expect(screen.getByLabelText("Quest start date and time")).toBeDisabled();
+    expect(screen.getByLabelText("Quest end date and time")).toBeDisabled();
+    expect(screen.getByLabelText("Facebook page")).toBeDisabled();
+    expect(screen.getByLabelText("Facebook post")).toBeDisabled();
+    expect(screen.getByLabelText("LINE link")).toBeDisabled();
+    // Changed deliberately: task economics now move while a campaign runs, so
+    // this control is exactly the one that must NOT be disabled here. Campaign
+    // economics above it stay frozen.
+    expect(screen.getByRole("button", { name: "Add task" })).toBeEnabled();
+    expect(
+      screen.getByRole("combobox", { name: "Quest audience" }),
+    ).toBeDisabled();
+    expect(screen.getByLabelText("Max awards per user")).toBeDisabled();
+    expect(screen.getByLabelText("Max referrals per user")).toBeDisabled();
+    // Task-row economics are now editable while the campaign runs. This is the
+    // founder-facing change: repricing a brand mid-flight was the whole ask.
+    expect(screen.getByRole("combobox", { name: "Task type" })).toBeEnabled();
+    expect(screen.getByLabelText("Points")).toBeEnabled();
+    expect(screen.getByLabelText("Enabled")).toBeEnabled();
+    expect(screen.getByLabelText("English")).toBeEnabled();
+    expect(screen.getByLabelText("Notes")).toBeEnabled();
+
+    await userEvent.click(screen.getByRole("tab", { name: /Rewards/i }));
+
+    // Reward tiers likewise, behind the acknowledgement the API demands.
+    expect(
+      screen.getByRole("button", { name: "Add rank reward" }),
+    ).toBeEnabled();
+    expect(screen.getByLabelText("Rank")).toBeEnabled();
+    expect(screen.getByLabelText("Reward")).toBeEnabled();
+    expect(screen.getByLabelText("Currency")).toBeEnabled();
+  });
+
+  it("shows actionable copy when the API rejects a frozen task configuration", async () => {
+    const user = userEvent.setup();
+    questQueries.saveQuestTasks.mockRejectedValueOnce({
+      response: {
+        data: {
+          code: "QUEST_TASK_CONFIG_FROZEN",
+          message: "Quest task economics are frozen.",
+        },
+      },
+    });
+    renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    const wording = await screen.findByLabelText("English");
+    await user.clear(wording);
+    await user.type(wording, "Updated customer wording");
+    await user.click(
+      screen.getByRole("button", { name: "Save quest changes" }),
+    );
+
+    expect(
+      await screen.findByText(
+        /Only customer wording and notes can be edited; create a future quest revision/i,
+      ),
+    ).toBeVisible();
+  });
+
+  it("surfaces the API task failure after an existing quest campaign save (#636)", async () => {
+    const user = userEvent.setup();
+    const apiMessage =
+      "Task 2 needs a valid brand before this quest can be saved.";
+    questQueries.saveQuestTasks.mockRejectedValueOnce({
+      response: { data: { message: apiMessage } },
+    });
+    renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    const wording = await screen.findByLabelText("English");
+    await user.clear(wording);
+    await user.type(wording, "Updated wording for the existing quest");
+    await user.click(
+      screen.getByRole("button", { name: "Save quest changes" }),
+    );
+
+    expect(await screen.findByText(apiMessage)).toBeVisible();
+    expect(questQueries.saveQuestCampaign).toHaveBeenCalledTimes(1);
+    expect(questQueries.saveQuestTasks).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails economic controls closed and surfaces the catalog API error", async () => {
+    const apiMessage =
+      "Quest capability inspection is temporarily unavailable. Retry shortly.";
+    questQueries.fetchQuestEffectiveTasks.mockRejectedValueOnce({
+      response: { data: { message: apiMessage } },
+    });
+    renderQuestTable();
+
+    expect(await screen.findByText(apiMessage)).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Retry task catalog" }),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Quest start date and time")).toBeDisabled();
+    expect(screen.getByLabelText("Quest end date and time")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add task" })).toBeDisabled();
+    expect(screen.getByLabelText("Facebook page")).toBeDisabled();
+  });
+
+  it("disables a dirty save when a capability refresh fails", async () => {
+    const { queryClient } = renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    fireEvent.change(screen.getByLabelText("Points"), {
+      target: { value: "75" },
+    });
+    const saveButton = screen.getByRole("button", {
+      name: "Save quest changes",
+    });
+    expect(saveButton).toBeEnabled();
+
+    questQueries.fetchQuestEffectiveTasks.mockRejectedValueOnce({
+      response: {
+        data: { message: "Capability refresh failed after editing." },
+      },
+    });
+    await queryClient.refetchQueries({
+      queryKey: ["quest", "quest-1", "effective-tasks"],
+    });
+
+    expect(
+      await screen.findByText("Capability refresh failed after editing."),
+    ).toBeVisible();
+    expect(saveButton).toBeDisabled();
+  });
+
+  it("does not request the superadmin-only catalog for a read-only role", async () => {
+    permissions.role = "admin";
+    renderQuestTable();
+
+    expect(await screen.findByTestId("quest-detail-editor")).toBeVisible();
+    expect(questQueries.fetchQuestEffectiveTasks).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText(/Couldn't load the effective customer task catalog/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("creates and adopts an isolated future revision while preserving warnings and blocked decisions", async () => {
+    const user = userEvent.setup();
+    const blockedDraft = {
+      ...revisionDraftQuest,
+      blocked_decisions: ["legacy_points_threshold_semantics"],
+    };
+    const sourceCatalog = effectiveCatalogFor(quest);
+    const draftCatalog = {
+      ...effectiveCatalogFor(blockedDraft),
+      revision_workflow: {
+        workflow_enabled: true,
+        task_v2_enabled: true,
+        publish_ready: true,
+        can_create_revision: false,
+        can_publish: false,
+        blockers: ["QUEST_REVISION_DECISION_REQUIRED"],
+      },
+    };
+    questQueries.fetchAdminQuests.mockResolvedValue([blockedDraft, quest]);
+    questQueries.fetchQuestEffectiveTasks.mockImplementation(
+      async (questId: string) =>
+        questId === blockedDraft._id ? draftCatalog : sourceCatalog,
+    );
+    questQueries.createQuestRevision.mockResolvedValue({
+      quest: blockedDraft,
+      revision_workflow: draftCatalog.revision_workflow,
+      warnings: [
+        {
+          code: "LEGACY_POINTS_THRESHOLD_NOT_MATERIALIZED",
+          message:
+            "The legacy 300-point bonus was not copied because its future business semantics are unconfirmed.",
+        },
+      ],
+      blocked_decisions: blockedDraft.blocked_decisions,
+    });
+    const { queryClient } = renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    fireEvent.change(screen.getByLabelText("Revision start date and time"), {
+      target: { value: "2030-08-01T09:00" },
+    });
+    fireEvent.change(screen.getByLabelText("Revision end date and time"), {
+      target: { value: "2030-08-31T23:59" },
+    });
+    await user.type(
+      screen.getByLabelText("Revision reason"),
+      "Prepare the August campaign.",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Create future revision" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.createQuestRevision).toHaveBeenCalledTimes(1),
+    );
+    expect(questQueries.createQuestRevision).toHaveBeenCalledWith("quest-1", {
+      request_key: expect.stringMatching(/^quest-revision:/),
+      expected_campaign_revision: 0,
+      expected_config_revision: 0,
+      start_date: "2030-08-01T02:00:00.000Z",
+      end_date: "2030-08-31T16:59:00.000Z",
+      reason: "Prepare the August campaign.",
+    });
+
+    expect(await screen.findByText("Draft")).toBeVisible();
+    expect(
+      screen.getByText("LEGACY_POINTS_THRESHOLD_NOT_MATERIALIZED:"),
+    ).toBeVisible();
+    expect(screen.getByText("legacy_points_threshold_semantics")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Publish revision" }),
+    ).toBeDisabled();
+    expect(
+      queryClient
+        .getQueryData<ResponseQuestDate[]>(["quest", "list"])
+        ?.map((item) => item._id),
+    ).toEqual(expect.arrayContaining([blockedDraft._id, quest._id]));
+  });
+
+  it("reuses a revision request key on an unchanged retry and surfaces the API error", async () => {
+    const user = userEvent.setup();
+    questQueries.createQuestRevision.mockRejectedValue({
+      response: {
+        data: {
+          code: "QUEST_CONFIG_REVISION_CONFLICT",
+          message: "Source quest changed. Reload and try again.",
+        },
+      },
+    });
+    renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    fireEvent.change(screen.getByLabelText("Revision start date and time"), {
+      target: { value: "2030-08-01T09:00" },
+    });
+    fireEvent.change(screen.getByLabelText("Revision end date and time"), {
+      target: { value: "2030-08-31T23:59" },
+    });
+    await user.type(screen.getByLabelText("Revision reason"), "Next campaign");
+    const createButton = screen.getByRole("button", {
+      name: "Create future revision",
+    });
+
+    await user.click(createButton);
+    expect(
+      await screen.findByText("Source quest changed. Reload and try again."),
+    ).toBeVisible();
+    await user.click(createButton);
+    await waitFor(() =>
+      expect(questQueries.createQuestRevision).toHaveBeenCalledTimes(2),
+    );
+
+    const firstPayload = questQueries.createQuestRevision.mock.calls[0][1];
+    const retryPayload = questQueries.createQuestRevision.mock.calls[1][1];
+    expect(retryPayload.request_key).toBe(firstPayload.request_key);
+  });
+
+  it("keeps Publish disabled while server readiness is blocked", async () => {
+    questQueries.fetchAdminQuests.mockResolvedValue([revisionDraftQuest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue({
+      ...effectiveCatalogFor(revisionDraftQuest),
+      revision_workflow: {
+        workflow_enabled: true,
+        task_v2_enabled: true,
+        publish_ready: false,
+        can_create_revision: false,
+        can_publish: false,
+        blockers: ["QUEST_REVISION_PUBLISH_NOT_READY"],
+      },
+    });
+    renderQuestTable("edit", revisionDraftQuest._id);
+    await waitForEffectiveCatalog();
+
+    expect(
+      screen.getByText(
+        "Publishing remains disabled until the server publication lock is ready.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Publish revision" }),
+    ).toBeDisabled();
+    expect(questQueries.publishQuestRevision).not.toHaveBeenCalled();
+  });
+
+  it("publishes a ready draft with revision fences and adopts the published response", async () => {
+    const user = userEvent.setup();
+    const readyCatalog = {
+      ...effectiveCatalogFor(revisionDraftQuest),
+      revision_workflow: {
+        workflow_enabled: true,
+        task_v2_enabled: true,
+        publish_ready: true,
+        can_create_revision: false,
+        can_publish: true,
+        blockers: [],
+      },
+    };
+    const publishedQuest = {
+      ...revisionDraftQuest,
+      publication_status: "published" as const,
+      published_at: "2026-07-23T12:00:00.000Z",
+    };
+    questQueries.fetchAdminQuests.mockResolvedValue([revisionDraftQuest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(readyCatalog);
+    questQueries.publishQuestRevision.mockResolvedValue({
+      quest: publishedQuest,
+      published: true,
+      revision_workflow: {
+        ...readyCatalog.revision_workflow,
+        can_create_revision: true,
+        can_publish: false,
+        blockers: ["QUEST_REVISION_NOT_DRAFT"],
+      },
+    });
+    renderQuestTable("edit", revisionDraftQuest._id);
+    await waitForEffectiveCatalog();
+    questQueries.fetchAdminQuests.mockResolvedValue([publishedQuest]);
+
+    const publishButton = screen.getByRole("button", {
+      name: "Publish revision",
+    });
+    expect(publishButton).toBeEnabled();
+    await user.click(publishButton);
+
+    await waitFor(() =>
+      expect(questQueries.publishQuestRevision).toHaveBeenCalledWith(
+        revisionDraftQuest._id,
+        {
+          request_key: expect.stringMatching(/^quest-publish:/),
+          expected_campaign_revision: 0,
+          expected_config_revision: 0,
+        },
+      ),
+    );
+    expect(await screen.findByText("Published")).toBeVisible();
+  });
+
+  it("surfaces a structured publication conflict without changing the draft", async () => {
+    const user = userEvent.setup();
+    questQueries.fetchAdminQuests.mockResolvedValue([revisionDraftQuest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue({
+      ...effectiveCatalogFor(revisionDraftQuest),
+      revision_workflow: {
+        workflow_enabled: true,
+        task_v2_enabled: true,
+        publish_ready: true,
+        can_create_revision: false,
+        can_publish: true,
+        blockers: [],
+      },
+    });
+    questQueries.publishQuestRevision.mockRejectedValue({
+      response: {
+        data: {
+          code: "QUEST_CONFIG_REVISION_CONFLICT",
+          message: "Quest revision changed or started before publication.",
+        },
+      },
+    });
+    renderQuestTable("edit", revisionDraftQuest._id);
+    await waitForEffectiveCatalog();
+
+    await user.click(screen.getByRole("button", { name: "Publish revision" }));
+
+    expect(
+      await screen.findByText(
+        "Quest revision changed or started before publication.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText("Draft")).toBeVisible();
   });
 
   it("shows latest available leaderboard rows with a source-range notice", async () => {
@@ -397,7 +1424,7 @@ describe("QuestTable management tabs", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("saves rank rewards with the selected distribution schedule", async () => {
+  it("skips unchanged tasks while saving campaign and rank rewards", async () => {
     const user = userEvent.setup();
     questQueries.saveQuestRewards.mockResolvedValue({
       ...quest,
@@ -416,27 +1443,48 @@ describe("QuestTable management tabs", () => {
         name: "Automatically when campaign ends",
       }),
     );
-    await user.click(screen.getByRole("button", { name: "Save rewards" }));
+    await user.click(
+      screen.getByRole("button", { name: "Save quest changes" }),
+    );
 
     await waitFor(() =>
       expect(questQueries.saveQuestRewards).toHaveBeenCalledWith("quest-1", {
+        expected_config_revision: 0,
         rewards: [{ rank: 1, reward: 1200, currency: "THB" }],
         reward_distribution_mode: "campaign_end",
         reward_distribution_delay_days: 0,
       }),
     );
+    expect(questQueries.saveQuestCampaign).toHaveBeenCalledTimes(1);
+    expect(questQueries.saveQuestTasks).not.toHaveBeenCalled();
   });
 
-  it("uses a compact campaign selector above the full-width editor", async () => {
-    renderQuestTable();
+  it("uses a list-only default view with dedicated create and edit routes", async () => {
+    renderQuestTable("list");
 
-    const selector = await screen.findByTestId("quest-campaign-selector");
-    const editor = screen.getByTestId("quest-detail-editor");
-
-    expect(selector.compareDocumentPosition(editor)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
+    expect(
+      await screen.findByRole("link", { name: "Create quest" }),
+    ).toHaveAttribute("href", "/quest/create");
+    expect(await screen.findByRole("link", { name: "Edit" })).toHaveAttribute(
+      "href",
+      "/quest/quest-1/edit",
     );
-    expect(selector).toHaveAttribute("aria-label", "Quest campaigns");
+    expect(screen.queryByTestId("quest-detail-editor")).not.toBeInTheDocument();
+  });
+
+  it("disables direct creation when the API reports revision-only workflow", async () => {
+    questQueries.fetchQuestManagementCapabilities.mockResolvedValue({
+      revision_workflow_enabled: true,
+      direct_create_enabled: false,
+    });
+
+    renderQuestTable("list");
+
+    await waitFor(() =>
+      expect(
+        screen.getByRole("link", { name: "Create quest" }),
+      ).toHaveAttribute("aria-disabled", "true"),
+    );
   });
 
   it("renders campaign date fields with the shared admin date picker", async () => {
@@ -451,25 +1499,165 @@ describe("QuestTable management tabs", () => {
     );
   });
 
-  it("shows a new quest draft and inserts the saved quest into the selector", async () => {
-    const user = userEvent.setup();
-    questQueries.saveQuestCampaign.mockResolvedValue(newQuest);
+  it("marks the required Start and End date fields (#289)", async () => {
     renderQuestTable();
 
-    await user.click(await screen.findByRole("button", { name: "New Quest" }));
-
-    expect(screen.getByText("New Quest draft")).toBeInTheDocument();
     expect(
-      screen.getByText("Set dates and save to create this campaign."),
-    ).toBeInTheDocument();
+      await screen.findByTestId("quest-campaign-start-date"),
+    ).toHaveAttribute("data-required", "true");
+    expect(screen.getByTestId("quest-campaign-end-date")).toHaveAttribute(
+      "data-required",
+      "true",
+    );
+  });
+
+  it("requires all four banner files before a new quest can be created (#340)", async () => {
+    renderQuestTable("create");
 
     fireEvent.change(screen.getByLabelText("Quest start date and time"), {
-      target: { value: "2026-07-01T09:30" },
+      target: { value: "2099-07-01T09:30" },
     });
     fireEvent.change(screen.getByLabelText("Quest end date and time"), {
-      target: { value: "2026-07-31T22:15" },
+      target: { value: "2099-07-31T22:15" },
     });
-    await user.click(screen.getByRole("button", { name: "Save campaign" }));
+
+    expect(
+      screen.getByText(
+        "Upload Banner EN, Banner TH, Sub banner EN, and Sub banner TH before creating the quest.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Save and create quest" }),
+    ).toBeDisabled();
+    expect(screen.getByLabelText("Banner EN")).toBeRequired();
+    expect(screen.getByLabelText("Sub banner TH")).toBeRequired();
+  });
+
+  it("shows a specific campaign error notice, not a bare 'Save failed' (#289)", async () => {
+    const user = userEvent.setup();
+    // A failure with no backend message must fall back to action-specific copy.
+    questQueries.saveQuestCampaign.mockRejectedValue({ status: 500 });
+    renderQuestTable("create");
+
+    fireEvent.change(screen.getByLabelText("Quest start date and time"), {
+      target: { value: "2099-07-01T09:30" },
+    });
+    fireEvent.change(screen.getByLabelText("Quest end date and time"), {
+      target: { value: "2099-07-31T22:15" },
+    });
+    for (const label of [
+      "Banner EN",
+      "Banner TH",
+      "Sub banner EN",
+      "Sub banner TH",
+    ]) {
+      await user.upload(
+        screen.getByLabelText(label),
+        new File([label], `${label.replaceAll(" ", "-")}.png`, {
+          type: "image/png",
+        }),
+      );
+    }
+    await user.click(
+      screen.getByRole("button", { name: "Save and create quest" }),
+    );
+
+    expect(
+      await screen.findByText(
+        "Couldn't save the complete quest. The campaign may have been created, so review the settings and retry to finish it.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Save failed")).not.toBeInTheDocument();
+  });
+
+  it("surfaces the field-specific API error when a quest banner upload fails (#340)", async () => {
+    const user = userEvent.setup();
+    const uploadError =
+      "Could not upload Banner TH. Please choose the image again and retry.";
+    questQueries.saveQuestCampaign.mockRejectedValue({
+      response: { data: { message: uploadError } },
+    });
+    renderQuestTable("create");
+
+    fireEvent.change(screen.getByLabelText("Quest start date and time"), {
+      target: { value: "2099-07-01T09:30" },
+    });
+    fireEvent.change(screen.getByLabelText("Quest end date and time"), {
+      target: { value: "2099-07-31T22:15" },
+    });
+    for (const label of [
+      "Banner EN",
+      "Banner TH",
+      "Sub banner EN",
+      "Sub banner TH",
+    ]) {
+      await user.upload(
+        screen.getByLabelText(label),
+        new File([label], `${label.replaceAll(" ", "-")}.png`, {
+          type: "image/png",
+        }),
+      );
+    }
+    await user.click(
+      screen.getByRole("button", { name: "Save and create quest" }),
+    );
+
+    expect(await screen.findByText(uploadError)).toBeInTheDocument();
+  });
+
+  it("creates the campaign, tasks, and rewards from the dedicated create view", async () => {
+    const user = userEvent.setup();
+    questQueries.saveQuestCampaign.mockResolvedValue(newQuest);
+    questQueries.saveQuestTasks.mockResolvedValue(newQuest);
+    questQueries.saveQuestRewards.mockResolvedValue(newQuest);
+    renderQuestTable("create");
+
+    expect(
+      await screen.findByRole("heading", { name: "Create quest" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("tab", { name: /Leaderboard/i }),
+    ).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Quest start date and time"), {
+      target: { value: "2099-07-01T09:30" },
+    });
+    fireEvent.change(screen.getByLabelText("Quest end date and time"), {
+      target: { value: "2099-07-31T22:15" },
+    });
+    const bannerFiles = {
+      banner_en: new File(["banner-en"], "banner-en.png", {
+        type: "image/png",
+      }),
+      banner_th: new File(["banner-th"], "banner-th.png", {
+        type: "image/png",
+      }),
+      sub_banner_en: new File(["sub-banner-en"], "sub-banner-en.png", {
+        type: "image/png",
+      }),
+      sub_banner_th: new File(["sub-banner-th"], "sub-banner-th.png", {
+        type: "image/png",
+      }),
+    };
+    await user.upload(
+      screen.getByLabelText("Banner EN"),
+      bannerFiles.banner_en,
+    );
+    await user.upload(
+      screen.getByLabelText("Banner TH"),
+      bannerFiles.banner_th,
+    );
+    await user.upload(
+      screen.getByLabelText("Sub banner EN"),
+      bannerFiles.sub_banner_en,
+    );
+    await user.upload(
+      screen.getByLabelText("Sub banner TH"),
+      bannerFiles.sub_banner_th,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Save and create quest" }),
+    );
 
     await waitFor(() =>
       expect(questQueries.saveQuestCampaign).toHaveBeenCalled(),
@@ -477,26 +1665,1044 @@ describe("QuestTable management tabs", () => {
     const formData = questQueries.saveQuestCampaign.mock.calls.at(
       -1,
     )?.[0] as FormData;
-    expect(formData.get("start_date")).toBe("2026-07-01T02:30:00.000Z");
-    expect(formData.get("end_date")).toBe("2026-07-31T15:15:00.000Z");
+    expect(formData.get("start_date")).toBe("2099-07-01T02:30:00.000Z");
+    expect(formData.get("end_date")).toBe("2099-07-31T15:15:00.000Z");
+    expect(formData.get("banner_en")).toBe(bannerFiles.banner_en);
+    expect(formData.get("banner_th")).toBe(bannerFiles.banner_th);
+    expect(formData.get("sub_banner_en")).toBe(bannerFiles.sub_banner_en);
+    expect(formData.get("sub_banner_th")).toBe(bannerFiles.sub_banner_th);
+    expect(questQueries.saveQuestTasks).toHaveBeenCalledWith(
+      "quest-2",
+      expect.objectContaining({
+        reward_model: "legacy_v1",
+        expected_config_revision: 0,
+        timezone: "Asia/Bangkok",
+        tasks: [],
+      }),
+    );
+    expect(questQueries.saveQuestRewards).toHaveBeenCalledWith(
+      "quest-2",
+      expect.objectContaining({
+        expected_config_revision: 0,
+        rewards: [],
+      }),
+    );
+  });
+
+  it("requests task-v2 only for typed tasks and explains an unavailable engine", async () => {
+    const user = userEvent.setup();
+    questQueries.saveQuestCampaign.mockResolvedValue(newQuest);
+    questQueries.saveQuestTasks.mockRejectedValue({
+      response: {
+        data: {
+          code: "QUEST_TASK_V2_UNAVAILABLE",
+          message: "Task-v2 engine is unavailable.",
+        },
+      },
+    });
+    renderQuestTable("create");
+
+    await user.click(await screen.findByRole("button", { name: "Add task" }));
+    await user.selectOptions(
+      screen.getByRole("combobox", { name: "Task type" }),
+      "friend_referral",
+    );
+    await user.type(
+      screen.getByLabelText("English"),
+      "Invite a friend who creates an account",
+    );
+    fireEvent.change(screen.getByLabelText("Quest start date and time"), {
+      target: { value: "2099-07-01T09:30" },
+    });
+    fireEvent.change(screen.getByLabelText("Quest end date and time"), {
+      target: { value: "2099-07-31T22:15" },
+    });
+    for (const label of [
+      "Banner EN",
+      "Banner TH",
+      "Sub banner EN",
+      "Sub banner TH",
+    ]) {
+      await user.upload(
+        screen.getByLabelText(label),
+        new File([label], `${label.replaceAll(" ", "-")}.png`, {
+          type: "image/png",
+        }),
+      );
+    }
+    await user.click(
+      screen.getByRole("button", { name: "Save and create quest" }),
+    );
 
     await waitFor(() =>
-      expect(
-        screen.getAllByText("01/07/2026 - 31/07/2026").length,
-      ).toBeGreaterThan(0),
+      expect(questQueries.saveQuestTasks).toHaveBeenCalledWith(
+        "quest-2",
+        expect.objectContaining({
+          reward_model: "task_v2",
+          tasks: [expect.objectContaining({ task_type: "friend_referral" })],
+        }),
+      ),
     );
-    expect(screen.queryByText("New Quest draft")).not.toBeInTheDocument();
+    expect(
+      await screen.findByText(
+        /Referral and spend tasks are not available in this environment/i,
+      ),
+    ).toBeVisible();
+  });
+
+  it("blocks Save and create when the campaign window already opened (#1299)", async () => {
+    const user = userEvent.setup();
+    renderQuestTable("create");
+
+    expect(
+      await screen.findByRole("heading", { name: "Create quest" }),
+    ).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Quest start date and time"), {
+      target: { value: "2020-08-01T00:00" },
+    });
+    fireEvent.change(screen.getByLabelText("Quest end date and time"), {
+      target: { value: "2099-08-31T23:59" },
+    });
+    for (const label of [
+      "Banner EN",
+      "Banner TH",
+      "Sub banner EN",
+      "Sub banner TH",
+    ]) {
+      await user.upload(
+        screen.getByLabelText(label),
+        new File([label], `${label.replaceAll(" ", "-")}.png`, {
+          type: "image/png",
+        }),
+      );
+    }
+
+    expect(
+      await screen.findByText(/The quest start time must be in the future/i),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Save and create quest" }),
+    ).toBeDisabled();
+    expect(questQueries.saveQuestCampaign).not.toHaveBeenCalled();
+  });
+
+  it("adopts the committed campaign and retries only later settings when the draft is unchanged (#340)", async () => {
+    const user = userEvent.setup();
+    questQueries.saveQuestCampaign.mockResolvedValue({
+      ...newQuest,
+      campaign_revision: 1,
+    });
+    questQueries.saveQuestTasks
+      .mockRejectedValueOnce(new Error("task save failed"))
+      .mockResolvedValue(newQuest);
+    questQueries.saveQuestRewards.mockResolvedValue(newQuest);
+    renderQuestTable("create");
+
+    fireEvent.change(screen.getByLabelText("Quest start date and time"), {
+      target: { value: "2099-07-01T09:30" },
+    });
+    fireEvent.change(screen.getByLabelText("Quest end date and time"), {
+      target: { value: "2099-07-31T22:15" },
+    });
+    for (const label of [
+      "Banner EN",
+      "Banner TH",
+      "Sub banner EN",
+      "Sub banner TH",
+    ]) {
+      await user.upload(
+        screen.getByLabelText(label),
+        new File([label], `${label.replaceAll(" ", "-")}.png`, {
+          type: "image/png",
+        }),
+      );
+    }
+
+    await user.click(
+      screen.getByRole("button", { name: "Save and create quest" }),
+    );
+    await screen.findByText("task save failed");
+    await user.click(
+      await screen.findByRole("button", { name: "Save quest changes" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.saveQuestTasks).toHaveBeenCalledTimes(2),
+    );
+    const first = questQueries.saveQuestCampaign.mock.calls[0][0] as FormData;
+    expect(questQueries.saveQuestCampaign).toHaveBeenCalledTimes(1);
+    expect(first.get("_id")).toBeNull();
+    expect(first.get("campaign_revision")).toBe("0");
+    expect(first.get("expected_config_revision")).toBe("0");
+  });
+
+  it("does not replay a committed task revision when only the reward save failed", async () => {
+    const user = userEvent.setup();
+    const committed = { ...newQuest, campaign_revision: 1, config_revision: 0 };
+    const taskCommitted = { ...committed, config_revision: 1 };
+    questQueries.saveQuestCampaign.mockResolvedValue(committed);
+    questQueries.saveQuestTasks.mockResolvedValue(taskCommitted);
+    questQueries.saveQuestRewards
+      .mockRejectedValueOnce(new Error("reward save failed"))
+      .mockResolvedValue(taskCommitted);
+    renderQuestTable("create");
+
+    fireEvent.change(screen.getByLabelText("Quest start date and time"), {
+      target: { value: "2099-07-01T09:30" },
+    });
+    fireEvent.change(screen.getByLabelText("Quest end date and time"), {
+      target: { value: "2099-07-31T22:15" },
+    });
+    for (const label of [
+      "Banner EN",
+      "Banner TH",
+      "Sub banner EN",
+      "Sub banner TH",
+    ]) {
+      await user.upload(
+        screen.getByLabelText(label),
+        new File([label], `${label.replaceAll(" ", "-")}.png`, {
+          type: "image/png",
+        }),
+      );
+    }
+
+    await user.click(
+      screen.getByRole("button", { name: "Save and create quest" }),
+    );
+    await screen.findByText("reward save failed");
+    await user.click(
+      await screen.findByRole("button", { name: "Save quest changes" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.saveQuestRewards).toHaveBeenCalledTimes(2),
+    );
+    expect(questQueries.saveQuestCampaign).toHaveBeenCalledTimes(1);
+    expect(questQueries.saveQuestTasks).toHaveBeenCalledTimes(1);
+    expect(questQueries.saveQuestRewards).toHaveBeenLastCalledWith(
+      "quest-2",
+      expect.objectContaining({ expected_config_revision: 1 }),
+    );
+  });
+
+  it("continues from the server-rotated config revision after a schedule revision", async () => {
+    const user = userEvent.setup();
+    const futureQuest = {
+      ...quest,
+      start_date: "2099-07-01T02:30:00.000Z",
+      end_date: "2099-07-31T15:15:00.000Z",
+      reward_model: "task_v2" as const,
+      campaign_revision: 3,
+      config_revision: 5,
+    };
+    const rotatedQuest = {
+      ...futureQuest,
+      start_date: "2099-07-02T02:30:00.000Z",
+      campaign_revision: 4,
+      config_revision: 6,
+      tasks: futureQuest.tasks.map((task) => ({
+        ...task,
+        task_key: "task_schedule_revision_6_1234",
+      })),
+    };
+    questQueries.fetchAdminQuests.mockResolvedValue([futureQuest]);
+    questQueries.saveQuestCampaign.mockResolvedValue(rotatedQuest);
+    questQueries.saveQuestTasks.mockResolvedValue(rotatedQuest);
+    questQueries.saveQuestRewards.mockResolvedValue(rotatedQuest);
+    renderQuestTable();
+
+    const start = await screen.findByLabelText("Quest start date and time");
+    fireEvent.change(start, { target: { value: "2099-07-02T09:30" } });
+    await user.click(
+      screen.getByRole("button", { name: "Save quest changes" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.saveQuestRewards).toHaveBeenCalledWith(
+        "quest-1",
+        expect.objectContaining({ expected_config_revision: 6 }),
+      ),
+    );
+    expect(questQueries.saveQuestTasks).not.toHaveBeenCalled();
+  });
+
+  it("reuses stable rotated keys after a schedule plus insert/reorder task-stage failure", async () => {
+    const user = userEvent.setup();
+    const futureQuest = {
+      ...quest,
+      start_date: "2099-07-01T02:30:00.000Z",
+      end_date: "2099-07-31T15:15:00.000Z",
+      reward_model: "task_v2" as const,
+      campaign_revision: 3,
+      config_revision: 5,
+      tasks: [
+        quest.tasks[0],
+        {
+          task_key: "task_spend_existing_1234",
+          task_type: "spend_target" as const,
+          spend_scope: "any_shop_via_ggc" as const,
+          target_thb_minor: 100_000,
+          points: 100,
+          sort_order: 1,
+          enabled: true,
+          wording: "Spend THB 1,000",
+          wording_en: "Spend THB 1,000",
+          wording_th: "",
+          notes: "",
+        },
+      ],
+    };
+    const rotatedQuest = {
+      ...futureQuest,
+      start_date: "2099-07-02T02:30:00.000Z",
+      campaign_revision: 4,
+      config_revision: 6,
+      tasks: [
+        {
+          ...futureQuest.tasks[0],
+          task_key: "task_schedule_brand_1234",
+        },
+        {
+          ...futureQuest.tasks[1],
+          task_key: "task_schedule_spend_1234",
+        },
+      ],
+    };
+    const taskCommitted = {
+      ...rotatedQuest,
+      config_revision: 7,
+      tasks: [
+        {
+          task_key: "task_new_referral_1234",
+          task_type: "friend_referral" as const,
+          completion_rule: "account_created" as const,
+          points: 50,
+          sort_order: 0,
+          enabled: true,
+          wording: "Invite a friend",
+          wording_en: "Invite a friend",
+          wording_th: "",
+          notes: "",
+        },
+        {
+          ...rotatedQuest.tasks[1],
+          sort_order: 1,
+        },
+        {
+          ...rotatedQuest.tasks[0],
+          sort_order: 2,
+        },
+      ],
+    };
+    questQueries.fetchAdminQuests.mockResolvedValue([futureQuest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(futureQuest),
+    );
+    questQueries.saveQuestCampaign.mockResolvedValue(rotatedQuest);
+    questQueries.saveQuestTasks
+      .mockRejectedValueOnce(new Error("task save failed"))
+      .mockResolvedValue(taskCommitted);
+    questQueries.saveQuestRewards.mockResolvedValue(taskCommitted);
+    renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    await user.click(screen.getAllByRole("button", { name: "Down" })[0]);
+    await user.click(screen.getByRole("button", { name: "Add task" }));
+    await user.selectOptions(
+      screen.getAllByRole("combobox", { name: "Task type" })[2],
+      "friend_referral",
+    );
+    await user.type(screen.getAllByLabelText("English")[2], "Invite a friend");
+    await user.click(screen.getAllByRole("button", { name: "Up" })[2]);
+    await user.click(screen.getAllByRole("button", { name: "Up" })[1]);
+    fireEvent.change(screen.getByLabelText("Quest start date and time"), {
+      target: { value: "2099-07-02T09:30" },
+    });
+
+    await user.click(
+      screen.getByRole("button", { name: "Save quest changes" }),
+    );
+    await screen.findByText("task save failed");
+    await user.click(
+      screen.getByRole("button", { name: "Save quest changes" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.saveQuestTasks).toHaveBeenCalledTimes(2),
+    );
+    expect(questQueries.saveQuestCampaign).toHaveBeenCalledTimes(1);
+    for (const [, payload] of questQueries.saveQuestTasks.mock.calls) {
+      expect(payload.tasks[0]).not.toHaveProperty("task_key");
+      expect(payload.tasks).toEqual([
+        expect.objectContaining({
+          task_type: "friend_referral",
+        }),
+        expect.objectContaining({
+          task_type: "spend_target",
+          task_key: "task_schedule_spend_1234",
+        }),
+        expect.objectContaining({
+          task_type: "brand_purchase",
+          task_key: "task_schedule_brand_1234",
+        }),
+      ]);
+    }
+  });
+
+  it("adopts task-stage keys before retrying a failed reward save", async () => {
+    const user = userEvent.setup();
+    const futureQuest = {
+      ...quest,
+      start_date: "2099-07-01T02:30:00.000Z",
+      end_date: "2099-07-31T15:15:00.000Z",
+      reward_model: "task_v2" as const,
+      campaign_revision: 3,
+      config_revision: 5,
+    };
+    const campaignCommitted = {
+      ...futureQuest,
+      campaign_revision: 4,
+    };
+    const tasksCommitted = {
+      ...campaignCommitted,
+      config_revision: 6,
+      tasks: [
+        {
+          ...campaignCommitted.tasks[0],
+          points: 75,
+          extra_point: 75,
+          task_key: "task_points_rotated_1234",
+        },
+      ],
+    };
+    questQueries.fetchAdminQuests.mockResolvedValue([futureQuest]);
+    questQueries.saveQuestCampaign.mockResolvedValue(campaignCommitted);
+    questQueries.saveQuestTasks.mockResolvedValue(tasksCommitted);
+    questQueries.saveQuestRewards
+      .mockRejectedValueOnce(new Error("reward save failed"))
+      .mockResolvedValue(tasksCommitted);
+    renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    fireEvent.change(await screen.findByLabelText("Points"), {
+      target: { value: "75" },
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Save quest changes" }),
+    );
+    await screen.findByText("reward save failed");
+    await user.click(
+      screen.getByRole("button", { name: "Save quest changes" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.saveQuestRewards).toHaveBeenCalledTimes(2),
+    );
+    expect(questQueries.saveQuestCampaign).toHaveBeenCalledTimes(1);
+    expect(questQueries.saveQuestTasks).toHaveBeenCalledTimes(1);
+    expect(questQueries.saveQuestTasks).toHaveBeenCalledWith(
+      "quest-1",
+      expect.objectContaining({
+        reward_model: "task_v2",
+        tasks: [
+          expect.objectContaining({
+            task_key: "task_brand_existing_1234",
+            points: 75,
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("rebases task keys when a new schedule save follows a task-stage reward failure", async () => {
+    const user = userEvent.setup();
+    const futureQuest = {
+      ...quest,
+      start_date: "2099-07-01T02:30:00.000Z",
+      end_date: "2099-07-31T15:15:00.000Z",
+      reward_model: "task_v2" as const,
+      campaign_revision: 3,
+      config_revision: 5,
+    };
+    const firstCampaign = {
+      ...futureQuest,
+      start_date: "2099-07-02T02:30:00.000Z",
+      campaign_revision: 4,
+      config_revision: 6,
+      tasks: [
+        {
+          ...futureQuest.tasks[0],
+          task_key: "task_schedule_first_1234",
+        },
+      ],
+    };
+    const firstTasks = {
+      ...firstCampaign,
+      config_revision: 7,
+      tasks: [
+        {
+          ...firstCampaign.tasks[0],
+          task_key: "task_points_after_schedule_1234",
+          points: 75,
+          extra_point: 75,
+        },
+      ],
+    };
+    const secondCampaign = {
+      ...firstTasks,
+      start_date: "2099-07-03T02:30:00.000Z",
+      campaign_revision: 5,
+      config_revision: 8,
+      tasks: [
+        {
+          ...firstTasks.tasks[0],
+          task_key: "task_schedule_second_1234",
+        },
+      ],
+    };
+    questQueries.fetchAdminQuests.mockResolvedValue([futureQuest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(futureQuest),
+    );
+    questQueries.saveQuestCampaign
+      .mockResolvedValueOnce(firstCampaign)
+      .mockResolvedValueOnce(secondCampaign);
+    questQueries.saveQuestTasks
+      .mockResolvedValueOnce(firstTasks)
+      .mockResolvedValueOnce(secondCampaign);
+    questQueries.saveQuestRewards
+      .mockRejectedValueOnce(new Error("reward stage failed"))
+      .mockResolvedValueOnce(secondCampaign);
+    renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    fireEvent.change(screen.getByLabelText("Quest start date and time"), {
+      target: { value: "2099-07-02T09:30" },
+    });
+    fireEvent.change(screen.getByLabelText("Points"), {
+      target: { value: "75" },
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Save quest changes" }),
+    );
+    await screen.findByText("reward stage failed");
+
+    fireEvent.change(screen.getByLabelText("Quest start date and time"), {
+      target: { value: "2099-07-03T09:30" },
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Save quest changes" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.saveQuestRewards).toHaveBeenCalledTimes(2),
+    );
+    expect(questQueries.saveQuestCampaign).toHaveBeenCalledTimes(2);
+    expect(questQueries.saveQuestTasks).toHaveBeenNthCalledWith(
+      1,
+      "quest-1",
+      expect.objectContaining({
+        expected_config_revision: 6,
+        tasks: [
+          expect.objectContaining({
+            task_key: "task_schedule_first_1234",
+            points: 75,
+          }),
+        ],
+      }),
+    );
+    expect(questQueries.saveQuestTasks).toHaveBeenNthCalledWith(
+      2,
+      "quest-1",
+      expect.objectContaining({
+        expected_config_revision: 8,
+        tasks: [
+          expect.objectContaining({
+            task_key: "task_schedule_second_1234",
+            points: 75,
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("skips the task endpoint for a campaign-only edit", async () => {
+    const user = userEvent.setup();
+    const futureQuest = {
+      ...quest,
+      start_date: "2099-07-01T02:30:00.000Z",
+      end_date: "2099-07-31T15:15:00.000Z",
+      reward_model: "task_v2" as const,
+      campaign_revision: 3,
+      config_revision: 5,
+    };
+    const campaignCommitted = {
+      ...futureQuest,
+      facebook_page: "https://facebook.example/campaign-only",
+      campaign_revision: 4,
+    };
+    questQueries.fetchAdminQuests.mockResolvedValue([futureQuest]);
+    questQueries.saveQuestCampaign.mockResolvedValue(campaignCommitted);
+    questQueries.saveQuestRewards.mockResolvedValue(campaignCommitted);
+    renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    const facebookPage = await screen.findByLabelText("Facebook page");
+    await user.clear(facebookPage);
+    await user.type(facebookPage, "https://facebook.example/campaign-only");
+    await user.click(
+      screen.getByRole("button", { name: "Save quest changes" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.saveQuestRewards).toHaveBeenCalledWith(
+        "quest-1",
+        expect.objectContaining({ expected_config_revision: 5 }),
+      ),
+    );
+    expect(questQueries.saveQuestTasks).not.toHaveBeenCalled();
+  });
+
+  it("keeps the newest campaign revision across repeated partial-save retries", async () => {
+    const user = userEvent.setup();
+    const futureQuest = {
+      ...quest,
+      start_date: "2099-07-01T02:30:00.000Z",
+      end_date: "2099-07-31T15:15:00.000Z",
+      reward_model: "task_v2" as const,
+      campaign_revision: 3,
+      config_revision: 5,
+    };
+    const firstCampaign = {
+      ...futureQuest,
+      facebook_page: "https://facebook.example/first",
+      campaign_revision: 4,
+    };
+    const firstTasks = { ...firstCampaign, config_revision: 6 };
+    const secondCampaign = {
+      ...firstTasks,
+      facebook_page: "https://facebook.example/second",
+      campaign_revision: 5,
+    };
+    const thirdCampaign = {
+      ...secondCampaign,
+      facebook_page: "https://facebook.example/third",
+      campaign_revision: 6,
+    };
+    questQueries.fetchAdminQuests.mockResolvedValue([futureQuest]);
+    questQueries.saveQuestCampaign
+      .mockResolvedValueOnce(firstCampaign)
+      .mockResolvedValueOnce(secondCampaign)
+      .mockResolvedValueOnce(thirdCampaign);
+    questQueries.saveQuestTasks.mockResolvedValue(firstTasks);
+    questQueries.saveQuestRewards
+      .mockRejectedValueOnce(new Error("first reward failure"))
+      .mockRejectedValueOnce(new Error("second reward failure"))
+      .mockResolvedValue(thirdCampaign);
+    renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    const facebookPage = await screen.findByLabelText("Facebook page");
+    const englishWording = screen.getByLabelText("English");
+    await user.clear(englishWording);
+    await user.type(englishWording, "Updated brand wording");
+    for (const [value, failure] of [
+      ["https://facebook.example/first", "first reward failure"],
+      ["https://facebook.example/second", "second reward failure"],
+    ] as const) {
+      await user.clear(facebookPage);
+      await user.type(facebookPage, value);
+      await user.click(
+        screen.getByRole("button", { name: "Save quest changes" }),
+      );
+      await screen.findByText(failure);
+    }
+    await user.clear(facebookPage);
+    await user.type(facebookPage, "https://facebook.example/third");
+    await user.click(
+      screen.getByRole("button", { name: "Save quest changes" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.saveQuestCampaign).toHaveBeenCalledTimes(3),
+    );
+    const thirdRequest = questQueries.saveQuestCampaign.mock
+      .calls[2][0] as FormData;
+    expect(thirdRequest.get("campaign_revision")).toBe("5");
+    expect(thirdRequest.get("expected_config_revision")).toBe("6");
+    expect(questQueries.saveQuestTasks).toHaveBeenCalledTimes(1);
+  });
+
+  it("updates the adopted campaign with CAS when its draft or file changes after a partial save (#340)", async () => {
+    const user = userEvent.setup();
+    const committed = { ...newQuest, campaign_revision: 1 };
+    const updated = {
+      ...committed,
+      campaign_revision: 2,
+      facebook_page: "https://facebook.example/changed",
+    };
+    questQueries.saveQuestCampaign
+      .mockResolvedValueOnce(committed)
+      .mockResolvedValueOnce(updated);
+    questQueries.saveQuestTasks
+      .mockRejectedValueOnce(new Error("task save failed"))
+      .mockResolvedValue(updated);
+    questQueries.saveQuestRewards.mockResolvedValue(updated);
+    renderQuestTable("create");
+
+    fireEvent.change(screen.getByLabelText("Quest start date and time"), {
+      target: { value: "2099-07-01T09:30" },
+    });
+    fireEvent.change(screen.getByLabelText("Quest end date and time"), {
+      target: { value: "2099-07-31T22:15" },
+    });
+    for (const label of [
+      "Banner EN",
+      "Banner TH",
+      "Sub banner EN",
+      "Sub banner TH",
+    ]) {
+      await user.upload(
+        screen.getByLabelText(label),
+        new File([label], `${label.replaceAll(" ", "-")}.png`, {
+          type: "image/png",
+        }),
+      );
+    }
+
+    await user.click(
+      screen.getByRole("button", { name: "Save and create quest" }),
+    );
+    await screen.findByText("task save failed");
+    await waitForEffectiveCatalog();
+    fireEvent.change(screen.getByLabelText("Facebook page"), {
+      target: { value: "https://facebook.example/changed" },
+    });
+    const changedBanner = new File(["changed"], "changed-banner-en.png", {
+      type: "image/png",
+    });
+    await user.upload(screen.getByLabelText("Banner EN"), changedBanner);
+    await user.click(
+      await screen.findByRole("button", { name: "Save quest changes" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.saveQuestCampaign).toHaveBeenCalledTimes(2),
+    );
+    const initial = questQueries.saveQuestCampaign.mock.calls[0][0] as FormData;
+    const edit = questQueries.saveQuestCampaign.mock.calls[1][0] as FormData;
+    expect(initial.get("_id")).toBeNull();
+    expect(edit.get("_id")).toBe("quest-2");
+    expect(edit.get("campaign_revision")).toBe("1");
+    expect(edit.get("expected_config_revision")).toBe("0");
+    expect(edit.get("request_key")).not.toBe(initial.get("request_key"));
+    expect(edit.get("banner_en")).toBe(changedBanner);
   });
 
   it("renders quest status labels as admin-friendly wording", async () => {
     questQueries.fetchAdminQuests.mockResolvedValue([quest, closedQuest]);
 
+    renderQuestTable("list");
+
+    expect((await screen.findAllByText("Closed")).length).toBe(2);
+    expect(screen.queryByText("open")).not.toBeInTheDocument();
+    expect(screen.queryByText("close")).not.toBeInTheDocument();
+  });
+
+  it("previews a stored banner and shows none for an empty banner slot (BUG 4)", async () => {
+    const driveId = "1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh";
+    questQueries.fetchAdminQuests.mockResolvedValue([
+      { ...quest, banner_en: driveId, banner_th: "" },
+    ]);
     renderQuestTable();
 
-    const selector = await screen.findByTestId("quest-campaign-selector");
-    expect(await within(selector).findByText("Active")).toBeVisible();
-    expect(within(selector).getByText("Closed")).toBeInTheDocument();
-    expect(within(selector).queryByText("open")).not.toBeInTheDocument();
-    expect(within(selector).queryByText("close")).not.toBeInTheDocument();
+    const preview = await screen.findByAltText("Current Banner EN");
+    expect(preview).toHaveAttribute(
+      "src",
+      `https://drive.google.com/thumbnail?id=${driveId}&sz=w1200`,
+    );
+    // An empty banner slot must not render a stale preview.
+    expect(screen.queryByAltText("Current Banner TH")).not.toBeInTheDocument();
+  });
+
+  it("does not preview banners while creating a new quest (BUG 4)", async () => {
+    renderQuestTable("create");
+
+    await screen.findByLabelText("Banner EN");
+    expect(screen.queryByAltText("Current Banner EN")).not.toBeInTheDocument();
+  });
+
+  it("shows stored versus effective legacy tasks with provenance instead of false Offers guidance", async () => {
+    const tasklessLegacyQuest = {
+      ...quest,
+      tasks: [],
+      reward_model: "legacy_v1" as const,
+    };
+    questQueries.fetchAdminQuests.mockResolvedValue([tasklessLegacyQuest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue({
+      ...effectiveCatalogFor(tasklessLegacyQuest, {
+        can_edit_campaign_economics: false,
+        can_edit_task_economics: false,
+        can_edit_rewards: false,
+        can_edit_presentation: true,
+        can_create_revision: true,
+        freeze_reason: "QUEST_HAS_EFFECTS",
+      }),
+      catalog_source: "legacy_compatibility",
+      stored_task_count: 0,
+      effective_task_count: 2,
+      tasks: [
+        {
+          editable_fields: [],
+          offer: { id: offer._id, name: "Klook Travel" },
+          points: 50,
+          sort_order: 0,
+          source: "legacy_offer_fallback",
+          task_key: "legacy:offer:offer-1",
+          task_kind: "brand_purchase",
+          target: { kind: "purchase", required_purchases: 1 },
+          wording_en: "Shop at Klook Travel",
+          wording_th: "",
+        },
+        {
+          editable_fields: [],
+          points: 50,
+          sort_order: 1,
+          source: "legacy_system_rule",
+          task_key: "legacy:points-threshold:300",
+          task_kind: "points_threshold_bonus",
+          target: {
+            kind: "quest_points_threshold",
+            threshold_points: 300,
+          },
+          wording_en: "Reach 300 quest points",
+          wording_th: "สะสมคะแนนเควสต์ให้ครบ 300 คะแนน",
+        },
+      ],
+    });
+    renderQuestTable();
+
+    expect(await screen.findByText("Stored: 0")).toBeVisible();
+    expect(screen.getByText("Effective: 2")).toBeVisible();
+    expect(screen.getAllByTestId("effective-quest-task")).toHaveLength(2);
+    expect(screen.getByText("Legacy Offer fallback")).toBeVisible();
+    expect(screen.getByText("Legacy system rule")).toBeVisible();
+    expect(screen.getByText("Reach 300 quest points")).toBeVisible();
+    expect(
+      screen.queryByText(
+        /brand tasks are managed per-offer in the Offers module/i,
+      ),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/are not managed in the Offers module/i),
+    ).toBeVisible();
+
+    await userEvent.click(screen.getByRole("button", { name: "Preview" }));
+    const previewHeading = screen.getByRole("heading", {
+      name: "Customer Quest task preview",
+    });
+    expect(previewHeading).toBeVisible();
+    const preview = within(previewHeading.parentElement!);
+    expect(preview.getByText("Shop at Klook Travel")).toBeVisible();
+    expect(preview.getByText("Reach 300 quest points")).toBeVisible();
+  });
+});
+
+describe("banner-only save", () => {
+  afterEach(() => {
+    cleanup();
+    vi.clearAllMocks();
+  });
+
+  beforeEach(() => {
+    permissions.role = "super_admin";
+    questQueries.fetchAdminQuests.mockResolvedValue([quest]);
+    questQueries.fetchQuestManagementCapabilities.mockResolvedValue({
+      revision_workflow_enabled: false,
+      direct_create_enabled: true,
+    });
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(quest),
+    );
+    questQueries.fetchQuestTaskDeeplinkSummary.mockResolvedValue({ data: [] });
+    questQueries.fetchQuestTaskInsights.mockResolvedValue({ data: [] });
+    questQueries.fetchQuestLeaderboard.mockResolvedValue({ data: [] });
+    offersQueries.fetchOffersList.mockResolvedValue({ data: [offer] });
+    membershipApi.getMembershipTiers.mockResolvedValue({ data: [] });
+  });
+
+  it("stays disabled until a slot holds a newly picked image", async () => {
+    renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    const button = await screen.findByRole("button", {
+      name: "Save banners only",
+    });
+    expect(button).toBeDisabled();
+
+    await userEvent.setup().upload(
+      screen.getByLabelText("Banner EN"),
+      new File(["x"], "hero.png", { type: "image/png" }),
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Save banners only" }),
+    ).toBeEnabled();
+  });
+
+  // The reason this submit exists. An operator who typed into the schedule or
+  // links but pressed "Save banners only" must not have those edits committed
+  // — `questPatch` $sets them on every campaign write, so the request has to
+  // carry the SAVED values.
+  it("posts the saved schedule and links, not the operator's unsaved edits", async () => {
+    const user = userEvent.setup();
+    questQueries.saveQuestCampaign.mockResolvedValue({
+      ...quest,
+      campaign_revision: 1,
+    });
+    renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    fireEvent.change(screen.getByLabelText("Facebook page"), {
+      target: { value: "https://facebook.example/UNSAVED" },
+    });
+    await user.upload(
+      screen.getByLabelText("Banner EN"),
+      new File(["x"], "hero.png", { type: "image/png" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Save banners only" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.saveQuestCampaign).toHaveBeenCalledTimes(1),
+    );
+    const form = questQueries.saveQuestCampaign.mock.calls[0][0] as FormData;
+    expect(form.get("facebook_page")).toBe("https://facebook.example/page");
+    expect(form.get("_id")).toBe("quest-1");
+    expect(form.get("campaign_revision")).toBe("0");
+    expect((form.get("banner_en") as File).name).toBe("hero.png");
+  });
+
+  it("leaves tasks and rewards untouched", async () => {
+    const user = userEvent.setup();
+    questQueries.saveQuestCampaign.mockResolvedValue({
+      ...quest,
+      campaign_revision: 1,
+    });
+    renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    await user.upload(
+      screen.getByLabelText("Banner EN"),
+      new File(["x"], "hero.png", { type: "image/png" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Save banners only" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.saveQuestCampaign).toHaveBeenCalledTimes(1),
+    );
+    expect(questQueries.saveQuestTasks).not.toHaveBeenCalled();
+    expect(questQueries.saveQuestRewards).not.toHaveBeenCalled();
+  });
+
+  it("is absent while creating, where there is no quest to patch", () => {
+    renderQuestTable("create");
+
+    expect(
+      screen.queryByRole("button", { name: "Save banners only" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("clears the pending files once the save has consumed them", async () => {
+    const user = userEvent.setup();
+    questQueries.saveQuestCampaign.mockResolvedValue({
+      ...quest,
+      campaign_revision: 1,
+    });
+    renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    await user.upload(
+      screen.getByLabelText("Banner EN"),
+      new File(["x"], "hero.png", { type: "image/png" }),
+    );
+    expect(screen.getByRole("button", { name: "Save banners only" }))
+      .toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Save banners only" }));
+
+    // Still selected, the same file would upload again on the next save, and
+    // the slot would keep claiming it is about to be replaced.
+    await waitFor(() =>
+      expect(
+        screen.getByRole("button", { name: "Save banners only" }),
+      ).toBeDisabled(),
+    );
+    expect(screen.queryByText("Replacing on save")).not.toBeInTheDocument();
+  });
+
+  /*
+   * A banner-only save moves campaign_revision on the server. `saveAllMutation`
+   * prefers `committedCampaignRef` over the query cache when resolving the
+   * expected revision, and that ref only clears on a fully successful save — so
+   * after a partial failure it holds a revision the banner save has already
+   * superseded, and the next full save would CAS against a stale number.
+   */
+  it("does not leave a stale expected revision for the next full save", async () => {
+    const user = userEvent.setup();
+    // Model the CAS the way the server does: every campaign write advances the
+    // revision, and a read returns the current one. A mock that replayed fixed
+    // revisions would hide exactly the staleness under test.
+    let stored: ResponseQuestDate = { ...quest };
+    questQueries.fetchAdminQuests.mockImplementation(async () => [stored]);
+    questQueries.saveQuestCampaign.mockImplementation(async () => {
+      stored = {
+        ...stored,
+        campaign_revision: Number(stored.campaign_revision ?? 0) + 1,
+      };
+      return stored;
+    });
+    questQueries.saveQuestTasks.mockImplementation(async () => stored);
+    questQueries.saveQuestRewards
+      .mockRejectedValueOnce(new Error("reward save failed"))
+      .mockImplementation(async () => stored);
+    renderQuestTable();
+    await waitForEffectiveCatalog();
+
+    // 1. A full save whose campaign stage commits and whose reward stage fails.
+    fireEvent.change(screen.getByLabelText("Facebook page"), {
+      target: { value: "https://facebook.example/one" },
+    });
+    await user.click(
+      await screen.findByRole("button", { name: "Save quest changes" }),
+    );
+    await screen.findByText("reward save failed");
+
+    // 2. A banner-only save, which advances the revision again.
+    await user.upload(
+      screen.getByLabelText("Banner EN"),
+      new File(["x"], "hero.png", { type: "image/png" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save banners only" }));
+    await waitFor(() =>
+      expect(questQueries.saveQuestCampaign).toHaveBeenCalledTimes(2),
+    );
+
+    // 3. The next full save must expect what the banner save produced.
+    fireEvent.change(screen.getByLabelText("Facebook page"), {
+      target: { value: "https://facebook.example/two" },
+    });
+    await user.click(
+      await screen.findByRole("button", { name: "Save quest changes" }),
+    );
+    await waitFor(() =>
+      expect(questQueries.saveQuestCampaign).toHaveBeenCalledTimes(3),
+    );
+
+    const third = questQueries.saveQuestCampaign.mock.calls[2][0] as FormData;
+    expect(third.get("campaign_revision")).toBe("2");
   });
 });

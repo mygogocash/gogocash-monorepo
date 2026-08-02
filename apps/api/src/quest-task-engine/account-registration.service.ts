@@ -1,0 +1,599 @@
+import { createHash } from 'node:crypto';
+
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
+import { InjectConnection, InjectModel } from '@nestjs/mongoose';
+import {
+  ClientSession,
+  Connection,
+  isValidObjectId,
+  Model,
+  Types,
+} from 'mongoose';
+import { Point } from 'src/point/schemas/point.schema';
+import { assertSamePointLedgerEffect } from 'src/point/point-ledger-idempotency';
+import { User, UserDocument } from 'src/user/schemas/user.schema';
+import { toIso2Server } from 'src/utils/country';
+import { TermsAcceptance } from 'src/legal-documents/schemas/terms-acceptance.schema';
+
+import {
+  assertRegistrationSourceEnabled,
+  RegistrationSource,
+} from './registration-source.manifest';
+import { refereeQualifiesForReferralBonus } from './referral-bonus-eligibility';
+import {
+  QuestAccountTransition,
+  QuestAccountTransitionDocument,
+} from './schemas/quest-account-transition.schema';
+import {
+  QuestOutbox,
+  QuestOutboxDocument,
+} from './schemas/quest-outbox.schema';
+import { QuestTaskTransactionService } from './quest-task-transaction.service';
+import { QuestRevisionFenceService } from './quest-revision-fence.service';
+
+export type VerifiedRegistrationInput = {
+  source: string;
+  user: Record<string, unknown> & { id_firebase: string };
+  referral_id?: string;
+  occurred_at?: Date;
+};
+
+export type VerifiedRegistrationResult = {
+  user: UserDocument | Record<string, unknown>;
+  created: boolean;
+  source_event_id?: string;
+  referral_reconciliation_required?: boolean;
+};
+
+class BaseReferralWriteError extends Error {
+  constructor(readonly cause: unknown) {
+    super('Base referral write failed inside registration transaction.');
+  }
+}
+
+function stableValue(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === 'object' && !(value instanceof Date)) {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, child]) => [key, stableValue(child)]),
+    );
+  }
+  return value instanceof Date ? value.toISOString() : value;
+}
+
+function payloadHash(value: unknown): string {
+  return createHash('sha256')
+    .update(JSON.stringify(stableValue(value)))
+    .digest('hex');
+}
+
+function canonicalizeRegistrationUser<T extends Record<string, unknown>>(
+  user: T,
+): T {
+  if (typeof user.country !== 'string') return user;
+  return { ...user, country: toIso2Server(user.country) } as T;
+}
+
+@Injectable()
+export class AccountRegistrationService {
+  constructor(
+    @InjectConnection() private readonly connection: Connection,
+    @InjectModel(User.name) private readonly userModel: Model<User>,
+    @InjectModel(Point.name) private readonly pointModel: Model<Point>,
+    @InjectModel(QuestAccountTransition.name)
+    private readonly accountTransitionModel: Model<QuestAccountTransitionDocument>,
+    @InjectModel(QuestOutbox.name)
+    private readonly outboxModel: Model<QuestOutboxDocument>,
+    @InjectModel(TermsAcceptance.name)
+    private readonly termsAcceptanceModel: Model<TermsAcceptance>,
+    private readonly transactions: QuestTaskTransactionService,
+    private readonly revisionFence: QuestRevisionFenceService,
+  ) {}
+
+  async registerVerified(
+    input: VerifiedRegistrationInput,
+  ): Promise<VerifiedRegistrationResult> {
+    this.assertRegistrationTermsEvidence(input.user);
+    const source = assertRegistrationSourceEnabled(input.source).source;
+    const canonicalInput: VerifiedRegistrationInput = {
+      ...input,
+      user: canonicalizeRegistrationUser(input.user),
+    };
+    if (!canonicalInput.user.id_firebase?.trim()) {
+      throw new BadRequestException(
+        'Verified registration identity is missing.',
+      );
+    }
+
+    if (!(await this.transactions.durableJournalRequired())) {
+      return this.registerLegacyCompatible(canonicalInput, source);
+    }
+
+    // Deliberately before startSession and every source mutation. After the
+    // rollout fence exists, flag-off stops evaluation but never source-fact
+    // journaling. An unprepared standalone Mongo retains legacy auth only.
+    await this.transactions.assertReady();
+    const preparedInput: VerifiedRegistrationInput = {
+      ...canonicalInput,
+      user: {
+        ...canonicalInput.user,
+        _id:
+          canonicalInput.user._id instanceof Types.ObjectId
+            ? canonicalInput.user._id
+            : new Types.ObjectId(),
+      },
+    };
+    try {
+      return await this.registerTaskV2Transaction(preparedInput, source, true);
+    } catch (error) {
+      if (!(error instanceof BaseReferralWriteError)) throw error;
+      if (error.cause instanceof ConflictException) throw error.cause;
+      // Preserve historical signup availability. The first transaction was
+      // aborted, so retry the same deterministic user/transition identity and
+      // mark the missing base effect for reconciliation rather than creating a
+      // shadow account or emitting a best-effort event.
+      return this.registerTaskV2Transaction(preparedInput, source, false);
+    }
+  }
+
+  private async registerTaskV2Transaction(
+    input: VerifiedRegistrationInput,
+    source: RegistrationSource,
+    writeBaseReferral: boolean,
+  ): Promise<VerifiedRegistrationResult> {
+    const session = await this.connection.startSession();
+    let result: VerifiedRegistrationResult | undefined;
+    try {
+      await session.withTransaction(async () => {
+        const existing = await this.userModel.findOne(
+          { id_firebase: input.user.id_firebase },
+          null,
+          { session },
+        );
+        if (existing) {
+          await this.recordRegistrationTermsAcceptance(
+            existing._id,
+            existing.toObject() as unknown as Record<string, unknown>,
+            session,
+          );
+          result = { user: existing, created: false };
+          return;
+        }
+
+        const userId = input.user._id as Types.ObjectId;
+        const referrerId = await this.resolveEligibleReferral(
+          input.referral_id,
+          userId,
+          session,
+        );
+        const userDocument = {
+          ...input.user,
+          _id: userId,
+          ...(referrerId
+            ? { referred_by: referrerId.toHexString() }
+            : { referred_by: undefined }),
+        };
+        const [user] = await this.userModel.create([userDocument], { session });
+        await this.recordRegistrationTermsAcceptance(
+          userId,
+          input.user,
+          session,
+        );
+
+        let referralReconciliationRequired = false;
+        // #1060 Phase 5. Wallet-only signups (MiniPay SIWE, live on main) reach
+        // this path with no verified phone claim. We keep the transition and
+        // outbox so downstream analytics still see the account, but defer the
+        // flat 50-point base referral row until the referee proves a Firebase
+        // phone — the outbox marker below (`base_referral_reconciliation_required`)
+        // is exactly the retry lane the reconciler drains. Check `input.user`
+        // (the caller's intent, and the exact source of `userDocument`) rather
+        // than the post-create doc, so the gate can't be spoofed by projection.
+        const refereeQualifiesForBonus = refereeQualifiesForReferralBonus(
+          input.user as { verified_phone_e164?: string | null },
+        );
+        if (referrerId && writeBaseReferral && refereeQualifiesForBonus) {
+          const baseKey = `referral:base:v1:referrer:${referrerId.toHexString()}:referee:${userId.toHexString()}`;
+          const expected = {
+            user_id: referrerId,
+            referral_id: userId,
+            conversion_id: 0,
+            point: 50,
+            type: 'add',
+            action: 'referral',
+            idempotency_key: baseKey,
+          };
+          try {
+            await this.pointModel.updateOne(
+              { idempotency_key: baseKey },
+              { $setOnInsert: expected },
+              { upsert: true, session },
+            );
+            const winner = await this.pointModel.findOne(
+              { idempotency_key: baseKey },
+              null,
+              { session },
+            );
+            if (!winner) {
+              throw new Error('Base referral write produced no ledger row.');
+            }
+            assertSamePointLedgerEffect(winner, expected);
+          } catch (error) {
+            throw new BaseReferralWriteError(error);
+          }
+        } else if (referrerId) {
+          // Either the base write already failed once (writeBaseReferral=false
+          // on the retry pass) or the referee has not verified a phone yet.
+          // Either way, keep the outbox marker so the reconciler can settle
+          // the row once the preconditions are met.
+          referralReconciliationRequired = true;
+        }
+
+        const occurredAt = input.occurred_at ?? new Date();
+        await this.revisionFence.freezeMatchingInSession(occurredAt, session);
+        const sourceEventId = `account:${userId.toHexString()}:created:v1`;
+        const transition = {
+          transition_id: sourceEventId,
+          user_id: userId,
+          version: 1,
+          registration_source: source,
+          ...(referrerId ? { referrer_id: referrerId } : {}),
+          occurred_at: occurredAt,
+          payload_hash: payloadHash({
+            user_id: userId.toHexString(),
+            source,
+            referrer_id: referrerId?.toHexString() ?? null,
+          }),
+        };
+        await this.accountTransitionModel.create([transition], { session });
+        await this.outboxModel.create(
+          [
+            {
+              source_type: 'account_registration',
+              source_event_id: sourceEventId,
+              aggregate_id: userId.toHexString(),
+              event_type: 'account_created',
+              transition_version: 1,
+              occurred_at: occurredAt,
+              payload: {
+                user_id: userId.toHexString(),
+                registration_source: source,
+                referrer_id: referrerId?.toHexString() ?? null,
+                base_referral_reconciliation_required:
+                  referralReconciliationRequired,
+              },
+              status: 'pending',
+              attempts: 0,
+              available_at: occurredAt,
+            },
+          ],
+          { session },
+        );
+        result = {
+          user,
+          created: true,
+          source_event_id: sourceEventId,
+          ...(referralReconciliationRequired
+            ? { referral_reconciliation_required: true }
+            : {}),
+        };
+      });
+    } finally {
+      await session.endSession();
+    }
+
+    if (!result) {
+      throw new Error('Registration transaction completed without an outcome.');
+    }
+    return result;
+  }
+
+  private async resolveEligibleReferral(
+    referralId: string | undefined,
+    userId: Types.ObjectId,
+    session?: ClientSession,
+  ): Promise<Types.ObjectId | undefined> {
+    if (!referralId || referralId === 'undefined' || referralId === 'null') {
+      return undefined;
+    }
+    if (!isValidObjectId(referralId)) return undefined;
+    const referrerId = new Types.ObjectId(referralId);
+    if (referrerId.equals(userId)) return undefined;
+    const referrer = await this.userModel.findOne({ _id: referrerId }, null, {
+      session,
+    });
+    return referrer ? referrerId : undefined;
+  }
+
+  private async registerLegacyCompatible(
+    input: VerifiedRegistrationInput,
+    _source: RegistrationSource,
+  ): Promise<VerifiedRegistrationResult> {
+    const session = await this.connection.startSession();
+    let result: VerifiedRegistrationResult | undefined;
+    let referralEffect:
+      | {
+          baseKey: string;
+          referrerId: Types.ObjectId;
+          userId: Types.ObjectId;
+        }
+      | undefined;
+    try {
+      await session.withTransaction(async () => {
+        const existing = await this.userModel.findOne(
+          { id_firebase: input.user.id_firebase },
+          null,
+          { session },
+        );
+        if (existing) {
+          await this.recordRegistrationTermsAcceptance(
+            new Types.ObjectId(String(existing._id)),
+            typeof (existing as any).toObject === 'function'
+              ? (existing as any).toObject()
+              : (existing as unknown as Record<string, unknown>),
+            session,
+          );
+          result = { user: existing, created: false };
+          return;
+        }
+
+        const requestedId =
+          input.user._id instanceof Types.ObjectId
+            ? input.user._id
+            : new Types.ObjectId();
+        const referrerId = await this.resolveEligibleReferral(
+          input.referral_id,
+          requestedId,
+          session,
+        );
+        const user = await this.userModel.findOneAndUpdate(
+          { id_firebase: input.user.id_firebase },
+          {
+            ...input.user,
+            _id: requestedId,
+            ...(referrerId ? { referred_by: referrerId.toHexString() } : {}),
+          },
+          { upsert: true, returnDocument: 'after', session },
+        );
+        if (!user?._id) {
+          throw new Error('Registration user upsert produced no account.');
+        }
+        await this.recordRegistrationTermsAcceptance(
+          new Types.ObjectId(String(user._id)),
+          input.user,
+          session,
+        );
+        if (
+          referrerId &&
+          (refereeQualifiesForReferralBonus(
+            input.user as { verified_phone_e164?: string | null },
+          ) ||
+            refereeQualifiesForReferralBonus(
+              user as unknown as { verified_phone_e164?: string | null },
+            ))
+        ) {
+          const baseKey = `referral:base:v1:referrer:${referrerId.toHexString()}:referee:${String(user._id)}`;
+          referralEffect = {
+            baseKey,
+            referrerId,
+            userId: new Types.ObjectId(String(user._id)),
+          };
+        }
+        result = { user: user as UserDocument, created: true };
+      });
+    } catch (error) {
+      if (!this.isTransactionUnsupportedTopology(error)) throw error;
+      return await this.registerLegacyCompensating(input);
+    } finally {
+      await session.endSession();
+    }
+    if (!result) {
+      throw new Error('Registration transaction completed without an outcome.');
+    }
+    if (referralEffect) {
+      try {
+        await this.pointModel.updateOne(
+          { idempotency_key: referralEffect.baseKey },
+          {
+            $setOnInsert: {
+              user_id: referralEffect.referrerId,
+              referral_id: referralEffect.userId,
+              conversion_id: 0,
+              point: 50,
+              type: 'add',
+              action: 'referral',
+              idempotency_key: referralEffect.baseKey,
+            },
+          },
+          { upsert: true },
+        );
+      } catch {
+        // Compatibility while task-v2 is off: referral settlement remains
+        // best effort after the atomic user + Terms evidence commit.
+      }
+    }
+    return result;
+  }
+
+  private async registerLegacyCompensating(
+    input: VerifiedRegistrationInput,
+  ): Promise<VerifiedRegistrationResult> {
+    const existing = await this.userModel.findOne({
+      id_firebase: input.user.id_firebase,
+    });
+    if (existing) {
+      await this.recordRegistrationTermsAcceptance(
+        new Types.ObjectId(String(existing._id)),
+        typeof (existing as any).toObject === 'function'
+          ? (existing as any).toObject()
+          : (existing as unknown as Record<string, unknown>),
+      );
+      return { user: existing, created: false };
+    }
+
+    const requestedId =
+      input.user._id instanceof Types.ObjectId
+        ? input.user._id
+        : new Types.ObjectId();
+    const referrerId = await this.resolveEligibleReferral(
+      input.referral_id,
+      requestedId,
+    );
+    await this.recordRegistrationTermsAcceptance(requestedId, input.user);
+    const userDocument = {
+      ...input.user,
+      _id: requestedId,
+      ...(referrerId ? { referred_by: referrerId.toHexString() } : {}),
+    };
+
+    let user: UserDocument | Record<string, unknown>;
+    try {
+      const created = await this.userModel.create([userDocument]);
+      if (!created[0]) {
+        throw new Error('Registration user create produced no account.');
+      }
+      user = created[0];
+    } catch (error: any) {
+      // An acknowledged error can still follow a committed server write. Never
+      // delete its acceptance evidence until exact ownership is disproved.
+      const committed = await this.userModel.findOne({ _id: requestedId });
+      if (committed) {
+        user = committed;
+      } else {
+        await this.deleteOwnedRegistrationAcceptance(requestedId, input.user);
+        if (error?.code !== 11000) throw error;
+        const winner = await this.userModel.findOne({
+          id_firebase: input.user.id_firebase,
+        });
+        if (!winner) throw error;
+        await this.recordRegistrationTermsAcceptance(
+          new Types.ObjectId(String(winner._id)),
+          typeof (winner as any).toObject === 'function'
+            ? (winner as any).toObject()
+            : (winner as unknown as Record<string, unknown>),
+        );
+        return { user: winner, created: false };
+      }
+    }
+
+    await this.applyLegacyReferralBestEffort(input, referrerId, user);
+    return { user, created: true };
+  }
+
+  private isTransactionUnsupportedTopology(error: unknown): boolean {
+    const candidate = error as {
+      code?: number;
+      codeName?: string;
+      message?: string;
+    };
+    return (
+      candidate?.code === 20 &&
+      candidate?.codeName === 'IllegalOperation' &&
+      /transaction(?: numbers are only allowed|s unsupported)/i.test(
+        candidate?.message ?? '',
+      )
+    );
+  }
+
+  private async deleteOwnedRegistrationAcceptance(
+    userId: Types.ObjectId,
+    user: Record<string, unknown>,
+  ): Promise<void> {
+    await this.termsAcceptanceModel.deleteOne({
+      user_id: userId,
+      version: user.terms_version_accepted,
+      content_sha256: user.terms_content_sha256_accepted,
+      source: 'registration',
+    });
+  }
+
+  private async applyLegacyReferralBestEffort(
+    input: VerifiedRegistrationInput,
+    referrerId: Types.ObjectId | undefined,
+    user: UserDocument | Record<string, unknown>,
+  ): Promise<void> {
+    if (
+      !referrerId ||
+      !('_id' in user) ||
+      !(
+        refereeQualifiesForReferralBonus(
+          input.user as { verified_phone_e164?: string | null },
+        ) ||
+        refereeQualifiesForReferralBonus(
+          user as unknown as { verified_phone_e164?: string | null },
+        )
+      )
+    ) {
+      return;
+    }
+    const userId = new Types.ObjectId(String(user._id));
+    const baseKey = `referral:base:v1:referrer:${referrerId.toHexString()}:referee:${userId.toHexString()}`;
+    try {
+      await this.pointModel.updateOne(
+        { idempotency_key: baseKey },
+        {
+          $setOnInsert: {
+            user_id: referrerId,
+            referral_id: userId,
+            conversion_id: 0,
+            point: 50,
+            type: 'add',
+            action: 'referral',
+            idempotency_key: baseKey,
+          },
+        },
+        { upsert: true },
+      );
+    } catch {
+      // Standalone compatibility keeps referral settlement best effort.
+    }
+  }
+
+  private async recordRegistrationTermsAcceptance(
+    userId: Types.ObjectId,
+    user: Record<string, unknown>,
+    session?: ClientSession,
+  ): Promise<void> {
+    const version = user.terms_version_accepted;
+    const contentSha256 = user.terms_content_sha256_accepted;
+    const acceptedAt = user.terms_accepted_at;
+    if (
+      typeof version !== 'string' ||
+      typeof contentSha256 !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(contentSha256) ||
+      !(acceptedAt instanceof Date) ||
+      Number.isNaN(acceptedAt.getTime())
+    ) {
+      throw new BadRequestException(
+        'Registration Terms acceptance evidence is missing or invalid.',
+      );
+    }
+    await this.termsAcceptanceModel.updateOne(
+      { user_id: userId, version, content_sha256: contentSha256 },
+      { $setOnInsert: { accepted_at: acceptedAt, source: 'registration' } },
+      { upsert: true, ...(session ? { session } : {}) },
+    );
+  }
+
+  private assertRegistrationTermsEvidence(user: Record<string, unknown>): void {
+    const acceptedAt = user.terms_accepted_at;
+    if (
+      typeof user.terms_version_accepted !== 'string' ||
+      !/^\d+\.\d+(?:\.\d+)?$/.test(user.terms_version_accepted) ||
+      typeof user.terms_content_sha256_accepted !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(user.terms_content_sha256_accepted) ||
+      !(acceptedAt instanceof Date) ||
+      Number.isNaN(acceptedAt.getTime())
+    ) {
+      throw new BadRequestException(
+        'Registration Terms acceptance evidence is missing or invalid.',
+      );
+    }
+  }
+}

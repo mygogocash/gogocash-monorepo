@@ -66,7 +66,10 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
       setCustomReason("");
       void qc.invalidateQueries({ queryKey: ["admin", "credit"] });
     },
-    onError: () => toast.error("Override failed"),
+    onError: () =>
+      toast.error(
+        "Couldn't save the score override. Please try again, or contact an administrator if it continues.",
+      ),
   });
 
   const submitOverride = () => {
@@ -141,7 +144,15 @@ export default function UserScoringPanel({ userId }: { userId: string }) {
                   tickFormatter={(d) => formatMonthYear(d)}
                 />
                 <YAxis tick={{ fontSize: 10 }} />
-                <Tooltip labelFormatter={(d) => formatMonthYear(d)} />
+                <Tooltip
+                  labelFormatter={(d) =>
+                    formatMonthYear(
+                      typeof d === "string" || typeof d === "number" || d instanceof Date
+                        ? d
+                        : undefined,
+                    )
+                  }
+                />
                 <Line
                   type="monotone"
                   dataKey="score"

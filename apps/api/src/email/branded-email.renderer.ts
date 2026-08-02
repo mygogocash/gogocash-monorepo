@@ -1,0 +1,113 @@
+import { createElement } from 'react';
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { renderEmailHtml } from './templates/render';
+import {
+  PdpaExportEmail,
+  type PdpaExportVariant,
+} from './templates/pdpa-export-email';
+import { BetaInviteEmail } from './templates/beta-invite-email';
+import {
+  AdminInviteEmail,
+  AdminPasswordResetEmail,
+} from './templates/admin-emails';
+import {
+  NotificationEmail,
+  type NotificationCategoryTag,
+} from './templates/notification-email';
+import { OpsAlertEmail } from './templates/ops-alert-email';
+import { OtpEmail, LoginOtpEmail } from './templates/otp-emails';
+import type { EmailLocale } from './theme';
+
+/**
+ * Renders branded transactional emails to email-safe HTML. Injectable so the
+ * env-configured logo URL is supplied once here, keeping template components
+ * pure and env-free. One method per email type; all return `Promise<string>`.
+ * Uses `createElement` (not JSX) so this stays a plain `.ts` provider.
+ */
+@Injectable()
+export class BrandedEmailRenderer {
+  constructor(private readonly config: ConfigService) {}
+
+  private get logoUrl(): string {
+    return this.config.get<string>('env.EMAIL_LOGO_URL') ?? '';
+  }
+
+  /** PDPA data-export email (attachment or signed-link variant, EN/TH). */
+  renderPdpaExport(opts: {
+    locale: EmailLocale;
+    variant: PdpaExportVariant;
+    url?: string;
+  }): Promise<string> {
+    return renderEmailHtml(
+      createElement(PdpaExportEmail, { logoUrl: this.logoUrl, ...opts }),
+    );
+  }
+
+  /** Closed-beta invite email (invite-only Google Play closed test, EN/TH). */
+  renderBetaInvite(opts: {
+    locale: EmailLocale;
+    url: string;
+    userId: string;
+    appVersion: string;
+  }): Promise<string> {
+    return renderEmailHtml(
+      createElement(BetaInviteEmail, { logoUrl: this.logoUrl, ...opts }),
+    );
+  }
+
+  /** Admin invitation email (graphite admin variant). */
+  renderAdminInvite(role: string, url: string): Promise<string> {
+    return renderEmailHtml(
+      createElement(AdminInviteEmail, { logoUrl: this.logoUrl, role, url }),
+    );
+  }
+
+  /** Admin password-reset email (graphite admin variant). */
+  renderAdminReset(url: string): Promise<string> {
+    return renderEmailHtml(
+      createElement(AdminPasswordResetEmail, { logoUrl: this.logoUrl, url }),
+    );
+  }
+
+  /** Transactional user notification (money / rewards / security). */
+  renderNotification(opts: {
+    subject: string;
+    lines: readonly string[];
+    category: NotificationCategoryTag;
+  }): Promise<string> {
+    return renderEmailHtml(
+      createElement(NotificationEmail, { logoUrl: this.logoUrl, ...opts }),
+    );
+  }
+
+  /**
+   * Internal operations alert (graphite admin variant, no member opt-out line).
+   * Kept distinct from `renderNotification` because that template hardcodes a
+   * "turn these off in Account settings" line that makes no sense in an email to
+   * an ops mailbox.
+   */
+  renderOpsAlert(opts: {
+    subject: string;
+    lines: readonly string[];
+    tag: string;
+  }): Promise<string> {
+    return renderEmailHtml(
+      createElement(OpsAlertEmail, { logoUrl: this.logoUrl, ...opts }),
+    );
+  }
+
+  /** Email-verification OTP (English). */
+  renderOtp(otp: string): Promise<string> {
+    return renderEmailHtml(
+      createElement(OtpEmail, { logoUrl: this.logoUrl, otp }),
+    );
+  }
+
+  /** Login OTP (Thai). */
+  renderLoginOtp(otp: string): Promise<string> {
+    return renderEmailHtml(
+      createElement(LoginOtpEmail, { logoUrl: this.logoUrl, otp }),
+    );
+  }
+}

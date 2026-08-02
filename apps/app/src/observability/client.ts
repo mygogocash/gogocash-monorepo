@@ -1,5 +1,9 @@
+import * as Application from "expo-application";
+import Constants from "expo-constants";
+import { Platform } from "react-native";
 import * as Sentry from "@sentry/react-native";
 
+import { getRegisteredAnalyticsAdapter } from "@mobile/analytics/adapters";
 import { getMobileEnv } from "@mobile/config/env";
 
 let sentryStarted = false;
@@ -22,6 +26,7 @@ export function getObservabilityConfig() {
   return {
     posthogHost: env.posthogHost,
     posthogKey: env.posthogKey,
+    gaMeasurementId: env.gaMeasurementId,
     sentryDsn: env.sentryDsn,
     appEnv: env.appEnv,
   };
@@ -31,10 +36,18 @@ export function initObservability() {
   const env = getObservabilityConfig();
 
   if (!sentryStarted && env.sentryDsn) {
+    const nativeVersion =
+      Application.nativeApplicationVersion ||
+      Constants.expoConfig?.version ||
+      "unknown";
+    const nativeBuild = Application.nativeBuildVersion || undefined;
     Sentry.init({
       beforeSend: redactTelemetryEvent,
       dsn: env.sentryDsn,
       environment: env.appEnv,
+      release: `${Application.applicationId || "co.gogocash.app"}@${nativeVersion}`,
+      ...(nativeBuild ? { dist: nativeBuild } : {}),
+      sendDefaultPii: false,
     });
     sentryStarted = true;
   }
@@ -50,14 +63,77 @@ export function captureHandledException(
   context?: Record<string, unknown>,
 ): void {
   if (error instanceof Error) {
-    Sentry.captureException(error, { extra: context });
+    const sentryEventId = Sentry.captureException(error, { extra: context });
+    emitExceptionTelemetry(error, sentryEventId, context);
     return;
   }
 
-  Sentry.captureMessage(String(error), { extra: context, level: "error" });
+  const sentryEventId = Sentry.captureMessage(String(error), {
+    extra: context,
+    level: "error",
+  });
+  emitExceptionTelemetry(new Error(String(error)), sentryEventId, context);
 }
 
-export function redactTelemetryEvent(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
+/**
+ * PostHog Error Tracking via the PH adapter's SDK captureException.
+ * Sentry remains authoritative for native crashes / API stacks.
+ */
+function emitExceptionTelemetry(
+  error: Error,
+  sentryEventId: string | undefined,
+  context?: Record<string, unknown>,
+): void {
+  try {
+    const routeGroup =
+      typeof context?.route_group === "string"
+        ? context.route_group
+        : typeof context?.page_type === "string"
+          ? context.page_type
+          : typeof context?.pageType === "string"
+            ? context.pageType
+            : typeof context?.surface === "string"
+              ? context.surface
+              : undefined;
+
+    const release =
+      Application.nativeApplicationVersion ||
+      Constants.expoConfig?.version ||
+      "1.0.0";
+    const platform =
+      Platform.OS === "web" ? "web" : Platform.OS === "ios" ? "ios" : "android";
+
+    // Forward the caller's context so the PH Error Tracking side actually has
+    // the properties the call sites attach (e.g. affiliate mint fallback's
+    // status/offerId/merchantId and its $exception_fingerprint grouping key).
+    // Previously only the fixed allow-list below was forwarded, so `status` was
+    // null on every event and per-reason grouping never reached PostHog. Redact
+    // it the same way the Sentry path does so the zero-secret-leak contract
+    // holds; the derived fields below still win on key collision.
+    const forwardedContext =
+      context && typeof context === "object"
+        ? (redactTelemetryValue(context) as Record<string, unknown>)
+        : undefined;
+
+    const phAdapter = getRegisteredAnalyticsAdapter("PH");
+    phAdapter?.captureException?.(error, {
+      ...forwardedContext,
+      release,
+      platform,
+      severity: "error",
+      ...(routeGroup ? { route_group: routeGroup } : {}),
+      ...(typeof sentryEventId === "string" && sentryEventId.length > 0
+        ? { sentry_event_id: sentryEventId }
+        : {}),
+    });
+  } catch {
+    // Telemetry must never break the Sentry path.
+  }
+}
+
+export function redactTelemetryEvent(
+  event: Sentry.ErrorEvent,
+): Sentry.ErrorEvent {
   return redactTelemetryValue(event) as Sentry.ErrorEvent;
 }
 
@@ -75,7 +151,7 @@ function redactTelemetryValue(value: unknown, key = ""): unknown {
       Object.entries(value).map(([entryKey, entryValue]) => [
         entryKey,
         redactTelemetryValue(entryValue, entryKey),
-      ])
+      ]),
     );
   }
 
@@ -89,12 +165,17 @@ function redactTelemetryValue(value: unknown, key = ""): unknown {
 function isSensitiveTelemetryKey(key: string): boolean {
   const normalizedKey = key.toLowerCase();
 
-  return sensitiveTelemetryKeys.some((sensitiveKey) => normalizedKey.includes(sensitiveKey));
+  return sensitiveTelemetryKeys.some((sensitiveKey) =>
+    normalizedKey.includes(sensitiveKey),
+  );
 }
 
 function redactTelemetryString(value: string): string {
   return value
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gi, "Bearer [Filtered]")
-    .replace(/\b(?:access_token|token)=[^&\s]+/gi, (match) => `${match.split("=")[0]}=[Filtered]`)
+    .replace(
+      /\b(?:access_token|token)=[^&\s]+/gi,
+      (match) => `${match.split("=")[0]}=[Filtered]`,
+    )
     .replace(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi, "[Filtered]");
 }

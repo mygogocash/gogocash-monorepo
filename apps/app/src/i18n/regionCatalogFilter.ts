@@ -47,6 +47,13 @@ export function offerMatchesRegion(
   const normalizedRegion = regionCode.trim().toUpperCase();
   const countryTokens = parseCountryTokens(countries);
 
+  // #728: a legacy "International" / "Global" country token means the offer is
+  // available in every market (parity with the API countryFilterRegex), so it
+  // must appear on any region's browse — e.g. Ninja Wifi (International) on TH.
+  if (countryTokens.some((token) => token === "international" || token === "global")) {
+    return true;
+  }
+
   if (normalizedRegion === "SEA") {
     return countryTokens.some((token) =>
       SOUTHEAST_ASIA_REGION_CODES.some((code) => countryTokenMatchesRegion(token, code)),

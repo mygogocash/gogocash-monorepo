@@ -1,3 +1,5 @@
+import type { ManualWithdrawCurrency } from "@gogocash/contracts";
+
 export interface ResGetConversionInWithdraw {
   status: string;
   message: string;
@@ -42,9 +44,30 @@ export interface ResDataWithdrawsListByUser {
   data: Data;
   fee: Fee;
   withdrawList: WithdrawList[];
+  /**
+   * The user's SAVED payout methods (from `withdrawMethodModel`), distinct from
+   * `withdrawList` (past withdraw requests). Support reads this to confirm a
+   * member's bank details — a member who saved a method but never completed a
+   * withdrawal has an empty `withdrawList` yet still has payout methods here.
+   * Optional: legacy API builds that predate the field omit it.
+   */
+  withdrawMethods?: WithdrawMethod[];
   allConversions: AllConversion[];
   user: User;
   withdrawSumByCurrency: ResWithdrawSumByStatus;
+}
+
+/** A saved payout destination (`GET /withdraw/methods-list` shape). */
+export interface WithdrawMethod {
+  _id: string;
+  /** Digits-only bank/PromptPay number or crypto address (never masked here). */
+  account_no: string | number;
+  account_name: string;
+  bank_name: string;
+  bank_code?: string;
+  is_default?: boolean;
+  method?: string;
+  address?: string;
 }
 export interface ResWithdrawSumByStatus {
   [key: string]: WithdrawSumByCurrency;
@@ -117,6 +140,11 @@ export interface WithdrawList {
   amount_total: number;
   amount_net: number;
   percent_fee: number;
+  /** Server-computed bank-transfer fee breakdown (optional on legacy rows). */
+  withdraw_fee_base?: number;
+  withdraw_fee_discount?: number;
+  withdraw_fee_final?: number;
+  coupon_code?: string;
   status: Status;
   method: string;
   tx_hash: string;
@@ -129,7 +157,7 @@ export interface WithdrawList {
    * Widened to `string` at the boundary as a defensive fallback if the API
    * returns an unexpected value — the UI validates at render time.
    */
-  currency: "THB" | "USDT" | "USDC" | (string & {});
+  currency: "THB" | ManualWithdrawCurrency | (string & {});
   mycashback_id: string[];
   createdAt: Date;
   updatedAt: Date;
@@ -238,4 +266,11 @@ export interface ResMCBDetail {
   availableUSD: number;
   availableTHB: number;
   conversionIdMyCashback: string[];
+  /**
+   * Present only when the subject of the page is a MyCashback account that no
+   * GoGoCash user is linked to (#810). The totals are zero in that case because
+   * nobody is authorised to withdraw that balance — render it as unclaimed, not
+   * as an available figure.
+   */
+  myCashbackAccountUnlinked?: true;
 }

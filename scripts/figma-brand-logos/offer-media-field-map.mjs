@@ -1,10 +1,13 @@
 /**
  * Maps Figma export categories to admin offer media fields (FormOffer "Logos & media").
  *
- * Admin UI labels:
- *   Logo        → logo_desktop + logo_mobile (square 1:1)
- *   Brand cover → logo_circle (shop page cover, 1200×410)
- *   Banner      → banner (+ banner_mobile) — not synced by this script
+ * Admin UI fields (apps/admin/src/components/offer/FormOffer.tsx):
+ *   Logo   (square 1:1, "shown on brand cards") → logo_desktop + logo_mobile
+ *   Banner (wide hero 1200×410, shop detail)    → banner + banner_mobile
+ *
+ * The square brand logo is the card source of truth (resolvePublicOfferLogo prefers
+ * non-Drive logo_desktop/logo_mobile). `logo_circle` is deprecated — saving a banner in
+ * admin nulls it — so the shop-page hero is written to `banner`, NOT `logo_circle`.
  */
 
 /** @typedef {'logo-circle' | 'shop-page-banner'} SyncCategory */
@@ -12,7 +15,7 @@
 /** @type {Record<SyncCategory, readonly string[]>} */
 export const CATEGORY_TO_OFFER_FIELDS = {
   "logo-circle": ["logo_desktop", "logo_mobile"],
-  "shop-page-banner": ["logo_circle"],
+  "shop-page-banner": ["banner", "banner_mobile"],
 };
 
 const SYNC_CATEGORIES = Object.keys(CATEGORY_TO_OFFER_FIELDS);

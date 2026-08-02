@@ -1,0 +1,45 @@
+---
+type: Policy
+title: Data rights
+description: Export requests must hit the real endpoint. The consent audit trail is still pending.
+tags: [audience:internal, compliance]
+timestamp: 2026-07-26T00:00:00Z
+---
+
+# Data rights
+
+## Data export
+
+Account Settings → **Request data export** must call the session-bound
+`POST /pdpa/data-export` via `createPdpaApi` (`apps/app/src/pdpa/api.ts`).
+
+**Not a fake "Request submitted" toast.** A UI that claims a statutory request
+was filed when no request was filed is a compliance failure, not a cosmetic one.
+
+## Consent audit trail — implemented
+
+`POST /pdpa/consent` (`apps/api/src/pdpa/pdpa.controller.ts`) persists an
+**append-only `PdpaConsent` document** via `PdpaConsentService.recordConsent`.
+
+The client calls the real API base — `${baseUrl}/pdpa/consent` in
+`apps/app/src/pdpa/api.ts` — not a web-relative path, and
+`CustomerCookieConsentBanner` only marks itself dismissed **after the server
+confirms the write**. Dismissal cannot outrun persistence.
+
+This meets the immutable-audit-trail bar in
+[security-baseline](../practice/security-baseline.md).
+
+> **Correction, 2026-07-26.** This concept originally said the audit trail was
+> "still pending" — copied from `AGENTS.md`, which had not been updated after
+> commit `efe65ed8` (2026-07-24) shipped it.
+
+## Quest task activity purge (account deletion)
+
+`quest_task_activities` stores only HMAC `actor_key` values — never raw user
+ids. On the 30-day anonymizing purge in `UserService.purgeDueAccountDeletions`,
+the API recomputes `actorKeyForUserId(userId)` and
+`deleteMany({ actor_key })` before blanking PII. Wipe failure skips anonymize
+so the next cron retries (same pattern as Firebase delete failure).
+
+Anonymous `c:` consent-keyed rows are not joinable to an account and are out of
+scope for this purge path.

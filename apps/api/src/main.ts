@@ -1,21 +1,55 @@
-import { ValidationPipe } from '@nestjs/common';
+import { Logger, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { json, urlencoded } from 'express';
+import {
+  json,
+  urlencoded,
+  type NextFunction,
+  type Request,
+  type Response,
+} from 'express';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
 import cookieParser from 'cookie-parser';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import * as path from 'path';
 import { SanitisedExceptionFilter } from './common/sanitised-exception.filter';
-import { buildCorsAllowSet, isCorsOriginAllowed } from './common/cors-origins';
+import { sanitiseLogUrl } from './common/sanitise-log-url';
+import {
+  API_CORS_ALLOWED_HEADERS,
+  API_PREVIEW_CORS_ORIGINS,
+  buildCorsAllowSet,
+  isCorsOriginAllowed,
+} from './common/cors-origins';
+import { GLOBAL_VALIDATION_PIPE_OPTIONS } from './common/validation-pipe.options';
+import { describeSchedulerOwnership } from './common/scheduler-ownership';
+import { assertProductionClosedWithdrawalContainment } from './withdraw/withdraw-gate';
+import {
+  DEPLOYMENT_REVISION_HEADER,
+  getDeploymentProofIfAvailable,
+} from './offer/deployment-proof';
+import { resolveNestLoggerForPostHog } from './analytics/logging.nest-logger';
 
 async function bootstrap() {
+  assertProductionClosedWithdrawalContainment();
+  // Single-owner audit line: which of the shared-DB singleton resources this
+  // instance holds (see scheduler-ownership.ts). Must stay one greppable line.
+  Logger.log(describeSchedulerOwnership(), 'Bootstrap');
   // rawBody preserves the unparsed buffer on request.rawBody for routes that
   // verify HMAC signatures (e.g. catalog webhooks).
+  // PostHog Logs: when POSTHOG_LOGS_ENABLED, dual-write Nest Logger to OTLP.
+  const posthogLogger = resolveNestLoggerForPostHog();
   const app = await NestFactory.create(AppModule, {
     rawBody: true,
+    ...(posthogLogger ? { logger: posthogLogger } : {}),
   });
+  const deploymentProof = getDeploymentProofIfAvailable();
+  if (deploymentProof) {
+    app.use((_req: Request, res: Response, next: NextFunction) => {
+      res.setHeader(DEPLOYMENT_REVISION_HEADER, deploymentProof.revision);
+      next();
+    });
+  }
   // Security headers. CSP allows Swagger UI and the Telegram verify page inline
   // scripts; JSON API responses are unaffected.
   app.use(
@@ -38,29 +72,25 @@ async function bootstrap() {
   app.use(urlencoded({ extended: true, limit: '256kb' }));
   app.use(cookieParser());
   app.useGlobalFilters(new SanitisedExceptionFilter());
-  // V-1: global request validation. Until now class-validator decorators on
-  // DTOs were dead code (no pipe ran them). STAGED rollout, three deliberate
-  // choices to keep blast radius minimal on a live API:
-  //   - `transform: true`        — instantiate DTO classes + coerce types.
-  //   - `forbidUnknownValues:false` — REQUIRED. class-validator 0.15 otherwise
-  //     400s any *decorator-less* class DTO (e.g. TelegramAuthDto, GETSignDTO),
-  //     which would break Telegram login and other legacy endpoints. Verified
-  //     empirically: a decorator-less class yields 1 error by default, 0 with
-  //     this flag. Decorated DTOs are still fully enforced.
-  //   - NO `whitelist`/`forbidNonWhitelisted` — would strip undecorated fields
-  //     (e.g. blank out amount_net on the partly-decorated withdraw body).
-  //     mongoose `strict:true` already drops unknown fields, so deferring this
-  //     costs little; enabling it is a follow-up needing a full body-DTO audit.
-  // NOTE: unit tests call controllers directly and BYPASS this pipe, so they
-  // cannot prove a real request is accepted — the auth/withdraw/profile flows
-  // MUST be smoke-tested on staging before this is trusted in production.
-  app.useGlobalPipes(
-    new ValidationPipe({ transform: true, forbidUnknownValues: false }),
-  );
+  // V-1 / #46: global request validation.
+  //   - `transform: true`         — instantiate DTO classes + coerce types.
+  //   - `whitelist: true`         — strip properties without class-validator
+  //     decorators (defense-in-depth alongside mongoose strict).
+  //   - `forbidNonWhitelisted: true` — 400 on unknown body fields instead of
+  //     silently dropping them (requires every @Body() DTO field decorated).
+  //   - `forbidUnknownValues: false` — REQUIRED. class-validator 0.15 otherwise
+  //     400s any *decorator-less* class DTO / plain Object metatype. Keep until
+  //     every body uses a fully decorated class DTO (inline `{ ... }` bodies
+  //     still exist on a few admin/telegram routes).
+  app.useGlobalPipes(new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS));
   // DEV ONLY: request logger so we can see incoming hits in the nest log.
+  // Routed through sanitiseLogUrl so query-string values (tokens, secrets)
+  // never land in logs even in this non-production path.
   if (process.env.NODE_ENV !== 'production') {
     app.use((req: any, _res: any, next: any) => {
-      console.log(`[REQ] ${req.method} ${req.originalUrl || req.url}`);
+      console.log(
+        `[REQ] ${req.method} ${sanitiseLogUrl(req.originalUrl || req.url)}`,
+      );
       next();
     });
   }
@@ -86,6 +116,8 @@ async function bootstrap() {
     'https://admin-ai-test.gogocash.co',
     'https://gogocash-admin-ai-test.web.app',
     'https://gogocash-web-ai-test--gogocash-app-staging.us-central1.hosted.app',
+    // Railway preview custom domains
+    ...API_PREVIEW_CORS_ORIGINS,
     // Local dev
     'http://localhost:3000',
     'http://localhost:3001',
@@ -93,6 +125,12 @@ async function bootstrap() {
     // Expo web dev server (apps/mobile)
     'http://localhost:8081',
     'http://localhost:19006',
+    // Production
+    'https://app.gogocash.co',
+    'https://admin.gogocash.co',
+    // Path B readiness: Expo on apex (+ www before edge 301) — safe no-op for Path A
+    'https://gogocash.co',
+    'https://www.gogocash.co',
   ];
   // Extra origins supplied at deploy time via CORS_EXTRA_ORIGINS (comma-separated,
   // exact-match only — no wildcards): the Railway preview hosts during migration
@@ -107,17 +145,11 @@ async function bootstrap() {
       callback(null, isCorsOriginAllowed(corsAllowSet, origin)),
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     credentials: true,
-    allowedHeaders: [
-      'Authorization',
-      'Content-Type',
-      'X-PostHog-Distinct-Id',
-      'X-PostHog-Anonymous-Id',
-      'X-App-Locale',
-    ],
+    allowedHeaders: API_CORS_ALLOWED_HEADERS,
   });
   const config = new DocumentBuilder()
-    .setTitle('Crossmint Auth API')
-    .setDescription('API for authentication with Crossmint (full mode)')
+    .setTitle('GoGoCash API')
+    .setDescription('GoGoCash customer, affiliate, and operations API')
     .setVersion('1.0')
     // กำหนด Security Scheme สำหรับ Admin Token
     // .addSecurity('admin-token', {
@@ -147,6 +179,15 @@ async function bootstrap() {
   const document = SwaggerModule.createDocument(app, config);
 
   SwaggerModule.setup('doc_68bf99fed9667685c1637607', app, document);
+
+  // prod-readiness F12: enable lifecycle shutdown hooks and drain gracefully on
+  // SIGTERM/SIGINT. Without this, Nest never runs onModuleDestroy on an OS
+  // signal, so AnalyticsService.onModuleDestroy() (PostHog flush) is dead code
+  // and every Railway redeploy/scale-down drops buffered events and resets
+  // in-flight connections. enableShutdownHooks() wires Nest's own SIGTERM/SIGINT
+  // handling, which stops accepting new connections and awaits app.close()
+  // (running destroy hooks) before exit.
+  app.enableShutdownHooks();
 
   await app.listen(process.env.PORT ?? 8080);
 }

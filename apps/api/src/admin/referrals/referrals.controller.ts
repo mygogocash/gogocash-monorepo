@@ -5,12 +5,15 @@ import {
   Param,
   Query,
   Body,
+  Req,
   UseGuards,
 } from '@nestjs/common';
+import type { Request } from 'express';
 import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
+import { requireAdminActor } from '../activity/admin-activity.actor';
 import { ReferralsService } from './referrals.service';
 import { ReferralQueryDto, UpdateReferralConfigDto } from './dto/referral.dto';
 
@@ -46,13 +49,13 @@ export class ReferralsController {
   // Approving a referral grants the referral payout (money decision).
   @Roles('approver')
   @Put('referrals/:id/approve')
-  approve(@Param('id') id: string) {
-    return this.referralsService.approve(id);
+  approve(@Param('id') id: string, @Req() req: Request) {
+    return this.referralsService.approve(id, requireAdminActor(req));
   }
 
   @Roles('approver')
   @Put('referrals/:id/reject')
-  reject(@Param('id') id: string) {
-    return this.referralsService.reject(id);
+  reject(@Param('id') id: string, @Req() req: Request) {
+    return this.referralsService.reject(id, requireAdminActor(req));
   }
 }

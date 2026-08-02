@@ -15,6 +15,12 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { UserService } from './user.service';
+import { MyCashbackClaimService } from './mycashback-claim.service';
+import {
+  ClaimMyCashbackByPhoneDto,
+  RequestMyCashbackEmailClaimDto,
+  VerifyMyCashbackEmailClaimDto,
+} from './dto/mycashback-claim.dto';
 import { UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { Types } from 'mongoose';
@@ -23,17 +29,19 @@ import { ApiBearerAuth, ApiSecurity } from '@nestjs/swagger';
 import { Request, Response } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { FileInterceptor } from '@nestjs/platform-express';
+import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
+import { MyCashbackLinkingClosedGuard } from './mycashback-linking-closed.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 @Controller('user')
 export class UserController {
-  constructor(private readonly userService: UserService) {}
+  constructor(
+    private readonly userService: UserService,
+    private readonly myCashbackClaimService: MyCashbackClaimService,
+  ) {}
 
-  // @UseGuards(FirebaseAuthGuard)
-  // @Post()
-  // create(@Body() createUserDto: CreateUserDto) {
-  //   return this.userService.createFromCrossmint(createUserDto);
-  // }
-
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('current_required')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Put('update-country')
@@ -46,7 +54,30 @@ export class UserController {
     return this.userService.updateCountry(updateCountryDto, id);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  // ── Account deletion (Google Play policy) ──
+  // POST (not DELETE) for both verbs: the mobile client exposes get/post/patch.
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Post('account-deletion')
+  requestAccountDeletion(@Req() req: Request) {
+    const user = req['user'] as any;
+    return this.userService.requestAccountDeletion(user?.sub);
+  }
+
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Post('account-deletion/cancel')
+  cancelAccountDeletion(@Req() req: Request) {
+    const user = req['user'] as any;
+    return this.userService.cancelAccountDeletion(user?.sub);
+  }
+
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('profile')
@@ -56,7 +87,8 @@ export class UserController {
     return this.userService.findOne({ _id: new Types.ObjectId(id) });
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('current_required')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Put('profile')
@@ -75,11 +107,20 @@ export class UserController {
     return this.userService.updateProfile(userData._id, updateUserDto);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('current_required')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('profile/avatar')
-  @UseInterceptors(FileInterceptor('avatar'))
+  // prod-readiness F11: cap the multipart body size at the multer layer so an
+  // authenticated caller cannot exhaust the API heap by streaming a huge
+  // "avatar" field (Multer buffers the whole field into memory BEFORE the
+  // mimetype check runs). Mirrors the post-upload resolveMaxUploadBytes() cap.
+  @UseInterceptors(
+    FileInterceptor('avatar', {
+      limits: { fileSize: resolveMaxUploadBytes() },
+    }),
+  )
   async uploadProfileAvatar(
     @Req() req: Request,
     @UploadedFile() file: Express.Multer.File,
@@ -94,7 +135,8 @@ export class UserController {
     return { avatar_url: updated?.avatar_url ?? '' };
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Get('profile/avatar/stream')
@@ -129,7 +171,8 @@ export class UserController {
     return this.userService.findAll(page, limit, search);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('current_required')
   @Patch(':id')
   update(
     @Param('id') _id: string,
@@ -145,7 +188,8 @@ export class UserController {
     return this.userService.updateProfile(selfId, updateUserDto);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('balance/me/mycashback')
@@ -163,5 +207,70 @@ export class UserController {
   @Get('balance/me/mycashback/admin/:id')
   balanceMyCashbackAdmin(@Param('id') id: string) {
     return this.userService.getBalanceMyCashback(id);
+  }
+
+  // #810 — claim a MyCashback account by PROVING possession of the contact
+  // stored on it. Never infers a link from the caller's own profile fields:
+  // that inference is what let a recycled Thai mobile hand one customer
+  // another's balance. Routes remain for old-client compatibility, but the
+  // service permanently rejects new links from 2 August 2026 before side effects.
+  @UseGuards(
+    FirebaseAuthGuard,
+    TermsAcceptanceGuard,
+    MyCashbackLinkingClosedGuard,
+  )
+  @TermsAccess('essential')
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Post('mycashback/claim/email/request')
+  requestMyCashbackEmailClaim(
+    @Req() req: Request,
+    @Body() dto: RequestMyCashbackEmailClaimDto,
+  ) {
+    const user = req['user'] as { sub?: string };
+    return this.myCashbackClaimService.requestEmailClaim(user?.sub, dto.email);
+  }
+
+  @UseGuards(
+    FirebaseAuthGuard,
+    TermsAcceptanceGuard,
+    MyCashbackLinkingClosedGuard,
+  )
+  @TermsAccess('essential')
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Post('mycashback/claim/email/verify')
+  verifyMyCashbackEmailClaim(
+    @Req() req: Request,
+    @Body() dto: VerifyMyCashbackEmailClaimDto,
+  ) {
+    const user = req['user'] as { sub?: string };
+    return this.myCashbackClaimService.verifyEmailClaim(
+      user?.sub,
+      dto.email,
+      dto.code,
+    );
+  }
+
+  // Phone claims need no SMS vendor: Firebase already sends the login SMS, so
+  // the client verifies there and we check the resulting token's claim.
+  @UseGuards(
+    FirebaseAuthGuard,
+    TermsAcceptanceGuard,
+    MyCashbackLinkingClosedGuard,
+  )
+  @TermsAccess('essential')
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Post('mycashback/claim/phone')
+  claimMyCashbackByPhone(
+    @Req() req: Request,
+    @Body() dto: ClaimMyCashbackByPhoneDto,
+  ) {
+    const user = req['user'] as { sub?: string };
+    return this.myCashbackClaimService.claimByPhoneToken(
+      user?.sub,
+      dto.idToken,
+    );
   }
 }

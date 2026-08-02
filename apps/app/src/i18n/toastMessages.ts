@@ -23,21 +23,69 @@ export type ToastErrorMessage = (typeof toastErrorMessages)[keyof typeof toastEr
 
 /** Auth OTP send failures — specific actionable copy outside the Could-not pattern. */
 export const authSendErrorMessages = {
-  rateLimit: "Too many attempts. Please wait a few minutes and try again.",
-  securityCheck: "Security check failed. Please refresh the page and try again.",
+  // Firebase's abuse backoff can last hours — never promise a short wait.
+  rateLimit: "Too many attempts. Please try again later.",
+  // Firebase SMS anti-abuse / regional carrier block (auth/error-code:-39,
+  // auth/quota-exceeded). Nothing the user did wrong, and no retry count clears
+  // it — point at the email path instead of implying they hammered the button.
+  smsUnavailable:
+    "We can't send SMS codes right now. Please try again later or sign in with email.",
+  securityCheck: "Security check failed. Please close and reopen the app, then try again.",
+  // #990 — Firebase helper / partitioned sessionStorage after a broken redirect.
+  redirectStateLost:
+    "Sign-in was interrupted. Please try again from this page.",
   invalidPhone: "That phone number doesn't look valid. Check it and try again.",
+  unlinkedPhone: "We can't sign you in with this phone number yet. Sign in with the method you used when creating your account, then link your phone from Profile > Verify Phone.",
   notConfigured: "Sign-in is temporarily unavailable. Please try again later.",
-  webOnly: "Social sign-in is available on Expo web. Use your browser to continue.",
+  webOnly: "Social sign-in isn't available in the app yet. Open GoGoCash in your web browser to continue.",
   generic: toastErrorMessages.requestFailed,
+} as const;
+
+/** Email/password sign-in failures — see emailPasswordAuth.toEmailAuthErrorKind. */
+export const authEmailErrorMessages = {
+  // One message for wrong-password AND unknown-user: distinct copy would let
+  // an attacker probe which emails have accounts. Migrated accounts with no
+  // Firebase password credential ALSO land here (they can never type a working
+  // password), so the copy points every one of them at the reset link rather
+  // than looping them through retries — without revealing which case they hit.
+  invalidCredentials:
+    "Email or password is incorrect. Try again, or use “Forgot password?” to set a new one.",
+  emailInUse: "That email already has an account. Sign in instead.",
+  weakPassword: "Password must be at least 6 characters.",
+  invalidEmail: "That email doesn't look valid. Check it and try again.",
+  // updatePassword on a stale/absent Firebase session (auth/requires-recent-login).
+  requiresRecentLogin: "For your security, please sign in again before changing your password.",
+} as const;
+
+/**
+ * Email recovery NOTICES — successful outcomes, not errors, so they sit outside
+ * the "Could not … Please try again." house pattern by design.
+ */
+export const authEmailNoticeMessages = {
+  // Deliberately neutral: shown whether or not the email has an account, so a
+  // reset request can never confirm which emails exist (enumeration guard).
+  resetEmailSent:
+    "If that email is registered, we've sent a link to reset your password.",
+  passwordChanged: "Password updated. Use it next time you sign in.",
+  // Reset needs an address before Firebase can send anything.
+  missingEmail: "Enter your email above first, then tap “Forgot password?”.",
 } as const;
 
 /** Approved messages that intentionally break the "Could not … Please try again." pattern. */
 export const approvedNonStandardErrorMessages = [
   authSendErrorMessages.rateLimit,
+  authSendErrorMessages.smsUnavailable,
   authSendErrorMessages.securityCheck,
+  authSendErrorMessages.redirectStateLost,
   authSendErrorMessages.invalidPhone,
+  authSendErrorMessages.unlinkedPhone,
   authSendErrorMessages.notConfigured,
   authSendErrorMessages.webOnly,
+  authEmailErrorMessages.invalidCredentials,
+  authEmailErrorMessages.emailInUse,
+  authEmailErrorMessages.weakPassword,
+  authEmailErrorMessages.invalidEmail,
+  authEmailErrorMessages.requiresRecentLogin,
 ] as const;
 
 /** Validates a user-facing error string follows the house pattern. */

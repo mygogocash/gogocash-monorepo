@@ -22,6 +22,7 @@ describe("useGoGoTrack (render)", () => {
   it("reflects supported state synchronously on mount", () => {
     const { result } = renderHook(() =>
       useGoGoTrack({
+        merchantPackages: ["com.shopee.th"],
         detector: fakeDetector(),
         api: { detect: vi.fn(async () => ({ matched: false })) },
       }),
@@ -34,6 +35,7 @@ describe("useGoGoTrack (render)", () => {
   it("start() transitions running and re-renders", async () => {
     const { result } = renderHook(() =>
       useGoGoTrack({
+        merchantPackages: ["com.shopee.th"],
         detector: fakeDetector(),
         api: { detect: vi.fn(async () => ({ matched: false })) },
       }),
@@ -55,6 +57,7 @@ describe("useGoGoTrack (render)", () => {
     };
     const { result } = renderHook(() =>
       useGoGoTrack({
+        merchantPackages: ["com.shopee.th"],
         detector: fakeDetector(),
         api: { detect: vi.fn(async () => response) },
       }),

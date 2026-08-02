@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 // The screen renders CustomerDesktopHeader -> CustomerLocaleRegionControl ->
@@ -45,6 +45,22 @@ describe("CustomerMyCashbackSignInScreen (render)", () => {
     expect(screen.getByText("Phone Number")).toBeTruthy();
     expect(screen.getByText("Email")).toBeTruthy();
     expect(screen.getByText("Next")).toBeTruthy();
+  });
+
+  it("#1057 > keeps Next disabled for a Thai number that is too short after E.164 normalization", () => {
+    render(createElement(CustomerMyCashbackSignInScreen));
+    fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
+      target: { value: "081234678" },
+    });
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "I consent to share my MyCashBack information. Privacy Notice",
+      }),
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Next" }).getAttribute("aria-disabled"),
+    ).toBe("true");
   });
 });
 

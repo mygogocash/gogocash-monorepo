@@ -2,6 +2,7 @@ import { Text, View } from "react-native";
 import { useMemo } from "react";
 
 import type { OfferSearchMatch } from "@mobile/account/useOfferSearch";
+import { trackSearchResultClicked } from "@mobile/analytics/events";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { webHomeSearchPopularPanel } from "@mobile/design/webDesignParity";
 import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
@@ -58,7 +59,19 @@ export function SearchResultsSections({ matches, query, status }: SearchResultsS
         <HomeScreenThemeProvider value={homeTheme}>
           <View style={styles.resultList}>
             {matches.map((item, index) => (
-              <HomeSearchResultRow item={item} key={searchResultKey(item, index)} variant="compact" />
+              <HomeSearchResultRow
+                item={item}
+                key={searchResultKey(item, index)}
+                onPress={() => {
+                  trackSearchResultClicked(null, {
+                    resultId: item.id ?? item.brand,
+                    position: index,
+                    queryLength: trimmed.length,
+                    resultType: "brand",
+                  });
+                }}
+                variant="compact"
+              />
             ))}
           </View>
         </HomeScreenThemeProvider>

@@ -8,7 +8,10 @@ export type MobileRouteId =
   | "shopDetail"
   | "quest"
   | "golink"
-  | "privacyPolicy"
+  | "legalIndex"
+  | "legalDocument"
+  | "privacyNotice"
+  | "termsOfService"
   | "login"
   | "register"
   | "authCallback"
@@ -17,6 +20,7 @@ export type MobileRouteId =
   | "linkMycashbackSignIn"
   | "profile"
   | "profileInfo"
+  | "profileMycashback"
   | "profileConfirmPhone"
   | "profileVerifyPhone"
   | "profileRating"
@@ -139,10 +143,34 @@ export const mobileParityRoutes: MobileRoute[] = [
     requiresAuth: false,
   },
   {
-    id: "privacyPolicy",
-    webPath: "/privacy-policy",
-    nativePath: "/privacy-policy",
-    title: "Privacy Policy",
+    id: "legalIndex",
+    webPath: "/legal",
+    nativePath: "/legal",
+    title: "Legal documents",
+    featureGroup: "legal",
+    requiresAuth: false,
+  },
+  {
+    id: "legalDocument",
+    webPath: "/legal/[slug]",
+    nativePath: "/legal/[slug]",
+    title: "Legal document",
+    featureGroup: "legal",
+    requiresAuth: false,
+  },
+  {
+    id: "privacyNotice",
+    webPath: "/privacy-notice",
+    nativePath: "/privacy-notice",
+    title: "Privacy Notice",
+    featureGroup: "legal",
+    requiresAuth: false,
+  },
+  {
+    id: "termsOfService",
+    webPath: "/terms-of-service",
+    nativePath: "/terms-of-service",
+    title: "Terms of Service",
     featureGroup: "legal",
     requiresAuth: false,
   },
@@ -207,6 +235,14 @@ export const mobileParityRoutes: MobileRoute[] = [
     webPath: "/profile/info",
     nativePath: "/profile/info",
     title: "Personal information",
+    featureGroup: "profile",
+    requiresAuth: true,
+  },
+  {
+    id: "profileMycashback",
+    webPath: "/profile/mycashback",
+    nativePath: "/profile/mycashback",
+    title: "MyCashBack Setup",
     featureGroup: "profile",
     requiresAuth: true,
   },
@@ -368,7 +404,8 @@ export const mobileParityRoutes: MobileRoute[] = [
     nativePath: "/privacy-center",
     title: "Privacy center",
     featureGroup: "profile",
-    requiresAuth: true,
+    // Public so cookie-banner "Settings" works for guests (#1009).
+    requiresAuth: false,
   },
   {
     id: "questHistory",

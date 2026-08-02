@@ -32,6 +32,11 @@ export function GoGoTrackUsageAccessBanner({
   const { state, refreshPermission, requestPermission } = useGoGoTrack({
     detector,
     api: permissionsScopeApi,
+    // #973 — permission-only surface: it calls refreshPermission /
+    // requestPermission and never polls, so it has no legitimate package to
+    // upload. An empty allowlist states that, and fails closed if a poll is
+    // ever added here.
+    merchantPackages: [],
   });
 
   useEffect(() => {

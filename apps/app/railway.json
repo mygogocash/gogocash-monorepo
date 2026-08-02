@@ -5,14 +5,17 @@
     "dockerfilePath": "apps/app/Dockerfile.web.railway",
     "watchPatterns": [
       "apps/app/**",
+      "packages/**",
       "package.json",
       "package-lock.json",
+      ".npmrc",
       "apps/app/railway.json"
     ]
   },
   "deploy": {
     "startCommand": null,
     "healthcheckPath": "/",
+    "healthcheckTimeout": 120,
     "numReplicas": 1,
     "sleepApplication": false,
     "restartPolicyType": "ON_FAILURE",

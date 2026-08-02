@@ -12,7 +12,9 @@ export const desktopSelfChromePathnames = [
   "/login",
   "/register",
   "/account-setup",
-  "/privacy-policy",
+  "/privacy-notice",
+  "/term-of-use",
+  "/terms-of-service",
   "/link-mycashback",
   "/link-mycashback/my-cashback-sign-in",
 ] as const;
@@ -33,6 +35,15 @@ export function isDesktopSelfChromePathname(pathname: string) {
   });
 }
 
+/**
+ * Global desktop header search is always shown (founder request 2026-07-22 / 2026-07-25).
+ * Seam kept so per-route hiding can return later if needed; submit navigates to `/search`
+ * (not home), so directory pages are safe to keep the bar visible.
+ */
+export function shouldHideDesktopHeaderSearch(_pathname: string): boolean {
+  return false;
+}
+
 export function CustomerDesktopRouteChrome({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const { width } = useWindowDimensions();
@@ -45,7 +56,10 @@ export function CustomerDesktopRouteChrome({ children }: { children: ReactNode }
 
   return (
     <View style={styles.desktopViewport} testID="desktop-route-chrome">
-      <CustomerDesktopHeader viewportWidth={width} />
+      <CustomerDesktopHeader
+        hideSearch={shouldHideDesktopHeaderSearch(pathname)}
+        viewportWidth={width}
+      />
       <View style={styles.routeContent}>{children}</View>
     </View>
   );

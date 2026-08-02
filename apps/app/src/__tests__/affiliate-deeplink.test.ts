@@ -1,0 +1,1010 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const sharedClientMocks = vi.hoisted(() => ({
+  getSharedMobileApiClient: vi.fn(),
+  post: vi.fn(),
+}));
+
+vi.mock("@mobile/api/sharedClient", () => ({
+  getSharedMobileApiClient: sharedClientMocks.getSharedMobileApiClient,
+}));
+
+import {
+  activateManualTrackingLink,
+  appendUserAffSub,
+  type MintFallbackDetail,
+  mintFallbackFingerprint,
+  mintFallbackOrigin,
+  mintUserTrackingLink,
+  registerXtraClick,
+} from "@mobile/api/affiliateDeeplink";
+
+const REQUEST_IDENTITY = {
+  accessToken: "backend-jwt",
+  accountId: "user-a",
+};
+
+const BASE = {
+  accessToken: "backend-jwt",
+  apiUrl: "https://api-staging.gogocash.co",
+  deeplink: "",
+  merchantId: 103877,
+  offerId: 5031,
+  requestIdentity: REQUEST_IDENTITY,
+};
+
+describe("appendUserAffSub (#711 REQ-ATTR-2)", () => {
+  it("appends aff_sub=user_id:<id> (colon %3A-encoded) with ? when the link has no query", () => {
+    expect(
+      appendUserAffSub("https://invl.me/aff_m/offer-abc", "660f0000abc"),
+    ).toBe("https://invl.me/aff_m/offer-abc?aff_sub=user_id%3A660f0000abc");
+  });
+
+  it("appends with & when the pre-minted link already carries a query", () => {
+    expect(
+      appendUserAffSub("https://invl.me/aff_m?offer_id=42", "660f0000abc"),
+    ).toBe("https://invl.me/aff_m?offer_id=42&aff_sub=user_id%3A660f0000abc");
+  });
+
+  it("buckets a guest / blank / nullish user id as user_id:guest (REQ-OPEN-3)", () => {
+    const link = "https://invl.me/aff_m/offer-abc";
+    const guest = "https://invl.me/aff_m/offer-abc?aff_sub=user_id%3Aguest";
+    expect(appendUserAffSub(link, undefined)).toBe(guest);
+    expect(appendUserAffSub(link, null)).toBe(guest);
+    expect(appendUserAffSub(link, "   ")).toBe(guest);
+  });
+
+  it("returns empty for a blank tracking link", () => {
+    expect(appendUserAffSub("", "660f0000abc")).toBe("");
+    expect(appendUserAffSub("   ", "660f0000abc")).toBe("");
+  });
+});
+
+describe("mintFallbackOrigin (#1236 follow-up)", () => {
+  it("maps our own RateLimitGuard code to 'self'", () => {
+    expect(mintFallbackOrigin("RATE_LIMITED")).toBe("self");
+  });
+
+  it("maps Involve's provider-cap code to 'provider'", () => {
+    expect(mintFallbackOrigin("PROVIDER_RATE_LIMITED")).toBe("provider");
+  });
+
+  it("returns null for codes without a 429 self/provider distinction", () => {
+    // Narrow by design: server_error already carries the disambiguating status
+    // (#1215), so a non-429 PROVIDER_* code must not re-group that issue.
+    expect(mintFallbackOrigin(undefined)).toBeNull();
+    expect(mintFallbackOrigin("")).toBeNull();
+    expect(mintFallbackOrigin("MISSING_AUTH")).toBeNull();
+    expect(mintFallbackOrigin("PROVIDER_REJECTED")).toBeNull();
+  });
+});
+
+describe("activateManualTrackingLink", () => {
+  beforeEach(() => {
+    sharedClientMocks.getSharedMobileApiClient.mockReset();
+    sharedClientMocks.post.mockReset();
+    sharedClientMocks.getSharedMobileApiClient.mockResolvedValue({
+      post: sharedClientMocks.post,
+    });
+  });
+
+  it("uses the authenticated manual-click route and returns its safe link", async () => {
+    sharedClientMocks.post.mockResolvedValue({
+      activationEventId: "68bf99fed9667685c1637607",
+      deeplink:
+        "https://invl.me/manual?aff_sub=user_id%3Aabc&aff_sub2=68bf99fed9667685c1637607",
+    });
+
+    await expect(
+      activateManualTrackingLink({
+        apiUrl: BASE.apiUrl,
+        offerId: 116955730846111,
+        requestIdentity: REQUEST_IDENTITY,
+      }),
+    ).resolves.toBe(
+      "https://invl.me/manual?aff_sub=user_id%3Aabc&aff_sub2=68bf99fed9667685c1637607",
+    );
+    expect(sharedClientMocks.post).toHaveBeenCalledWith(
+      "/involve/manual-click",
+      { offer_id: 116955730846111 },
+      undefined,
+      {
+        expectedSessionIdentity: REQUEST_IDENTITY,
+        signal: expect.any(AbortSignal),
+      },
+    );
+  });
+
+  it("fails closed when the API returns an unsafe link", async () => {
+    const onFallback = vi.fn();
+    sharedClientMocks.post.mockResolvedValue({
+      deeplink: "javascript:alert(1)",
+    });
+
+    await expect(
+      activateManualTrackingLink({
+        apiUrl: BASE.apiUrl,
+        offerId: 116955730846111,
+        onFallback,
+        requestIdentity: REQUEST_IDENTITY,
+      }),
+    ).resolves.toBeNull();
+    expect(onFallback).toHaveBeenCalledWith("invalid_url");
+  });
+
+  it.each([
+    [401, "unauthorized"],
+    [429, "rate_limited"],
+    [503, "server_error"],
+  ])(
+    "given manual activation HTTP %i > reports %s with the status attached",
+    async (status, expectedReason) => {
+      const calls: Array<{ reason: string; status?: number }> = [];
+      sharedClientMocks.post.mockRejectedValue(
+        Object.assign(new Error(`HTTP ${status}`), { status }),
+      );
+
+      await activateManualTrackingLink({
+        apiUrl: BASE.apiUrl,
+        offerId: 116955730846111,
+        onFallback: (reason, detail) =>
+          calls.push({ reason, status: detail?.status }),
+        requestIdentity: REQUEST_IDENTITY,
+      });
+
+      expect(calls).toEqual([{ reason: expectedReason, status }]);
+    },
+  );
+
+  // #1243: manual activation shares reportMintFallback with the mint path, and
+  // that emitter splits the error-tracking fingerprint on `detail.code`. This
+  // catch dropped the code, so a 429 from /involve/manual-click's RateLimitGuard
+  // reached PostHog as a bare `affiliate_mint_fallback:rate_limited` —
+  // indistinguishable from a provider cap, and untriageable. The shared client
+  // already populates ApiError.code; only this path failed to read it.
+  it("#1243 > given manual activation 429 > forwards the API error code so the fingerprint can name the throttling layer", async () => {
+    const calls: Array<{
+      reason: string;
+      status?: number;
+      code?: string;
+    }> = [];
+    sharedClientMocks.post.mockRejectedValue(
+      Object.assign(new Error("HTTP 429"), {
+        status: 429,
+        code: "RATE_LIMITED",
+      }),
+    );
+
+    await activateManualTrackingLink({
+      apiUrl: BASE.apiUrl,
+      offerId: 116955730846111,
+      onFallback: (reason, detail) =>
+        calls.push({ reason, status: detail?.status, code: detail?.code }),
+      requestIdentity: REQUEST_IDENTITY,
+    });
+
+    expect(calls).toEqual([
+      { reason: "rate_limited", status: 429, code: "RATE_LIMITED" },
+    ]);
+  });
+
+  // Same defensive contract as the mint path: an unexpected free-form code must
+  // never ride into a $exception_fingerprint and balloon issue cardinality.
+  it("#1243 > given manual activation 429 with a malformed code > drops the code rather than forwarding it", async () => {
+    const calls: Array<{ reason: string; code?: string }> = [];
+    sharedClientMocks.post.mockRejectedValue(
+      Object.assign(new Error("HTTP 429"), {
+        status: 429,
+        code: "not a safe code",
+      }),
+    );
+
+    await activateManualTrackingLink({
+      apiUrl: BASE.apiUrl,
+      offerId: 116955730846111,
+      onFallback: (reason, detail) =>
+        calls.push({ reason, code: detail?.code }),
+      requestIdentity: REQUEST_IDENTITY,
+    });
+
+    expect(calls).toEqual([{ reason: "rate_limited", code: undefined }]);
+  });
+});
+
+describe("mintUserTrackingLink", () => {
+  beforeEach(() => {
+    sharedClientMocks.getSharedMobileApiClient.mockReset();
+    sharedClientMocks.post.mockReset();
+    sharedClientMocks.getSharedMobileApiClient.mockResolvedValue({
+      post: sharedClientMocks.post,
+    });
+  });
+
+  it("#1056 > uses the shared authenticated client so session refresh and 401 cleanup are not bypassed", async () => {
+    sharedClientMocks.post.mockResolvedValue({
+      deeplink: "https://invl.me/aff_m?aff_sub=user_id%3Aabc",
+    });
+
+    await expect(
+      mintUserTrackingLink({
+        apiUrl: BASE.apiUrl,
+        deeplink: BASE.deeplink,
+        merchantId: BASE.merchantId,
+        offerId: BASE.offerId,
+        requestIdentity: REQUEST_IDENTITY,
+      }),
+    ).resolves.toBe("https://invl.me/aff_m?aff_sub=user_id%3Aabc");
+
+    expect(sharedClientMocks.getSharedMobileApiClient).toHaveBeenCalledWith(
+      BASE.apiUrl,
+    );
+    expect(sharedClientMocks.post).toHaveBeenCalledWith(
+      "/involve/create-affiliate",
+      {
+        deeplink: "",
+        merchant_id: 103877,
+        offer_id: 5031,
+      },
+      undefined,
+      {
+        expectedSessionIdentity: REQUEST_IDENTITY,
+        signal: expect.any(AbortSignal),
+      },
+    );
+  });
+
+  it("given a successful create-affiliate response > then returns the per-user tracking link", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({
+        deeplink:
+          "https://invl.me/aff_m?offer_id=103877&aff_id=23854&aff_sub=user_id%3Aabc",
+      }),
+      ok: true,
+    });
+
+    await expect(mintUserTrackingLink({ ...BASE, fetchImpl })).resolves.toBe(
+      "https://invl.me/aff_m?offer_id=103877&aff_id=23854&aff_sub=user_id%3Aabc",
+    );
+    expect(fetchImpl).toHaveBeenCalledWith(
+      "https://api-staging.gogocash.co/involve/create-affiliate",
+      expect.objectContaining({
+        body: JSON.stringify({
+          deeplink: "",
+          merchant_id: 103877,
+          offer_id: 5031,
+        }),
+        method: "POST",
+      }),
+    );
+    const headers = fetchImpl.mock.calls[0][1].headers as Record<
+      string,
+      string
+    >;
+    expect(headers.Authorization).toBe("Bearer backend-jwt");
+  });
+
+  it("given missing network ids or token > then returns null without calling the API", async () => {
+    const fetchImpl = vi.fn();
+    await expect(
+      mintUserTrackingLink({ ...BASE, fetchImpl, offerId: undefined }),
+    ).resolves.toBeNull();
+    await expect(
+      mintUserTrackingLink({ ...BASE, fetchImpl, merchantId: undefined }),
+    ).resolves.toBeNull();
+    await expect(
+      mintUserTrackingLink({ ...BASE, accessToken: "", fetchImpl }),
+    ).resolves.toBeNull();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("given a non-ok response or a network failure > then returns null (caller falls back)", async () => {
+    await expect(
+      mintUserTrackingLink({
+        ...BASE,
+        fetchImpl: vi.fn().mockResolvedValue({
+          json: async () => ({}),
+          ok: false,
+          status: 500,
+        }),
+      }),
+    ).resolves.toBeNull();
+    await expect(
+      mintUserTrackingLink({
+        ...BASE,
+        fetchImpl: vi.fn().mockRejectedValue(new Error("net")),
+      }),
+    ).resolves.toBeNull();
+  });
+
+  it("given a response without a usable deeplink > then returns null", async () => {
+    await expect(
+      mintUserTrackingLink({
+        ...BASE,
+        fetchImpl: vi.fn().mockResolvedValue({
+          json: async () => ({ deeplink: "" }),
+          ok: true,
+        }),
+      }),
+    ).resolves.toBeNull();
+  });
+
+  it.each([
+    "javascript:alert(1)",
+    "/relative/tracking-link",
+    "https://user@tracking.example/path",
+    "https://:secret@tracking.example/path",
+    "https://user:secret@tracking.example/path",
+  ])(
+    "given an unsafe returned deeplink %p > then returns null",
+    async (deeplink) => {
+      await expect(
+        mintUserTrackingLink({
+          ...BASE,
+          fetchImpl: vi.fn().mockResolvedValue({
+            json: async () => ({ deeplink }),
+            ok: true,
+          }),
+        }),
+      ).resolves.toBeNull();
+    },
+  );
+
+  it("given a mint slower than the timeout > then aborts and returns null so the redirect can fall back to the raw link", async () => {
+    vi.useFakeTimers();
+    try {
+      // A backend mint can be auth + 401 refresh + a retried provider call
+      // (PROVIDER_TIMEOUT_MS = 10s each). Simulate one that never resolves; the
+      // client must abort at timeoutMs and return null, NOT hang the redirect.
+      const fetchImpl = vi.fn(
+        (_url: string, init?: { signal?: AbortSignal }) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              reject(
+                new DOMException("The operation was aborted.", "AbortError"),
+              );
+            });
+          }),
+      );
+      const pending = mintUserTrackingLink({
+        ...BASE,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        timeoutMs: 2500,
+      });
+      await vi.advanceTimersByTimeAsync(2500);
+      await expect(pending).resolves.toBeNull();
+      expect(
+        (fetchImpl.mock.calls[0][1] as { signal?: AbortSignal }).signal,
+      ).toBeInstanceOf(AbortSignal);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("given a fast successful mint > then clears the timeout and returns the link", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({
+        deeplink: "https://invl.me/aff_m?aff_sub=user_id%3Aabc",
+      }),
+      ok: true,
+    });
+    await expect(
+      mintUserTrackingLink({ ...BASE, fetchImpl, timeoutMs: 2500 }),
+    ).resolves.toBe("https://invl.me/aff_m?aff_sub=user_id%3Aabc");
+  });
+
+  describe("fallback reporting", () => {
+    // `mintUserTrackingLink` already accepts an injectable `fetchImpl`
+    // (affiliateDeeplink.ts:46,55), and the existing tests in this file use it.
+    // Inject the stub — do NOT reassign `global.fetch`, which leaks across tests.
+    const base = {
+      accessToken: "t",
+      apiUrl: "https://api.test",
+      deeplink: "https://shopee.co.th/x",
+      merchantId: 2,
+      offerId: 1,
+      requestIdentity: REQUEST_IDENTITY,
+    };
+
+    it("given no access token > reports missing_auth", async () => {
+      const reasons: string[] = [];
+      const result = await mintUserTrackingLink({
+        ...base,
+        accessToken: "",
+        fetchImpl: vi.fn(),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(result).toBeNull();
+      expect(reasons).toEqual(["missing_auth"]);
+    });
+
+    it("given a missing offer or merchant id > reports missing_ids", async () => {
+      const reasons: string[] = [];
+      const fetchImpl = vi.fn();
+      await mintUserTrackingLink({
+        ...base,
+        offerId: undefined,
+        fetchImpl,
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(reasons).toEqual(["missing_ids"]);
+      // Guard clauses must short-circuit before any network call.
+      expect(fetchImpl).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [401, "unauthorized"],
+      [429, "rate_limited"],
+      [500, "server_error"],
+      [503, "server_error"],
+      [400, "http_error"],
+    ])(
+      "given HTTP %i > reports the typed %s reason with the status attached",
+      async (status, expectedReason) => {
+        const calls: Array<{ reason: string; status?: number }> = [];
+        await mintUserTrackingLink({
+          ...base,
+          fetchImpl: vi.fn().mockResolvedValue({ ok: false, status }),
+          onFallback: (reason, detail) =>
+            calls.push({ reason, status: detail?.status }),
+        });
+        // The HTTP status rides along so a fail-closed caller can record which
+        // 5xx blocked the click-out (#1215), not just the coarse reason bucket.
+        expect(calls).toEqual([{ reason: expectedReason, status }]);
+      },
+    );
+
+    it.each([
+      [401, "unauthorized"],
+      [429, "rate_limited"],
+      [502, "server_error"],
+    ])(
+      "given the shared client rejects HTTP %i > preserves the typed %s reason",
+      async (status, expectedReason) => {
+        const reasons: string[] = [];
+        sharedClientMocks.post.mockRejectedValue(
+          Object.assign(new Error(`HTTP ${status}`), { status }),
+        );
+
+        await mintUserTrackingLink({
+          apiUrl: base.apiUrl,
+          deeplink: base.deeplink,
+          merchantId: base.merchantId,
+          offerId: base.offerId,
+          onFallback: (reason) => reasons.push(reason),
+          requestIdentity: REQUEST_IDENTITY,
+        });
+
+        expect(reasons).toEqual([expectedReason]);
+      },
+    );
+
+    it.each([["RATE_LIMITED"], ["PROVIDER_RATE_LIMITED"]])(
+      "given the shared client rejects 429 with code %s > carries the code in the fallback detail",
+      async (code) => {
+        // Both our own RateLimitGuard and Involve's provider cap return 429; the
+        // API error `code` is the only signal that tells the two apart, so it must
+        // reach the fail-closed caller for the fingerprint split.
+        const calls: Array<{
+          reason: string;
+          detail?: { status?: number; code?: string };
+        }> = [];
+        sharedClientMocks.post.mockRejectedValue(
+          Object.assign(new Error("HTTP 429"), { status: 429, code }),
+        );
+
+        await mintUserTrackingLink({
+          apiUrl: base.apiUrl,
+          deeplink: base.deeplink,
+          merchantId: base.merchantId,
+          offerId: base.offerId,
+          onFallback: (reason, detail) => calls.push({ reason, detail }),
+          requestIdentity: REQUEST_IDENTITY,
+        });
+
+        expect(calls).toEqual([
+          { reason: "rate_limited", detail: { status: 429, code } },
+        ]);
+      },
+    );
+
+    it("given a 429 with no API code (raw-fetch seam) > omits code from the detail", async () => {
+      const calls: Array<{
+        reason: string;
+        detail?: { status?: number; code?: string };
+      }> = [];
+      await mintUserTrackingLink({
+        ...base,
+        fetchImpl: vi.fn().mockResolvedValue({ ok: false, status: 429 }),
+        onFallback: (reason, detail) => calls.push({ reason, detail }),
+      });
+      expect(calls).toEqual([
+        { reason: "rate_limited", detail: { status: 429 } },
+      ]);
+    });
+
+    // #1243: the guard now says WHICH bucket rejected + the retry window. Both
+    // ride ApiError -> the fallback detail so a self-inflicted 429 is decidable
+    // per occurrence (per-member `principal` cap vs shared `client-fallback`).
+    it("given the shared client rejects 429 with bucket + retry-after > carries both in the fallback detail", async () => {
+      const calls: Array<{ reason: string; detail?: MintFallbackDetail }> = [];
+      sharedClientMocks.post.mockRejectedValue(
+        Object.assign(new Error("HTTP 429"), {
+          status: 429,
+          code: "RATE_LIMITED",
+          bucket: "client-fallback:edge-unverified",
+          retryAfterSeconds: 42,
+        }),
+      );
+
+      await mintUserTrackingLink({
+        apiUrl: base.apiUrl,
+        deeplink: base.deeplink,
+        merchantId: base.merchantId,
+        offerId: base.offerId,
+        onFallback: (reason, detail) => calls.push({ reason, detail }),
+        requestIdentity: REQUEST_IDENTITY,
+      });
+
+      expect(calls).toEqual([
+        {
+          reason: "rate_limited",
+          detail: {
+            status: 429,
+            code: "RATE_LIMITED",
+            bucket: "client-fallback:edge-unverified",
+            retryAfterSeconds: 42,
+          },
+        },
+      ]);
+    });
+
+    it("given a 429 with a malformed bucket > drops it rather than forwarding into telemetry", async () => {
+      const calls: Array<{ reason: string; detail?: MintFallbackDetail }> = [];
+      sharedClientMocks.post.mockRejectedValue(
+        Object.assign(new Error("HTTP 429"), {
+          status: 429,
+          code: "RATE_LIMITED",
+          bucket: "Robert'); DROP TABLE buckets;--",
+          retryAfterSeconds: -1,
+        }),
+      );
+
+      await mintUserTrackingLink({
+        apiUrl: base.apiUrl,
+        deeplink: base.deeplink,
+        merchantId: base.merchantId,
+        offerId: base.offerId,
+        onFallback: (reason, detail) => calls.push({ reason, detail }),
+        requestIdentity: REQUEST_IDENTITY,
+      });
+
+      expect(calls).toEqual([
+        {
+          reason: "rate_limited",
+          detail: { status: 429, code: "RATE_LIMITED" },
+        },
+      ]);
+    });
+
+    it("given the shared client classifies a status-0 failure > reports network_error", async () => {
+      const reasons: string[] = [];
+      sharedClientMocks.post.mockRejectedValue(
+        Object.assign(new Error("Network request failed"), {
+          code: "NETWORK_ERROR",
+          status: 0,
+        }),
+      );
+
+      await mintUserTrackingLink({
+        apiUrl: base.apiUrl,
+        deeplink: base.deeplink,
+        merchantId: base.merchantId,
+        offerId: base.offerId,
+        onFallback: (reason) => reasons.push(reason),
+        requestIdentity: REQUEST_IDENTITY,
+      });
+
+      expect(reasons).toEqual(["network_error"]);
+    });
+
+    it("given the shared authenticated request stalls > reports timeout", async () => {
+      vi.useFakeTimers();
+      try {
+        const reasons: string[] = [];
+        let runtimeSignal: AbortSignal | undefined;
+        sharedClientMocks.post.mockImplementation(
+          (
+            _path: string,
+            _body: unknown,
+            _headers: unknown,
+            requestOptions?: { signal?: AbortSignal },
+          ) =>
+            new Promise((_resolve, reject) => {
+              runtimeSignal = requestOptions?.signal;
+              runtimeSignal?.addEventListener("abort", () => {
+                reject(
+                  new DOMException("The operation was aborted.", "AbortError"),
+                );
+              });
+            }),
+        );
+
+        const pending = mintUserTrackingLink({
+          apiUrl: base.apiUrl,
+          deeplink: base.deeplink,
+          merchantId: base.merchantId,
+          offerId: base.offerId,
+          onFallback: (reason) => reasons.push(reason),
+          requestIdentity: REQUEST_IDENTITY,
+          timeoutMs: 2500,
+        });
+        await vi.advanceTimersByTimeAsync(2500);
+
+        await expect(pending).resolves.toBeNull();
+        expect(reasons).toEqual(["timeout"]);
+        expect(runtimeSignal?.aborted).toBe(true);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("given a rejected fetch > reports network_error", async () => {
+      const reasons: string[] = [];
+      await mintUserTrackingLink({
+        ...base,
+        fetchImpl: vi.fn().mockRejectedValue(new Error("offline")),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(reasons).toEqual(["network_error"]);
+    });
+
+    it("given an abort > reports timeout, not network_error", async () => {
+      const reasons: string[] = [];
+      const abortError = new Error("aborted");
+      abortError.name = "AbortError";
+      await mintUserTrackingLink({
+        ...base,
+        fetchImpl: vi.fn().mockRejectedValue(abortError),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(reasons).toEqual(["timeout"]);
+    });
+
+    it("given a minted url that fails validation > reports invalid_url", async () => {
+      const reasons: string[] = [];
+      await mintUserTrackingLink({
+        ...base,
+        fetchImpl: vi.fn().mockResolvedValue({
+          ok: true,
+          json: () => Promise.resolve({ deeplink: "javascript:alert(1)" }),
+        }),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(reasons).toEqual(["invalid_url"]);
+    });
+
+    it("given a successful mint > reports no fallback at all", async () => {
+      const reasons: string[] = [];
+      const result = await mintUserTrackingLink({
+        ...base,
+        fetchImpl: vi.fn().mockResolvedValue({
+          ok: true,
+          json: () => Promise.resolve({ deeplink: "https://tracking.test/x" }),
+        }),
+        onFallback: (reason) => reasons.push(reason),
+      });
+      expect(result).toBe("https://tracking.test/x");
+      expect(reasons).toEqual([]);
+    });
+
+    it("given no callback supplied > still returns null without throwing", async () => {
+      await expect(
+        mintUserTrackingLink({
+          ...base,
+          fetchImpl: vi.fn().mockRejectedValue(new Error("offline")),
+        }),
+      ).resolves.toBeNull();
+    });
+  });
+});
+
+/**
+ * #711 — an Xtra click-out never mints, so the API has no record that we sent
+ * this user anywhere. The postback attribution gate reads a missing record as an
+ * unattributable claim and quarantines the conversion, which costs the member
+ * their cashback. This call is what supplies the missing evidence.
+ */
+describe("registerXtraClick", () => {
+  const BASE_CLICK = {
+    accessToken: "backend-jwt",
+    apiUrl: "https://api-staging.gogocash.co",
+    offerId: 5031,
+    requestIdentity: REQUEST_IDENTITY,
+  };
+
+  beforeEach(() => {
+    sharedClientMocks.getSharedMobileApiClient.mockReset();
+    sharedClientMocks.post.mockReset();
+    sharedClientMocks.getSharedMobileApiClient.mockResolvedValue({
+      post: sharedClientMocks.post,
+    });
+  });
+
+  it("posts only the offer id — the user is derived server-side from the token", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true });
+
+    await registerXtraClick({ ...BASE_CLICK, fetchImpl });
+
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe("https://api-staging.gogocash.co/involve/xtra-click");
+    expect(init.method).toBe("POST");
+    expect(init.headers.Authorization).toBe("Bearer backend-jwt");
+    // A user id in the body would be ignored by the API, but sending one at all
+    // invites someone to wire it up later. Keep the payload minimal.
+    expect(JSON.parse(init.body)).toEqual({ offer_id: 5031 });
+  });
+
+  it("uses the shared authenticated client so a stale session snapshot cannot skip click registration", async () => {
+    // Money path: Xtra opens the merchant with aff_sub even when registration
+    // fails. A frozen accessToken + raw fetch 401s after the backend JWT expires
+    // while the UI still looks signed in (hasUsableMobileSessionToken only checks
+    // non-empty). Missing xtra_click evidence → hasIssuedMint false → quarantine.
+    // Runtime must re-read auth through the shared client, like mint does.
+    sharedClientMocks.post.mockResolvedValue(undefined);
+
+    await expect(
+      registerXtraClick({
+        accessToken: "expired-backend-jwt",
+        apiUrl: BASE_CLICK.apiUrl,
+        offerId: BASE_CLICK.offerId,
+        requestIdentity: REQUEST_IDENTITY,
+      }),
+    ).resolves.toBe(true);
+
+    expect(sharedClientMocks.getSharedMobileApiClient).toHaveBeenCalledWith(
+      BASE_CLICK.apiUrl,
+    );
+    expect(sharedClientMocks.post).toHaveBeenCalledWith(
+      "/involve/xtra-click",
+      { offer_id: 5031 },
+      undefined,
+      {
+        expectedSessionIdentity: REQUEST_IDENTITY,
+        signal: expect.any(AbortSignal),
+      },
+    );
+  });
+
+  it("reports true on success so a caller can measure lost attribution", async () => {
+    await expect(
+      registerXtraClick({
+        ...BASE_CLICK,
+        fetchImpl: vi.fn().mockResolvedValue({ ok: true }),
+      }),
+    ).resolves.toBe(true);
+  });
+
+  it("given no access token > skips the call entirely (a guest has no account to credit)", async () => {
+    const fetchImpl = vi.fn();
+
+    await expect(
+      registerXtraClick({ ...BASE_CLICK, accessToken: undefined, fetchImpl }),
+    ).resolves.toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("given a missing offer id > skips the call (nothing to key attribution on)", async () => {
+    const fetchImpl = vi.fn();
+
+    await expect(
+      registerXtraClick({ ...BASE_CLICK, offerId: undefined, fetchImpl }),
+    ).resolves.toBe(false);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("given the network fails > resolves false instead of throwing", async () => {
+    // This runs fire-and-forget alongside a redirect. An unhandled rejection
+    // here would surface as a crash on a screen that is already navigating away,
+    // and losing attribution must never cost the member the sale.
+    await expect(
+      registerXtraClick({
+        ...BASE_CLICK,
+        fetchImpl: vi.fn().mockRejectedValue(new Error("offline")),
+      }),
+    ).resolves.toBe(false);
+  });
+
+  it("given a non-2xx response > resolves false", async () => {
+    await expect(
+      registerXtraClick({
+        ...BASE_CLICK,
+        fetchImpl: vi.fn().mockResolvedValue({ ok: false, status: 429 }),
+      }),
+    ).resolves.toBe(false);
+  });
+
+  // The failure assertions above all run the injected fetch seam, which is not
+  // the path a click-out takes. These cover the same failures on the runtime
+  // shared-client path, where a wrong answer costs the member their cashback.
+  it.each([
+    [401, "an expired backend JWT"],
+    [429, "a rate limit"],
+    [502, "a server error"],
+  ])(
+    "given the shared client rejects HTTP %i (%s) > resolves false so the caller can report lost attribution",
+    async (status) => {
+      sharedClientMocks.post.mockRejectedValue(
+        Object.assign(new Error(`HTTP ${status}`), { status }),
+      );
+
+      await expect(
+        registerXtraClick({
+          apiUrl: BASE_CLICK.apiUrl,
+          offerId: BASE_CLICK.offerId,
+          requestIdentity: REQUEST_IDENTITY,
+        }),
+      ).resolves.toBe(false);
+      expect(sharedClientMocks.post).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("given no session store on this platform > resolves false without posting", async () => {
+    // getSharedMobileApiClient resolves null when the platform has no session
+    // store. Registering without auth would be attributed to nobody, so the
+    // only honest answer is false — never an optimistic true.
+    sharedClientMocks.getSharedMobileApiClient.mockResolvedValue(null);
+
+    await expect(
+      registerXtraClick({
+        apiUrl: BASE_CLICK.apiUrl,
+        offerId: BASE_CLICK.offerId,
+        requestIdentity: REQUEST_IDENTITY,
+      }),
+    ).resolves.toBe(false);
+    expect(sharedClientMocks.post).not.toHaveBeenCalled();
+  });
+});
+
+describe("registerXtraClick timeout", () => {
+  const BASE_CLICK = {
+    accessToken: "backend-jwt",
+    apiUrl: "https://api-staging.gogocash.co",
+    offerId: 5031,
+  };
+
+  it("given a request that never settles > aborts at timeoutMs and resolves false", async () => {
+    // Fires unawaited during a navigation, so a hung request is never surfaced
+    // by anything: without a bound it stays pending forever and the caller's
+    // `.then` never runs, so a lost attribution is silently NOT reported. The
+    // abort converts that silence into a `false`, which the shop-detail screen
+    // turns into a captureHandledException.
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = vi.fn(
+        (_url: string, init?: { signal?: AbortSignal }) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              reject(
+                new DOMException("The operation was aborted.", "AbortError"),
+              );
+            });
+          }),
+      );
+      const pending = registerXtraClick({
+        ...BASE_CLICK,
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+        timeoutMs: 10_000,
+      });
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(pending).resolves.toBe(false);
+      expect(
+        (fetchImpl.mock.calls[0][1] as { signal?: AbortSignal }).signal,
+      ).toBeInstanceOf(AbortSignal);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("given a fast success > clears the timer and resolves true", async () => {
+    await expect(
+      registerXtraClick({
+        ...BASE_CLICK,
+        fetchImpl: vi.fn().mockResolvedValue({ ok: true }),
+        timeoutMs: 10_000,
+      }),
+    ).resolves.toBe(true);
+  });
+
+  it("given the shared client never resolves > still settles at timeoutMs", async () => {
+    // The bound cannot come from the AbortController alone. On the shared-client
+    // path the session-store read, the consent id and the Firebase token refresh
+    // all resolve before any fetch exists to abort, so a stall there swallows the
+    // abort and leaves this pending forever — the caller's `.then` never runs and
+    // the lost attribution is never reported. Same silent failure the fetch-seam
+    // test above exists to rule out, one layer earlier.
+    vi.useFakeTimers();
+    try {
+      sharedClientMocks.getSharedMobileApiClient.mockReset();
+      sharedClientMocks.post.mockReset();
+      sharedClientMocks.getSharedMobileApiClient.mockReturnValue(
+        new Promise(() => {}),
+      );
+
+      const pending = registerXtraClick({
+        apiUrl: BASE_CLICK.apiUrl,
+        offerId: BASE_CLICK.offerId,
+        requestIdentity: REQUEST_IDENTITY,
+        timeoutMs: 10_000,
+      });
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(pending).resolves.toBe(false);
+      expect(sharedClientMocks.post).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("mintFallbackFingerprint", () => {
+  // #1243 — a 429 is the one status the bare number cannot triage: our own
+  // RateLimitGuard and Involve's provider cap both return it, and the remedies
+  // are opposite (widen our budget vs page about the provider).
+  it.each([
+    ["RATE_LIMITED", "affiliate_mint_fallback:rate_limited:self"],
+    ["PROVIDER_RATE_LIMITED", "affiliate_mint_fallback:rate_limited:provider"],
+  ])(
+    "given a 429 with code %s > names the throttling layer",
+    (code, expected) => {
+      expect(
+        mintFallbackFingerprint("rate_limited", { status: 429, code }),
+      ).toBe(expected);
+    },
+  );
+
+  it.each([[undefined], ["SOMETHING_ELSE"]])(
+    "given a 429 whose code is %s > buckets as :unknown, never bare",
+    (code) => {
+      expect(
+        mintFallbackFingerprint("rate_limited", { status: 429, code }),
+      ).toBe("affiliate_mint_fallback:rate_limited:unknown");
+    },
+  );
+
+  // #1262 — server_error spanned a mis-rendered upstream failure (500), a
+  // provider rejection (502), and the provider_started reservation fence (503).
+  // One issue for three causes with three different remedies is unactionable.
+  it.each([
+    [500, "affiliate_mint_fallback:server_error:500"],
+    [502, "affiliate_mint_fallback:server_error:502"],
+    [503, "affiliate_mint_fallback:server_error:503"],
+  ])("given a %i server error > splits by status", (status, expected) => {
+    expect(mintFallbackFingerprint("server_error", { status })).toBe(expected);
+  });
+
+  it("given a server error with no status > stays bare rather than inventing a bucket", () => {
+    expect(mintFallbackFingerprint("server_error")).toBe(
+      "affiliate_mint_fallback:server_error",
+    );
+  });
+
+  // The load-bearing negative: widening the split would silently re-group every
+  // other reason's existing PostHog issues, which is the exact failure the
+  // per-reason fingerprint was introduced to prevent.
+  it.each([
+    ["timeout"],
+    ["network_error"],
+    ["invalid_url"],
+    ["unauthorized"],
+    ["http_error"],
+    ["missing_auth"],
+    ["missing_ids"],
+  ] as const)(
+    "leaves the %s fingerprint bare even when a status is present",
+    (reason) => {
+      expect(mintFallbackFingerprint(reason, { status: 503 })).toBe(
+        `affiliate_mint_fallback:${reason}`,
+      );
+    },
+  );
+});

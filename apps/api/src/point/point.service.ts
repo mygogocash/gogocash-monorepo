@@ -1,13 +1,19 @@
 import {
+  BadRequestException,
+  ConflictException,
   HttpException,
+  Inject,
   Injectable,
+  Logger,
+  Optional,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { CreatePointDto } from './dto/create-point.dto';
 import { UpdatePointDto } from './dto/update-point.dto';
 import { InjectModel } from '@nestjs/mongoose';
 import { User } from 'src/user/schemas/user.schema';
-import { Model, Types } from 'mongoose';
+import { ClientSession, Model, Types } from 'mongoose';
 import { Point } from './schemas/point.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { convertToTHB } from 'src/utils/helper';
@@ -24,35 +30,107 @@ import {
 import {
   CloseQuestDto,
   CreateQuestDto,
+  UpdateQuestCampaignDto,
   UpdateQuestRewardsDto,
   UpdateQuestTasksDto,
 } from './dto/create-quest.dto';
 import { SocialReward } from './schemas/social-reward.schema';
-import { StoredMediaService } from 'src/media/stored-media.service';
-import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { requireObjectId, requireOneOf } from 'src/common/mongo-query';
+import { requireObjectId } from 'src/common/mongo-query';
+import { deriveQuestStatus, withDerivedQuestStatus } from './quest-status';
+import { createHash } from 'node:crypto';
+import {
+  deterministicQuestId,
+  questMediaPayloadHash,
+  QuestMediaWriteService,
+} from './quest-media-write.service';
+import {
+  QuestBannerFiles,
+  validateQuestBannerFiles,
+} from './quest-media.validation';
+import { assertQuestMediaQaMutationEnabled } from './quest-media-qa.guard';
+import {
+  CanonicalQuestTask,
+  canonicalizeStoredQuestTask,
+  effectiveQuestRewardModel,
+  hasQuestTaskConfigChange,
+  hasQuestTaskEconomicChange,
+  hasQuestTaskIdentityChange,
+  newQuestTaskKey,
+  revisedQuestTaskKey,
+  QUEST_CONFIG_REVISION_CONFLICT,
+  QUEST_TASK_CONFIG_FROZEN,
+  QUEST_TASK_STATE_INSPECTOR,
+  QUEST_TASK_STATE_INSPECTOR_UNAVAILABLE,
+  QUEST_TIMEZONE,
+  QuestEconomicCommitFence,
+  QuestAudience,
+  QuestRewardCaps,
+  QuestTaskStateInspection,
+  QuestTaskStateInspector,
+} from './quest-task.contract';
+import { mergeMerchantPriceCatalogue } from '../quest-provisional-score/quest-merchant-bonus-overlay';
+import { assertSamePointLedgerEffect } from './point-ledger-idempotency';
+import { buildTaskV2QuestRankPipeline } from './quest-task-v2-leaderboard';
+import {
+  legacyQuestPayoutConfigChecksum,
+  legacySocialRewardAllowlist,
+} from 'src/tasks/legacy-reward-manifest';
+import { legacySocialPayoutKey } from 'src/tasks/legacy-reward-identity';
+import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.schema';
+import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
+import { activeQuestFilter } from './quest-active-filter';
+import {
+  QUEST_DIRECT_CREATE_DISABLED,
+  isQuestRevisionWorkflowEnabled,
+} from './quest-revision-readiness';
+import { sanitizeAdminQuestRecord } from './quest-admin-record';
+import { QuestProvisionalScoreReadService } from 'src/quest-provisional-score/quest-provisional-score.read.service';
+import { QuestProvisionalScoreService } from 'src/quest-provisional-score/quest-provisional-score.service';
+import { PUBLIC_QUEST_FIELDS } from './quest-public-fields';
 
 const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
   status: { $nin: ['pending_review', 'rejected'] },
 };
 
+const PUBLIC_QUEST_TASK_FIELDS = [
+  'task_key',
+  'task_type',
+  'offer',
+  'offer_id',
+  'merchant_id',
+  'extra_point',
+  'points',
+  'completion_rule',
+  'spend_scope',
+  'target_thb_minor',
+  'sort_order',
+  'enabled',
+  'wording',
+  'wording_en',
+  'wording_th',
+] as const;
+
+const PUBLIC_QUEST_TASK_OFFER_FIELDS = [
+  '_id',
+  'offer_id',
+  'merchant_id',
+  'offer_name',
+  'offer_name_display',
+  'logo',
+  'logo_circle',
+  'logo_mobile',
+  'logo_desktop',
+  'disabled',
+  'status',
+  'extra_point',
+] as const;
+
 const QUEST_TASK_OFFER_SELECT =
   'offer_id merchant_id offer_name offer_name_display logo logo_circle logo_mobile logo_desktop tracking_link preview_url disabled status extra_point';
 
-type NormalizedQuestTask = {
-  offer: Types.ObjectId;
-  offer_id: number;
-  merchant_id: number;
-  extra_point: number;
-  sort_order: number;
-  enabled: boolean;
-  wording: string;
-  wording_en: string;
-  wording_th: string;
-  notes: string;
-};
+type NormalizedQuestTask = CanonicalQuestTask;
 
 type NormalizedQuestReward = {
   rank: number;
@@ -68,6 +146,8 @@ type NormalizedQuestRewardDistribution = {
 
 @Injectable()
 export class PointService {
+  private readonly logger = new Logger(PointService.name);
+
   constructor(
     @InjectModel(User.name) private userModel: Model<User>,
     @InjectModel(Point.name) private pointModel: Model<Point>,
@@ -78,29 +158,104 @@ export class PointService {
     @InjectModel(SocialReward.name)
     private socialRewardModel: Model<SocialReward>,
     @InjectModel(Deeplink.name) private deeplinkModel: Model<Deeplink>,
-    private readonly storedMediaService: StoredMediaService,
+    @InjectModel(MembershipTier.name)
+    private membershipTierModel: Model<MembershipTier>,
+    private readonly questMediaWrite: QuestMediaWriteService,
+    private readonly questEconomicMutationPolicy: QuestEconomicMutationPolicy,
+    @Optional()
+    @Inject(QUEST_TASK_STATE_INSPECTOR)
+    private readonly questTaskStateInspector?: QuestTaskStateInspector,
+    @Optional()
+    private readonly questProvisionalScore?: QuestProvisionalScoreReadService,
+    @Optional()
+    private readonly questProvisionalScoreEngine?: QuestProvisionalScoreService,
   ) {}
 
-  private activeQuestFilter(now = new Date()) {
-    return {
-      status: 'open',
-      $and: [
-        {
-          $or: [
-            { start_date: { $exists: false } },
-            { start_date: null },
-            { start_date: { $lte: now } },
-          ],
-        },
-        {
-          $or: [
-            { end_date: { $exists: false } },
-            { end_date: null },
-            { end_date: { $gte: now } },
-          ],
-        },
-      ],
-    };
+  private assertLegacyPayoutConfigEditable(
+    quest: Record<string, any>,
+    changed: boolean,
+  ) {
+    if (!changed) return;
+    if (effectiveQuestRewardModel(quest.reward_model) !== 'legacy_v1') return;
+    if (
+      quest.legacy_payout_resolution_started_at ||
+      quest.legacy_payout_resolution_command_key ||
+      quest.legacy_payout_config_checksum
+    ) {
+      throw new ConflictException(
+        'Legacy quest reward configuration is frozen after reconciliation begins',
+      );
+    }
+  }
+
+  private publicQuestRecord(
+    quest: Record<string, any>,
+    options: { canonicalize?: boolean } = {},
+  ) {
+    const canonical = options.canonicalize
+      ? this.withCanonicalQuestTasks(quest)
+      : quest;
+    const publicQuest = Object.fromEntries(
+      PUBLIC_QUEST_FIELDS.filter((field) => field in canonical).map((field) => [
+        field,
+        canonical[field],
+      ]),
+    ) as Record<string, any>;
+    if (Array.isArray(canonical.tasks)) {
+      publicQuest.tasks = canonical.tasks.map((task: Record<string, any>) => {
+        const publicTask = Object.fromEntries(
+          PUBLIC_QUEST_TASK_FIELDS.filter((field) => field in task).map(
+            (field) => [field, task[field]],
+          ),
+        ) as Record<string, any>;
+        if (task.offer && typeof task.offer === 'object') {
+          publicTask.offer = Object.fromEntries(
+            PUBLIC_QUEST_TASK_OFFER_FIELDS.filter(
+              (field) => field in task.offer,
+            ).map((field) => [field, task.offer[field]]),
+          );
+        }
+        return publicTask;
+      });
+    }
+    const scoring = this.questProvisionalScore?.publicMetadata(canonical);
+    if (scoring) publicQuest.scoring = scoring;
+    return this.withEffectiveQuestStatus(publicQuest);
+  }
+
+  private adminQuestRecord(
+    quest: Record<string, any>,
+    options: { canonicalize?: boolean } = {},
+  ) {
+    const sanitized = sanitizeAdminQuestRecord(quest);
+    return options.canonicalize
+      ? this.withCanonicalQuestTasks(sanitized)
+      : sanitized;
+  }
+
+  private withEffectiveQuestStatus(quest: Record<string, any>) {
+    if (quest.status === 'close') {
+      return { ...quest, status: 'close' as const };
+    }
+    return withDerivedQuestStatus(
+      quest as Record<string, any> & {
+        start_date: Date | string;
+        end_date: Date | string;
+      },
+    );
+  }
+
+  private assertLegacyPayoutConfigChecksum(quest: Record<string, any>) {
+    const expected = String(quest.legacy_payout_config_checksum ?? '');
+    if (
+      !/^[a-f0-9]{64}$/.test(expected) ||
+      legacyQuestPayoutConfigChecksum({ ...quest, _id: quest._id }) !== expected
+    ) {
+      throw new ConflictException(
+        'Legacy quest reward configuration changed after reconciliation',
+      );
+    }
+    return expected;
   }
 
   async addPointsToUser(
@@ -108,13 +263,92 @@ export class PointService {
     points: number,
     conversion_id: number,
     action?: string,
+    idempotencyKey?: string,
   ): Promise<Point> {
+    const resolvedAction = action || 'purchase';
+    const emitPointsGranted = async () => {
+      await this.analytics.capture(
+        'points_granted',
+        {
+          userId,
+          distinctId: userId,
+          platform: 'api',
+        },
+        {
+          points,
+          reason: resolvedAction,
+          source: 'conversion_approval',
+        },
+      );
+    };
+
+    if (idempotencyKey !== undefined) {
+      const key = idempotencyKey.trim();
+      if (!key || key.length > 512) {
+        throw new BadRequestException(
+          'idempotencyKey must be a nonempty string',
+        );
+      }
+      const pointEntry = {
+        user_id: new Types.ObjectId(userId),
+        point: points,
+        conversion_id,
+        type: 'add',
+        action: resolvedAction,
+        idempotency_key: key,
+      };
+      try {
+        // includeResultMetadata so we can tell a fresh upsert insert from an
+        // idempotent replay — points_granted must fire only on insert.
+        const rawResult = (await this.pointModel
+          .findOneAndUpdate(
+            { idempotency_key: key },
+            { $setOnInsert: pointEntry },
+            {
+              upsert: true,
+              returnDocument: 'after',
+              setDefaultsOnInsert: true,
+              includeResultMetadata: true,
+            },
+          )
+          .exec()) as {
+          value: Point | null;
+          upsertedId?: unknown;
+          lastErrorObject?: { upserted?: unknown };
+        };
+        const durable = assertSamePointLedgerEffect(
+          rawResult.value,
+          pointEntry,
+        );
+        const upsertedId =
+          rawResult.upsertedId ?? rawResult.lastErrorObject?.upserted;
+        if (upsertedId != null) {
+          await emitPointsGranted();
+        }
+        await this.refreshQuestProjectionForPoint(durable);
+        return durable;
+      } catch (error) {
+        if ((error as { code?: number })?.code !== 11000) throw error;
+        // Unique-key race: another writer already inserted. Treat as replay —
+        // the winner emits; we must not double-fire analytics.
+        const winner = await this.pointModel
+          .findOne({ idempotency_key: key })
+          .exec();
+        if (winner) {
+          const durable = assertSamePointLedgerEffect(winner, pointEntry);
+          await this.refreshQuestProjectionForPoint(durable);
+          return durable;
+        }
+        throw error;
+      }
+    }
+
     const pointDup = await this.pointModel
       .findOne({
         user_id: new Types.ObjectId(userId),
         conversion_id,
         type: 'add',
-        action: action || 'purchase',
+        action: resolvedAction,
       })
       .exec();
     // console.log('pointDup', pointDup);
@@ -125,25 +359,11 @@ export class PointService {
         point: points,
         conversion_id,
         type: 'add',
-        action: action || 'purchase',
+        action: resolvedAction,
       });
       const savedPoint = await pointEntry.save();
-
-      await this.analytics.capture(
-        'points_granted',
-        {
-          userId,
-          distinctId: userId,
-          platform: 'api',
-        },
-        {
-          points,
-          conversion_id,
-          action: 'purchase',
-          source_flow: 'conversion_approval',
-        },
-      );
-
+      await emitPointsGranted();
+      await this.refreshQuestProjectionForPoint(savedPoint);
       return savedPoint;
     }
 
@@ -151,8 +371,118 @@ export class PointService {
     // exists. Return the existing Point so the Promise<Point> contract holds
     // (it previously fell through to undefined) and a retried conversion
     // approval resolves to the same record instead of double-paying.
+    await this.refreshQuestProjectionForPoint(pointDup);
     return pointDup;
   }
+
+  private async refreshQuestProjectionForPoint(point: Point): Promise<void> {
+    const row = point as Point & {
+      _id?: unknown;
+      action?: string;
+    };
+    const action = String(row.action ?? '');
+    if (
+      !this.questProvisionalScoreEngine ||
+      (action !== 'referral' && !action.startsWith('reward_quest_social')) ||
+      !row._id
+    ) {
+      return;
+    }
+    try {
+      await this.questProvisionalScoreEngine.refreshPointDerivedProjection(
+        row._id,
+      );
+    } catch {
+      // The Point row is already durable and can affect legacy behavior.
+      // Never roll it back because the isolated Quest projection refresh
+      // failed; the leased one-minute Point scanner is the recovery path.
+      this.logger.error(
+        'quest_provisional_score_point_refresh_failed code=post_persist_refresh',
+      );
+    }
+  }
+
+  /**
+   * Compensating ledger row for a payout that must be undone.
+   *
+   * `getPoint` computes the balance as sum(add) - sum(remove), so a reversal
+   * appends rather than edits — history stays append-only and auditable. The
+   * idempotency key is REQUIRED (unlike the add path, which tolerates a
+   * legacy un-keyed mode): an un-keyed retry here would double-debit a user.
+   */
+  async removePointsFromUser(
+    userId: string,
+    points: number,
+    conversion_id: number,
+    action: string | undefined,
+    idempotencyKey: string,
+  ): Promise<Point> {
+    const key = idempotencyKey?.trim() ?? '';
+    if (!key || key.length > 512) {
+      throw new BadRequestException('idempotencyKey must be a nonempty string');
+    }
+    if (!Number.isSafeInteger(points) || points < 0) {
+      throw new BadRequestException('points must be a non-negative integer');
+    }
+    const resolvedAction = action || 'purchase_reversal';
+    const pointEntry = {
+      user_id: new Types.ObjectId(userId),
+      point: points,
+      conversion_id,
+      type: 'remove',
+      action: resolvedAction,
+      idempotency_key: key,
+    };
+    try {
+      // includeResultMetadata so we can tell a fresh upsert insert from an
+      // idempotent replay — points_clawed_back must fire only on insert.
+      const rawResult = (await this.pointModel
+        .findOneAndUpdate(
+          { idempotency_key: key },
+          { $setOnInsert: pointEntry },
+          {
+            upsert: true,
+            returnDocument: 'after',
+            setDefaultsOnInsert: true,
+            includeResultMetadata: true,
+          },
+        )
+        .exec()) as {
+        value: Point | null;
+        upsertedId?: unknown;
+        lastErrorObject?: { upserted?: unknown };
+      };
+      const durable = assertSamePointLedgerEffect(rawResult.value, pointEntry);
+      const upsertedId =
+        rawResult.upsertedId ?? rawResult.lastErrorObject?.upserted;
+      if (upsertedId != null) {
+        await this.analytics.capture(
+          'points_clawed_back',
+          {
+            userId,
+            distinctId: userId,
+            platform: 'api',
+          },
+          {
+            points,
+            reason: resolvedAction,
+            source: 'conversion_reversal',
+          },
+        );
+      }
+      return durable;
+    } catch (error) {
+      if ((error as { code?: number })?.code !== 11000) throw error;
+      // Unique-key race: another writer already inserted. Treat as replay —
+      // the winner emits; we must not double-fire analytics.
+      const winner = await this.pointModel
+        .findOne({ idempotency_key: key })
+        .exec();
+      if (winner) return assertSamePointLedgerEffect(winner, pointEntry);
+      throw error;
+    }
+  }
+
   create(_createPointDto: CreatePointDto) {
     void _createPointDto;
     return 'This action adds a new point';
@@ -225,12 +555,10 @@ export class PointService {
       .populate({
         path: 'user_id',
         model: 'User',
-        // select: 'id_crossmint',
       })
       .populate({
         path: 'referral_id',
         model: 'User',
-        // select: 'id_crossmint',
       })
       .exec();
   }
@@ -382,6 +710,30 @@ export class PointService {
     endDate: string,
     userId?: string,
   ) {
+    // Reward-model branch (L1): task_v2 awards use conversion_id: 0 and are
+    // dropped by the legacy $lookup/$unwind. Route them through the ledger
+    // prefix path. legacy_v1 stays on the APPEND-ONLY aggregation below —
+    // do not refactor that body; it feeds frozen payout manifests.
+    const coveringQuest = (await this.findPublishedQuestCoveringRange(
+      startDate,
+      endDate,
+    )) as (Partial<Quest> & { _id?: unknown; reward_model?: string }) | null;
+    if (
+      coveringQuest &&
+      this.questProvisionalScore?.shouldServeProjection(coveringQuest)
+    ) {
+      return this.questProvisionalScore.leaderboard(coveringQuest, userId);
+    }
+    if (
+      coveringQuest &&
+      effectiveQuestRewardModel(coveringQuest.reward_model) === 'task_v2'
+    ) {
+      return this.getTaskV2QuestRankListOfPoint(
+        String(coveringQuest._id),
+        userId,
+      );
+    }
+
     let filter = {};
     if (userId) {
       filter = {
@@ -637,6 +989,57 @@ export class PointService {
     return pointsList;
   }
 
+  // Public leaderboard projection of getQuestRankListOfPoint. SECURITY
+  // (prod-readiness F1): the `check-points` route is unauthenticated, so its
+  // rows must never expose PII (`email`) or per-user merchant purchase history
+  // (`unique_merchants` / `conversion`). Only leaderboard/rank fields are
+  // returned — the exact set the customer quest mappers read. Admin analytics
+  // (getSpacialPointNextRound, get-quest-all) keep the full shape via
+  // getQuestRankListOfPoint directly.
+  // Reward-model awareness is inherited from getQuestRankListOfPoint (L1).
+  async getPublicQuestLeaderboard(startDate: string, endDate: string) {
+    const rows = await this.getQuestRankListOfPoint(startDate, endDate);
+    return rows.map((row) => this.toPublicQuestLeaderboardRow(row));
+  }
+
+  /**
+   * One authenticated customer read for the visible live Quest route. Keeping
+   * leaderboard + My Rank on the same immutable projection snapshot lets the
+   * app poll every 30 seconds and refresh on foreground without doubling its
+   * rank-related HTTP request budget. The leaderboard remains PII-stripped.
+   */
+  async getQuestLiveRankBundle(
+    userId: string,
+    startDate: string,
+    endDate: string,
+  ) {
+    if (!Types.ObjectId.isValid(userId)) {
+      throw new UnauthorizedException('User not found');
+    }
+    const user = await this.userModel.findOne({
+      _id: new Types.ObjectId(userId),
+    });
+    if (!user) {
+      throw new UnauthorizedException('User not found');
+    }
+
+    const rows = await this.getQuestRankListOfPoint(startDate, endDate);
+    const leaderboard = rows.map((row) =>
+      this.toPublicQuestLeaderboardRow(row),
+    );
+    const rankIndex = leaderboard.findIndex(
+      (row) => row.user_id?.toString() === userId,
+    );
+    return {
+      leaderboard,
+      my_rank:
+        rankIndex >= 0
+          ? { ...leaderboard[rankIndex], rank: rankIndex + 1 }
+          : { rank: 0 },
+    };
+  }
+
+  // Reward-model awareness is inherited from getQuestRankListOfPoint (L1).
   async getMyQuestRankListOfPoint(
     userId: string,
     startDate: string,
@@ -664,6 +1067,44 @@ export class PointService {
     };
   }
 
+  private toPublicQuestLeaderboardRow(row: Record<string, any>) {
+    return {
+      _id: row._id,
+      user_id: row.user_id,
+      username: row.username ?? '',
+      point: row.point ?? 0,
+      extra_point_received: row.extra_point_received ?? 0,
+      extra_point_referral: row.extra_point_referral ?? 0,
+      point_social_reward: row.point_social_reward ?? 0,
+      bonus_over_300_received: row.bonus_over_300_received ?? 0,
+    };
+  }
+
+  private async findPublishedQuestCoveringRange(
+    startDate: string,
+    endDate: string,
+  ) {
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+    return this.questModel
+      .findOne({
+        publication_status: { $ne: 'draft' },
+        start_date: { $lte: start },
+        end_date: { $gte: end },
+      })
+      .sort({ start_date: -1, _id: -1 })
+      .lean();
+  }
+
+  private async getTaskV2QuestRankListOfPoint(
+    questId: string,
+    userId?: string,
+  ) {
+    return this.pointModel.aggregate(
+      buildTaskV2QuestRankPipeline(questId, userId) as any[],
+    );
+  }
+
   private questTaskOfferObjectId(
     task: Partial<QuestTask> | any,
   ): Types.ObjectId | null {
@@ -674,58 +1115,444 @@ export class PointService {
     return Types.ObjectId.isValid(value) ? new Types.ObjectId(value) : null;
   }
 
-  private normalizeQuestTasks(
-    payload: UpdateQuestTasksDto,
-  ): NormalizedQuestTask[] {
-    const seenOffers = new Set<string>();
+  private normalizeQuestAudience(
+    value: unknown,
+    options: { requireCanonicalTierIds?: boolean } = {},
+  ): QuestAudience {
+    const audience = value as { kind?: unknown; tier_ids?: unknown[] } | null;
+    if (!audience || audience.kind === 'all') return { kind: 'all' };
+    if (audience.kind !== 'membership_tiers') {
+      throw new HttpException('Quest audience is invalid', 400);
+    }
+    const tierIds = [
+      ...new Set(
+        (audience.tier_ids ?? [])
+          .map((tier) => String(tier).trim().toLowerCase())
+          .filter(Boolean),
+      ),
+    ];
+    if (tierIds.length === 0) {
+      throw new HttpException(
+        'Quest membership-tier audience requires at least one tier',
+        400,
+      );
+    }
+    if (
+      options.requireCanonicalTierIds &&
+      tierIds.some((tierId) => !/^[a-f0-9]{24}$/.test(tierId))
+    ) {
+      throw new BadRequestException({
+        code: 'QUEST_MEMBERSHIP_TIER_ID_INVALID',
+        message:
+          'Quest membership tiers must use canonical membership tier IDs. Reload the tier list and try again.',
+      });
+    }
+    return { kind: 'membership_tiers', tier_ids: tierIds.sort() };
+  }
 
-    return (payload.tasks ?? []).map((task, index) => {
+  private async assertActiveMembershipAudienceTiers(
+    audience: QuestAudience,
+    session?: ClientSession,
+  ): Promise<void> {
+    if (audience.kind !== 'membership_tiers') return;
+    const tierIds = audience.tier_ids.map(
+      (tierId) => new Types.ObjectId(tierId),
+    );
+    const rows = await this.membershipTierModel
+      .find(
+        { _id: { $in: tierIds }, is_active: true },
+        { _id: 1 },
+        session ? { session } : {},
+      )
+      .lean();
+    const activeIds = new Set(
+      rows.map((row) => String((row as { _id: unknown })._id).toLowerCase()),
+    );
+    const unavailable = audience.tier_ids.filter(
+      (tierId) => !activeIds.has(tierId),
+    );
+    if (unavailable.length > 0) {
+      throw new BadRequestException({
+        code: 'QUEST_MEMBERSHIP_TIERS_UNAVAILABLE',
+        message:
+          'One or more selected membership tiers no longer exist or are inactive. Reload the tier list and choose active tiers.',
+        tier_ids: unavailable,
+      });
+    }
+  }
+
+  private normalizeQuestRewardCaps(value: unknown): QuestRewardCaps {
+    const caps = (value ?? {}) as {
+      max_awards_per_user?: unknown;
+      max_referrals_per_user?: unknown;
+    };
+    const normalize = (raw: unknown, field: string) => {
+      if (raw === undefined || raw === null || raw === '') return null;
+      const amount = Number(raw);
+      if (!Number.isSafeInteger(amount) || amount < 1 || amount > 1_000_000) {
+        throw new HttpException(`${field} must be a positive integer`, 400);
+      }
+      return amount;
+    };
+    return {
+      max_awards_per_user: normalize(
+        caps.max_awards_per_user,
+        'max_awards_per_user',
+      ),
+      max_referrals_per_user: normalize(
+        caps.max_referrals_per_user,
+        'max_referrals_per_user',
+      ),
+    };
+  }
+
+  private assertRewardModelSupportsEligibilityConfig(
+    rewardModel: 'legacy_v1' | 'task_v2',
+    audience: QuestAudience,
+    rewardCaps: QuestRewardCaps,
+  ): void {
+    if (
+      rewardModel !== 'legacy_v1' ||
+      (audience.kind === 'all' &&
+        rewardCaps.max_awards_per_user === null &&
+        rewardCaps.max_referrals_per_user === null)
+    ) {
+      return;
+    }
+    throw new BadRequestException({
+      code: 'QUEST_LEGACY_ADVANCED_CONFIG_UNSUPPORTED',
+      message:
+        'legacy_v1 supports only audience.kind=all with null reward caps. Set reward_model=task_v2 for membership audiences or per-user reward caps.',
+    });
+  }
+
+  private revisionClause(
+    field: 'campaign_revision' | 'config_revision',
+    expected: number,
+    current: unknown,
+  ): Record<string, unknown> {
+    return current === undefined && expected === 0
+      ? {
+          $or: [{ [field]: 0 }, { [field]: { $exists: false } }],
+        }
+      : { [field]: expected };
+  }
+
+  private questMutationFilter(
+    questId: Types.ObjectId,
+    clauses: Array<Record<string, unknown>>,
+  ): Record<string, unknown> {
+    const filter: Record<string, unknown> = { _id: questId };
+    const orClauses: unknown[][] = [];
+    for (const clause of clauses) {
+      if (Array.isArray(clause.$or)) {
+        orClauses.push(clause.$or as unknown[]);
+      } else {
+        Object.assign(filter, clause);
+      }
+    }
+    if (orClauses.length === 1) filter.$or = orClauses[0];
+    if (orClauses.length > 1) {
+      filter.$and = orClauses.map(($or) => ({ $or }));
+    }
+    return filter;
+  }
+
+  private taskV2EconomicCommitFence(
+    questId: string,
+    quest: Partial<Quest> | Record<string, unknown>,
+    nextStartDate?: Date,
+    nextEndDate?: Date,
+  ): QuestEconomicCommitFence {
+    if (!this.questTaskStateInspector) {
+      throw new HttpException(
+        {
+          code: QUEST_TASK_STATE_INSPECTOR_UNAVAILABLE,
+          message:
+            'Quest task state cannot be inspected safely. Try again after the task engine is available.',
+        },
+        503,
+      );
+    }
+    return (commit) =>
+      this.questTaskStateInspector!.withTaskConfigEditFence(
+        questId,
+        async (state: QuestTaskStateInspection, session: ClientSession) => {
+          const now = new Date();
+          const currentStart = new Date((quest as any).start_date);
+          const nextStart = nextStartDate ?? currentStart;
+          const hasStarted =
+            Number.isNaN(currentStart.getTime()) || currentStart <= now;
+          const nextWindowHasStarted =
+            Number.isNaN(nextStart.getTime()) || nextStart <= now;
+          const hasEffect = Boolean(
+            (quest as any).task_v2_state_frozen_at ||
+            state.has_outbox ||
+            state.has_progress ||
+            state.has_award,
+          );
+          if (hasStarted || nextWindowHasStarted || hasEffect) {
+            throw new ConflictException({
+              code: QUEST_TASK_CONFIG_FROZEN,
+              message:
+                'Quest economics are frozen after start or progress. Create a new revision with a future window.',
+            });
+          }
+          return commit(state, session);
+        },
+        {
+          start_at:
+            nextStartDate ??
+            new Date((quest as Record<string, any>).start_date),
+          end_at:
+            nextEndDate ?? new Date((quest as Record<string, any>).end_date),
+        },
+      );
+  }
+
+  private canonicalQuestTasksForRead(
+    quest: Partial<Quest> | Record<string, any>,
+  ): CanonicalQuestTask[] {
+    const questId = String((quest as any)?._id ?? 'unknown-quest');
+    return ((quest as any)?.tasks ?? []).map((task: any) =>
+      canonicalizeStoredQuestTask(questId, task, (quest as any)?.reward_model),
+    ) as CanonicalQuestTask[];
+  }
+
+  private withCanonicalQuestTasks<T extends Record<string, any>>(quest: T): T {
+    return {
+      ...quest,
+      reward_model: effectiveQuestRewardModel(quest.reward_model),
+      config_revision: Number(quest.config_revision ?? 0),
+      timezone: quest.timezone ?? QUEST_TIMEZONE,
+      audience: this.normalizeQuestAudience(quest.audience),
+      reward_caps: this.normalizeQuestRewardCaps(quest.reward_caps),
+      tasks: this.canonicalQuestTasksForRead(quest),
+    };
+  }
+
+  private async normalizeQuestTasks(
+    quest: Partial<Quest> | Record<string, any>,
+    payload: UpdateQuestTasksDto,
+    rewardModel: 'legacy_v1' | 'task_v2',
+  ): Promise<NormalizedQuestTask[]> {
+    const rawTasks = (payload.tasks ?? []) as Array<Record<string, any>>;
+    const seenOffers = new Set<string>();
+    const seenTaskKeys = new Set<string>();
+    const existingTaskKeys = new Set(
+      this.canonicalQuestTasksForRead(quest).map((task) => task.task_key),
+    );
+    const existingTasksByKey = new Map(
+      this.canonicalQuestTasksForRead(quest).map((task) => [
+        task.task_key,
+        task,
+      ]),
+    );
+    const reusableBrandOffersByTaskKey = new Map<
+      string,
+      { _id: Types.ObjectId; offer_id: number; merchant_id: number }
+    >();
+    const brandOfferIds = rawTasks.flatMap((task) => {
+      const taskType =
+        task.task_type ??
+        (rewardModel === 'legacy_v1' ? 'brand_purchase' : undefined);
+      if (taskType !== 'brand_purchase') return [];
       if (!Types.ObjectId.isValid(task.offer)) {
         throw new HttpException('Invalid quest task offer id', 400);
       }
-      const offer = new Types.ObjectId(task.offer);
-      const offerKey = offer.toHexString();
-      if (seenOffers.has(offerKey)) {
+      const offerId = String(task.offer);
+      if (seenOffers.has(offerId)) {
         throw new HttpException(
           'Quest tasks cannot contain duplicate offers',
           400,
         );
       }
-      seenOffers.add(offerKey);
+      seenOffers.add(offerId);
+      const requestedKey = task.task_key ? String(task.task_key) : '';
+      const existing = requestedKey
+        ? existingTasksByKey.get(requestedKey)
+        : undefined;
+      const existingBrand =
+        existing?.task_type === 'brand_purchase' ? existing : undefined;
+      const existingOfferId = existingBrand
+        ? this.questTaskOfferObjectId(existingBrand)
+        : null;
+      const existingOfferProviderId = Number(existingBrand?.offer_id);
+      const existingMerchantId = Number(existingBrand?.merchant_id);
+      const preservesStoredIdentity = Boolean(
+        existingBrand &&
+        existingOfferId?.equals(new Types.ObjectId(offerId)) &&
+        Number(existingBrand?.points) ===
+          Number(task.points ?? task.extra_point) &&
+        (existing.enabled !== false) === (task.enabled ?? true) &&
+        Number.isSafeInteger(existingOfferProviderId) &&
+        Number.isSafeInteger(existingMerchantId) &&
+        (task.offer_id === undefined ||
+          Number(task.offer_id) === existingOfferProviderId) &&
+        (task.merchant_id === undefined ||
+          Number(task.merchant_id) === existingMerchantId),
+      );
+      if (preservesStoredIdentity && existingOfferId) {
+        reusableBrandOffersByTaskKey.set(requestedKey, {
+          _id: existingOfferId,
+          offer_id: existingOfferProviderId,
+          merchant_id: existingMerchantId,
+        });
+        return [];
+      }
+      return [new Types.ObjectId(offerId)];
+    });
 
-      const extraPoint = Number(task.extra_point);
+    const offers =
+      brandOfferIds.length === 0
+        ? []
+        : await this.offerModel
+            .find({
+              _id: { $in: brandOfferIds },
+              ...ACTIVE_OFFER_FILTER,
+            } as any)
+            .lean();
+    const offersById = new Map(
+      (offers as any[]).map((offer) => [String(offer._id), offer]),
+    );
+    if (offersById.size !== brandOfferIds.length) {
+      throw new HttpException(
+        'Quest tasks can only use existing approved active offers',
+        400,
+      );
+    }
+
+    return rawTasks.map((task, index) => {
+      const taskType =
+        task.task_type ??
+        (rewardModel === 'legacy_v1' ? 'brand_purchase' : undefined);
       if (
-        !Number.isInteger(extraPoint) ||
-        extraPoint < 2 ||
-        extraPoint > 10000
+        taskType !== 'brand_purchase' &&
+        taskType !== 'friend_referral' &&
+        taskType !== 'spend_target'
       ) {
+        throw new HttpException('Quest task_type is invalid', 400);
+      }
+      if (rewardModel === 'legacy_v1' && taskType !== 'brand_purchase') {
         throw new HttpException(
-          'Quest task extra_point must be between 2 and 10000',
+          'legacy_v1 quests support only brand_purchase tasks',
           400,
         );
       }
 
-      const offerId = Number(task.offer_id);
-      const merchantId = Number(task.merchant_id);
-      if (!Number.isInteger(offerId) || !Number.isInteger(merchantId)) {
+      const points = Number(task.points ?? task.extra_point);
+      if (!Number.isSafeInteger(points) || points < 2 || points > 10000) {
         throw new HttpException(
-          'Quest task offer_id and merchant_id are required',
+          'Quest task points must be between 2 and 10000',
           400,
         );
       }
 
-      return {
-        offer,
-        offer_id: offerId,
-        merchant_id: merchantId,
-        extra_point: extraPoint,
+      const requestedKey = task.task_key ? String(task.task_key) : '';
+      if (requestedKey && !existingTaskKeys.has(requestedKey)) {
+        throw new HttpException(
+          'Quest task task_key is server-owned and does not belong to this quest',
+          400,
+        );
+      }
+      let taskKey = requestedKey || newQuestTaskKey();
+      if (seenTaskKeys.has(taskKey)) {
+        throw new HttpException('Quest tasks cannot duplicate task_key', 400);
+      }
+      seenTaskKeys.add(taskKey);
+
+      const wordingEn =
+        String(task.wording_en ?? '').trim() ||
+        String(task.wording ?? '').trim();
+      const wordingTh = String(task.wording_th ?? '').trim();
+      if (!wordingEn && !wordingTh) {
+        throw new HttpException(
+          'Quest task requires customer-visible wording in English or Thai',
+          400,
+        );
+      }
+      const common = {
+        task_key: taskKey,
+        task_type: taskType,
+        points,
         sort_order: index,
         enabled: task.enabled ?? true,
-        wording: task.wording_en?.trim() ?? task.wording?.trim() ?? '',
-        wording_en: task.wording_en?.trim() ?? task.wording?.trim() ?? '',
-        wording_th: task.wording_th?.trim() ?? '',
-        notes: task.notes?.trim() ?? '',
+        wording: wordingEn || wordingTh,
+        wording_en: wordingEn,
+        wording_th: wordingTh,
+        notes: String(task.notes ?? '').trim(),
       };
+
+      let normalized: NormalizedQuestTask;
+      if (taskType === 'brand_purchase') {
+        const offer =
+          reusableBrandOffersByTaskKey.get(requestedKey) ??
+          offersById.get(String(task.offer));
+        const offerId = Number(offer?.offer_id);
+        const merchantId = Number(offer?.merchant_id);
+        if (
+          !Number.isSafeInteger(offerId) ||
+          !Number.isSafeInteger(merchantId)
+        ) {
+          throw new HttpException(
+            'Selected offer is missing provider or merchant identity',
+            400,
+          );
+        }
+        normalized = {
+          ...common,
+          task_type: 'brand_purchase',
+          offer: new Types.ObjectId(String(offer._id)),
+          offer_id: offerId,
+          merchant_id: merchantId,
+          extra_point: points,
+        };
+      } else if (taskType === 'friend_referral') {
+        if (
+          task.completion_rule !== 'account_created' &&
+          task.completion_rule !== 'first_earning_conversion'
+        ) {
+          throw new HttpException(
+            'Quest referral completion_rule is invalid',
+            400,
+          );
+        }
+        normalized = {
+          ...common,
+          task_type: 'friend_referral',
+          completion_rule: task.completion_rule,
+        };
+      } else {
+        const target = Number(task.target_thb_minor);
+        if (
+          task.spend_scope !== 'any_shop_via_ggc' ||
+          !Number.isSafeInteger(target) ||
+          target < 1
+        ) {
+          throw new HttpException('Quest spend target is invalid', 400);
+        }
+        normalized = {
+          ...common,
+          task_type: 'spend_target',
+          spend_scope: 'any_shop_via_ggc',
+          target_thb_minor: target,
+        };
+      }
+
+      const existing = requestedKey
+        ? existingTasksByKey.get(requestedKey)
+        : undefined;
+      if (
+        existing &&
+        hasQuestTaskIdentityChange(
+          existing as unknown as Record<string, unknown>,
+          normalized as unknown as Record<string, unknown>,
+        )
+      ) {
+        taskKey = newQuestTaskKey();
+        normalized.task_key = taskKey;
+      }
+      return normalized;
     });
   }
 
@@ -882,43 +1709,35 @@ export class PointService {
     };
   }
 
-  private async assertQuestTaskOffersAreEligible(tasks: NormalizedQuestTask[]) {
-    if (tasks.length === 0) return;
-
-    const offerIds = tasks.map((task) => task.offer);
-    const offers = await this.offerModel
-      .find({
-        _id: { $in: offerIds },
-        ...ACTIVE_OFFER_FILTER,
-      } as any)
-      .lean();
-    const eligibleOfferIds = new Set(
-      offers.map((offer) => String((offer as any)._id)),
-    );
-    const missingOrInactive = tasks.filter(
-      (task) => !eligibleOfferIds.has(task.offer.toHexString()),
-    );
-    if (missingOrInactive.length > 0) {
-      throw new HttpException(
-        'Quest tasks can only use existing approved active offers',
-        400,
-      );
-    }
-  }
-
   private async mirrorActiveQuestExtraPoints(
     quest: Partial<Quest> | any,
     tasks: NormalizedQuestTask[],
+    session?: ClientSession,
   ) {
-    if (quest?.status !== 'open') return;
+    const questStatus =
+      quest?.start_date && quest?.end_date
+        ? deriveQuestStatus(quest.start_date, quest.end_date)
+        : quest?.status;
+    if (questStatus !== 'open') {
+      return;
+    }
 
     const previousActiveOfferIds = (quest.tasks ?? [])
-      .filter((task: Partial<QuestTask>) => task.enabled !== false)
+      .filter(
+        (task: Partial<QuestTask>) =>
+          task.enabled !== false &&
+          (task.task_type === undefined || task.task_type === 'brand_purchase'),
+      )
       .map((task: Partial<QuestTask>) => this.questTaskOfferObjectId(task))
       .filter((id: Types.ObjectId | null): id is Types.ObjectId => Boolean(id));
-    const nextActiveTasks = tasks.filter((task) => task.enabled);
+    const nextActiveTasks = tasks.filter(
+      (
+        task,
+      ): task is Extract<CanonicalQuestTask, { task_type: 'brand_purchase' }> =>
+        task.enabled && task.task_type === 'brand_purchase',
+    );
     const nextActiveIds = new Set(
-      nextActiveTasks.map((task) => task.offer.toHexString()),
+      nextActiveTasks.map((task) => String(task.offer)),
     );
     const resetOfferIds = previousActiveOfferIds.filter(
       (id) => !nextActiveIds.has(id.toHexString()),
@@ -927,6 +1746,7 @@ export class PointService {
     await this.offerModel.updateMany(
       { _id: { $in: resetOfferIds } },
       { $set: { extra_point: 1 } },
+      session ? { session } : {},
     );
 
     if (nextActiveTasks.length === 0) return;
@@ -937,6 +1757,7 @@ export class PointService {
           update: { $set: { extra_point: task.extra_point } },
         },
       })),
+      session ? { session } : {},
     );
   }
 
@@ -944,20 +1765,18 @@ export class PointService {
     startDate: string,
     endDate: string,
   ): Promise<Array<{ merchant_id: number; extra_point: number }>> {
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    const quest = await this.questModel
-      .findOne({
-        start_date: { $lte: start },
-        end_date: { $gte: end },
-      })
-      .lean();
+    const quest = await this.findPublishedQuestCoveringRange(
+      startDate,
+      endDate,
+    );
 
     const questTasks = ((quest as any)?.tasks ?? [])
       .filter(
         (task: Partial<QuestTask>) =>
           task.enabled !== false &&
-          Number(task.extra_point) > 1 &&
+          (task.task_type === undefined ||
+            task.task_type === 'brand_purchase') &&
+          Number(task.points ?? task.extra_point) > 1 &&
           Number.isFinite(Number(task.merchant_id)),
       )
       .sort(
@@ -966,15 +1785,27 @@ export class PointService {
       )
       .map((task: Partial<QuestTask>) => ({
         merchant_id: Number(task.merchant_id),
-        extra_point: Number(task.extra_point),
+        extra_point: Number(task.points ?? task.extra_point),
       }));
 
-    if (questTasks.length > 0) return questTasks;
+    // task_v2 never takes the Offer fallback, with or without stored tasks.
+    if (effectiveQuestRewardModel((quest as any)?.reward_model) === 'task_v2') {
+      return questTasks;
+    }
 
-    return this.offerModel
+    const offers = await this.offerModel
       .find({ extra_point: { $gt: 1 }, ...ACTIVE_OFFER_FILTER } as any)
       .select('merchant_id extra_point')
       .lean();
+
+    // Overlay, not all-or-nothing: a stored task prices its own merchant and
+    // every other qualifying offer keeps paying. The previous rule returned
+    // `questTasks` whole whenever it was non-empty, which silently dropped
+    // offer merchants no task covered.
+    return mergeMerchantPriceCatalogue(
+      questTasks,
+      offers as unknown as { merchant_id: number; extra_point: number }[],
+    );
   }
 
   async updateQuestTasks(id: string, payload: UpdateQuestTasksDto) {
@@ -982,27 +1813,260 @@ export class PointService {
       throw new HttpException('Invalid quest id', 400);
     }
 
-    const normalizedTasks = this.normalizeQuestTasks(payload);
     const questId = new Types.ObjectId(id);
     const quest = await this.questModel.findById(questId).lean();
     if (!quest) {
       throw new HttpException('Quest not found', 404);
     }
 
-    await this.assertQuestTaskOffersAreEligible(normalizedTasks);
+    let rewardModel: 'legacy_v1' | 'task_v2';
+    try {
+      rewardModel = effectiveQuestRewardModel(
+        payload.reward_model ?? (quest as any).reward_model,
+      );
+    } catch (error) {
+      throw new HttpException((error as Error).message, 400);
+    }
+    const expectedRevision = Number(payload.expected_config_revision ?? 0);
+    const currentRevision = Number((quest as any).config_revision ?? 0);
+    if (
+      !Number.isSafeInteger(expectedRevision) ||
+      expectedRevision < 0 ||
+      expectedRevision !== currentRevision
+    ) {
+      throw new ConflictException({
+        code: QUEST_CONFIG_REVISION_CONFLICT,
+        message: 'Quest task configuration changed. Reload and try again.',
+      });
+    }
 
-    const updatedQuest = await this.questModel
-      .findOneAndUpdate(
-        { _id: questId },
-        { tasks: normalizedTasks },
-        { new: true },
-      )
-      .populate({ path: 'tasks.offer', select: QUEST_TASK_OFFER_SELECT })
-      .lean();
+    let normalizedTasks = await this.normalizeQuestTasks(
+      quest as any,
+      payload,
+      rewardModel,
+    );
+    const timezone =
+      payload.timezone ?? (quest as any).timezone ?? QUEST_TIMEZONE;
+    if (timezone !== QUEST_TIMEZONE) {
+      throw new HttpException('Quest timezone must be Asia/Bangkok', 400);
+    }
+    const audience = this.normalizeQuestAudience(
+      payload.audience ?? (quest as any).audience,
+      { requireCanonicalTierIds: true },
+    );
+    const rewardCaps = this.normalizeQuestRewardCaps(
+      payload.reward_caps ?? (quest as any).reward_caps,
+    );
+    const currentTasks = this.canonicalQuestTasksForRead(quest as any);
+    const globalIdentityChange = hasQuestTaskEconomicChange(
+      {
+        reward_model: (quest as any).reward_model,
+        timezone: (quest as any).timezone,
+        audience: (quest as any).audience,
+        reward_caps: (quest as any).reward_caps,
+        tasks: [],
+      },
+      {
+        reward_model: rewardModel,
+        timezone,
+        audience,
+        reward_caps: rewardCaps,
+        tasks: [],
+      },
+    );
+    if (globalIdentityChange) {
+      normalizedTasks = normalizedTasks.map((task) => ({
+        ...task,
+        task_key: newQuestTaskKey(),
+      })) as NormalizedQuestTask[];
+    }
+    const nextConfig = {
+      reward_model: rewardModel,
+      timezone,
+      start_date: (quest as any).start_date,
+      end_date: (quest as any).end_date,
+      audience,
+      reward_caps: rewardCaps,
+      tasks: normalizedTasks as unknown as Array<Record<string, unknown>>,
+    };
+    const currentEconomicConfig = {
+      reward_model: (quest as any).reward_model,
+      timezone: (quest as any).timezone,
+      start_date: (quest as any).start_date,
+      end_date: (quest as any).end_date,
+      audience: (quest as any).audience,
+      reward_caps: (quest as any).reward_caps,
+      tasks: currentTasks as unknown as Array<Record<string, unknown>>,
+    };
+    const economicChange = hasQuestTaskEconomicChange(
+      currentEconomicConfig,
+      nextConfig,
+    );
+    /**
+     * Did anything OTHER than the task list move?
+     *
+     * Holding tasks constant and re-running the same comparator isolates the
+     * rest of the payload — audience, per-user caps, reward_model, timezone —
+     * without restating its normalisation, which is where a hand-rolled diff
+     * would drift. A live campaign may edit tasks; those it may not.
+     */
+    const nonTaskEconomicChange = hasQuestTaskEconomicChange(
+      { ...currentEconomicConfig, tasks: nextConfig.tasks },
+      nextConfig,
+    );
+    const configChange = hasQuestTaskConfigChange(
+      {
+        reward_model: (quest as any).reward_model,
+        timezone: (quest as any).timezone,
+        start_date: (quest as any).start_date,
+        end_date: (quest as any).end_date,
+        audience: (quest as any).audience,
+        reward_caps: (quest as any).reward_caps,
+        tasks: currentTasks as unknown as Array<Record<string, unknown>>,
+      },
+      nextConfig,
+    );
+    if (!configChange) {
+      this.assertRewardModelSupportsEligibilityConfig(
+        rewardModel,
+        audience,
+        rewardCaps,
+      );
+      return this.adminQuestRecord(quest as any, { canonicalize: true });
+    }
+    this.assertLegacyPayoutConfigEditable(quest as any, economicChange);
+    this.assertRewardModelSupportsEligibilityConfig(
+      rewardModel,
+      audience,
+      rewardCaps,
+    );
+    const patch = {
+      reward_model: rewardModel,
+      timezone,
+      audience,
+      reward_caps: rewardCaps,
+      tasks: normalizedTasks,
+    };
 
-    await this.mirrorActiveQuestExtraPoints(quest, normalizedTasks);
+    const persist = async (
+      state?: {
+        has_outbox: boolean;
+        has_progress: boolean;
+        has_award: boolean;
+      },
+      session?: ClientSession,
+    ) => {
+      const now = new Date();
+      if (economicChange) {
+        // Task economics, unlike campaign economics, may move while the
+        // campaign runs. Before start this defers to the stricter campaign
+        // gate; after end_date it still refuses.
+        this.questEconomicMutationPolicy.assertTaskEconomicMutationAllowed(
+          quest as any,
+          state,
+          { now, touches_non_task_economics: nonTaskEconomicChange },
+        );
+      }
 
-    return updatedQuest;
+      if (audience.kind === 'membership_tiers' && economicChange) {
+        await this.assertActiveMembershipAudienceTiers(audience, session);
+      }
+
+      const revisionFilter =
+        (quest as any).config_revision === undefined
+          ? {
+              $or: [
+                { config_revision: 0 },
+                { config_revision: { $exists: false } },
+              ],
+            }
+          : { config_revision: expectedRevision };
+      const filter: Record<string, unknown> = { _id: questId };
+      if ((quest as any).config_revision === undefined) {
+        filter.$and = [revisionFilter];
+      } else {
+        Object.assign(filter, revisionFilter);
+      }
+      if (economicChange) {
+        // The DB fence has to match whichever gate let this through. Before
+        // start it is still "not started yet". Once running, that fence can
+        // never match, so mirror the settlement fence instead: refuse if the
+        // window closed between the policy check and this write.
+        const startDate = new Date((quest as any).start_date);
+        const questStarted =
+          Number.isNaN(startDate.getTime()) ||
+          startDate.getTime() <= now.getTime();
+        if (questStarted) {
+          const openWindowFence = {
+            $or: [
+              { end_date: { $exists: false } },
+              { end_date: null },
+              { end_date: { $gt: now } },
+            ],
+          };
+          if (Array.isArray(filter.$and)) {
+            (filter.$and as unknown[]).push(openWindowFence);
+          } else {
+            filter.$and = [openWindowFence];
+          }
+        } else {
+          filter.start_date = { $gt: now };
+        }
+        if ((quest as any).revision_of) {
+          filter.publication_status = 'draft';
+        }
+        if (rewardModel === 'task_v2') {
+          const noStateFence = {
+            $or: [
+              { task_v2_state_frozen_at: { $exists: false } },
+              { task_v2_state_frozen_at: null },
+            ],
+          };
+          if (Array.isArray(filter.$and)) {
+            (filter.$and as unknown[]).push(noStateFence);
+          } else {
+            filter.$or = noStateFence.$or;
+          }
+        }
+      }
+
+      const updatedQuest = await this.questModel
+        .findOneAndUpdate(
+          filter,
+          { $set: patch, $inc: { config_revision: 1 } },
+          { returnDocument: 'after', ...(session ? { session } : {}) },
+        )
+        .populate({ path: 'tasks.offer', select: QUEST_TASK_OFFER_SELECT })
+        .lean();
+      if (!updatedQuest) {
+        throw new ConflictException({
+          code: economicChange
+            ? QUEST_TASK_CONFIG_FROZEN
+            : QUEST_CONFIG_REVISION_CONFLICT,
+          message: economicChange
+            ? 'Quest economics became frozen while saving. Reload and create a new revision.'
+            : 'Quest task configuration changed. Reload and try again.',
+        });
+      }
+
+      await this.mirrorActiveQuestExtraPoints(quest, normalizedTasks, session);
+      return this.adminQuestRecord(updatedQuest as any, {
+        canonicalize: true,
+      });
+    };
+
+    if (rewardModel !== 'task_v2') return persist();
+    if (!this.questTaskStateInspector) {
+      throw new HttpException(
+        {
+          code: QUEST_TASK_STATE_INSPECTOR_UNAVAILABLE,
+          message:
+            'Quest task state cannot be inspected safely. Try again after the task engine is available.',
+        },
+        503,
+      );
+    }
+    return this.questTaskStateInspector.withTaskConfigEditFence(id, persist);
   }
 
   async updateQuestRewards(id: string, payload: UpdateQuestRewardsDto) {
@@ -1016,19 +2080,126 @@ export class PointService {
     if (!quest) {
       throw new HttpException('Quest not found', 404);
     }
+    const expectedRevision = Number(payload.expected_config_revision);
+    const currentRevision = Number((quest as any).config_revision ?? 0);
+    if (
+      !Number.isSafeInteger(expectedRevision) ||
+      expectedRevision < 0 ||
+      expectedRevision !== currentRevision
+    ) {
+      throw new ConflictException({
+        code: QUEST_CONFIG_REVISION_CONFLICT,
+        message: 'Quest reward configuration changed. Reload and try again.',
+      });
+    }
     const rewardDistribution = this.normalizeQuestRewardDistribution(
       payload,
       quest,
     );
+    const currentRewards = ((quest as any).rewards ?? [])
+      .map((reward: Partial<QuestReward>) => ({
+        rank: Number(reward.rank),
+        reward: Number(reward.reward),
+        currency: String(reward.currency || 'THB').toUpperCase(),
+      }))
+      .sort(
+        (left: NormalizedQuestReward, right: NormalizedQuestReward) =>
+          left.rank - right.rank,
+      );
+    const currentDistribution = this.normalizeQuestRewardDistribution(
+      {},
+      quest,
+    );
+    const economicChange =
+      JSON.stringify({ rewards: currentRewards, ...currentDistribution }) !==
+      JSON.stringify({ rewards: normalizedRewards, ...rewardDistribution });
+    if (!economicChange) {
+      return this.adminQuestRecord(quest as any, { canonicalize: true });
+    }
 
-    return this.questModel
-      .findOneAndUpdate(
-        { _id: questId },
-        { rewards: normalizedRewards, ...rewardDistribution },
-        { new: true },
-      )
-      .populate({ path: 'tasks.offer', select: QUEST_TASK_OFFER_SELECT })
-      .lean();
+    let rewardModel: 'legacy_v1' | 'task_v2';
+    try {
+      rewardModel = effectiveQuestRewardModel((quest as any).reward_model);
+    } catch (error) {
+      throw new HttpException((error as Error).message, 400);
+    }
+    this.assertLegacyPayoutConfigEditable(quest as any, economicChange);
+    const persist = async (
+      state?: QuestTaskStateInspection,
+      session?: ClientSession,
+    ) => {
+      const now = new Date();
+      // Rewards may move while the campaign runs, but only once the caller
+      // acknowledges that entrants are already competing for these amounts.
+      this.questEconomicMutationPolicy.assertRewardMutationAllowed(
+        quest as any,
+        state,
+        {
+          now,
+          acknowledged: Boolean(payload.acknowledge_live_reward_change),
+        },
+      );
+      const clauses = [
+        this.revisionClause(
+          'config_revision',
+          expectedRevision,
+          (quest as any).config_revision,
+        ),
+      ];
+      // The pre-start fence cannot match a running quest, so once started the
+      // write carries the settlement fence instead.
+      const rewardStart = new Date((quest as any).start_date);
+      const rewardQuestStarted =
+        Number.isNaN(rewardStart.getTime()) ||
+        rewardStart.getTime() <= now.getTime();
+      clauses.push(
+        rewardQuestStarted
+          ? {
+              $or: [
+                { end_date: { $exists: false } },
+                { end_date: null },
+                { end_date: { $gt: now } },
+              ],
+            }
+          : { start_date: { $gt: now } },
+      );
+      if ((quest as any).revision_of) {
+        clauses.push({ publication_status: 'draft' });
+      }
+      if (rewardModel === 'task_v2') {
+        clauses.push({
+          $or: [
+            { task_v2_state_frozen_at: { $exists: false } },
+            { task_v2_state_frozen_at: null },
+          ],
+        });
+      }
+      const updated = await this.questModel
+        .findOneAndUpdate(
+          this.questMutationFilter(questId, clauses),
+          {
+            $set: { rewards: normalizedRewards, ...rewardDistribution },
+            $inc: { config_revision: 1 },
+          },
+          { returnDocument: 'after', ...(session ? { session } : {}) },
+        )
+        .populate({ path: 'tasks.offer', select: QUEST_TASK_OFFER_SELECT })
+        .lean();
+      if (!updated) {
+        throw new ConflictException({
+          code: economicChange
+            ? QUEST_TASK_CONFIG_FROZEN
+            : QUEST_CONFIG_REVISION_CONFLICT,
+          message: economicChange
+            ? 'Quest economics became frozen while saving. Reload and create a new revision.'
+            : 'Quest reward configuration changed. Reload and try again.',
+        });
+      }
+      return this.adminQuestRecord(updated as any, { canonicalize: true });
+    };
+
+    if (rewardModel !== 'task_v2') return persist();
+    return this.taskV2EconomicCommitFence(id, quest)(persist);
   }
 
   async getQuestAdminLeaderboard(id: string) {
@@ -1046,9 +2217,20 @@ export class PointService {
     let sourceStartDate = startDate;
     let sourceEndDate = endDate;
     let dataSource: 'quest_range' | 'latest_available' = 'quest_range';
-    let leaderboard = await this.getQuestRankListOfPoint(startDate, endDate);
+    const rewardModel = effectiveQuestRewardModel((quest as any).reward_model);
+    // task_v2: rank from this quest's ledger prefix only. Never fall back to
+    // a conversion-month range from another (likely legacy) quest.
+    const provisional =
+      this.questProvisionalScore?.shouldServeProjection(quest) ?? false;
+    let leaderboard = provisional
+      ? await this.questProvisionalScore!.leaderboard(quest)
+      : rewardModel === 'task_v2'
+        ? await this.getTaskV2QuestRankListOfPoint(String((quest as any)._id))
+        : await this.getQuestRankListOfPoint(startDate, endDate);
 
     if (
+      !provisional &&
+      rewardModel !== 'task_v2' &&
       leaderboard.length === 0 &&
       this.shouldUseLatestAvailableLeaderboardFallback()
     ) {
@@ -1092,6 +2274,7 @@ export class PointService {
         ),
         reward_distribution_scheduled_at:
           (quest as any).reward_distribution_scheduled_at ?? null,
+        scoring: this.questProvisionalScore?.publicMetadata(quest),
       },
       rewards: [...((quest as any).rewards ?? [])].sort(
         (a: Partial<QuestReward>, b: Partial<QuestReward>) =>
@@ -1131,7 +2314,9 @@ export class PointService {
     }
 
     const enabledTasks = ((quest as any).tasks ?? []).filter(
-      (task: Partial<QuestTask>) => task.enabled !== false,
+      (task: Partial<QuestTask>) =>
+        task.enabled !== false &&
+        (task.task_type === undefined || task.task_type === 'brand_purchase'),
     );
     const taskKeys = enabledTasks.map((task: Partial<QuestTask>) => ({
       offer_id: Number(task.offer_id),
@@ -1193,7 +2378,7 @@ export class PointService {
             merchant_id: Number(task.merchant_id),
             offer: offerObjectId,
             offer_name: offer.offer_name_display || offer.offer_name || '',
-            extra_point: Number(task.extra_point),
+            extra_point: Number(task.points ?? task.extra_point),
             sort_order: Number(task.sort_order ?? 0),
             tracking_link: offer.tracking_link ?? '',
             customer_path: offerObjectId ? `/shop/${offerObjectId}` : '',
@@ -1207,117 +2392,365 @@ export class PointService {
 
   async createQuest(
     createQuestDto: CreateQuestDto,
-    files: {
-      banner_en?: Express.Multer.File[];
-      banner_th?: Express.Multer.File[];
-      sub_banner_en?: Express.Multer.File[];
-      sub_banner_th?: Express.Multer.File[];
-    },
+    files: QuestBannerFiles = {},
   ) {
+    const requestKey = createQuestDto.request_key?.trim();
+    if (!requestKey) {
+      throw new BadRequestException('request_key is required');
+    }
+    const expectedRevision = Number(createQuestDto.campaign_revision ?? 0);
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) {
+      throw new BadRequestException(
+        'campaign_revision must be zero or greater',
+      );
+    }
+    const expectedConfigRevision = Number(
+      createQuestDto.expected_config_revision,
+    );
+    if (
+      !Number.isSafeInteger(expectedConfigRevision) ||
+      expectedConfigRevision < 0
+    ) {
+      throw new BadRequestException(
+        'expected_config_revision must be zero or greater',
+      );
+    }
+    const isCreateRequest = !createQuestDto._id;
+    const qaMarker = createQuestDto.qa_marker?.trim();
+    const qaCleanupNonce = createQuestDto.qa_cleanup_nonce?.trim();
+    if (Boolean(qaMarker) !== Boolean(qaCleanupNonce)) {
+      throw new BadRequestException(
+        'qa_marker and qa_cleanup_nonce must be supplied together',
+      );
+    }
+    if (qaMarker) {
+      if (!requestKey.startsWith('quest-media:qa:')) {
+        throw new BadRequestException(
+          'QA markers require a quest-media:qa command',
+        );
+      }
+      assertQuestMediaQaMutationEnabled();
+    }
+    if (isCreateRequest && isQuestRevisionWorkflowEnabled() && !qaMarker) {
+      throw new ConflictException({
+        code: QUEST_DIRECT_CREATE_DISABLED,
+        message:
+          'Direct Quest creation is disabled while revision workflow is enabled. Create a future revision from an existing Quest.',
+      });
+    }
+    if (isCreateRequest) {
+      // Runs before banner validation, media upload, and persistence so a
+      // rejected window never commits a campaign the task and reward stages
+      // would then refuse to configure.
+      this.questEconomicMutationPolicy.assertFutureStartWindow(
+        new Date(createQuestDto.start_date),
+      );
+    }
     const questId = createQuestDto._id
       ? requireObjectId(String(createQuestDto._id), 'quest id')
-      : new Types.ObjectId();
+      : deterministicQuestId(requestKey);
 
-    const existingQuest = await this.questModel.findById(questId);
-
-    const questFolder = MEDIA_FOLDER.QUESTS;
-    let banner_en;
-    if (files.banner_en?.length > 0) {
-      banner_en = await this.storedMediaService.replace(
-        files.banner_en[0],
-        questFolder,
-        existingQuest?.banner_en,
-      );
-    }
-
-    let banner_th;
-    if (files.banner_th?.length > 0) {
-      banner_th = await this.storedMediaService.replace(
-        files.banner_th[0],
-        questFolder,
-        existingQuest?.banner_th,
-      );
-    }
-
-    let sub_banner_en;
-    if (files.sub_banner_en?.length > 0) {
-      sub_banner_en = await this.storedMediaService.replace(
-        files.sub_banner_en[0],
-        questFolder,
-        existingQuest?.sub_banner_en,
-      );
-    }
-
-    let sub_banner_th;
-    if (files.sub_banner_th?.length > 0) {
-      sub_banner_th = await this.storedMediaService.replace(
-        files.sub_banner_th[0],
-        questFolder,
-        existingQuest?.sub_banner_th,
-      );
-    }
-    const rewardDistribution = this.normalizeQuestRewardDistribution(
-      {},
-      {
-        ...(existingQuest?.toObject?.() ?? existingQuest ?? {}),
-        end_date: createQuestDto.end_date ?? existingQuest?.end_date,
-      },
+    // Validate and decode the complete selected set before media preparation,
+    // durable intent creation, object storage, or quest persistence. Banner
+    // strings in the request body are never consulted as upload proof.
+    const selectedFiles = await validateQuestBannerFiles(
+      files,
+      isCreateRequest,
     );
+    const existingQuest = await this.questModel.findById(questId);
+    if (!isCreateRequest && !existingQuest) {
+      throw new HttpException('Quest not found', 404);
+    }
+    const existingQuestRecord = (existingQuest?.toObject?.() ??
+      existingQuest ??
+      {}) as Record<string, unknown>;
+    if (
+      qaMarker &&
+      !isCreateRequest &&
+      String(existingQuestRecord.qa_marker ?? '') !== qaMarker
+    ) {
+      throw new BadRequestException(
+        'QA marker does not own the existing quest',
+      );
+    }
+    for (const revisionField of [
+      'campaign_revision',
+      'config_revision',
+    ] as const) {
+      if (existingQuest?.$isDefault?.(revisionField)) {
+        delete existingQuestRecord[revisionField];
+      }
+    }
+    const scheduleEconomicChange = Boolean(
+      !isCreateRequest &&
+      existingQuest &&
+      (new Date(existingQuestRecord.start_date as Date | string).getTime() !==
+        new Date(createQuestDto.start_date).getTime() ||
+        new Date(existingQuestRecord.end_date as Date | string).getTime() !==
+          new Date(createQuestDto.end_date).getTime()),
+    );
+    const socialRewardEconomicChange = Boolean(
+      !isCreateRequest &&
+      existingQuest &&
+      (String(existingQuestRecord.facebook_page ?? '') !==
+        String(createQuestDto.facebook_page ?? '') ||
+        String(existingQuestRecord.facebook_post ?? '') !==
+          String(createQuestDto.facebook_post ?? '') ||
+        String(existingQuestRecord.line ?? '') !==
+          String(createQuestDto.line ?? '')),
+    );
+    const campaignEconomicChange =
+      scheduleEconomicChange || socialRewardEconomicChange;
+    if (
+      campaignEconomicChange &&
+      expectedConfigRevision !==
+        Number(existingQuestRecord.config_revision ?? 0)
+    ) {
+      throw new ConflictException({
+        code: QUEST_CONFIG_REVISION_CONFLICT,
+        message: 'Quest schedule changed. Reload and try again.',
+      });
+    }
+    let existingRewardModel: 'legacy_v1' | 'task_v2' = 'legacy_v1';
+    if (existingQuest) {
+      try {
+        existingRewardModel = effectiveQuestRewardModel(
+          existingQuestRecord.reward_model,
+        );
+      } catch (error) {
+        throw new HttpException((error as Error).message, 400);
+      }
+    }
+    const taskV2EconomicChange =
+      campaignEconomicChange && existingRewardModel === 'task_v2';
+    const taskV2TaskIdentityChange =
+      scheduleEconomicChange && existingRewardModel === 'task_v2';
+    if (campaignEconomicChange) {
+      this.questEconomicMutationPolicy.assertEconomicMutationAllowed(
+        existingQuestRecord,
+        undefined,
+        { next_start_date: new Date(createQuestDto.start_date) },
+      );
+    }
+    const legacyPayoutConfigChange = Boolean(
+      existingQuest && campaignEconomicChange,
+    );
+    this.assertLegacyPayoutConfigEditable(
+      existingQuestRecord,
+      legacyPayoutConfigChange,
+    );
+    const economicCommitFence = taskV2EconomicChange
+      ? this.taskV2EconomicCommitFence(
+          String(questId),
+          existingQuestRecord,
+          new Date(createQuestDto.start_date),
+          new Date(createQuestDto.end_date),
+        )
+      : undefined;
+    const commandRewardDistribution = this.normalizeQuestRewardDistribution(
+      {},
+      isCreateRequest
+        ? { end_date: createQuestDto.end_date }
+        : {
+            ...(existingQuest?.toObject?.() ?? existingQuest ?? {}),
+            end_date: createQuestDto.end_date ?? existingQuest?.end_date,
+          },
+    );
+    const rewardDistribution =
+      isCreateRequest || scheduleEconomicChange
+        ? commandRewardDistribution
+        : {};
     const questPatch: Record<string, unknown> = {
       start_date: createQuestDto.start_date,
       end_date: createQuestDto.end_date,
-      status: requireOneOf(
-        createQuestDto.status,
-        ['open', 'close', 'scheduled'] as const,
-        'status',
-      ),
       facebook_post: createQuestDto.facebook_post,
       facebook_page: createQuestDto.facebook_page,
       line: createQuestDto.line,
       ...rewardDistribution,
-      banner_en: banner_en ?? existingQuest?.banner_en ?? null,
-      banner_th: banner_th ?? existingQuest?.banner_th ?? null,
-      sub_banner_en: sub_banner_en ?? existingQuest?.sub_banner_en ?? null,
-      sub_banner_th: sub_banner_th ?? existingQuest?.sub_banner_th ?? null,
     };
-    if (createQuestDto.reward_status !== undefined) {
-      questPatch.reward_status = createQuestDto.reward_status;
+    if (isCreateRequest) {
+      questPatch.status = deriveQuestStatus(
+        createQuestDto.start_date,
+        createQuestDto.end_date,
+      );
+    }
+    if (qaMarker) questPatch.qa_marker = qaMarker;
+    if (taskV2TaskIdentityChange) {
+      questPatch.tasks = this.canonicalQuestTasksForRead(
+        existingQuestRecord,
+      ).map((task) => ({
+        ...task,
+        task_key: revisedQuestTaskKey(
+          String(questId),
+          task.task_key,
+          expectedConfigRevision + 1,
+        ),
+      }));
     }
 
-    return this.questModel.findByIdAndUpdate(
+    if (selectedFiles.size === 0) {
+      if (!existingQuest) {
+        throw new BadRequestException(
+          'All four quest banners are required when creating a quest.',
+        );
+      }
+      const persist = async (
+        _state?: QuestTaskStateInspection,
+        session?: ClientSession,
+      ) => {
+        const now = new Date();
+        const clauses = [
+          this.revisionClause(
+            'campaign_revision',
+            expectedRevision,
+            existingQuestRecord.campaign_revision,
+          ),
+        ];
+        if (campaignEconomicChange) {
+          clauses.push(
+            this.revisionClause(
+              'config_revision',
+              expectedConfigRevision,
+              existingQuestRecord.config_revision,
+            ),
+          );
+        }
+        if (campaignEconomicChange) {
+          clauses.push({ start_date: { $gt: now } });
+          if (existingQuestRecord.revision_of) {
+            clauses.push({ publication_status: 'draft' });
+          }
+        }
+        if (taskV2EconomicChange) {
+          clauses.push({
+            $or: [
+              { task_v2_state_frozen_at: { $exists: false } },
+              { task_v2_state_frozen_at: null },
+            ],
+          });
+        }
+        const increment = campaignEconomicChange
+          ? { campaign_revision: 1, config_revision: 1 }
+          : { campaign_revision: 1 };
+        const saved = await this.questModel.findOneAndUpdate(
+          this.questMutationFilter(questId, clauses),
+          { $set: questPatch, $inc: increment },
+          { returnDocument: 'after', ...(session ? { session } : {}) },
+        );
+        if (!saved) {
+          throw new ConflictException({
+            code: taskV2EconomicChange
+              ? QUEST_TASK_CONFIG_FROZEN
+              : campaignEconomicChange
+                ? QUEST_TASK_CONFIG_FROZEN
+                : QUEST_CONFIG_REVISION_CONFLICT,
+            message: campaignEconomicChange
+              ? 'Quest economics became frozen while saving. Reload and create a new revision.'
+              : 'This quest changed while you were editing. Reload and try again.',
+          });
+        }
+        return this.adminQuestRecord(saved as any, { canonicalize: true });
+      };
+      return economicCommitFence ? economicCommitFence(persist) : persist();
+    }
+
+    const uploads = [...selectedFiles].map(([role, file]) => ({ role, file }));
+    const qaCleanupNonceHash = qaCleanupNonce
+      ? createHash('sha256').update(qaCleanupNonce).digest('hex')
+      : undefined;
+    const payloadHash = await questMediaPayloadHash({
       questId,
-      { $set: questPatch },
-      {
-        upsert: true,
-        new: true,
-        setDefaultsOnInsert: true,
-      },
-    );
+      expectedRevision,
+      expectedConfigRevision,
+      economicChange: campaignEconomicChange,
+      taskV2EconomicChange,
+      requireDraftPublication: Boolean(
+        campaignEconomicChange && existingQuestRecord.revision_of,
+      ),
+      questPatch: { ...questPatch, ...commandRewardDistribution },
+      uploads,
+      ...(qaMarker ? { qaMarker } : {}),
+      ...(qaCleanupNonceHash ? { qaCleanupNonceHash } : {}),
+    });
+    const saved = await this.questMediaWrite.execute({
+      requestKey,
+      payloadHash,
+      questId,
+      expectedRevision,
+      expectedConfigRevision,
+      economicChange: campaignEconomicChange,
+      taskV2EconomicChange,
+      requireDraftPublication: Boolean(
+        campaignEconomicChange && existingQuestRecord.revision_of,
+      ),
+      questPatch,
+      uploads,
+      ...(economicCommitFence ? { commitFence: economicCommitFence } : {}),
+      ...(qaMarker ? { qaMarker } : {}),
+      ...(qaCleanupNonceHash ? { qaCleanupNonceHash } : {}),
+    });
+    return this.adminQuestRecord(saved as any, { canonicalize: true });
+  }
+
+  async updateQuestCampaign(
+    questId: string,
+    updateQuestCampaignDto: UpdateQuestCampaignDto,
+    files: QuestBannerFiles = {},
+  ) {
+    return this.createQuest({ ...updateQuestCampaignDto, _id: questId }, files);
   }
 
   async closeQuest(closeQuestDto: CloseQuestDto) {
-    return this.questModel.updateOne(
-      { status: 'open' },
-      {
-        $set: {
-          status: requireOneOf(
-            closeQuestDto.status,
-            ['open', 'close', 'scheduled'] as const,
-            'status',
+    const questId = requireObjectId(closeQuestDto.quest_id, 'quest id');
+    const expectedCampaignRevision = closeQuestDto.expected_campaign_revision;
+    const updated = await this.questModel
+      .findOneAndUpdate(
+        this.questMutationFilter(questId, [
+          this.revisionClause(
+            'campaign_revision',
+            expectedCampaignRevision,
+            undefined,
           ),
+          { publication_status: { $ne: 'draft' } },
+          { status: { $ne: 'close' } },
+        ]),
+        {
+          $set: { status: 'close' },
+          $inc: { campaign_revision: 1 },
         },
-      },
-      {
-        upsert: true,
-      },
+        { returnDocument: 'after' },
+      )
+      .lean();
+    if (!updated) {
+      throw new ConflictException({
+        code: QUEST_CONFIG_REVISION_CONFLICT,
+        message:
+          'Quest status changed or this revision is still a draft. Reload and try again.',
+      });
+    }
+    return this.adminQuestRecord(
+      this.withEffectiveQuestStatus(
+        this.withCanonicalQuestTasks(updated as any),
+      ),
     );
   }
 
   async getQuestOpen() {
-    return this.questModel
-      .findOne(this.activeQuestFilter())
+    const quest = await this.questModel
+      .findOne(activeQuestFilter())
+      .sort({ start_date: -1, _id: -1 })
       .populate({ path: 'tasks.offer', select: QUEST_TASK_OFFER_SELECT })
       .lean();
+    return quest ? this.publicQuestRecord(quest as any) : quest;
+  }
+
+  async getQuestProvisionalScoreStatus(id: string) {
+    if (!this.questProvisionalScore) {
+      throw new ServiceUnavailableException(
+        'Quest provisional score status is unavailable',
+      );
+    }
+    return this.questProvisionalScore.adminStatus(id);
   }
 
   async getQuestAdmin() {
@@ -1328,18 +2761,37 @@ export class PointService {
       //   $lte: new Date(endDate),
       // },
     };
-    return this.questModel
+    const quests = await this.questModel
       .find(filter)
       .populate({ path: 'tasks.offer', select: QUEST_TASK_OFFER_SELECT })
       .lean();
+    return quests.map((quest) =>
+      this.adminQuestRecord(
+        this.withEffectiveQuestStatus(
+          this.withCanonicalQuestTasks(quest as any),
+        ),
+      ),
+    );
+  }
+
+  getQuestManagementCapabilities() {
+    const revisionWorkflowEnabled = isQuestRevisionWorkflowEnabled();
+    return {
+      revision_workflow_enabled: revisionWorkflowEnabled,
+      direct_create_enabled: !revisionWorkflowEnabled,
+    };
   }
 
   async getQuestSocial(userId: string) {
     const quest = await this.questModel
-      .findOne(this.activeQuestFilter())
+      .findOne(activeQuestFilter())
+      .sort({ start_date: -1, _id: -1 })
       .lean();
     if (!quest) {
-      throw new HttpException('No open quest available', 400);
+      throw new HttpException(
+        'There are no active quests right now. Please check back later.',
+        400,
+      );
     }
     const socialRewards = await this.socialRewardModel
       .find({
@@ -1347,42 +2799,72 @@ export class PointService {
       })
       .lean();
     return {
-      quest,
+      quest: this.publicQuestRecord(quest as any),
       socialRewards,
     };
   }
   async questSocial(userId: string, type: string, action: string) {
+    if (![type, action].every((value) => /^[^:\s]+$/.test(value?.trim()))) {
+      throw new HttpException('Invalid social reward identity', 400);
+    }
     const quest = await this.questModel
-      .findOne(this.activeQuestFilter())
+      .findOne({
+        $and: [
+          activeQuestFilter(),
+          {
+            $or: [
+              { reward_model: { $exists: false } },
+              { reward_model: 'legacy_v1' },
+            ],
+          },
+        ],
+        legacy_payout_reconciliation_status: 'ready',
+        legacy_payout_reconciliation_version: 1,
+      })
+      .sort({ start_date: -1, _id: -1 })
       .lean();
     if (!quest) {
-      throw new HttpException('No open quest available', 400);
+      throw new HttpException(
+        'There are no active quests right now. Please check back later.',
+        400,
+      );
     }
-    const filter = {
-      user_id: new Types.ObjectId(userId),
-      type,
-      action,
-    };
-    if (action != 'follow' && action != 'add_friend') {
-      filter['quest_id'] = quest?._id;
+    this.assertLegacyPayoutConfigChecksum(quest as any);
+    const normalizedType = type.trim();
+    const normalizedAction = action.trim();
+    const allowlist = legacySocialRewardAllowlist(quest as any);
+    if (
+      !allowlist.some(
+        (pair) =>
+          pair.type === normalizedType && pair.action === normalizedAction,
+      )
+    ) {
+      throw new HttpException(
+        'Social reward is not configured for this quest',
+        400,
+      );
     }
-    const socialReward = await this.socialRewardModel.findOne(filter).lean();
-    if (socialReward) {
-      return {
-        ...socialReward,
-      };
-    } else {
-      const newSocialReward = await this.socialRewardModel.create({
-        user_id: new Types.ObjectId(userId),
-        quest_id: new Types.ObjectId(quest?._id),
-        reward_status: false,
-        type,
-        action,
-      });
-      return {
-        ...newSocialReward.toObject(),
-      };
-    }
+    const payoutKey = legacySocialPayoutKey(
+      quest._id,
+      userId,
+      normalizedType,
+      normalizedAction,
+    );
+    const socialReward = await this.socialRewardModel.findOneAndUpdate(
+      { legacy_payout_key: payoutKey },
+      {
+        $setOnInsert: {
+          user_id: new Types.ObjectId(userId),
+          quest_id: new Types.ObjectId(quest._id),
+          reward_status: false,
+          type: normalizedType,
+          action: normalizedAction,
+          legacy_payout_key: payoutKey,
+        },
+      },
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
+    );
+    return socialReward?.toObject?.() ?? socialReward;
   }
 
   async updateQuestSocial(userId: string, id: string) {
@@ -1393,24 +2875,107 @@ export class PointService {
     if (!socialReward) {
       throw new HttpException('Social reward not found', 404);
     }
+    const quest = await this.questModel
+      .findOne({
+        _id: socialReward.quest_id,
+        legacy_payout_reconciliation_status: 'ready',
+        legacy_payout_reconciliation_version: 1,
+        $or: [
+          { reward_model: { $exists: false } },
+          { reward_model: 'legacy_v1' },
+        ],
+      })
+      .lean();
+    if (!quest) {
+      throw new HttpException('Legacy quest rewards are not reconciled', 409);
+    }
+    this.assertLegacyPayoutConfigChecksum(quest as any);
+    const allowlist = legacySocialRewardAllowlist(quest as any);
+    if (
+      !allowlist.some(
+        (pair) =>
+          pair.type === socialReward.type &&
+          pair.action === socialReward.action,
+      )
+    ) {
+      throw new HttpException('Social reward is not configured', 409);
+    }
+    const payoutKey = legacySocialPayoutKey(
+      socialReward.quest_id,
+      userId,
+      socialReward.type,
+      socialReward.action,
+    );
+    if (socialReward.legacy_payout_key !== payoutKey) {
+      throw new HttpException('Social reward identity mismatch', 409);
+    }
+    if (socialReward.reward_status) return socialReward;
+    const completedClaims = await this.socialRewardModel.countDocuments({
+      quest_id: socialReward.quest_id,
+      user_id: new Types.ObjectId(userId),
+      reward_status: true,
+    });
+    if (completedClaims >= allowlist.length) {
+      throw new HttpException('Social reward campaign cap reached', 409);
+    }
+    // prod-readiness F8 (reviewed): this credits legacy social-quest points on
+    // the user's self-report — there is no server-side proof the social action
+    // (follow/share) actually happened. This was reviewed and is intentional for
+    // now: (a) these points are NOT withdrawable — checkWithdraw/MyCashback never
+    // read the Point ledger, so this is a leaderboard/reward-integrity matter,
+    // not a money path; (b) the credit is idempotent (addPointsToUser dedupes on
+    // the payoutKey below, and the atomic reward_status flip guards concurrency);
+    // (c) it is bounded per quest by the allowlist-size cap above. Whether to
+    // require verification (e.g. gate behind admin approval, like referral
+    // approve) is a PRODUCT decision, not a bug fix — do not change this credit
+    // path without that sign-off, as it removes instant social rewards.
     await this.addPointsToUser(
       userId,
       50,
       0,
       `reward_quest_social:${socialReward.type}:${socialReward.action}:${socialReward._id.toString()}`,
+      payoutKey,
     );
-    socialReward.reward_status = true;
-    const result = await socialReward.save();
-    // console.log('re', result);
+    const result = await this.socialRewardModel.findOneAndUpdate(
+      {
+        _id: socialReward._id,
+        user_id: new Types.ObjectId(userId),
+        legacy_payout_key: payoutKey,
+        reward_status: false,
+      },
+      {
+        $set: {
+          reward_status: true,
+        },
+      },
+      { returnDocument: 'after' },
+    );
+    if (!result) {
+      const winner = await this.socialRewardModel.findOne({
+        _id: socialReward._id,
+        user_id: new Types.ObjectId(userId),
+        legacy_payout_key: payoutKey,
+        reward_status: true,
+      });
+      if (winner) return winner;
+      throw new HttpException('Social reward claim changed concurrently', 409);
+    }
     return result;
   }
 
   async getQuestAll() {
-    const quest = await this.questModel.find().lean();
+    const quest = await this.questModel
+      .find({ publication_status: { $ne: 'draft' } })
+      .lean();
     if (!quest || quest.length === 0) {
-      throw new HttpException('No open quest available', 400);
+      throw new HttpException(
+        'There are no active quests right now. Please check back later.',
+        400,
+      );
     }
-    return quest;
+    return quest.map((item) =>
+      this.publicQuestRecord(item as any, { canonicalize: true }),
+    );
   }
 
   async getQuestEndTRound(startDate: string, endDate: string) {
@@ -1426,13 +2991,18 @@ export class PointService {
       .sort({ createdAt: 1 })
       .lean();
     if (!consversion || consversion.length === 0) {
-      throw new HttpException('No open quest available', 400);
+      throw new HttpException(
+        'There are no active quests right now. Please check back later.',
+        400,
+      );
     }
     return consversion;
   }
 
   async getMyPointSumEveryMonth(userId: string) {
-    const quest = await this.questModel.find({}).lean();
+    const quest = await this.questModel
+      .find({ publication_status: { $ne: 'draft' } })
+      .lean();
     const rangeDate = quest.map((item) => {
       const start = item.start_date.toISOString().split('T')[0];
       const end = item.end_date.toISOString().split('T')[0];

@@ -15,6 +15,12 @@ cd apps/app
 npm run test:maestro
 # or a single flow:
 maestro test .maestro/flows/home.yaml
+
+# Authenticated wallet (device + GOGOTRACK_AUTH_TOKEN or preflight evidence):
+GOGOTRACK_AUTH_TOKEN=... npm run staging:maestro-wallet
+
+# Bug hunt P0/P1 smoke (logged-out flows):
+npm run bug-hunt:maestro
 ```
 
 Set `appId` in flows matches `co.gogocash.app` (see `app.config.ts`).
@@ -25,5 +31,5 @@ Optional manual workflow: `.github/workflows/maestro-smoke.yml` — not a PR gat
 
 ## Related
 
-- [docs/mobile-expo-delegation-plan.md](../../docs/mobile-expo-delegation-plan.md) Phase 4
+- [docs/mobile-expo-delegation-plan.md](../../../docs/mobile-expo-delegation-plan.md) Phase 4
 - Playwright web E2E: `apps/app/e2e/`

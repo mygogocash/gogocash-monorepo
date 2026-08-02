@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { can, canAny, permissionForRoute } from "@/lib/rbac/permissions";
+import {
+  can,
+  canAny,
+  canWithDynamicPermissions,
+  permissionForRoute,
+} from "@/lib/rbac/permissions";
 import { asRole, DEFAULT_ROLE } from "@/lib/rbac/roles";
 
 describe("can", () => {
@@ -20,7 +25,10 @@ describe("can", () => {
 
   it("viewer can only view", () => {
     expect(can("viewer", "dashboard:view")).toBe(true);
+    expect(can("viewer", "activity:view")).toBe(true);
     expect(can("viewer", "brands:manage")).toBe(false);
+    expect(can("viewer", "activity:manage")).toBe(false);
+    expect(can("viewer", "coupon:manage")).toBe(false);
   });
 
   it("no role can do nothing", () => {
@@ -36,11 +44,35 @@ describe("canAny", () => {
   });
 });
 
+describe("canWithDynamicPermissions", () => {
+  it("given a lagging API payload missing catalog > then built-in roles still allow catalog:view", () => {
+    expect(
+      canWithDynamicPermissions("super_admin", "catalog:view", [
+        "brands:view",
+        "brands:manage",
+      ]),
+    ).toBe(true);
+  });
+
+  it("given a custom role without catalog > then denies catalog:view", () => {
+    expect(
+      canWithDynamicPermissions("ops_lead", "catalog:view", ["brands:view"]),
+    ).toBe(false);
+  });
+
+  it("given no dynamic payload > then uses the static matrix", () => {
+    expect(canWithDynamicPermissions("viewer", "catalog:view", null)).toBe(
+      true,
+    );
+  });
+});
+
 describe("permissionForRoute", () => {
   it("maps known routes (and nested paths) to a view permission", () => {
     expect(permissionForRoute("/admin-users")).toBe("adminUsers:view");
     expect(permissionForRoute("/withdraw/123")).toBe("withdraw:view");
     expect(permissionForRoute("/dashboard")).toBe("dashboard:view");
+    expect(permissionForRoute("/activity")).toBe("activity:view");
   });
 
   it("returns null for unmapped routes", () => {
@@ -52,6 +84,17 @@ describe("permissionForRoute", () => {
     expect(permissionForRoute("/category")).toBe("brands:view");
     expect(permissionForRoute("/discover")).toBe("brands:view");
     expect(permissionForRoute("/gogopass")).toBe("users:view");
+  });
+
+  it("gates legal routes and separates drafting from publishing", () => {
+    expect(permissionForRoute("/legal")).toBe("legal:view");
+    expect(permissionForRoute("/legal/terms")).toBe("legal:view");
+    expect(can("viewer", "legal:view")).toBe(false);
+    expect(can("editor", "legal:manage")).toBe(true);
+    expect(can("admin", "legal:manage")).toBe(true);
+    expect(can("editor", "legal:publish")).toBe(false);
+    expect(can("admin", "legal:publish")).toBe(false);
+    expect(can("super_admin", "legal:publish")).toBe(true);
   });
 });
 

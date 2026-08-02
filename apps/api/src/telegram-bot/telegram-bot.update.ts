@@ -314,7 +314,7 @@ export class TelegramBotUpdate {
       const session = await this.telegramBotService.getLoginSession(
         ctx.from.id,
       );
-      console.log('session', session);
+      this.logger.debug(`session: ${JSON.stringify(session)}`);
       if (!session) return;
 
       if (session.awaitingInput === 'email') {

@@ -1,13 +1,31 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEmail,
+  IsMongoId,
   IsNotEmpty,
+  IsNumber,
   IsOptional,
   IsString,
   Matches,
   MaxLength,
 } from 'class-validator';
+
+export class RegistrationTermsEvidenceDto {
+  @ApiProperty({ required: false, example: '2.2' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  @Matches(/^\d+\.\d+(?:\.\d+)?$/)
+  terms_version?: string;
+
+  @ApiProperty({ required: false, description: 'SHA-256 of displayed Terms' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/)
+  terms_content_sha256?: string;
+}
 
 export class SignInDto {
   @ApiProperty()
@@ -37,19 +55,7 @@ export class SignInDto {
   referral_id?: string;
 }
 
-export class SignUpDto {
-  @ApiProperty()
-  @IsNotEmpty()
-  @IsEmail()
-  email: string;
-
-  @ApiProperty()
-  @IsString()
-  @IsNotEmpty()
-  password: string;
-}
-
-export class SignInFirebaseDto {
+export class SignInFirebaseDto extends RegistrationTermsEvidenceDto {
   @ApiProperty()
   @IsString()
   @IsOptional()
@@ -108,6 +114,29 @@ export class SignInFirebaseDto {
   @IsString()
   @IsOptional()
   token?: string;
+
+  /**
+   * Thai majority attestation (Terms §3.1). Required for NEW Firebase
+   * registrations only — existing users logging in may omit it.
+   */
+  @ApiProperty({
+    required: false,
+    description:
+      'Client attestation that the registrant is at least 20 years of age. Required when creating a new account.',
+  })
+  @IsBoolean()
+  @IsOptional()
+  age_attested?: boolean;
+}
+
+export class PhoneLoginEligibilityDto {
+  @ApiProperty({ example: '+66812345678' })
+  @IsString()
+  @MaxLength(16)
+  @Matches(/^\+[1-9]\d{7,14}$/, {
+    message: 'phone_e164 must be a valid E.164 phone number',
+  })
+  phone_e164: string;
 }
 
 export class SignInAiDto {
@@ -117,17 +146,120 @@ export class SignInAiDto {
   email: string;
 }
 
-export class TelegramAuthDto {
+export class TelegramAuthDto extends RegistrationTermsEvidenceDto {
+  @ApiProperty({ example: 123456789 })
+  @Type(() => Number)
+  @IsNumber()
   id: number;
+
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
   first_name: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
   last_name?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
   username?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
   photo_url?: string;
+
+  @ApiProperty({ example: 1700000000 })
+  @Type(() => Number)
+  @IsNumber()
   auth_date: number;
+
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
   hash: string;
-  email?: string;
-  referral_id?: string;
-  country?: string;
+
+  /**
+   * GoGoCash sibling field — NOT part of Telegram's signed payload. The API
+   * strips it before HMAC verification. Required when creating a new account.
+   */
+  @ApiProperty({
+    required: false,
+    description:
+      'Client attestation that the registrant is at least 20 years of age. Required when creating a new account.',
+  })
+  @IsBoolean()
+  @IsOptional()
+  age_attested?: boolean;
+}
+
+/**
+ * POST /auth/log-in/telegram-miniapp body — the RAW Telegram Mini App
+ * `initData` query string (e.g. "user=%7B...%7D&auth_date=...&hash=..."). The
+ * server verifies it with the WebAppData-keyed HMAC; do NOT pre-parse it on the
+ * client, as the exact bytes are part of the signature check.
+ */
+export class TelegramMiniAppDto extends RegistrationTermsEvidenceDto {
+  @ApiProperty({
+    example:
+      'query_id=AA...&user=%7B%22id%22%3A1%7D&auth_date=1700000000&hash=abc',
+    description: 'Raw Telegram Mini App initData query string',
+  })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(8192)
+  initData: string;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'Client attestation that the registrant is at least 20 years of age. Required when creating a new account.',
+  })
+  @IsBoolean()
+  @IsOptional()
+  age_attested?: boolean;
+}
+
+/** POST /auth/firebase body — phone verification idToken after FirebaseAuthGuard. */
+export class FirebaseIdTokenDto {
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  idToken: string;
+}
+
+/**
+ * Link a LINE identity to the already-authenticated account.
+ *
+ * Deliberately narrower than {@link LineAuthDto}: linking carries no email,
+ * referral or country, so it cannot be used as a side door to change
+ * account-level fields that the login path is allowed to set on first sight.
+ * The LINE access token travels in the `x-line-access-token` header, because
+ * `Authorization` is already carrying the GoGoCash session.
+ */
+export class LinkLineDto {
+  @ApiProperty({ description: 'LINE User ID from LIFF' })
+  @IsString()
+  @IsNotEmpty()
+  id_line: string;
+}
+
+/**
+ * Query for `GET /auth/siwe-nonce`. The address is required so the issued
+ * nonce is bound to one wallet — consuming it with a different Address in the
+ * SIWE message must fail.
+ */
+export class SiweNonceQueryDto {
+  @ApiProperty({ example: '0x1234…40 hex chars total' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^0x[0-9a-fA-F]{40}$/, {
+    message: 'address must be a 0x-prefixed 40-char hex string',
+  })
+  address: string;
 }
 
 /**
@@ -135,9 +267,9 @@ export class TelegramAuthDto {
  * standard SIWE shape inside MiniPay; the server verifies the signature
  * recovers the claimed address, that `Issued At` is fresh (≤ 5 min old), and
  * that `Nonce:` matches a server-issued single-use record in the
- * `siwenonces` collection.
+ * `siwenonces` collection bound to the same address.
  */
-export class MiniPaySiweDto {
+export class MiniPaySiweDto extends RegistrationTermsEvidenceDto {
   @ApiProperty({ example: '0x1234…40 hex chars total' })
   @IsString()
   @IsNotEmpty()
@@ -149,6 +281,7 @@ export class MiniPaySiweDto {
   @ApiProperty()
   @IsString()
   @IsNotEmpty()
+  @MaxLength(4096)
   message: string;
 
   @ApiProperty({ example: '0x…130 hex chars (65-byte ECDSA)' })
@@ -160,12 +293,48 @@ export class MiniPaySiweDto {
   signature: string;
 
   @ApiProperty({ required: false })
+  @IsBoolean()
+  @IsOptional()
+  age_attested?: boolean;
+
+  @ApiProperty({ required: false })
   @IsString()
+  @IsMongoId()
   @IsOptional()
   referral_id?: string;
 }
 
-export class LineAuthDto {
+/**
+ * MiniPay SIWE link payload — same message + signature shape as the sign-in
+ * DTO, minus the registration-only fields (`age_attested`, `referral_id`)
+ * which do not apply when the caller already has a session. See
+ * {@link file://../auth.service.ts | linkMiniPayIdentity} (#1060 Phase 11).
+ */
+export class MiniPaySiweLinkDto {
+  @ApiProperty({ example: '0x1234…40 hex chars total' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^0x[0-9a-fA-F]{40}$/, {
+    message: 'address must be a 0x-prefixed 40-char hex string',
+  })
+  address: string;
+
+  @ApiProperty()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(4096)
+  message: string;
+
+  @ApiProperty({ example: '0x…130 hex chars (65-byte ECDSA)' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^0x[0-9a-fA-F]{130}$/, {
+    message: 'signature must be a 0x-prefixed 130-char hex string',
+  })
+  signature: string;
+}
+
+export class LineAuthDto extends RegistrationTermsEvidenceDto {
   @ApiProperty({ description: 'LINE User ID from LIFF' })
   @IsString()
   @IsNotEmpty()
@@ -208,6 +377,15 @@ export class LineAuthDto {
   @IsBoolean()
   @IsOptional()
   email_verified?: boolean;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'Client attestation that the registrant is at least 20 years of age. Required when creating a new account.',
+  })
+  @IsBoolean()
+  @IsOptional()
+  age_attested?: boolean;
 }
 
 /**
@@ -228,7 +406,7 @@ export class RequestOtpDto {
  * DTO for verifying OTP code
  * Used in POST /auth/email/verify-otp
  */
-export class VerifyOtpDto {
+export class VerifyOtpDto extends RegistrationTermsEvidenceDto {
   @ApiProperty({
     description: 'User email address',
     example: 'user@example.com',
@@ -246,4 +424,60 @@ export class VerifyOtpDto {
   @IsString()
   @IsNotEmpty({ message: 'OTP code is required' })
   otp: string;
+}
+
+/** POST /auth/mobile/handoff — bind a web login to the native PKCE attempt. */
+export class MobileAuthHandoffDto {
+  @ApiProperty({ description: '32-char hex native initiator state' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^[0-9a-fA-F]{32}$/, {
+    message: 'state must be a 32-char hex string',
+  })
+  state: string;
+
+  @ApiProperty({ description: '43-char base64url SHA-256 PKCE challenge' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^[A-Za-z0-9_-]{43}$/, {
+    message: 'code_challenge must be a 43-char base64url string',
+  })
+  code_challenge: string;
+}
+
+/** POST /auth/mobile/callback — redeem a one-time native social handoff. */
+export class MobileAuthCallbackDto {
+  @ApiProperty({ description: '64-char hex handoff code' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^[0-9a-fA-F]{64}$/, {
+    message: 'code must be a 64-char hex string',
+  })
+  code: string;
+
+  @ApiProperty({ description: '32-char hex CSRF state' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^[0-9a-fA-F]{32}$/, {
+    message: 'state must be a 32-char hex string',
+  })
+  state: string;
+
+  @ApiProperty({ description: '64-char hex native PKCE verifier' })
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/^[0-9a-fA-F]{64}$/, {
+    message: 'code_verifier must be a 64-char hex string',
+  })
+  code_verifier: string;
+}
+
+export class RefreshTokenDto {
+  @ApiProperty({
+    description:
+      'Long-lived refresh JWT issued alongside the access token at login',
+  })
+  @IsString()
+  @IsNotEmpty()
+  refresh_token: string;
 }

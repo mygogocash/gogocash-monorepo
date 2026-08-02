@@ -28,7 +28,10 @@ const expectedRouteIds = [
   "shopDetail",
   "quest",
   "golink",
-  "privacyPolicy",
+  "legalIndex",
+  "legalDocument",
+  "privacyNotice",
+  "termsOfService",
   "login",
   "register",
   "authCallback",
@@ -37,6 +40,7 @@ const expectedRouteIds = [
   "linkMycashbackSignIn",
   "profile",
   "profileInfo",
+  "profileMycashback",
   "profileConfirmPhone",
   "profileVerifyPhone",
   "profileRating",
@@ -69,18 +73,46 @@ const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
 const requireFromTest = createRequire(import.meta.url);
 
+type EasBuildProfile = {
+  extends?: string;
+  environment?: string;
+  env?: Record<string, string>;
+};
+
+function resolveBuildProfile(
+  profiles: Record<string, EasBuildProfile>,
+  name: string,
+): EasBuildProfile {
+  const profile = profiles[name];
+  if (!profile) throw new Error(`Unknown EAS build profile: ${name}`);
+  if (!profile.extends) return profile;
+  const parent = resolveBuildProfile(profiles, profile.extends);
+  return {
+    ...parent,
+    ...profile,
+    env: { ...parent.env, ...profile.env },
+  };
+}
+
 describe("GoGoCash mobile launch contract", () => {
   it("mobile route catalog > given web customer routes > then maps every route to a native screen", () => {
-    expect(mobileParityRoutes.map((route) => route.id)).toEqual(expectedRouteIds);
-    expect(mobileParityRoutes).toHaveLength(44);
-    expect(mobileParityRoutes.every((route) => route.nativePath.length > 0)).toBe(true);
-    expect(mobileParityRoutes.every((route) => route.title.length > 0)).toBe(true);
+    expect(mobileParityRoutes.map((route) => route.id)).toEqual(
+      expectedRouteIds,
+    );
+    expect(mobileParityRoutes).toHaveLength(48);
+    expect(
+      mobileParityRoutes.every((route) => route.nativePath.length > 0),
+    ).toBe(true);
+    expect(mobileParityRoutes.every((route) => route.title.length > 0)).toBe(
+      true,
+    );
   });
 
   it("mobile route catalog > given account routes > then marks protected screens explicitly", () => {
     expect(getProtectedRouteIds()).toEqual([
       "profile",
       "profileInfo",
+      "profileMycashback",
       "profileConfirmPhone",
       "profileVerifyPhone",
       "profileRating",
@@ -100,7 +132,6 @@ describe("GoGoCash mobile launch contract", () => {
       "missingOrders",
       "ageVerification",
       "language",
-      "privacyCenter",
       "questHistory",
       "gototrack",
       "gototrackOnboarding",
@@ -132,7 +163,11 @@ describe("GoGoCash mobile launch contract", () => {
 
   it("mobile env contract > given staging launch > then defaults to staging public endpoints", () => {
     expect(envDefaults).toEqual({
-      accountDataSource: "fixtures",
+      // Fail safe: the default used to be "fixtures", so a deploy that omitted
+      // EXPO_PUBLIC_ACCOUNT_DATA_SOURCE silently served hardcoded money — and
+      // because appEnv also defaults to "staging", the production guard never
+      // armed to catch it. A missing variable must degrade to REAL data.
+      accountDataSource: "backend",
       apiUrl: "https://api-staging.gogocash.co",
       appEnv: "staging",
       frontendUrl: "https://app-staging.gogocash.co",
@@ -140,27 +175,36 @@ describe("GoGoCash mobile launch contract", () => {
   });
 
   it("expo config > given SDK 57 native config plugins > then includes the status bar plugin", () => {
-    const config = mobileExpoConfig({ config: {} } as Parameters<typeof mobileExpoConfig>[0]);
+    const config = mobileExpoConfig({ config: {} } as Parameters<
+      typeof mobileExpoConfig
+    >[0]);
 
     expect(config.plugins).toContain("expo-status-bar");
   });
 
   it("production launch contract > given EAS production profile > then it explicitly targets production public endpoints", () => {
-    const easConfig = JSON.parse(fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8")) as {
+    const easConfig = JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
+    ) as {
       build: Record<string, { env?: Record<string, string> }>;
     };
 
     expect(easConfig.build.production.env).toMatchObject({
-      EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "disabled",
+      // Play launch 2026-07-11: production ships live backend account data.
+      EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
       EXPO_PUBLIC_API_URL: "https://api.gogocash.co",
       EXPO_PUBLIC_APP_ENV: "production",
       EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
     });
-    expect(JSON.stringify(easConfig.build.production.env)).not.toContain("staging");
+    expect(JSON.stringify(easConfig.build.production.env)).not.toContain(
+      "staging",
+    );
   });
 
   it("dev launch contract > given EAS development profile > then it targets dev API for Android device QA", () => {
-    const easConfig = JSON.parse(fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8")) as {
+    const easConfig = JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
+    ) as {
       build: Record<string, { env?: Record<string, string> }>;
     };
 
@@ -173,7 +217,9 @@ describe("GoGoCash mobile launch contract", () => {
   });
 
   it("staging launch contract > given EAS preview profile > then it uses backend account data against staging API", () => {
-    const easConfig = JSON.parse(fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8")) as {
+    const easConfig = JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
+    ) as {
       build: Record<string, { env?: Record<string, string> }>;
     };
 
@@ -183,7 +229,109 @@ describe("GoGoCash mobile launch contract", () => {
       EXPO_PUBLIC_APP_ENV: "staging",
       EXPO_PUBLIC_FRONTEND_URL: "https://app-staging.gogocash.co",
     });
-    expect(easConfig.build.preview.env?.SENTRY_DISABLE_AUTO_UPLOAD).toBe("true");
+    expect(easConfig.build.preview.env?.SENTRY_DISABLE_AUTO_UPLOAD).toBe(
+      "true",
+    );
+  });
+
+  it("EAS launch contract > given every build profile > then it inlines EXPO_PUBLIC_EAS_PROJECT_ID for OTA", () => {
+    const easConfig = JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
+    ) as {
+      build: Record<string, EasBuildProfile>;
+    };
+    const easProjectId = "0039c25f-f88e-491d-8da9-85b8d6e66558";
+
+    for (const name of Object.keys(easConfig.build)) {
+      const profile = resolveBuildProfile(easConfig.build, name);
+      expect(profile.env?.EXPO_PUBLIC_EAS_PROJECT_ID).toBe(easProjectId);
+    }
+  });
+
+  it("EAS launch contract > given eas.json env blocks > then Firebase keys are not literal $ placeholders", () => {
+    const easJson = fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8");
+
+    expect(easJson).not.toMatch(/\$EXPO_PUBLIC_FIREBASE_/);
+  });
+
+  it("EAS launch contract > given eas.json env blocks > then observability keys are not literal $ placeholders", () => {
+    const easJson = fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8");
+
+    expect(easJson).not.toMatch(/\$EXPO_PUBLIC_SENTRY_/);
+    expect(easJson).not.toMatch(/\$EXPO_PUBLIC_POSTHOG_/);
+  });
+
+  it("EAS launch contract > given eas.json > then observability secrets never live in source", () => {
+    const easJson = fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8");
+    const eas = JSON.parse(easJson) as {
+      build: Record<
+        string,
+        { environment?: string; env?: Record<string, string> }
+      >;
+    };
+
+    expect(easJson).not.toMatch(/REPLACE_WITH_YOUR_SENTRY_DSN/);
+    expect(easJson).not.toMatch(/o0\.ingest\.sentry\.io/);
+    for (const [name, profile] of Object.entries(eas.build)) {
+      expect(profile.env?.EXPO_PUBLIC_SENTRY_DSN, name).toBeUndefined();
+    }
+  });
+
+  // #1289 item 2. The `$`-sigil checks above only reject an UNEXPANDED
+  // placeholder. A real inlined value — "EXPO_PUBLIC_POSTHOG_KEY": "phc_live…"
+  // — sailed straight through, which is the one shape that actually does
+  // damage: eas.json's inline `env` wins over the EAS environment, so a
+  // committed key silently SHADOWS the expo.dev value that
+  // docs/posthog-native-verification.md makes the single sanctioned carrier.
+  // Same placeholder-that-validates class as the fake Sentry DSN, just
+  // inverted — here the well-formed value is the problem.
+  const posthogKeyViolations = (eas: {
+    build: Record<string, { env?: Record<string, string> }>;
+  }): string[] =>
+    Object.entries(eas.build)
+      .filter(([, profile]) => profile.env?.EXPO_PUBLIC_POSTHOG_KEY !== undefined)
+      .map(([name]) => `build.${name}.env.EXPO_PUBLIC_POSTHOG_KEY`);
+
+  it("EAS launch contract > given eas.json > then no profile inlines the PostHog key at all", () => {
+    const eas = JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
+    ) as { build: Record<string, { env?: Record<string, string> }> };
+
+    expect(posthogKeyViolations(eas)).toEqual([]);
+  });
+
+  // The load-bearing failing case: a guard that only rejects the sigil is not a
+  // guard against the value. Both forms must bite.
+  it.each([
+    ["a real project key", "phc_UM5i50kvCKW8wTXrInMjQrFWzTplgEpTbAm44WxDuBW"],
+    ["an unexpanded sigil", "$EXPO_PUBLIC_POSTHOG_KEY"],
+    ["an empty string", ""],
+  ])("EAS launch contract > given %s inlined > then the guard rejects it", (_label, value) => {
+    const eas = JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
+    ) as { build: Record<string, { env?: Record<string, string> }> };
+    eas.build.production.env = {
+      ...eas.build.production.env,
+      EXPO_PUBLIC_POSTHOG_KEY: value,
+    };
+
+    expect(posthogKeyViolations(eas)).toEqual([
+      "build.production.env.EXPO_PUBLIC_POSTHOG_KEY",
+    ]);
+  });
+
+  it("EAS launch contract > given store profiles > then EAS environments are bound for PostHog/Firebase secrets — #1124 L1-02", () => {
+    const eas = JSON.parse(
+      fs.readFileSync(path.join(mobileRoot, "eas.json"), "utf8"),
+    ) as {
+      build: Record<string, { environment?: string; extends?: string }>;
+    };
+
+    expect(eas.build.preview?.environment).toBe("preview");
+    expect(eas.build.closedtest?.environment).toBe("preview");
+    expect(eas.build.beta?.environment).toBe("preview");
+    expect(eas.build.production?.environment).toBe("production");
+    expect(eas.build["production-closed"]?.extends).toBe("production");
   });
 
   it("production env guard > given cleartext production URLs > then startup rejects the config", () => {
@@ -195,8 +343,9 @@ describe("GoGoCash mobile launch contract", () => {
         frontendUrl: "https://app.gogocash.co",
         posthogHost: "",
         posthogKey: "",
+        gaMeasurementId: "",
         sentryDsn: "",
-      })
+      }),
     ).toThrow("Production Expo API URL must use HTTPS.");
 
     expect(() =>
@@ -207,13 +356,16 @@ describe("GoGoCash mobile launch contract", () => {
         frontendUrl: "https://app.gogocash.co",
         posthogHost: "",
         posthogKey: "",
+        gaMeasurementId: "",
         sentryDsn: "",
-      })
+      }),
     ).toThrow("Production Expo account data source cannot use fixtures.");
   });
 
   it("production launch contract > given Expo app links > then production app domain is configured", () => {
-    const config = mobileExpoConfig({ config: {} } as Parameters<typeof mobileExpoConfig>[0]);
+    const config = mobileExpoConfig({ config: {} } as Parameters<
+      typeof mobileExpoConfig
+    >[0]);
 
     expect(config.ios?.associatedDomains).toContain("applinks:app.gogocash.co");
   });
@@ -224,6 +376,7 @@ describe("GoGoCash mobile launch contract", () => {
       "email",
       "username",
       "access_token",
+      "refresh_token",
       "wallet",
       "region",
       "mobile",
@@ -239,7 +392,10 @@ describe("GoGoCash mobile launch contract", () => {
   });
 
   it("gototrack config > given Android UsageStats MVP > then declares Usage Access and FGS monitor permissions", () => {
-    const appConfigSource = fs.readFileSync(path.join(mobileRoot, "app.config.ts"), "utf8");
+    const appConfigSource = fs.readFileSync(
+      path.join(mobileRoot, "app.config.js"),
+      "utf8",
+    );
     const pluginSource = fs.readFileSync(
       path.join(mobileRoot, "plugins/withGototrackUsageAccess.js"),
       "utf8",
@@ -248,10 +404,14 @@ describe("GoGoCash mobile launch contract", () => {
       applyGototrackUsageAccessManifest,
       GOGOSENSE_USAGE_STATS_PERMISSION,
     } = requireFromTest("../../plugins/withGototrackUsageAccess.js") as {
-      applyGototrackUsageAccessManifest: (manifest: Record<string, any>) => Record<string, any>;
+      applyGototrackUsageAccessManifest: (
+        manifest: Record<string, any>,
+      ) => Record<string, any>;
       GOGOSENSE_USAGE_STATS_PERMISSION: string;
     };
-    const manifest = applyGototrackUsageAccessManifest({ manifest: { $: {} } }.manifest);
+    const manifest = applyGototrackUsageAccessManifest(
+      { manifest: { $: {} } }.manifest,
+    );
     const duplicateSafeManifest = applyGototrackUsageAccessManifest(manifest);
     const usagePermissions = duplicateSafeManifest["uses-permission"] as Array<{
       $?: Record<string, string>;
@@ -262,17 +422,23 @@ describe("GoGoCash mobile launch contract", () => {
     expect(pluginSource).not.toContain("android.permission.QUERY_ALL_PACKAGES");
     expect(pluginSource).not.toContain("BIND_NOTIFICATION_LISTENER_SERVICE");
     expect(pluginSource).not.toContain("<service");
-    expect(duplicateSafeManifest.$["xmlns:tools"]).toBe("http://schemas.android.com/tools");
+    expect(duplicateSafeManifest.$["xmlns:tools"]).toBe(
+      "http://schemas.android.com/tools",
+    );
     expect(usagePermissions).toHaveLength(4);
     const usageStatsPermission = usagePermissions.find(
-      (entry) => entry?.$?.["android:name"] === GOGOSENSE_USAGE_STATS_PERMISSION,
+      (entry) =>
+        entry?.$?.["android:name"] === GOGOSENSE_USAGE_STATS_PERMISSION,
     );
     expect(usageStatsPermission?.$).toMatchObject({
       "android:name": GOGOSENSE_USAGE_STATS_PERMISSION,
       "tools:ignore": "ProtectedPermissions",
     });
     expect(
-      usagePermissions.filter((entry) => entry?.$?.["android:name"] === GOGOSENSE_USAGE_STATS_PERMISSION),
+      usagePermissions.filter(
+        (entry) =>
+          entry?.$?.["android:name"] === GOGOSENSE_USAGE_STATS_PERMISSION,
+      ),
     ).toHaveLength(1);
   });
 

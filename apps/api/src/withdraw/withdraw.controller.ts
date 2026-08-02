@@ -6,6 +6,7 @@ import {
   Patch,
   Param,
   Delete,
+  Headers,
   UseGuards,
   Req,
 } from '@nestjs/common';
@@ -16,32 +17,83 @@ import {
   GETSignDTO,
   GetWithdrawTransactionsDTO,
   MarkWithdrawPaidDto,
+  PreviewWithdrawFeeDto,
   RequestCreateRewardList,
 } from './dto/create-withdraw.dto';
+import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
 import {
-  CreateWithdrawMethod,
-  UpdateWithdrawDto,
-} from './dto/update-withdraw.dto';
-import { ApiBearerAuth, ApiBody, ApiQuery, ApiSecurity } from '@nestjs/swagger';
+  SendUserContactOtpDto,
+  UpdateWithdrawUserDto,
+  VerifyUserContactOtpDto,
+} from './dto/user-contact-otp.dto';
+import { UserContactOtpService } from './user-contact-otp.service';
+import {
+  ApiBearerAuth,
+  ApiBody,
+  ApiHeader,
+  ApiQuery,
+  ApiSecurity,
+} from '@nestjs/swagger';
 import { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
-// import { extractAnalyticsContext } from 'src/analytics/analytics-context';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { RolesGuard } from 'src/admin/roles.guard';
+import { Roles } from 'src/admin/roles.decorator';
+import { requireAdminActor } from 'src/admin/activity/admin-activity.actor';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { RateLimit } from 'src/auth/rate-limit.decorator';
 @Controller('withdraw')
+@TermsAccess('essential')
 export class WithdrawController {
-  constructor(private readonly withdrawService: WithdrawService) {}
+  constructor(
+    private readonly withdrawService: WithdrawService,
+    private readonly userContactOtpService: UserContactOtpService,
+  ) {}
 
-  @UseGuards(FirebaseAuthGuard)
+  // #424 — admin withdraw-detail contact OTP (was mock-only → Cannot POST on beta).
+  @UseGuards(AuthAdminGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 5 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: SendUserContactOtpDto })
+  @Post('send-user-contact-otp')
+  sendUserContactOtp(@Body() body: SendUserContactOtpDto) {
+    return this.userContactOtpService.sendOtp(body);
+  }
+
+  @UseGuards(AuthAdminGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: VerifyUserContactOtpDto })
+  @Post('verify-user-contact-otp')
+  verifyUserContactOtp(@Body() body: VerifyUserContactOtpDto) {
+    return this.userContactOtpService.verifyOtp(body);
+  }
+
+  @UseGuards(AuthAdminGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: UpdateWithdrawUserDto })
+  @Post('update-withdraw-user')
+  updateWithdrawUser(@Body() body: UpdateWithdrawUserDto) {
+    return this.userContactOtpService.updateWithdrawUser(body);
+  }
+
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiBody({ type: GETSignDTO })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('signature')
-  getSign(@Body() createWithdrawDto: GETSignDTO) {
-    return this.withdrawService.getSign(createWithdrawDto);
+  getSign(@Req() req: Request, @Body() createWithdrawDto: GETSignDTO) {
+    const user = req['user'] as { sub?: string } | undefined;
+    return this.withdrawService.getSign(createWithdrawDto, user?.sub);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('check')
@@ -59,7 +111,7 @@ export class WithdrawController {
     return this.withdrawService.checkWithdraw(userId);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('list-check')
@@ -79,7 +131,7 @@ export class WithdrawController {
     return this.withdrawService.listCheckWithdrawNew(userId);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('check-my-cashback')
@@ -100,44 +152,59 @@ export class WithdrawController {
     return this.withdrawService.checkWithdrawMyCashback(userId);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiBody({ type: CreateWithdrawDto })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post()
-  create(@Req() req: Request, @Body() createWithdrawDto: CreateWithdrawDto) {
+  create(
+    @Req() req: Request,
+    @Body() createWithdrawDto: CreateWithdrawDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
+  ) {
     const user = req['user'] as any;
     const id = user?.sub;
-    // const analyticsContext = extractAnalyticsContext(req, {
-    //   userId: id,
-    // });
-    return this.withdrawService.create(createWithdrawDto, id);
+    // Analytics: withdraw_requested emits from WithdrawService.create after
+    // the reservation commits (covers request-manual + avoids double-emit).
+    return this.withdrawService.create(createWithdrawDto, id, idempotencyKey);
   }
 
   /**
    * MiniPay manual withdraw request. Stores a `withdraw_mode: "manual"`
    * record in `pending`; admin fulfils externally and flips to `paid` via
-   * `PATCH /withdraw/:id/mark-paid`. USDT or USDC on Celo only.
+   * `PATCH /withdraw/:id/mark-paid`. USDT, USDC, or cUSD on Celo.
    */
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiBody({ type: CreateManualWithdrawRequestDto })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    description:
+      'Stable command key; identical retries return the first record',
+  })
   @Post('request-manual')
   createManualRequest(
     @Req() req: Request,
     @Body() body: CreateManualWithdrawRequestDto,
+    @Headers('idempotency-key') idempotencyKey?: string,
   ) {
     const user = req['user'] as any;
     const id = user?.sub;
-    return this.withdrawService.createManualWithdrawRequest(body, id);
+    return this.withdrawService.createManualWithdrawRequest(
+      body,
+      id,
+      idempotencyKey,
+    );
   }
 
   /**
    * Admin action: mark a manual withdraw request as paid. Takes the on-chain
    * tx hash of the admin-side payout and stamps `paid_by` + `paid_at`.
    */
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('approver')
   @ApiBody({ type: MarkWithdrawPaidDto })
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -147,9 +214,11 @@ export class WithdrawController {
     @Param('id') id: string,
     @Body() body: MarkWithdrawPaidDto,
   ) {
-    const admin = req['user'] as { sub?: string } | undefined;
-    const adminId = admin?.sub ?? 'unknown';
-    return this.withdrawService.markWithdrawPaid(id, body, adminId);
+    return this.withdrawService.markWithdrawPaid(
+      id,
+      body,
+      requireAdminActor(req),
+    );
   }
 
   /**
@@ -157,17 +226,30 @@ export class WithdrawController {
    * settlement). Replaces the removed client-tx_hash -> 'approved' self-promotion
    * in POST /withdraw.
    */
-  @UseGuards(AuthAdminGuard)
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('approver')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Patch(':id/approve')
   approveWithdraw(@Req() req: Request, @Param('id') id: string) {
-    const admin = req['user'] as { sub?: string } | undefined;
-    const adminId = admin?.sub ?? 'unknown';
-    return this.withdrawService.approveWithdrawRequest(id, adminId);
+    return this.withdrawService.approveWithdrawRequest(
+      id,
+      requireAdminActor(req),
+    );
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @ApiBody({ type: PreviewWithdrawFeeDto })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Post('preview-fee')
+  previewWithdrawFee(@Req() req: Request, @Body() body: PreviewWithdrawFeeDto) {
+    const user = req['user'] as { sub?: string };
+    const id = user?.sub;
+    return this.withdrawService.previewWithdrawFee(body, id as string);
+  }
+
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiBody({ type: CreateWithdrawDto })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
@@ -175,16 +257,18 @@ export class WithdrawController {
   createBankTransfer(
     @Req() req: Request,
     @Body() createWithdrawDto: CreateWithdrawDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
   ) {
     const user = req['user'] as any;
     const id = user?.sub;
-    // const analyticsContext = extractAnalyticsContext(req, {
-    //   userId: id,
-    // });
-    return this.withdrawService.createBankTransfer(createWithdrawDto, id);
+    return this.withdrawService.createBankTransfer(
+      createWithdrawDto,
+      id,
+      idempotencyKey,
+    );
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   // @ApiBody({ type: GetWithdrawTransactionsDTO })
   @ApiQuery({ type: GetWithdrawTransactionsDTO })
   @ApiQuery({
@@ -214,7 +298,7 @@ export class WithdrawController {
     return this.withdrawService.findAll(params, id);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
   @Get('detail/:id')
@@ -226,27 +310,7 @@ export class WithdrawController {
     return this.withdrawService.detailWithdraw(id, requesterId);
   }
 
-  @UseGuards(FirebaseAuthGuard)
-  @ApiBody({ type: GETSignDTO })
-  @ApiSecurity('access-token') // Apply the security scheme defined globally
-  @ApiBearerAuth()
-  @Patch(':id')
-  update(
-    @Param('id') id: string,
-    @Body() updateWithdrawDto: UpdateWithdrawDto,
-  ) {
-    return this.withdrawService.update(id, updateWithdrawDto);
-  }
-
-  @UseGuards(FirebaseAuthGuard)
-  @ApiSecurity('access-token') // Apply the security scheme defined globally
-  @ApiBearerAuth()
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.withdrawService.remove(+id);
-  }
-
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiBody({ type: CreateWithdrawMethod })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
@@ -263,7 +327,7 @@ export class WithdrawController {
     return this.withdrawService.createWithdrawMethod(createWithdrawMethod, id);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
   @Get('banks')
@@ -271,7 +335,7 @@ export class WithdrawController {
     return this.withdrawService.getBankList();
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
   @Get('methods/:id')
@@ -282,7 +346,7 @@ export class WithdrawController {
     return this.withdrawService.getMethodId(id, userId);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
   @Get('methods-list')
@@ -292,7 +356,7 @@ export class WithdrawController {
     return this.withdrawService.getMethodList(id);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiBody({ type: CreateWithdrawMethod })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
@@ -304,7 +368,7 @@ export class WithdrawController {
     return this.withdrawService.deleteMethodData(id, userId);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiBody({ type: CreateWithdrawMethod })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth()
@@ -319,11 +383,6 @@ export class WithdrawController {
     const userId = (req.user as { sub?: string } | undefined)?.sub;
     return this.withdrawService.updateMethodData(id, userId, body);
   }
-
-  // @Get(':id')
-  // findOne(@Param('id') id: string) {
-  //   return this.withdrawService.findOne(+id);
-  // }
 
   @UseGuards(AuthAdminGuard)
   @Patch('admin/add-reward-conversion')

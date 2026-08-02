@@ -1,0 +1,274 @@
+# Depot Bake targets for GoGoCash Railway images.
+# - group "cache-warm" / "default": PR + local layer warming (Depot Registry only)
+# - group "preview": immutable backend + preview-frontend candidates
+# - group "production": immutable production-frontend candidates only
+# Floating lane tags are applied by images.yml *after* scanning exact digests.
+# Built by .depot/workflows/docker-cache.yml (warm) and images.yml (publish).
+
+variable "COMMIT_SHA" {
+  default = "depot-cache-warm"
+}
+
+variable "GHCR_PREFIX" {
+  default = "ghcr.io/mygogocash"
+}
+
+variable "POSTHOG_SOURCEMAP_CACHE_BUST" {
+  default = "cache-warm"
+}
+
+variable "EXPO_PUBLIC_LIFF_ID" { default = "" }
+variable "EXPO_PUBLIC_FIREBASE_API_KEY" { default = "" }
+variable "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN" { default = "" }
+variable "EXPO_PUBLIC_FIREBASE_PROJECT_ID" { default = "" }
+variable "EXPO_PUBLIC_FIREBASE_APP_ID" { default = "" }
+variable "EXPO_PUBLIC_POSTHOG_KEY" { default = "" }
+variable "EXPO_PUBLIC_GA4_MEASUREMENT_ID" { default = "" }
+variable "EXPO_PUBLIC_SENTRY_DSN" { default = "" }
+variable "EXPO_PUBLIC_TELEGRAM_BOT_USERNAME" { default = "" }
+variable "EXPO_PUBLIC_TELEGRAM_BOT_ID" { default = "" }
+
+group "default" {
+  targets = ["api", "admin", "app-web", "backup"]
+}
+
+group "cache-warm" {
+  targets = ["api", "admin", "app-web", "backup"]
+}
+
+group "preview" {
+  targets = ["api-preview", "admin-preview", "app-web-preview", "backup-preview"]
+}
+
+group "production" {
+  # API + backup are build-time environment-neutral. Production reuses the
+  # preview-built candidate-${COMMIT_SHA} digest and fails closed if it is
+  # absent. Admin + Expo web inline public env values, so they must remain
+  # environment-specific candidates.
+  targets = ["admin-production", "app-web-production"]
+}
+
+# --- cache-warm (Depot Registry bare tags; no GHCR push required) ---
+
+target "api" {
+  context    = "."
+  dockerfile = "apps/api/Dockerfile"
+  platforms  = ["linux/amd64"]
+  tags       = ["gogocash-api-depot"]
+}
+
+target "admin" {
+  context    = "."
+  dockerfile = "apps/admin/Dockerfile"
+  platforms  = ["linux/amd64"]
+  tags       = ["gogocash-admin-depot"]
+  args = {
+    NEXT_PUBLIC_API_URL             = "https://api-preview.gogocash.co"
+    NEXT_PUBLIC_APP_URL             = "https://preview.gogocash.co"
+    NEXT_PUBLIC_ENABLE_CREDIT_SCORE = "false"
+    NEXT_PUBLIC_ENABLE_GOGOPASS     = "true"
+    RAILWAY_GIT_COMMIT_SHA          = "${COMMIT_SHA}"
+  }
+}
+
+target "app-web" {
+  context    = "."
+  # Depot/BuildKit Dockerfile (PostHog secret mounts). Railway uses
+  # Dockerfile.web.railway — classic docker build rejects RUN --mount.
+  dockerfile = "apps/app/Dockerfile.web.depot"
+  platforms  = ["linux/amd64"]
+  tags       = ["gogocash-app-web-depot"]
+  args = {
+    # Not free-form placeholders: Dockerfile.web.depot sets
+    # EXPO_PUBLIC_WEB_BUILD_HOSTED=1, which arms webExportEnvGuard.mjs. The
+    # guard demands ACCOUNT_DATA_SOURCE="backend" (anything else would ship a
+    # fixtures-wired bundle) and pairs preview.gogocash.co with the preview API
+    # and APP_ENV "staging". Drift here fails the bake at `npm run export:web`.
+    EXPO_PUBLIC_API_URL                   = "https://api-preview.gogocash.co"
+    EXPO_PUBLIC_APP_ENV                   = "staging"
+    EXPO_PUBLIC_ACCOUNT_DATA_SOURCE       = "backend"
+    EXPO_PUBLIC_FRONTEND_URL              = "https://preview.gogocash.co"
+    EXPO_PUBLIC_LIFF_ID                   = "${EXPO_PUBLIC_LIFF_ID}"
+    EXPO_PUBLIC_FIREBASE_API_KEY          = "${EXPO_PUBLIC_FIREBASE_API_KEY}"
+    # Cache warming has no deploy-lane environment. Use the public Firebase
+    # helper host so the Nginx layer can build; preview and production targets
+    # replace this with their explicitly supplied lane value below.
+    EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN      = "gogocash-7518f.firebaseapp.com"
+    EXPO_PUBLIC_FIREBASE_PROJECT_ID       = "${EXPO_PUBLIC_FIREBASE_PROJECT_ID}"
+    EXPO_PUBLIC_FIREBASE_APP_ID           = "${EXPO_PUBLIC_FIREBASE_APP_ID}"
+    EXPO_PUBLIC_POSTHOG_KEY               = "${EXPO_PUBLIC_POSTHOG_KEY}"
+    EXPO_PUBLIC_POSTHOG_HOST              = "https://us.i.posthog.com"
+    EXPO_PUBLIC_GA4_MEASUREMENT_ID        = "${EXPO_PUBLIC_GA4_MEASUREMENT_ID}"
+    EXPO_PUBLIC_SENTRY_DSN                = "${EXPO_PUBLIC_SENTRY_DSN}"
+    EXPO_PUBLIC_EAS_PROJECT_ID            = "0039c25f-f88e-491d-8da9-85b8d6e66558"
+    EXPO_PUBLIC_ENABLE_GOGOPASS           = "1"
+    EXPO_PUBLIC_ENABLE_GOTOTRACK          = "1"
+    EXPO_PUBLIC_ENABLE_GOLINK             = "1"
+    EXPO_PUBLIC_GOLINK_COMING_SOON        = "0"
+    EXPO_PUBLIC_ENABLE_CREDIT_SCORE       = "0"
+    EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS = "0"
+    EXPO_PUBLIC_TELEGRAM_BOT_USERNAME     = "${EXPO_PUBLIC_TELEGRAM_BOT_USERNAME}"
+    EXPO_PUBLIC_TELEGRAM_BOT_ID           = "${EXPO_PUBLIC_TELEGRAM_BOT_ID}"
+    POSTHOG_SOURCEMAP_CACHE_BUST          = "${POSTHOG_SOURCEMAP_CACHE_BUST}"
+    RAILWAY_GIT_COMMIT_SHA                = "${COMMIT_SHA}"
+  }
+}
+
+target "backup" {
+  # Context is the monorepo root, not scripts/backup — the Dockerfile's COPY is
+  # root-relative (`COPY scripts/backup/mongo-r2-backup.sh`) because Railway
+  # builds it that way (scripts/backup/railway.json → dockerfilePath from root).
+  # A narrower context both breaks the COPY and warms layers Railway never hits.
+  context    = "."
+  dockerfile = "scripts/backup/Dockerfile"
+  platforms  = ["linux/amd64"]
+  tags       = ["gogocash-mongo-backup-depot"]
+}
+
+# --- preview deploy (GHCR) ---
+
+target "api-preview" {
+  inherits = ["api"]
+  tags = [
+    "${GHCR_PREFIX}/gogocash-api:candidate-${COMMIT_SHA}",
+  ]
+}
+
+target "admin-preview" {
+  inherits = ["admin"]
+  tags = [
+    "${GHCR_PREFIX}/gogocash-admin:candidate-preview-${COMMIT_SHA}",
+  ]
+  args = {
+    NEXT_PUBLIC_API_URL             = "https://api-preview.gogocash.co"
+    NEXT_PUBLIC_APP_URL             = "https://preview.gogocash.co"
+    NEXT_PUBLIC_ENABLE_CREDIT_SCORE = "false"
+    NEXT_PUBLIC_ENABLE_GOGOPASS     = "true"
+    RAILWAY_GIT_COMMIT_SHA          = "${COMMIT_SHA}"
+  }
+}
+
+target "app-web-preview" {
+  inherits = ["app-web"]
+  secret = [
+    {
+      type = "env"
+      id   = "POSTHOG_CLI_API_KEY"
+    },
+    {
+      type = "env"
+      id   = "POSTHOG_CLI_PROJECT_ID"
+    },
+    {
+      type = "env"
+      id   = "POSTHOG_CLI_HOST"
+    },
+  ]
+  tags = [
+    "${GHCR_PREFIX}/gogocash-app-web:candidate-preview-${COMMIT_SHA}",
+  ]
+  args = {
+    # These four are guard-checked — see the note on target "app-web". This
+    # block overrides the inherited args wholesale, so the values must be
+    # restated correctly here; they are not picked up from the parent.
+    EXPO_PUBLIC_API_URL                   = "https://api-preview.gogocash.co"
+    EXPO_PUBLIC_APP_ENV                   = "staging"
+    EXPO_PUBLIC_ACCOUNT_DATA_SOURCE       = "backend"
+    EXPO_PUBLIC_FRONTEND_URL              = "https://preview.gogocash.co"
+    EXPO_PUBLIC_LIFF_ID                   = "${EXPO_PUBLIC_LIFF_ID}"
+    EXPO_PUBLIC_FIREBASE_API_KEY          = "${EXPO_PUBLIC_FIREBASE_API_KEY}"
+    EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN      = "${EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN}"
+    EXPO_PUBLIC_FIREBASE_PROJECT_ID       = "${EXPO_PUBLIC_FIREBASE_PROJECT_ID}"
+    EXPO_PUBLIC_FIREBASE_APP_ID           = "${EXPO_PUBLIC_FIREBASE_APP_ID}"
+    EXPO_PUBLIC_POSTHOG_KEY               = "${EXPO_PUBLIC_POSTHOG_KEY}"
+    EXPO_PUBLIC_POSTHOG_HOST              = "https://us.i.posthog.com"
+    EXPO_PUBLIC_GA4_MEASUREMENT_ID        = "${EXPO_PUBLIC_GA4_MEASUREMENT_ID}"
+    EXPO_PUBLIC_SENTRY_DSN                = "${EXPO_PUBLIC_SENTRY_DSN}"
+    EXPO_PUBLIC_EAS_PROJECT_ID            = "0039c25f-f88e-491d-8da9-85b8d6e66558"
+    EXPO_PUBLIC_ENABLE_GOGOPASS           = "1"
+    EXPO_PUBLIC_ENABLE_GOTOTRACK          = "1"
+    EXPO_PUBLIC_ENABLE_GOLINK             = "1"
+    EXPO_PUBLIC_GOLINK_COMING_SOON        = "0"
+    EXPO_PUBLIC_ENABLE_CREDIT_SCORE       = "0"
+    EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS = "0"
+    EXPO_PUBLIC_TELEGRAM_BOT_USERNAME     = "${EXPO_PUBLIC_TELEGRAM_BOT_USERNAME}"
+    EXPO_PUBLIC_TELEGRAM_BOT_ID           = "${EXPO_PUBLIC_TELEGRAM_BOT_ID}"
+    POSTHOG_SOURCEMAP_CACHE_BUST          = "${POSTHOG_SOURCEMAP_CACHE_BUST}"
+    REQUIRE_POSTHOG_SOURCEMAPS            = "1"
+    RAILWAY_GIT_COMMIT_SHA                = "${COMMIT_SHA}"
+  }
+}
+
+target "backup-preview" {
+  inherits = ["backup"]
+  tags = [
+    "${GHCR_PREFIX}/gogocash-mongo-backup:candidate-${COMMIT_SHA}",
+  ]
+}
+
+# --- production deploy (GHCR) ---
+
+target "admin-production" {
+  inherits = ["admin"]
+  tags = [
+    "${GHCR_PREFIX}/gogocash-admin:candidate-production-${COMMIT_SHA}",
+  ]
+  args = {
+    NEXT_PUBLIC_API_URL             = "https://api.gogocash.co"
+    NEXT_PUBLIC_APP_URL             = "https://app.gogocash.co"
+    NEXT_PUBLIC_ENABLE_CREDIT_SCORE = "false"
+    NEXT_PUBLIC_ENABLE_GOGOPASS     = "true"
+    RAILWAY_GIT_COMMIT_SHA          = "${COMMIT_SHA}"
+  }
+}
+
+target "app-web-production" {
+  inherits = ["app-web"]
+  secret = [
+    {
+      type = "env"
+      id   = "POSTHOG_CLI_API_KEY"
+    },
+    {
+      type = "env"
+      id   = "POSTHOG_CLI_PROJECT_ID"
+    },
+    {
+      type = "env"
+      id   = "POSTHOG_CLI_HOST"
+    },
+  ]
+  tags = [
+    "${GHCR_PREFIX}/gogocash-app-web:candidate-production-${COMMIT_SHA}",
+  ]
+  args = {
+    # Guard-checked — see the note on target "app-web". app.gogocash.co pairs
+    # with api.gogocash.co and APP_ENV "production"; ACCOUNT_DATA_SOURCE must
+    # still be "backend" or this image ships fixtures to real users.
+    EXPO_PUBLIC_API_URL                   = "https://api.gogocash.co"
+    EXPO_PUBLIC_APP_ENV                   = "production"
+    EXPO_PUBLIC_ACCOUNT_DATA_SOURCE       = "backend"
+    EXPO_PUBLIC_FRONTEND_URL              = "https://app.gogocash.co"
+    EXPO_PUBLIC_LIFF_ID                   = "${EXPO_PUBLIC_LIFF_ID}"
+    EXPO_PUBLIC_FIREBASE_API_KEY          = "${EXPO_PUBLIC_FIREBASE_API_KEY}"
+    EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN      = "${EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN}"
+    EXPO_PUBLIC_FIREBASE_PROJECT_ID       = "${EXPO_PUBLIC_FIREBASE_PROJECT_ID}"
+    EXPO_PUBLIC_FIREBASE_APP_ID           = "${EXPO_PUBLIC_FIREBASE_APP_ID}"
+    EXPO_PUBLIC_POSTHOG_KEY               = "${EXPO_PUBLIC_POSTHOG_KEY}"
+    EXPO_PUBLIC_POSTHOG_HOST              = "https://us.i.posthog.com"
+    EXPO_PUBLIC_GA4_MEASUREMENT_ID        = "${EXPO_PUBLIC_GA4_MEASUREMENT_ID}"
+    EXPO_PUBLIC_SENTRY_DSN                = "${EXPO_PUBLIC_SENTRY_DSN}"
+    EXPO_PUBLIC_EAS_PROJECT_ID            = "0039c25f-f88e-491d-8da9-85b8d6e66558"
+    EXPO_PUBLIC_ENABLE_GOGOPASS           = "1"
+    EXPO_PUBLIC_ENABLE_GOTOTRACK          = "1"
+    EXPO_PUBLIC_ENABLE_GOLINK             = "1"
+    EXPO_PUBLIC_GOLINK_COMING_SOON        = "0"
+    EXPO_PUBLIC_ENABLE_CREDIT_SCORE       = "0"
+    EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS = "0"
+    EXPO_PUBLIC_TELEGRAM_BOT_USERNAME     = "${EXPO_PUBLIC_TELEGRAM_BOT_USERNAME}"
+    EXPO_PUBLIC_TELEGRAM_BOT_ID           = "${EXPO_PUBLIC_TELEGRAM_BOT_ID}"
+    POSTHOG_SOURCEMAP_CACHE_BUST          = "${POSTHOG_SOURCEMAP_CACHE_BUST}"
+    REQUIRE_POSTHOG_SOURCEMAPS            = "1"
+    RAILWAY_GIT_COMMIT_SHA                = "${COMMIT_SHA}"
+  }
+}

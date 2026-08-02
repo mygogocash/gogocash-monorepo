@@ -42,6 +42,11 @@ const TopBrandManagementPanel = dynamic(
   { loading: () => <TabPanelSkeleton /> },
 );
 
+const LandingRailsManagementPanel = dynamic(
+  () => import("./LandingRailsManagementPanel").then((m) => m.default),
+  { loading: () => <TabPanelSkeleton /> },
+);
+
 function TabPanelSkeleton() {
   return (
     <div className="animate-pulse rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
@@ -61,6 +66,7 @@ const BREADCRUMB_LABEL: Record<OffersManagementTabId, string> = {
   policy: "Policy Management",
   deeplink: "User tracking link",
   "top-brands": "Top brands",
+  "landing-rails": "Landing rails",
 };
 
 export default function OffersManagementPageContent() {
@@ -73,8 +79,12 @@ export default function OffersManagementPageContent() {
   const [openModal, setOpenModal] = useState<Offer | boolean>(false);
 
   useEffect(() => {
+    // #724 pt3: GoGoCash brand category IS the policy category, so category
+    // management lives in Policy Management (PolicyTable creates/renames the
+    // categories that policies attach to). Route the legacy `tab=category`
+    // deep-link there instead of the orphan `/category` page.
     if (searchParams.get("tab") === "category") {
-      router.replace("/category");
+      router.replace("/brands?tab=policy");
     }
   }, [router, searchParams]);
 
@@ -113,6 +123,7 @@ export default function OffersManagementPageContent() {
         {activeTab === "policy" && <PolicyTable />}
         {activeTab === "deeplink" && <DeeplinkTable />}
         {activeTab === "top-brands" && <TopBrandManagementPanel />}
+        {activeTab === "landing-rails" && <LandingRailsManagementPanel />}
       </div>
     </div>
   );

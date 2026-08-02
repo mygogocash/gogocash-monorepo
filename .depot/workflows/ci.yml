@@ -1,0 +1,344 @@
+# Native Depot CI — canonical source of truth for CI/CD.
+# Do not re-enable .github/workflows copies; they live under _retired/ for recovery.
+
+name: CI
+
+# Cost-lean server-side gate, reintroduced after GitHub Actions was retired for
+# cost on 2026-07-25 (docs/GITHUB-ACTIONS-RETIREMENT.md).
+#
+# It mirrors the .githooks/pre-push gate — same path filters, same FAST checks
+# (per-workspace typecheck + lint:ci + unit coverage, plus repo-wide knip /
+# dependency-hygiene / check:links / gitleaks) — but runs SERVER-SIDE, so it still
+# fires for web-UI merges and for machines that skipped `npm install`, neither of
+# which the local hook can cover (the cfe33e63 dead-import incident that left main
+# red on tsc is exactly this gap). It also runs on the resulting main commit so
+# release promotion can verify checks against the exact immutable SHA.
+#
+# DELIBERATELY LEAN: no Docker image build, no Mongo e2e, no `next build`, no
+# `expo export`, no EAS, no macOS jobs. Those 20-30 min jobs are the cost that got
+# CI deleted; scripts/ci-workflows.test.mjs fails if any of them reappear here.
+#
+# ENFORCEMENT: advisory on the GitHub Free plan (branch protection needs Pro or a
+# public repo). `ci-gate` is the single status check to require once protection is
+# enabled. Third-party action refs use version tags — SHA-pin them to match the
+# repo convention when convenient (see .depot/workflows/README.md).
+
+on:
+  pull_request:
+    branches: [main]
+  # Promotion verifies checks on the exact merge commit, not the PR's
+  # temporary/head SHA. Re-run the same lean gate after merge so main carries
+  # its own immutable release evidence.
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  # dorny/paths-filter reads the PR's changed files via the GitHub API; the explicit
+  # block above sets every unlisted scope to none, so it needs this or it 403s.
+  pull-requests: read
+
+jobs:
+  changes:
+    name: Detect changed areas
+    runs-on: depot-ubuntu-24.04
+    outputs:
+      api: ${{ steps.filter.outputs.api }}
+      app: ${{ steps.filter.outputs.app }}
+      admin: ${{ steps.filter.outputs.admin }}
+      packages: ${{ steps.filter.outputs.packages }}
+      mcp: ${{ steps.filter.outputs.mcp }}
+      gototrack: ${{ steps.filter.outputs.gototrack }}
+      knowledge: ${{ steps.filter.outputs.knowledge }}
+      delivery: ${{ steps.filter.outputs.delivery }}
+      workflows: ${{ steps.filter.outputs.workflows }}
+      root: ${{ steps.filter.outputs.root }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dorny/paths-filter@7b450fff21473bca461d4b92ce414b9d0420d706 # v4.0.2
+        id: filter
+        with:
+          # Mirrors .githooks/pre-push: root/build config or cloudbuild/ fans out
+          # to every workspace; packages/ is source-consumed by all three apps.
+          filters: |
+            root:
+              - 'package.json'
+              - 'depot.json'
+              - 'docker-bake.hcl'
+              - 'package-lock.json'
+              - 'turbo.json'
+              - 'knip.json'
+              - 'tsconfig*.json'
+              - 'cloudbuild/**'
+            api:
+              - 'apps/api/**'
+            app:
+              - 'apps/app/**'
+            admin:
+              - 'apps/admin/**'
+            packages:
+              - 'packages/**'
+            mcp:
+              - 'packages/gototrack-mcp/**'
+            gototrack:
+              - 'apps/api/src/gototrack/**'
+              - 'apps/api/scripts/seed-gototrack-merchants.ts'
+              - 'apps/app/src/**/gototrack*/**'
+              - 'apps/app/src/__tests__/gototrack-*.ts'
+              - 'apps/app/src/__tests__/gototrack-*.tsx'
+              - 'apps/app/src/__tests__/customer-gototrack*.tsx'
+              - 'apps/app/modules/gototrack-detector/**'
+              - 'apps/app/plugins/withGototrackUsageAccess.js'
+              - 'packages/gototrack-mcp/**'
+            knowledge:
+              - 'knowledge/**'
+              - 'scripts/knowledge/**'
+              - 'AGENTS.md'
+              - 'CLAUDE.md'
+            delivery:
+              - 'package.json'
+              - '.githooks/pre-push'
+              - '.depot/workflows/ci.yml'
+              - '.depot/workflows/devsecops.yml'
+              - '.depot/workflows/pre-deploy-verify.yml'
+              - 'scripts/promote*'
+              - 'scripts/release-readiness*'
+              - 'scripts/deployment/release-envelope*'
+              - 'scripts/railway-apply-secrets*'
+              - 'scripts/posthog-web-sourcemaps.test.mjs'
+              - 'scripts/probe-cloudflare-image-sources.mjs'
+              - 'scripts/probe-cloudflare-image-sources.test.mjs'
+              - 'scripts/probe-public-sourcemaps.mjs'
+              - 'scripts/probe-public-sourcemaps.test.mjs'
+              - '.env.railway.production.example'
+              - 'apps/app/Dockerfile.web.railway'
+              - 'apps/app/Dockerfile.web.depot'
+              - 'apps/app/nginx.conf.template'
+              - 'docker-bake.hcl'
+              - '.depot/workflows/images.yml'
+              - 'docs/posthog-web-sourcemaps.md'
+            workflows:
+              - 'package.json'
+              - '.githooks/pre-push'
+              - '.github/**'
+              - '.depot/**'
+              - 'scripts/ci-workflows.test.mjs'
+
+  api:
+    name: api · typecheck + lint:ci + tests
+    needs: changes
+    if: needs.changes.outputs.api == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-8
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      # swc build skips typechecking, so tsc must run separately (the cfe33e63 lesson).
+      - run: npx tsc -p apps/api/tsconfig.json --noEmit
+      - run: npm run lint:ci -w gogocash-api
+      - run: npm run test:cov -w gogocash-api
+
+  app:
+    name: app · typecheck + tests
+    needs: changes
+    if: needs.changes.outputs.app == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-8
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run typecheck -w @gogocash/mobile
+      # test:coverage covers the unit AND render projects (plain `test` does not).
+      - run: npm run test:coverage -w @gogocash/mobile
+
+  admin:
+    name: admin · typecheck + lint:ci + tests
+    needs: changes
+    if: needs.changes.outputs.admin == 'true' || needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-8
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npx turbo run typecheck --filter=gogocash-admin
+      - run: npm run lint:ci -w gogocash-admin
+      - run: npm run test:coverage -w gogocash-admin
+
+  mcp:
+    name: gototrack-mcp · tests
+    needs: changes
+    if: needs.changes.outputs.mcp == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run test -w @gogocash/gototrack-mcp
+
+  # `packages/**` previously fanned out ONLY to the api/app/admin jobs, on the
+  # theory that those consume the packages as source. True for @gogocash/contracts
+  # and @gogocash/i18n, but analytics-schema and brand-shell own their own suites
+  # — 15 + 3 test files that executed in neither CI nor .githooks/pre-push, so
+  # 144 tests ran nowhere automatic. gototrack-mcp was the only package with a
+  # job of its own.
+  #
+  # analytics-schema is the load-bearing one: it holds the PostHog plan/apply/
+  # diff/translate CLI, i.e. the code that mutates the analytics control plane,
+  # plus the PDPA amount-banding used by the Play data-safety declaration.
+  packages:
+    name: packages · typecheck + tests
+    needs: changes
+    if: needs.changes.outputs.packages == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run typecheck -w @gogocash/analytics-schema
+      - run: npm run test -w @gogocash/analytics-schema
+      - run: npm run typecheck -w @gogocash/brand-shell
+      - run: npm run test -w @gogocash/brand-shell
+
+  # #953 Phase 6 — explicit GoGoTrack receipt. Full api/app coverage already
+  # exercises most of these files, but the named scripts are what preflight
+  # and the issue DoD call out; keep them as a path-filtered gate so a
+  # gototrack-only change cannot green solely on MCP.
+  gototrack:
+    name: gototrack · targeted suites
+    needs: changes
+    if: needs.changes.outputs.gototrack == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-8
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run test:gototrack -w @gogocash/mobile
+      - run: npm run test:gototrack:api -w @gogocash/mobile
+
+  knowledge:
+    name: knowledge · drift guard
+    needs: changes
+    if: needs.changes.outputs.knowledge == 'true' || needs.changes.outputs.root == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run test:knowledge
+      - run: npm run knowledge:validate
+      - run: npm run knowledge:check
+
+  delivery:
+    name: delivery scripts · guards
+    needs: changes
+    if: needs.changes.outputs.delivery == 'true'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run test:delivery-scripts
+
+  workflows:
+    name: workflow contract · drift guard
+    needs: changes
+    if: needs.changes.outputs.workflows == 'true'
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+      # Dependency-free (node:test / node:fs only) — no install needed.
+      - run: node --test scripts/ci-workflows.test.mjs
+
+  repo-wide:
+    name: repo-wide · knip + hygiene + links
+    needs: changes
+    runs-on: depot-ubuntu-24.04-8
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.depot/actions/setup-node-monorepo
+      - run: npm run knip
+      - run: npm run test:dependency-hygiene
+      - run: npm run check:links
+
+  secrets:
+    name: secret scan · gitleaks (clean tree)
+    needs: changes
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # NO npm ci on purpose. `npm run secret-scan` is `gitleaks dir .`, which walks
+      # the whole filesystem; over an installed node_modules that trips on dependency
+      # test-fixtures (68 false positives). A clean checkout scans only tracked source
+      # — matching the pre-commit staged scan's intent.
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          # Pin to 8.30.x — the version .gitleaks.toml's allowlist is tuned for (and what
+          # the pre-commit hook uses locally). Older engines (e.g. 8.21.2) don't suppress
+          # the same baseline and flag ~68 false positives. A wrong version 404s here and
+          # fails loudly (never silent).
+          VERSION=8.30.1
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
+          printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' /tmp/gitleaks.tgz | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+          sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+      - name: Secret scan (clean working tree — same config as the pre-commit hook)
+        run: npm run secret-scan
+
+  ci-gate:
+    name: CI gate
+    # Runs even when a dependency failed, so the aggregate status is always reported.
+    if: always()
+    needs:
+      [
+        changes,
+        api,
+        app,
+        admin,
+        mcp,
+        packages,
+        gototrack,
+        knowledge,
+        delivery,
+        workflows,
+        repo-wide,
+        secrets,
+      ]
+    runs-on: depot-ubuntu-24.04
+    steps:
+      - name: Require every gate job to have passed (or been skipped)
+        run: |
+          set -euo pipefail
+          results=(
+            "${{ needs.changes.result }}"
+            "${{ needs.api.result }}"
+            "${{ needs.app.result }}"
+            "${{ needs.admin.result }}"
+            "${{ needs.mcp.result }}"
+            "${{ needs.packages.result }}"
+            "${{ needs.gototrack.result }}"
+            "${{ needs.knowledge.result }}"
+            "${{ needs.delivery.result }}"
+            "${{ needs.workflows.result }}"
+            "${{ needs.repo-wide.result }}"
+            "${{ needs.secrets.result }}"
+          )
+          echo "gate job results: ${results[*]}"
+          for r in "${results[@]}"; do
+            case "$r" in
+              success|skipped) : ;;
+              *) echo "::error::A required gate job did not pass (saw: $r)"; exit 1 ;;
+            esac
+          done
+          echo "All required gate jobs passed."

@@ -1,17 +1,24 @@
 import { Link } from "expo-router";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft as ChevronLeftIcon,
   ShieldCheck as ShieldCheckIcon,
 } from "@mobile/theme/icons";
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
+import { planAgeVerificationSubmit } from "@mobile/account/ageVerification";
+import { persistVerifiedBirthdate } from "@mobile/account/ageVerificationResource";
+import { invalidateCustomerProfileQueries } from "@mobile/account/invalidateCustomerProfileQueries";
+import { useStoredAgeVerification } from "@mobile/account/useStoredAgeVerification";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { BirthDateField } from "@mobile/components/BirthDateField";
+import { resolveMobileSessionIdentity } from "@mobile/auth/session";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
+import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
-import { parseDmyDate } from "@mobile/lib/birthdate";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import {
@@ -25,34 +32,47 @@ import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 
 const pdpaAgeVerifyTitle = "Age verification";
 const pdpaAgeVerifyBody =
-  "To meet PDPA requirements and unlock the full service, enter your birth date below. You must be over 20 years old to continue.";
+  "To meet PDPA requirements and unlock the full service, enter your birth date below. You must be at least 20 years old to continue.";
 const pdpaAgeVerifyPlaceholder = "Birth date";
 const pdpaAgeVerifySubmit = "Verify";
 const pdpaAgeVerifyHint =
-  "Use your real birth date. Access is available only for users over 20 years old.";
+  "Use your real birth date. Access is available only for users who are at least 20 years old.";
 const pdpaAgeVerifySuccess = "Verification complete";
 const pdpaAgeVerifyIncompleteCode = "Please enter your birth date, then tap Verify.";
-const pdpaAgeVerifyUnder20 = "You must be over 20 years old to continue.";
+const pdpaAgeVerifyUnder20 = "You must be at least 20 years old to continue.";
+const pdpaAgeVerifyChecking = "Checking your age verification…";
+const pdpaAgeVerifyAlreadyVerified = "Your age is already verified. You will not be asked again.";
+const pdpaAgeVerifySaving = "Saving your verification…";
+const pdpaAgeVerifySaveFailed = "We could not save your verification. Please try again.";
+const pdpaAgeVerifyStoredBirthdateLabel = "Verified birth date";
 
-export function isOver20(dateInput: string, now = new Date()) {
-  // Birth date is entered as DD-MM-YYYY (Thai-locale format); parseDmyDate rejects malformed/impossible
-  // dates. Age is computed in UTC to match the parsed UTC date and stay timezone-deterministic.
-  const dob = parseDmyDate(dateInput);
+// The gate itself lives in @mobile/account/ageVerification (pure, `now`-injectable, unit-tested);
+// re-exported here because it shipped from this module and callers/tests import it from here.
+export { isOver20 } from "@mobile/account/ageVerification";
 
-  if (!dob) {
-    return false;
+/** Local submit state; the persisted answer is separate and always outranks it for display. */
+type AgeVerificationLocalStatus = "error" | "idle" | "saving" | "success";
+
+function resolveAgeVerificationMessage({
+  hasStoredVerification,
+  isLoading,
+  localMessage,
+  status,
+}: {
+  hasStoredVerification: boolean;
+  isLoading: boolean;
+  localMessage: string | null;
+  status: AgeVerificationLocalStatus;
+}): string {
+  if (hasStoredVerification && status !== "success") {
+    return pdpaAgeVerifyAlreadyVerified;
   }
 
-  let age = now.getUTCFullYear() - dob.getUTCFullYear();
-  const hasHadBirthdayThisYear =
-    now.getUTCMonth() > dob.getUTCMonth() ||
-    (now.getUTCMonth() === dob.getUTCMonth() && now.getUTCDate() >= dob.getUTCDate());
-
-  if (!hasHadBirthdayThisYear) {
-    age -= 1;
+  if (localMessage !== null) {
+    return localMessage;
   }
 
-  return age > 20;
+  return isLoading ? pdpaAgeVerifyChecking : pdpaAgeVerifyHint;
 }
 
 export function CustomerAgeVerificationScreen() {
@@ -61,31 +81,103 @@ export function CustomerAgeVerificationScreen() {
   const tc = useCopy();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
+  const env = useMemo(() => getMobileEnv(), []);
+  const queryClient = useQueryClient();
+  const sessionSnapshot = useMobileSessionSnapshot();
+  const snapshotIdentity = resolveMobileSessionIdentity(sessionSnapshot);
+  const formOwnerRef = useRef(snapshotIdentity);
+  if (!formOwnerRef.current && snapshotIdentity) {
+    formOwnerRef.current = snapshotIdentity;
+  }
+  const formReady =
+    env.accountDataSource !== "backend" || Boolean(formOwnerRef.current);
+  // Persisted answer (the user doc's `birthdate`, read back from GET /user/profile). A verified user
+  // must never be asked again; a failed/absent read resolves to null, so we ask rather than assume.
+  const storedVerification = useStoredAgeVerification();
   const [birthDate, setBirthDate] = useState("");
-  const [message, setMessage] = useState(pdpaAgeVerifyHint);
-  const [status, setStatus] = useState<"idle" | "error" | "success">("idle");
+  // null = "no local outcome yet", so the hint stays derived from the persisted state while it loads.
+  const [message, setMessage] = useState<string | null>(null);
+  const [status, setStatus] = useState<AgeVerificationLocalStatus>("idle");
   // Swap the resting border for a brand-green focus ring (and suppress the orange OS-accent UA
   // outline). One flag suffices: this screen has a single editable input.
   const [isInputFocused, setInputFocused] = useState(false);
 
+  const storedBirthdate = storedVerification.verifiedBirthdate;
+  const isVerified = storedBirthdate !== null || status === "success";
+  // A stored verification wins over the empty field so returning users see their own date.
+  const fieldValue = storedBirthdate ?? birthDate;
+  const resolvedMessage = resolveAgeVerificationMessage({
+    hasStoredVerification: storedBirthdate !== null,
+    isLoading: storedVerification.isLoading,
+    localMessage: message,
+    status,
+  });
+  const isSuccessTone = isVerified;
+  // A stored verification outranks a stale local error (e.g. a failed save whose refetch later
+  // proved the write did land), so the tone can never contradict the button.
+  const isErrorTone = status === "error" && !isVerified;
+
+  const markVerifiedLocally = () => {
+    setStatus("success");
+    setMessage(pdpaAgeVerifySuccess);
+    void haptics.success();
+  };
+
+  const persistVerification = async (isoBirthdate: string) => {
+    try {
+      const formOwner = formOwnerRef.current;
+      if (!formOwner) {
+        throw new Error("The signed-in account changed.");
+      }
+      await persistVerifiedBirthdate(env.apiUrl, isoBirthdate, formOwner);
+    } catch {
+      // Never leave the user staring at a dead button, and never claim a save that did not happen.
+      setStatus("error");
+      setMessage(pdpaAgeVerifySaveFailed);
+      void haptics.error();
+      return;
+    }
+
+    markVerifiedLocally();
+    // Drop the cached profile doc so a return visit inside the stale window reads the stored value.
+    void invalidateCustomerProfileQueries(queryClient);
+  };
+
   const submit = () => {
-    if (!birthDate.trim()) {
+    if (isVerified || status === "saving") {
+      return;
+    }
+
+    const plan = planAgeVerificationSubmit({
+      accountDataSource: env.accountDataSource,
+      apiUrl: env.apiUrl,
+      birthDate,
+    });
+
+    if (plan.kind === "incomplete") {
       setStatus("error");
       setMessage(pdpaAgeVerifyIncompleteCode);
       void haptics.error();
       return;
     }
 
-    if (!isOver20(birthDate)) {
+    if (plan.kind === "under-age") {
       setStatus("error");
       setMessage(pdpaAgeVerifyUnder20);
       void haptics.error();
       return;
     }
 
-    setStatus("success");
-    setMessage(pdpaAgeVerifySuccess);
-    void haptics.success();
+    if (plan.kind === "verify-locally") {
+      // Fixtures/demo builds have no authenticated backend to persist to — verify without a write
+      // rather than failing the user on a call that cannot succeed.
+      markVerifiedLocally();
+      return;
+    }
+
+    setStatus("saving");
+    setMessage(pdpaAgeVerifySaving);
+    void persistVerification(plan.storedBirthdate);
   };
 
   return (
@@ -125,24 +217,27 @@ export function CustomerAgeVerificationScreen() {
                 <View style={[styles.input, isInputFocused ? styles.inputFocused : null]}>
                   <BirthDateField
                     accessibilityLabel={tc(pdpaAgeVerifyPlaceholder)}
+                    editable={!isVerified && formReady}
                     onBlur={() => setInputFocused(false)}
                     onChange={setBirthDate}
                     onFocus={() => setInputFocused(true)}
-                    value={birthDate}
+                    value={fieldValue}
                   />
                 </View>
               </View>
+              {isVerified && fieldValue ? (
+                <Text style={styles.storedBirthdate}>
+                  {`${tc(pdpaAgeVerifyStoredBirthdateLabel)}: ${fieldValue}`}
+                </Text>
+              ) : null}
               <Pressable
                 accessibilityRole="button"
-                disabled={status === "success"}
+                disabled={isVerified || status === "saving" || !formReady}
                 onPress={submit}
-                style={[
-                  styles.submitButton,
-                  status === "success" ? styles.submitButtonSuccess : null,
-                ]}
+                style={[styles.submitButton, isVerified ? styles.submitButtonSuccess : null]}
               >
                 <Text style={styles.submitText}>
-                  {tc(status === "success" ? pdpaAgeVerifySuccess : pdpaAgeVerifySubmit)}
+                  {tc(isVerified ? pdpaAgeVerifySuccess : pdpaAgeVerifySubmit)}
                 </Text>
               </Pressable>
             </View>
@@ -150,11 +245,11 @@ export function CustomerAgeVerificationScreen() {
               accessibilityLiveRegion="polite"
               style={[
                 styles.hint,
-                status === "error" ? styles.hintError : null,
-                status === "success" ? styles.hintSuccess : null,
+                isErrorTone ? styles.hintError : null,
+                isSuccessTone ? styles.hintSuccess : null,
               ]}
             >
-              {tc(message)}
+              {tc(resolvedMessage)}
             </Text>
           </View>
         </View>
@@ -252,6 +347,12 @@ function createAgeVerificationScreenStyles(colors: ThemeColors) {
   submitButton: premiumOutlineButtonStyle(colors),
   submitButtonSuccess: premiumOutlineButtonDisabledStyle(colors),
   submitText: premiumOutlineButtonTextStyle(colors),
+  storedBirthdate: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: typography.caption,
+    fontWeight: "700",
+  },
   hint: {
     color: colors.muted,
     fontFamily: typography.family,
@@ -268,4 +369,3 @@ function createAgeVerificationScreenStyles(colors: ThemeColors) {
   },
 });
 }
-

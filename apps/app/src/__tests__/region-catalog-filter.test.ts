@@ -24,6 +24,15 @@ describe("regionCatalogFilter > offerMatchesRegion", () => {
     expect(offerMatchesRegion("TH", "TW", true)).toBe(true);
   });
 
+  // #728: legacy "International"/"Global" country tokens = available everywhere
+  // (e.g. Ninja Wifi is `International`, not is_global, but must show on TH/SEA).
+  it("given an International/Global country token > then matches every region", () => {
+    expect(offerMatchesRegion("International", "TH")).toBe(true);
+    expect(offerMatchesRegion("International", "SEA")).toBe(true);
+    expect(offerMatchesRegion("Global", "TW")).toBe(true);
+    expect(offerMatchesRegion("TH,International", "JP")).toBe(true);
+  });
+
   it("given Thailand region > then matches TH tokens and Thailand label", () => {
     expect(offerMatchesRegion("TH", "TH")).toBe(true);
     expect(offerMatchesRegion("TH,VN", "TH")).toBe(true);

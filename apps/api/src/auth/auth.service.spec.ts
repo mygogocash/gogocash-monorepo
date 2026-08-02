@@ -1,9 +1,17 @@
-import { UnauthorizedException } from '@nestjs/common';
+import {
+  BadGatewayException,
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  InternalServerErrorException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { createHash, createHmac } from 'crypto';
 
 // --- Module-level mocks for external SDKs / network / firebase ---------------
-// AuthService talks to four things we must never hit for real in a unit test:
-//   - axios   (Crossmint signup/signout/refresh + LINE verification HTTP)
+// AuthService talks to three things we must never hit for real in a unit test:
+//   - axios   (LINE verification HTTP)
 //   - ethers  (SIWE signature recovery)
 //   - firebase-admin + getAdminAuth (ID-token verification)
 // crypto stays REAL: the Telegram HMAC check and SIWE nonce generation are
@@ -32,10 +40,34 @@ jest.mock('./firebase-admin.provider', () => ({
   // firebase-admin 14 is modular-only; the service now calls
   // getAdminAuth().verifyIdToken(...) instead of the removed admin.auth().
   getAdminAuth: jest.fn(() => ({ verifyIdToken: verifyIdTokenMock })),
+  // Cutover dual-project wrapper: same underlying verification mock, so
+  // existing token fixtures drive both the direct and wrapped paths.
+  verifyFirebaseIdToken: jest.fn((token: string) => verifyIdTokenMock(token)),
 }));
 
+// The registration-source guard stays REAL by default: every existing test —
+// and the "telegram registration disabled" mini-app case below — relies on the
+// genuine throw-on-disabled behavior. Only the NEW-user happy-path test flips
+// it on or off for a single call, letting us exercise both the create + session
+// envelope path and the fail-closed guard without coupling either assertion to
+// the manifest's current policy value for telegram.
+jest.mock('src/quest-task-engine/registration-source.manifest', () => {
+  const actual = jest.requireActual(
+    'src/quest-task-engine/registration-source.manifest',
+  );
+  return {
+    __esModule: true,
+    ...actual,
+    assertRegistrationSourceEnabled: jest.fn(
+      actual.assertRegistrationSourceEnabled,
+    ),
+  };
+});
+
 import axios from 'axios';
+import { assertRegistrationSourceEnabled } from 'src/quest-task-engine/registration-source.manifest';
 import { AuthService } from './auth.service';
+import { TelegramAuthDto } from './dto/auth.dto';
 
 // Mongo ObjectId-ish strings the service feeds into `new Types.ObjectId(...)`.
 const REF_ID = '507f1f77bcf86cd799439011';
@@ -44,12 +76,15 @@ const USER_ID = '507f191e810c19729de860ea';
 type MockUser = {
   _id: { toString: () => string };
   id_firebase?: string;
+  id_line?: string;
   disabled?: boolean;
   email?: string;
+  mobile?: string;
   username?: string;
   provider?: string;
   id_telegram?: string;
   address?: string;
+  avatar_url?: string;
 };
 
 function makeUser(overrides: Partial<MockUser> = {}): MockUser {
@@ -71,18 +106,32 @@ function makeService(
   overrides: {
     userService?: Partial<Record<string, jest.Mock>>;
     config?: Record<string, string>;
+    accountRegistration?: { registerVerified: jest.Mock };
+    userIdentityService?: Partial<Record<string, jest.Mock>>;
+    legalDocumentService?: {
+      registrationTermsAcceptance: jest.Mock;
+    };
   } = {},
 ) {
   const userService = {
     findOne: jest.fn(),
     update: jest.fn(),
+    claimVerifiedPhone: jest.fn(),
     createFromFirebase: jest.fn(),
-    createFromCrossmint: jest.fn(),
+    // Duplicate-binding preflight (#620B). 0 and 1 both mean "not ambiguous";
+    // the tests that need the ambiguous state override this with 2.
+    countBy: jest.fn().mockResolvedValue(0),
     ...overrides.userService,
   };
 
   const jwtService = {
-    sign: jest.fn().mockReturnValue('signed.jwt.token'),
+    sign: jest
+      .fn()
+      .mockImplementation((payload: { typ?: string }) =>
+        payload?.typ === 'refresh'
+          ? 'signed.refresh.token'
+          : 'signed.jwt.token',
+      ),
     verify: jest.fn(),
   };
 
@@ -104,12 +153,68 @@ function makeService(
     findOneAndDelete: jest.fn(),
   };
 
+  // Faithful stand-in for the real single-use ledger: `findOneAndUpdate` with
+  // `upsert: true` + `returnDocument: 'before'` returns the PRE-IMAGE, so `null` means this
+  // call inserted (first redemption) and a document means it was already there
+  // (replay). Backed by a real Set so redeeming the same payload twice in one
+  // test genuinely goes down the second branch.
+  const telegramReplayStore = new Set<string>();
+  const telegramAuthReplayModel = {
+    findOneAndUpdate: jest.fn(
+      async (
+        filter: { signature_digest?: string },
+        _update?: unknown,
+        _options?: unknown,
+      ) => {
+        const digest = String(filter?.signature_digest ?? '');
+        if (telegramReplayStore.has(digest)) {
+          return { signature_digest: digest };
+        }
+        telegramReplayStore.add(digest);
+        return null;
+      },
+    ),
+    __store: telegramReplayStore,
+  };
+
+  const mobileAuthHandoffModel = {
+    create: jest.fn().mockResolvedValue({}),
+    findOneAndDelete: jest.fn(),
+  };
+
   const configStore: Record<string, string> = {
     'env.JWT_SECRET': 'test-jwt-secret',
+    'env.LINE_CHANNEL_ID': 'channel',
     ...overrides.config,
   };
   const config = {
     get: jest.fn((key: string) => configStore[key]),
+  };
+
+  const accountRegistration = overrides.accountRegistration ?? {
+    registerVerified: jest.fn(async (input: { user: unknown }) => ({
+      user: await userService.createFromFirebase(input.user),
+      created: true,
+    })),
+  };
+
+  // Phase 4 (#1060) dual-write hook. Default identity service is a spyable
+  // stub so any success path can assert whether `link` was called; tests can
+  // override with their own mock to inject failures.
+  const userIdentityService = {
+    link: jest.fn().mockResolvedValue({}),
+    release: jest.fn().mockResolvedValue(undefined),
+    findByProviderExternal: jest.fn().mockResolvedValue(null),
+    listForUser: jest.fn().mockResolvedValue([]),
+    dualWriteFromUserColumns: jest.fn().mockResolvedValue(undefined),
+    ...overrides.userIdentityService,
+  };
+  const legalDocumentService = overrides.legalDocumentService ?? {
+    registrationTermsAcceptance: jest.fn().mockResolvedValue({
+      terms_version_accepted: '2.2',
+      terms_content_sha256_accepted: 'a'.repeat(64),
+      terms_accepted_at: new Date('2026-08-02T00:00:00.000Z'),
+    }),
   };
 
   const service = new AuthService(
@@ -118,6 +223,11 @@ function makeService(
     jwtService as any,
     pointModel as any,
     siweNonceModel as any,
+    telegramAuthReplayModel as any,
+    mobileAuthHandoffModel as any,
+    accountRegistration as any,
+    legalDocumentService as any,
+    userIdentityService as any,
   );
 
   return {
@@ -126,7 +236,10 @@ function makeService(
     jwtService,
     pointModel,
     siweNonceModel,
+    telegramAuthReplayModel,
     config,
+    accountRegistration,
+    userIdentityService,
   };
 }
 
@@ -134,8 +247,19 @@ beforeEach(() => {
   jest.clearAllMocks();
   verifyMessageMock.mockReset();
   verifyIdTokenMock.mockReset();
+  // Flush leftover mockImplementationOnce queues from Telegram new-user cases
+  // so MiniPay/email guards still hit the real manifest.
+  (assertRegistrationSourceEnabled as jest.Mock).mockReset();
+  (assertRegistrationSourceEnabled as jest.Mock).mockImplementation(
+    jest.requireActual('src/quest-task-engine/registration-source.manifest')
+      .assertRegistrationSourceEnabled,
+  );
+  delete process.env.TELEGRAM_LOGIN_BOT_TOKEN;
   delete process.env.TELEGRAM_BOT_TOKEN;
   delete process.env.SIWE_EXPECTED_DOMAIN;
+  delete process.env.QUEST_TASK_V2_ENABLED;
+  process.env.MINIPAY_ENABLED = 'true';
+  process.env.CHAIN_ID_WITHDRAW_CELO = '42220';
   process.env.JWT_SECRET = 'test-jwt-secret';
 });
 
@@ -145,12 +269,12 @@ describe('AuthService', () => {
     expect(service).toBeDefined();
   });
 
-  // --- signIn (Crossmint, deprecated) ---------------------------------------
+  // --- signIn (retired legacy provider) -------------------------------------
   describe('signIn', () => {
-    // The Crossmint path is intentionally dead. It must HARD-FAIL so no caller
-    // can accidentally authenticate through a disabled provider.
-    it('signIn > given any payload > then it always throws UnauthorizedException', async () => {
-      const { service } = makeService();
+    // The legacy path is intentionally dead. It must hard-fail generically and
+    // perform no user lookup or provider HTTP call.
+    it('signIn > given any payload > then it rejects before provider or user access', async () => {
+      const { service, userService } = makeService();
 
       await expect(
         service.signIn({
@@ -158,12 +282,231 @@ describe('AuthService', () => {
           id_crossmint: 'cm-1',
           email: 'x@y.co',
         } as any),
-      ).rejects.toBeInstanceOf(UnauthorizedException);
+      ).rejects.toThrow(
+        'This sign-in method is no longer available. Please sign in with your usual method.',
+      );
+      expect(axios.post).not.toHaveBeenCalled();
+      expect(userService.findOne).not.toHaveBeenCalled();
     });
   });
 
   // --- signInFirebase -------------------------------------------------------
   describe('signInFirebase', () => {
+    it('signInFirebase > given login intent and an unknown phone identity > then it refuses to create a shadow account', async () => {
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-new',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', { country: 'TH' } as any, {
+          allowPhoneRegistration: false,
+        }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given a linked Thai legacy phone > then login resolves the same account accepted by eligibility', async () => {
+      const linked = makeUser({
+        id_firebase: 'original-line-identity',
+        mobile: '0812345678',
+        provider: 'line',
+      });
+      const updated = makeUser({
+        id_firebase: 'original-line-identity',
+        mobile: '+66812345678',
+        provider: 'line',
+      });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest
+            .fn()
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(linked),
+          claimVerifiedPhone: jest.fn().mockResolvedValue(updated),
+          update: jest.fn().mockResolvedValue(updated),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-existing',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      const result = await service.signInFirebase(
+        'id-token',
+        { country: 'TH' } as any,
+        { allowPhoneRegistration: false },
+      );
+
+      expect(result.auth_flow).toBe('login');
+      expect(userService.findOne).toHaveBeenNthCalledWith(4, {
+        mobile: '0812345678',
+      });
+      expect(userService.claimVerifiedPhone).toHaveBeenCalledWith(
+        linked._id,
+        '+66812345678',
+      );
+      expect(userService.update).toHaveBeenCalledWith(
+        updated._id,
+        expect.objectContaining({
+          id_firebase: 'original-line-identity',
+          provider: 'line',
+        }),
+      );
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given an unlinked phone login > then it returns an actionable recovery path', async () => {
+      const { service } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'unlinked-phone',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', { country: 'TH' } as any, {
+          allowPhoneRegistration: false,
+        }),
+      ).rejects.toThrow(
+        'This phone number is not linked to your GoGoCash account. Sign in with your original method, then link it from Profile.',
+      );
+    });
+
+    it('signInFirebase > given an unknown phone identity and omitted options > then it fails closed', async () => {
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-new',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', { country: 'TH' } as any),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given registration intent and an unknown phone identity > then it creates the explicit new account', async () => {
+      const created = makeUser({ id_firebase: 'phone-new' });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
+          createFromFirebase: jest.fn().mockResolvedValue(created),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-new',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      const result = await service.signInFirebase(
+        'id-token',
+        { country: 'TH', age_attested: true } as any,
+        { allowPhoneRegistration: true },
+      );
+
+      expect(result.auth_flow).toBe('register');
+      expect(userService.createFromFirebase).toHaveBeenCalledTimes(1);
+      expect(userService.createFromFirebase).toHaveBeenCalledWith(
+        expect.objectContaining({
+          mobile: '+66812345678',
+          verified_phone_e164: '+66812345678',
+          age_attested_at: expect.any(Date),
+          terms_version_accepted: '2.2',
+        }),
+      );
+    });
+
+    it('signInFirebase > given a new registration without age attestation > then it rejects before account creation', async () => {
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-no-attest',
+        email: 'no-attest@gogocash.co',
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', { country: 'TH' } as any),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'AGE_ATTESTATION_REQUIRED',
+        }),
+      });
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given a new registration with age_attested false > then it rejects', async () => {
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-false-attest',
+        email: 'false-attest@gogocash.co',
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', {
+          country: 'TH',
+          age_attested: false,
+        } as any),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'AGE_ATTESTATION_REQUIRED',
+        }),
+      });
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given an existing user without age attestation > then login still succeeds', async () => {
+      const existing = makeUser({ id_firebase: 'fb-legacy' });
+      const updated = makeUser({ id_firebase: 'fb-legacy' });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(updated),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-legacy',
+        email: 'legacy@gogocash.co',
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      const result = await service.signInFirebase('id-token', {
+        country: 'TH',
+      } as any);
+
+      expect(result.auth_flow).toBe('login');
+      expect(result.is_new_user).toBe(false);
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
     it('signInFirebase > given a new user > then it registers and returns the register envelope with a token', async () => {
       const created = makeUser({ id_firebase: 'fb-new' });
       const { service, userService, jwtService } = makeService({
@@ -181,14 +524,120 @@ describe('AuthService', () => {
       const result = await service.signInFirebase('id-token', {
         address: '',
         referral_id: '',
+        age_attested: true,
       } as any);
 
       expect(result.is_new_user).toBe(true);
       expect(result.auth_flow).toBe('register');
       expect(result.token).toBe('signed.jwt.token');
+      expect(result.refresh_token).toBe('signed.refresh.token');
       expect(result.user).toBe(created);
       expect(userService.createFromFirebase).toHaveBeenCalledTimes(1);
-      expect(jwtService.sign).toHaveBeenCalledTimes(1);
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
+    });
+
+    it('signInFirebase > given task-v2 and a verified new provider > then it uses the central transaction only', async () => {
+      process.env.QUEST_TASK_V2_ENABLED = 'true';
+      const created = makeUser({ id_firebase: 'fb-central' });
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          user: created,
+          created: true,
+        }),
+      };
+      const { service, userService } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+        accountRegistration,
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-central',
+        email: 'central@gogocash.co',
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', {
+          referral_id: REF_ID,
+          country: 'TH',
+          age_attested: true,
+        } as any),
+      ).resolves.toMatchObject({ is_new_user: true, user: created });
+      expect(accountRegistration.registerVerified).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source: 'firebase:google.com',
+          referral_id: REF_ID,
+          user: expect.objectContaining({
+            id_firebase: 'fb-central',
+            age_attested_at: expect.any(Date),
+            terms_version_accepted: '2.2',
+          }),
+        }),
+      );
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('signInFirebase > given evaluation flag-off after rollout > then it still uses durable registration', async () => {
+      process.env.QUEST_TASK_V2_ENABLED = 'false';
+      const created = makeUser({ id_firebase: 'fb-rollback' });
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          user: created,
+          created: true,
+          source_event_id: `account:${USER_ID}:created:v1`,
+        }),
+      };
+      const { service, userService, pointModel } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
+          createFromFirebase: jest.fn().mockResolvedValue(created),
+        },
+        accountRegistration,
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-rollback',
+        email: 'rollback@gogocash.co',
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', {
+          country: 'TH',
+          age_attested: true,
+        } as any),
+      ).resolves.toMatchObject({ is_new_user: true, user: created });
+
+      expect(accountRegistration.registerVerified).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source: 'firebase:google.com',
+          user: expect.objectContaining({ id_firebase: 'fb-rollback' }),
+        }),
+      );
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+      expect(pointModel.__saved).toHaveLength(0);
+    });
+
+    it('signInFirebase > given flag-off and an unlisted verified provider > then it fails closed before account creation', async () => {
+      const { service, userService } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-unknown-provider',
+        email: 'unknown@gogocash.co',
+        firebase: { sign_in_provider: 'oidc.unlisted' },
+      });
+
+      await expect(
+        service.signInFirebase('id-token', {
+          country: 'TH',
+          age_attested: true,
+        } as any),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'REGISTRATION_SOURCE_DISABLED',
+          source: 'firebase_unknown',
+        }),
+      });
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
     });
 
     it('signInFirebase > given an existing user > then it logs in and returns the login envelope', async () => {
@@ -217,15 +666,76 @@ describe('AuthService', () => {
       expect(userService.update).toHaveBeenCalledTimes(1);
     });
 
+    it('signInFirebase > given an unverified email identity > then it cannot relink an existing account by email', async () => {
+      const victim = makeUser({ id_firebase: 'victim-line-id' });
+      const attacker = makeUser({
+        id_firebase: 'attacker-password-id',
+        email: 'member@gogocash.co',
+      });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest
+            .fn()
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(victim),
+          createFromFirebase: jest.fn().mockResolvedValue(attacker),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'attacker-password-id',
+        email: 'member@gogocash.co',
+        email_verified: false,
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      const result = await service.signInFirebase(
+        'id-token',
+        { country: 'TH', age_attested: true } as any,
+        { allowPhoneRegistration: false },
+      );
+
+      expect(result.auth_flow).toBe('register');
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(userService.createFromFirebase).toHaveBeenCalledWith(
+        expect.objectContaining({ id_firebase: 'attacker-password-id' }),
+      );
+    });
+
+    it('signInFirebase > given a verified email identity > then it may link the matching account', async () => {
+      const existing = makeUser({ id_firebase: 'line-existing' });
+      const updated = makeUser({ id_firebase: 'verified-google-id' });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest
+            .fn()
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(existing),
+          update: jest.fn().mockResolvedValue(updated),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'verified-google-id',
+        email: 'member@gogocash.co',
+        email_verified: true,
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      const result = await service.signInFirebase('id-token', {
+        country: 'TH',
+      } as any);
+
+      expect(result.auth_flow).toBe('login');
+      expect(userService.update).toHaveBeenCalledTimes(1);
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
     // A disabled account must never receive a session token, even with a valid
     // Firebase ID token — this is the account-suspension kill switch.
-    it('signInFirebase > given a disabled existing account > then it throws UnauthorizedException and issues no token', async () => {
-      const existing = makeUser();
-      const disabled = makeUser({ disabled: true });
-      const { service, jwtService } = makeService({
+    it('signInFirebase > given a disabled existing account > then it throws ForbiddenException and issues no token', async () => {
+      const existing = makeUser({ disabled: true });
+      const { service, jwtService, userService } = makeService({
         userService: {
           findOne: jest.fn().mockResolvedValue(existing),
-          update: jest.fn().mockResolvedValue(disabled),
         },
       });
       verifyIdTokenMock.mockResolvedValue({
@@ -239,7 +749,8 @@ describe('AuthService', () => {
           address: '',
           referral_id: '',
         } as any),
-      ).rejects.toBeInstanceOf(UnauthorizedException);
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(userService.update).not.toHaveBeenCalled();
       expect(jwtService.sign).not.toHaveBeenCalled();
     });
 
@@ -256,13 +767,551 @@ describe('AuthService', () => {
         } as any),
       ).rejects.toBeInstanceOf(UnauthorizedException);
     });
+
+    it("signInFirebase > given a new user and referral_id is the string 'null' > then it registers without attempting referral credit", async () => {
+      const created = makeUser({ id_firebase: 'fb-new' });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
+          createFromFirebase: jest.fn().mockResolvedValue(created),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-new',
+        email: 'new@gogocash.co',
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      const result = await service.signInFirebase('id-token', {
+        address: '',
+        referral_id: 'null',
+        age_attested: true,
+      } as any);
+
+      expect(result.is_new_user).toBe(true);
+      expect(result.auth_flow).toBe('register');
+      expect(result.token).toBe('signed.jwt.token');
+      expect(result.refresh_token).toBe('signed.refresh.token');
+      expect(userService.createFromFirebase).toHaveBeenCalledTimes(1);
+      expect(userService.findOne).toHaveBeenCalledTimes(1);
+      expect(userService.findOne).toHaveBeenCalledWith({
+        id_firebase: 'fb-new',
+      });
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
+    });
+
+    it('signInFirebase > given a new user and referral_id is not a valid ObjectId > then it registers without attempting referral credit', async () => {
+      const created = makeUser({ id_firebase: 'fb-new' });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
+          createFromFirebase: jest.fn().mockResolvedValue(created),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-new',
+        email: 'new@gogocash.co',
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      const result = await service.signInFirebase('id-token', {
+        address: '',
+        referral_id: 'not-an-object-id',
+        age_attested: true,
+      } as any);
+
+      expect(result.is_new_user).toBe(true);
+      expect(result.auth_flow).toBe('register');
+      expect(userService.findOne).toHaveBeenCalledTimes(1);
+      expect(userService.findOne).toHaveBeenCalledWith({
+        id_firebase: 'fb-new',
+      });
+    });
+
+    it('signInFirebase > given referral award throws > then registration still succeeds', async () => {
+      const created = makeUser({ id_firebase: 'fb-new' });
+      const referrer = makeUser({ _id: { toString: () => REF_ID } });
+      const { service, pointModel } = makeService({
+        userService: {
+          findOne: jest
+            .fn()
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(referrer),
+          createFromFirebase: jest.fn().mockResolvedValue(created),
+        },
+      });
+      pointModel.findOne.mockRejectedValue(new Error('db down'));
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'fb-new',
+        email: 'new@gogocash.co',
+        firebase: { sign_in_provider: 'password' },
+      });
+
+      const result = await service.signInFirebase('id-token', {
+        address: '',
+        referral_id: REF_ID,
+        age_attested: true,
+      } as any);
+
+      expect(result.is_new_user).toBe(true);
+      expect(result.auth_flow).toBe('register');
+      expect(result.token).toBe('signed.jwt.token');
+    });
+  });
+
+  describe('isPhoneLoginEligible', () => {
+    it('given a canonical linked phone > returns true', async () => {
+      const linked = makeUser();
+      const { service, userService } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(linked) },
+      });
+
+      await expect(service.isPhoneLoginEligible('+66812345678')).resolves.toBe(
+        true,
+      );
+      expect(userService.findOne).toHaveBeenCalledWith({
+        verified_phone_e164: '+66812345678',
+      });
+    });
+
+    it('given a Thai legacy local-format phone > checks the bounded local candidate', async () => {
+      const linked = makeUser();
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest
+            .fn()
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(linked),
+        },
+      });
+
+      await expect(service.isPhoneLoginEligible('+66812345678')).resolves.toBe(
+        true,
+      );
+      expect(userService.findOne).toHaveBeenNthCalledWith(3, {
+        mobile: '0812345678',
+      });
+    });
+
+    it('given 063 and +6663 forms > resolves both to the same account identity', async () => {
+      const linked = makeUser({ mobile: '0631234567' });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest
+            .fn()
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(linked),
+        },
+      });
+
+      await expect(service.isPhoneLoginEligible('+66631234567')).resolves.toBe(
+        true,
+      );
+      expect(userService.findOne).toHaveBeenNthCalledWith(3, {
+        mobile: '0631234567',
+      });
+    });
+
+    it('given an unknown or disabled phone > returns the same false result', async () => {
+      const unknown = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+      const disabled = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(makeUser({ disabled: true })),
+        },
+      });
+
+      await expect(
+        unknown.service.isPhoneLoginEligible('+6591234567'),
+      ).resolves.toBe(false);
+      await expect(
+        disabled.service.isPhoneLoginEligible('+6591234567'),
+      ).resolves.toBe(false);
+    });
+  });
+
+  describe('verifyPhone', () => {
+    it('given a verified Thai phone > stores one canonical E.164 identity', async () => {
+      const currentUser = makeUser({ mobile: '' });
+      const updatedUser = makeUser({ mobile: '+66812345678' });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest
+            .fn()
+            .mockResolvedValueOnce(currentUser)
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(null),
+          claimVerifiedPhone: jest.fn().mockResolvedValue(updatedUser),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-uid',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      await expect(
+        service.verifyPhone('phone-token', USER_ID),
+      ).resolves.toEqual({ uid: 'phone-uid', user: updatedUser });
+      expect(userService.claimVerifiedPhone).toHaveBeenCalledWith(
+        currentUser._id,
+        '+66812345678',
+      );
+    });
+
+    it('given the canonical or legacy phone belongs to another account > refuses the link', async () => {
+      const currentUser = makeUser({ mobile: '' });
+      const otherUser = makeUser({
+        _id: { toString: () => REF_ID },
+        mobile: '0812345678',
+      });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest
+            .fn()
+            .mockResolvedValueOnce(currentUser)
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(null)
+            .mockResolvedValueOnce(otherUser),
+        },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'phone-uid',
+        phone_number: '+66812345678',
+        firebase: { sign_in_provider: 'phone' },
+      });
+
+      await expect(
+        service.verifyPhone('phone-token', USER_ID),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(userService.claimVerifiedPhone).not.toHaveBeenCalled();
+    });
+
+    it('given a non-phone identity token > refuses to link it as a phone', async () => {
+      const { service } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(makeUser()) },
+      });
+      verifyIdTokenMock.mockResolvedValue({
+        uid: 'google-uid',
+        email: 'member@gogocash.co',
+        firebase: { sign_in_provider: 'google.com' },
+      });
+
+      await expect(
+        service.verifyPhone('google-token', USER_ID),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('given an invalid or expired verification token > requests a fresh code', async () => {
+      const { service, userService } = makeService();
+      verifyIdTokenMock.mockRejectedValue(new Error('provider token details'));
+
+      await expect(
+        service.verifyPhone('expired-token', USER_ID),
+      ).rejects.toThrow(
+        'Your phone verification expired. Request a new code and try again.',
+      );
+      expect(userService.findOne).not.toHaveBeenCalled();
+      expect(userService.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('signInLine', () => {
+    const payload = {
+      id_line: 'U123456789',
+      username: 'LINE Member',
+      country: 'TH',
+    } as any;
+
+    it('given no access token > returns a safe session error before user access', async () => {
+      const { service, userService } = makeService();
+
+      await expect(service.signInLine(payload)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(userService.findOne).not.toHaveBeenCalled();
+    });
+
+    it('given LINE rejects an expired token > returns an actionable 401', async () => {
+      const { service } = makeService();
+      (axios.get as jest.Mock).mockRejectedValueOnce({
+        response: { status: 401 },
+      });
+
+      await expect(service.signInLine(payload, 'expired')).rejects.toThrow(
+        'Your LINE sign-in session expired. Start LINE sign-in again.',
+      );
+    });
+
+    it('given LINE is unavailable > returns a retryable provider failure', async () => {
+      const { service } = makeService();
+      (axios.get as jest.Mock).mockRejectedValueOnce(new Error('network down'));
+
+      await expect(service.signInLine(payload, 'token')).rejects.toBeInstanceOf(
+        BadGatewayException,
+      );
+    });
+
+    it('given the expected LINE channel is not configured > fails closed before profile or user access', async () => {
+      const { service, userService } = makeService({
+        config: { 'env.LINE_CHANNEL_ID': '' },
+      });
+      (axios.get as jest.Mock).mockResolvedValueOnce({
+        data: { client_id: 'channel' },
+      });
+
+      await expect(service.signInLine(payload, 'token')).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(axios.get).toHaveBeenCalledTimes(1);
+      expect(userService.findOne).not.toHaveBeenCalled();
+    });
+
+    it('given a valid token issued for another LINE channel > refuses it before profile or user access', async () => {
+      const { service, userService } = makeService();
+      (axios.get as jest.Mock).mockResolvedValueOnce({
+        data: { client_id: 'attacker-channel' },
+      });
+
+      await expect(service.signInLine(payload, 'token')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(axios.get).toHaveBeenCalledTimes(1);
+      expect(userService.findOne).not.toHaveBeenCalled();
+    });
+
+    it('given the verified profile does not match the claimed LINE user > refuses the identity', async () => {
+      const { service } = makeService();
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: 'U-other' } });
+
+      await expect(service.signInLine(payload, 'token')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+    });
+
+    it('given the LINE account is disabled > does not mutate it or issue a token', async () => {
+      const disabled = makeUser({ disabled: true, id_line: payload.id_line });
+      const { service, userService, jwtService } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(disabled) },
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await expect(service.signInLine(payload, 'token')).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('given email linking lacks its OTP token > preserves the specific 400 error', async () => {
+      const { service } = makeService();
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await expect(
+        service.signInLine(
+          { ...payload, email: 'member@gogocash.co' },
+          'token',
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('given account persistence fails > returns a safe system error', async () => {
+      const existing = makeUser({ id_line: payload.id_line });
+      const { service } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockRejectedValue(new Error('mongo host details')),
+        },
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await expect(service.signInLine(payload, 'token')).rejects.toBeInstanceOf(
+        InternalServerErrorException,
+      );
+    });
+
+    it('given a valid token for an existing account > returns a backend session', async () => {
+      const existing = makeUser({ id_line: payload.id_line });
+      const updated = makeUser({ id_line: payload.id_line });
+      const { service } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(updated),
+        },
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await expect(service.signInLine(payload, 'token')).resolves.toEqual({
+        user: updated,
+        token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
+        // Every other provider returns these; LINE did not, so the caller could
+        // not tell a returning member from a brand-new registration. The
+        // security.new_sign_in alert needs exactly that distinction, and
+        // mobileSessionFields already expects both keys on the session envelope.
+        is_new_user: false,
+        auth_flow: 'login',
+      });
+    });
+
+    it('signInLine > given a new identity without age_attested > then it rejects', async () => {
+      const { service, userService } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await expect(service.signInLine(payload, 'token')).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'AGE_ATTESTATION_REQUIRED' }),
+      });
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('given task-v2 and a verified new LINE identity > uses the central transaction only', async () => {
+      process.env.QUEST_TASK_V2_ENABLED = 'true';
+      const created = makeUser({
+        id_firebase: `line_${payload.id_line}`,
+        id_line: payload.id_line,
+      });
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          user: created,
+          created: true,
+        }),
+      };
+      const { service, userService } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+        accountRegistration,
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await expect(
+        service.signInLine({ ...payload, age_attested: true }, 'token'),
+      ).resolves.toEqual({
+        user: created,
+        token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
+        // A fresh LINE registration. security.new_sign_in must NOT fire here —
+        // the member is looking at the screen that created the account.
+        is_new_user: true,
+        auth_flow: 'register',
+      });
+      expect(accountRegistration.registerVerified).toHaveBeenCalledWith(
+        expect.objectContaining({
+          source: 'line',
+          user: expect.objectContaining({
+            id_firebase: `line_${payload.id_line}`,
+            age_attested_at: expect.any(Date),
+            terms_version_accepted: '2.2',
+          }),
+        }),
+      );
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('given a new LINE identity with a picture_url > persists avatar_url on the created user', async () => {
+      const created = makeUser({
+        id_firebase: `line_${payload.id_line}`,
+        id_line: payload.id_line,
+        avatar_url: 'https://profile.line-scdn.net/avatar.png',
+      });
+      const accountRegistration = {
+        registerVerified: jest.fn().mockResolvedValue({
+          user: created,
+          created: true,
+        }),
+      };
+      const { service, userService } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+        accountRegistration,
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await expect(
+        service.signInLine(
+          {
+            ...payload,
+            age_attested: true,
+            picture_url: 'https://profile.line-scdn.net/avatar.png',
+          },
+          'token',
+        ),
+      ).resolves.toEqual({
+        user: created,
+        token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
+        is_new_user: true,
+        auth_flow: 'register',
+      });
+      expect(accountRegistration.registerVerified).toHaveBeenCalledWith(
+        expect.objectContaining({
+          user: expect.objectContaining({
+            avatar_url: 'https://profile.line-scdn.net/avatar.png',
+          }),
+        }),
+      );
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('given a legacy LINE account without a stored Firebase id > persists the synthetic session identity used by the auth guard', async () => {
+      const existing = makeUser({
+        id_firebase: '',
+        id_line: payload.id_line,
+        provider: 'line',
+      });
+      const updated = makeUser({
+        id_firebase: `line_${payload.id_line}`,
+        id_line: payload.id_line,
+        provider: 'line',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(updated),
+        },
+      });
+      (axios.get as jest.Mock)
+        .mockResolvedValueOnce({ data: { client_id: 'channel' } })
+        .mockResolvedValueOnce({ data: { userId: payload.id_line } });
+
+      await service.signInLine(payload, 'token');
+
+      expect(userService.update).toHaveBeenCalledWith(
+        existing._id,
+        expect.objectContaining({ id_firebase: `line_${payload.id_line}` }),
+      );
+      expect(jwtService.sign).toHaveBeenCalledWith(
+        expect.objectContaining({ firebaseId: `line_${payload.id_line}` }),
+        expect.any(Object),
+      );
+    });
   });
 
   // --- signInTelegram -------------------------------------------------------
   describe('signInTelegram', () => {
     // Without the bot token configured, the HMAC cannot be verified, so login
     // MUST be refused rather than trusting the unverified payload.
-    it('signInTelegram > given TELEGRAM_BOT_TOKEN is not set > then it throws UnauthorizedException', async () => {
+    it('signInTelegram > given TELEGRAM_LOGIN_BOT_TOKEN is not set > then it throws UnauthorizedException', async () => {
       const { service, userService } = makeService();
 
       await expect(
@@ -276,9 +1325,55 @@ describe('AuthService', () => {
       expect(userService.findOne).not.toHaveBeenCalled();
     });
 
+    it('signInTelegram > given only the poller token > then Widget login stays disabled', async () => {
+      process.env.TELEGRAM_BOT_TOKEN = 'poller-only-secret';
+      const { service, userService } = makeService();
+      const payload = signedTelegramAuthDto('poller-only-secret', {
+        auth_date: Math.floor(Date.now() / 1000),
+      });
+
+      await expect(service.signInTelegram(payload)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(userService.findOne).not.toHaveBeenCalled();
+    });
+
+    it('signInTelegram > given a verified unknown identity > then disabled registration fails before user mutation', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'test-login-bot-token';
+      const { service, userService } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+      jest.spyOn(service, 'verifyTelegramAuth').mockResolvedValue(true);
+      // Force the source DISABLED for this call. telegram is enabled in the
+      // manifest now (Mini App launch), so the fail-closed guard is asserted
+      // explicitly here instead of relying on the manifest's current policy.
+      (assertRegistrationSourceEnabled as jest.Mock).mockImplementationOnce(
+        (source: string) => {
+          throw new ForbiddenException(
+            `Registration source ${source} is disabled.`,
+          );
+        },
+      );
+
+      await expect(
+        service.signInTelegram({
+          id: 123,
+          first_name: 'A',
+          auth_date: Math.floor(Date.now() / 1000),
+          hash: 'verified-by-spy',
+          age_attested: true,
+        } as any),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(userService.findOne).toHaveBeenCalledWith({
+        id_telegram: '123',
+      });
+      expect(assertRegistrationSourceEnabled).toHaveBeenCalledWith('telegram');
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
     // A forged HMAC must be rejected: this is the anti-impersonation control.
     it('signInTelegram > given an invalid HMAC hash > then it throws UnauthorizedException', async () => {
-      process.env.TELEGRAM_BOT_TOKEN = 'bot-secret';
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
       const { service, userService } = makeService();
 
       await expect(
@@ -295,67 +1390,697 @@ describe('AuthService', () => {
     // Even a correctly-signed but stale (>60s) payload must be rejected to stop
     // replay of a captured legitimate login.
     it('signInTelegram > given a valid signature but expired auth_date > then it throws UnauthorizedException', async () => {
-      process.env.TELEGRAM_BOT_TOKEN = 'bot-secret';
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
       const { service } = makeService();
-      const payload: any = {
-        id: 123,
-        first_name: 'A',
+      const payload = signedTelegramAuthDto('login-bot-secret', {
         auth_date: Math.floor(Date.now() / 1000) - 600, // 10 min old
-      };
-      payload.hash = signTelegram(payload, 'bot-secret');
+      });
 
       await expect(service.signInTelegram(payload)).rejects.toBeInstanceOf(
         UnauthorizedException,
       );
     });
 
-    // Cross-provider account-takeover guard: a fresh Telegram login whose email
-    // already belongs to a DIFFERENT provider must NOT silently merge.
-    it('signInTelegram > given a fresh telegram login whose email belongs to a non-telegram account > then it refuses to merge', async () => {
-      process.env.TELEGRAM_BOT_TOKEN = 'bot-secret';
-      const emailOwner = makeUser({
-        provider: 'firebase',
-        id_telegram: undefined,
-        email: 'victim@gogocash.co',
+    it('signInTelegram > given a valid dedicated-token signature for an existing identity > then it returns a login session', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const existing = makeUser({
+        id_telegram: '999',
+        provider: 'telegram',
+      });
+      const updated = makeUser({
+        id_telegram: '999',
+        provider: 'telegram',
+        username: 'ada_l',
       });
       const { service, userService } = makeService({
         userService: {
-          // 1st call: lookup by id_telegram → none. 2nd call: lookup by email → existing firebase user.
-          findOne: jest
-            .fn()
-            .mockResolvedValueOnce(null)
-            .mockResolvedValueOnce(emailOwner),
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(updated),
+        },
+      });
+      const payload = signedTelegramAuthDto('login-bot-secret', {
+        id: 999,
+        username: 'ada_l',
+        auth_date: Math.floor(Date.now() / 1000),
+      });
+
+      await expect(service.signInTelegram(payload)).resolves.toMatchObject({
+        user: updated,
+        token: 'signed.jwt.token',
+        is_new_user: false,
+        auth_flow: 'login',
+      });
+      expect(userService.findOne).toHaveBeenCalledWith({
+        id_telegram: '999',
+      });
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('signInTelegram > given a disabled existing identity > then it rejects before mutation or token issuance', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const disabledUser = makeUser({
+        disabled: true,
+        id_telegram: '999',
+        provider: 'telegram',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(disabledUser),
           update: jest.fn(),
         },
       });
-      const payload: any = {
+      const payload = signedTelegramAuthDto('login-bot-secret', {
         id: 999,
-        first_name: 'A',
-        email: 'victim@gogocash.co',
         auth_date: Math.floor(Date.now() / 1000),
-      };
-      payload.hash = signTelegram(payload, 'bot-secret');
+      });
 
       await expect(service.signInTelegram(payload)).rejects.toBeInstanceOf(
         UnauthorizedException,
       );
       expect(userService.update).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    // --- single-use replay protection (#620B) -------------------------------
+    // The HMAC proves the payload is GENUINE and `auth_date` proves it is
+    // RECENT. Neither makes it ONE-TIME: the exact same signed bytes replayed
+    // inside the 60s window used to mint a second session for whoever captured
+    // them. These pin the atomic burn that closes it.
+
+    it('signInTelegram > given the same signed payload replayed > then the second redemption is rejected', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const existing = makeUser({ id_telegram: '999', provider: 'telegram' });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+          countBy: jest.fn().mockResolvedValue(1),
+        },
+      });
+      const payload = signedTelegramAuthDto('login-bot-secret', {
+        id: 999,
+        auth_date: Math.floor(Date.now() / 1000),
+      });
+
+      // First redemption is a normal, successful login.
+      await expect(service.signInTelegram(payload)).resolves.toMatchObject({
+        token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
+      });
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
+
+      // Identical bytes, still inside the freshness window, still a valid HMAC.
+      await expect(service.signInTelegram(payload)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      // No second session, and no second write to the account.
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
+      expect(userService.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('signInTelegram > given a fresh signature after an earlier login > then it still succeeds', async () => {
+      // The burn must key on the payload, not the user: a genuine second login
+      // (new auth_date → new hash) has to keep working.
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const existing = makeUser({ id_telegram: '999', provider: 'telegram' });
+      const { service, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+          countBy: jest.fn().mockResolvedValue(1),
+        },
+      });
+      const nowSec = Math.floor(Date.now() / 1000);
+
+      await expect(
+        service.signInTelegram(
+          signedTelegramAuthDto('login-bot-secret', {
+            id: 999,
+            auth_date: nowSec - 30,
+          }),
+        ),
+      ).resolves.toMatchObject({
+        token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
+      });
+      await expect(
+        service.signInTelegram(
+          signedTelegramAuthDto('login-bot-secret', {
+            id: 999,
+            auth_date: nowSec,
+          }),
+        ),
+      ).resolves.toMatchObject({
+        token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
+      });
+      expect(jwtService.sign).toHaveBeenCalledTimes(4);
+    });
+
+    it('signInTelegram > given the burn is a single conditional write > then it never reads before writing', async () => {
+      // A read-then-write guard races: two concurrent submissions of the same
+      // captured payload both see "unused" and both mint a session. Assert the
+      // shape of the write instead of hoping — upsert + $setOnInsert + the
+      // pre-image return is the whole atomicity argument.
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const existing = makeUser({ id_telegram: '999', provider: 'telegram' });
+      const { service, telegramAuthReplayModel } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+          countBy: jest.fn().mockResolvedValue(1),
+        },
+      });
+
+      await service.signInTelegram(
+        signedTelegramAuthDto('login-bot-secret', {
+          id: 999,
+          auth_date: Math.floor(Date.now() / 1000),
+        }),
+      );
+
+      expect(telegramAuthReplayModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      const [filter, update, options] =
+        telegramAuthReplayModel.findOneAndUpdate.mock.calls[0];
+      expect(options).toEqual({ upsert: true, returnDocument: 'before' });
+      expect(update).toMatchObject({
+        $setOnInsert: expect.objectContaining({
+          signature_digest: expect.any(String),
+          expires_at: expect.any(Date),
+        }),
+      });
+      // The Telegram hash is a live credential for the freshness window; only a
+      // scoped digest of it is persisted.
+      const digest = (filter as { signature_digest: string }).signature_digest;
+      expect(digest).toMatch(/^[0-9a-f]{64}$/);
+    });
+
+    it('signInTelegram > given a concurrent duplicate-key insert > then this request loses and no session is minted', async () => {
+      // The unique index arbitrates the one race an upsert alone cannot: two
+      // inserts for a digest neither snapshot contains. The loser must be
+      // treated as the replay, not as an internal error that retries open.
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const { service, jwtService, telegramAuthReplayModel, userService } =
+        makeService();
+      telegramAuthReplayModel.findOneAndUpdate.mockRejectedValueOnce(
+        Object.assign(new Error('E11000 duplicate key'), { code: 11000 }),
+      );
+
+      await expect(
+        service.signInTelegram(
+          signedTelegramAuthDto('login-bot-secret', {
+            id: 999,
+            auth_date: Math.floor(Date.now() / 1000),
+            age_attested: true,
+          }),
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      // Age gate looks up the identity before burn; burn then fails closed.
+      expect(userService.findOne).toHaveBeenCalledWith({
+        id_telegram: '999',
+      });
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInTelegram > given the replay store is unreachable > then it fails closed', async () => {
+      // Without the ledger we cannot prove single use. An auth path must refuse
+      // rather than fall back to freshness-only.
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const { service, jwtService, telegramAuthReplayModel, userService } =
+        makeService();
+      telegramAuthReplayModel.findOneAndUpdate.mockRejectedValueOnce(
+        new Error('connection timed out'),
+      );
+
+      await expect(
+        service.signInTelegram(
+          signedTelegramAuthDto('login-bot-secret', {
+            id: 999,
+            auth_date: Math.floor(Date.now() / 1000),
+            age_attested: true,
+          }),
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(userService.findOne).toHaveBeenCalledWith({
+        id_telegram: '999',
+      });
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInTelegram > given a forged signature > then nothing is written to the replay ledger', async () => {
+      // Burning before verification would let anyone flood the collection with
+      // guessed digests (and pre-burn a victim's pending login).
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const { service, telegramAuthReplayModel } = makeService();
+
+      await expect(
+        service.signInTelegram({
+          id: 123,
+          first_name: 'A',
+          auth_date: Math.floor(Date.now() / 1000),
+          hash: 'ffffffffffffffffffffffffffffffff',
+        } as any),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(telegramAuthReplayModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    // --- duplicate-account preflight (#620B) --------------------------------
+    it('signInTelegram > given the Telegram id is bound to two accounts > then it refuses to pick one', async () => {
+      // `findOne` returns an ARBITRARY match, so signing in here would land in
+      // whichever document Mongo happened to return — takeover with no forgery.
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          countBy: jest.fn().mockResolvedValue(2),
+          findOne: jest.fn(),
+          update: jest.fn(),
+        },
+      });
+
+      await expect(
+        service.signInTelegram(
+          signedTelegramAuthDto('login-bot-secret', {
+            id: 999,
+            auth_date: Math.floor(Date.now() / 1000),
+            age_attested: true,
+          }),
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(userService.countBy).toHaveBeenCalledWith({
+        id_telegram: '999',
+      });
+      // Age gate calls findOne before burn; finalize refuses before update.
+      expect(userService.findOne).toHaveBeenCalledWith({
+        id_telegram: '999',
+      });
+      expect(userService.update).not.toHaveBeenCalled();
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInTelegram > given the preflight cannot answer > then it fails closed', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-bot-secret';
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          countBy: jest.fn().mockResolvedValue(undefined),
+          findOne: jest.fn(),
+        },
+      });
+
+      await expect(
+        service.signInTelegram(
+          signedTelegramAuthDto('login-bot-secret', {
+            id: 999,
+            auth_date: Math.floor(Date.now() / 1000),
+            age_attested: true,
+          }),
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(userService.findOne).toHaveBeenCalledWith({
+        id_telegram: '999',
+      });
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+  });
+
+  // --- signInTelegramMiniApp ------------------------------------------------
+  // Mirrors the widget signInTelegram tests, but for the Mini App auto-login
+  // path that verifies the raw initData query string via the WebAppData-keyed
+  // HMAC (verifyTelegramInitData) and then reuses finalizeTelegramLogin.
+  describe('signInTelegramMiniApp', () => {
+    const MINI_BOT_TOKEN = 'mini-bot-token';
+    const TG_ID = 987654321;
+    const TG_USER_JSON = JSON.stringify({ id: TG_ID, username: 'ada_l' });
+
+    /** initData carrying a fresh (now-10s) auth_date and a well-formed user. */
+    function freshMiniAppInitData(botToken = MINI_BOT_TOKEN): string {
+      return signMiniAppInitData(
+        {
+          query_id: 'AAETEST',
+          user: TG_USER_JSON,
+          auth_date: String(Math.floor(Date.now() / 1000) - 10),
+        },
+        botToken,
+      );
+    }
+
+    // (a) Without the bot token, the WebAppData HMAC cannot be verified, so the
+    // login MUST be refused before any account lookup or creation.
+    it('signInTelegramMiniApp > given TELEGRAM_BOT_TOKEN is not set > then it throws UnauthorizedException and creates no account', async () => {
+      const { service, userService } = makeService();
+
+      await expect(
+        service.signInTelegramMiniApp(freshMiniAppInitData()),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(userService.findOne).not.toHaveBeenCalled();
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('signInTelegramMiniApp > given a placeholder poller token > then it rejects before account lookup', async () => {
+      process.env.TELEGRAM_BOT_TOKEN = 'PLACEHOLDER';
+      const { service, userService } = makeService();
+
+      await expect(
+        service.signInTelegramMiniApp(freshMiniAppInitData('PLACEHOLDER')),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(userService.findOne).not.toHaveBeenCalled();
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    // (b) A payload whose HMAC does not match the configured bot token (here:
+    // signed with a DIFFERENT token) is a forgery and must be rejected before
+    // any account lookup.
+    it('signInTelegramMiniApp > given initData with an invalid HMAC > then it throws UnauthorizedException', async () => {
+      process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+      const { service, userService } = makeService();
+      const forged = freshMiniAppInitData('a-different-bot-token');
+
+      await expect(
+        service.signInTelegramMiniApp(forged),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(userService.findOne).not.toHaveBeenCalled();
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    // (c) A genuinely-signed payload for an UNKNOWN telegram id must be refused
+    // WHEN the telegram registration source is disabled — and it must reject
+    // BEFORE creating a user. telegram is enabled in the manifest now (Mini App
+    // launch), so the disabled state is forced explicitly: this asserts the
+    // fail-closed guard itself, not the manifest's current policy value.
+    it('signInTelegramMiniApp > given a valid initData for a new id but disabled telegram registration > then it rejects before creating a user', async () => {
+      process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+      const { service, userService } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+      (assertRegistrationSourceEnabled as jest.Mock).mockImplementationOnce(
+        (source: string) => {
+          throw new ForbiddenException(
+            `Registration source ${source} is disabled.`,
+          );
+        },
+      );
+
+      await expect(
+        service.signInTelegramMiniApp(freshMiniAppInitData(), true),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      // Reached the find-or-create path (looked up by telegram id)...
+      expect(userService.findOne).toHaveBeenCalledWith({
+        id_telegram: String(TG_ID),
+      });
+      // ...hit the disabled-source guard for telegram...
+      expect(assertRegistrationSourceEnabled).toHaveBeenCalledWith('telegram');
+      // ...and refused to create the account.
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    // (d) A genuinely-signed payload for a NEW telegram id, with the telegram
+    // registration source enabled, must create the account keyed by id_telegram
+    // and return a register session envelope.
+    it('signInTelegramMiniApp > given a new id without age attestation > then it rejects before create', async () => {
+      process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
+          createFromFirebase: jest.fn(),
+        },
+      });
+      // Do not mock assertRegistrationSourceEnabled here — the age gate rejects
+      // before that call. A leftover mockImplementationOnce would leak into
+      // later new-user cases (e.g. disabled MiniPay registration).
+
+      await expect(
+        service.signInTelegramMiniApp(freshMiniAppInitData()),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'AGE_ATTESTATION_REQUIRED' }),
+      });
+      expect(assertRegistrationSourceEnabled).not.toHaveBeenCalled();
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('signInTelegramMiniApp > given a valid initData for a new id and enabled registration > then it creates by id_telegram and returns a register envelope', async () => {
+      process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+      const created = makeUser({
+        id_telegram: String(TG_ID),
+        provider: 'telegram',
+        username: 'ada_l',
+      });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
+          createFromFirebase: jest.fn().mockResolvedValue(created),
+        },
+      });
+      // Enable telegram registration for THIS call only.
+      (assertRegistrationSourceEnabled as jest.Mock).mockImplementationOnce(
+        () => ({
+          source: 'telegram',
+          enabled: true,
+          central_transaction_required: true,
+          reason: 'test-enabled',
+        }),
+      );
+
+      const result = await service.signInTelegramMiniApp(
+        freshMiniAppInitData(),
+        true,
+      );
+
+      expect(result).toMatchObject({
+        user: created,
+        token: 'signed.jwt.token',
+        is_new_user: true,
+        auth_flow: 'register',
+      });
+      expect(userService.createFromFirebase).toHaveBeenCalledTimes(1);
+      expect(userService.createFromFirebase).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id_telegram: String(TG_ID),
+          age_attested_at: expect.any(Date),
+          terms_version_accepted: '2.2',
+        }),
+      );
+    });
+
+    // (e) A genuinely-signed payload for an EXISTING telegram user resolves to a
+    // login session envelope WITHOUT creating a duplicate account.
+    it('signInTelegramMiniApp > given a valid initData for an existing telegram user > then it returns a login envelope without duplicate creation', async () => {
+      process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+      const existing = makeUser({
+        id_telegram: String(TG_ID),
+        provider: 'telegram',
+      });
+      const updated = makeUser({
+        id_telegram: String(TG_ID),
+        provider: 'telegram',
+        username: 'ada_l',
+      });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(updated),
+        },
+      });
+
+      const result = await service.signInTelegramMiniApp(
+        freshMiniAppInitData(),
+      );
+
+      expect(result).toMatchObject({
+        user: updated,
+        token: 'signed.jwt.token',
+        is_new_user: false,
+        auth_flow: 'login',
+      });
+      expect(userService.findOne).toHaveBeenCalledWith({
+        id_telegram: String(TG_ID),
+      });
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('signInTelegramMiniApp > given only a Login Widget token > then Mini App login stays disabled', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = MINI_BOT_TOKEN;
+      const { service, userService } = makeService();
+
+      await expect(
+        service.signInTelegramMiniApp(freshMiniAppInitData()),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(userService.findOne).not.toHaveBeenCalled();
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    it('signInTelegramMiniApp > given distinct Widget and poller tokens > then it verifies only with the poller token', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'widget-bot-token';
+      process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+      const existing = makeUser({
+        id_telegram: String(TG_ID),
+        provider: 'telegram',
+      });
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+
+      await expect(
+        service.signInTelegramMiniApp(freshMiniAppInitData()),
+      ).resolves.toMatchObject({
+        user: existing,
+        is_new_user: false,
+        auth_flow: 'login',
+      });
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+    });
+
+    // --- single-use replay protection (#620B) -------------------------------
+    // initData's default acceptance window is 24 HOURS, so a captured launch
+    // payload stayed redeemable all day. Replay protection matters more here
+    // than on the widget, not less.
+
+    it('signInTelegramMiniApp > given the same initData replayed > then the second redemption is rejected', async () => {
+      process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+      const existing = makeUser({
+        id_telegram: String(TG_ID),
+        provider: 'telegram',
+      });
+      const { service, userService, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+          countBy: jest.fn().mockResolvedValue(1),
+        },
+      });
+      const initData = freshMiniAppInitData();
+
+      await expect(
+        service.signInTelegramMiniApp(initData),
+      ).resolves.toMatchObject({
+        token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
+      });
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
+
+      await expect(
+        service.signInTelegramMiniApp(initData),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(jwtService.sign).toHaveBeenCalledTimes(2);
+      expect(userService.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('signInTelegramMiniApp > given a Mini App launch after a widget login > then the scopes do not collide', async () => {
+      // The two paths key their HMAC differently, so the same hex could in
+      // principle appear on both. Namespacing the digest keeps one from burning
+      // the other's slot.
+      process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+      const existing = makeUser({
+        id_telegram: String(TG_ID),
+        provider: 'telegram',
+      });
+      const { service, telegramAuthReplayModel } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+          countBy: jest.fn().mockResolvedValue(1),
+        },
+      });
+
+      const initData = freshMiniAppInitData();
+      await service.signInTelegramMiniApp(initData);
+
+      const digests = telegramAuthReplayModel.findOneAndUpdate.mock.calls.map(
+        (call) => (call[0] as { signature_digest: string }).signature_digest,
+      );
+      const rawHash = new URLSearchParams(initData).get('hash');
+      expect(digests).toHaveLength(1);
+      // Never the raw Telegram hash, and never the un-namespaced digest either.
+      expect(digests[0]).not.toBe(rawHash);
+      expect(digests[0]).toBe(
+        createHash('sha256').update(`miniapp:${rawHash}`).digest('hex'),
+      );
+    });
+
+    it('signInTelegramMiniApp > given the replay store is unreachable > then it fails closed', async () => {
+      process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+      const { service, userService, jwtService, telegramAuthReplayModel } =
+        makeService();
+      telegramAuthReplayModel.findOneAndUpdate.mockRejectedValueOnce(
+        new Error('connection timed out'),
+      );
+
+      await expect(
+        service.signInTelegramMiniApp(freshMiniAppInitData(), true),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      // Age gate looks up before burn; burn then fails closed.
+      expect(userService.findOne).toHaveBeenCalledWith({
+        id_telegram: String(TG_ID),
+      });
+      expect(jwtService.sign).not.toHaveBeenCalled();
+    });
+
+    it('signInTelegramMiniApp > given forged initData > then nothing is written to the replay ledger', async () => {
+      process.env.TELEGRAM_BOT_TOKEN = MINI_BOT_TOKEN;
+      const { service, telegramAuthReplayModel } = makeService();
+
+      await expect(
+        service.signInTelegramMiniApp(
+          freshMiniAppInitData('a-different-bot-token'),
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(telegramAuthReplayModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
   });
 
   // --- verifyTelegramAuth ---------------------------------------------------
   describe('verifyTelegramAuth', () => {
-    it('verifyTelegramAuth > given a hash computed with the bot token > then it returns true', async () => {
-      process.env.TELEGRAM_BOT_TOKEN = 'bot-secret';
+    it('verifyTelegramAuth > given the dedicated login token > then it returns true without a poller token', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-only-secret';
       const { service } = makeService();
-      const payload: any = { id: 1, first_name: 'A', auth_date: 1700000000 };
-      payload.hash = signTelegram(payload, 'bot-secret');
+      const payload = signedTelegramAuthDto('login-only-secret');
 
       await expect(service.verifyTelegramAuth(payload)).resolves.toBe(true);
     });
 
+    it('verifyTelegramAuth > given only the poller token > then it returns false', async () => {
+      process.env.TELEGRAM_BOT_TOKEN = 'poller-only-secret';
+      const { service } = makeService();
+      const payload = signedTelegramAuthDto('poller-only-secret');
+
+      await expect(service.verifyTelegramAuth(payload)).resolves.toBe(false);
+    });
+
+    it('verifyTelegramAuth > given both tokens > then it accepts only the dedicated-token signature', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-secret';
+      process.env.TELEGRAM_BOT_TOKEN = 'poller-secret';
+      const { service } = makeService();
+
+      await expect(
+        service.verifyTelegramAuth(signedTelegramAuthDto('login-secret')),
+      ).resolves.toBe(true);
+      await expect(
+        service.verifyTelegramAuth(signedTelegramAuthDto('poller-secret')),
+      ).resolves.toBe(false);
+    });
+
+    it('verifyTelegramAuth > given transformed optional fields with undefined values > then it verifies only the fields Telegram sent', async () => {
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-secret';
+      const { service } = makeService();
+      const signedPayload = signedTelegramAuthDto('login-secret');
+      const transformedPayload = Object.assign(new TelegramAuthDto(), {
+        ...signedPayload,
+        last_name: undefined,
+        photo_url: undefined,
+        username: undefined,
+      });
+
+      expect(Object.keys(transformedPayload)).toEqual(
+        expect.arrayContaining(['last_name', 'photo_url', 'username']),
+      );
+      await expect(
+        service.verifyTelegramAuth(transformedPayload),
+      ).resolves.toBe(true);
+    });
+
     it('verifyTelegramAuth > given a tampered hash > then it returns false', async () => {
-      process.env.TELEGRAM_BOT_TOKEN = 'bot-secret';
+      process.env.TELEGRAM_LOGIN_BOT_TOKEN = 'login-secret';
       const { service } = makeService();
 
       await expect(
@@ -373,21 +2098,100 @@ describe('AuthService', () => {
   describe('signInMiniPaySiwe', () => {
     const ADDRESS = '0x' + 'a'.repeat(40);
 
-    function freshSiweMessage(): string {
+    // Domain binding now FAILS CLOSED: an unset SIWE_EXPECTED_DOMAIN is a
+    // misconfiguration (503), not a silent bypass. Every test below previously
+    // ran with the variable deleted, i.e. against the disabled path.
+    beforeEach(() => {
+      process.env.SIWE_EXPECTED_DOMAIN = 'example.com';
+    });
+
+    function freshSiweMessage(domain = 'example.com'): string {
       const issuedAt = new Date().toISOString();
       return [
-        'example.com wants you to sign in with your Ethereum account:',
+        `${domain} wants you to sign in with your Ethereum account:`,
         ADDRESS,
         '',
         'Sign in',
         '',
-        'URI: https://example.com',
+        `URI: https://${domain}`,
         'Version: 1',
-        'Chain ID: 1',
+        'Chain ID: 42220',
         'Nonce: abc123nonce',
         `Issued At: ${issuedAt}`,
       ].join('\n');
     }
+
+    it('signInMiniPaySiwe > given SIWE_EXPECTED_DOMAIN is unset > then it fails closed with 503 instead of skipping domain binding', async () => {
+      // Fail-open here means a signature the wallet produced for ANY other site
+      // can be replayed to authenticate that wallet. A deploy checklist is not
+      // an acceptable control for that.
+      delete process.env.SIWE_EXPECTED_DOMAIN;
+      const { service } = makeService();
+      verifyMessageMock.mockReturnValue(ADDRESS);
+
+      await expect(
+        service.signInMiniPaySiwe({
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + 'c'.repeat(130),
+        } as never),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+
+    it('signInMiniPaySiwe > given MINIPAY_ENABLED is unset > then it fails closed before signature or nonce work', async () => {
+      delete process.env.MINIPAY_ENABLED;
+      const { service, siweNonceModel } = makeService();
+
+      await expect(
+        service.signInMiniPaySiwe({
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + 'c'.repeat(130),
+        } as never),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(verifyMessageMock).not.toHaveBeenCalled();
+      expect(siweNonceModel.findOneAndDelete).not.toHaveBeenCalled();
+    });
+
+    it('signInMiniPaySiwe > given a message bound to a different site > then it rejects the replay', async () => {
+      const { service } = makeService();
+      verifyMessageMock.mockReturnValue(ADDRESS);
+
+      await expect(
+        service.signInMiniPaySiwe({
+          address: ADDRESS,
+          message: freshSiweMessage('evil.example'),
+          signature: '0x' + 'c'.repeat(130),
+        } as never),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('signInMiniPaySiwe > given a comma-separated allow-list > then an alias host is accepted', async () => {
+      // One Railway service answers on app / beta / apex / www, the client binds
+      // to location.host, and the canonical redirect does not cover the routes
+      // MiniPay auto-login runs on. A single exact host would 401 those users.
+      process.env.SIWE_EXPECTED_DOMAIN =
+        'app.gogocash.co, beta.gogocash.co ,gogocash.co';
+      const { service } = makeService();
+      verifyMessageMock.mockReturnValue(ADDRESS);
+
+      const outcome = await service
+        .signInMiniPaySiwe({
+          address: ADDRESS,
+          message: freshSiweMessage('beta.gogocash.co'),
+          signature: '0x' + 'c'.repeat(130),
+        } as never)
+        .then(
+          () => 'resolved',
+          (err: Error) => err.message,
+        );
+
+      // It must get PAST domain binding. Whatever happens later (nonce, user
+      // lookup) is not what this test pins.
+      expect(outcome).not.toMatch(/SIWE URI mismatch/);
+      expect(outcome).not.toMatch(/couldn't verify your wallet sign-in/);
+      expect(outcome).not.toMatch(/not configured on this environment/);
+    });
 
     it('signInMiniPaySiwe > given a signature that does not recover the claimed address > then it throws UnauthorizedException', async () => {
       const { service, siweNonceModel } = makeService();
@@ -396,6 +2200,7 @@ describe('AuthService', () => {
       await expect(
         service.signInMiniPaySiwe({
           address: ADDRESS,
+          age_attested: true,
           message: freshSiweMessage(),
           signature: '0x' + '1'.repeat(130),
         } as any),
@@ -429,12 +2234,60 @@ describe('AuthService', () => {
       await expect(
         service.signInMiniPaySiwe({
           address: ADDRESS,
+          age_attested: true,
           message: freshSiweMessage(),
           signature: '0x' + '1'.repeat(130),
         } as any),
-      ).rejects.toBeInstanceOf(UnauthorizedException);
+      ).rejects.toMatchObject({
+        message: 'Your wallet sign-in request expired.',
+      });
       expect(siweNonceModel.findOneAndDelete).toHaveBeenCalledWith({
         nonce: 'abc123nonce',
+        address: ADDRESS.toLowerCase(),
+        createdAt: { $gte: expect.any(Date) },
+      });
+      const nonceFilter = siweNonceModel.findOneAndDelete.mock.calls[0][0] as {
+        createdAt: { $gte: Date };
+      };
+      expect(
+        Date.now() - nonceFilter.createdAt.$gte.getTime(),
+      ).toBeLessThanOrEqual(5 * 60_000 + 1_000);
+    });
+
+    it('issueSiweNonce > given a nonce issued for address A > then consuming it with address B rejects', async () => {
+      const ADDRESS_B = '0x' + 'b'.repeat(40);
+      const { service, siweNonceModel } = makeService();
+      verifyMessageMock.mockReturnValue(ADDRESS_B);
+      // Consume is address-bound: a row for ADDRESS will not match ADDRESS_B.
+      siweNonceModel.findOneAndDelete.mockResolvedValue(null);
+
+      const message = [
+        'example.com wants you to sign in with your Ethereum account:',
+        ADDRESS_B,
+        '',
+        'Sign in',
+        '',
+        'URI: https://example.com',
+        'Version: 1',
+        'Chain ID: 42220',
+        'Nonce: abc123nonce',
+        `Issued At: ${new Date().toISOString()}`,
+      ].join('\n');
+
+      await expect(
+        service.signInMiniPaySiwe({
+          address: ADDRESS_B,
+          age_attested: true,
+          message,
+          signature: '0x' + '1'.repeat(130),
+        } as any),
+      ).rejects.toMatchObject({
+        message: 'Your wallet sign-in request expired.',
+      });
+      expect(siweNonceModel.findOneAndDelete).toHaveBeenCalledWith({
+        nonce: 'abc123nonce',
+        address: ADDRESS_B.toLowerCase(),
+        createdAt: { $gte: expect.any(Date) },
       });
     });
 
@@ -459,14 +2312,83 @@ describe('AuthService', () => {
       expect(siweNonceModel.findOneAndDelete).not.toHaveBeenCalled();
     });
 
-    it('signInMiniPaySiwe > given a valid fresh message with an unused nonce for a new wallet > then it provisions a user and returns the register envelope', async () => {
-      const created = makeUser({
-        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
-      });
-      const { service, userService, siweNonceModel } = makeService({
+    it('signInMiniPaySiwe > given a new wallet without age attestation > then it stops before consuming the nonce or creating an account', async () => {
+      const { accountRegistration, service, siweNonceModel } = makeService({
         userService: {
           findOne: jest.fn().mockResolvedValue(null),
-          createFromFirebase: jest.fn().mockResolvedValue(created),
+        },
+      });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+
+      await expect(
+        service.signInMiniPaySiwe({
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        } as any),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'AGE_ATTESTATION_REQUIRED',
+        }),
+      });
+      expect(siweNonceModel.findOneAndDelete).not.toHaveBeenCalled();
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+    });
+
+    it('signInMiniPaySiwe > given an existing wallet without age attestation > then it remains a frictionless login', async () => {
+      const existing = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        address: ADDRESS.toLowerCase(),
+        provider: 'minipay',
+      });
+      const { accountRegistration, service, siweNonceModel, userService } =
+        makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(existing),
+            update: jest.fn().mockResolvedValue(existing),
+          },
+        });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({
+        nonce: 'abc123nonce',
+      });
+
+      await expect(
+        service.signInMiniPaySiwe({
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        } as any),
+      ).resolves.toMatchObject({
+        auth_flow: 'login',
+        is_new_user: false,
+        user: existing,
+      });
+      expect(userService.update).toHaveBeenCalled();
+      expect(accountRegistration.registerVerified).not.toHaveBeenCalled();
+    });
+
+    it('signInMiniPaySiwe > given an age-attested new wallet > then it registers transactionally and returns the register envelope', async () => {
+      // #951: minipay_siwe registration is enabled; a fresh wallet must provision.
+      const created = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        address: ADDRESS.toLowerCase(),
+        provider: 'minipay',
+      });
+      const registerVerified = jest.fn().mockResolvedValue({
+        created: true,
+        user: created,
+      });
+      const {
+        accountRegistration,
+        service,
+        siweNonceModel,
+        jwtService,
+        userService,
+      } = makeService({
+        accountRegistration: { registerVerified },
+        userService: {
+          findOne: jest.fn().mockResolvedValue(null),
         },
       });
       verifyMessageMock.mockReturnValue(ADDRESS);
@@ -476,20 +2398,572 @@ describe('AuthService', () => {
 
       const result = await service.signInMiniPaySiwe({
         address: ADDRESS,
+        age_attested: true,
         message: freshSiweMessage(),
         signature: '0x' + '1'.repeat(130),
       } as any);
 
-      expect(result.is_new_user).toBe(true);
-      expect(result.auth_flow).toBe('register');
-      expect(result.token).toBe('signed.jwt.token');
-      // The synthetic firebase id namespaces wallet sessions away from real UIDs.
-      expect(userService.createFromFirebase).toHaveBeenCalledWith(
+      expect(result).toMatchObject({
+        auth_flow: 'register',
+        is_new_user: true,
+        token: 'signed.jwt.token',
+        user: created,
+      });
+      expect(accountRegistration.registerVerified).toHaveBeenCalledWith(
         expect.objectContaining({
-          id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
-          provider: 'minipay',
+          referral_id: undefined,
+          source: 'minipay_siwe',
+          user: expect.objectContaining({
+            address: ADDRESS.toLowerCase(),
+            age_attested_at: expect.any(Date),
+            id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+            provider: 'minipay',
+            terms_version_accepted: '2.2',
+          }),
         }),
       );
+      expect(userService.createFromFirebase).not.toHaveBeenCalled();
+      expect(jwtService.sign).toHaveBeenCalled();
+    });
+
+    // #1060 Phase 4 dual-write. The mirror row must be written AFTER the
+    // account upsert so it always points at a committed user, and it must
+    // never fail a session that already passed SIWE.
+    it('signInMiniPaySiwe > given a new wallet > then it dual-writes a minipay identity with verified_by=siwe', async () => {
+      const created = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        address: ADDRESS.toLowerCase(),
+        provider: 'minipay',
+      });
+      const registerVerified = jest.fn().mockResolvedValue({
+        created: true,
+        user: created,
+      });
+      const { service, siweNonceModel, userIdentityService } = makeService({
+        accountRegistration: { registerVerified },
+        userService: { findOne: jest.fn().mockResolvedValue(null) },
+      });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({
+        nonce: 'abc123nonce',
+      });
+
+      await service.signInMiniPaySiwe({
+        address: ADDRESS,
+        age_attested: true,
+        message: freshSiweMessage(),
+        signature: '0x' + '1'.repeat(130),
+      } as any);
+
+      expect(userIdentityService.link).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: 'minipay',
+          external_user_id: ADDRESS.toLowerCase(),
+          verified_by: 'siwe',
+        }),
+      );
+    });
+
+    it('signInMiniPaySiwe > given an existing wallet > then it also dual-writes the identity mirror row', async () => {
+      const existing = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        address: ADDRESS.toLowerCase(),
+        provider: 'minipay',
+      });
+      const { service, siweNonceModel, userIdentityService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({
+        nonce: 'abc123nonce',
+      });
+
+      await service.signInMiniPaySiwe({
+        address: ADDRESS,
+        message: freshSiweMessage(),
+        signature: '0x' + '1'.repeat(130),
+      } as any);
+
+      expect(userIdentityService.link).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: 'minipay',
+          external_user_id: ADDRESS.toLowerCase(),
+          verified_by: 'siwe',
+        }),
+      );
+    });
+
+    it('signInMiniPaySiwe > given the dual-write fails > then the session still succeeds (mirror is best-effort)', async () => {
+      const existing = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        address: ADDRESS.toLowerCase(),
+        provider: 'minipay',
+      });
+      const linkFailure = jest.fn().mockRejectedValue(new Error('mirror down'));
+      const { service, siweNonceModel } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+          update: jest.fn().mockResolvedValue(existing),
+        },
+        userIdentityService: { link: linkFailure },
+      });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({
+        nonce: 'abc123nonce',
+      });
+
+      await expect(
+        service.signInMiniPaySiwe({
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        } as any),
+      ).resolves.toMatchObject({ auth_flow: 'login', user: existing });
+      expect(linkFailure).toHaveBeenCalled();
+    });
+
+    // #1060 Phase 11 canary. Default OFF must keep column-authoritative
+    // resolution — flipping the primary read path silently would defeat the
+    // canary's whole point.
+    it('signInMiniPaySiwe > given USER_IDENTITIES_READ_PRIMARY is unset > then it does NOT query user_identities', async () => {
+      const existing = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        address: ADDRESS.toLowerCase(),
+      });
+      const { service, siweNonceModel, userIdentityService, userService } =
+        makeService({
+          userService: {
+            findOne: jest.fn().mockResolvedValue(existing),
+            update: jest.fn().mockResolvedValue(existing),
+          },
+        });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({
+        nonce: 'abc123nonce',
+      });
+
+      await service.signInMiniPaySiwe({
+        address: ADDRESS,
+        message: freshSiweMessage(),
+        signature: '0x' + '1'.repeat(130),
+      } as any);
+
+      expect(userIdentityService.findByProviderExternal).not.toHaveBeenCalled();
+      // Column-authoritative lookup ran.
+      expect(userService.findOne).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        }),
+      );
+    });
+
+    it("signInMiniPaySiwe > given USER_IDENTITIES_READ_PRIMARY='true' > then it resolves via user_identities and skips the column lookup", async () => {
+      process.env.USER_IDENTITIES_READ_PRIMARY = 'true';
+      try {
+        const existing = makeUser({
+          id_firebase: 'real-firebase-uid',
+          address: ADDRESS.toLowerCase(),
+        });
+        const identityOwner = { user_id: existing._id };
+        const findByProviderExternal = jest
+          .fn()
+          .mockResolvedValue(identityOwner);
+        const findOne = jest.fn().mockResolvedValue(existing);
+        const { service, siweNonceModel, userService } = makeService({
+          userService: {
+            findOne,
+            update: jest.fn().mockResolvedValue(existing),
+          },
+          userIdentityService: { findByProviderExternal },
+        });
+        verifyMessageMock.mockReturnValue(ADDRESS);
+        siweNonceModel.findOneAndDelete.mockResolvedValue({
+          nonce: 'abc123nonce',
+        });
+
+        await service.signInMiniPaySiwe({
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        } as any);
+
+        expect(findByProviderExternal).toHaveBeenCalledWith(
+          'minipay',
+          ADDRESS.toLowerCase(),
+        );
+        // The user was resolved by _id from the registry — the synthetic
+        // id_firebase lookup must not have run.
+        expect(userService.findOne).toHaveBeenCalledWith({
+          _id: existing._id,
+        });
+        expect(userService.findOne).not.toHaveBeenCalledWith(
+          expect.objectContaining({
+            id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+          }),
+        );
+      } finally {
+        delete process.env.USER_IDENTITIES_READ_PRIMARY;
+      }
+    });
+
+    it('signInMiniPaySiwe > given the canary is on but the identity row is missing > then it falls back to the id_firebase column', async () => {
+      process.env.USER_IDENTITIES_READ_PRIMARY = 'true';
+      try {
+        const existing = makeUser({
+          id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+          address: ADDRESS.toLowerCase(),
+        });
+        const findByProviderExternal = jest.fn().mockResolvedValue(null);
+        const findOne = jest
+          .fn()
+          .mockImplementation(async (filter: Record<string, unknown>) =>
+            filter.id_firebase === `minipay:${ADDRESS.toLowerCase()}`
+              ? existing
+              : null,
+          );
+        const { service, siweNonceModel, userService } = makeService({
+          userService: {
+            findOne,
+            update: jest.fn().mockResolvedValue(existing),
+          },
+          userIdentityService: { findByProviderExternal },
+        });
+        verifyMessageMock.mockReturnValue(ADDRESS);
+        siweNonceModel.findOneAndDelete.mockResolvedValue({
+          nonce: 'abc123nonce',
+        });
+
+        const result = await service.signInMiniPaySiwe({
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        } as any);
+
+        expect(result.auth_flow).toBe('login');
+        expect(findByProviderExternal).toHaveBeenCalled();
+        expect(userService.findOne).toHaveBeenCalledWith(
+          expect.objectContaining({
+            id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+          }),
+        );
+      } finally {
+        delete process.env.USER_IDENTITIES_READ_PRIMARY;
+      }
+    });
+  });
+
+  // --- linkMiniPayIdentity (#1060 Phase 11) ---------------------------------
+  describe('linkMiniPayIdentity', () => {
+    const ADDRESS = '0x' + 'e'.repeat(40);
+
+    beforeEach(() => {
+      process.env.SIWE_EXPECTED_DOMAIN = 'example.com';
+    });
+
+    function freshSiweMessage(domain = 'example.com', address = ADDRESS) {
+      return [
+        `${domain} wants you to sign in with your Ethereum account:`,
+        address,
+        '',
+        'Sign in',
+        '',
+        `URI: https://${domain}`,
+        'Version: 1',
+        'Chain ID: 42220',
+        'Nonce: linknonce',
+        `Issued At: ${new Date().toISOString()}`,
+      ].join('\n');
+    }
+
+    it('linkMiniPayIdentity > given MINIPAY_ENABLED is unset > then it fails closed', async () => {
+      delete process.env.MINIPAY_ENABLED;
+      const { service } = makeService();
+
+      await expect(
+        service.linkMiniPayIdentity(USER_ID, {
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        }),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+
+    it('linkMiniPayIdentity > given a valid SIWE and no prior owner > then it links and dual-writes the address column', async () => {
+      const user = makeUser({
+        id_firebase: 'real-uid',
+        provider: 'google.com',
+      });
+      const updated = { ...user, address: ADDRESS.toLowerCase() };
+      const findByProviderExternal = jest.fn().mockResolvedValue(null);
+      const link = jest.fn().mockResolvedValue({});
+      const { service, siweNonceModel, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(user),
+          update: jest.fn().mockResolvedValue(updated),
+        },
+        userIdentityService: { findByProviderExternal, link },
+      });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({ nonce: 'linknonce' });
+
+      const result = await service.linkMiniPayIdentity(USER_ID, {
+        address: ADDRESS,
+        message: freshSiweMessage(),
+        signature: '0x' + '1'.repeat(130),
+      });
+
+      expect(result).toMatchObject({
+        already_linked: false,
+        linked: true,
+        can_unlink: true,
+      });
+      expect(link).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: 'minipay',
+          external_user_id: ADDRESS.toLowerCase(),
+          verified_by: 'siwe',
+        }),
+      );
+      // Column dual-write happens after the registry row lands.
+      expect(userService.update).toHaveBeenCalledWith(
+        user._id,
+        expect.objectContaining({ address: ADDRESS.toLowerCase() }),
+      );
+    });
+
+    it('linkMiniPayIdentity > given the wallet is already owned by another user > then it throws Conflict without burning the nonce', async () => {
+      const user = makeUser({
+        id_firebase: 'real-uid',
+        provider: 'google.com',
+      });
+      const findByProviderExternal = jest.fn().mockResolvedValue({
+        user_id: 'other-user-id-42',
+      });
+      const link = jest.fn();
+      const { service, siweNonceModel } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(user) },
+        userIdentityService: { findByProviderExternal, link },
+      });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({ nonce: 'linknonce' });
+
+      await expect(
+        service.linkMiniPayIdentity(USER_ID, {
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        }),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({ code: 'PARTNER_IDENTITY_TAKEN' }),
+      });
+      expect(link).not.toHaveBeenCalled();
+    });
+
+    it('linkMiniPayIdentity > given the caller already owns the wallet > then it is idempotent (no fresh link write, no error)', async () => {
+      const user = makeUser({
+        id_firebase: 'real-uid',
+        provider: 'google.com',
+        address: ADDRESS.toLowerCase(),
+      });
+      const findByProviderExternal = jest
+        .fn()
+        .mockResolvedValue({ user_id: user._id });
+      const link = jest.fn();
+      const { service, siweNonceModel } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(user),
+          update: jest.fn().mockResolvedValue(user),
+        },
+        userIdentityService: { findByProviderExternal, link },
+      });
+      verifyMessageMock.mockReturnValue(ADDRESS);
+      siweNonceModel.findOneAndDelete.mockResolvedValue({ nonce: 'linknonce' });
+
+      const result = await service.linkMiniPayIdentity(USER_ID, {
+        address: ADDRESS,
+        message: freshSiweMessage(),
+        signature: '0x' + '1'.repeat(130),
+      });
+
+      expect(result).toMatchObject({ already_linked: true, linked: true });
+      expect(link).not.toHaveBeenCalled();
+    });
+
+    it('linkMiniPayIdentity > given the signature does not recover the claimed address > then it throws Unauthorized before consuming the nonce', async () => {
+      const { service, siweNonceModel } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(makeUser()),
+        },
+      });
+      verifyMessageMock.mockReturnValue('0x' + 'f'.repeat(40));
+
+      await expect(
+        service.linkMiniPayIdentity(USER_ID, {
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        }),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(siweNonceModel.findOneAndDelete).not.toHaveBeenCalled();
+    });
+
+    it('linkMiniPayIdentity > given no identity service is wired > then it fails closed', async () => {
+      // Absence is a deployment error, not a silent no-op — a caller must not
+      // be told "linked" while partner ingestion still quarantines everything.
+      const { service } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(makeUser()) },
+      });
+      // Rebuild without the identity service.
+      const bare = new AuthService(
+        { get: jest.fn(() => 'test-jwt-secret') } as any,
+        { findOne: jest.fn().mockResolvedValue(makeUser()) } as any,
+        { sign: jest.fn().mockReturnValue('t') } as any,
+        {} as any,
+        { create: jest.fn(), findOneAndDelete: jest.fn() } as any,
+        { findOneAndUpdate: jest.fn() } as any,
+        { create: jest.fn(), findOneAndDelete: jest.fn() } as any,
+        { registerVerified: jest.fn() } as any,
+        { currentTermsTarget: jest.fn() } as any,
+        undefined,
+      );
+      void service;
+      await expect(
+        bare.linkMiniPayIdentity(USER_ID, {
+          address: ADDRESS,
+          message: freshSiweMessage(),
+          signature: '0x' + '1'.repeat(130),
+        }),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
+  // --- unlinkMiniPayIdentity (#1060 Phase 11) -------------------------------
+  describe('unlinkMiniPayIdentity', () => {
+    const ADDRESS = '0x' + 'd'.repeat(40);
+
+    it('unlinkMiniPayIdentity > given the user has no wallet > then it throws PARTNER_UNLINK_NOT_LINKED', async () => {
+      const user = makeUser({
+        id_firebase: 'real-uid',
+        provider: 'google.com',
+      });
+      const { service } = makeService({
+        userService: { findOne: jest.fn().mockResolvedValue(user) },
+        userIdentityService: {
+          findByProviderExternal: jest.fn().mockResolvedValue(null),
+        },
+      });
+
+      await expect(
+        service.unlinkMiniPayIdentity(USER_ID),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'PARTNER_UNLINK_NOT_LINKED',
+        }),
+      });
+    });
+
+    // Lockout guard: a MiniPay-registered user with no other sign-in method
+    // MUST NOT be able to strip their wallet — the wallet IS their credential.
+    it('unlinkMiniPayIdentity > given MiniPay is the only sign-in method > then it throws PARTNER_UNLINK_LAST_METHOD', async () => {
+      const user = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        provider: 'minipay',
+        address: ADDRESS.toLowerCase(),
+      });
+      const release = jest.fn();
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(user),
+          update: jest.fn(),
+        },
+        userIdentityService: {
+          findByProviderExternal: jest
+            .fn()
+            .mockResolvedValue({ user_id: user._id }),
+          release,
+        },
+      });
+
+      await expect(
+        service.unlinkMiniPayIdentity(USER_ID),
+      ).rejects.toMatchObject({
+        response: expect.objectContaining({
+          code: 'PARTNER_UNLINK_LAST_METHOD',
+        }),
+      });
+      // Guard runs BEFORE we touch state — no release, no address clear.
+      expect(release).not.toHaveBeenCalled();
+      expect(userService.update).not.toHaveBeenCalled();
+    });
+
+    it('unlinkMiniPayIdentity > given MiniPay-primary account with a linked google > then it releases the registry and clears the address column', async () => {
+      const user = makeUser({
+        id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
+        provider: 'minipay',
+        address: ADDRESS.toLowerCase(),
+        // A linked google identity survives the unlink, so the lockout guard
+        // does not trip.
+        id_google: 'g-uid',
+      } as any);
+      const release = jest.fn().mockResolvedValue(undefined);
+      const { service, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(user),
+          update: jest.fn().mockResolvedValue({ ...user, address: '' }),
+        },
+        userIdentityService: {
+          findByProviderExternal: jest
+            .fn()
+            .mockResolvedValue({ user_id: user._id }),
+          release,
+        },
+      });
+
+      const result = await service.unlinkMiniPayIdentity(USER_ID);
+
+      expect(result).toMatchObject({ unlinked: true, linked: false });
+      expect(release).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: 'minipay',
+          external_user_id: ADDRESS.toLowerCase(),
+        }),
+      );
+      expect(userService.update).toHaveBeenCalledWith(
+        user._id,
+        expect.objectContaining({ address: '' }),
+      );
+    });
+
+    it('unlinkMiniPayIdentity > given a firebase-primary account with a linked wallet > then unlink succeeds', async () => {
+      const user = makeUser({
+        id_firebase: 'real-uid',
+        provider: 'google.com',
+        address: ADDRESS.toLowerCase(),
+      });
+      const release = jest.fn().mockResolvedValue(undefined);
+      const { service } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(user),
+          update: jest.fn().mockResolvedValue({ ...user, address: '' }),
+        },
+        userIdentityService: {
+          findByProviderExternal: jest
+            .fn()
+            .mockResolvedValue({ user_id: user._id }),
+          release,
+        },
+      });
+
+      await expect(
+        service.unlinkMiniPayIdentity(USER_ID),
+      ).resolves.toMatchObject({
+        unlinked: true,
+        linked: false,
+      });
+      expect(release).toHaveBeenCalled();
     });
   });
 
@@ -527,10 +3001,16 @@ describe('AuthService', () => {
   // --- updatePoint (money) --------------------------------------------------
   describe('updatePoint', () => {
     // Referral reward correctness: a first-time referral credits exactly 50
-    // points to the referrer with type 'add' / action 'referral'.
-    it('updatePoint > given no existing referral point > then it credits 50 points to the referrer', async () => {
-      const { service, pointModel } = makeService();
+    // points to the referrer with type 'add' / action 'referral'. The referee
+    // MUST hold a Firebase-verified phone (`verified_phone_e164`) before the
+    // bonus fires — see the phone-gate tests below.
+    it('updatePoint > given no existing referral point AND the referee has a verified phone > then it credits 50 points to the referrer', async () => {
+      const { service, pointModel, userService } = makeService();
       pointModel.findOne.mockResolvedValue(null);
+      userService.findOne.mockResolvedValue({
+        _id: USER_ID,
+        verified_phone_e164: '+66811111111',
+      });
 
       await service.updatePoint({ referral_id: REF_ID, user_id: USER_ID });
 
@@ -544,8 +3024,12 @@ describe('AuthService', () => {
     // Idempotency: if the referral point already exists, it must NOT be credited
     // again — double-paying referrals is a money bug.
     it('updatePoint > given the referral point already exists > then it does not credit again', async () => {
-      const { service, pointModel } = makeService();
+      const { service, pointModel, userService } = makeService();
       pointModel.findOne.mockResolvedValue({ _id: 'existing-point' });
+      userService.findOne.mockResolvedValue({
+        _id: USER_ID,
+        verified_phone_e164: '+66811111111',
+      });
 
       await service.updatePoint({ referral_id: REF_ID, user_id: USER_ID });
 
@@ -560,9 +3044,55 @@ describe('AuthService', () => {
       expect(pointModel.findOne).not.toHaveBeenCalled();
       expect(pointModel).not.toHaveBeenCalled();
     });
+
+    // #1060 Phase 5 sybil gate. MiniPay SIWE is now live, which means a wallet
+    // signup produces a valid session WITHOUT a phone-verified referee. The 50-
+    // point referral bonus must stay behind Firebase phone verification, or a
+    // MiniPay adversary can farm the flat bonus from anonymous wallets.
+    it('updatePoint > given the referee has NO verified_phone_e164 > then it credits no referral bonus (sybil gate)', async () => {
+      const { service, pointModel, userService } = makeService();
+      pointModel.findOne.mockResolvedValue(null);
+      userService.findOne.mockResolvedValue({
+        _id: USER_ID,
+        // MiniPay signup — signature is valid but no phone was ever verified.
+        verified_phone_e164: undefined,
+      });
+
+      await service.updatePoint({ referral_id: REF_ID, user_id: USER_ID });
+
+      expect(pointModel).not.toHaveBeenCalled();
+    });
+
+    // An empty string is not the same shape as `undefined`, but it means the
+    // same thing operationally — no verified phone claim. The gate must treat
+    // both as "not verified" rather than "some kind of phone".
+    it('updatePoint > given the referee has an empty verified_phone_e164 > then it still credits nothing', async () => {
+      const { service, pointModel, userService } = makeService();
+      pointModel.findOne.mockResolvedValue(null);
+      userService.findOne.mockResolvedValue({
+        _id: USER_ID,
+        verified_phone_e164: '',
+      });
+
+      await service.updatePoint({ referral_id: REF_ID, user_id: USER_ID });
+
+      expect(pointModel).not.toHaveBeenCalled();
+    });
+
+    // If the referee document is missing entirely (deleted between signup and
+    // referral-award time), we cannot prove phone verification — fail closed.
+    it('updatePoint > given the referee cannot be loaded > then it credits nothing', async () => {
+      const { service, pointModel, userService } = makeService();
+      pointModel.findOne.mockResolvedValue(null);
+      userService.findOne.mockResolvedValue(null);
+
+      await service.updatePoint({ referral_id: REF_ID, user_id: USER_ID });
+
+      expect(pointModel).not.toHaveBeenCalled();
+    });
   });
 
-  // --- generateToken / verifyTempToken --------------------------------------
+  // --- generateToken / refresh / verifyTempToken ---------------------------
   describe('generateToken', () => {
     // Sessions must be signed with the configured secret and expire — a missing
     // secret or non-expiring token is an auth defect.
@@ -579,6 +3109,91 @@ describe('AuthService', () => {
         { userId: USER_ID, firebaseId: 'fb-uid-1' },
         expect.objectContaining({ secret: 'test-jwt-secret', expiresIn: '1d' }),
       );
+    });
+  });
+
+  describe('issueSessionTokens', () => {
+    it('issueSessionTokens > given a user payload > then it returns access + refresh tokens', async () => {
+      const { service, jwtService } = makeService();
+
+      const tokens = await service.issueSessionTokens({
+        userId: USER_ID,
+        firebaseId: 'fb-uid-1',
+      });
+
+      expect(tokens).toEqual({
+        token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
+      });
+      expect(jwtService.sign).toHaveBeenCalledWith(
+        { userId: USER_ID, firebaseId: 'fb-uid-1', typ: 'refresh' },
+        expect.objectContaining({
+          secret: 'test-jwt-secret',
+          expiresIn: '30d',
+        }),
+      );
+    });
+  });
+
+  describe('refreshSession', () => {
+    it('refreshSession > given a valid refresh token > then it returns a new access + refresh pair', async () => {
+      const existing = makeUser();
+      const { service, jwtService, userService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(existing),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        userId: USER_ID,
+        firebaseId: 'fb-uid-1',
+        typ: 'refresh',
+      });
+
+      await expect(service.refreshSession('old.refresh')).resolves.toEqual({
+        token: 'signed.jwt.token',
+        refresh_token: 'signed.refresh.token',
+      });
+      expect(userService.findOne).toHaveBeenCalled();
+    });
+
+    it('refreshSession > given an access token (wrong typ) > then it throws UnauthorizedException', async () => {
+      const { service, jwtService } = makeService();
+      jwtService.verify.mockReturnValue({
+        userId: USER_ID,
+        firebaseId: 'fb-uid-1',
+      });
+
+      await expect(service.refreshSession('access.jwt')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+    });
+
+    it('refreshSession > given an expired/forged refresh token > then it throws UnauthorizedException', async () => {
+      const { service, jwtService } = makeService();
+      jwtService.verify.mockImplementation(() => {
+        throw new Error('jwt expired');
+      });
+
+      await expect(
+        service.refreshSession('expired.refresh'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    });
+
+    it('refreshSession > given a disabled user > then it throws UnauthorizedException', async () => {
+      const { service, jwtService } = makeService({
+        userService: {
+          findOne: jest.fn().mockResolvedValue(makeUser({ disabled: true })),
+        },
+      });
+      jwtService.verify.mockReturnValue({
+        userId: USER_ID,
+        firebaseId: 'fb-uid-1',
+        typ: 'refresh',
+      });
+
+      await expect(
+        service.refreshSession('refresh.for.disabled'),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
     });
   });
 
@@ -618,30 +3233,57 @@ describe('AuthService', () => {
     });
   });
 
-  // --- signUp / signOut / refresh (Crossmint HTTP passthrough) --------------
-  describe('signUp', () => {
-    it('signUp > given email and password > then it returns the upstream response data', async () => {
-      const { service } = makeService();
-      (axios.post as jest.Mock).mockResolvedValue({ data: { id: 'cm-user' } });
-
-      await expect(service.signUp('a@b.co', 'pw')).resolves.toEqual({
-        id: 'cm-user',
-      });
-      expect(axios.post).toHaveBeenCalledTimes(1);
-    });
-  });
-
   // --- issueSiweNonce -------------------------------------------------------
   describe('issueSiweNonce', () => {
-    // The issued nonce must be a non-trivial random hex string AND be persisted,
-    // otherwise the single-use replay defence has nothing to consume.
-    it('issueSiweNonce > when called > then it persists a random hex nonce and returns it', async () => {
+    const ADDRESS = '0x' + 'a'.repeat(40);
+
+    // The issued nonce must be a non-trivial random hex string AND be persisted
+    // bound to the requesting address, otherwise the single-use + address-bound
+    // replay defence has nothing to consume.
+    it('issueSiweNonce > when called with an address > then it persists a random hex nonce bound to that address', async () => {
       const { service, siweNonceModel } = makeService();
 
-      const { nonce } = await service.issueSiweNonce();
+      const { nonce } = await service.issueSiweNonce(ADDRESS);
 
       expect(nonce).toMatch(/^[0-9a-f]{32}$/);
-      expect(siweNonceModel.create).toHaveBeenCalledWith({ nonce });
+      expect(siweNonceModel.create).toHaveBeenCalledWith({
+        address: ADDRESS.toLowerCase(),
+        nonce,
+      });
+    });
+
+    it('issueSiweNonce > given a mixed-case address > then it stores the lowercase form', async () => {
+      const { service, siweNonceModel } = makeService();
+      const mixed = '0x' + 'Ab'.repeat(20);
+
+      await service.issueSiweNonce(mixed);
+
+      expect(siweNonceModel.create).toHaveBeenCalledWith({
+        address: mixed.toLowerCase(),
+        nonce: expect.stringMatching(/^[0-9a-f]{32}$/),
+      });
+    });
+
+    it('issueSiweNonce > given a missing/invalid address > then it rejects with BadRequestException', async () => {
+      const { service, siweNonceModel } = makeService();
+
+      await expect(service.issueSiweNonce('')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
+      await expect(
+        service.issueSiweNonce('not-an-address'),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(siweNonceModel.create).not.toHaveBeenCalled();
+    });
+
+    it('issueSiweNonce > given MiniPay is disabled > then it fails before persisting a nonce', async () => {
+      process.env.MINIPAY_ENABLED = 'false';
+      const { service, siweNonceModel } = makeService();
+
+      await expect(service.issueSiweNonce(ADDRESS)).rejects.toBeInstanceOf(
+        ServiceUnavailableException,
+      );
+      expect(siweNonceModel.create).not.toHaveBeenCalled();
     });
   });
 });
@@ -663,4 +3305,50 @@ function signTelegram(
     .join('\n');
   const secretKey = createHash('sha256').update(botToken).digest();
   return createHmac('sha256', secretKey).update(dataCheckString).digest('hex');
+}
+
+function signedTelegramAuthDto(
+  botToken: string,
+  overrides: Partial<Omit<TelegramAuthDto, 'hash'>> = {},
+): TelegramAuthDto {
+  // age_attested is a GoGoCash sibling field — never part of Telegram's HMAC.
+  const { age_attested, ...telegramFields } = overrides;
+  const unsignedPayload = {
+    id: 1,
+    first_name: 'A',
+    auth_date: 1_700_000_000,
+    ...telegramFields,
+  } satisfies Omit<TelegramAuthDto, 'hash'>;
+
+  return {
+    ...unsignedPayload,
+    ...(age_attested !== undefined ? { age_attested } : {}),
+    hash: signTelegram(unsignedPayload, botToken),
+  };
+}
+
+// Build a signed Telegram Mini App initData query string using the CORRECT
+// WebAppData-keyed HMAC (secret = HMAC_SHA256(key="WebAppData", msg=botToken)),
+// which is a DIFFERENT algorithm from the widget's SHA256(botToken) above. This
+// mirrors the fixture builder in telegram-initdata.spec.ts so the service's real
+// verifyTelegramInitData path is exercised against a genuinely valid signature.
+function signMiniAppInitData(
+  params: Record<string, string>,
+  botToken: string,
+): string {
+  const dataCheckString = Object.keys(params)
+    .filter((k) => k !== 'hash' && k !== 'signature')
+    .sort()
+    .map((k) => `${k}=${params[k]}`)
+    .join('\n');
+  const secretKey = createHmac('sha256', 'WebAppData')
+    .update(botToken)
+    .digest();
+  const hash = createHmac('sha256', secretKey)
+    .update(dataCheckString)
+    .digest('hex');
+  const usp = new URLSearchParams();
+  for (const [k, v] of Object.entries(params)) usp.set(k, v);
+  usp.set('hash', hash);
+  return usp.toString();
 }

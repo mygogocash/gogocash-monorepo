@@ -1,0 +1,40 @@
+/**
+ * PH-3.1 — testable core of `npm run analytics:posthog:plan`.
+ *
+ * Kept separate from the executable entrypoint (`plan.ts` in this directory)
+ * so `plan-cli.test.ts` can inject a fixture manifest and a mocked `fetch`
+ * without spawning a process or touching `process.env`/stdout directly.
+ */
+
+import { loadPostHogCredentials, type EnvLike } from "../env.ts";
+import { PostHogClient } from "../posthog-client.ts";
+import { buildPlan, formatPlanReport } from "../plan.ts";
+import { MANIFEST } from "../manifest.ts";
+import { validateManifest } from "../validate.ts";
+import type { PosthogManifest } from "../types.ts";
+
+export interface RunPlanOptions {
+  manifest?: PosthogManifest;
+  fetchImpl?: typeof fetch;
+}
+
+/** Loads credentials, validates the manifest, diffs it against the live project, and returns a human-readable report. */
+export async function runPlan(env: EnvLike, options: RunPlanOptions = {}): Promise<string> {
+  const manifest = options.manifest ?? MANIFEST;
+
+  const validationErrors = validateManifest(manifest);
+  if (validationErrors.length > 0) {
+    throw new Error(`Manifest is invalid:\n${validationErrors.join("\n")}`);
+  }
+
+  const credentials = loadPostHogCredentials(env);
+  const client = new PostHogClient({
+    apiKey: credentials.apiKey,
+    projectId: credentials.projectId,
+    ...(credentials.host ? { host: credentials.host } : {}),
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+  });
+
+  const plan = await buildPlan(manifest, client);
+  return formatPlanReport(plan);
+}

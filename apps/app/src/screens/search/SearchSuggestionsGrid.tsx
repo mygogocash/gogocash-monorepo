@@ -5,10 +5,7 @@ import { resolveSearchSuggestionItem } from "@mobile/account/searchSuggestionRes
 import { BrandCard } from "@mobile/components/BrandCard";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
-import {
-  getScaledCompactBrandCardMetrics,
-  webHomeSearchPopularPanel,
-} from "@mobile/design/webDesignParity";
+import { getScaledCompactBrandCardMetrics } from "@mobile/design/webDesignParity";
 import { pickThemed } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { spacing } from "@mobile/theme/tokens";
@@ -21,18 +18,23 @@ type SearchSuggestionsGridProps = {
   readonly columnCount: number;
   readonly contentWidth: number;
   readonly liveCards?: readonly LiveCompactBrandCard[];
-  readonly onSelectTerm: (term: string) => void;
   readonly onShowAll?: () => void;
   readonly showSeeAll?: boolean;
   readonly terms: readonly string[];
   readonly title?: string;
 };
 
+/**
+ * Popular brands grid on mobile search.
+ *
+ * #1126 — cards Link straight to `/shop/[id]` (via `href`). Do not pass
+ * `onPress` that commits a search term — that forced an intermediate
+ * horizontal Shop Now row before navigation.
+ */
 export function SearchSuggestionsGrid({
   columnCount,
   contentWidth,
   liveCards = [],
-  onSelectTerm,
   onShowAll,
   showSeeAll = false,
   terms,
@@ -43,9 +45,12 @@ export function SearchSuggestionsGrid({
   const tc = useCopy();
   const gap = spacing.sm;
   const cardWidth = (contentWidth - gap * (columnCount - 1)) / columnCount;
-  const scaledCard = getScaledCompactBrandCardMetrics(cardWidth);
+  // #1091 — no local logo cap. This screen used to shrink its logo stage to
+  // 132pt, which is exactly why "Popular brands" read smaller than home's
+  // "Top Brands" at the same card width. Geometry comes from the card width.
+  const cardHeight = getScaledCompactBrandCardMetrics(cardWidth).cardHeight;
   const fallbackTint = pickThemed(colors, colors.fieldMuted, colors.field);
-  const sectionTitle = title ?? tc("Search suggestions");
+  const sectionTitle = title ?? tc("Popular brands");
 
   if (terms.length === 0) {
     return null;
@@ -54,7 +59,7 @@ export function SearchSuggestionsGrid({
   return (
     <View style={styles.sectionBlock}>
       <Text style={styles.sectionTitle}>{sectionTitle}</Text>
-      <Text style={styles.sectionSubtitle}>{tc(webHomeSearchPopularPanel.subtitle)}</Text>
+      <Text style={styles.sectionSubtitle}>{tc("Explore standout cashback offers.")}</Text>
       <View style={[styles.suggestionsGrid, { gap }]}>
         {terms.map((term, index) => {
           const item = resolveSearchSuggestionItem(term, liveCards, fallbackTint);
@@ -65,14 +70,14 @@ export function SearchSuggestionsGrid({
             <BrandCard
               accessibilityLabel={item.brand}
               brand={item.brand}
-              cardHeight={scaledCard.cardHeight}
+              cardHeight={cardHeight}
               cardWidth={cardWidth}
               cashback={item.cashback}
+              cashbackCaption="Cashback up to"
+              href={item.href}
               key={`${term}-${index}`}
-              logoFallbackText={logoFallbackText}
+              logoFallbackText={item.logoUri ? undefined : logoFallbackText}
               logoUri={item.logoUri}
-              logoVisualHeight={scaledCard.logoVisualHeight}
-              onPress={() => onSelectTerm(item.brand)}
               size="S"
               tint={item.logoBackground}
             />

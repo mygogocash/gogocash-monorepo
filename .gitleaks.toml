@@ -1,0 +1,128 @@
+# gitleaks configuration — GoGoCash monorepo
+#
+# Free-plan complement to GitHub's native secret scanning (issue #539). GitHub's
+# `secret_scanning_non_provider_patterns` (which catches high-entropy CUSTOM keys
+# like JWT_SECRET) requires a paid GitHub Secret Protection entitlement that this
+# org does not have. gitleaks gives us that coverage for free, both in CI
+# (.github/workflows/secret-scan.yml) and locally (.githooks/pre-commit).
+#
+# Layout:
+#   [extend]       keep the full upstream provider ruleset
+#   [[rules]]      add rules for THIS project's secret shapes (the ones #539 named)
+#   [[allowlists]] suppress the 28 provably-non-secret baseline hits (see below)
+#
+# When you add an allowlist entry, say WHY — an allowlist is a claim that a match
+# is safe. Never mute a rule wholesale to make CI green.
+
+title = "GoGoCash secret-scan rules"
+
+[extend]
+# Inherit every upstream provider rule (AWS, GCP, Stripe, generic-api-key, jwt, …).
+useDefault = true
+
+# ---------------------------------------------------------------------------
+# Project-specific rules — the exact credential classes called out in #539:
+# MONGO_URI, JWT_SECRET, JWT_ADMIN_SECRET, RESEND_API_KEY, Cloudflare R2, Involve.
+# ---------------------------------------------------------------------------
+
+[[rules]]
+id = "gogocash-mongodb-uri-with-credentials"
+description = "MongoDB connection string with embedded username:password"
+# Matches mongodb+srv://user:pass@host — NOT credential-less local URIs
+# (mongodb://localhost:27017/gogocash has no `user:pass@`, so it is ignored).
+regex = '''mongodb(\+srv)?://[^\s:@/]{1,64}:[^\s:@/]{1,128}@[^\s/"']+'''
+keywords = ["mongodb://", "mongodb+srv://"]
+
+[[rules]]
+id = "gogocash-jwt-secret"
+description = "GoGoCash JWT signing secret assigned to a high-entropy literal"
+regex = '''(?i)\b(jwt_admin_secret|jwt_secret)\b\s*[:=]\s*["']?([A-Za-z0-9+/=_-]{24,})["']?'''
+secretGroup = 2
+keywords = ["jwt_secret", "jwt_admin_secret"]
+
+[[rules]]
+id = "gogocash-resend-api-key"
+description = "Resend API key (re_...)"
+regex = '''\bre_[A-Za-z0-9]{6,}_?[A-Za-z0-9]{8,}\b'''
+keywords = ["re_"]
+
+[[rules]]
+id = "gogocash-cloudflare-r2-credential"
+description = "Cloudflare API token or R2 access/secret key assignment"
+regex = '''(?i)\b(cloudflare_api_token|cf_api_token|r2_access_key_id|r2_secret_access_key|r2_secret_key|cloudflare_r2_[a-z_]+)\b\s*[:=]\s*["']?([A-Za-z0-9+/=_-]{20,})["']?'''
+secretGroup = 2
+keywords = ["cloudflare", "r2_access", "r2_secret", "cf_api"]
+
+[[rules]]
+id = "gogocash-involve-secret"
+description = "Involve Asia affiliate secret (INVOLVE_SECRET / INVOVLE_SECRET typo / postback secret)"
+regex = '''(?i)\b(involve_secret|invovle_secret|involve_postback_secret)\b\s*[:=]\s*["']?([A-Za-z0-9+/=_-]{16,})["']?'''
+secretGroup = 2
+keywords = ["involve", "invovle"]
+
+# ---------------------------------------------------------------------------
+# Allowlist — every entry below was manually verified NON-secret on 2026-07-24
+# (issue #539). A baseline `gitleaks dir .` produced 28 hits; all were fixtures,
+# placeholders, client config, or public identifiers — no real credential.
+# ---------------------------------------------------------------------------
+
+[[allowlists]]
+description = "Verified non-secret paths and placeholder values (#539)"
+
+paths = [
+  # Test fixtures — fake JWTs / API keys used by unit & integration specs.
+  '''.*\.spec\.ts$''',
+  '''.*\.test\.ts$''',
+  # Node --test scripts (scripts/*.test.mjs) use the same fake-credential fixtures.
+  # e.g. scripts/mongo-compare.test.mjs asserts redactUri() strips the password
+  # from a placeholder mongodb+srv URI (sup3r-s3cret-p4ss @ cluster0.abcd1 — the
+  # MongoDB Atlas doc placeholder, not a real cluster/credential).
+  '''.*\.spec\.mjs$''',
+  '''.*\.test\.mjs$''',
+  '''(^|/)__tests__/''',
+  # Example env files are intentionally committed with placeholders.
+  '''.*\.example$''',
+  # Firebase Android client config: the API key here is a CLIENT identifier that
+  # ships inside the APK by design (restricted via app-signing + API rules, not
+  # secrecy). Hardening note: set GCP API-key restrictions — tracked in the
+  # rotation runbook, not a leak.
+  '''(^|/)google-services\.json$''',
+  # Lockfile: integrity hashes, not secrets.
+  '''(^|/)package-lock\.json$''',
+  # This config lists rule regexes — never scan it against itself.
+  '''(^|/)\.gitleaks\.toml$''',
+  # Docs placeholder: `Authorization: Bearer YOUR_TOKEN`.
+  '''(^|/)apps/admin/USERS_API\.md$''',
+  # UI/config constant modules flagged on plain string literals (no credentials).
+  '''(^|/)apps/app/src/api/backendIntegrationScope\.ts$''',
+  '''(^|/)apps/app/src/design/webDesignParity\.ts$''',
+  # PDPA consent module: CONSENT_ID_KEY = "pdpa_consent_id_v1" is a localStorage
+  # KEY NAME, not a credential; generic-api-key over-triggers on its entropy.
+  '''(^|/)apps/app/src/pdpa/cookieConsentStorage\.ts$''',
+]
+
+regexes = [
+  # Secret-manager / CI *references* are wiring, not literal secret values:
+  #   JWT_SECRET=gogocash-staging-jwt-secret:latest   (GCP Secret Manager name:version)
+  #   FOO: ${{ secrets.FOO }}                          (GitHub Actions expression)
+  #   BAR=$BAR / $$BAR                                 (shell / Cloud Build substitution)
+  # GCP Secret Manager resource NAMES follow gogocash-<env>-<purpose>; the value
+  # capture stops at the ':' so the secret group is the bare name. Anchored so a
+  # real (random) secret can never be suppressed by merely containing this text.
+  '''^gogocash-(staging|dev|prod|production|test|local)-[a-z0-9-]+$''',
+  '''[A-Za-z0-9._-]+:(latest|[0-9]+)\b''',
+  '''\$\{\{''',
+  '''\$\$?[A-Za-z_][A-Za-z0-9_]*''',
+  # Figma FILE_KEY — a public document identifier from a figma.com/file/<key> URL,
+  # not an access token (tokens load from env in those scripts).
+  '''3ICE2VHGMZqzTRweq3vCMI''',
+  # Common non-secret placeholders.
+  '''(?i)your_token''',
+  '''(?i)(change[-_]?me|placeholder|dummy|redacted|\bexample\b|\bfake\b|\bsample\b)''',
+  # Angle-bracket placeholders, e.g. <your-password>, <cluster-host>.
+  '''<[A-Za-z0-9_. -]{2,}>''',
+  # Boolean feature / kill-switch assignments in runbooks (docs + knowledge).
+  # generic-api-key treats `FOO_ENABLED=true` as a high-entropy key assignment;
+  # these are public config names, never credentials.
+  '''(?i)^[A-Z0-9_]*(ENABLED|DISABLED)=(true|false)$''',
+]

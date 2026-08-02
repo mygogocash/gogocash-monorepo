@@ -1,152 +1,122 @@
 "use client";
 
 import Link from "next/link";
-import React, { useEffect, useMemo, useState } from "react";
-import {
-  displayAffiliatePartner,
-  formatSubmitted,
-} from "@/components/offer/PendingOfferReviewContent";
-import { getMockPendingOffers, type PendingOfferRow } from "@/data/mockPendingOffers";
-import {
-  loadDismissedNotificationKeys,
-  mergeDismissedNotificationKeys,
-  saveDismissedNotificationKeys,
-} from "@/lib/notificationInboxStorage";
+import React, { useMemo, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type {
+  AdminNotificationInboxResponse,
+  AdminNotificationItem,
+} from "@gogocash/contracts";
+
 import NoData from "@/components/common/NoData";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import {
+  ADMIN_NOTIFICATIONS_POLL_MS,
+  ADMIN_NOTIFICATIONS_QUERY_KEY,
+  applyOptimisticRead,
+  fetchAdminNotifications,
+  formatUnreadBadge,
+  markAdminNotificationsRead,
+  markAllAdminNotificationsRead,
+  partitionByKind,
+} from "@/lib/query/adminNotificationQueries";
 import { Dropdown } from "../ui/dropdown/Dropdown";
 import { DropdownItem } from "../ui/dropdown/DropdownItem";
 
-const NOTIFICATION_EMAIL = "info@gogocash.co";
+type NotificationInboxFilter = "unread" | "all";
 
-/** Mock withdrawal notifications (internal). New requests trigger alert to NOTIFICATION_EMAIL. */
-const MOCK_WITHDRAWAL_NOTIFICATIONS = [
-  { id: "1", user: "Alice Smith", amount: "1,500 THB", time: "2 min ago", status: "pending" },
-  { id: "2", user: "Bob Johnson", amount: "3,200 THB", time: "15 min ago", status: "pending" },
-  { id: "3", user: "Charlie Lee", amount: "50 USD", time: "1 hr ago", status: "pending" },
-];
-
-function formatRelativeSubmitted(iso: string): string {
-  try {
-    const d = new Date(iso);
-    const now = Date.now();
-    const diffMs = Math.max(0, now - d.getTime());
-    const minutes = Math.floor(diffMs / 60_000);
-    const hours = Math.floor(minutes / 60);
-    const days = Math.floor(hours / 24);
-    if (days > 0) return `${days} day${days === 1 ? "" : "s"} ago`;
-    if (hours > 0) return `${hours} hr${hours === 1 ? "" : "s"} ago`;
-    if (minutes > 0) return `${minutes} min ago`;
-    return "Just now";
-  } catch {
-    return formatSubmitted(iso);
-  }
+/** Relative time from the server-supplied ISO timestamp. */
+function formatRelative(iso: string): string {
+  const parsed = new Date(iso);
+  if (Number.isNaN(parsed.getTime())) return "";
+  const diffMs = Math.max(0, Date.now() - parsed.getTime());
+  const minutes = Math.floor(diffMs / 60_000);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  if (days > 0) return `${days} day${days === 1 ? "" : "s"} ago`;
+  if (hours > 0) return `${hours} hr${hours === 1 ? "" : "s"} ago`;
+  if (minutes > 0) return `${minutes} min ago`;
+  return "Just now";
 }
 
-function NotificationItem({
-  user,
-  amount,
-  time,
-  read,
+const ICON_BY_KIND = {
+  withdrawal_pending: {
+    wrapper: "bg-amber-100 dark:bg-amber-900/30",
+    stroke: "text-amber-600 dark:text-amber-400",
+    path: "M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z",
+  },
+  offer_pending_review: {
+    wrapper: "bg-brand-100 dark:bg-brand-900/40",
+    stroke: "text-brand-600 dark:text-brand-400",
+    path: "M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z",
+  },
+} as const;
+
+function InboxRow({
+  item,
   onClose,
   onMarkRead,
 }: {
-  user: string;
-  amount: string;
-  time: string;
-  read?: boolean;
+  item: AdminNotificationItem;
   onClose: () => void;
   onMarkRead: () => void;
 }) {
-  return (
-    <DropdownItem
-      onItemClick={() => {
-        onMarkRead();
-        onClose();
-      }}
-      className={`flex gap-3 rounded-lg border-b border-gray-100 p-3 px-4.5 py-3 hover:bg-gray-100 dark:border-gray-800 dark:hover:bg-white/5 ${
-        read ? "opacity-80" : ""
-      }`}
-    >
-      <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-100 dark:bg-amber-900/30">
-        {!read ? (
-          <span className="absolute right-0 top-0 h-2 w-2 rounded-full bg-brand-500 ring-2 ring-white dark:ring-gray-900" />
-        ) : null}
-        <svg className="h-5 w-5 text-amber-600 dark:text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-        </svg>
-      </span>
-      <span className="block min-w-0 flex-1">
-        <span className="mb-1.5 block text-theme-sm text-gray-700 dark:text-gray-300">
-          <span className="font-medium text-gray-800 dark:text-white/90">New withdrawal request</span>
-          <span className="text-gray-500 dark:text-gray-400"> from </span>
-          <span className="font-medium text-gray-800 dark:text-white/90">{user}</span>
-          <span className="text-gray-500 dark:text-gray-400"> — </span>
-          <span className="font-medium text-gray-800 dark:text-white/90">{amount}</span>
-        </span>
-        <span className="block text-theme-xs text-gray-500 dark:text-gray-400">
-          Alert sent to {NOTIFICATION_EMAIL}
-        </span>
-        <span className="mt-0.5 block text-theme-xs text-gray-400 dark:text-gray-500">{time}</span>
-      </span>
-      {read ? (
-        <span className="shrink-0 self-start rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:bg-gray-800 dark:text-gray-400">
-          Read
-        </span>
-      ) : null}
-    </DropdownItem>
-  );
-}
+  const icon = ICON_BY_KIND[item.kind];
+  const when = formatRelative(item.occurredAt);
 
-function PendingOfferNotificationItem({
-  offer,
-  read,
-  onClose,
-  onMarkRead,
-}: {
-  offer: PendingOfferRow;
-  read?: boolean;
-  onClose: () => void;
-  onMarkRead: () => void;
-}) {
-  const title = offer.offer_name_display?.trim() || offer.offer_name;
-  const partner = displayAffiliatePartner(offer);
-  const when = formatRelativeSubmitted(offer.submitted_at);
   return (
     <DropdownItem
       tag="a"
-      href={`/brands/pending/${offer._id}`}
+      // Server-owned route, so a change to the admin URL structure needs no
+      // matching edit here.
+      href={item.href}
       onItemClick={() => {
         onMarkRead();
         onClose();
       }}
       className={`flex gap-3 rounded-lg border-b border-gray-100 p-3 px-4.5 py-3 hover:bg-gray-100 dark:border-gray-800 dark:hover:bg-white/5 ${
-        read ? "opacity-80" : ""
+        item.read ? "opacity-80" : ""
       }`}
     >
-      <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-100 dark:bg-brand-900/40">
-        {!read ? (
-          <span className="absolute right-0 top-0 h-2 w-2 rounded-full bg-brand-500 ring-2 ring-white dark:ring-gray-900" />
+      <span
+        className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${icon.wrapper}`}
+      >
+        {!item.read ? (
+          <span className="bg-brand-500 absolute top-0 right-0 h-2 w-2 rounded-full ring-2 ring-white dark:ring-gray-900" />
         ) : null}
-        <svg className="h-5 w-5 text-brand-600 dark:text-brand-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <svg
+          className={`h-5 w-5 ${icon.stroke}`}
+          fill="none"
+          viewBox="0 0 24 24"
+          stroke="currentColor"
+        >
           <path
             strokeLinecap="round"
             strokeLinejoin="round"
             strokeWidth={2}
-            d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"
+            d={icon.path}
           />
         </svg>
       </span>
       <span className="block min-w-0 flex-1">
-        <span className="mb-1.5 block text-theme-sm text-gray-700 dark:text-gray-300">
-          <span className="font-medium text-gray-800 dark:text-white/90">New brand pending review</span>
+        <span className="text-theme-sm mb-1.5 block text-gray-700 dark:text-gray-300">
+          <span className="font-medium text-gray-800 dark:text-white/90">
+            {item.title}
+          </span>
           <span className="text-gray-500 dark:text-gray-400"> — </span>
-          <span className="font-medium text-gray-800 dark:text-white/90">{title}</span>
+          <span className="font-medium text-gray-800 dark:text-white/90">
+            {item.primary}
+          </span>
         </span>
-        <span className="block text-theme-xs text-gray-500 dark:text-gray-400">{partner}</span>
-        <span className="mt-0.5 block text-theme-xs text-gray-400 dark:text-gray-500">{when}</span>
+        <span className="text-theme-xs block text-gray-500 dark:text-gray-400">
+          {item.secondary}
+        </span>
+        <span className="text-theme-xs mt-0.5 block text-gray-400 dark:text-gray-500">
+          {when}
+        </span>
       </span>
-      {read ? (
-        <span className="shrink-0 self-start rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+      {item.read ? (
+        <span className="shrink-0 self-start rounded-md bg-gray-100 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-gray-500 uppercase dark:bg-gray-800 dark:text-gray-400">
           Read
         </span>
       ) : null}
@@ -154,86 +124,106 @@ function PendingOfferNotificationItem({
   );
 }
 
-function notificationKey(kind: "w" | "o", id: string) {
-  return `${kind}:${id}`;
-}
-
-type NotificationInboxFilter = "unread" | "all";
-
+/**
+ * The admin notification bell, backed by `GET /admin/notifications`.
+ *
+ * Items are derived server-side from pending withdrawals and pending-review
+ * offers, so the list cannot show work another admin has already handled. Read
+ * state is SHARED across admins: pressing "Read all" clears the badge for the
+ * whole team, which is the intended model for a small ops team.
+ *
+ * Marking read requires the API role `support`+. The frontend cannot pre-check
+ * that — `lib/rbac/roles.ts` collapses API `support` and `approver` into one
+ * frontend `viewer` — so the button stays enabled and a 403 is rendered inline
+ * rather than being hidden behind a disabled control that lies about why.
+ */
 export default function NotificationDropdown() {
   const [isOpen, setIsOpen] = useState(false);
-  /** Dismissed from the inbox (read / cleared), persisted per browser. */
-  const [dismissedKeys, setDismissedKeys] = useState<string[]>([]);
-  const [inboxFilter, setInboxFilter] = useState<NotificationInboxFilter>("unread");
-  /** Match SSR; sync session pending queue after mount. */
-  const [pendingOffers, setPendingOffers] = useState<PendingOfferRow[]>([]);
+  const [inboxFilter, setInboxFilter] =
+    useState<NotificationInboxFilter>("unread");
+  const [writeError, setWriteError] = useState<string | null>(null);
+  const queryClient = useQueryClient();
 
-  useEffect(() => {
-    queueMicrotask(() => setDismissedKeys(loadDismissedNotificationKeys()));
-  }, []);
-
-  useEffect(() => {
-    const load = () => setPendingOffers(getMockPendingOffers());
-    queueMicrotask(load);
-    window.addEventListener("focus", load);
-    return () => window.removeEventListener("focus", load);
-  }, []);
-
-  const markKeysRead = (keys: string[]) => {
-    if (keys.length === 0) return;
-    setDismissedKeys((prev) => {
-      const next = mergeDismissedNotificationKeys(prev, keys);
-      saveDismissedNotificationKeys(next);
-      return next;
-    });
-  };
-
-  const dismissed = useMemo(() => new Set(dismissedKeys), [dismissedKeys]);
-  const unreadWithdrawals = MOCK_WITHDRAWAL_NOTIFICATIONS.filter(
-    (n) => !dismissed.has(notificationKey("w", n.id)),
+  const queryKey = useMemo(
+    () => [...ADMIN_NOTIFICATIONS_QUERY_KEY, inboxFilter],
+    [inboxFilter],
   );
-  const unreadOffers = pendingOffers.filter((o) => !dismissed.has(notificationKey("o", o._id)));
-  const hasPendingOffers = pendingOffers.length > 0;
-  const unreadTotal = unreadWithdrawals.length + unreadOffers.length;
-  const hasUnreadInPanel = unreadTotal > 0;
-  const showDot = hasUnreadInPanel;
 
-  const withdrawalRows =
-    inboxFilter === "unread" ? unreadWithdrawals : MOCK_WITHDRAWAL_NOTIFICATIONS;
-  const offerRows = inboxFilter === "unread" ? unreadOffers : pendingOffers;
+  const { data, isLoading, isError, error } = useQuery({
+    queryKey,
+    queryFn: () => fetchAdminNotifications(inboxFilter),
+    refetchInterval: ADMIN_NOTIFICATIONS_POLL_MS,
+    refetchOnWindowFocus: true,
+    staleTime: 10_000,
+  });
 
-  function toggleDropdown() {
-    setIsOpen(!isOpen);
-  }
+  const invalidate = () =>
+    queryClient.invalidateQueries({ queryKey: ADMIN_NOTIFICATIONS_QUERY_KEY });
+
+  const markRead = useMutation({
+    mutationFn: (keys: readonly string[]) => markAdminNotificationsRead(keys),
+    onMutate: (keys) => {
+      setWriteError(null);
+      const previous =
+        queryClient.getQueryData<AdminNotificationInboxResponse>(queryKey);
+      if (previous) {
+        queryClient.setQueryData<AdminNotificationInboxResponse>(
+          queryKey,
+          applyOptimisticRead(previous, keys, inboxFilter),
+        );
+      }
+      return { previous };
+    },
+    onError: (err, _keys, context) => {
+      // Roll back, then say why. A silently reverted badge would look like a
+      // rendering glitch rather than a permission boundary.
+      if (context?.previous) {
+        queryClient.setQueryData(queryKey, context.previous);
+      }
+      setWriteError(
+        getApiErrorMessage(err, "Could not mark notifications as read."),
+      );
+    },
+    onSuccess: () => void invalidate(),
+  });
+
+  const markAll = useMutation({
+    mutationFn: () => markAllAdminNotificationsRead(),
+    onMutate: () => setWriteError(null),
+    onError: (err) =>
+      setWriteError(
+        getApiErrorMessage(err, "Could not mark notifications as read."),
+      ),
+    onSuccess: () => void invalidate(),
+  });
+
+  const items = data?.items ?? [];
+  const { withdrawals, offers } = partitionByKind(items);
+  const unreadCount = data?.unreadCount ?? 0;
+  const badge = formatUnreadBadge(unreadCount, data?.hasMore ?? false);
+  const showDot = unreadCount > 0;
 
   function closeDropdown() {
     setIsOpen(false);
   }
 
-  function markAllRead() {
-    markKeysRead([
-      ...unreadWithdrawals.map((n) => notificationKey("w", n.id)),
-      ...unreadOffers.map((o) => notificationKey("o", o._id)),
-    ]);
-  }
-
-  const handleClick = () => {
-    setPendingOffers(getMockPendingOffers());
-    toggleDropdown();
-  };
-
   return (
     <div className="relative">
       <button
-        className="relative dropdown-toggle flex items-center justify-center text-gray-500 transition-colors bg-white border border-gray-200 rounded-full hover:text-gray-700 h-11 w-11 hover:bg-gray-100 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white"
-        onClick={handleClick}
+        className="dropdown-toggle relative flex h-11 w-11 items-center justify-center rounded-full border border-gray-200 bg-white text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-700 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-white"
+        onClick={() => setIsOpen((open) => !open)}
+        aria-label={
+          unreadCount > 0
+            ? `Notifications, ${badge} unread`
+            : "Notifications, none unread"
+        }
       >
         <span
-          className={`absolute right-0 top-0.5 z-10 h-2 w-2 rounded-full bg-orange-400 ${
+          className={`absolute top-0.5 right-0 z-10 h-2 w-2 rounded-full bg-orange-400 ${
             !showDot ? "hidden" : "flex"
           }`}
         >
-          <span className="absolute inline-flex w-full h-full bg-orange-400 rounded-full opacity-75 animate-ping"></span>
+          <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-orange-400 opacity-75"></span>
         </span>
         <svg
           className="fill-current"
@@ -253,7 +243,7 @@ export default function NotificationDropdown() {
       <Dropdown
         isOpen={isOpen}
         onClose={closeDropdown}
-        className="absolute -right-[240px] mt-[17px] flex h-[480px] min-h-0 w-[350px] flex-col rounded-2xl border border-gray-200 bg-white p-3 shadow-theme-lg dark:border-gray-800 dark:bg-gray-dark sm:w-[361px] lg:right-0"
+        className="shadow-theme-lg dark:bg-gray-dark absolute -right-[240px] mt-[17px] flex h-[480px] min-h-0 w-[350px] flex-col rounded-2xl border border-gray-200 bg-white p-3 sm:w-[361px] lg:right-0 dark:border-gray-800"
       >
         <div className="mb-3 shrink-0 border-b border-gray-100 pb-3 dark:border-gray-700">
           <div className="flex items-center justify-between gap-2">
@@ -263,16 +253,16 @@ export default function NotificationDropdown() {
             <div className="flex shrink-0 items-center gap-1 sm:gap-2">
               <button
                 type="button"
-                onClick={markAllRead}
-                disabled={!hasUnreadInPanel}
-                className="rounded-md px-2 py-1 text-theme-xs font-medium text-brand-600 hover:bg-brand-50 disabled:cursor-not-allowed disabled:opacity-40 dark:text-brand-400 dark:hover:bg-white/5"
+                onClick={() => markAll.mutate()}
+                disabled={unreadCount === 0 || markAll.isPending}
+                className="text-theme-xs text-brand-600 hover:bg-brand-50 dark:text-brand-400 rounded-md px-2 py-1 font-medium disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-white/5"
               >
                 Read all
               </button>
               <button
                 type="button"
-                onClick={toggleDropdown}
-                className="dropdown-toggle text-gray-500 transition dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-200"
+                onClick={closeDropdown}
+                className="dropdown-toggle text-gray-500 transition hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200"
                 aria-label="Close notifications"
               >
                 <svg
@@ -297,100 +287,101 @@ export default function NotificationDropdown() {
             role="group"
             aria-label="Inbox view"
           >
-            <span className="text-theme-xs text-gray-500 dark:text-gray-400">View:</span>
-            <button
-              type="button"
-              onClick={() => setInboxFilter("unread")}
-              aria-pressed={inboxFilter === "unread"}
-              className={`rounded-md px-2.5 py-1 text-theme-xs font-medium transition ${
-                inboxFilter === "unread"
-                  ? "bg-gray-200 text-gray-900 dark:bg-gray-700 dark:text-white"
-                  : "text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/5"
-              }`}
-            >
-              Unread{unreadTotal > 0 ? ` (${unreadTotal})` : ""}
-            </button>
-            <button
-              type="button"
-              onClick={() => setInboxFilter("all")}
-              aria-pressed={inboxFilter === "all"}
-              className={`rounded-md px-2.5 py-1 text-theme-xs font-medium transition ${
-                inboxFilter === "all"
-                  ? "bg-gray-200 text-gray-900 dark:bg-gray-700 dark:text-white"
-                  : "text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/5"
-              }`}
-            >
-              All
-            </button>
+            <span className="text-theme-xs text-gray-500 dark:text-gray-400">
+              View:
+            </span>
+            {(["unread", "all"] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setInboxFilter(value)}
+                aria-pressed={inboxFilter === value}
+                className={`text-theme-xs rounded-md px-2.5 py-1 font-medium capitalize transition ${
+                  inboxFilter === value
+                    ? "bg-gray-200 text-gray-900 dark:bg-gray-700 dark:text-white"
+                    : "text-gray-600 hover:bg-gray-100 dark:text-gray-400 dark:hover:bg-white/5"
+                }`}
+              >
+                {value}
+                {value === "unread" && badge ? ` (${badge})` : ""}
+              </button>
+            ))}
           </div>
         </div>
         <div className="mb-2 flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
-          <div className="shrink-0 space-y-2">
-            <div className="rounded-lg bg-gray-50 px-3 py-2 text-theme-xs text-gray-600 dark:bg-gray-800 dark:text-gray-400">
-              Withdrawal management — new requests trigger an alert to{" "}
-              <span className="font-medium text-gray-800 dark:text-gray-200">{NOTIFICATION_EMAIL}</span>
-            </div>
-            <div className="rounded-lg bg-gray-50 px-3 py-2 text-theme-xs text-gray-600 dark:bg-gray-800 dark:text-gray-400">
-              New offers — merchant submissions waiting for review appear below. Alerts go to{" "}
-              <span className="font-medium text-gray-800 dark:text-gray-200">{NOTIFICATION_EMAIL}</span>
-            </div>
-          </div>
-          <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto">
-            <p className="mb-1 px-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">
-              Withdrawals
+          {writeError ? (
+            <p
+              role="alert"
+              className="border-error-200 bg-error-50 text-theme-xs text-error-800 dark:border-error-800 dark:bg-error-950/30 dark:text-error-200 shrink-0 rounded-lg border px-3 py-2"
+            >
+              {writeError}
             </p>
-            {withdrawalRows.length > 0 ? (
-              <ul className="flex flex-col">
-                {withdrawalRows.map((n) => {
-                  const key = notificationKey("w", n.id);
-                  const read = dismissed.has(key);
-                  return (
-                    <li key={n.id}>
-                      <NotificationItem
-                        user={n.user}
-                        amount={n.amount}
-                        time={n.time}
-                        read={read}
-                        onClose={closeDropdown}
-                        onMarkRead={() => markKeysRead([key])}
-                      />
-                    </li>
-                  );
-                })}
-              </ul>
-            ) : inboxFilter === "unread" ? (
-              <NoData className="mb-2">No new withdrawal alerts.</NoData>
+          ) : null}
+          <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto">
+            {isLoading ? (
+              <div className="space-y-2 p-1">
+                {[1, 2, 3].map((key) => (
+                  <div
+                    key={key}
+                    className="h-16 animate-pulse rounded-lg bg-gray-100 dark:bg-white/[0.04]"
+                  />
+                ))}
+              </div>
+            ) : isError ? (
+              <p
+                role="alert"
+                className="border-error-200 bg-error-50 text-theme-xs text-error-800 dark:border-error-800 dark:bg-error-950/30 dark:text-error-200 rounded-lg border px-3 py-2"
+              >
+                {getApiErrorMessage(error, "Could not load notifications.")}
+              </p>
             ) : (
-              <NoData className="mb-2">No withdrawal notifications.</NoData>
-            )}
-            {offerRows.length > 0 ? (
               <>
-                <p className="mb-1 mt-3 px-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400 dark:text-gray-500">
-                  Pending brand review
+                <p className="mb-1 px-1 text-[11px] font-semibold tracking-wide text-gray-400 uppercase dark:text-gray-500">
+                  Withdrawals
                 </p>
-                <ul className="flex flex-col">
-                  {offerRows.map((offer) => {
-                    const key = notificationKey("o", offer._id);
-                    const read = dismissed.has(key);
-                    return (
-                      <li key={offer._id}>
-                        <PendingOfferNotificationItem
-                          offer={offer}
-                          read={read}
+                {withdrawals.length > 0 ? (
+                  <ul className="flex flex-col">
+                    {withdrawals.map((item) => (
+                      <li key={item.key}>
+                        <InboxRow
+                          item={item}
                           onClose={closeDropdown}
-                          onMarkRead={() => markKeysRead([key])}
+                          onMarkRead={() => markRead.mutate([item.key])}
                         />
                       </li>
-                    );
-                  })}
-                </ul>
+                    ))}
+                  </ul>
+                ) : (
+                  <NoData className="mb-2">
+                    {inboxFilter === "unread"
+                      ? "No new withdrawal alerts."
+                      : "No withdrawals awaiting review."}
+                  </NoData>
+                )}
+
+                <p className="mt-3 mb-1 px-1 text-[11px] font-semibold tracking-wide text-gray-400 uppercase dark:text-gray-500">
+                  Pending brand review
+                </p>
+                {offers.length > 0 ? (
+                  <ul className="flex flex-col">
+                    {offers.map((item) => (
+                      <li key={item.key}>
+                        <InboxRow
+                          item={item}
+                          onClose={closeDropdown}
+                          onMarkRead={() => markRead.mutate([item.key])}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <NoData className="mt-3">
+                    {inboxFilter === "unread"
+                      ? "No new pending brands."
+                      : "No brands awaiting review."}
+                  </NoData>
+                )}
               </>
-            ) : inboxFilter === "unread" && hasPendingOffers ? (
-              <NoData className="mt-3">
-                No new pending brands in your inbox.
-              </NoData>
-            ) : (
-              <NoData className="mt-3">No brands awaiting review.</NoData>
             )}
           </div>
         </div>

@@ -1,0 +1,79 @@
+name: Railway config drift (read-only)
+
+# Secret-safe by construction: only `railway status --json` is called. The
+# workflow never reads variables/logs and never invokes a mutating Railway verb.
+on:
+  schedule:
+    - cron: "30 19 * * *" # after the 17:00 UTC production backup window
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: railway-config-drift
+  cancel-in-progress: false
+
+jobs:
+  drift:
+    if: github.ref == 'refs/heads/main'
+    name: ${{ matrix.environment }} config + availability
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: [preview, production]
+    env:
+      RAILWAY_TOKEN: ${{ matrix.environment == 'production' && secrets.RAILWAY_PRODUCTION_READ_TOKEN || secrets.RAILWAY_PREVIEW_READ_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+
+      - name: Install pinned Railway CLI
+        run: npm install --global @railway/cli@5.28.1
+
+      - name: Compare deployed config with the promoted branch
+        env:
+          ENVIRONMENT: ${{ matrix.environment }}
+          RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }}
+        run: |
+          set -euo pipefail
+          test -n "${RAILWAY_TOKEN:-}" || {
+            echo "::error::Missing environment-scoped read token for ${ENVIRONMENT}"; exit 1;
+          }
+          test -n "${RAILWAY_PROJECT_ID:-}" || {
+            echo "::error::Missing repository variable RAILWAY_PROJECT_ID"; exit 1;
+          }
+          mkdir -p railway-drift-evidence
+          status_file="$(mktemp)"
+          chmod 600 "$status_file"
+          trap 'shred -u "$status_file" 2>/dev/null || rm -f "$status_file"' EXIT
+
+          # Read-only. Do not replace with `railway variables --json`: that
+          # returns every service secret and must never enter CI artifacts.
+          railway status \
+            --project "$RAILWAY_PROJECT_ID" \
+            --environment "$ENVIRONMENT" \
+            --json > "$status_file"
+
+          node scripts/railway-config-drift.mjs \
+            --environment "$ENVIRONMENT" \
+            --config-ref "origin/${ENVIRONMENT}" \
+            --report "railway-drift-evidence/${ENVIRONMENT}.json" \
+            < "$status_file"
+
+      - name: Upload sanitized drift report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: railway-config-drift-${{ matrix.environment }}-${{ github.sha }}
+          path: railway-drift-evidence/
+          if-no-files-found: warn
+          retention-days: 14

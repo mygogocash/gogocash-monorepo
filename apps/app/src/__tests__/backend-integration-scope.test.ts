@@ -9,19 +9,30 @@ import {
 import { webAuthPage } from "@mobile/design/webDesignParity";
 
 describe("backendIntegrationScope", () => {
-  it("lists Crossmint and Web3 as out of scope for mobile backend", () => {
+  it("lists Crossmint and on-chain Web3 as out of scope for mobile backend", () => {
     expect(MOBILE_BACKEND_EXCLUDED_INTEGRATIONS).toEqual(
       expect.arrayContaining(["crossmint-auth", "web3-on-chain-withdraw"]),
     );
-    expect(MOBILE_BACKEND_EXCLUDED_API_PREFIXES).toEqual(
-      expect.arrayContaining(["/auth/minipay-siwe", "/auth/siwe-nonce"]),
-    );
+    expect(MOBILE_BACKEND_EXCLUDED_INTEGRATIONS).not.toContain("minipay-siwe");
+    expect(MOBILE_BACKEND_EXCLUDED_API_PREFIXES).toEqual(["/auth/sign-in"]);
   });
 
-  it("resolveAuthSocialProviders > backend > omits Connect Wallet and Telegram", () => {
+  it("resolveAuthSocialProviders > backend > keeps Google, LINE, Facebook, Telegram", () => {
+    // Founder (2026-07-12): Apple, X, Microsoft disabled for launch; Wallet has no backend.
+    // Facebook + Telegram RE-ENABLED 2026-07-22 (founder) — both sign-in seams were already
+    // built (Facebook: Firebase FacebookAuthProvider; Telegram: /auth/log-in/telegram +
+    // Login Widget). Order follows webAuthPage.socialProviders.
     expect(
       resolveAuthSocialProviders(webAuthPage.socialProviders, "backend").map((p) => p.id),
-    ).toEqual(["facebook", "google", "apple", "x", "microsoft"]);
+    ).toEqual(["facebook", "google", "line", "telegram"]);
+  });
+
+  it("resolveAuthSocialProviders > backend + MiniPay runtime > surfaces Connect Wallet", () => {
+    expect(
+      resolveAuthSocialProviders(webAuthPage.socialProviders, "backend", {
+        minipayRuntime: true,
+      }).map((p) => p.id),
+    ).toEqual(["facebook", "google", "line", "telegram", "wallet"]);
   });
 
   it("resolveAuthSocialProviders > fixtures > keeps Connect Wallet for parity UI", () => {
@@ -32,6 +43,14 @@ describe("backendIntegrationScope", () => {
 
   it("resolvePayoutMethodTabs > backend > omits crypto payout tab", () => {
     expect(resolvePayoutMethodTabs("backend")).toEqual(["promptpay", "bank"]);
+  });
+
+  it("resolvePayoutMethodTabs > backend + MiniPay runtime > keeps crypto tab", () => {
+    expect(resolvePayoutMethodTabs("backend", { minipayRuntime: true })).toEqual([
+      "promptpay",
+      "bank",
+      "crypto",
+    ]);
   });
 
   it("resolvePayoutMethodTabs > fixtures > keeps crypto tab", () => {

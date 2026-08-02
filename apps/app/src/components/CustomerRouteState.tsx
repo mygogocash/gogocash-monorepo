@@ -1,5 +1,5 @@
-import { useContext, type ReactNode } from "react";
-import { Link } from "expo-router";
+import { useContext, useEffect, type ReactNode } from "react";
+import { Link, usePathname } from "expo-router";
 import { IntlContext, type MessageDescriptor } from "react-intl";
 import {
   AlertCircle as AlertIcon,
@@ -10,6 +10,11 @@ import {
 } from "@mobile/theme/icons";
 import { ActivityIndicator, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
+import {
+  trackEmptyStateShown,
+  trackErrorScreenShown,
+} from "@mobile/analytics/events";
+import { getMobilePageType } from "@mobile/analytics/pageTracking";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
@@ -111,6 +116,35 @@ export function CustomerRouteState({
   const formatMessage = useSafeFormatMessage();
   const copy = routeStateCopy[variant];
   const isAlertVariant = variant === "error" || variant === "offline";
+  const pathname = usePathname() ?? "/";
+  const pageType = getMobilePageType(pathname);
+  const isRetryable = Boolean(action?.onPress || action?.href);
+
+  // D9 friction: empty / error surfaces (never loading).
+  useEffect(() => {
+    if (variant === "loading" || variant === "success") {
+      return;
+    }
+    try {
+      if (variant === "empty") {
+        trackEmptyStateShown({ pageType });
+        return;
+      }
+      if (
+        variant === "error" ||
+        variant === "offline" ||
+        variant === "unauthenticated"
+      ) {
+        trackErrorScreenShown({
+          pageType,
+          errorType: variant,
+          isRetryable,
+        });
+      }
+    } catch {
+      // Telemetry must never break route-state rendering.
+    }
+  }, [variant, pageType, isRetryable]);
 
   // Wave B (B3): when a loading skeleton is supplied, render it in place of the spinner card so data
   // screens show a content-shaped placeholder. Opt-in — without it the spinner card is unchanged.

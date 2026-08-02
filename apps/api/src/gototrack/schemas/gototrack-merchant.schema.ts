@@ -38,7 +38,15 @@ export class GototrackMerchant {
   @Prop({ type: [String], default: ['android', 'ios', 'web', 'line'] })
   supported_platforms: string[];
 
-  @Prop({ default: true })
+  /**
+   * #972 defect 4 — opt-in, not opt-out. Every seed row ships `enabled: false`
+   * until ops maps it to a verified Involve offer, and `listMerchants` filters
+   * `{ enabled: true }`, so a default of `true` was the one place that
+   * disagreed with the policy: any writer that omitted the field published a
+   * merchant to customers immediately, with an unverified `offer_id`. Pinned by
+   * gototrack-merchant.schema.spec.ts.
+   */
+  @Prop({ default: false })
   enabled: boolean;
 
   @Prop({ default: 0.75, type: Number })

@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { RefreshControl, ScrollView, Text, useWindowDimensions, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { RefreshControl, ScrollView, useWindowDimensions, View } from "react-native";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { resolveLiveBrandCards } from "@mobile/account/brandCatalogResource";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { usePublicCatalogPullToRefresh } from "@mobile/account/usePublicCatalogPullToRefresh";
+import { rankPopularLiveBrandTerms } from "@mobile/account/searchSuggestionResource";
 import { useFeaturedSearchTerms } from "@mobile/account/useFeaturedSearch";
 import { useOfferSearch } from "@mobile/account/useOfferSearch";
+import { trackSearchOpen, trackSearchSubmit } from "@mobile/analytics/events";
 import { getResponsiveHomeLayoutMetrics, webHomePromoSections } from "@mobile/design/webDesignParity";
-import { useCopy } from "@mobile/i18n/useCopy";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import {
   clearSearchHistory,
@@ -37,9 +38,9 @@ const TRENDING_TERM_LIMIT = 8;
 export function CustomerSearchScreen() {
   const styles = useThemedStyles(createSearchScreenStyles);
   const { colors } = useTheme();
-  const tc = useCopy();
   const { region } = useLocale();
   const router = useRouter();
+  const searchOpenTrackedRef = useRef(false);
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ q?: string }>();
   const paramQuery = typeof params.q === "string" ? params.q : "";
@@ -48,7 +49,6 @@ export function CustomerSearchScreen() {
   const [showAllSuggestions, setShowAllSuggestions] = useState(false);
   const { width } = useWindowDimensions();
   const homeLayout = getResponsiveHomeLayoutMetrics(width);
-  const suggestionTerms = useFeaturedSearchTerms();
   const brandCatalogResource = useCustomerAccountResource({
     fixtureData: webHomePromoSections,
     resourceId: "brandCatalog",
@@ -60,11 +60,18 @@ export function CustomerSearchScreen() {
     () => resolveLiveBrandCards(brandCatalogResource.source, brandCatalogResource.data, [], region),
     [brandCatalogResource.source, brandCatalogResource.data, region],
   );
+  // Same fallback chain as the home popover: curated featured terms -> live
+  // brand catalog ranked by cashback -> fixtures last resort. Staging's
+  // featured endpoint is empty, so without this the trending chips and the
+  // suggestions grid rendered fixture demo brands (issue #248).
+  const liveFallbackTerms = useMemo(() => rankPopularLiveBrandTerms(liveCards), [liveCards]);
+  const suggestionTerms = useFeaturedSearchTerms(liveFallbackTerms);
   const columnCount = homeLayout.contentWidth >= 768 ? 3 : 2;
   const trimmedQuery = normalizeSearchQuery(query);
   const hasQuery = trimmedQuery.length > 0;
   const { matches, status } = useOfferSearch(trimmedQuery);
   const previewCount = columnCount * SUGGESTION_PREVIEW_ROWS;
+  const searchSubmitTrackedKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!homeLayout.isDesktop) {
@@ -88,6 +95,35 @@ export function CustomerSearchScreen() {
       active = false;
     };
   }, []);
+
+  // Mobile parity for DesktopHeaderSearch's search_open: opening the dedicated
+  // mobile search surface is the "search opened" signal. Fire once, and only on
+  // the mobile surface (desktop redirects to "/" above, so don't count it).
+  useEffect(() => {
+    if (homeLayout.isDesktop || searchOpenTrackedRef.current) {
+      return;
+    }
+    searchOpenTrackedRef.current = true;
+    trackSearchOpen(null, { source: "mobile_search" });
+  }, [homeLayout.isDesktop]);
+
+  // search_submit after results resolve — bounded metadata only (no raw term).
+  useEffect(() => {
+    if (homeLayout.isDesktop || !hasQuery || status === "loading") {
+      return;
+    }
+    const key = `${trimmedQuery}|${status}|${matches.length}`;
+    if (searchSubmitTrackedKeyRef.current === key) {
+      return;
+    }
+    searchSubmitTrackedKeyRef.current = key;
+    trackSearchSubmit(null, {
+      source: "mobile_search",
+      resultCount: matches.length,
+      hasResults: matches.length > 0,
+      queryLength: trimmedQuery.length,
+    });
+  }, [hasQuery, homeLayout.isDesktop, matches.length, status, trimmedQuery]);
 
   const handleBack = useCallback(() => {
     if (router.canGoBack()) {
@@ -148,8 +184,8 @@ export function CustomerSearchScreen() {
     return null;
   }
 
-  const showIdleHint = !hasQuery && recentSearches.length === 0;
   const showPopularBelowQuery = hasQuery && status !== "loading";
+  const showPopularIntro = !hasQuery || showPopularBelowQuery;
   const showIdleSuggestions = !hasQuery;
   const showSuggestionsGrid =
     (showIdleSuggestions && suggestionGridTerms.length > 0) ||
@@ -195,19 +231,11 @@ export function CustomerSearchScreen() {
           }}
           onSelect={handleSelectRecent}
         />
-        {showIdleHint ? (
-          <Text style={styles.idleHint}>
-            {tc("Start typing to search brands, stores, products, or cashback.")}
-          </Text>
-        ) : null}
         {hasQuery ? <SearchResultsSections matches={matches} query={query} status={status} /> : null}
         {showPopularBelowQuery ? (
-          <>
-            <View style={styles.sectionDivider} />
-            <SearchPopularIntro variant="compact" />
-          </>
+          <View style={styles.sectionDivider} />
         ) : null}
-        {!hasQuery ? <SearchPopularIntro variant="large" /> : null}
+        {showPopularIntro ? <SearchPopularIntro /> : null}
         {!hasQuery ? (
           <SearchTrendingChips
             onSelect={(term) => {
@@ -221,9 +249,6 @@ export function CustomerSearchScreen() {
             columnCount={columnCount}
             contentWidth={homeLayout.contentWidth}
             liveCards={liveCards}
-            onSelectTerm={(term) => {
-              void commitSearch(term);
-            }}
             onShowAll={() => setShowAllSuggestions(true)}
             showSeeAll={showSeeAll}
             terms={suggestionGridTerms}

@@ -6,6 +6,11 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 
+import {
+  resolveGoGoTrackApiUrl,
+  resolveGoGoTrackAuthToken,
+} from "./gototrackEnv.mjs";
+
 const defaultApiUrl = "https://api.dev.gogocash.co";
 const defaultAppPackage = "co.gogocash.app";
 const defaultMetroPort = 8081;
@@ -107,14 +112,6 @@ function dismissCookieBannerFromXml(adb, deviceOptions, uiXml = "") {
   }
 
   return false;
-}
-
-function dismissCookieBannerIfPresent(adb, deviceOptions) {
-  const uiDump = run(adb, adbArgs(deviceOptions, ["exec-out", "uiautomator", "dump", "/dev/tty"]), {
-    timeoutMs: 15000,
-  });
-  const uiXml = uiDump.status === 0 ? uiDump.stdout : "";
-  return dismissCookieBannerFromXml(adb, deviceOptions, uiXml);
 }
 
 function buildDevClientLaunchUrl(metroPort = defaultMetroPort, host = "127.0.0.1") {
@@ -343,7 +340,7 @@ function devClientLaunchArgs(appPackage, metroPort = defaultMetroPort) {
 }
 
 function resolveAuthToken(env) {
-  return env.GOGOTRACK_AUTH_TOKEN || env.GOTOTRACK_AUTH_TOKEN || env.GOGOSENSE_AUTH_TOKEN || "";
+  return resolveGoGoTrackAuthToken(env);
 }
 
 function preflightExitCode(report) {
@@ -380,12 +377,7 @@ function findDefaultAdb() {
 function parseArgs(argv = process.argv.slice(2), env = process.env) {
   const options = {
     adb: env.ADB_PATH || findDefaultAdb(),
-    apiUrl:
-      env.GOGOTRACK_API_URL ||
-      env.GOTOTRACK_API_URL ||
-      env.GOGOSENSE_API_URL ||
-      env.EXPO_PUBLIC_API_URL ||
-      defaultApiUrl,
+    apiUrl: resolveGoGoTrackApiUrl(env, defaultApiUrl),
     appPackage: env.GOGOCASH_ANDROID_PACKAGE || defaultAppPackage,
     activate: env.GOGOSENSE_ACTIVATE === "1",
     authToken: resolveAuthToken(env),
@@ -407,6 +399,7 @@ function parseArgs(argv = process.argv.slice(2), env = process.env) {
     expectedPackages: splitList(env.GOGOSENSE_MERCHANT_PACKAGES || ""),
     help: false,
     grantUsageAccess: env.GOGOSENSE_GRANT_USAGE_ACCESS === "1",
+    grantNotifications: env.GOGOSENSE_GRANT_NOTIFICATIONS === "1",
     json: false,
     openDeeplink: env.GOGOSENSE_OPEN_DEEPLINK === "1",
     requireAuth: false,
@@ -445,6 +438,7 @@ function parseArgs(argv = process.argv.slice(2), env = process.env) {
     else if (arg === "--merchant-packages") options.expectedPackages = splitList(next());
     else if (arg === "--json") options.json = true;
     else if (arg === "--grant-usage-access") options.grantUsageAccess = true;
+    else if (arg === "--grant-notifications") options.grantNotifications = true;
     else if (arg === "--open-merchant") options.openMerchant = true;
     else if (arg === "--return-to-gototrack") options.returnToGototrack = true;
     else if (arg === "--open-deeplink") {
@@ -512,9 +506,12 @@ function runBinary(command, args, options = {}) {
   };
 }
 
-async function fetchMerchants(apiUrl) {
+async function fetchMerchants(apiUrl, authToken = "") {
   const response = await fetch(`${apiUrl}${merchantCatalogPath}`, {
-    headers: { accept: "application/json" },
+    headers: {
+      accept: "application/json",
+      ...(authToken ? { authorization: `Bearer ${authToken}` } : {}),
+    },
   });
   const text = await response.text();
 
@@ -532,6 +529,13 @@ async function fetchMerchants(apiUrl) {
 
 function merchantCatalogFetchError(status, text = "") {
   const base = `GET ${merchantCatalogPath} returned ${status}: ${text.slice(0, 200)}`;
+
+  if (status === 401) {
+    return [
+      `${base}; this route now requires authentication (GoGoTrack merchants routes were hardened).`,
+      "Set GOGOTRACK_AUTH_TOKEN (or GOTOTRACK_AUTH_TOKEN / GOGOSENSE_AUTH_TOKEN) or pass --auth-token with a valid GoGoTrack bearer token.",
+    ].join(" ");
+  }
 
   if (status === 404) {
     return [
@@ -1411,7 +1415,7 @@ async function runPreflight(options) {
 
   let merchants = [];
   try {
-    merchants = await fetchMerchants(options.apiUrl);
+    merchants = await fetchMerchants(options.apiUrl, options.authToken);
     results.push(catalogResult(merchants, options.expectedPackages));
   } catch (error) {
     results.push(result("fail", "staging merchant catalog", error.message));
@@ -1583,7 +1587,12 @@ async function runPreflight(options) {
       );
       results.push(grantUsageAccessResult(options.appPackage, grantRun));
     }
-    if (options.grantUsageAccess || options.requireBackgroundPrompt) {
+    // F3 — pm grant POST_NOTIFICATIONS is a runtime permission that mutates
+    // device state, not a diagnostic. Gate it on an explicit
+    // --grant-notifications opt-in so `--require-background-prompt` and
+    // `--grant-usage-access` (which are diagnostic / adjacent) do NOT silently
+    // grant notification permission. Callers that want it must ask for it.
+    if (options.grantNotifications) {
       const notificationGrantRun = run(
         options.adb,
         adbArgs(deviceOptions, [
@@ -1868,6 +1877,7 @@ Options:
   --wait-for-unlock-ms <ms>    Poll until the device keyguard clears before hub/nudge capture (default: ${defaultWaitForUnlockMs} with --require-nudge)
   --metro-port <port>          Metro port for --configure-metro-reverse (default: ${defaultMetroPort})
   --grant-usage-access         Run adb appops set <package> GET_USAGE_STATS allow before permission check
+  --grant-notifications        Run adb pm grant <package> POST_NOTIFICATIONS (mutates runtime permission; opt-in only)
   --app-package <package>      GoGoCash Android package (default: ${defaultAppPackage})
   --merchant-apks <paths>      Comma-separated merchant APK or split APK files to install
   --open-merchant              Launch the first installed/supported merchant package before foreground checks

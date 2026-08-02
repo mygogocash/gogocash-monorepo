@@ -1,5 +1,10 @@
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
 import { resolveRemoteImageUri } from "@mobile/api/mediaUrl";
+import {
+  HERO_BANNER_IMAGE_WIDTH,
+  SIDE_BANNER_IMAGE_WIDTH,
+} from "@mobile/api/optimizedImageUrl";
+import { getMobileEnv } from "@mobile/config/env";
 
 /**
  * Maps the backend's wide single-document banner shape
@@ -184,13 +189,34 @@ export function mapBackendHomeBanners(doc: BannerHomeDocument): HomeHeroBanner[]
 
       return true;
     })
-    .map(
-      (slot): HomeHeroBanner => ({
-        id: `home-banner-${slot.n}`,
-        href: slot.link ? slot.link : "/",
-        placement: slot.n <= 3 ? "main" : "side",
-        imageUri: resolveRemoteImageUri(slot.image) ?? String(slot.image),
-      }),
+    .map((slot) => {
+      const placement: HomeHeroBanner["placement"] =
+        slot.n <= 3 ? "main" : "side";
+      // Resolve against the API host, matching every other media surface — a
+      // server-relative image_N is unfetchable on native without one.
+      const imageUri = resolveRemoteImageUri(slot.image, getMobileEnv().apiUrl, {
+        width:
+          placement === "main" ? HERO_BANNER_IMAGE_WIDTH : SIDE_BANNER_IMAGE_WIDTH,
+      });
+
+      return { imageUri, placement, slot };
+    })
+    // A ref the resolver rejects (e.g. an admin-only `local-media:` handle the
+    // customer app cannot stream) is not renderable. Backend banners carry no
+    // bundled `asset`, and resolveHeroBannerImageSource prefers imageUri over
+    // asset, so forwarding the raw string guaranteed a broken tile with no
+    // fallback. An unresolvable image is the same as no image — drop the slot.
+    .flatMap(({ imageUri, placement, slot }): HomeHeroBanner[] =>
+      imageUri
+        ? [
+            {
+              id: `home-banner-${slot.n}`,
+              href: slot.link ? slot.link : "/",
+              placement,
+              imageUri,
+            },
+          ]
+        : [],
     );
 }
 

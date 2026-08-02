@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import Link from "next/link";
 import { ConversionQuery } from "@/types/api";
 import NoData from "@/components/common/NoData";
 import FormCoupon from "./FormCoupon";
@@ -17,14 +18,29 @@ import {
 import { CouponData, CouponRequestForm, ResponseCoupon } from "@/types/coupon";
 import { SUPPORT_BUTTON_CLASS } from "@/components/ui/button/SupportButton";
 import SearchBar from "@/components/ui/button/SearchBar";
-import { useQuery } from "@tanstack/react-query";
+import ConfirmDialog from "@/components/common/ConfirmDialog";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import client from "@/lib/axios/client";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { usePermissions } from "@/hooks/usePermissions";
+import { formatDate } from "@/lib/dateFormat";
+
+const API_COUPON_DELETE_ROLES = new Set([
+  "admin",
+  "approver",
+  "super_admin",
+  "superadmin",
+]);
 
 export default function CouponTable() {
+  const permissions = usePermissions();
+  const canDeleteCoupons =
+    permissions.ready && API_COUPON_DELETE_ROLES.has(permissions.apiRole ?? "");
   const [openModal, setOpenModal] = useState<boolean | CouponRequestForm>(
     false,
   );
   const [openActionsId, setOpenActionsId] = useState<string | null>(null);
+  const [couponToDelete, setCouponToDelete] = useState<CouponData | null>(null);
   const actionsDropdownRef = useRef<HTMLDivElement>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [form, setForm] = useState<CouponRequestForm>(COUPON_FORM_DEFAULTS);
@@ -56,18 +72,12 @@ export default function CouponTable() {
         .then((res) => res.data),
   });
 
-  const err = error as unknown as {
-    data?: { message?: string };
-    status?: number;
-    statusText?: string;
-  } | null | undefined;
-  const errorMessage =
-    error instanceof Error
-      ? error.message
-      : err?.data?.message ||
-        err?.statusText ||
-        (err?.status != null ? `Request failed (${err.status})` : null) ||
-        "Failed to load coupons";
+  // Prefer the backend's own message; otherwise a plain, actionable line —
+  // never a raw HTTP status number or status text.
+  const errorMessage = getApiErrorMessage(
+    error,
+    "Couldn't load coupons. Please refresh the page, or contact an administrator if it continues.",
+  );
 
   useEffect(() => {
     if (!openActionsId) return;
@@ -104,6 +114,24 @@ export default function CouponTable() {
     setOpenActionsId(null);
   };
 
+  const deleteCouponMutation = useMutation({
+    mutationFn: (couponId: string) =>
+      client
+        .delete(`/offer/coupons/${encodeURIComponent(couponId)}`)
+        .then((response) => response.data),
+    onSuccess: async () => {
+      setCouponToDelete(null);
+      setOpenActionsId(null);
+      await refetch();
+    },
+  });
+  const deleteErrorMessage = deleteCouponMutation.error
+    ? getApiErrorMessage(
+        deleteCouponMutation.error,
+        "Couldn't delete this coupon. Please try again.",
+      )
+    : null;
+
   const coupons = couponData?.data ?? [];
 
   return (
@@ -127,7 +155,7 @@ export default function CouponTable() {
           <div className="flex flex-col gap-6 lg:flex-row lg:items-start lg:justify-between lg:gap-10">
             <div className="min-w-0 shrink-0 lg:max-w-md">
               <h3 className="text-base font-medium text-gray-800 dark:text-white/90">
-                Coupons
+                Coupon History
               </h3>
               <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
                 Total: {total.toLocaleString()} coupons
@@ -194,7 +222,7 @@ export default function CouponTable() {
           <>
             {coupons.length > 0 && (
               <div className="-mx-4 w-full overflow-x-auto sm:mx-0">
-                <table className="w-full min-w-[920px] divide-y divide-gray-200 dark:divide-gray-700">
+                <table className="w-full min-w-[1080px] divide-y divide-gray-200 dark:divide-gray-700">
                   <thead className="bg-gray-50 dark:bg-gray-800">
                     <tr>
                       <th className="px-4 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase sm:px-6 dark:text-gray-400">
@@ -208,6 +236,9 @@ export default function CouponTable() {
                       </th>
                       <th className="px-4 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase sm:px-6 dark:text-gray-400">
                         Discount
+                      </th>
+                      <th className="px-4 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase sm:px-6 dark:text-gray-400">
+                        Valid period
                       </th>
                       <th className="px-4 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase sm:px-6 dark:text-gray-400">
                         Status
@@ -265,6 +296,11 @@ export default function CouponTable() {
                             </div>
                           </td>
 
+                          <td className="px-4 py-3 text-sm whitespace-nowrap text-gray-600 sm:px-6 sm:py-4 dark:text-gray-400">
+                            <div>{formatDate(list.start_date)}</div>
+                            <div>{formatDate(list.end_date)}</div>
+                          </td>
+
                           <td className="min-w-0 px-4 py-3 sm:px-6 sm:py-4">
                             <span
                               className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${status.badgeClass}`}
@@ -316,6 +352,17 @@ export default function CouponTable() {
                                   className="absolute top-full right-auto left-0 z-50 mt-1 max-w-[min(18rem,calc(100vw-1.5rem))] min-w-[10rem] rounded-lg border border-gray-200 bg-white py-1 shadow-lg sm:right-0 sm:left-auto sm:max-w-none dark:border-gray-600 dark:bg-gray-800"
                                   role="menu"
                                 >
+                                  <Link
+                                    href={`/coupon/${list._id}/insight`}
+                                    onClick={(event) => {
+                                      event.stopPropagation();
+                                      setOpenActionsId(null);
+                                    }}
+                                    role="menuitem"
+                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+                                  >
+                                    View insight
+                                  </Link>
                                   <button
                                     type="button"
                                     role="menuitem"
@@ -327,13 +374,20 @@ export default function CouponTable() {
                                   >
                                     Edit
                                   </button>
-                                  <button
-                                    type="button"
-                                    role="menuitem"
-                                    className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
-                                  >
-                                    Delete
-                                  </button>
+                                  {canDeleteCoupons ? (
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={(event) => {
+                                        event.stopPropagation();
+                                        setCouponToDelete(list);
+                                        setOpenActionsId(null);
+                                      }}
+                                      className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
+                                    >
+                                      Delete
+                                    </button>
+                                  ) : null}
                                 </div>
                               )}
                             </div>
@@ -421,6 +475,36 @@ export default function CouponTable() {
           </>
         )}
       </div>
+      <ConfirmDialog
+        busy={deleteCouponMutation.isPending}
+        confirmLabel={
+          deleteCouponMutation.isPending ? "Deleting…" : "Delete coupon"
+        }
+        description={[
+          "This removes the coupon from Coupon History and the customer app while preserving its redemption and engagement audit history.",
+          deleteErrorMessage,
+        ]
+          .filter(Boolean)
+          .join(" ")}
+        isOpen={couponToDelete !== null}
+        onCancel={() => {
+          if (!deleteCouponMutation.isPending) {
+            deleteCouponMutation.reset();
+            setCouponToDelete(null);
+          }
+        }}
+        onConfirm={() => {
+          if (couponToDelete) {
+            deleteCouponMutation.mutate(couponToDelete._id);
+          }
+        }}
+        title={
+          couponToDelete
+            ? `Delete “${couponToDelete.name}”?`
+            : "Delete this coupon?"
+        }
+        tone="danger"
+      />
     </div>
   );
 }

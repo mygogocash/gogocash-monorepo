@@ -9,28 +9,54 @@ import {
   Req,
   UseInterceptors,
   UploadedFiles,
+  Header,
 } from '@nestjs/common';
 import { PointService } from './point.service';
 import { CreatePointDto } from './dto/create-point.dto';
 import { ApiBearerAuth, ApiBody, ApiSecurity } from '@nestjs/swagger';
 import { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { TasksService } from './tasksService';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import {
   CloseQuestDto,
+  CreateQuestRevisionDto,
   CreateQuestDto,
+  PublishQuestRevisionDto,
+  QuestMediaQaCleanupDto,
+  UpdateQuestCampaignDto,
   UpdateQuestRewardsDto,
   UpdateQuestTasksDto,
 } from './dto/create-quest.dto';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { Roles } from 'src/admin/roles.decorator';
+import { QuestMediaQaService } from './quest-media-qa.service';
+import { QuestTaskCatalogService } from './quest-task-catalog.service';
+import { QuestRevisionService } from './quest-revision.service';
+import { RateLimit } from 'src/auth/rate-limit.decorator';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import {
+  QUEST_BANNER_UPLOAD_FIELDS,
+  QuestBannerFiles,
+} from './quest-media.validation';
+
+interface AuthenticatedCustomerRequest extends Request {
+  user: { sub: string };
+}
+
 @Controller('point')
+@TermsAccess('current_required')
 export class PointController {
   constructor(
     private readonly pointService: PointService,
     private readonly tasksService: TasksService,
+    private readonly questMediaQa: QuestMediaQaService,
+    private readonly questTaskCatalog: QuestTaskCatalogService,
+    private readonly questRevision: QuestRevisionService,
   ) {}
 
   @Post()
@@ -41,7 +67,8 @@ export class PointController {
     return this.pointService.findAll();
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get()
@@ -51,7 +78,8 @@ export class PointController {
     return this.pointService.getPoint(id);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('referral-list')
@@ -71,6 +99,11 @@ export class PointController {
   //   return this.pointService.remove(+id);
   // }
 
+  // SECURITY (prod-readiness F2): this endpoint returns every user's email and
+  // per-conversion sale amounts. It has no first-party customer consumer (the
+  // public leaderboard uses `check-points`), so it is admin-only like the other
+  // cross-user analytics routes (get-quest-all, get-spacial-point-next-round).
+  @UseGuards(AuthAdminGuard)
   @Get('quest-list/:startDate/:endDate')
   getQuestRankList(
     @Param('startDate') startDate: string,
@@ -80,7 +113,8 @@ export class PointController {
     // return this.pointService.getQuestRankListOfPoint(startDate, endDate);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('my-quest-list/:startDate/:endDate')
@@ -95,13 +129,48 @@ export class PointController {
     return this.pointService.getMyQuestRankListOfPoint(id, startDate, endDate);
   }
 
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('essential')
+  @RateLimit({
+    windowMs: 60_000,
+    max: 30,
+    key: 'quest-live-rank-authenticated',
+    authenticatedPrincipal: { maxPerClient: 600 },
+  })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Header('Cache-Control', 'private, no-store')
+  @Get('quest-live-rank/:startDate/:endDate')
+  getQuestLiveRank(
+    @Req() req: AuthenticatedCustomerRequest,
+    @Param('startDate') startDate: string,
+    @Param('endDate') endDate: string,
+  ) {
+    return this.pointService.getQuestLiveRankBundle(
+      req.user.sub,
+      startDate,
+      endDate,
+    );
+  }
+
+  // Public quest leaderboard. SECURITY (prod-readiness F1): served via the
+  // PII-stripped projection so this unauthenticated route cannot leak user
+  // email or per-user merchant purchase history.
+  // Rate budget is conservative (120/min) because when CF_EDGE_SECRET is unset
+  // the guard keys on client IP / unknown (spoofable).
+  @UseGuards(RateLimitGuard)
+  @RateLimit({
+    windowMs: 60_000,
+    max: 120,
+    key: 'quest-leaderboard-public',
+  })
   @Get('check-points/:startDate/:endDate')
   addPoint(
     @Param('startDate') startDate: string,
     @Param('endDate') endDate: string,
   ) {
     // return this.tasksService.handleCron();
-    return this.pointService.getQuestRankListOfPoint(startDate, endDate);
+    return this.pointService.getPublicQuestLeaderboard(startDate, endDate);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -114,12 +183,11 @@ export class PointController {
   }
 
   @UseInterceptors(
-    FileFieldsInterceptor([
-      { name: 'banner_en', maxCount: 1 },
-      { name: 'banner_th', maxCount: 1 },
-      { name: 'sub_banner_en', maxCount: 1 },
-      { name: 'sub_banner_th', maxCount: 1 },
-    ]),
+    // prod-readiness F11: cap multipart body size at the multer layer (Multer
+    // buffers each field into memory before validation runs).
+    FileFieldsInterceptor(QUEST_BANNER_UPLOAD_FIELDS, {
+      limits: { fileSize: resolveMaxUploadBytes() },
+    }),
   )
   @UseGuards(AuthAdminGuard, RolesGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
@@ -130,14 +198,37 @@ export class PointController {
   createQuest(
     @Body() createQuestDto: CreateQuestDto,
     @UploadedFiles()
-    files: {
-      banner_en?: Express.Multer.File[];
-      banner_th?: Express.Multer.File[];
-      sub_banner_en?: Express.Multer.File[];
-      sub_banner_th?: Express.Multer.File[];
-    },
+    files: QuestBannerFiles,
   ) {
     return this.pointService.createQuest(createQuestDto, files);
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @Get('admin-quest-media/readiness')
+  getQuestMediaReadiness() {
+    return this.questMediaQa.readiness();
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @Get('admin-quest-media/qa-status/:requestKey')
+  getQuestMediaQaStatus(@Param('requestKey') requestKey: string) {
+    return this.questMediaQa.status(requestKey);
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @Post('admin-quest-media/qa-cleanup')
+  @ApiBody({ type: QuestMediaQaCleanupDto })
+  cleanupQuestMediaAcceptance(@Body() input: QuestMediaQaCleanupDto) {
+    return this.questMediaQa.cleanupAcceptance(input);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -156,6 +247,39 @@ export class PointController {
   @Get('admin-get-quest')
   getAdminQuestOpen() {
     return this.pointService.getQuestAdmin();
+  }
+
+  @UseGuards(AuthAdminGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Get('admin-quest-capabilities')
+  getQuestManagementCapabilities() {
+    return this.pointService.getQuestManagementCapabilities();
+  }
+
+  @UseInterceptors(
+    // prod-readiness F11: cap multipart body size at the multer layer (Multer
+    // buffers each field into memory before validation runs).
+    FileFieldsInterceptor(QUEST_BANNER_UPLOAD_FIELDS, {
+      limits: { fileSize: resolveMaxUploadBytes() },
+    }),
+  )
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @Patch('admin-quest/:id/campaign')
+  @ApiBody({ type: UpdateQuestCampaignDto })
+  updateQuestCampaign(
+    @Param('id') id: string,
+    @Body() updateQuestCampaignDto: UpdateQuestCampaignDto,
+    @UploadedFiles() files: QuestBannerFiles,
+  ) {
+    return this.pointService.updateQuestCampaign(
+      id,
+      updateQuestCampaignDto,
+      files,
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -192,6 +316,57 @@ export class PointController {
     return this.pointService.getQuestAdminLeaderboard(id);
   }
 
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @Get('admin-quest/:id/score-status')
+  getQuestProvisionalScoreStatus(@Param('id') id: string) {
+    return this.pointService.getQuestProvisionalScoreStatus(id);
+  }
+
+  @UseGuards(AuthAdminGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Get('admin-quest/:id/effective-tasks')
+  getQuestAdminEffectiveTasks(@Param('id') id: string) {
+    return this.questTaskCatalog.getAdminCatalog(id);
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @Post('admin-quest/:id/revisions')
+  createQuestRevision(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() input: CreateQuestRevisionDto,
+  ) {
+    return this.questRevision.createRevision(
+      id,
+      input,
+      String((req['user'] as any)?.sub ?? ''),
+    );
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Roles('superadmin')
+  @Post('admin-quest/:id/publish')
+  publishQuestRevision(
+    @Req() req: Request,
+    @Param('id') id: string,
+    @Body() input: PublishQuestRevisionDto,
+  ) {
+    return this.questRevision.publishRevision(
+      id,
+      input,
+      String((req['user'] as any)?.sub ?? ''),
+    );
+  }
+
   @UseGuards(AuthAdminGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
@@ -205,7 +380,15 @@ export class PointController {
     return this.pointService.getQuestOpen();
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 60 })
+  @Get('quest-task-catalog')
+  getQuestTaskCatalog() {
+    return this.questTaskCatalog.getPublicCatalog();
+  }
+
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('get-quest-social')
@@ -232,7 +415,8 @@ export class PointController {
     return this.pointService.getQuestEndTRound(startDate, endDate);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 20, key: 'quest-social-claim' })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Patch('quest-social/:type/:action')
@@ -246,7 +430,8 @@ export class PointController {
     return this.pointService.questSocial(id, type, action);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 20, key: 'quest-social-claim' })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Patch('update-quest-social/:id')
@@ -256,7 +441,8 @@ export class PointController {
     return this.pointService.updateQuestSocial(userId, id);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('get-my-point-sum-all-month')

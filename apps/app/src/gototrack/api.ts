@@ -1,3 +1,6 @@
+import type { MobileApiRequestOptions } from "@mobile/api/client";
+import type { MobileSessionIdentity } from "@mobile/auth/session";
+
 export type DetectionMethod =
   | "android_package"
   | "browser_url"
@@ -61,8 +64,16 @@ export type GoGoTrackSettingsUpdate = {
 };
 
 export type GoGoTrackBaseClient = {
-  get<TResponse = unknown>(path: string): Promise<TResponse>;
-  post<TResponse = unknown>(path: string, body?: unknown): Promise<TResponse>;
+  get<TResponse = unknown>(
+    path: string,
+    requestOptions?: MobileApiRequestOptions,
+  ): Promise<TResponse>;
+  post<TResponse = unknown>(
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+    requestOptions?: MobileApiRequestOptions,
+  ): Promise<TResponse>;
 };
 
 const sanitizeDetectionUrl = (url?: string) => {
@@ -105,44 +116,69 @@ const sanitizeDetectionRequest = (
   notificationText: sanitizeDetectionText(request.notificationText),
 });
 
-export function createGoGoTrackApi(client: GoGoTrackBaseClient) {
+export function createGoGoTrackApi(
+  client: GoGoTrackBaseClient,
+  expectedSessionIdentity?: MobileSessionIdentity,
+) {
+  const requestOptions = expectedSessionIdentity
+    ? { expectedSessionIdentity }
+    : undefined;
+
+  // Preserve the original call arity for fixture/test overrides. Production
+  // callers pass an initiating identity so the shared client rejects both a
+  // pre-fetch A -> B switch and a response that arrives after that switch.
+  function get<TResponse>(path: string): Promise<TResponse> {
+    return requestOptions
+      ? client.get<TResponse>(path, requestOptions)
+      : client.get<TResponse>(path);
+  }
+
+  function post<TResponse>(
+    path: string,
+    body?: unknown,
+  ): Promise<TResponse> {
+    return requestOptions
+      ? client.post<TResponse>(path, body, undefined, requestOptions)
+      : client.post<TResponse>(path, body);
+  }
+
   return {
     getMerchants() {
-      return client.get("/gototrack/merchants");
+      return get("/gototrack/merchants");
     },
     searchMerchants(query?: string) {
       const params =
         query && query.trim().length > 0
           ? `?q=${encodeURIComponent(query.trim())}`
           : "";
-      return client.get(`/gototrack/merchants/search${params}`);
+      return get(`/gototrack/merchants/search${params}`);
     },
     detect(request: GoGoTrackDetectionRequest) {
-      return client.post<GoGoTrackDetectionResponse>(
+      return post<GoGoTrackDetectionResponse>(
         "/gototrack/detect",
         sanitizeDetectionRequest(request),
       );
     },
     activate(request: GoGoTrackActivationRequest) {
-      return client.post<GoGoTrackActivationResponse>(
+      return post<GoGoTrackActivationResponse>(
         "/gototrack/activate",
         request,
       );
     },
     getTimeline() {
-      return client.get("/gototrack/timeline");
+      return get("/gototrack/timeline");
     },
     createScreenshotJob() {
-      return client.post("/gototrack/screenshot");
+      return post("/gototrack/screenshot");
     },
     getScreenshotJob(id: string) {
-      return client.get(`/gototrack/screenshot/${id}`);
+      return get(`/gototrack/screenshot/${id}`);
     },
     getSettings() {
-      return client.get("/gototrack/settings");
+      return get("/gototrack/settings");
     },
     updateSettings(settings: GoGoTrackSettingsUpdate) {
-      return client.post("/gototrack/settings", settings);
+      return post("/gototrack/settings", settings);
     },
   };
 }

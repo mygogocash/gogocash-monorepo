@@ -1,0 +1,334 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+import {
+  buildGoLinkCatalogQuery,
+  buildGoLinkTrackingUrl,
+  buildGoLinkXtraShopQuery,
+  goLinkBrandToken,
+  goLinkBrandTokenFromUrl,
+  mapXtraShopToGoLinkOffer,
+  matchGoLinkOffer,
+  parseShopeeShopIdFromUrl,
+  shouldLookupGoLinkXtraShop,
+} from "@mobile/features/golinkResolve";
+import { translateCopy } from "@mobile/i18n/messages";
+
+const OFFERS = [
+  {
+    _id: "shopee-id",
+    offer_id: 5031,
+    merchant_id: 103877,
+    offer_name: "Shopee Affiliate Program (TH)",
+    offer_name_display: "Shopee",
+    lookup_value: "shopee_th",
+    tracking_link: "https://invl.me/aff_m?offer_id=103877&aff_id=23854&source=ia_api_offer",
+    commission_store: 0.29,
+  },
+  {
+    _id: "shopee-my-id",
+    offer_id: 5099,
+    merchant_id: 103999,
+    offer_name: "Shopee Affiliate Program (MY) Extra Longer Name",
+    offer_name_display: "Shopee Malaysia Campaign",
+    lookup_value: "shopee_my",
+    tracking_link: "https://invl.me/aff_m?offer_id=103999&aff_id=23854",
+  },
+  {
+    _id: "lazada-id",
+    offer_id: 4648,
+    merchant_id: 104001,
+    offer_name: "Lazada TH",
+    offer_name_display: "Lazada",
+    lookup_value: "lazada_th",
+    tracking_link: "https://invl.me/aff_m?offer_id=104001&aff_id=23854",
+  },
+  {
+    _id: "tiktok-id",
+    offer_id: 7000,
+    merchant_id: 105000,
+    offer_name: "TikTok Shop TH",
+    offer_name_display: "TikTok Shop",
+    lookup_value: "tiktok_shop_th",
+    tracking_link: "https://invl.me/aff_m?offer_id=105000&aff_id=23854",
+  },
+  {
+    _id: "konvy-id",
+    offer_id: 8000,
+    merchant_id: 106000,
+    offer_name: "Konvy",
+    offer_name_display: "Konvy",
+    lookup_value: "konvy_th",
+    tracking_link: "https://invl.me/aff_m?offer_id=106000&aff_id=23854",
+  },
+  {
+    _id: "hidden-id",
+    offer_id: 9000,
+    merchant_id: 107000,
+    offer_name: "Shopee Hidden",
+    offer_name_display: "Shopee Hidden",
+    lookup_value: "shopee_hidden",
+    tracking_link: "https://invl.me/aff_m?offer_id=107000",
+    disabled: true,
+  },
+] as const;
+
+describe("matchGoLinkOffer", () => {
+  it("given a Shopee short link (th.shp.ee) > then matches the Shopee offer via the alias map", () => {
+    expect(matchGoLinkOffer("https://th.shp.ee/z8iq8y9i?smtt=0.0.9", OFFERS)?._id).toBe(
+      "shopee-id",
+    );
+  });
+
+  it("given a Lazada short link (s.lazada.co.th) > then matches Lazada", () => {
+    expect(matchGoLinkOffer("https://s.lazada.co.th/s.abc123", OFFERS)?._id).toBe("lazada-id");
+  });
+
+  it("given a TikTok share link (vt.tiktok.com) > then matches TikTok Shop", () => {
+    expect(matchGoLinkOffer("https://vt.tiktok.com/ZS123abc/", OFFERS)?._id).toBe("tiktok-id");
+  });
+
+  it("given a merchant with no alias (konvy.com) > then falls back to the registrable label token", () => {
+    expect(matchGoLinkOffer("https://www.konvy.com/la-glace/pads-160ml.html", OFFERS)?._id).toBe(
+      "konvy-id",
+    );
+  });
+
+  it("given multiple candidates > then prefers the shortest display name (most canonical)", () => {
+    // shopee.co.th matches both TH ("Shopee") and MY ("Shopee Malaysia Campaign").
+    expect(matchGoLinkOffer("https://shopee.co.th/product/1/2", OFFERS)?._id).toBe("shopee-id");
+  });
+
+  it("given disabled offers > then they never match", () => {
+    const onlyHidden = OFFERS.filter((offer) => offer._id === "hidden-id");
+    expect(matchGoLinkOffer("https://shopee.co.th/p/1", onlyHidden)).toBeNull();
+  });
+
+  it("given an unknown host > then returns null", () => {
+    expect(matchGoLinkOffer("https://unknown-store.example.com/item/9", OFFERS)).toBeNull();
+  });
+
+  it("given a host that merely contains a brand substring (shopee-scam.example.com) > then does not match Shopee", () => {
+    expect(goLinkBrandToken("shopee-scam.example.com")).not.toBe("shopee");
+    expect(matchGoLinkOffer("https://shopee-scam.example.com/product/1", OFFERS)).toBeNull();
+  });
+
+  it("given evilshopee.com / shopee.co.th.evil.com / notshp.ee > then rejects over-match", () => {
+    expect(goLinkBrandToken("evilshopee.com")).not.toBe("shopee");
+    expect(goLinkBrandToken("shopee.co.th.evil.com")).not.toBe("shopee");
+    expect(goLinkBrandToken("notshp.ee")).not.toBe("shopee");
+    expect(matchGoLinkOffer("https://evilshopee.com/p/1", OFFERS)).toBeNull();
+    expect(matchGoLinkOffer("https://shopee.co.th.evil.com/p/1", OFFERS)).toBeNull();
+    expect(matchGoLinkOffer("https://notshp.ee/z", OFFERS)).toBeNull();
+  });
+
+  it("given a bare IP host > then returns null (no brand token)", () => {
+    expect(goLinkBrandToken("127.0.0.1")).toBeNull();
+    expect(goLinkBrandToken("203.0.113.10")).toBeNull();
+    expect(matchGoLinkOffer("https://127.0.0.1/product/1", OFFERS)).toBeNull();
+    expect(matchGoLinkOffer("https://203.0.113.10/product/1", OFFERS)).toBeNull();
+  });
+
+  it("given a real Shopee TH product URL with unicode hyphen + extraParams > then token is shopee and match wins", () => {
+    const href =
+      "https://shopee.co.th/13-inch-MacBook-Neo-Apple-A18-Pro-chip-with-6%E2%80%91core-CPU-and-5%E2%80%91core-GPU-8GB-256GB-SSD-i.989284521.50957026716?extraParams=%7B%22display_model_id%22%3A330627121615%2C%22model_selection_logic%22%3A3%7D";
+    expect(goLinkBrandTokenFromUrl(href)).toBe("shopee");
+    expect(matchGoLinkOffer(href, OFFERS)?._id).toBe("shopee-id");
+  });
+
+  it("given a TH catalog page that omits Shopee (staging page-1 miss) > then match is null until search-scoped offers are used", () => {
+    // Staging TH page 1 (limit 100) has zero Shopee rows; page 2 holds them.
+    // Resolution must not rely on an unscoped first page.
+    const thPage1WithoutShopee = OFFERS.filter((o) => o._id === "lazada-id");
+    const href = "https://shopee.co.th/product/1/2";
+    expect(matchGoLinkOffer(href, thPage1WithoutShopee)).toBeNull();
+    expect(matchGoLinkOffer(href, OFFERS)?._id).toBe("shopee-id");
+  });
+});
+
+describe("buildGoLinkCatalogQuery", () => {
+  it("given a brand token + region > then searches the catalog (not an unscoped page-1 scrape)", () => {
+    expect(buildGoLinkCatalogQuery({ brandToken: "shopee", region: "TH" }).toString()).toBe(
+      "limit=50&page=1&search=shopee&country=TH",
+    );
+  });
+
+  it("given a brand token without region > then still searches by token", () => {
+    expect(buildGoLinkCatalogQuery({ brandToken: "lazada" }).toString()).toBe(
+      "limit=50&page=1&search=lazada",
+    );
+  });
+});
+
+describe("parseShopeeShopIdFromUrl", () => {
+  it("given a Shopee product slug with i.{shopId}.{itemId} > then returns the shop id", () => {
+    const href =
+      "https://shopee.co.th/13-inch-MacBook-Neo-Apple-A18-Pro-chip-with-6%E2%80%91core-CPU-and-5%E2%80%91core-GPU-8GB-256GB-SSD-i.989284521.50957026716?extraParams=%7B%22display_model_id%22%3A330627121615%7D";
+    expect(parseShopeeShopIdFromUrl(href)).toBe("989284521");
+  });
+
+  it("given /product/{shopId}/{itemId} > then returns the shop id", () => {
+    expect(parseShopeeShopIdFromUrl("https://shopee.co.th/product/2422275/12345")).toBe(
+      "2422275",
+    );
+  });
+
+  it("given a short link or non-Shopee host > then returns null", () => {
+    expect(parseShopeeShopIdFromUrl("https://th.shp.ee/z8iq8y9i")).toBeNull();
+    expect(parseShopeeShopIdFromUrl("https://lazada.co.th/products/i.1.2")).toBeNull();
+    expect(parseShopeeShopIdFromUrl("not-a-url")).toBeNull();
+  });
+});
+
+describe("shouldLookupGoLinkXtraShop / buildGoLinkXtraShopQuery", () => {
+  it("given Shopee + TH > then Xtra lookup is allowed", () => {
+    expect(shouldLookupGoLinkXtraShop({ brandToken: "shopee", region: "TH" })).toBe(true);
+    expect(shouldLookupGoLinkXtraShop({ brandToken: "shopee", region: null })).toBe(true);
+  });
+
+  it("given Lazada or non-TH region > then Xtra lookup is skipped", () => {
+    expect(shouldLookupGoLinkXtraShop({ brandToken: "lazada", region: "TH" })).toBe(false);
+    expect(shouldLookupGoLinkXtraShop({ brandToken: "shopee", region: "MY" })).toBe(false);
+  });
+
+  it("given a shop id > then builds an exact shopId explore query for Thailand", () => {
+    expect(buildGoLinkXtraShopQuery({ shopId: "2422275" }).toString()).toBe(
+      "shopId=2422275&limit=1&page=1&country=Thailand",
+    );
+  });
+});
+
+describe("mapXtraShopToGoLinkOffer", () => {
+  it("given an Xtra row + parent catalog offer > then maps boosted rate, pre-minted link, and parent ids", () => {
+    const mapped = mapXtraShopToGoLinkOffer(
+      {
+        shopId: 2422275,
+        shopName: "B&W.th",
+        cashbackRate: 0.7147,
+        trackingLink: "https://invl.me/aff_m?offer_id=xtra-shop",
+        offerId: "6a49f3e6ce2e0da81d6dc374",
+      },
+      OFFERS[0],
+    );
+    expect(mapped).toMatchObject({
+      _id: "6a49f3e6ce2e0da81d6dc374",
+      offer_id: 5031,
+      merchant_id: 103877,
+      offer_name_display: "B&W.th",
+      tracking_link: "https://invl.me/aff_m?offer_id=xtra-shop",
+      commission_store: 71.47,
+      isXtra: true,
+    });
+  });
+
+  it("given a row without trackingLink or cashback > then returns null", () => {
+    expect(
+      mapXtraShopToGoLinkOffer({ shopId: 1, shopName: "X", cashbackRate: 0.1 }, OFFERS[0]),
+    ).toBeNull();
+    expect(
+      mapXtraShopToGoLinkOffer(
+        { shopId: 1, shopName: "X", trackingLink: "https://invl.me/x", cashbackRate: 0 },
+        OFFERS[0],
+      ),
+    ).toBeNull();
+  });
+});
+
+describe("buildGoLinkTrackingUrl", () => {
+  it("appends the pasted product URL with & when the link already has a query", () => {
+    expect(
+      buildGoLinkTrackingUrl(
+        "https://invl.me/aff_m?offer_id=103877&aff_id=23854",
+        "https://th.shp.ee/z8iq8y9i?smtt=0.0.9",
+      ),
+    ).toBe(
+      "https://invl.me/aff_m?offer_id=103877&aff_id=23854&url=https%3A%2F%2Fth.shp.ee%2Fz8iq8y9i%3Fsmtt%3D0.0.9",
+    );
+  });
+
+  it("appends with ? when the link has no query", () => {
+    expect(buildGoLinkTrackingUrl("https://invl.me/aff_m", "https://a.b/c")).toBe(
+      "https://invl.me/aff_m?url=https%3A%2F%2Fa.b%2Fc",
+    );
+  });
+
+  it("returns an empty tracking link unchanged (caller decides the fallback)", () => {
+    expect(buildGoLinkTrackingUrl("", "https://a.b/c")).toBe("");
+  });
+});
+
+describe("GoGoLink live wiring (source signals)", () => {
+  const screenSource = readFileSync(
+    resolve(__dirname, "../screens/CustomerGoLinkScreen.tsx"),
+    "utf8",
+  );
+
+  it("the screen resolves the pasted link via the shared hook and tracked-open helper", () => {
+    expect(screenSource).toContain("useGoLinkResolution(");
+    expect(screenSource).toContain("openGoLinkTracked(");
+  });
+
+  it("the HOME hero card wires the same resolution (regression: it fell back to the demo product)", () => {
+    const homeSource = readFileSync(
+      resolve(__dirname, "../screens/CustomerHomeScreen.tsx"),
+      "utf8",
+    );
+    expect(homeSource).toContain("useGoLinkResolution(");
+    expect(homeSource).toContain("live={liveGoLink}");
+    expect(homeSource).toContain("match={goLinkMatch}");
+    expect(homeSource).toContain("productPreview={goLinkProductPreview}");
+    expect(homeSource).toContain("openGoLinkTracked(");
+    // The fixture route survives only behind the !liveGoLink branch.
+    expect(homeSource).toMatch(/if \(!liveGoLink\) \{\s*router\.push\(homeGoLinkShopNowRoute/);
+  });
+
+  it("the dialog's live/match/productPreview props are REQUIRED so future callers cannot silently fall back", () => {
+    const propsBlock = screenSource.slice(
+      screenSource.indexOf("export function GoLinkResultDialog"),
+      screenSource.indexOf("export function GoLinkResultDialog") + 900,
+    );
+    expect(propsBlock).not.toContain("live?:");
+    expect(propsBlock).not.toContain("match?:");
+    expect(propsBlock).not.toContain("productPreview?:");
+    expect(propsBlock).toContain("live: boolean;");
+    expect(propsBlock).toContain("match: GoLinkResolutionState;");
+    expect(propsBlock).toContain("productPreview: GoLinkProductPreview;");
+  });
+
+  it("the shared hook + helper own the catalog match, preview fetch, and create-affiliate mint", () => {
+    const hookSource = readFileSync(
+      resolve(__dirname, "../features/useGoLinkResolution.ts"),
+      "utf8",
+    );
+    expect(hookSource).toContain("matchGoLinkOffer(");
+    expect(hookSource).toContain("goLinkBrandTokenFromUrl(");
+    expect(hookSource).toContain("buildGoLinkCatalogQuery(");
+    expect(hookSource).toContain("fetchGoLinkPreview(");
+    expect(hookSource).toContain("buildGoLinkTrackingUrl(");
+    expect(hookSource).toContain("mintUserTrackingLink(");
+    // Option A — Shopee shopId → Involve Xtra before parent catalog mint.
+    expect(hookSource).toContain("parseShopeeShopIdFromUrl(");
+    expect(hookSource).toContain("shouldLookupGoLinkXtraShop(");
+    expect(hookSource).toContain("buildGoLinkXtraShopQuery(");
+    expect(hookSource).toContain("mapXtraShopToGoLinkOffer(");
+    expect(hookSource).toContain("/explore/shops?");
+    // Regression: unscoped page-1 scrape missed Shopee TH on staging.
+    expect(hookSource).not.toContain('limit: "100"');
+  });
+
+  it("Shop Now auth-gates via the login redirect and only hard-routes fixtures mode to the demo shop", () => {
+    expect(screenSource).toContain('buildLoginRedirectWithCallback("/golink")');
+    // The fixture route survives only behind the !liveGoLink branch.
+    expect(screenSource).toMatch(/if \(!liveGoLink\) \{\s*router\.push\(goLinkShopNowRoute\)/);
+  });
+
+  it("the new dialog copy translates to Thai", () => {
+    const untranslated = [
+      "Checking store…",
+      "This store isn't supported by GoGoLink yet.",
+      "Cashback rate shown is the store's current maximum. Final approval depends on the store and offer terms.",
+    ].filter((s) => translateCopy(s, "th") === s);
+    expect(untranslated).toEqual([]);
+  });
+});

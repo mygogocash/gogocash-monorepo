@@ -1,0 +1,233 @@
+import {
+  ArgumentsHost,
+  ConflictException,
+  HttpException,
+  InternalServerErrorException,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { SanitisedExceptionFilter } from './sanitised-exception.filter';
+
+function invoke(exception: unknown, url = '/policy/category/abc/retire') {
+  const json = jest.fn();
+  const status = jest.fn().mockReturnValue({ json });
+  const host = {
+    switchToHttp: () => ({
+      getResponse: () => ({ status }),
+      getRequest: () => ({
+        method: 'POST',
+        url,
+      }),
+    }),
+  } as unknown as ArgumentsHost;
+
+  new SanitisedExceptionFilter().catch(exception, host);
+  return { status: status.mock.calls[0][0], body: json.mock.calls[0][0] };
+}
+
+describe('SanitisedExceptionFilter', () => {
+  it('given a plain HttpException > then returns the sanitised envelope only', () => {
+    const { status, body } = invoke(
+      new UnauthorizedException('token not found'),
+    );
+    expect(status).toBe(401);
+    expect(body).toEqual({
+      statusCode: 401,
+      message: 'token not found',
+      timestamp: expect.any(String),
+      path: '/policy/category/abc/retire',
+    });
+  });
+
+  it('given a generic Error > then never leaks its message', () => {
+    const { status, body } = invoke(
+      new Error('mongodb: connection string @host leaked'),
+    );
+    expect(status).toBe(500);
+    expect(body.message).toBe('Internal server error');
+    expect(body.code).toBeUndefined();
+  });
+
+  it('given an unlisted structured error code > then drops code and extra fields', () => {
+    const { body } = invoke(
+      new InternalServerErrorException({
+        code: 'STRIPE_RAW_ERROR',
+        message: 'boom',
+        secret_field: 'do-not-leak',
+      }),
+    );
+    expect(body.code).toBeUndefined();
+    expect((body as Record<string, unknown>).secret_field).toBeUndefined();
+    expect(body.message).toBe('boom');
+  });
+
+  it('given the POLICY_CATEGORY_REFERENCED conflict > then surfaces code + numeric reference_counts', () => {
+    const { status, body } = invoke(
+      new ConflictException({
+        statusCode: 409,
+        code: 'POLICY_CATEGORY_REFERENCED',
+        message: 'Category is referenced by offers and cannot be retired.',
+        reference_counts: {
+          offer_policy_category_id: 2,
+          offer_categories_normalized: 5,
+          unique_offers: 6,
+        },
+      }),
+    );
+    expect(status).toBe(409);
+    expect(body.code).toBe('POLICY_CATEGORY_REFERENCED');
+    expect(body.message).toBe(
+      'Category is referenced by offers and cannot be retired.',
+    );
+    expect(body.reference_counts).toEqual({
+      offer_policy_category_id: 2,
+      offer_categories_normalized: 5,
+      unique_offers: 6,
+    });
+  });
+
+  it('given an allowlisted code with a non-numeric reference_counts > then omits the tampered details but keeps code', () => {
+    const { body } = invoke(
+      new ConflictException({
+        code: 'POLICY_CATEGORY_REFERENCED',
+        message: 'blocked',
+        reference_counts: {
+          unique_offers: 'DROP TABLE',
+          leaked: { nested: 'x' },
+        },
+      }),
+    );
+    expect(body.code).toBe('POLICY_CATEGORY_REFERENCED');
+    expect(body.reference_counts).toBeUndefined();
+  });
+
+  it('given a duplicate withdrawal method conflict > then surfaces only its stable allowlisted code', () => {
+    const { status, body } = invoke(
+      new ConflictException({
+        code: 'WITHDRAW_METHOD_DUPLICATE',
+        message: 'This payout method is already saved.',
+        account_no: '00123999',
+        reference_counts: { leaked: 1 },
+        retry_after_seconds: 99,
+      }),
+    );
+
+    expect(status).toBe(409);
+    expect(body.code).toBe('WITHDRAW_METHOD_DUPLICATE');
+    expect(body.message).toBe('This payout method is already saved.');
+    expect((body as Record<string, unknown>).account_no).toBeUndefined();
+    expect(body.reference_counts).toBeUndefined();
+    expect(body.retry_after_seconds).toBeUndefined();
+  });
+
+  // #1284: the limiter dimension must SURVIVE this filter. RateLimitGuard emits
+  // `bucket` and the customer app already parses it into ApiError, but this
+  // filter rebuilds the envelope from an allowlist — so while `bucket` was
+  // dropped here the whole chain was dead in production and
+  // `affiliate_mint_fallback:rate_limited:self` stayed undecidable (a per-member
+  // cap and a shared-budget defect have opposite remedies).
+  it('given a rate-limit response > then surfaces the code, integer retry metadata, and the limiter bucket', () => {
+    const { status, body } = invoke(
+      new HttpException(
+        {
+          code: 'RATE_LIMITED',
+          message: 'Too many requests.',
+          retry_after_seconds: 12.4,
+          bucket: 'client-fallback:edge-unverified',
+        },
+        429,
+      ),
+    );
+
+    expect(status).toBe(429);
+    expect(body.code).toBe('RATE_LIMITED');
+    expect(body.retry_after_seconds).toBe(13);
+    expect((body as Record<string, unknown>).bucket).toBe(
+      'client-fallback:edge-unverified',
+    );
+  });
+
+  // The passthrough is a shape gate, not a hole: anything that could carry a
+  // key, hash, IP, or unbounded text behind the same field name is dropped.
+  it.each([
+    [
+      'a bucket key with an identifying suffix',
+      '/involve/create-affiliate::client:10.0.0.1',
+    ],
+    ['a principal hash', 'principal:9f2c1ab34de5f6a7b8c9d0e1'],
+    ['an unbounded label', 'a'.repeat(200)],
+    ['a non-string', 42],
+  ])('given %s in the bucket field > then drops it', (_label, bucket) => {
+    const { body } = invoke(
+      new HttpException(
+        { code: 'RATE_LIMITED', message: 'Too many requests.', bucket },
+        429,
+      ),
+    );
+
+    expect(body.code).toBe('RATE_LIMITED');
+    expect((body as Record<string, unknown>).bucket).toBeUndefined();
+  });
+
+  // Scoped to rate-limit codes, exactly like retry_after_seconds — an unrelated
+  // allowlisted error must not gain a new passthrough field.
+  it('given a non-rate-limit code carrying a bucket > then drops it', () => {
+    const { body } = invoke(
+      new ConflictException({
+        code: 'WITHDRAW_METHOD_DUPLICATE',
+        message: 'This payout method is already saved.',
+        bucket: 'principal',
+      }),
+    );
+
+    expect(body.code).toBe('WITHDRAW_METHOD_DUPLICATE');
+    expect((body as Record<string, unknown>).bucket).toBeUndefined();
+  });
+
+  // #1243: a 429 is the one status the bare number cannot triage — our own
+  // RateLimitGuard (RATE_LIMITED) and Involve's provider cap
+  // (PROVIDER_RATE_LIMITED) both return 429 and their fixes are opposite
+  // (widen our own budget vs page about the provider). The app splits the
+  // error-tracking fingerprint on this code, so dropping it here collapsed
+  // both causes into one untriageable issue and made the `:provider` bucket
+  // unreachable in production.
+  it('given an Involve provider rate-limit > then surfaces the provider code so the app can split it from our own throttle', () => {
+    const { status, body } = invoke(
+      new HttpException(
+        {
+          code: 'PROVIDER_RATE_LIMITED',
+          message:
+            'Cashback tracking is busy right now. Please try again in a moment.',
+          retry_after_seconds: 30,
+          upstream_body: 'do-not-leak',
+        },
+        429,
+      ),
+    );
+
+    expect(status).toBe(429);
+    expect(body.code).toBe('PROVIDER_RATE_LIMITED');
+    expect(body.retry_after_seconds).toBe(30);
+    expect((body as Record<string, unknown>).upstream_body).toBeUndefined();
+  });
+
+  it('given a request url carrying a postback secret > then never logs or echoes the secret value', () => {
+    const errorSpy = jest
+      .spyOn(Logger.prototype, 'error')
+      .mockImplementation(() => undefined);
+
+    const { body } = invoke(
+      new UnauthorizedException('Invalid postback token'),
+      '/involve/postback?token=super-secret-value&conversion_id=99',
+    );
+
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    const loggedMessage = errorSpy.mock.calls[0][0];
+    expect(loggedMessage).not.toContain('super-secret-value');
+    expect((body as Record<string, unknown>).path).not.toContain(
+      'super-secret-value',
+    );
+
+    errorSpy.mockRestore();
+  });
+});

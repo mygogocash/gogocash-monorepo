@@ -5,36 +5,32 @@
  *
  * Renders inside WithdrawDetail only when the row is
  * `withdraw_mode === "manual"` and `status === "pending"`. Captures the
- * on-chain tx hash of the admin-initiated payout and POSTs to
+ * transaction hash of the admin-initiated payout and POSTs to
  * `PATCH /withdraw/:id/mark-paid` (admin-guarded on the backend).
  *
- * Confirm flow retyping the token ticker is handled server-side — this UI
- * asks for the tx hash + click-to-confirm; visual highlight on token choice
- * is the deterrent against USDT/USDC mix-ups.
+ * The UI displays and explicitly acknowledges the exact payout tuple. The
+ * server compares that acknowledgement with the pending record before it
+ * accepts the tx hash.
  */
 
 import { apiClient } from "@/lib/api";
 import { isValidTxHash } from "@/lib/formValidation";
 import { Status, type WithdrawList } from "@/types/withdraw";
+import { normalizeManualWithdrawCurrency } from "@gogocash/contracts";
 import { useState } from "react";
 
 type Props = {
   withdraw: WithdrawList;
-  /** Auth token for admin API calls (reuses the same session storage other admin components use). */
-  token: string;
   /** Called after a successful mark-paid so the page can refetch the row. */
   onMarkedPaid?: () => void;
 };
 
-export function ManualWithdrawMarkPaid({
-  withdraw,
-  token,
-  onMarkedPaid,
-}: Props) {
+export function ManualWithdrawMarkPaid({ withdraw, onMarkedPaid }: Props) {
   const [txHash, setTxHash] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmStep, setConfirmStep] = useState(false);
+  const [acknowledged, setAcknowledged] = useState(false);
 
   if (
     withdraw.withdraw_mode !== "manual" ||
@@ -43,25 +39,59 @@ export function ManualWithdrawMarkPaid({
     return null;
   }
 
-  const tokenLabel = withdraw.currency ?? "USDT";
-  const amount = withdraw.amount_net ?? withdraw.amount_total;
-  const recipient = withdraw.address;
+  const tokenLabel = normalizeManualWithdrawCurrency(withdraw.currency);
+  const amount = Number(withdraw.amount_net);
+  const recipient = String(withdraw.address ?? "")
+    .trim()
+    .toLowerCase();
+  const chain = String(withdraw.chain ?? "")
+    .trim()
+    .toUpperCase();
+  const payoutTupleIsValid =
+    chain === "CELO" &&
+    tokenLabel !== null &&
+    Number.isFinite(amount) &&
+    amount > 0 &&
+    /^0x[0-9a-f]{40}$/.test(recipient);
+
+  if (!payoutTupleIsValid || tokenLabel === null) {
+    return (
+      <div className="rounded-2xl border-2 border-red-300 bg-red-50 p-4 text-sm text-red-800 md:p-6 dark:border-red-400/40 dark:bg-red-900/20 dark:text-red-200">
+        This manual payout is missing a valid chain, currency, amount, or
+        recipient. It cannot be marked paid; escalate it for review.
+      </div>
+    );
+  }
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isValidTxHash(txHash)) {
       setError(
-        "Enter a valid on-chain tx hash (0x followed by 64 hex characters).",
+        "Enter a valid transaction hash (0x followed by 64 hex characters).",
       );
+      return;
+    }
+    if (!acknowledged) {
+      setError("Acknowledge the exact payout tuple before confirming.");
       return;
     }
     setError(null);
     setSubmitting(true);
     try {
-      await apiClient.markWithdrawPaid(withdraw._id, txHash.trim(), token);
+      await apiClient.markWithdrawPaid(withdraw._id, {
+        txHash: txHash.trim(),
+        chain: "CELO",
+        currency: tokenLabel,
+        amount,
+        recipient,
+      });
       onMarkedPaid?.();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to mark paid");
+    } catch {
+      // Money action: never surface the raw status/message — show a plain,
+      // actionable line and let the admin retry or escalate.
+      setError(
+        "Couldn't mark this withdrawal as paid. Please try again, or contact an administrator if it keeps failing.",
+      );
     } finally {
       setSubmitting(false);
     }
@@ -77,7 +107,7 @@ export function ManualWithdrawMarkPaid({
           {tokenLabel}
         </span>
         <span className="text-xs text-amber-700 dark:text-amber-300">
-          Celo · send externally then record the tx hash here
+          {chain} · send externally then record the tx hash here
         </span>
       </div>
 
@@ -112,7 +142,7 @@ export function ManualWithdrawMarkPaid({
         <form onSubmit={onSubmit} className="flex flex-col gap-3">
           <label className="flex flex-col gap-1 text-sm">
             <span className="font-medium text-gray-900 dark:text-gray-100">
-              Tx hash of the {tokenLabel} payout on Celo
+              Tx hash of the {tokenLabel} payout on {chain}
             </span>
             <input
               type="text"
@@ -126,10 +156,23 @@ export function ManualWithdrawMarkPaid({
               <span className="text-xs font-medium text-red-600">{error}</span>
             ) : null}
           </label>
+          <label className="flex items-start gap-2 rounded-lg border border-amber-300 bg-white/70 p-3 text-sm text-gray-900 dark:border-amber-400/40 dark:bg-gray-900/40 dark:text-gray-100">
+            <input
+              type="checkbox"
+              checked={acknowledged}
+              onChange={(event) => setAcknowledged(event.target.checked)}
+              disabled={submitting}
+              className="mt-0.5 h-4 w-4"
+            />
+            <span>
+              I verified the exact tuple: {chain} · {amount} {tokenLabel} ·{" "}
+              <span className="font-mono break-all">{recipient}</span>.
+            </span>
+          </label>
           <div className="flex gap-2">
             <button
               type="submit"
-              disabled={submitting}
+              disabled={submitting || !acknowledged}
               className="rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-600 disabled:cursor-not-allowed disabled:opacity-70"
             >
               {submitting ? "Saving…" : "Confirm paid"}
@@ -140,6 +183,7 @@ export function ManualWithdrawMarkPaid({
                 setConfirmStep(false);
                 setTxHash("");
                 setError(null);
+                setAcknowledged(false);
               }}
               disabled={submitting}
               className="rounded-lg border border-gray-300 bg-white px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-70 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"

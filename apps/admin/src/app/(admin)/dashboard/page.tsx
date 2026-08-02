@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
-import { awaitPageDynamicProps, type DefaultAppPageProps } from "@/lib/nextAppPageProps";
+import {
+  awaitPageDynamicProps,
+  type DefaultAppPageProps,
+} from "@/lib/nextAppPageProps";
 import { DashboardWelcome } from "@/components/ecommerce/DashboardWelcome";
 import { DashboardInsightsAnalytics } from "@/components/ecommerce/DashboardInsightsAnalytics";
-import { DashboardWithdrawSummary } from "@/components/ecommerce/DashboardWithdrawSummary";
 import React from "react";
 import RecentActivity from "@/components/ecommerce/RecentActivity";
 
@@ -22,21 +24,9 @@ export default async function DashboardPage(props: DefaultAppPageProps) {
 
       <DashboardInsightsAnalytics />
 
-      {/* Withdrawals & cash flow */}
-      <section className="min-w-0">
-        <h2 className="mb-4 text-xl font-semibold tracking-tight text-gray-900 dark:text-white sm:text-2xl">
-          Withdrawals & cash flow
-        </h2>
-        <div className="grid min-w-0 grid-cols-12 gap-4 md:gap-6">
-          <div className="col-span-12 min-w-0">
-            <DashboardWithdrawSummary />
-          </div>
-        </div>
-      </section>
-
       {/* Recent activity: conversions & withdrawals */}
       <section className="min-w-0">
-        <h2 className="mb-4 text-xl font-semibold tracking-tight text-gray-900 dark:text-white sm:text-2xl">
+        <h2 className="mb-4 text-xl font-semibold tracking-tight text-gray-900 sm:text-2xl dark:text-white">
           Recent activity
         </h2>
         <div className="grid min-w-0 grid-cols-12 gap-4 md:gap-6">

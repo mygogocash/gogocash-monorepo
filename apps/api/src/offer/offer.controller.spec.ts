@@ -1,4 +1,12 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Request } from 'express';
+import { UnauthorizedException } from '@nestjs/common';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { ROLES_KEY } from 'src/admin/roles.decorator';
+import { RolesGuard } from 'src/admin/roles.guard';
 import { OfferController } from './offer.controller';
 import { OfferService } from './offer.service';
 import {
@@ -34,11 +42,15 @@ function createOfferServiceMock(): OfferServiceMock {
   return {
     getOfferExtraPoint: jest.fn().mockResolvedValue({ point: 1 }),
     getBannerHome: jest.fn().mockResolvedValue({ banner: 'home' }),
+    getAllBrandBanner: jest.fn().mockResolvedValue({ banner: 'all-brand' }),
+    getSpecificPageBanner: jest.fn().mockResolvedValue({ banner: 'specific' }),
     getDisplayTopBrands: jest.fn().mockResolvedValue({ data: [] }),
+    getDisplayLandingRails: jest.fn().mockResolvedValue({ data: [] }),
     createAdminOffer: jest.fn().mockResolvedValue({ _id: 'offer-new' }),
     getCoupon: jest.fn().mockResolvedValue({ data: [], total: 0 }),
     getCouponId: jest.fn().mockResolvedValue({ _id: 'coupon-1' }),
     updateCoupon: jest.fn().mockResolvedValue({ updated: true }),
+    archiveCoupon: jest.fn().mockResolvedValue({ archived: true }),
     findAll: jest.fn().mockResolvedValue({
       page: 1,
       limit: 10,
@@ -47,6 +59,7 @@ function createOfferServiceMock(): OfferServiceMock {
       data: [],
     }),
     findAllExtra: jest.fn().mockResolvedValue([]),
+    listClaimBrandOptions: jest.fn().mockResolvedValue({ data: [] }),
     findOne: jest.fn().mockResolvedValue({ _id: 'offer-1' }),
     getCategoryList: jest.fn().mockResolvedValue([]),
     findMyOffer: jest.fn().mockResolvedValue([]),
@@ -70,8 +83,12 @@ function makeRequest(query: Record<string, unknown> = {}): Request {
  * Build an authenticated request: the controller reads `request.user.sub`.
  */
 function makeAuthRequest(sub: string, query: Record<string, unknown> = {}) {
+  // The `user` shape needs the index signature to stay assignable to the
+  // controller's `AuthenticatedUser` (offer.controller.ts), which declares
+  // `[key: string]: unknown`. A bare `{ sub: string }` has no index signature and
+  // so is rejected — TS2345 at every call site below.
   return { user: { sub }, query } as unknown as Request & {
-    user: { sub: string };
+    user: { sub: string; [key: string]: unknown };
   };
 }
 
@@ -109,10 +126,35 @@ describe('OfferController', () => {
     });
   });
 
+  describe('getAllBrandBanner', () => {
+    it('getAllBrandBanner > then delegates to the separate banner service', async () => {
+      await expect(controller.getAllBrandBanner()).resolves.toEqual({
+        banner: 'all-brand',
+      });
+      expect(service.getAllBrandBanner).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('getSpecificPageBanner', () => {
+    it('getSpecificPageBanner > then delegates the stable target key', async () => {
+      await expect(
+        controller.getSpecificPageBanner('all-shops'),
+      ).resolves.toEqual({ banner: 'specific' });
+      expect(service.getSpecificPageBanner).toHaveBeenCalledWith('all-shops');
+    });
+  });
+
   describe('getTopBrands', () => {
     it('getTopBrands > given a request > then delegates to OfferService.getDisplayTopBrands', async () => {
       await expect(controller.getTopBrands()).resolves.toEqual({ data: [] });
       expect(service.getDisplayTopBrands).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('getLandingRails', () => {
+    it('getLandingRails > given a request > then delegates to OfferService.getDisplayLandingRails', async () => {
+      await expect(controller.getLandingRails()).resolves.toEqual({ data: [] });
+      expect(service.getDisplayLandingRails).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -171,6 +213,44 @@ describe('OfferController', () => {
     });
   });
 
+  describe('archiveCoupon', () => {
+    it('requires approver auth metadata and forwards auditable actor identity', async () => {
+      const method = OfferController.prototype.archiveCoupon;
+      const guards = Reflect.getMetadata(GUARDS_METADATA, method) ?? [];
+
+      expect(guards).toEqual(
+        expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+      );
+      expect(Reflect.getMetadata(ROLES_KEY, method)).toEqual(['approver']);
+
+      await expect(
+        controller.archiveCoupon(
+          {
+            user: {
+              email: 'approver@gogocash.co',
+              sub: 'admin-42',
+            },
+          } as never,
+          'coupon-1',
+        ),
+      ).resolves.toEqual({ archived: true });
+      expect(service.archiveCoupon).toHaveBeenCalledWith('coupon-1', {
+        adminEmail: 'approver@gogocash.co',
+        adminId: 'admin-42',
+      });
+    });
+
+    it('fails closed when the authenticated token lacks an operator id', async () => {
+      await expect(
+        controller.archiveCoupon(
+          { user: { email: 'admin@gogocash.co' } } as never,
+          'coupon-1',
+        ),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(service.archiveCoupon).not.toHaveBeenCalled();
+    });
+  });
+
   describe('findAll', () => {
     // The public listing endpoint must NOT pass admin=true; that flag is what
     // unhides pending/rejected offers, so a regression here would leak
@@ -201,6 +281,50 @@ describe('OfferController', () => {
         'fashion',
         'Thailand',
       );
+    });
+  });
+
+  describe('listClaimBrandOptions (#1093)', () => {
+    it('given no country > then delegates with an empty country filter', async () => {
+      await expect(
+        controller.listClaimBrandOptions(makeRequest({})),
+      ).resolves.toEqual({ data: [] });
+      expect(service.listClaimBrandOptions).toHaveBeenCalledWith('');
+    });
+
+    it('given a country query > then forwards it', async () => {
+      await controller.listClaimBrandOptions(makeRequest({ country: 'TH' }));
+
+      expect(service.listClaimBrandOptions).toHaveBeenCalledWith('TH');
+    });
+
+    it('given the route > then it is authenticated (non-live brand names are not public)', () => {
+      const guards =
+        Reflect.getMetadata(
+          GUARDS_METADATA,
+          OfferController.prototype.listClaimBrandOptions,
+        ) ?? [];
+
+      expect(guards).toEqual(expect.arrayContaining([FirebaseAuthGuard]));
+    });
+
+    it('given route declaration order > then claim-brands is declared before the :id route', () => {
+      // Nest matches in declaration order: `@Get(':id')` would otherwise treat
+      // "claim-brands" as an offer id and 404 the dropdown.
+      // Read decorator LINES, not raw offsets: prose mentioning a route (such as
+      // the comment on the route below) would otherwise match first.
+      const routes = fs
+        .readFileSync(path.join(__dirname, 'offer.controller.ts'), 'utf8')
+        .split('\n')
+        .map((line) => /^\s*@Get\((.*)\)$/.exec(line)?.[1])
+        .filter((route): route is string => route !== undefined);
+
+      const claimBrands = routes.indexOf("'claim-brands'");
+      const byId = routes.indexOf("':id'");
+
+      expect(claimBrands).toBeGreaterThanOrEqual(0);
+      expect(byId).toBeGreaterThanOrEqual(0);
+      expect(claimBrands).toBeLessThan(byId);
     });
   });
 

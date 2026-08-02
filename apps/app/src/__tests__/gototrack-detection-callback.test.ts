@@ -29,6 +29,7 @@ describe("GoGoTrack detection callback", () => {
     const api = { detect: vi.fn(async () => response) };
     const seen: { packageName: string; response: GoGoTrackDetectionResponse }[] = [];
     const runner = createGoGoTrackDetectionRunner({
+      isMerchantPackage: () => true,
       api,
       detector: createDetector(),
       onDetection: (event) => seen.push(event),
@@ -46,6 +47,7 @@ describe("GoGoTrack detection callback", () => {
     const seen: unknown[] = [];
     let clock = new Date("2026-05-23T09:00:00.000Z");
     const runner = createGoGoTrackDetectionRunner({
+      isMerchantPackage: () => true,
       api,
       cooldownMs: 30_000,
       detector: createDetector(),

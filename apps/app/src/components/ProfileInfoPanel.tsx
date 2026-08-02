@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import {
   AlertCircle as AlertIcon,
@@ -10,15 +10,41 @@ import {
 } from "@mobile/theme/icons";
 import { Link } from "expo-router";
 
+import {
+  resolveProfileDisplayName,
+  resolveProfileEmail,
+  resolveProfilePhone,
+} from "@mobile/account/profileIdentity";
+import {
+  isMyCashbackLinkFlowAvailable,
+  resolveLinkedMyCashbackAccounts,
+} from "@mobile/account/myCashbackSurfaces";
+import { socialLinkFailureCopy } from "@mobile/account/socialLinkOutcome";
+import { useSocialLinks } from "@mobile/account/useSocialLinks";
+import type { SocialLinkProvider } from "@mobile/auth/socialLinkClient";
+import {
+  formatProfileWalletAmountTHB,
+  resolveProfileCashbackBreakdownRows,
+  resolveProfileCashbackTotalTHB,
+} from "@mobile/account/resolveProfileWalletAmount";
+import { useLinkedMyCashbackAccountRows } from "@mobile/account/useLinkedMyCashbackAccountRows";
+import {
+  useLinkedMyCashbackAvailableTHB,
+  useProfileWalletAmount,
+} from "@mobile/account/useProfileWalletAmount";
 import { BirthDateField } from "@mobile/components/BirthDateField";
 import { ProfileHeroCard } from "@mobile/components/ProfileHeroCard";
+import { getMobileEnv } from "@mobile/config/env";
 import {
   ProfileSocialBrandIcon,
   type ProfileSocialBrand,
 } from "@mobile/components/ProfileSocialBrandIcons";
 import type { MobileSession } from "@mobile/auth/session";
 import { haptics } from "@mobile/lib/haptics";
-import { parseDmyDate } from "@mobile/lib/birthdate";
+import {
+  collectProfileSaveErrors,
+  type ProfileEditableFields,
+} from "@mobile/lib/profileSaveValidation";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useToast } from "@mobile/hooks/useToast";
 import { mobileShellLayout, webProfileInfoCashbackCard } from "@mobile/design/webDesignParity";
@@ -27,22 +53,13 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
-// Identity validators were too loose — passport was length-only (accepted "#@!ABC1" despite the
-// "alphanumeric" copy), and birthdate was format-only (accepted "45-13-2026" and future dates).
-// Exported as pure functions for unit testing (mirrors isOver20).
-export function isValidPassportId(input: string): boolean {
-  return /^[A-Za-z0-9]{7,15}$/.test(input.trim());
-}
-
-// Birthdate is entered as DD-MM-YYYY (Thai-locale format). parseDmyDate handles the strict format +
-// calendar-roll-over rejection; here we only add the "not in the future" rule.
-export function isValidBirthdate(input: string, now: Date = new Date()): boolean {
-  const parsed = parseDmyDate(input);
-  if (!parsed) {
-    return false;
-  }
-  return parsed.getTime() <= now.getTime();
-}
+// Re-export validators for CustomerProfileDetailScreen / existing test imports.
+export {
+  collectProfileSaveErrors,
+  isValidBirthdate,
+  isValidPassportId,
+  type ProfileEditableFields,
+} from "@mobile/lib/profileSaveValidation";
 
 /**
  * Shared rich profile panel (web `ProfileInfo` parity). Renders, in order:
@@ -53,9 +70,20 @@ export function isValidBirthdate(input: string, now: Date = new Date()): boolean
  */
 export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   const [isEditing, setIsEditing] = useState(false);
-  const [username, setUsername] = useState(
-    typeof session.username === "string" && session.username ? session.username : "Mock User",
-  );
+  // `session` hydrates AFTER mount: useMobileSessionSnapshot starts at null and
+  // fills in from an effect, and CustomerProfileDetailScreen renders this panel
+  // ungated as `session={session ?? {}}`. So the first render always sees an
+  // empty session and the real one arrives on a later render, WITHOUT a remount.
+  // Anything seeded from a one-shot useState initializer therefore freezes at
+  // its empty-session value forever — that was issue #411, where Link Email
+  // showed a fixture (and then, once the fixture was removed, nothing at all).
+  const resolvedUsername = resolveProfileDisplayName(session);
+  const [username, setUsername] = useState(resolvedUsername);
+  // Adopt the real name once the session lands. Keyed on the resolved value, not
+  // on `isEditing`, so leaving edit mode never reverts what the user just typed.
+  useEffect(() => {
+    setUsername(resolvedUsername);
+  }, [resolvedUsername]);
   const [idType, setIdType] = useState<"national" | "passport">("national");
   const [idNumber, setIdNumber] = useState("");
   const [address, setAddress] = useState("");
@@ -65,39 +93,34 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   const [zip, setZip] = useState("");
   const [gender] = useState("");
   const [birthdate, setBirthdate] = useState("");
-  const [email] = useState("mock.user@gogocash.test");
-  const [phone] = useState("+66123456789");
+  // Baseline captured when entering edit — dirty/empty scope for #958 saves.
+  const [editBaseline, setEditBaseline] = useState<ProfileEditableFields>({
+    username: "",
+    idType: "national",
+    idNumber: "",
+    address: "",
+    zip: "",
+    birthdate: "",
+  });
+  // Read-only display values — derived straight from the session on every render
+  // rather than held in state, so they cannot get stuck on the pre-hydration
+  // empty session (see the note above).
+  const email = resolveProfileEmail(session);
+  const phone = resolveProfilePhone(session);
   const [errors, setErrors] = useState<string[]>([]);
   const [successMsg, setSuccessMsg] = useState("");
 
   const validateAndSave = () => {
-    const nextErrors: string[] = [];
     setSuccessMsg("");
-
-    if (!username.trim() || username.trim().length < 3) {
-      nextErrors.push("Username must be at least 3 characters.");
-    }
-
-    if (idType === "national") {
-      const cleaned = idNumber.replace(/\D/g, "");
-      if (cleaned.length !== 13) {
-        nextErrors.push("National ID must be exactly 13 digits.");
-      }
-    } else if (!isValidPassportId(idNumber)) {
-      nextErrors.push("Passport must be between 7 and 15 alphanumeric characters.");
-    }
-
-    if (!address.trim() || address.trim().length < 10) {
-      nextErrors.push("Address must be at least 10 characters.");
-    }
-
-    if (zip.replace(/\D/g, "").length !== 5) {
-      nextErrors.push("Zip Code must be exactly 5 digits.");
-    }
-
-    if (!isValidBirthdate(birthdate)) {
-      nextErrors.push("Birthdate must be in DD-MM-YYYY format.");
-    }
+    const current: ProfileEditableFields = {
+      username,
+      idType,
+      idNumber,
+      address,
+      zip,
+      birthdate,
+    };
+    const nextErrors = collectProfileSaveErrors(current, editBaseline);
 
     if (nextErrors.length > 0) {
       setErrors(nextErrors);
@@ -116,7 +139,6 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   return (
     <>
       <ProfileHeroCard session={session} />
-      <ProfileCashbackSummaryCard />
       <ProfilePersonalInformationPanel
         address={address}
         birthdate={birthdate}
@@ -132,6 +154,14 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
           if (isEditing) {
             validateAndSave();
           } else {
+            setEditBaseline({
+              username,
+              idType,
+              idNumber,
+              address,
+              zip,
+              birthdate,
+            });
             setIsEditing(true);
             setSuccessMsg("");
           }
@@ -148,81 +178,81 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
         username={username}
         zip={zip}
       />
-      <ProfileMyCashbackLinkSection />
+      <ProfileMyCashbackSetupEntry />
       <ProfileSocialLinkSection />
     </>
   );
 }
 
-// Web parity (ProfileDesktopPersonalPanel): the linked MyCashBack account(s) below the
-// personal form. Mock-data app → a single linked account shown masked, like the web demo.
-const PROFILE_LINKED_MYCASHBACK = [{ id: "mc-5678", masked: "***5678" }] as const;
-
-const PROFILE_SOCIAL_PROVIDERS: { brand: ProfileSocialBrand; label: string }[] = [
-  { brand: "google", label: "Link with Gmail" },
-  { brand: "facebook", label: "Link with Facebook" },
-  { brand: "line", label: "Link with Line" },
-  { brand: "x", label: "Link with X" },
-  { brand: "telegram", label: "Link with Telegram" },
-  { brand: "apple", label: "Link with Apple" },
+// Launch set matches auth: Apple / X stay dormant (founder 2026-07-12). Keep brand
+// icons + types available for when those providers are re-enabled.
+const PROFILE_SOCIAL_PROVIDERS: {
+  brand: ProfileSocialBrand;
+  label: string;
+  provider: SocialLinkProvider;
+}[] = [
+  // #1225 — "Gmail" named the wrong thing: the provider is Google OAuth, and
+  // linking grants a Google identity, not a mailbox.
+  { brand: "google", label: "Link with Google", provider: "google" },
+  { brand: "facebook", label: "Link with Facebook", provider: "facebook" },
+  { brand: "line", label: "Link with Line", provider: "line" },
+  { brand: "telegram", label: "Link with Telegram", provider: "telegram" },
 ];
 
 /**
- * "Have you ever had an account(s) with MyCashBack?" — link/unlink block (web parity).
- * Linking routes to /link-mycashback; unlink is a placeholder (toast) like the web demo.
+ * #1119 — prominent entry to MyCashBack Setup (full link/unlink UI lives there).
  */
-function ProfileMyCashbackLinkSection() {
+function ProfileMyCashbackSetupEntry() {
   const styles = useThemedStyles(createProfileInfoPanelStyles);
   const tc = useCopy();
-  const toast = useToast();
+  const accountDataSource = getMobileEnv().accountDataSource;
+  const liveLinkedAccounts = useLinkedMyCashbackAccountRows();
+  const linkedAccounts = resolveLinkedMyCashbackAccounts(
+    accountDataSource,
+    [{ id: "mc-5678", masked: "***5678" }],
+    liveLinkedAccounts,
+  );
+  if (
+    !isMyCashbackLinkFlowAvailable(accountDataSource) &&
+    linkedAccounts.length === 0
+  ) {
+    return null;
+  }
+  const statusLabel =
+    linkedAccounts.length > 0
+      ? tc("Connected")
+      : tc("Not linked yet");
+  const statusDetail =
+    linkedAccounts.length > 0
+      ? linkedAccounts.map((account) => `MyCashBack ${account.masked}`).join(", ")
+      : tc("Recover your MyCashBack balance from any sign-in method.");
+
   return (
-    <View style={styles.linkSectionCard}>
-      <View style={styles.myCashbackHeaderRow}>
-        <Text style={styles.myCashbackQuestion}>
-          {tc("Have you ever had an account(s) with MyCashBack?")}
-        </Text>
-        <Link asChild href="/link-mycashback">
-          <Pressable accessibilityRole="link" style={styles.linkInline}>
-            <Text style={styles.myCashbackLinkCta}>{tc("Link your account here !!")}</Text>
-          </Pressable>
-        </Link>
-      </View>
-      <Text style={styles.myCashbackDescription}>
-        {tc(
-          "For users with multiple MyCashBack accounts, you may link all of them to your GoGoCash profile here to manage your balances and activities from one centralized location.",
-        )}
-      </Text>
-      {PROFILE_LINKED_MYCASHBACK.map((account) => (
-        <View key={account.id} style={styles.linkedAccountRow}>
-          <View style={styles.linkedAccountInfo}>
-            <Text numberOfLines={1} style={styles.linkedAccountName}>
-              MyCashBack
-            </Text>
-            <Text numberOfLines={1} style={styles.linkedAccountMasked}>
-              {account.masked}
-            </Text>
-          </View>
-          <View style={styles.linkedAccountActions}>
-            <View style={styles.linkedPill}>
-              <Text style={styles.linkedPillText}>{tc("Linked")}</Text>
-            </View>
-            <Pressable
-              accessibilityRole="button"
-              onPress={() => toast.show(tc("This sign-in method is not available yet."))}
-              style={styles.linkInline}
-            >
-              <Text style={styles.unlinkText}>{tc("Unlink")}</Text>
-            </Pressable>
-          </View>
+    <Link asChild href="/profile/mycashback">
+      <Pressable
+        accessibilityHint={tc("Open MyCashBack Setup")}
+        accessibilityRole="link"
+        style={styles.linkSectionCard}
+      >
+        <View style={styles.myCashbackHeaderRow}>
+          <Text style={styles.myCashbackQuestion}>{tc("MyCashBack Setup")}</Text>
+          <Text style={styles.myCashbackLinkCta}>{statusLabel}</Text>
         </View>
-      ))}
-    </View>
+        <Text style={styles.myCashbackDescription}>{statusDetail}</Text>
+      </Pressable>
+    </Link>
   );
 }
 
 /**
  * "Link to your Social Media for Easy in One-click!" — one row per provider with the brand
- * mark + a green Link pill. Linking is a placeholder (toast) like the web demo. 2-col on desktop.
+ * mark + a green Link pill, or a Linked pill with Unlink once attached. 2-col on desktop.
+ *
+ * Linking runs the provider's own credential flow and then POSTs it to
+ * `/auth/link/*` with the backend JWT (see `useSocialLinks`). In a fixtures build
+ * — or on native, where none of the three credential flows exist yet — the rows
+ * keep the web demo's coming-soon toast rather than offering a button that
+ * cannot work.
  */
 function ProfileSocialLinkSection() {
   const styles = useThemedStyles(createProfileInfoPanelStyles);
@@ -230,44 +260,154 @@ function ProfileSocialLinkSection() {
   const toast = useToast();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
+  const { busyProvider, isSupported, link, state, unlink } = useSocialLinks();
+
+  const handlePress = async (provider: SocialLinkProvider) => {
+    if (!isSupported) {
+      toast.show(
+        `${tc("This sign-in method is not available yet.")} ${tc("Try another option or check back later.")}`,
+      );
+      return;
+    }
+    if (busyProvider) {
+      return;
+    }
+
+    const outcome = state.links[provider]
+      ? await unlink(provider)
+      : await link(provider);
+
+    if (outcome.status === "linked") {
+      toast.show(tc("Account linked."));
+      void haptics.success();
+      return;
+    }
+    if (outcome.status === "unlinked") {
+      toast.show(tc("Account unlinked."));
+      void haptics.success();
+      return;
+    }
+    // "cancelled" (member closed the popup) and "redirecting" (LINE handoff in
+    // flight) are both non-events — a toast for either would read as a failure.
+    if (outcome.status === "failed") {
+      toast.show(tc(socialLinkFailureCopy[outcome.code]));
+      void haptics.error();
+    }
+  };
+
   return (
     <View style={styles.linkSectionCard}>
       <Text style={styles.socialHeading}>
-        {tc("Link to your Social Media for Easy in One-click!")}
+        {tc("Link your accounts for one-click sign-in")}
       </Text>
       <View style={styles.socialGrid}>
-        {PROFILE_SOCIAL_PROVIDERS.map((provider) => (
-          <View
-            key={provider.brand}
-            style={[styles.socialRow, isDesktop ? styles.socialRowDesktop : null]}
-          >
-            <View style={styles.socialRowLeft}>
-              <ProfileSocialBrandIcon brand={provider.brand} />
-              <Text numberOfLines={1} style={styles.socialRowLabel}>
-                {tc(provider.label)}
-              </Text>
-            </View>
-            <Pressable
-              accessibilityLabel={tc(provider.label)}
-              accessibilityRole="button"
-              onPress={() => toast.show(tc("This sign-in method is not available yet."))}
-              style={styles.socialLinkButton}
+        {PROFILE_SOCIAL_PROVIDERS.map((provider) => {
+          const isLinked = state.links[provider.provider];
+          const isBusy = busyProvider === provider.provider;
+          // A provider that IS the account's only (or primary) sign-in method
+          // reports can_unlink: false — showing Unlink there would offer a
+          // lockout the API is going to refuse anyway.
+          const canUnlink = state.canUnlink[provider.provider];
+          return (
+            <View
+              key={provider.brand}
+              style={[styles.socialRow, isDesktop ? styles.socialRowDesktop : null]}
             >
-              <Text style={styles.socialLinkButtonText}>{tc("Link")}</Text>
-            </Pressable>
-          </View>
-        ))}
+              <View style={styles.socialRowLeft}>
+                <ProfileSocialBrandIcon brand={provider.brand} />
+                <Text numberOfLines={1} style={styles.socialRowLabel}>
+                  {tc(provider.label)}
+                </Text>
+              </View>
+              {isLinked ? (
+                <View style={styles.linkedAccountActions}>
+                  <View style={styles.linkedPill}>
+                    <Text style={styles.linkedPillText}>{tc("Linked")}</Text>
+                  </View>
+                  {canUnlink ? (
+                    <Pressable
+                      accessibilityLabel={`${tc("Unlink")} ${tc(provider.label)}`}
+                      accessibilityRole="button"
+                      disabled={isBusy}
+                      hitSlop={8}
+                      onPress={() => void handlePress(provider.provider)}
+                      style={styles.unlinkButton}
+                    >
+                      <Text style={styles.unlinkText}>
+                        {isBusy ? tc("Unlinking…") : tc("Unlink")}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : (
+                <Pressable
+                  accessibilityLabel={tc(provider.label)}
+                  accessibilityRole="button"
+                  disabled={isBusy}
+                  onPress={() => void handlePress(provider.provider)}
+                  style={[styles.socialLinkButton, isBusy ? styles.socialLinkButtonBusy : null]}
+                >
+                  <Text style={styles.socialLinkButtonText}>
+                    {isBusy ? tc("Linking…") : tc("Link")}
+                  </Text>
+                </Pressable>
+              )}
+            </View>
+          );
+        })}
       </View>
     </View>
   );
 }
 
-function ProfileCashbackSummaryCard() {
+const MYCASHBACK_WITHDRAWAL_CONDITIONS = [
+  "Have at least 50 THB available in GoGoCash.",
+  "Withdraw at least 25 THB from each balance; the MyCashback amount cannot exceed the GoGoCash amount.",
+  "The available GoGoCash balance must cover the MyCashback amount, and the GoGoCash withdrawal must cover the fee.",
+] as const;
+
+/**
+ * #1158 — financial frame lives on MyCashBack Setup (not Personal Information).
+ * CustomerMyCashbackSetupScreen renders this card only for a linked account, so
+ * the conditions notice cannot imply MyCashback access to an unlinked member.
+ */
+export function ProfileCashbackSummaryCard() {
   const styles = useThemedStyles(createProfileInfoPanelStyles);
   const { colors } = useTheme();
   const tc = useCopy();
   const { width } = useWindowDimensions();
   const isCompact = width < 560;
+
+  // Field bug 2026-07-10: this card rendered the fixture "3,180.24 THB
+  // AVAILABLE TO WITHDRAW" (and a fixture source breakdown) on a LIVE account
+  // whose real balance was 0.00. Backend mode renders the same live wallet
+  // resource the header/Wallet screen use; the breakdown hides until a real
+  // per-source endpoint exists. Fixtures mode keeps design parity untouched.
+  const accountDataSource = getMobileEnv().accountDataSource;
+  const { amount: liveAmount, netAmountTHB } = useProfileWalletAmount();
+  // POST /withdraw/check carries GoGoCash money only — `checkWithdraw` has no
+  // MyCashback in it. A member linked by scripts/backfill-mycashback-links.ts has
+  // withdrawable MyCashback that this card showed nowhere until it was summed in
+  // from POST /withdraw/check-my-cashback.
+  const linkedMyCashbackTHB = useLinkedMyCashbackAvailableTHB();
+  const liveTotalAmount =
+    netAmountTHB === null || linkedMyCashbackTHB === null
+      ? // No numeric GoGoCash figure (payload fell back to session.wallet), or
+        // nothing linked — keep exactly the previous behaviour rather than
+        // partially summing.
+        liveAmount
+      : formatProfileWalletAmountTHB(
+          resolveProfileCashbackTotalTHB(netAmountTHB, linkedMyCashbackTHB),
+        );
+  const availableAmount =
+    accountDataSource === "backend" ? liveTotalAmount : webProfileInfoCashbackCard.amount;
+  const breakdownRows = resolveProfileCashbackBreakdownRows(
+    accountDataSource,
+    webProfileInfoCashbackCard.rows,
+    netAmountTHB === null
+      ? undefined
+      : { gogocashTHB: netAmountTHB, linkedMyCashbackTHB },
+  );
 
   const withdrawButton = (
     <Link asChild href="/withdraw">
@@ -287,6 +427,22 @@ function ProfileCashbackSummaryCard() {
   return (
     <View style={styles.profileCashbackCard}>
       <View style={[styles.profileCashbackTop, isCompact ? styles.profileCashbackTopCompact : null]}>
+        <View
+          style={styles.profileCashbackConditionsNotice}
+          testID="mycashback-withdrawal-conditions"
+        >
+          <View style={styles.profileCashbackConditionsHeader}>
+            <AlertIcon color={colors.accent} size={20} />
+            <Text style={styles.profileCashbackConditionsTitle}>
+              {tc("MyCashback withdrawal conditions")}
+            </Text>
+          </View>
+          {MYCASHBACK_WITHDRAWAL_CONDITIONS.map((condition) => (
+            <Text key={condition} style={styles.profileCashbackConditionsLine}>
+              • {tc(condition)}
+            </Text>
+          ))}
+        </View>
         <View
           style={[
             styles.profileCashbackHeader,
@@ -329,7 +485,7 @@ function ProfileCashbackSummaryCard() {
                 isCompact ? styles.profileCashbackAvailableAmountCompact : null,
               ]}
             >
-              {webProfileInfoCashbackCard.amount}
+              {availableAmount}
             </Text>
             <Text style={styles.profileCashbackCurrencyPill}>
               {webProfileInfoCashbackCard.currency}
@@ -337,11 +493,12 @@ function ProfileCashbackSummaryCard() {
           </View>
         </View>
       </View>
+      {breakdownRows.length === 0 ? null : (
       <View style={styles.profileCashbackBreakdown}>
         <Text style={styles.profileCashbackBreakdownTitle}>
           {tc(webProfileInfoCashbackCard.breakdownTitle)}
         </Text>
-        {webProfileInfoCashbackCard.rows.map((row) => (
+        {breakdownRows.map((row) => (
           <View key={row.label} style={styles.profileCashbackBreakdownRow}>
             <View style={styles.profileCashbackBreakdownCopy}>
               <Text style={styles.profileCashbackBreakdownLabel}>{tc(row.label)}</Text>
@@ -356,6 +513,7 @@ function ProfileCashbackSummaryCard() {
           </View>
         ))}
       </View>
+      )}
     </View>
   );
 }
@@ -620,7 +778,7 @@ function ProfilePersonalInformationPanel({
 
         <Text style={styles.privacyDisclaimer}>
           {tc(
-            "We use this information only to verify your identity and process withdrawals, as described in our Privacy Policy.",
+            "We use this information only to verify your identity and process withdrawals, as described in our Privacy Notice.",
           )}
         </Text>
       </View>
@@ -649,6 +807,35 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     borderRadius: 24,
     borderWidth: 1,
     overflow: "hidden",
+  },
+  profileCashbackConditionsNotice: {
+    backgroundColor: pickThemed(colors, "#FFF8E1", colors.primarySoft),
+    borderColor: pickThemed(colors, "#F4C95D", colors.primary),
+    borderRadius: 16,
+    borderWidth: 1,
+    gap: 6,
+    padding: spacing.md,
+  },
+  profileCashbackConditionsHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  profileCashbackConditionsTitle: {
+    color: colors.accent,
+    flex: 1,
+    fontFamily: typography.family,
+    fontSize: 15,
+    fontWeight: "700",
+    lineHeight: 21,
+    minWidth: 0,
+  },
+  profileCashbackConditionsLine: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 13,
+    lineHeight: 19,
+    paddingLeft: 28,
   },
   profileCashbackTop: {
     backgroundColor: pickThemed(colors, "#F3FCF9", colors.primarySoft),
@@ -849,11 +1036,6 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     fontWeight: "500",
     minWidth: 220,
   },
-  linkInline: {
-    // Web: suppress the orange UA focus outline (these are text/link affordances).
-    outlineColor: "transparent",
-    outlineWidth: 0,
-  },
   myCashbackLinkCta: {
     color: colors.link,
     fontFamily: typography.family,
@@ -901,30 +1083,53 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     minWidth: 0,
   },
   linkedAccountActions: {
+    // #1225 — no alignSelf: "flex-end". It bottom-aligned this group inside the
+    // 48px row while the unlinked rows' Link pill centred, so linked providers
+    // visibly sat lower than their neighbours. The row's alignItems governs.
     alignItems: "center",
-    alignSelf: "flex-end",
     flexDirection: "row",
     flexShrink: 0,
-    gap: 12,
+    gap: 8,
   },
+  // #1225 — status, not a CTA. This used to be the same solid `colors.primary`
+  // pill as the Link button, so a state and an action were indistinguishable
+  // apart from the word inside them.
   linkedPill: {
-    backgroundColor: colors.primary,
+    backgroundColor: colors.primarySoft,
     borderRadius: radii.chip,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     paddingVertical: 6,
   },
   linkedPillText: {
-    color: colors.white,
+    // Neutral ink, not primaryDark: on the light `primarySoft` (#D8F8EF) tint
+    // #00AA80 lands at 2.63:1, under the 4.5:1 AA floor for 13px text. The tint
+    // itself carries the "linked" semantic; ink passes in both themes (9.9:1
+    // light, 9.7:1 dark).
+    color: colors.ink,
     fontFamily: typography.family,
     fontSize: 13,
     fontWeight: "600",
   },
+  // #1225 — a real secondary control. Was `colors.link` + underline, i.e. a
+  // stray blue hyperlink beside a green pill, sharing its colour with the
+  // unrelated `Connected` link on the MyCashBack card above.
+  unlinkButton: {
+    alignItems: "center",
+    borderColor: colors.border,
+    borderRadius: radii.chip,
+    borderWidth: 1,
+    justifyContent: "center",
+    minHeight: 32,
+    // Web: suppress the orange UA focus outline; the border carries the affordance.
+    outlineColor: "transparent",
+    outlineWidth: 0,
+    paddingHorizontal: 12,
+  },
   unlinkText: {
-    color: colors.link,
+    color: colors.muted,
     fontFamily: typography.family,
     fontSize: 12,
-    fontWeight: "500",
-    textDecorationLine: "underline",
+    fontWeight: "600",
   },
   socialHeading: {
     color: colors.ink,
@@ -950,8 +1155,15 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     paddingRight: 8,
     width: "100%",
   },
+  // #1225 — was a hardcoded `width: "48%"` inside a `gap: 8` container, which
+  // left a ragged ~4% + 8px gutter matching no spacing token and stopped the
+  // pair filling the card. Basis 50% minus half the gap, then grow to fill.
   socialRowDesktop: {
-    width: "48%",
+    flexBasis: "48%",
+    flexGrow: 1,
+    // Overrides socialRow's `width: "100%"`, which would otherwise force one row
+    // per line. No calc() here — Yoga on native does not parse it.
+    width: "auto",
   },
   socialRowLeft: {
     alignItems: "center",
@@ -977,6 +1189,11 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     outlineColor: "transparent",
     outlineWidth: 0,
     paddingHorizontal: 18,
+  },
+  // Mid-flight: the pill stays in place (no layout shift) and reads as inactive
+  // while the provider popup / API call is outstanding.
+  socialLinkButtonBusy: {
+    opacity: 0.6,
   },
   socialLinkButtonText: {
     color: colors.white,
@@ -1210,4 +1427,3 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   },
 });
 }
-

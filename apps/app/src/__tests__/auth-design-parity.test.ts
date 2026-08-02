@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { webAuthPage } from "@mobile/design/webDesignParity";
+import { mobileShellLayout, webAuthPage } from "@mobile/design/webDesignParity";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
@@ -30,6 +30,9 @@ describe("Expo auth design parity", () => {
       heroAsset: "auth-login-hero",
       titleByMode: { login: "Sign in", register: "Sign up" },
       subtitle: "Get started earning cashback",
+      legalConsentJoiner: "and",
+      privacyNoticeLabel: "Privacy Notice",
+      termsOfServiceLabel: "Terms of Service",
       defaultCountry: {
         code: "TH",
         dialCode: "+66",
@@ -46,7 +49,8 @@ describe("Expo auth design parity", () => {
     });
     expect(webAuthPage.socialProviders.map((provider) => provider.label)).toEqual([
       "Facebook",
-      "Gmail",
+      "Google",
+      "LINE",
       "Telegram",
       "Apple",
       "X",
@@ -56,13 +60,23 @@ describe("Expo auth design parity", () => {
     expect(authFile).toContain("CustomerDesktopHeader");
     expect(authFile).toContain("CustomerCookieConsentBanner");
     expect(authFile).toContain("const authDesktopPageHorizontalPadding = 56;");
-    expect(authFile).toContain("getDesktopFooterHorizontalPadding(");
-    expect(authFile).toContain("authDesktopPageHorizontalPadding");
+    expect(authFile).toContain(
+      "horizontalPadding={authDesktopPageHorizontalPadding}"
+    );
+    expect(authFile).not.toContain("getDesktopFooterHorizontalPadding(");
     expect(authFile).toContain("authHeroImage");
     expect(authFile).toContain("resolveAuthSocialProviders");
-    expect(authFile).toContain("authSocialProviders.slice(0, 4)");
-    expect(authFile).toContain("authSocialProviders.slice(4)");
+    expect(authFile).toContain("styles.socialStackDesktop");
+    expect(authFile).toContain('variant="row"');
     expect(authFile).toContain("PhoneOtpBoxes");
+    expect(authFile).toContain("LineBrandIcon");
+    expect(authFile).toContain("requestLineLogin");
+    expect(authFile).toContain("exchangeLineAuth");
+    expect(authFile).toContain('from "@mobile/auth/telegramLogin"');
+    expect(authFile).not.toContain(
+      'await import("@mobile/auth/telegramLogin")',
+    );
+    expect(authFile).toContain("canAttemptPhoneOtpSend");
     expect(authFile).not.toContain('placeholder="Email"');
     expect(authFile).not.toContain('placeholder="Password"');
   });
@@ -70,14 +84,20 @@ describe("Expo auth design parity", () => {
   it("auth behavior contract > given phone privacy and OTP flow > then state labels and CTA rules are present", () => {
     const authFile = readMobileFile("src/screens/CustomerAuthScreen.tsx");
 
-    expect(authFile).toContain("privacyAccepted && phoneDigits.length >= 9");
+    expect(authFile).toContain("canAttemptPhoneOtpSend");
+    expect(authFile).toContain("privacyAccepted");
+    expect(authFile).toContain("ageAttested");
+    expect(authFile).toContain("webAuthPage.ageAttestationLabel");
+    expect(authFile).toContain("phoneDigits.length");
     expect(authFile).toContain('setAuthPhase("otp")');
     expect(authFile).toContain('setAuthPhase("phone")');
     expect(authFile).toContain('setOtpInput("")');
-    expect(authFile).toContain("webAuthPage.privacyPolicyLabel");
+    expect(authFile).toContain("webAuthPage.privacyNoticeLabel");
+    expect(authFile).toContain("webAuthPage.termsOfServiceLabel");
+    expect(authFile).toContain('href="/terms-of-service"');
     expect(authFile).toContain("webAuthPage.otp.changeNumber");
     expect(authFile).toContain("webAuthPage.otp.resend");
-    expect(authFile).toContain("accessibilityLabel={provider.label}");
+    expect(authFile).toContain("accessibilityLabel={label}");
   });
 
   it("auth social icons > given Next CI brand assets > then Expo uses SVG marks instead of placeholder letters", () => {
@@ -86,6 +106,7 @@ describe("Expo auth design parity", () => {
     expect(authFile).toContain('from "react-native-svg"');
     expect(authFile).toContain("FacebookBrandIcon");
     expect(authFile).toContain("GoogleBrandIcon");
+    expect(authFile).toContain("LineBrandIcon");
     expect(authFile).toContain("TelegramBrandIcon");
     expect(authFile).toContain("AppleBrandIcon");
     expect(authFile).toContain("XBrandIcon");
@@ -94,6 +115,7 @@ describe("Expo auth design parity", () => {
     expect(authFile).toContain("WalletConnectBrandIcon");
     expect(authFile).toContain('fill="#1877F2"');
     expect(authFile).toContain('fill="#FBBB00"');
+    expect(authFile).toContain('fill="#00C500"');
     expect(authFile).toContain('stopColor="#2AABEE"');
     expect(authFile).toContain('fill="#3B99FC"');
     expect(authFile).not.toContain('facebook: "f"');
@@ -144,7 +166,7 @@ describe("Expo auth design parity", () => {
       "lineHeight: 16",
     ]);
     expectStyleBlock(authFile, "otpIntro", [
-      'color: "#555555"',
+      "color: colors.ink",
       "fontSize: 14",
       'fontWeight: "400"',
       "lineHeight: 21",
@@ -163,9 +185,19 @@ describe("Expo auth design parity", () => {
     ]);
     expectStyleBlock(authFile, "socialLabel", [
       "color: colors.muted",
-      "fontSize: 10",
+      "fontSize: 12",
       'fontWeight: "500"',
-      "lineHeight: 12.5",
+      "lineHeight: 16",
+    ]);
+    expectStyleBlock(authFile, "socialLabelRow", [
+      "fontSize: 15",
+      'fontWeight: "400"',
+      "lineHeight: 20",
+    ]);
+    expectStyleBlock(authFile, "socialLabelRow", [
+      "fontSize: 15",
+      'fontWeight: "400"',
+      "lineHeight: 20",
     ]);
     expectStyleBlock(authFile, "privacyLink", [
       'pickThemed(colors, "#3E3E3E", colors.link)',
@@ -182,8 +214,13 @@ describe("Expo auth design parity", () => {
   it("auth mobile cosmetic parity > given the Next mobile form > then Expo uses vertical fields and a two-column social grid", () => {
     const authFile = readMobileFile("src/screens/CustomerAuthScreen.tsx");
 
+    expect(webAuthPage.mobileSocialDividerByMode).toEqual({
+      login: "Other ways to sign in",
+      register: "Other ways to sign up",
+    });
     expect(authFile).toContain("styles.pageAuthMobile");
     expect(authFile).toContain("styles.brandBlockMobile");
+    expect(authFile).toContain("styles.cardMobile");
     expect(authFile).toContain("styles.cardInnerMobile");
     expect(authFile).toContain("styles.countryRowMobile");
     expect(authFile).toContain("styles.countrySelectMobile");
@@ -194,27 +231,72 @@ describe("Expo auth design parity", () => {
     expect(authFile).toContain("styles.socialGridMobile");
     expect(authFile).toContain("styles.socialButtonMobile");
     expect(authFile).toContain("authSocialProviders.map");
-    expect(authFile).toContain("usesMobileFormLayout ? dividerText.toUpperCase() : dividerText");
+    expect(authFile).toContain("{tc(dividerText)}");
+    expect(authFile).toContain("webAuthPage.mobileSocialDividerByMode[mode]");
+    expect(authFile).toContain('showsVerticalScrollIndicator={!usesMobileFormLayout}');
+    expect(authFile).toContain(
+      'tc(usesMobileFormLayout ? "Use email instead" : "Sign in with email")',
+    );
     expect(authFile).toContain("<CustomerCookieConsentBanner isDesktop={isDesktopShell} />");
-    expectStyleBlock(authFile, "pageAuthMobile", ["paddingHorizontal: 24"]);
-    expectStyleBlock(authFile, "cardInnerMobile", ["paddingHorizontal: 16", "paddingTop: 24"]);
-    expectStyleBlock(authFile, "brandBlockMobile", ["gap: 8", "paddingBottom: 32"]);
+    // Founder 2026-07-27 (Seeker): clearance + 24 still left Facebook/LINE under
+    // the Wallet FAB. Auth needs clearance + FAB overhang so the social grid
+    // stays fully tappable above the floating nav.
+    expectStyleBlock(authFile, "pageAuthMobile", [
+      "paddingBottom: mobileShellLayout.bottomNavClearance + mobileShellLayout.authSocialFabClearance",
+      "paddingHorizontal: 20",
+    ]);
+    expect(mobileShellLayout.authSocialFabClearance).toBeGreaterThanOrEqual(96);
+    expectStyleBlock(authFile, "cardMobile", [
+      "backgroundColor: colors.background",
+      "borderRadius: 0",
+      "borderWidth: 0",
+      'overflow: "visible"',
+    ]);
+    expectStyleBlock(authFile, "cardInnerMobile", [
+      "paddingBottom: 24",
+      "paddingHorizontal: 0",
+      "paddingTop: 0",
+    ]);
+    expectStyleBlock(authFile, "brandBlockMobile", ["gap: 4", "paddingBottom: 24"]);
     expectStyleBlock(authFile, "countryRowMobile", [
       'alignItems: "stretch"',
       'flexDirection: "column"',
     ]);
-    expectStyleBlock(authFile, "countrySelectMobile", ['width: "100%"']);
-    expectStyleBlock(authFile, "formStackMobile", ["gap: 20"]);
-    expectStyleBlock(authFile, "privacyWrapMobile", ["height: 72"]);
-    expectStyleBlock(authFile, "socialBlockMobile", ["marginTop: 24"]);
+    expectStyleBlock(authFile, "countrySelectMobile", [
+      "backgroundColor: colors.field",
+      "borderColor: colors.border",
+      "height: 54",
+      'width: "100%"',
+    ]);
+    expectStyleBlock(authFile, "formStackMobile", ["gap: 16"]);
+    expectStyleBlock(authFile, "dialCodeBoxMobile", [
+      "backgroundColor: colors.field",
+      "height: 54",
+      "width: 80",
+    ]);
+    expectStyleBlock(authFile, "phoneInputMobile", [
+      "backgroundColor: colors.field",
+      "height: 54",
+    ]);
+    expectStyleBlock(authFile, "privacyWrapMobile", [
+      "minHeight: 64",
+      "paddingHorizontal: 12",
+      "paddingVertical: 12",
+    ]);
+    // Founder 2026-07-27 (Seeker): teal CTA needs white label, not ink #053B30.
+    expectStyleBlock(authFile, "primaryActionTextMobile", [
+      "color: colors.white",
+      'fontWeight: "600"',
+    ]);
+    expectStyleBlock(authFile, "socialBlockMobile", ["marginTop: 20"]);
     expectStyleBlock(authFile, "socialGridMobile", [
       'flexWrap: "wrap"',
       'justifyContent: "space-between"',
     ]);
-    expectStyleBlock(authFile, "socialButtonMobile", ["height: 72", 'width: "48%"']);
+    expectStyleBlock(authFile, "socialButtonMobile", ["height: 64", 'width: "48%"']);
   });
 
-  it("auth tablet parity > given the 768-1023 band > then Expo uses the centered tablet frame and desktop social rows", () => {
+  it("auth tablet parity > given the 768-1023 band > then Expo uses the centered tablet frame and desktop social stack", () => {
     const authFile = readMobileFile("src/screens/CustomerAuthScreen.tsx");
 
     expect(authFile).toContain("getDeviceClass");
@@ -225,6 +307,11 @@ describe("Expo auth design parity", () => {
     expect(authFile).toContain("styles.cardStackedTablet");
     expect(authFile).toContain("usesDesktopSocialLayout");
     expect(authFile).toContain("usesFullWidthPrimaryAction");
+    expect(authFile).toContain("styles.socialStackDesktop");
+    expect(authFile).toContain("styles.socialButtonRow");
+    expect(authFile).toContain("Continue with ${provider.label}");
+    // Row buttons expose the same Continue-with copy to assistive tech.
+    expect(authFile).toContain("accessibilityLabel={label}");
     expectStyleBlock(authFile, "tabletFrame", [
       "maxWidth: mobileShellLayout.tabletContentMaxWidth",
       'alignSelf: "center"',
@@ -233,5 +320,46 @@ describe("Expo auth design parity", () => {
       "paddingHorizontal: mobileShellLayout.tabletContentHorizontalPadding",
     ]);
     expectStyleBlock(authFile, "cardInnerTablet", ["paddingHorizontal: 32", "paddingTop: 28"]);
+    expectStyleBlock(authFile, "socialStackDesktop", [
+      'flexDirection: "row"',
+      'flexWrap: "wrap"',
+      "gap: 10",
+      'width: "100%"',
+    ]);
+    // Two-per-row wrap: providers lay out in 2 columns (so 4 providers = 2 rows)
+    // instead of a single cramped row that truncates the "Continue with X" copy.
+    expectStyleBlock(authFile, "socialButtonRow", [
+      "flexGrow: 1",
+      'flexBasis: "46%"',
+      'flexDirection: "row"',
+      "height: 52",
+    ]);
+  });
+
+  // #1228 — the desktop card was `height: cardHeight` (690, the hero frame's
+  // size) while `card` sets overflow:hidden, so once the form outgrew 690 the
+  // social buttons were cropped AND unreachable: the page ScrollView scrolls the
+  // page, not the card interior. The token stays 690 for `heroFrame`; only the
+  // card's own constraint changes, which is why the parity assertion above is
+  // untouched.
+  it("auth desktop card > given a form taller than the hero > then the card grows instead of cropping", () => {
+    const authFile = readMobileFile("src/screens/CustomerAuthScreen.tsx");
+
+    expectStyleBlock(authFile, "cardDesktop", [
+      "minHeight: webAuthPage.desktop.cardHeight",
+      "width: webAuthPage.desktop.formCardWidth",
+    ]);
+    // A fixed height would re-introduce the crop.
+    const cardDesktopBlock = authFile.match(/cardDesktop: \{[\s\S]*?\n {2}\}/)?.[0] ?? "";
+    expect(cardDesktopBlock).not.toMatch(/^\s+height:/m);
+    // The hero keeps the fixed frame — it is an image, and stretching it would
+    // distort the art.
+    expectStyleBlock(authFile, "heroFrame", ["height: webAuthPage.desktop.cardHeight"]);
+    // Mobile was never affected and must stay that way.
+    expectStyleBlock(authFile, "cardMobile", ['overflow: "visible"']);
+    // Register renders the same component (app/register.tsx -> CustomerAuthScreen),
+    // so it inherits this fix; webRegisterPage.desktop.cardHeight has no style
+    // consumer of its own.
+    expect(authFile).not.toContain("webRegisterPage");
   });
 });

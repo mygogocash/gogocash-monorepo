@@ -1,8 +1,33 @@
 import {
+  API_CORS_ALLOWED_HEADERS,
+  API_PREVIEW_CORS_ORIGINS,
   parseExtraOrigins,
   buildCorsAllowSet,
   isCorsOriginAllowed,
 } from './cors-origins';
+
+it('allows the bank-withdraw idempotency header through browser preflight', () => {
+  expect(API_CORS_ALLOWED_HEADERS).toContain('Idempotency-Key');
+});
+
+it('allows the customer PDPA consent id through browser preflight', () => {
+  expect(API_CORS_ALLOWED_HEADERS).toContain('X-PDPA-Consent-ID');
+});
+
+it('keeps the server-only Learn session credential out of browser CORS', () => {
+  expect(API_CORS_ALLOWED_HEADERS).not.toContain('X-Learn-Session');
+});
+
+it('allows the stable preview customer and admin origins without deploy-time configuration', () => {
+  const allowSet = buildCorsAllowSet(API_PREVIEW_CORS_ORIGINS, '');
+
+  expect(isCorsOriginAllowed(allowSet, 'https://preview.gogocash.co')).toBe(
+    true,
+  );
+  expect(
+    isCorsOriginAllowed(allowSet, 'https://admin-preview.gogocash.co'),
+  ).toBe(true);
+});
 
 describe('cors-origins', () => {
   describe('parseExtraOrigins', () => {

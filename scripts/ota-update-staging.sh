@@ -13,4 +13,4 @@ if [ -z "${EXPO_TOKEN:-}" ]; then
 fi
 
 cd "$APP_DIR"
-eas update --non-interactive --channel staging --message "$MESSAGE"
+eas update --non-interactive --channel staging --environment preview --platform all --message "$MESSAGE"

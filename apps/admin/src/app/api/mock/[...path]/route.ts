@@ -44,6 +44,9 @@ export function generateStaticParams() {
   add("admin", "banner-home");
   add("admin", "banner-home-small");
   add("admin", "banner-all-brand-page");
+  add("admin", "banner-specific-page", "all-brands");
+  add("admin", "banner-specific-page", "all-shops");
+  add("admin", "banner-specific-page", "product-discovery");
   add("admin", "get-mycashback-user", "u1");
   add("admin", "list-mycashback-users");
   add("auth", "profile");
@@ -62,6 +65,12 @@ export function generateStaticParams() {
   add("admin", "invite");
   add("admin", "update-fee-rate");
   add("admin", "update-conversion", "600001");
+  add("admin", "legal-documents");
+  for (const slug of ["terms-of-service", "privacy-notice"]) {
+    add("admin", "legal-documents", slug);
+    add("admin", "legal-documents", slug, "history");
+    add("admin", "legal-documents", slug, "drafts");
+  }
 
   const seen = new Set<string>();
   const out: { path: string[] }[] = [];

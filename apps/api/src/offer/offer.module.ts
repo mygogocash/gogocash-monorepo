@@ -3,6 +3,7 @@ import { OfferService } from './offer.service';
 import { OfferController } from './offer.controller';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { JwtService } from '@nestjs/jwt';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
@@ -12,18 +13,37 @@ import {
   FavoriteOffer,
   FavoriteOfferSchema,
 } from './schemas/favorite-offer.schema';
-import { Banner, BannerSchema } from './schemas/banner.schema';
+import {
+  ALL_BRAND_BANNER_COLLECTION,
+  ALL_BRAND_BANNER_MODEL,
+  Banner,
+  BannerSchema,
+} from './schemas/banner.schema';
+import {
+  SPECIFIC_PAGE_BANNER_COLLECTION,
+  SPECIFIC_PAGE_BANNER_MODEL,
+  SpecificPageBannerSchema,
+} from './schemas/specific-page-banner.schema';
 import {
   TopBrandConfig,
   TopBrandConfigSchema,
 } from './schemas/top-brand-config.schema';
-import { InvolveService } from 'src/involve/involve.service';
+import {
+  LandingRailConfig,
+  LandingRailConfigSchema,
+} from './schemas/landing-rail-config.schema';
+import { AffiliateModule } from 'src/affiliate/affiliate.module';
+import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
 import { CacheModule } from '@nestjs/cache-manager';
 import {
   Conversion,
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { Coupon, CouponSchema } from './schemas/coupon.schema';
+import {
+  CouponActivity,
+  CouponActivitySchema,
+} from './schemas/coupon-activity.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import {
   MissionOrder,
@@ -43,13 +63,25 @@ import {
   SearchBlacklist,
   SearchBlacklistSchema,
 } from 'src/admin/search/schemas/blacklist.schema';
+import { CouponInsightsController } from './coupon-insights.controller';
+import { CouponInsightsService } from './coupon-insights.service';
+import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { RolesGuard } from 'src/admin/roles.guard';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 
 @Module({
   imports: [
     CacheModule.register(),
     MediaModule,
+    CategoryIntegrityModule,
+    // The offer-sync cron (TasksService) dispatches through the affiliate seam.
+    AffiliateModule,
+    // TasksService (the offer-sync cron) injects OfferPendingReviewAlertService.
+    OpsAlertModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
+      { name: Brand.name, schema: BrandSchema },
       {
         name: Deeplink.name,
         schema: DeeplinkSchema,
@@ -58,9 +90,21 @@ import {
       { name: Category.name, schema: CategorySchema },
       { name: FavoriteOffer.name, schema: FavoriteOfferSchema },
       { name: Banner.name, schema: BannerSchema },
+      {
+        name: ALL_BRAND_BANNER_MODEL,
+        schema: BannerSchema,
+        collection: ALL_BRAND_BANNER_COLLECTION,
+      },
+      {
+        name: SPECIFIC_PAGE_BANNER_MODEL,
+        schema: SpecificPageBannerSchema,
+        collection: SPECIFIC_PAGE_BANNER_COLLECTION,
+      },
       { name: TopBrandConfig.name, schema: TopBrandConfigSchema },
+      { name: LandingRailConfig.name, schema: LandingRailConfigSchema },
       { name: Conversion.name, schema: ConversionSchema },
       { name: Coupon.name, schema: CouponSchema },
+      { name: CouponActivity.name, schema: CouponActivitySchema },
       { name: FeeRate.name, schema: FeeRateSchema },
       { name: MissionOrder.name, schema: MissionOrderSchema },
       { name: Quest.name, schema: QuestSchema },
@@ -69,7 +113,18 @@ import {
       { name: SearchBlacklist.name, schema: SearchBlacklistSchema },
     ]),
   ],
-  controllers: [OfferController],
-  providers: [OfferService, JwtService, TasksService, InvolveService],
+  controllers: [OfferController, CouponInsightsController],
+  // InvolveService removed here: it was a second, module-local instance. The
+  // offer-sync cron now reaches Involve through the AffiliateModule registry
+  // (which shares the InvolveModule singleton), so no duplicate is needed.
+  providers: [
+    OfferService,
+    CouponInsightsService,
+    AuthAdminGuard,
+    RolesGuard,
+    RateLimitGuard,
+    JwtService,
+    TasksService,
+  ],
 })
 export class OfferModule {}

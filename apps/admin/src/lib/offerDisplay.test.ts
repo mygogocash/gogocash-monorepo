@@ -3,7 +3,10 @@ import {
   brandSearchOptionLabel,
   formatOfferCountries,
   getOfferDisplayName,
+  offerNeedsSquareLogo,
   resolveAdminOfferLogoPath,
+  resolveAdminPartnerFeedLogoPath,
+  resolveAdminSquareLogoUploadPath,
 } from "./offerDisplay";
 
 describe("offerDisplay", () => {
@@ -36,13 +39,264 @@ describe("offerDisplay", () => {
     ).toBe("Banana IT (TH) · TH · #5");
   });
 
-  it("resolveAdminOfferLogoPath > prefers logo_desktop over logo_circle cover", () => {
+  it("resolveAdminOfferLogoPath > prefers distinct logo_circle over a legacy bare-Drive desktop", () => {
+    expect(
+      resolveAdminOfferLogoPath({
+        logo_desktop: "1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu",
+        logo_circle: "1-E-4vVMZ4tDP40tALPoT4os05xBkl6Zt",
+        banner: "1kt8YWX3F7lWXfNcdfFK4SeCqygFoikc_",
+        logo: "https://cdn.example/legacy.png",
+      }),
+    ).toBe("1-E-4vVMZ4tDP40tALPoT4os05xBkl6Zt");
+  });
+
+  it("resolveAdminOfferLogoPath > given banner-mirrored circle > then uses https desktop square", () => {
     expect(
       resolveAdminOfferLogoPath({
         logo_desktop: "https://cdn.example/square.png",
-        logo_mobile: "",
+        logo_circle: "https://cdn.example/wide.png",
+        banner: "https://cdn.example/wide.png",
         logo: "https://cdn.example/legacy.png",
       }),
     ).toBe("https://cdn.example/square.png");
+  });
+
+  it("resolveAdminPartnerFeedLogoPath > prefers Involve https logo for brand reference", () => {
+    expect(
+      resolveAdminPartnerFeedLogoPath({
+        logo: "https://img.involve.asia/ia_logo/shopee.png",
+        logo_desktop: "1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu",
+        logo_circle: "1-E-4vVMZ4tDP40tALPoT4os05xBkl6Zt",
+      }),
+    ).toBe("https://img.involve.asia/ia_logo/shopee.png");
+  });
+
+  it("resolveAdminSquareLogoUploadPath > prefers logo_desktop upload slot including Drive ids", () => {
+    expect(
+      resolveAdminSquareLogoUploadPath({
+        logo_desktop: "1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu",
+        logo_circle: "1-E-4vVMZ4tDP40tALPoT4os05xBkl6Zt",
+        banner: "1kt8YWX3F7lWXfNcdfFK4SeCqygFoikc_",
+      }),
+    ).toBe("1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu");
+  });
+});
+
+/**
+ * Admin is the pre-promote QA surface: an operator eyeballs the offers table and
+ * has to see the SAME brand logo the customer app will render. Any divergence
+ * from the canonical resolvers makes that check worthless, so these cases assert
+ * canonical behaviour, not admin's historical behaviour.
+ *
+ * Canonical implementations (keep in sync):
+ *  - apps/api/src/offer/offer-logo.util.ts  → resolvePublicOfferLogo
+ *  - apps/app/src/api/offerLogo.ts          → resolvePublicOfferLogo
+ */
+describe("resolveAdminOfferLogoPath > parity with canonical resolvePublicOfferLogo", () => {
+  it("given https square logo_desktop and a distinct logo_circle > then desktop wins", () => {
+    expect(
+      resolveAdminOfferLogoPath({
+        logo_desktop: "https://media.gogocash.co/brand/square.png",
+        logo_circle: "https://media.gogocash.co/brand/legacy-circle.png",
+        banner: "https://media.gogocash.co/brand/wide.png",
+        logo: "https://img.involve.asia/ia_logo/shopee.png",
+      }),
+    ).toBe("https://media.gogocash.co/brand/square.png");
+  });
+
+  it("given https logo_mobile and a distinct logo_circle > then mobile wins", () => {
+    expect(
+      resolveAdminOfferLogoPath({
+        logo_mobile: "https://media.gogocash.co/brand/square-mobile.png",
+        logo_circle: "https://media.gogocash.co/brand/legacy-circle.png",
+        logo: "https://img.involve.asia/ia_logo/shopee.png",
+      }),
+    ).toBe("https://media.gogocash.co/brand/square-mobile.png");
+  });
+
+  it("given a circle that drifted from the banner by a query string > then it is rejected as a banner copy", () => {
+    expect(
+      resolveAdminOfferLogoPath({
+        logo_circle: "https://media.gogocash.co/brand/wide.png?v=2",
+        banner: "https://media.gogocash.co/brand/wide.png",
+        logo: "https://img.involve.asia/ia_logo/shopee.png",
+      }),
+    ).toBe("https://img.involve.asia/ia_logo/shopee.png");
+  });
+
+  it("given a circle that drifted from banner_mobile by a query string > then it is rejected as a banner copy", () => {
+    expect(
+      resolveAdminOfferLogoPath({
+        logo_circle: "https://media.gogocash.co/brand/wide.png?sig=abc123",
+        banner_mobile: "https://media.gogocash.co/brand/wide.png",
+        logo: "https://img.involve.asia/ia_logo/shopee.png",
+      }),
+    ).toBe("https://img.involve.asia/ia_logo/shopee.png");
+  });
+
+  it("given a circle differing from the banner only by host case and trailing slash > then it is rejected", () => {
+    expect(
+      resolveAdminOfferLogoPath({
+        logo_circle: "https://MEDIA.gogocash.co/brand/wide.png/",
+        banner: "https://media.gogocash.co/brand/wide.png",
+        logo: "https://img.involve.asia/ia_logo/shopee.png",
+      }),
+    ).toBe("https://img.involve.asia/ia_logo/shopee.png");
+  });
+
+  it("given a bare Drive id on desktop and a query-drifted banner circle > then the Drive desktop is the fallback", () => {
+    expect(
+      resolveAdminOfferLogoPath({
+        logo_desktop: "1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu",
+        logo_circle: "https://media.gogocash.co/brand/wide.png?v=2",
+        banner: "https://media.gogocash.co/brand/wide.png",
+      }),
+    ).toBe("1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu");
+  });
+
+  it("given two Drive uc refs with different ids > then they are not treated as duplicates", () => {
+    expect(
+      resolveAdminOfferLogoPath({
+        logo_circle:
+          "https://drive.google.com/uc?id=1-E-4vVMZ4tDP40tALPoT4os05xBkl6Zt",
+        banner:
+          "https://drive.google.com/uc?id=1kt8YWX3F7lWXfNcdfFK4SeCqygFoikc_",
+      }),
+    ).toBe("https://drive.google.com/uc?id=1-E-4vVMZ4tDP40tALPoT4os05xBkl6Zt");
+  });
+
+  it("given a bare Drive id on desktop and a distinct circle > then the circle wins", () => {
+    expect(
+      resolveAdminOfferLogoPath({
+        logo_desktop: "1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu",
+        logo_circle: "https://media.gogocash.co/brand/circle.png",
+      }),
+    ).toBe("https://media.gogocash.co/brand/circle.png");
+  });
+
+  it("given a bare Drive id on desktop and no circle > then the Drive desktop is the fallback", () => {
+    expect(
+      resolveAdminOfferLogoPath({
+        logo_desktop: "1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu",
+      }),
+    ).toBe("1hrgmesQO-P7YzsZDefUT3pyLOj-VYqJu");
+  });
+
+  it("given only whitespace refs > then returns an empty string", () => {
+    expect(
+      resolveAdminOfferLogoPath({
+        logo_desktop: "   ",
+        logo_mobile: "\t",
+        logo_circle: "\n ",
+        logo: "  ",
+        banner: " ",
+        banner_mobile: "",
+      }),
+    ).toBe("");
+  });
+
+  it("given a whitespace desktop and an https circle > then the circle wins", () => {
+    expect(
+      resolveAdminOfferLogoPath({
+        logo_desktop: "   ",
+        logo_circle: "https://media.gogocash.co/brand/circle.png",
+      }),
+    ).toBe("https://media.gogocash.co/brand/circle.png");
+  });
+
+  it("given a null offer > then returns an empty string", () => {
+    expect(resolveAdminOfferLogoPath(null)).toBe("");
+    expect(resolveAdminOfferLogoPath(undefined)).toBe("");
+  });
+
+  it("given every ref mirrors the banner > then returns an empty string", () => {
+    expect(
+      resolveAdminOfferLogoPath({
+        logo_circle: "https://media.gogocash.co/brand/wide.png?v=1",
+        logo: "https://media.gogocash.co/brand/wide.png?v=2",
+        banner: "https://media.gogocash.co/brand/wide.png",
+      }),
+    ).toBe("");
+  });
+
+  it("given desktop and mobile mirror the cover > then falls back to a distinct square legacy logo", () => {
+    expect(
+      resolveAdminOfferLogoPath({
+        logo_desktop: "https://media.gogocash.co/brand-banners/wide.webp",
+        logo_mobile:
+          "https://media.gogocash.co/brand-banners/wide.webp?width=512",
+        logo_circle: "https://media.gogocash.co/brand-banners/wide.webp",
+        logo: "https://media.gogocash.co/brands/square.webp",
+        banner: "https://media.gogocash.co/brand-banners/wide.webp",
+      }),
+    ).toBe("https://media.gogocash.co/brands/square.webp");
+  });
+});
+
+describe("offerNeedsSquareLogo", () => {
+  /*
+   * The condition that silently ships the affiliate network's stock art to the
+   * customer's brand card. Steps 1 and 2 of the resolver look for a real
+   * (non-Drive) square upload on logo_desktop / logo_mobile; when neither is
+   * there the card falls past them and lands on whatever legacy art the feed
+   * supplied — usually a non-square lockup that letterboxes in a 1:1 tile.
+   */
+  it("flags an offer with no square upload at all", () => {
+    expect(
+      offerNeedsSquareLogo({ logo: "https://img.involve.asia/x.png" }),
+    ).toBe(true);
+  });
+
+  it("does not flag an offer whose desktop square upload will win", () => {
+    expect(
+      offerNeedsSquareLogo({
+        logo_desktop: "https://media.gogocash.co/brands/1-logo.png",
+        logo: "https://img.involve.asia/x.png",
+      }),
+    ).toBe(false);
+  });
+
+  it("does not flag an offer carrying only the mobile square upload", () => {
+    expect(
+      offerNeedsSquareLogo({
+        logo_mobile: "https://media.gogocash.co/brands/1-logo.png",
+      }),
+    ).toBe(false);
+  });
+
+  // A bare Drive id is legacy Involve media, not an admin upload — the
+  // resolver skips it at steps 1-2, so it must not silence the badge.
+  it("still flags an offer whose only desktop value is a bare Drive id", () => {
+    expect(
+      offerNeedsSquareLogo({
+        logo_desktop: "1AbCdEfGhIjKlMnOpQrStUvWxYz012345",
+      }),
+    ).toBe(true);
+  });
+
+  it("flags a banner-only offer, which is the production case", () => {
+    expect(
+      offerNeedsSquareLogo({
+        banner: "https://media.gogocash.co/brand-banners/1.png",
+        banner_mobile: "https://media.gogocash.co/brand-banners/1.png",
+        logo_circle: "https://media.gogocash.co/brand-banners/1.png",
+        logo: "https://img.involve.asia/ia_logo/4243.png",
+      }),
+    ).toBe(true);
+  });
+
+  it("flags desktop and mobile fields when both are aliases of the cover", () => {
+    const cover = "https://media.gogocash.co/brand-banners/1.png";
+    expect(
+      offerNeedsSquareLogo({
+        logo_desktop: cover,
+        logo_mobile: `${cover}?width=512`,
+        banner: cover,
+      }),
+    ).toBe(true);
+  });
+
+  it("treats a missing offer as nothing to flag", () => {
+    expect(offerNeedsSquareLogo(null)).toBe(false);
   });
 });

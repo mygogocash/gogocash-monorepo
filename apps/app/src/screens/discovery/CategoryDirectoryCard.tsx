@@ -4,6 +4,7 @@ import { ArrowRight as ArrowRightIcon } from "@mobile/theme/icons";
 import homeBannerImage from "../../../assets/home-banner.png";
 import { webCategoryDirectory } from "@mobile/design/webDesignParity";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { trackCategorySelect } from "@mobile/analytics/events";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { motion } from "@mobile/theme/motion";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -31,7 +32,18 @@ export function CategoryDirectoryCard({
   const imageSource = categoryDirectoryImageAssets[category.imageAsset] ?? homeBannerImage;
 
   return (
-    <Link asChild href={category.href as never}>
+    // Fire merchant_category_select on the Link (composed before navigation, same
+    // as HeroBannerLink's select_promotion) — a category tap is a real intent signal.
+    <Link
+      asChild
+      href={category.href as never}
+      onPress={() =>
+        trackCategorySelect(null, {
+          categoryName: category.title,
+          source: "category_directory",
+        })
+      }
+    >
       <MotionPressable
         accessibilityLabel={`${category.title} ${webCategoryDirectory.cardCta}`}
         accessibilityRole="link"

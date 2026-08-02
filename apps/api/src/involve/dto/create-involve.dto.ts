@@ -8,6 +8,9 @@ import {
   IsNotEmpty,
   IsNumber,
   IsString,
+  Max,
+  MaxLength,
+  Min,
   ValidateNested,
 } from 'class-validator';
 
@@ -90,6 +93,38 @@ export class OfferDto {
   directory_page: string;
 }
 
+/**
+ * `POST /involve/xtra-click` — record that we sent the authenticated user out to
+ * an Involve Xtra shop, so the postback attribution gate recognises the later
+ * conversion (see InvolveService.registerXtraClick).
+ *
+ * Deliberately carries ONLY `offer_id`. No user id (that is server-derived from
+ * the verified Firebase token — a client-named user would let a caller
+ * pre-authorise attribution for someone else) and no URL (the stored deeplink is
+ * the offer's own `tracking_link`, so no caller-chosen destination can be
+ * persisted into the affiliate cache).
+ */
+export class RegisterXtraClickDto {
+  @IsInt()
+  @IsNotEmpty()
+  @ApiProperty({ description: "Involve's numeric offer id for the Xtra shop." })
+  offer_id: number;
+}
+
+/**
+ * `POST /involve/manual-click` — activate an admin-curated, already-tracked
+ * offer without sending its synthetic catalogue ids to Involve's paid mint
+ * endpoint. User identity and the tracking URL are both resolved server-side.
+ */
+export class ActivateManualOfferDto {
+  @IsInt()
+  @IsNotEmpty()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  @ApiProperty({ description: 'Numeric id of the approved manual offer.' })
+  offer_id: number;
+}
+
 export class CreateAffiliateDto {
   @IsNumber()
   @IsNotEmpty()
@@ -102,7 +137,7 @@ export class CreateAffiliateDto {
   merchant_id: number;
 
   @IsString()
-  @IsNotEmpty()
+  @MaxLength(2048)
   @ApiProperty()
   deeplink: string;
 }

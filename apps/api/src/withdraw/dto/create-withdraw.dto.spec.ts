@@ -8,8 +8,8 @@ import { CreateWithdrawDto } from './create-withdraw.dto';
  * carried NO class-validator decorators, so even with a global ValidationPipe
  * its money fields were unvalidated. These tests pin the decorators that make
  * the (now-active) pipe actually reject garbage amounts/currencies. Optional
- * fields stay optional — the pipe runs transform-only (no whitelist) so missing
- * fields must not error.
+ * fields stay optional — missing fields must not error. Unknown fields are
+ * rejected by the global pipe's forbidNonWhitelisted (#46).
  */
 const errorsFor = async (plain: Record<string, unknown>) =>
   validate(plainToInstance(CreateWithdrawDto, plain));
@@ -46,5 +46,53 @@ describe('CreateWithdrawDto validation (V-1)', () => {
   it('given an empty object (all fields optional) > then there are no validation errors', async () => {
     const errors = await errorsFor({});
     expect(errors).toHaveLength(0);
+  });
+
+  describe('include_mycashback (#1159 opt-in)', () => {
+    it('given include_mycashback true or false > then validates', async () => {
+      expect(
+        await errorsFor({
+          amount_net: 10,
+          currency: 'THB',
+          include_mycashback: true,
+        }),
+      ).toHaveLength(0);
+      expect(
+        await errorsFor({
+          amount_net: 10,
+          currency: 'THB',
+          include_mycashback: false,
+        }),
+      ).toHaveLength(0);
+    });
+
+    it('given include_mycashback omitted > then validates (default off is server-owned)', async () => {
+      const errors = await errorsFor({ amount_net: 10, currency: 'THB' });
+      expect(hasError(errors, 'include_mycashback')).toBe(false);
+      expect(errors).toHaveLength(0);
+    });
+
+    it('given include_mycashback as a string or number > then validation reports include_mycashback', async () => {
+      expect(
+        hasError(
+          await errorsFor({
+            amount_net: 10,
+            currency: 'THB',
+            include_mycashback: 'true',
+          }),
+          'include_mycashback',
+        ),
+      ).toBe(true);
+      expect(
+        hasError(
+          await errorsFor({
+            amount_net: 10,
+            currency: 'THB',
+            include_mycashback: 1,
+          }),
+          'include_mycashback',
+        ),
+      ).toBe(true);
+    });
   });
 });

@@ -1,8 +1,23 @@
-import { Inject, Injectable } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { RESEND_CLIENT, ResendLike } from './resend.provider';
+import { BrandedEmailRenderer } from './branded-email.renderer';
+import type { EmailLocale } from './theme';
 
 const DEFAULT_FROM = 'GoGoCash <noreply@gogocash.co>';
+const DELIVERY_UNAVAILABLE_MESSAGE =
+  'Email delivery is temporarily unavailable. Please try again, or contact an administrator if it continues.';
+
+/** Localized subject line for the closed-beta invite. */
+const BETA_INVITE_SUBJECT: Record<EmailLocale, string> = {
+  en: "You're invited to the GoGoCash closed beta",
+  th: 'คุณได้รับเชิญเข้าร่วมทดสอบ GoGoCash แบบปิด',
+};
 
 /**
  * Outbound email via Resend (https://resend.com). Replaces the previous
@@ -11,36 +26,67 @@ const DEFAULT_FROM = 'GoGoCash <noreply@gogocash.co>';
  */
 @Injectable()
 export class EmailService {
+  private readonly logger = new Logger(EmailService.name);
   private readonly from: string;
 
   constructor(
     @Inject(RESEND_CLIENT) private readonly resend: ResendLike,
     config: ConfigService,
+    private readonly branded: BrandedEmailRenderer,
   ) {
     this.from = config.get<string>('env.MAIL_FROM') || DEFAULT_FROM;
   }
 
   /**
    * Send an email through Resend.
-   * @throws Error if Resend reports a delivery error (never swallowed —
-   *   the OTP controllers depend on this to surface failures to the caller).
+   * A send is successful only when Resend returns a provider message id. SDK
+   * errors and missing acknowledgement are mapped to one safe, retryable 503;
+   * provider details never enter the HTTP response.
    */
   async sendEmail(opts: {
     to: string;
     subject: string;
     html?: string;
     text?: string;
-  }): Promise<void> {
-    const { error } = await this.resend.emails.send({
-      from: this.from,
-      to: opts.to,
-      subject: opts.subject,
-      html: opts.html,
-      text: opts.text,
-    });
-    if (error) {
-      throw new Error(`Email delivery failed: ${error.message}`);
+    attachments?: Array<{
+      filename: string;
+      content: Buffer | string;
+      contentType?: string;
+    }>;
+  }): Promise<{ providerMessageId: string }> {
+    let result: Awaited<ReturnType<ResendLike['emails']['send']>>;
+    try {
+      result = await this.resend.emails.send({
+        from: this.from,
+        to: opts.to,
+        subject: opts.subject,
+        html: opts.html,
+        text: opts.text,
+        attachments: opts.attachments,
+      });
+    } catch {
+      // Do not log the thrown SDK object: provider errors may echo recipient
+      // data. The public exception is intentionally stable and actionable.
+      this.logger.error(
+        'Email provider request failed before acknowledgement.',
+      );
+      throw new ServiceUnavailableException(DELIVERY_UNAVAILABLE_MESSAGE);
     }
+
+    if (result.error) {
+      this.logger.error('Email provider rejected an outbound message.');
+      throw new ServiceUnavailableException(DELIVERY_UNAVAILABLE_MESSAGE);
+    }
+
+    const providerMessageId = result.data?.id?.trim();
+    if (!providerMessageId) {
+      this.logger.error(
+        'Email provider returned without an acknowledgement message id.',
+      );
+      throw new ServiceUnavailableException(DELIVERY_UNAVAILABLE_MESSAGE);
+    }
+
+    return { providerMessageId };
   }
 
   /**
@@ -48,23 +94,39 @@ export class EmailService {
    * email-OTP flow (POST /auth/email/request-otp).
    */
   async sendOtp(email: string, otp: string): Promise<void> {
+    const html = await this.branded.renderOtp(otp);
     await this.sendEmail({
       to: email,
       subject: 'Your GOGOCASH Verification Code',
-      html: `
-        <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-          <h2 style="color: #333;">Email Verification</h2>
-          <p>Your verification code is:</p>
-          <div style="background-color: #f0f0f0; padding: 20px; text-align: center; font-size: 32px; font-weight: bold; letter-spacing: 5px; margin: 20px 0; border-radius: 8px;">
-            ${otp}
-          </div>
-          <p>This code will expire in <strong>5 minutes</strong>.</p>
-          <p style="color: #666;">If you didn't request this code, please ignore this email.</p>
-          <hr style="margin-top: 30px; border: none; border-top: 1px solid #ddd;">
-          <p style="color: #888; font-size: 12px;">GOGOCASH - Secure Verification</p>
-        </div>
-      `,
+      html,
       text: `Your GOGOCASH verification code is ${otp}. It expires in 5 minutes.`,
+    });
+  }
+
+  /**
+   * Send a closed-beta invite (EN/TH) onboarding a tester into the invite-only
+   * Google Play closed test. The body carries the User ID and Play app version
+   * so bug reports stay traceable; the plain-text fallback repeats them and the
+   * join link for clients that strip HTML.
+   */
+  async sendBetaInvite(opts: {
+    to: string;
+    locale: EmailLocale;
+    url: string;
+    userId: string;
+    appVersion: string;
+  }): Promise<{ providerMessageId: string }> {
+    const html = await this.branded.renderBetaInvite({
+      locale: opts.locale,
+      url: opts.url,
+      userId: opts.userId,
+      appVersion: opts.appVersion,
+    });
+    return this.sendEmail({
+      to: opts.to,
+      subject: BETA_INVITE_SUBJECT[opts.locale],
+      html,
+      text: `Join the GoGoCash closed beta on Google Play: ${opts.url}\n\nUser ID: ${opts.userId}\nPlay app version: ${opts.appVersion}`,
     });
   }
 }

@@ -1,0 +1,95 @@
+import {
+  NOTIFICATION_EVENT_CATALOG,
+  NOTIFICATION_EVENT_KEYS,
+  isNotificationEventKey,
+  renderNotificationEvent,
+} from './notification-event.catalog';
+
+describe('notification event catalog', () => {
+  it('catalog > given the shipped key list > then every key has a definition', () => {
+    for (const key of NOTIFICATION_EVENT_KEYS) {
+      expect(NOTIFICATION_EVENT_CATALOG[key]).toBeDefined();
+      expect(NOTIFICATION_EVENT_CATALOG[key].key).toBe(key);
+    }
+  });
+
+  it('catalog > given the money/account events the product asked for > then all are catalogued', () => {
+    // The catalog is the contract: wiring can lag, the catalogue may not.
+    expect([...NOTIFICATION_EVENT_KEYS].sort()).toEqual(
+      [
+        'cashback.confirmed',
+        'cashback.tracked',
+        'referral.bonus_credited',
+        'security.email_changed',
+        'security.new_sign_in',
+        'quest.points_earned',
+        'withdrawal.approved',
+        'withdrawal.paid',
+        'withdrawal.rejected',
+        'withdrawal.requested',
+      ].sort(),
+    );
+  });
+
+  it('catalog > given a security event > then it is always sent (opt-out cannot silence it)', () => {
+    expect(
+      NOTIFICATION_EVENT_CATALOG['security.email_changed'].alwaysSend,
+    ).toBe(true);
+    expect(NOTIFICATION_EVENT_CATALOG['security.new_sign_in'].alwaysSend).toBe(
+      true,
+    );
+  });
+
+  it('catalog > given a money event > then it respects the opt-out', () => {
+    expect(NOTIFICATION_EVENT_CATALOG['withdrawal.paid'].alwaysSend).toBe(
+      false,
+    );
+    expect(NOTIFICATION_EVENT_CATALOG['cashback.confirmed'].alwaysSend).toBe(
+      false,
+    );
+  });
+
+  it('render > given a withdrawal.paid payload > then subject and bodies interpolate it', () => {
+    const rendered = renderNotificationEvent('withdrawal.paid', {
+      amount: '25.00',
+      currency: 'USDT',
+      method: 'minipay_manual',
+      reference: 'abc123',
+    });
+
+    expect(rendered.subject).toContain('25.00 USDT');
+    expect(rendered.text).toContain('25.00 USDT');
+    expect(rendered.lines.join(' ')).toContain('25.00 USDT');
+    expect(rendered.lines.length).toBeGreaterThan(0);
+  });
+
+  // Note: the catalog no longer renders HTML or escapes values — it returns raw
+  // body `lines`. Escaping is now the email render layer's responsibility and is
+  // covered in src/email/branded-email.renderer.spec.ts (BrandedEmailRenderer >
+  // renderNotification escapes HTML in body lines).
+
+  it('render > given every catalogued event > then it produces a non-empty subject and text', () => {
+    for (const key of NOTIFICATION_EVENT_KEYS) {
+      const rendered = renderNotificationEvent(key, {
+        amount: '1.00',
+        currency: 'THB',
+        merchant: 'Shop',
+        method: 'minipay_manual',
+        reference: 'ref',
+        points: '10',
+        questName: 'Quest',
+        reason: 'reason',
+        occurredAt: '2026-07-25T00:00:00.000Z',
+        detail: 'detail',
+      });
+      expect(rendered.subject.trim().length).toBeGreaterThan(0);
+      expect(rendered.text.trim().length).toBeGreaterThan(0);
+      expect(rendered.lines.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('isNotificationEventKey > given an unknown key > then it is rejected', () => {
+    expect(isNotificationEventKey('withdrawal.paid')).toBe(true);
+    expect(isNotificationEventKey('withdrawal.exploded')).toBe(false);
+  });
+});

@@ -63,6 +63,8 @@ export default function CatalogManagementClient({ section }: Props) {
   const canRefund = can("payments:refund");
   const [draftBannerTitle, setDraftBannerTitle] = useState("");
   const [draftProductTitle, setDraftProductTitle] = useState("");
+  const [draftShopBrandId, setDraftShopBrandId] = useState("");
+  const [draftShopSlug, setDraftShopSlug] = useState("");
 
   const bannersQuery = useQuery({ queryKey: ["catalog", "banners"], queryFn: catalogApi.banners });
   const shopsQuery = useQuery({ queryKey: ["catalog", "shops"], queryFn: catalogApi.shops });
@@ -107,6 +109,25 @@ export default function CatalogManagementClient({ section }: Props) {
     onSuccess: () => {
       setDraftProductTitle("");
       queryClient.invalidateQueries({ queryKey: ["catalog", "products"] });
+    },
+  });
+
+  // Create shop = select an existing brand + updateShop (a shop is a Brand with
+  // shop_* fields; there is no dedicated create-shop endpoint). See issue #504.
+  const createShop = useMutation({
+    mutationFn: () => {
+      if (!draftShopBrandId) throw new Error("Select a brand to create a shop.");
+      const slug = draftShopSlug.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+      return catalogApi.updateShop(draftShopBrandId, {
+        shop_slug: slug,
+        shop_status: "published",
+        shop_visible: true,
+      });
+    },
+    onSuccess: () => {
+      setDraftShopBrandId("");
+      setDraftShopSlug("");
+      queryClient.invalidateQueries({ queryKey: ["catalog", "shops"] });
     },
   });
 
@@ -161,7 +182,17 @@ export default function CatalogManagementClient({ section }: Props) {
       ) : null}
 
       {section === "shops" || section === "overview" ? (
-        <Panel title="Shops">
+        <Panel title="Shops" action={canManageCatalog ? (
+          <ShopCreate
+            brands={shops}
+            brandId={draftShopBrandId}
+            onBrandChange={setDraftShopBrandId}
+            slug={draftShopSlug}
+            onSlugChange={setDraftShopSlug}
+            onSubmit={() => createShop.mutate()}
+            disabled={!draftShopBrandId || !draftShopSlug || createShop.isPending}
+          />
+        ) : null}>
           <ShopTable shops={shops} canManage={canManageCatalog} />
         </Panel>
       ) : null}
@@ -232,6 +263,49 @@ function InlineCreate(props: {
         className="h-11 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-brand-300"
       >
         Add
+      </button>
+    </div>
+  );
+}
+
+function ShopCreate(props: {
+  brands: CatalogShop[];
+  brandId: string;
+  onBrandChange: (value: string) => void;
+  slug: string;
+  onSlugChange: (value: string) => void;
+  onSubmit: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
+      <select
+        value={props.brandId}
+        onChange={(event) => props.onBrandChange(event.target.value)}
+        aria-label="Brand"
+        className="h-11 min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+      >
+        <option value="">Select brand…</option>
+        {props.brands.map((brand) => (
+          <option key={brand._id} value={brand._id}>
+            {brand.brand_name}
+          </option>
+        ))}
+      </select>
+      <input
+        value={props.slug}
+        onChange={(event) => props.onSlugChange(event.target.value)}
+        placeholder="Shop slug"
+        aria-label="Shop slug"
+        className="h-11 min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white"
+      />
+      <button
+        type="button"
+        onClick={props.onSubmit}
+        disabled={props.disabled}
+        className="h-11 rounded-lg bg-brand-500 px-4 text-sm font-medium text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:bg-brand-300"
+      >
+        Create shop
       </button>
     </div>
   );

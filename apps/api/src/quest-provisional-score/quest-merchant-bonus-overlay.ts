@@ -1,0 +1,171 @@
+/**
+ * Per-merchant resolution of quest brand-purchase bonus points.
+ *
+ * Replaces the all-or-nothing rule this codebase used before: `merchantBonuses`
+ * (quest-provisional-score.service.ts) and `getQuestExtraPointTasksForRange`
+ * (point.service.ts) both took `configured.length > 0 ? configured : offers`,
+ * so a SINGLE matching task suppressed the Offer fallback for that user
+ * entirely — a user who shopped at one task merchant and one offer merchant
+ * scored only the task.
+ *
+ * The overlay resolves each merchant independently: a stored task prices its
+ * own merchant, and every other merchant keeps pricing from the live Offer
+ * catalogue. Two consequences, both deliberate:
+ *
+ *   - New offers still auto-join a running quest, which is the behaviour the
+ *     campaign is operated on today. A per-quest price book (issue #1300's
+ *     `questEconomicsPriceBook`) would have frozen the merchant set instead.
+ *   - A task price becomes an admin-editable override of one merchant rather
+ *     than an all-or-nothing switch over the whole catalogue.
+ *
+ * SAFETY CONTRACT — pinned by quest-merchant-bonus-overlay.spec.ts:
+ *   - With zero stored tasks this is byte-identical to the previous rule, which
+ *     is the state of the live campaign.
+ *   - With tasks seeded at their offers' prices it is still identical, which is
+ *     what makes seeding a running quest a no-op.
+ * It differs only for a quest that already had PARTIAL task coverage, where a
+ * mixed basket now scores higher. Count those before shipping.
+ */
+
+/** A merchant's live Offer price. Narrowed to what pricing needs. */
+export type OfferPrice = {
+  merchant_id: number;
+  extra_point: number;
+};
+
+/**
+ * Mirrors the task predicate the previous rule used, minus its per-user filter.
+ *
+ * Exported so the divergence audit measures coverage with the SAME predicate
+ * production prices with. A private copy there would let the audit report a
+ * quest as safe that the scorer treats as covered, or the reverse.
+ */
+export function isPricedBrandTask(task: Record<string, unknown>): boolean {
+  return (
+    task.enabled !== false &&
+    (task.task_type === undefined || task.task_type === 'brand_purchase') &&
+    Number(task.points ?? task.extra_point) > 1
+  );
+}
+
+/**
+ * Highest price wins per merchant, matching the `Math.max` fold the previous
+ * rule applied after collecting candidates.
+ */
+function taskPricesByMerchant(
+  tasks: readonly Record<string, unknown>[],
+): Map<number, number> {
+  const byMerchant = new Map<number, number>();
+  for (const task of tasks) {
+    if (!isPricedBrandTask(task)) continue;
+    const merchantId = Number(task.merchant_id);
+    const points = Number(task.points ?? task.extra_point);
+    if (!Number.isFinite(merchantId) || !Number.isFinite(points)) continue;
+    byMerchant.set(
+      merchantId,
+      Math.max(byMerchant.get(merchantId) ?? 0, points),
+    );
+  }
+  return byMerchant;
+}
+
+function offerPricesByMerchant(
+  offers: readonly OfferPrice[],
+): Map<number, number> {
+  const byMerchant = new Map<number, number>();
+  for (const offer of offers) {
+    const merchantId = Number(offer.merchant_id);
+    const points = Number(offer.extra_point);
+    // `> 1` matches the `extra_point: { $gt: 1 }` filter every caller queries with.
+    if (
+      !Number.isFinite(merchantId) ||
+      !Number.isFinite(points) ||
+      points <= 1
+    ) {
+      continue;
+    }
+    byMerchant.set(
+      merchantId,
+      Math.max(byMerchant.get(merchantId) ?? 0, points),
+    );
+  }
+  return byMerchant;
+}
+
+/**
+ * Total bonus points for the merchants a user converted at.
+ *
+ * `offers` must already be the qualifying, active Offer set — this function
+ * does not know how to filter by status, only by price.
+ */
+export function resolveMerchantBonusPoints(
+  tasks: readonly Record<string, unknown>[],
+  offers: readonly OfferPrice[],
+  userMerchantIds: readonly number[],
+): number {
+  if (userMerchantIds.length === 0) return 0;
+
+  const taskPrices = taskPricesByMerchant(tasks);
+  const offerPrices = offerPricesByMerchant(offers);
+
+  let total = 0;
+  // A merchant repeated by the caller must be priced once, so fold to a set first.
+  for (const merchantId of new Set(userMerchantIds.map(Number))) {
+    const price = taskPrices.get(merchantId) ?? offerPrices.get(merchantId);
+    if (price !== undefined && price > 0) {
+      total += price;
+    }
+  }
+  return total;
+}
+
+/**
+ * The catalogue form of the overlay, for callers that need the priced merchant
+ * LIST rather than one user's total — `getQuestExtraPointTasksForRange`
+ * (point.service.ts) returns exactly this into the legacy leaderboard
+ * aggregation.
+ *
+ * A stored task shadows its own merchant's offer; every other qualifying offer
+ * survives. Both inputs must already be filtered and ordered by the caller,
+ * and order is preserved: the caller's list is `sort_order`-ordered, and the
+ * two no-op cases hold by shape as well as by content:
+ *
+ *   - no tasks              -> `offerPrices`, in its original order
+ *   - tasks covering every offer merchant -> `taskPrices`, unchanged
+ *
+ * A merchant offered but not covered by a task is the deliberate divergence:
+ * it now joins the catalogue where the old all-or-nothing rule suppressed it.
+ *
+ * EACH MERCHANT APPEARS ONCE, at its highest price. The consumer sums this
+ * list entry by entry — `getQuestRankListOfPoint` builds
+ * `$sum: catalogue.map(o => $cond[$in[o.merchant_id, unique_merchants], ...])`
+ * — and its own comment says the bonus is awarded once, so a merchant listed
+ * twice double-pays. Two qualifying offers for one brand is enough to trigger
+ * it. Every other pricing path here already folds max-per-merchant; this one
+ * did not.
+ */
+export function mergeMerchantPriceCatalogue(
+  taskPrices: readonly OfferPrice[],
+  offerPrices: readonly OfferPrice[],
+): OfferPrice[] {
+  const covered = new Set(taskPrices.map((task) => Number(task.merchant_id)));
+  const candidates = [
+    ...taskPrices,
+    ...offerPrices.filter((offer) => !covered.has(Number(offer.merchant_id))),
+  ];
+
+  // A Map keeps the position of the first insertion when a key is re-set, so
+  // first appearance fixes the slot and the highest price fills it.
+  const byMerchant = new Map<number, OfferPrice>();
+  for (const entry of candidates) {
+    const merchantId = Number(entry.merchant_id);
+    const incumbent = byMerchant.get(merchantId);
+    if (
+      !incumbent ||
+      Number(entry.extra_point) > Number(incumbent.extra_point)
+    ) {
+      byMerchant.set(merchantId, entry);
+    }
+  }
+  return [...byMerchant.values()];
+}

@@ -1,0 +1,166 @@
+name: Pre-deploy verify
+
+# Post-push verification for the promote chain (knowledge/delivery/deploy-lanes.md).
+# Deploys are triggered by Railway's GitHub integration on branch push, NOT by this
+# workflow — this runs ALONGSIDE the Railway deploy, waits for it to go live, then
+# runs the existing read-only acceptance smoke (scripts/railway-acceptance.sh).
+#
+#   push -> preview     : wait until staging's /offer/deployment-proof reports THIS
+#                         commit, then smoke the *-staging hosts. Green = safe to
+#                         promote preview -> production.
+#   push -> production  : deployment-proof is dev/staging-only by design
+#                         (apps/api/src/offer/deployment-proof.ts returns 503 for
+#                         production), so the prod lane waits on /health, lets the
+#                         deploy settle, then smokes the canonical hosts
+#                         (api/app/admin.gogocash.co). *-beta are aliases on the
+#                         same Railway services after cutover. This is a
+#                         POST-deploy health check: Railway keeps the old build
+#                         serving if the new one is unhealthy, so read a pass as
+#                         "environment is healthy", not "exact commit is live".
+#
+# No secrets: every probe is an unauthenticated GET. Advisory — it surfaces red but
+# cannot block the human `git push` that drives the promote.
+
+on:
+  push:
+    branches:
+      - preview
+      - production
+
+concurrency:
+  group: pre-deploy-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify deploy is healthy
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Detect whether this push redeploys the API
+        id: filter
+        uses: dorny/paths-filter@v4
+        with:
+          # Mirror apps/api/railway.json watchPatterns — only these paths make Railway
+          # rebuild the API, so only then does its deployment proof advance to this SHA.
+          filters: |
+            api:
+              - 'apps/api/**'
+              - 'package.json'
+              - 'package-lock.json'
+
+      - name: Resolve target environment
+        id: env
+        env:
+          # Routed through env (not inlined in the script) per the workflow-injection
+          # guidance; the push filter already constrains this to preview|production.
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [ "$REF_NAME" = "preview" ]; then
+            {
+              echo "lane=preview"
+              # Railway preview env pairs *-preview hosts (webExportEnvGuard).
+              # *-staging are Cloudflare aliases on the same services.
+              echo "api_url=https://api-preview.gogocash.co"
+              echo "admin_url=https://admin-preview.gogocash.co"
+              echo "app_web_url=https://preview.gogocash.co"
+              # Canonical prod API (builds inline this). api-beta is only an alias.
+              echo "foreign_api_hosts=api.gogocash.co"
+              echo "proof=1"
+            } >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo "lane=production"
+              echo "api_url=https://api.gogocash.co"
+              echo "admin_url=https://admin.gogocash.co"
+              echo "app_web_url=https://app.gogocash.co"
+              echo "foreign_api_hosts=api-staging.gogocash.co"
+              echo "proof=0"
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Wait for the deployed build to match this commit (staging, API redeployed)
+        if: steps.env.outputs.proof == '1' && steps.filter.outputs.api == 'true'
+        env:
+          API_URL: ${{ steps.env.outputs.api_url }}
+          EXPECTED_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          echo "Waiting for $API_URL/offer/deployment-proof to report $EXPECTED_SHA ..."
+          for i in $(seq 1 60); do
+            body="$(curl -fsS --max-time 15 "$API_URL/offer/deployment-proof" 2>/dev/null || true)"
+            revision="$(printf '%s' "$body" | grep -oE '[0-9a-f]{40}' | head -1 || true)"
+            if [ "$revision" = "$EXPECTED_SHA" ]; then
+              echo "deployment-proof matches $EXPECTED_SHA after ${i} tries."
+              exit 0
+            fi
+            echo "  try ${i}/60: live revision='${revision:-none}' — sleeping 15s"
+            sleep 15
+          done
+          echo "::error::Staging never reported commit ${EXPECTED_SHA} within ~15m"
+          exit 1
+
+      - name: Wait for staging /health (staging, API not in this push)
+        if: steps.env.outputs.proof == '1' && steps.filter.outputs.api != 'true'
+        env:
+          API_URL: ${{ steps.env.outputs.api_url }}
+        run: |
+          set -euo pipefail
+          # This push doesn't touch apps/api or root deps, so Railway won't redeploy the
+          # API and deployment-proof stays at the previous SHA. Don't wait ~15m for a
+          # match that will never come — just confirm staging is healthy, then let the
+          # acceptance smoke validate the frontend that actually deployed.
+          echo "API not in this push; confirming $API_URL/health instead of a SHA match."
+          for i in $(seq 1 40); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$API_URL/health" || echo 000)"
+            if [ "$code" = "200" ]; then echo "health 200 after ${i} tries."; exit 0; fi
+            echo "  try ${i}/40: /health=${code} — sleeping 15s"
+            sleep 15
+          done
+          echo "::error::$API_URL/health never returned 200 within ~10m"
+          exit 1
+
+      - name: Wait for /health (production lane)
+        if: steps.env.outputs.proof == '0'
+        env:
+          API_URL: ${{ steps.env.outputs.api_url }}
+        run: |
+          set -euo pipefail
+          # Railway builds + swaps the new container asynchronously after this push, and
+          # the OLD build keeps serving 200 the whole time. /health carries no build SHA
+          # (deployment-proof rejects production by design), so we cannot PROVE the new
+          # build is live. Wait out a grace window first so we are far less likely to
+          # smoke the old, already-healthy build. Best-effort — the exact-commit fix is
+          # to extend /offer/deployment-proof to production, or poll the Railway API.
+          GRACE="${DEPLOY_GRACE_SECONDS:-120}"
+          echo "Grace ${GRACE}s for the new production build to start rolling ..."
+          sleep "$GRACE"
+          echo "Waiting for $API_URL/health = 200 ..."
+          for i in $(seq 1 60); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$API_URL/health" || echo 000)"
+            if [ "$code" = "200" ]; then
+              echo "health 200 after ${i} tries; settle 30s."
+              sleep 30
+              exit 0
+            fi
+            echo "  try ${i}/60: /health=${code} — sleeping 15s"
+            sleep 15
+          done
+          echo "::error::$API_URL/health never returned 200 within ~15m"
+          exit 1
+
+      - name: Acceptance smoke (read-only)
+        env:
+          API_URL: ${{ steps.env.outputs.api_url }}
+          ADMIN_URL: ${{ steps.env.outputs.admin_url }}
+          APP_WEB_URL: ${{ steps.env.outputs.app_web_url }}
+          # Per railway-acceptance.sh: the API host that belongs to the OTHER
+          # environment, so the cross-env build-reuse guard (#646) can fail closed.
+          FOREIGN_API_HOSTS: ${{ steps.env.outputs.foreign_api_hosts }}
+        run: bash scripts/railway-acceptance.sh

@@ -1,0 +1,147 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { getModelToken, getConnectionToken } from '@nestjs/mongoose';
+import { NotFoundException } from '@nestjs/common';
+import { WalletsService } from './wallets.service';
+import { User } from 'src/user/schemas/user.schema';
+import { Conversion } from 'src/withdraw/schemas/conversion.schema';
+import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { WalletAdjustment } from './schemas/wallet-adjustment.schema';
+import { AdminActivityService } from '../activity/admin-activity.service';
+import { WithdrawService } from 'src/withdraw/withdraw.service';
+import { Types } from 'mongoose';
+
+describe('WalletsService', () => {
+  let service: WalletsService;
+  let userModel: any;
+  let conversionModel: any;
+  let withdrawModel: any;
+  let walletAdjustmentModel: any;
+  let adminActivity: any;
+  let withdrawService: any;
+  let connection: any;
+
+  beforeEach(async () => {
+    userModel = {
+      find: jest.fn().mockReturnThis(),
+      findById: jest.fn().mockReturnThis(),
+      findByIdAndUpdate: jest.fn().mockReturnThis(),
+      findOneAndUpdate: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      sort: jest.fn().mockReturnThis(),
+      skip: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue(null),
+      countDocuments: jest.fn().mockReturnThis(),
+    };
+
+    conversionModel = {
+      find: jest.fn().mockReturnThis(),
+      sort: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue([]),
+    };
+
+    withdrawModel = {
+      find: jest.fn().mockReturnThis(),
+      sort: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue([]),
+    };
+
+    walletAdjustmentModel = {
+      find: jest.fn().mockReturnThis(),
+      findOne: jest.fn().mockReturnThis(),
+      create: jest
+        .fn()
+        .mockResolvedValue([
+          { _id: new Types.ObjectId(), toObject: () => ({ type: 'credit' }) },
+        ]),
+      sort: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockReturnThis(),
+      exec: jest.fn().mockResolvedValue([]),
+      session: jest.fn().mockReturnThis(),
+    };
+
+    adminActivity = {
+      append: jest.fn().mockResolvedValue(undefined),
+      appendRequired: jest.fn().mockResolvedValue(undefined),
+    };
+
+    withdrawService = {
+      checkWithdraw: jest
+        .fn()
+        .mockResolvedValue({ netAmount: 100, netAmountTHB: 3500 }),
+    };
+
+    connection = {
+      startSession: jest.fn().mockResolvedValue({
+        withTransaction: jest.fn().mockImplementation((cb) => cb()),
+        endSession: jest.fn().mockResolvedValue(undefined),
+      }),
+    };
+
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        WalletsService,
+        { provide: getModelToken(User.name), useValue: userModel },
+        { provide: getModelToken(Conversion.name), useValue: conversionModel },
+        { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
+        {
+          provide: getModelToken(WalletAdjustment.name),
+          useValue: walletAdjustmentModel,
+        },
+        { provide: AdminActivityService, useValue: adminActivity },
+        { provide: WithdrawService, useValue: withdrawService },
+        { provide: getConnectionToken(), useValue: connection },
+      ],
+    }).compile();
+
+    service = module.get<WalletsService>(WalletsService);
+  });
+
+  it('freezes user wallet and logs activity', async () => {
+    const validId = new Types.ObjectId().toHexString();
+    userModel.exec.mockResolvedValue({ _id: validId, wallet_frozen: true });
+
+    const result = await service.freeze(validId, {
+      id: 'admin1',
+      label: 'Admin',
+    });
+    expect(result.wallet_frozen).toBe(true);
+    expect(adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'wallet.frozen',
+        entity_id: validId,
+      }),
+    );
+  });
+
+  it('unfreezes user wallet and logs activity', async () => {
+    const validId = new Types.ObjectId().toHexString();
+    userModel.exec.mockResolvedValue({ _id: validId, wallet_frozen: false });
+
+    const result = await service.unfreeze(validId, {
+      id: 'admin1',
+      label: 'Admin',
+    });
+    expect(result.wallet_frozen).toBe(false);
+    expect(adminActivity.append).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'wallet.unfrozen',
+        entity_id: validId,
+      }),
+    );
+  });
+
+  it('throws NotFoundException on freeze when user is missing', async () => {
+    const validId = new Types.ObjectId().toHexString();
+    userModel.exec.mockResolvedValue(null);
+
+    await expect(
+      service.freeze(validId, { id: 'admin1', label: 'Admin' }),
+    ).rejects.toThrow(NotFoundException);
+  });
+});

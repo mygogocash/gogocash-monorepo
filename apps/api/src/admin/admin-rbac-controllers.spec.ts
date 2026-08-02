@@ -15,6 +15,8 @@ import { AdminController } from './admin.controller';
 import { PointController } from 'src/point/point.controller';
 import { OfferController } from 'src/offer/offer.controller';
 import { BrandController } from 'src/brand/brand.controller';
+import { PolicyController } from 'src/policy/policy.controller';
+import { AdminNotificationController } from './notifications/admin-notification.controller';
 import { AuthAdminGuard } from './jwt-auth-admin.guard';
 
 const GUARDS = '__guards__';
@@ -85,7 +87,10 @@ describe('Admin money/sensitive controllers enforce roles', () => {
     expect(rolesOnClass(SubscriptionsController)).toContain('superadmin');
     expect(rolesOnClass(MembershipController)).toContain('superadmin');
     expect(rolesOnClass(DiscoverController)).toContain('support');
-    expect(rolesOnClass(SearchController)).toContain('support');
+    // SearchController deliberately has NO class-level tier since #279 —
+    // reads are viewer-open, writes are support-gated per route
+    // (pinned in search/search.controller.spec.ts).
+    expect(rolesOnClass(SearchController)).toEqual([]);
     expect(rolesOnClass(CommissionManagementController)).toContain('support');
   });
 });
@@ -174,6 +179,33 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     }
   });
 
+  it('affiliate integration routes preserve their stricter money-path tiers', () => {
+    for (const method of [
+      'listIntegrationCandidates',
+      'attachIntegration',
+      'updateIntegration',
+      'syncIntegration',
+      'upsertRoute',
+    ]) {
+      expect(methodGuards(BrandController, method)).toEqual(
+        expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+      );
+      expect(rolesOnMethod(BrandController, method)).toContain('superadmin');
+    }
+    expect(rolesOnMethod(BrandController, 'stageProductImport')).toContain(
+      'support',
+    );
+    expect(rolesOnMethod(BrandController, 'reviewProductImport')).toContain(
+      'approver',
+    );
+  });
+
+  it('policy category create requires support+ (mutation; a viewer must not mint categories)', () => {
+    expect(rolesOnMethod(AdminController, 'createCategory')).toContain(
+      'support',
+    );
+  });
+
   it('update banner home requires support+ to align with admin banner:manage', () => {
     expect(rolesOnMethod(AdminController, 'updateBannerHome')).toContain(
       'support',
@@ -181,6 +213,15 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     expect(rolesOnMethod(AdminController, 'updateBannerHome')).not.toContain(
       'superadmin',
     );
+  });
+
+  it('update specific page banner requires support+ to align with admin banner:manage', () => {
+    expect(
+      rolesOnMethod(AdminController, 'updateSpecificPageBanner'),
+    ).toContain('support');
+    expect(
+      rolesOnMethod(AdminController, 'updateSpecificPageBanner'),
+    ).not.toContain('superadmin');
   });
 
   it('create offer requires approver+ to align with admin brands:manage', () => {
@@ -201,4 +242,55 @@ describe('Admin Phase-2 RBAC gap closures', () => {
       rolesOnMethod(CommissionManagementController, 'updateDeeplink'),
     ).toContain('approver');
   });
+
+  it('#377: policy authoring routes attach RolesGuard and require support+', () => {
+    // upsert and aggregate previously attached only AuthAdminGuard —
+    // without RolesGuard they fail open to ANY authenticated admin,
+    // including viewer, contradicting the viewer=read-only contract.
+    for (const method of ['upsert', 'aggregate']) {
+      expect(methodGuards(PolicyController, method)).toEqual(
+        expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+      );
+      expect(rolesOnMethod(PolicyController, method)).toContain('support');
+    }
+  });
+});
+
+/**
+ * The notification bell splits its tiers, so it gets its own block rather than
+ * joining the uniform-tier lists above.
+ *
+ * Reads are `viewer`: they surface only ids, offer names and amounts a viewer can
+ * already see on /withdraw and /brands. Writes are `support`, because read state
+ * is SHARED across admins — marking an item read clears it from every operator's
+ * queue, which is a team-visible mutation, not a personal preference.
+ *
+ * The frontend cannot enforce this split: apps/admin/src/lib/rbac/roles.ts
+ * collapses API `support` AND `approver` into one frontend `viewer`, so the UI
+ * cannot distinguish them. The API is the only enforcement point.
+ */
+describe('Admin notification inbox role split', () => {
+  it('attaches both admin guards at the class level', () => {
+    expect(classGuards(AdminNotificationController)).toEqual(
+      expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+    );
+  });
+
+  it.each([['list'], ['unreadCount']])(
+    'read route %s is viewer-readable',
+    (method) => {
+      expect(rolesOnMethod(AdminNotificationController, method)).toContain(
+        'viewer',
+      );
+    },
+  );
+
+  it.each([['markRead'], ['markAllRead']])(
+    'write route %s requires support+, so a viewer cannot clear the team queue',
+    (method) => {
+      const roles = rolesOnMethod(AdminNotificationController, method);
+      expect(roles).toContain('support');
+      expect(roles).not.toContain('viewer');
+    },
+  );
 });

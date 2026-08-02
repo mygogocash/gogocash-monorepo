@@ -1,6 +1,9 @@
 import { lightColors } from "@mobile/theme/colorPalettes";
-
-const isNativeRuntime = process.env.EXPO_OS === "ios" || process.env.EXPO_OS === "android";
+import {
+  getUiFontFamily,
+  LATIN_UI_FONT_FAMILY,
+  THAI_UI_FONT_FAMILY,
+} from "@mobile/theme/uiFontFamily";
 
 /** @deprecated Prefer `useThemeColors()` for theme-aware UI. Static light palette for legacy imports. */
 export const colors = lightColors;
@@ -16,13 +19,17 @@ export const radii = {
 export const spacing = {
   xs: 6,
   sm: 10,
-  homeStackGap: 16,
+  homeStackGap: 24,
   md: 16,
   lg: 24,
   xl: 32,
 } as const;
 
-export const typography = {
+/**
+ * Static scale tokens stay `as const` so RN `fontWeight` literals stay narrow.
+ * `family` is a getter — LocaleProvider syncs Anuphan vs DM Sans via uiFontFamily.
+ */
+const typographyScale = {
   action: 15,
   actionLineHeight: 20,
   actionWeight: "700",
@@ -32,8 +39,9 @@ export const typography = {
   caption: 12,
   captionLineHeight: 16,
   captionWeight: "400",
-  family: isNativeRuntime ? "DM Sans" : '"DM Sans", Anuphan, system-ui, sans-serif',
-  thaiFamily: isNativeRuntime ? "Anuphan" : 'Anuphan, "DM Sans", system-ui, sans-serif',
+  thaiFamily: THAI_UI_FONT_FAMILY,
+  /** Stable Latin stack for tests / explicit Latin-only surfaces. */
+  latinFamily: LATIN_UI_FONT_FAMILY,
   headline: 28,
   iconStrokeWidth: 1.75,
   label: 14,
@@ -50,6 +58,13 @@ export const typography = {
   titleLineHeight: 28,
   titleWeight: "600",
 } as const;
+
+export const typography = {
+  ...typographyScale,
+  get family(): string {
+    return getUiFontFamily();
+  },
+};
 
 export const shadows = {
   bottomNavCss: "0 -8px 30px rgba(16, 34, 23, 0.14)",

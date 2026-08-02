@@ -1,12 +1,18 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Animated, Pressable, ScrollView, Text, View } from "react-native";
 import type { LiveCompactBrandCard } from "@mobile/account/brandCatalogResource";
-import { resolveSearchSuggestionItem } from "@mobile/account/searchSuggestionResource";
+import {
+  rankPopularLiveBrandTerms,
+  resolveSearchSuggestionItem,
+} from "@mobile/account/searchSuggestionResource";
+import { useFeaturedSearchTerms } from "@mobile/account/useFeaturedSearch";
 import { useOfferSearch } from "@mobile/account/useOfferSearch";
+import { trackSearchResultClicked, trackSearchSubmit } from "@mobile/analytics/events";
 import { webHomeSearchPopularPanel } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
   clearSearchHistory,
+  normalizeSearchQuery,
   readSearchHistory,
   removeSearchHistoryItem,
 } from "@mobile/search/searchHistory";
@@ -18,8 +24,13 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { HomeSearchIntro } from "./HomeSearchIntro";
 import { HomeSearchResultRow } from "./HomeSearchResultRow";
 import { useHomeScreenStyles } from "./homeScreenHooks";
+import { resolveSearchPopoverFrame, type SearchAnchorFrame } from "./searchPopoverFrame";
 
 export function HomeSearchPopularPopover({
+  // REQUIRED on purpose: without the measured anchor the popover falls back to
+  // a centered panel instead of hugging the search input, so every caller must
+  // wire the frame reported by DesktopHeaderSearch.
+  anchor,
   horizontalPadding,
   liveCards = [],
   onClose,
@@ -27,8 +38,10 @@ export function HomeSearchPopularPopover({
   onSelectRecent,
   query,
   top,
+  viewportWidth,
   visible,
 }: {
+  anchor: SearchAnchorFrame | null;
   horizontalPadding: number;
   liveCards?: readonly LiveCompactBrandCard[];
   onClose: () => void;
@@ -36,6 +49,7 @@ export function HomeSearchPopularPopover({
   onSelectRecent: (term: string) => void;
   query: string;
   top: number;
+  viewportWidth: number;
   visible: boolean;
 }) {
   const styles = useHomeScreenStyles();
@@ -43,15 +57,22 @@ export function HomeSearchPopularPopover({
   const { colors } = useTheme();
   const { matches: searchMatches, status: searchStatus } = useOfferSearch(query);
   const fallbackTint = pickThemed(colors, colors.fieldMuted, colors.field);
+  const liveFallbackTerms = useMemo(() => rankPopularLiveBrandTerms(liveCards), [liveCards]);
+  const popularTerms = useFeaturedSearchTerms(liveFallbackTerms);
   const popularItems = useMemo(
-    () =>
-      webHomeSearchPopularPanel.items.map((item) =>
-        resolveSearchSuggestionItem(item.brand, liveCards, fallbackTint),
-      ),
-    [fallbackTint, liveCards],
+    () => popularTerms.map((term) => resolveSearchSuggestionItem(term, liveCards, fallbackTint)),
+    [fallbackTint, liveCards, popularTerms],
   );
-  const hasSearchQuery = query.trim().length > 0;
+  const popoverFrame = resolveSearchPopoverFrame({
+    anchor,
+    fallbackHorizontalPadding: horizontalPadding,
+    fallbackTop: top,
+    viewportWidth,
+  });
+  const trimmedQuery = normalizeSearchQuery(query);
+  const hasSearchQuery = trimmedQuery.length > 0;
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
+  const searchSubmitTrackedKeyRef = useRef<string | null>(null);
   const popoverOpacity = useMemo(() => new Animated.Value(0), []);
   const popoverTranslateY = useMemo(() => new Animated.Value(-8), []);
 
@@ -71,6 +92,30 @@ export function HomeSearchPopularPopover({
       active = false;
     };
   }, [visible]);
+
+  // Desktop search_submit after results resolve — bounded metadata only.
+  useEffect(() => {
+    if (!visible || !hasSearchQuery || searchStatus === "loading") {
+      return;
+    }
+    const key = `${trimmedQuery}|${searchStatus}|${searchMatches.length}`;
+    if (searchSubmitTrackedKeyRef.current === key) {
+      return;
+    }
+    searchSubmitTrackedKeyRef.current = key;
+    trackSearchSubmit(null, {
+      source: "desktop_header",
+      resultCount: searchMatches.length,
+      hasResults: searchMatches.length > 0,
+      queryLength: trimmedQuery.length,
+    });
+  }, [
+    hasSearchQuery,
+    searchMatches.length,
+    searchStatus,
+    trimmedQuery,
+    visible,
+  ]);
 
   const handleClearHistory = useCallback(async () => {
     await clearSearchHistory();
@@ -131,11 +176,11 @@ export function HomeSearchPopularPopover({
         style={[
           styles.searchPopoverPosition,
           {
-            left: horizontalPadding,
+            left: popoverFrame.left,
             opacity: popoverOpacity,
-            right: horizontalPadding,
-            top,
+            top: popoverFrame.top,
             transform: [{ translateY: popoverTranslateY }],
+            width: popoverFrame.width,
           },
         ]}
       >
@@ -172,6 +217,14 @@ export function HomeSearchPopularPopover({
                         <HomeSearchResultRow
                           item={item}
                           key={item.id ?? `${item.brand}-${index}`}
+                          onPress={() => {
+                            trackSearchResultClicked(null, {
+                              resultId: item.id ?? item.brand,
+                              position: index,
+                              queryLength: trimmedQuery.length,
+                              resultType: "brand",
+                            });
+                          }}
                           variant="compact"
                         />
                       ))}

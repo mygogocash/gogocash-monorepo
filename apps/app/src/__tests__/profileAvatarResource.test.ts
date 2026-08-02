@@ -37,9 +37,20 @@ describe("uploadProfileAvatar", () => {
     vi.mocked(getSharedMobileApiClient).mockResolvedValue({ postFormData } as never);
 
     const blob = new Blob(["x"], { type: "image/jpeg" });
-    const avatarUrl = await uploadProfileAvatar("https://api.dev.gogocash.co", blob, "avatar.jpg");
+    const avatarUrl = await uploadProfileAvatar(
+      "https://api.dev.gogocash.co",
+      blob,
+      "avatar.jpg",
+      { accessToken: "token", accountId: null },
+    );
 
-    expect(postFormData).toHaveBeenCalledWith("/user/profile/avatar", expect.any(FormData));
+    expect(postFormData).toHaveBeenCalledWith(
+      "/user/profile/avatar",
+      expect.any(FormData),
+      {
+        expectedSessionIdentity: { accessToken: "token", accountId: null },
+      },
+    );
     expect(avatarUrl).toBe("local-media:avatar.jpg");
   });
 
@@ -47,7 +58,12 @@ describe("uploadProfileAvatar", () => {
     await getSharedSessionStore(async () => null);
 
     await expect(
-      uploadProfileAvatar("https://api.dev.gogocash.co", new Blob(), "avatar.jpg"),
+      uploadProfileAvatar(
+        "https://api.dev.gogocash.co",
+        new Blob(),
+        "avatar.jpg",
+        { accessToken: "token", accountId: null },
+      ),
     ).rejects.toThrow("No mobile session store is available.");
   });
 
@@ -58,7 +74,12 @@ describe("uploadProfileAvatar", () => {
     } as never);
 
     await expect(
-      uploadProfileAvatar("https://api.dev.gogocash.co", new Blob(), "avatar.jpg"),
+      uploadProfileAvatar(
+        "https://api.dev.gogocash.co",
+        new Blob(),
+        "avatar.jpg",
+        { accessToken: "token", accountId: null },
+      ),
     ).rejects.toThrow("Avatar upload did not return a URL.");
   });
 });

@@ -9,14 +9,34 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { JwtModule, JwtService } from '@nestjs/jwt';
 import { Point } from 'src/point/entities/point.entity';
 import { PointSchema } from 'src/point/schemas/point.schema';
-import { UserMyCashback, UserMyCashbackSchema } from 'src/user/schemas/user-my-cashback.schema';
+import {
+  UserMyCashback,
+  UserMyCashbackSchema,
+} from 'src/user/schemas/user-my-cashback.schema';
 import { EmailModule } from 'src/email/email.module';
 import { OtpService } from './otp.service';
 import { UserOtp, UserOtpSchema } from 'src/user/schemas/user-otp.schema';
 import { SiweNonce, SiweNonceSchema } from './schemas/siwe-nonce.schema';
+import {
+  TelegramAuthReplay,
+  TelegramAuthReplaySchema,
+} from './schemas/telegram-auth-replay.schema';
+import {
+  MobileAuthHandoff,
+  MobileAuthHandoffSchema,
+} from './schemas/mobile-auth-handoff.schema';
 import { RateLimitGuard } from './rate-limit.guard';
-import { EmailOtpVerification, EmailOtpVerificationSchema } from './schemas/email-otp.schema';
+import {
+  EmailOtpVerification,
+  EmailOtpVerificationSchema,
+} from './schemas/email-otp.schema';
 import { AnalyticsModule } from 'src/analytics/analytics.module';
+import { PdpaModule } from 'src/pdpa/pdpa.module';
+import { CrossmintAuthGuard } from './jwt-auth.guard';
+import { FirebaseAuthGuard } from './firebase-auth.guard';
+import { NotificationModule } from 'src/notification/notification.module';
+import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
+import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
 
 @Module({
   imports: [
@@ -27,6 +47,13 @@ import { AnalyticsModule } from 'src/analytics/analytics.module';
     }),
     EmailModule, // Provides EmailService (Resend) — used by both OTP subsystems
     AnalyticsModule, // Provides AnalyticsService
+    PdpaModule, // PdpaConsentService for ACCOUNT_LINK after login/register
+    // AuthController injects NotificationService for the security.new_sign_in
+    // alert. Asserted by notification.module.spec so a dropped import cannot
+    // silently disable sign-in alerts.
+    NotificationModule,
+    QuestTaskEngineModule,
+    LegalDocumentModule,
     UserModule,
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
@@ -34,11 +61,13 @@ import { AnalyticsModule } from 'src/analytics/analytics.module';
       { name: UserMyCashback.name, schema: UserMyCashbackSchema },
       { name: UserOtp.name, schema: UserOtpSchema },
       { name: SiweNonce.name, schema: SiweNonceSchema },
+      // Single-use ledger for verified Telegram callbacks (#620B).
+      { name: TelegramAuthReplay.name, schema: TelegramAuthReplaySchema },
+      { name: MobileAuthHandoff.name, schema: MobileAuthHandoffSchema },
       { name: EmailOtpVerification.name, schema: EmailOtpVerificationSchema }, // email-OTP subsystem
     ]),
     JwtModule.register({
-      // Backend-issued tokens; Crossmint verification is a separate process.
-      secret: process.env.CROSSMINT_SECRET,
+      secret: process.env.JWT_SECRET,
       signOptions: { expiresIn: '60m' },
     }),
     // Email is sent via Resend through EmailService (see EmailModule). The old
@@ -46,6 +75,13 @@ import { AnalyticsModule } from 'src/analytics/analytics.module';
     // transport — both OTP flows now go through one provider + verified domain.
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtService, OtpService, RateLimitGuard],
+  providers: [
+    AuthService,
+    JwtService,
+    OtpService,
+    RateLimitGuard,
+    CrossmintAuthGuard,
+    FirebaseAuthGuard,
+  ],
 })
 export class AuthModule {}

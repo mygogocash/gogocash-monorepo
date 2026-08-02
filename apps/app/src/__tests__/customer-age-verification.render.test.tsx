@@ -21,9 +21,11 @@ describe("isOver20 (exported validator)", () => {
     expect(isOver20("not-a-date")).toBe(false);
   });
 
-  it("distinguishes under-20 from over-20 against a fixed 'now'", () => {
+  it("distinguishes under-20 from age >= 20 against a fixed 'now'", () => {
     const now = new Date("2026-01-01T00:00:00Z");
     expect(isOver20("01-01-2010", now)).toBe(false); // ~16
+    expect(isOver20("01-01-2006", now)).toBe(true); // exactly 20
+    expect(isOver20("02-01-2006", now)).toBe(false); // day before 20th birthday
     expect(isOver20("01-01-1990", now)).toBe(true); // ~36
   });
 });
@@ -35,13 +37,13 @@ describe("CustomerAgeVerificationScreen (render)", () => {
     expect(screen.getAllByText("Age verification").length).toBeGreaterThan(0);
     expect(
       screen.getByText(
-        "To meet PDPA requirements and unlock the full service, enter your birth date below. You must be over 20 years old to continue.",
+        "To meet PDPA requirements and unlock the full service, enter your birth date below. You must be at least 20 years old to continue.",
       ),
     ).toBeTruthy();
     expect(screen.getByText("Verify")).toBeTruthy();
     expect(
       screen.getByText(
-        "Use your real birth date. Access is available only for users over 20 years old.",
+        "Use your real birth date. Access is available only for users who are at least 20 years old.",
       ),
     ).toBeTruthy();
   });

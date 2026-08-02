@@ -2,8 +2,7 @@ import { useRouter } from "expo-router";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, TextInput, View, type ViewStyle } from "react-native";
 
-import { trackSearchOpen, trackSearchSubmit } from "@mobile/analytics/events";
-import { useAnalytics } from "@mobile/analytics/useAnalytics";
+import { trackSearchOpen } from "@mobile/analytics/events";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { normalizeSearchQuery, recordSearchQuery } from "@mobile/search/searchHistory";
 import { webHomeSearchPlaceholder } from "@mobile/design/webDesignParity";
@@ -15,6 +14,7 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 
 import { webSearchInputFocusReset } from "@mobile/screens/home/homeAssets";
+import type { SearchAnchorFrame } from "@mobile/screens/home/searchPopoverFrame";
 
 const webSearchShellMotionStyle = {
   transitionDuration: motion.cssTransition.duration,
@@ -32,19 +32,23 @@ function getWebKeyboardShortcutLabel(): string {
 
 export function DesktopHeaderSearch({
   onSearchFocus,
+  onSearchFrameChange,
   onSearchQueryChange,
   searchQuery,
+  viewportWidth,
 }: {
   onSearchFocus?: () => void;
+  onSearchFrameChange?: (frame: SearchAnchorFrame) => void;
   onSearchQueryChange?: (value: string) => void;
   searchQuery?: string;
+  viewportWidth?: number;
 } = {}) {
   const router = useRouter();
-  const analytics = useAnalytics();
   const tc = useCopy();
   const { colors } = useTheme();
   const styles = useThemedStyles(createDesktopHeaderSearchStyles);
   const inputRef = useRef<TextInput>(null);
+  const shellRef = useRef<View>(null);
   const pendingFocusSourceRef = useRef<string | null>(null);
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -79,22 +83,41 @@ export function DesktopHeaderSearch({
     setFocused(true);
     const source = pendingFocusSourceRef.current ?? "desktop_header";
     pendingFocusSourceRef.current = null;
-    trackSearchOpen(analytics, { source });
+    trackSearchOpen(null, { source });
     if (onSearchFocus) {
       onSearchFocus();
       return;
     }
     navigateToSearch(query);
-  }, [analytics, navigateToSearch, onSearchFocus, query]);
+  }, [navigateToSearch, onSearchFocus, query]);
 
   const handleSubmit = useCallback(() => {
     const normalizedQuery = normalizeSearchQuery(query);
-    trackSearchSubmit(analytics, { query: normalizedQuery, source: "desktop_header" });
+    // search_submit fires from HomeSearchPopularPopover after results resolve
+    // (bounded metadata only — never the raw query string).
     if (normalizedQuery) {
       void recordSearchQuery(normalizedQuery);
     }
     navigateToSearch(query);
-  }, [analytics, navigateToSearch, query]);
+  }, [navigateToSearch, query]);
+
+  // Window coordinates, because the home search popover renders on a
+  // viewport-absolute layer outside the header's coordinate space.
+  const reportSearchFrame = useCallback(() => {
+    if (!onSearchFrameChange) {
+      return;
+    }
+    shellRef.current?.measureInWindow((x, y, width, height) => {
+      onSearchFrameChange({ height, width, x, y });
+    });
+  }, [onSearchFrameChange]);
+
+  // onLayout only fires on size changes; a viewport resize can shift the
+  // centered header cap (changing x) without resizing the shell, so re-measure
+  // whenever the viewport width changes too.
+  useEffect(() => {
+    reportSearchFrame();
+  }, [reportSearchFrame, viewportWidth]);
 
   useEffect(() => {
     if (Platform.OS !== "web") {
@@ -119,8 +142,10 @@ export function DesktopHeaderSearch({
 
   return (
     <View
+      onLayout={reportSearchFrame}
       onPointerEnter={() => setHovered(true)}
       onPointerLeave={() => setHovered(false)}
+      ref={shellRef}
       style={StyleSheet.flatten([
         styles.shell,
         webSearchShellMotionStyle,

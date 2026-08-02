@@ -1,0 +1,335 @@
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+import {
+  readAndValidateGitleaksIgnore,
+  validateBaselineRegister,
+  validateGitleaksIgnore,
+} from "./gitleaks-baseline-validate.mjs";
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const ignorePath = resolve(repoRoot, ".gitleaksignore");
+const unsafeReportPath = resolve(repoRoot, ".gitleaks-baseline.json");
+const metadataPath = resolve(repoRoot, ".gitleaks-baseline-metadata.json");
+const configPath = resolve(repoRoot, ".gitleaks.toml");
+const temporaryRoots = [];
+
+function git(cwd, ...args) {
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    env: {
+      ...process.env,
+      GIT_AUTHOR_NAME: "Gitleaks Canary",
+      GIT_AUTHOR_EMAIL: "gitleaks-canary@test.invalid",
+      GIT_COMMITTER_NAME: "Gitleaks Canary",
+      GIT_COMMITTER_EMAIL: "gitleaks-canary@test.invalid",
+      GIT_CONFIG_GLOBAL: "/dev/null",
+      GIT_CONFIG_SYSTEM: "/dev/null",
+    },
+  });
+}
+
+test.after(() => {
+  for (const root of temporaryRoots) {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("baseline > committed ignore contains only exact immutable fingerprints", () => {
+  const summary = readAndValidateGitleaksIgnore(ignorePath);
+
+  assert.ok(summary.fingerprintCount > 0);
+  assert.equal(
+    existsSync(unsafeReportPath),
+    false,
+    "raw Gitleaks JSON reports duplicate contributor PII and must not be committed",
+  );
+});
+
+test("baseline > metadata is complete, value-free, and matches the ignore", () => {
+  const ignoredFingerprints = readFileSync(ignorePath, "utf8")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .sort();
+  const metadataText = readFileSync(metadataPath, "utf8");
+  const metadata = JSON.parse(metadataText);
+  const metadataFingerprints = metadata.fingerprints
+    .map((item) => item.fingerprint)
+    .sort();
+
+  assert.match(metadata.source_sha, /^[0-9a-f]{40}$/);
+  const sourceIsReachable = spawnSync(
+    "git",
+    ["merge-base", "--is-ancestor", metadata.source_sha, "HEAD"],
+    { cwd: repoRoot, encoding: "utf8" },
+  );
+  assert.equal(sourceIsReachable.status, 0);
+  assert.equal(
+    metadata.config_sha256,
+    createHash("sha256").update(readFileSync(configPath)).digest("hex"),
+  );
+  assert.equal(metadata.scanner.version, "8.30.1");
+  assert.ok(metadata.finding_count >= ignoredFingerprints.length);
+  assert.equal(metadata.fingerprint_count, ignoredFingerprints.length);
+  assert.deepEqual(metadataFingerprints, ignoredFingerprints);
+  assert.ok(
+    metadata.fingerprints.every((item) =>
+      ["rotate", "restrict", "revoke", "justified false positive"].includes(
+        item.disposition,
+      ),
+    ),
+  );
+  assert.doesNotMatch(metadataText, /"Secret"|"Match"|"Author"|"Email"/);
+});
+
+// WHY THESE EXIST: suppressing a historical fingerprint is containment, not
+// remediation. Before these checks, every rotate/restrict entry carried a
+// free-text status like "pending provider-side receipt" that nothing asserted
+// and nothing expired, so the register read identically whether or not a single
+// credential had actually been rotated. An unresolved actionable entry now has
+// to name a date, and a resolved one has to name a value-free receipt.
+const registerEntry = (overrides = {}) => ({
+  fingerprint: "0000000000000000000000000000000000000000:file.ts:gcp-api-key:1",
+  rule: "gcp-api-key",
+  historical_path: "file.ts",
+  owner: "Founder / Google Cloud console",
+  disposition: "restrict",
+  status: "pending",
+  due_by: "2099-01-01",
+  ...overrides,
+});
+const registerOf = (...entries) => ({
+  classified_at: "2026-07-28",
+  fingerprints: entries,
+});
+const TODAY = "2026-07-28";
+
+test("register > the committed register satisfies the disposition contract", () => {
+  const metadata = JSON.parse(readFileSync(metadataPath, "utf8"));
+  const summary = validateBaselineRegister(metadata, { today: TODAY });
+
+  assert.equal(summary.total, metadata.fingerprints.length);
+  assert.equal(
+    summary.actionableOpen + summary.actionableComplete + summary.falsePositives,
+    summary.total,
+    "every entry must be actionable-open, actionable-complete, or a false positive",
+  );
+  assert.match(metadata.classified_at, /^\d{4}-\d{2}-\d{2}$/);
+});
+
+test("register > an unresolved rotation must name a deadline", () => {
+  assert.throws(
+    () => validateBaselineRegister(registerOf(registerEntry({ due_by: undefined })), { today: TODAY }),
+    /due_by/,
+    "a pending rotate/restrict/revoke entry without a date can sit forever",
+  );
+  assert.throws(
+    () => validateBaselineRegister(registerOf(registerEntry({ due_by: "next week" })), { today: TODAY }),
+    /due_by/,
+  );
+});
+
+test("register > a deadline that has passed fails the gate", () => {
+  assert.throws(
+    () => validateBaselineRegister(registerOf(registerEntry({ due_by: "2026-07-27" })), { today: TODAY }),
+    /overdue/i,
+    "an expired deadline must break the gate, not be ignored",
+  );
+  // The boundary day itself is still inside the window.
+  assert.doesNotThrow(() =>
+    validateBaselineRegister(registerOf(registerEntry({ due_by: TODAY })), { today: TODAY }),
+  );
+});
+
+test("register > a completed rotation must carry a value-free receipt", () => {
+  assert.throws(
+    () =>
+      validateBaselineRegister(
+        registerOf(registerEntry({ status: "complete", due_by: undefined })),
+        { today: TODAY },
+      ),
+    /receipt/,
+    "claiming completion without evidence is exactly the gap being closed",
+  );
+  assert.doesNotThrow(() =>
+    validateBaselineRegister(
+      registerOf(
+        registerEntry({
+          status: "complete",
+          due_by: undefined,
+          receipt: "issue #1058 comment 2026-08-01: key uid restricted, provider receipt attached",
+        }),
+      ),
+      { today: TODAY },
+    ),
+  );
+});
+
+test("register > a false positive has nothing to complete and needs a rationale", () => {
+  const fp = { disposition: "justified false positive", due_by: undefined };
+  assert.throws(
+    () =>
+      validateBaselineRegister(registerOf(registerEntry({ ...fp, status: "pending" })), {
+        today: TODAY,
+      }),
+    /not applicable/,
+  );
+  assert.throws(
+    () =>
+      validateBaselineRegister(
+        registerOf(registerEntry({ ...fp, status: "not applicable" })),
+        { today: TODAY },
+      ),
+    /rationale/,
+  );
+  assert.doesNotThrow(() =>
+    validateBaselineRegister(
+      registerOf(
+        registerEntry({
+          ...fp,
+          status: "not applicable",
+          rationale: "fixture, documentation, or non-secret token name",
+        }),
+      ),
+      { today: TODAY },
+    ),
+  );
+});
+
+test("register > unknown status or disposition values are rejected", () => {
+  assert.throws(
+    () => validateBaselineRegister(registerOf(registerEntry({ status: "almost done" })), { today: TODAY }),
+    /status/,
+  );
+  assert.throws(
+    () => validateBaselineRegister(registerOf(registerEntry({ disposition: "ignore" })), { today: TODAY }),
+    /disposition/,
+  );
+  assert.throws(
+    () => validateBaselineRegister(registerOf(), { today: TODAY }),
+    /at least one/,
+  );
+});
+
+test("register > a receipt may not smuggle a credential-shaped value", () => {
+  assert.throws(
+    () =>
+      validateBaselineRegister(
+        registerOf(
+          registerEntry({
+            status: "complete",
+            due_by: undefined,
+            receipt: `restricted key AIzaSy${"A1b2C3d4E5f6G7h8J9k0L1m2N3o4P5q6"}`,
+          }),
+        ),
+        { today: TODAY },
+      ),
+    /value-free/i,
+  );
+});
+
+test("baseline > broad, duplicate, or unsorted ignores fail validation", () => {
+  const first = "0000000000000000000000000000000000000000:file:rule:1";
+  const second = "1111111111111111111111111111111111111111:file:rule:2";
+  assert.throws(
+    () => validateGitleaksIgnore(["file:rule"]),
+    /not an exact/,
+  );
+  assert.throws(
+    () => validateGitleaksIgnore([first, first]),
+    /duplicated/,
+  );
+  assert.throws(() => validateGitleaksIgnore([second, first]), /must be sorted/);
+});
+
+test("baseline > current HEAD history passes against the committed baseline", () => {
+  const result = spawnSync(
+    "gitleaks",
+    [
+      "git",
+      "--no-banner",
+      "--redact=100",
+      "--config",
+      configPath,
+      "--log-opts=HEAD",
+    ],
+    { cwd: repoRoot, encoding: "utf8" },
+  );
+
+  assert.equal(result.status, 0, `${result.stdout}${result.stderr}`);
+});
+
+test("regression canary > a newly committed fake credential fails with a redacted report", () => {
+  const root = mkdtempSync(join(tmpdir(), "gitleaks-canary-"));
+  temporaryRoots.push(root);
+  const reportPath = join(root, "report.json");
+  const fixtureConfig = join(root, ".gitleaks.toml");
+  cpSync(configPath, fixtureConfig);
+
+  git(root, "init", "-q", "--initial-branch=main");
+  writeFileSync(
+    join(root, "canary.env"),
+    `JWT_SECRET=${["canary", "not", "real", "0123456789abcdef"].join("-")}\n`,
+    { mode: 0o600 },
+  );
+  git(root, "add", "canary.env");
+  git(root, "commit", "-q", "-m", "canary");
+
+  const result = spawnSync(
+    "gitleaks",
+    [
+      "git",
+      "--no-banner",
+      "--redact=100",
+      "--config",
+      fixtureConfig,
+      "--report-format",
+      "json",
+      "--report-path",
+      reportPath,
+      "--log-opts=HEAD",
+    ],
+    { cwd: root, encoding: "utf8" },
+  );
+
+  assert.equal(
+    result.status,
+    1,
+    `expected leak exit 1, got ${result.status}\n${result.stdout}${result.stderr}`,
+  );
+  const report = JSON.parse(readFileSync(reportPath, "utf8"));
+  assert.ok(
+    report.some(
+      (finding) =>
+        finding.File === "canary.env" &&
+        finding.RuleID === "gogocash-jwt-secret" &&
+        finding.Secret === "REDACTED",
+    ),
+    "canary report must contain the expected redacted fixture finding",
+  );
+});
+
+test("regression canary > a scanner launch failure cannot pass as detection", () => {
+  const result = spawnSync("gitleaks-binary-that-does-not-exist", [], {
+    cwd: repoRoot,
+    encoding: "utf8",
+  });
+
+  assert.equal(result.status, null);
+  assert.ok(result.error);
+});

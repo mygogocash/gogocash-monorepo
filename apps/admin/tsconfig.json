@@ -1,4 +1,5 @@
 {
+  "extends": "@gogocash/tsconfig/base.json",
   "compilerOptions": {
     "target": "ES2017",
     "lib": [
@@ -13,6 +14,7 @@
     "esModuleInterop": true,
     "module": "esnext",
     "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
     "jsx": "react-jsx",

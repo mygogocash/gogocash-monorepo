@@ -117,7 +117,7 @@ export class CommerceService {
           currency: item.currency,
           subtotal_amount: subtotal,
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .lean()
       .exec();
@@ -138,7 +138,7 @@ export class CommerceService {
       .findByIdAndUpdate(
         cart._id,
         { items: nextItems, subtotal_amount: subtotal },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .lean()
       .exec();
@@ -339,7 +339,7 @@ export class CommerceService {
     if (dto.status === 'cancelled') patch.payment_status = 'failed';
 
     const updated = await this.orderModel
-      .findByIdAndUpdate(orderId, { $set: patch }, { new: true })
+      .findByIdAndUpdate(orderId, { $set: patch }, { returnDocument: 'after' })
       .lean()
       .exec();
     if (!updated) throw new NotFoundException('Order not found');
@@ -567,7 +567,7 @@ export class CommerceService {
         .findOneAndUpdate(
           { order_id: orderId, status: 'active' },
           { status },
-          { new: false },
+          { returnDocument: 'before' },
         )
         .lean()
         .exec();

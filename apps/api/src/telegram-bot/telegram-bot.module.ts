@@ -14,6 +14,22 @@ import {
 } from 'src/user/schemas/user-my-cashback.schema';
 import { CacheModule } from '@nestjs/cache-manager';
 
+// SECURITY: the bot-initiated web-login pages in `TelegramAuthController`
+// (`GET/POST /telegram-auth/*`) mint a real JWT from UNVERIFIED, hardcoded mock
+// data (`telegramId: 12345`, `user@example.com`) — i.e. anyone who can reach
+// `POST /telegram-auth/complete` gets a valid session. That is an auth bypass and
+// must never be exposed on a hosted environment. Supported Telegram auth is the
+// Login Widget (`POST /auth/log-in/telegram`) and the Mini App initData flow
+// (`POST /auth/log-in/telegram-miniapp`) — both verified server-side.
+//
+// Fail closed: only register these pages for LOCAL development, and only when
+// explicitly opted in. Prod/staging (and any env without the opt-in) never load
+// them. Full removal / secure rebuild is tracked separately.
+const insecureTelegramLoginPagesEnabled =
+  process.env.APP_ENV !== 'production' &&
+  process.env.NODE_ENV !== 'production' &&
+  process.env.TELEGRAM_INSECURE_LOGIN_PAGES === 'true';
+
 @Module({
   imports: [
     CacheModule.register(),
@@ -38,7 +54,9 @@ import { CacheModule } from '@nestjs/cache-manager';
       inject: [ConfigService],
     }),
   ],
-  controllers: [TelegramAuthController],
+  controllers: insecureTelegramLoginPagesEnabled
+    ? [TelegramAuthController]
+    : [],
   providers: [TelegramBotService, TelegramBotUpdate],
   exports: [TelegramBotService],
 })

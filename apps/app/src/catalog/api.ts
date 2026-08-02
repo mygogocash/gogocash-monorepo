@@ -1,5 +1,6 @@
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { getMobileEnv } from "@mobile/config/env";
+import type { MobileSessionIdentity } from "@mobile/auth/session";
 
 import type {
   CustomerCart,
@@ -19,30 +20,51 @@ export async function getCatalogProduct(slug: string) {
   return client.get<CustomerCatalogProduct>(`/catalog/products/${encodeURIComponent(slug)}`);
 }
 
-export async function getCommerceCart() {
+export async function getCommerceCart(requestIdentity: MobileSessionIdentity) {
   const client = await getRequiredClient();
-  return client.get<CustomerCart>("/commerce/cart");
-}
-
-export async function addCommerceCartItem(productId: string, variantSku: string, quantity: number) {
-  const client = await getRequiredClient();
-  return client.post<CustomerCart>("/commerce/cart/items", {
-    product_id: productId,
-    variant_sku: variantSku,
-    quantity,
+  return client.get<CustomerCart>("/commerce/cart", {
+    expectedSessionIdentity: requestIdentity,
   });
 }
 
-export async function createCommerceCheckoutSession() {
+export async function addCommerceCartItem(
+  productId: string,
+  variantSku: string,
+  quantity: number,
+  requestIdentity: MobileSessionIdentity,
+) {
   const client = await getRequiredClient();
-  return client.post<CustomerCheckoutSession>("/commerce/checkout/session", {
-    idempotency_key: `mobile-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
-  });
+  return client.post<CustomerCart>(
+    "/commerce/cart/items",
+    {
+      product_id: productId,
+      variant_sku: variantSku,
+      quantity,
+    },
+    undefined,
+    { expectedSessionIdentity: requestIdentity },
+  );
 }
 
-export async function getCommerceOrders() {
+export async function createCommerceCheckoutSession(
+  requestIdentity: MobileSessionIdentity,
+) {
   const client = await getRequiredClient();
-  return client.get<CustomerOrder[]>("/commerce/orders");
+  return client.post<CustomerCheckoutSession>(
+    "/commerce/checkout/session",
+    {
+      idempotency_key: `mobile-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+    },
+    undefined,
+    { expectedSessionIdentity: requestIdentity },
+  );
+}
+
+export async function getCommerceOrders(requestIdentity: MobileSessionIdentity) {
+  const client = await getRequiredClient();
+  return client.get<CustomerOrder[]>("/commerce/orders", {
+    expectedSessionIdentity: requestIdentity,
+  });
 }
 
 async function getRequiredClient() {

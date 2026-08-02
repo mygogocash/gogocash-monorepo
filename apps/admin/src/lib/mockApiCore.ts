@@ -13,6 +13,8 @@ import {
   mockBanner,
   mockBannerHomeSmall,
   mockBannerAllBrandPage,
+  mockBannerAllShopsPage,
+  mockBannerProductDiscoveryPage,
   mockCategories,
   mockCoupons,
   mockMyCashback,
@@ -24,7 +26,7 @@ import {
   isValidDeeplinkStoreId,
   resolveDeeplinkStoreId,
 } from "@/data/deeplinkStores";
-import { COUNTRY_FILTER_TO_CODES } from "@/data/mockPendingOffers";
+import { COUNTRY_FILTER_TO_CODES } from "@/lib/offerCountryFilter";
 import {
   AFFILIATE_NETWORKS,
   affiliateNetworkIdForOfferId,
@@ -34,7 +36,9 @@ import {
 import {
   bestPercentFromPartnerRates,
   buildSuggestedAppDeeplink,
+  resolveTopBrandCashbackLabel,
 } from "@/lib/offerDeeplink";
+import { CATEGORY_ICON_KEYS } from "@/components/policy/CategoryIcon";
 import {
   normalizeOfferDisplayTags,
   normalizeOfferProductTypes,
@@ -63,6 +67,15 @@ import {
   buildDashboardSummaryExtended,
 } from "@/lib/dashboardInsightsBuilder";
 import { tryMockAdminFeaturesRequest } from "@/lib/mockAdminFeatures";
+import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
+import { deriveQuestStatus } from "@/lib/questStatus";
+import {
+  APP_OPEN_POPUP_DURATIONS,
+  MAX_APP_OPEN_POPUPS,
+  type AppOpenPopup,
+  type AppOpenPopupDuration,
+  type AppOpenPopupInput,
+} from "@gogocash/contracts";
 
 export type MockApiInput = {
   method: string;
@@ -76,11 +89,323 @@ export type MockApiInput = {
 
 export type MockApiResult = { status: number; body: unknown };
 
+const mockSpecificPageBanners: Record<string, Record<string, unknown>> = {
+  "all-brands": mockBannerAllBrandPage,
+  "all-shops": mockBannerAllShopsPage,
+  "product-discovery": mockBannerProductDiscoveryPage,
+};
+const archivedMockCouponIds = new Set<string>();
+
+export function __resetCouponArchivesForTest() {
+  archivedMockCouponIds.clear();
+}
+
+// ─── Partner Program mock store (#1060 Phase 3) ──────────────────────────────
+//
+// A tiny in-memory registry backing `/admin/partners*` in mock mode. This is
+// deliberately minimal — the real registry lives on the API and is what the
+// admin UI hits when NEXT_PUBLIC_API_URL is set. The mock exists purely so
+// the UI can be built and reviewed offline without an API running.
+//
+// The seed matches what `/admin/partners/seed/minipay` writes on the API side
+// (see partner-program.contract.MINIPAY_DRAFT_ACTIONS) so an admin viewing
+// the page in mock mode sees a shape that reflects production reality.
+
+type MockPartnerActionShape = {
+  action_key: string;
+  verification_mode: "first_party" | "partner_attested" | "chain_receipt";
+  rank_bearing: boolean;
+  value_kind: "count" | "amount_minor";
+  settlement_hold_hours: number;
+  per_user_cap: number | null;
+  enabled: boolean;
+};
+
+type MockPartnerAppShape = {
+  partner_key: string;
+  display_name: string;
+  status: "draft" | "sandbox" | "live" | "suspended";
+  identity: { primary: "wallet_address" | "partner_user_id" | "phone_hash" };
+  auth_mode: string;
+  actions: MockPartnerActionShape[];
+  chain_config: {
+    chain_id: number;
+    confirmations: number;
+    token_allowlist: string[];
+  } | null;
+  ingest_limits: {
+    max_batch: number;
+    max_body_bytes: number;
+    replay_window_hours: number;
+  };
+  deeplink_key: string;
+  daily_point_cap: number | null;
+  config_revision: number;
+  created_at: string;
+  updated_at: string;
+};
+
+const MOCK_MINIPAY_ACTIONS: MockPartnerActionShape[] = [
+  {
+    action_key: "signup",
+    verification_mode: "first_party",
+    rank_bearing: false,
+    value_kind: "count",
+    settlement_hold_hours: 0,
+    per_user_cap: 1,
+    enabled: true,
+  },
+  {
+    action_key: "login",
+    verification_mode: "first_party",
+    rank_bearing: false,
+    value_kind: "count",
+    settlement_hold_hours: 0,
+    per_user_cap: 1,
+    enabled: true,
+  },
+  {
+    action_key: "ecosystem_interaction",
+    verification_mode: "partner_attested",
+    rank_bearing: false,
+    value_kind: "count",
+    settlement_hold_hours: 24,
+    per_user_cap: null,
+    enabled: true,
+  },
+  ...(["transfer", "withdraw", "deposit", "pay", "stake"] as const).map(
+    (key): MockPartnerActionShape => ({
+      action_key: key,
+      verification_mode: "chain_receipt",
+      rank_bearing: true,
+      value_kind: "amount_minor",
+      settlement_hold_hours: 0,
+      per_user_cap: null,
+      enabled: true,
+    }),
+  ),
+];
+
+const mockPartners: MockPartnerAppShape[] = [
+  {
+    partner_key: "minipay",
+    display_name: "MiniPay",
+    status: "draft",
+    identity: { primary: "wallet_address" },
+    auth_mode: "hmac",
+    actions: MOCK_MINIPAY_ACTIONS,
+    chain_config: null,
+    ingest_limits: {
+      max_batch: 100,
+      max_body_bytes: 262_144,
+      replay_window_hours: 24,
+    },
+    deeplink_key: "minipay",
+    daily_point_cap: null,
+    config_revision: 0,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  },
+];
+
+type MockPartnerCredentialShape = {
+  partner_key: string;
+  credential_id: string;
+  env: "sandbox" | "live";
+  status: "active" | "revoked";
+  created_at: string;
+  last_used_at: string | null;
+};
+
+const mockPartnerCredentials: MockPartnerCredentialShape[] = [];
+
+export function __resetPartnersForTest() {
+  mockPartners.length = 0;
+  mockPartners.push({
+    partner_key: "minipay",
+    display_name: "MiniPay",
+    status: "draft",
+    identity: { primary: "wallet_address" },
+    auth_mode: "hmac",
+    actions: MOCK_MINIPAY_ACTIONS,
+    chain_config: null,
+    ingest_limits: {
+      max_batch: 100,
+      max_body_bytes: 262_144,
+      replay_window_hours: 24,
+    },
+    deeplink_key: "minipay",
+    daily_point_cap: null,
+    config_revision: 0,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  });
+  mockPartnerCredentials.length = 0;
+}
+
+function mintMockCredential(
+  partnerKey: string,
+  env: "sandbox" | "live",
+): { credential: MockPartnerCredentialShape; plaintext: string } {
+  const credentialId = `pk_mock_${Math.random().toString(36).slice(2, 10)}`;
+  const plaintext = `sk_mock_${Math.random().toString(36).slice(2, 24)}`;
+  const credential: MockPartnerCredentialShape = {
+    partner_key: partnerKey,
+    credential_id: credentialId,
+    env,
+    status: "active",
+    created_at: new Date().toISOString(),
+    last_used_at: null,
+  };
+  mockPartnerCredentials.push(credential);
+  return { credential, plaintext };
+}
+
+/**
+ * Handle `/admin/partners*` request paths in mock mode. Returns `null` when
+ * the path does not belong to the partner program so the main dispatcher can
+ * continue as before. The permission gates come from `requiredWritePermission`
+ * — this function trusts that pre-check.
+ */
+function tryMockPartnersRequest(input: MockApiInput): MockApiResult | null {
+  const { method, path, body } = input;
+  if (path[0] !== "admin" || path[1] !== "partners") return null;
+  const m = method.toUpperCase();
+  const p2 = path[2];
+  const p3 = path[3];
+  const p4 = path[4];
+
+  // GET /admin/partners
+  if (m === "GET" && path.length === 2) {
+    return ok([...mockPartners]);
+  }
+
+  // POST /admin/partners/seed/minipay
+  if (m === "POST" && p2 === "seed" && p3 === "minipay") {
+    const existing = mockPartners.find((p) => p.partner_key === "minipay");
+    if (existing) return ok({ partner: existing, created: false });
+    __resetPartnersForTest();
+    return ok({ partner: mockPartners[0]!, created: true });
+  }
+
+  // POST /admin/partners
+  if (m === "POST" && path.length === 2) {
+    const patch = (body ?? {}) as Partial<MockPartnerAppShape> & {
+      partner_key?: string;
+      display_name?: string;
+    };
+    const key = String(patch.partner_key ?? "")
+      .trim()
+      .toLowerCase();
+    if (!key) return jsonErr(400, { message: "partner_key required" });
+    if (mockPartners.some((p) => p.partner_key === key)) {
+      return jsonErr(409, { message: `Partner "${key}" already exists.` });
+    }
+    const now = new Date().toISOString();
+    const created: MockPartnerAppShape = {
+      partner_key: key,
+      display_name: String(patch.display_name ?? key),
+      status: (patch.status as MockPartnerAppShape["status"]) ?? "draft",
+      identity: patch.identity ?? { primary: "wallet_address" },
+      auth_mode: patch.auth_mode ?? "hmac",
+      actions: patch.actions ?? [],
+      chain_config: patch.chain_config ?? null,
+      ingest_limits: patch.ingest_limits ?? {
+        max_batch: 100,
+        max_body_bytes: 262_144,
+        replay_window_hours: 24,
+      },
+      deeplink_key: patch.deeplink_key ?? key,
+      daily_point_cap: patch.daily_point_cap ?? null,
+      config_revision: 0,
+      created_at: now,
+      updated_at: now,
+    };
+    mockPartners.push(created);
+    return ok(created);
+  }
+
+  // Routes with a partner key at path[2]
+  if (p2 && path.length >= 3) {
+    const idx = mockPartners.findIndex((p) => p.partner_key === p2);
+    if (idx < 0) {
+      return jsonErr(404, { message: `Partner "${p2}" not found.` });
+    }
+    const partner = mockPartners[idx]!;
+
+    // GET /admin/partners/:key
+    if (m === "GET" && path.length === 3) return ok(partner);
+
+    // PATCH /admin/partners/:key
+    if (m === "PATCH" && path.length === 3) {
+      const patch = (body ?? {}) as Partial<MockPartnerAppShape>;
+      Object.assign(partner, patch, {
+        partner_key: partner.partner_key, // immutable
+        config_revision: partner.config_revision + 1,
+        updated_at: new Date().toISOString(),
+      });
+      return ok(partner);
+    }
+
+    // GET /admin/partners/:key/credentials
+    if (m === "GET" && p3 === "credentials" && path.length === 4) {
+      return ok(mockPartnerCredentials.filter((c) => c.partner_key === p2));
+    }
+
+    // POST /admin/partners/:key/credentials
+    if (m === "POST" && p3 === "credentials" && path.length === 4) {
+      const env =
+        (body as { env?: string })?.env === "live" ? "live" : "sandbox";
+      const activeCount = mockPartnerCredentials.filter(
+        (c) => c.partner_key === p2 && c.env === env && c.status === "active",
+      ).length;
+      if (activeCount >= 2) {
+        return jsonErr(409, {
+          message: `Partner "${p2}" already has ${activeCount} active ${env} credentials. Revoke one before issuing another.`,
+        });
+      }
+      const { credential, plaintext } = mintMockCredential(p2, env);
+      return ok({ ...credential, plaintext_secret: plaintext });
+    }
+
+    // POST /admin/partners/:key/credentials/:id/revoke
+    if (m === "POST" && p3 === "credentials" && p4 && path[5] === "revoke") {
+      const cred = mockPartnerCredentials.find(
+        (c) => c.partner_key === p2 && c.credential_id === p4,
+      );
+      if (!cred) {
+        return jsonErr(404, {
+          message: `Credential "${p4}" not found for partner "${p2}".`,
+        });
+      }
+      cred.status = "revoked";
+      return ok(cred);
+    }
+  }
+
+  return null;
+}
+
+function resolveMockSpecificPageBanner(
+  path: string[],
+  joined: string,
+): Record<string, unknown> | null {
+  if (joined === "admin/banner-all-brand-page") {
+    return mockSpecificPageBanners["all-brands"] ?? null;
+  }
+  if (path[0] !== "admin" || path[1] !== "banner-specific-page") {
+    return null;
+  }
+  return mockSpecificPageBanners[path[2] ?? ""] ?? null;
+}
+
 const ok = (body: unknown): MockApiResult => ({ status: 200, body });
 const jsonErr = (status: number, body: unknown): MockApiResult => ({
   status,
   body,
 });
+
+const MAX_TOP_BRANDS = 16;
 
 const OFFER_NAMES: Record<number, string> = {
   1001: "Banana IT TH - CPS",
@@ -213,11 +538,10 @@ function buildMockCreatedConversions(): CreatedConversionItem[] {
 const createdConversionsList: CreatedConversionItem[] =
   buildMockCreatedConversions();
 
-type MockQuestTask = {
-  offer: string | MockOffer;
-  offer_id: number;
-  merchant_id: number;
-  extra_point: number;
+type MockQuestTaskBase = {
+  task_key: string;
+  task_type: "brand_purchase" | "friend_referral" | "spend_target";
+  points: number;
   sort_order: number;
   enabled: boolean;
   wording?: string;
@@ -225,6 +549,30 @@ type MockQuestTask = {
   wording_th?: string;
   notes?: string;
 };
+
+type MockBrandPurchaseQuestTask = MockQuestTaskBase & {
+  task_type: "brand_purchase";
+  offer: string | MockOffer;
+  offer_id: number;
+  merchant_id: number;
+  extra_point: number;
+};
+
+type MockFriendReferralQuestTask = MockQuestTaskBase & {
+  task_type: "friend_referral";
+  completion_rule: "account_created" | "first_earning_conversion";
+};
+
+type MockSpendTargetQuestTask = MockQuestTaskBase & {
+  task_type: "spend_target";
+  spend_scope: "any_shop_via_ggc";
+  target_thb_minor: number;
+};
+
+type MockQuestTask =
+  | MockBrandPurchaseQuestTask
+  | MockFriendReferralQuestTask
+  | MockSpendTargetQuestTask;
 
 type MockQuestReward = {
   rank: number;
@@ -236,6 +584,21 @@ type MockQuestRewardDistributionMode = "manual" | "campaign_end" | "after_days";
 
 type MockQuest = {
   _id: string;
+  revision_of?: string;
+  revision_number?: number;
+  revision_reason?: string;
+  publication_status?: "draft" | "published";
+  published_at?: string;
+  blocked_decisions?: string[];
+  campaign_revision?: number;
+  config_revision?: number;
+  reward_model?: "legacy_v1" | "task_v2";
+  timezone?: "Asia/Bangkok";
+  audience?: { kind: "all" } | { kind: "membership_tiers"; tier_ids: string[] };
+  reward_caps?: {
+    max_awards_per_user: number | null;
+    max_referrals_per_user: number | null;
+  };
   status: string;
   reward_status: boolean;
   reward_distribution_mode: MockQuestRewardDistributionMode;
@@ -250,6 +613,8 @@ type MockQuest = {
   banner_th: string;
   sub_banner_en: string;
   sub_banner_th: string;
+  sub_banner_right_en?: string;
+  sub_banner_right_th?: string;
   tasks: MockQuestTask[];
   rewards: MockQuestReward[];
   createdAt: string;
@@ -257,12 +622,71 @@ type MockQuest = {
   __v: number;
 };
 
+const mockQuestRevisionCommands = new Map<
+  string,
+  { signature: string; questId: string }
+>();
+
+function mockQuestRevisionWorkflowEnabled() {
+  return (
+    process.env.NEXT_PUBLIC_MOCK_QUEST_REVISION_WORKFLOW_ENABLED === "true"
+  );
+}
+
+function mockQuestTaskV2Enabled() {
+  return process.env.NEXT_PUBLIC_MOCK_QUEST_TASK_V2_ENABLED === "true";
+}
+
+function mockQuestRevisionWorkflow(quest: MockQuest) {
+  const workflowEnabled = mockQuestRevisionWorkflowEnabled();
+  const taskV2Enabled = mockQuestTaskV2Enabled();
+  const isDraft = quest.publication_status === "draft";
+  const blockers = ["QUEST_REVISION_PUBLISH_NOT_READY"];
+  if (!workflowEnabled) blockers.push("QUEST_REVISION_WORKFLOW_DISABLED");
+  if (!taskV2Enabled) blockers.push("QUEST_TASK_V2_UNAVAILABLE");
+  if (!isDraft) blockers.push("QUEST_REVISION_NOT_DRAFT");
+  if (isDraft) blockers.push("QUEST_REVISION_PREFLIGHT_REQUIRED");
+  if (
+    quest.reward_model !== "task_v2" ||
+    !quest.tasks.some((task) => task.enabled !== false)
+  ) {
+    blockers.push("QUEST_REVISION_TASKS_REQUIRED");
+  }
+  if (quest.rewards.length === 0) {
+    blockers.push("QUEST_REVISION_REWARDS_REQUIRED");
+  }
+  if (
+    ![
+      quest.banner_en,
+      quest.banner_th,
+      quest.sub_banner_en,
+      quest.sub_banner_th,
+    ].every((value) => value.trim())
+  ) {
+    blockers.push("QUEST_REVISION_MEDIA_REQUIRED");
+  }
+  if ((quest.blocked_decisions ?? []).length > 0) {
+    blockers.push("QUEST_REVISION_DECISION_REQUIRED");
+  }
+  return {
+    workflow_enabled: workflowEnabled,
+    task_v2_enabled: taskV2Enabled,
+    publish_ready: false,
+    can_create_revision: workflowEnabled && !isDraft,
+    can_publish: false,
+    blockers,
+  };
+}
+
 function mockQuestTaskFromOffer(
   offer: MockOffer,
   extraPoint: number,
   sortOrder: number,
 ): MockQuestTask {
   return {
+    task_key: `task_mock_brand_${offer._id}_${sortOrder}`,
+    task_type: "brand_purchase",
+    points: extraPoint,
     offer,
     offer_id: offer.offer_id,
     merchant_id: offer.merchant_id,
@@ -272,6 +696,38 @@ function mockQuestTaskFromOffer(
     wording:
       offer.offer_name_display || offer.offer_name || `Offer ${offer.offer_id}`,
     notes: "",
+  };
+}
+
+let mockQuestTaskKeySequence = 0;
+
+function newMockQuestTaskKey() {
+  mockQuestTaskKeySequence += 1;
+  return `task_mock_generated_${Date.now().toString(36)}_${mockQuestTaskKeySequence.toString(36)}`;
+}
+
+function mockQuestTaskIdentity(task: MockQuestTask) {
+  const common = {
+    task_type: task.task_type,
+    points: task.points,
+    enabled: task.enabled,
+  };
+  if (task.task_type === "brand_purchase") {
+    return {
+      ...common,
+      offer:
+        typeof task.offer === "string" ? task.offer : String(task.offer._id),
+      offer_id: task.offer_id,
+      merchant_id: task.merchant_id,
+    };
+  }
+  if (task.task_type === "friend_referral") {
+    return { ...common, completion_rule: task.completion_rule };
+  }
+  return {
+    ...common,
+    spend_scope: task.spend_scope,
+    target_thb_minor: task.target_thb_minor,
   };
 }
 
@@ -292,6 +748,15 @@ const mockQuestStore: MockQuest[] = [
   {
     _id: "q_open_2026_06",
     status: "open",
+    campaign_revision: 0,
+    config_revision: 0,
+    reward_model: "legacy_v1",
+    timezone: "Asia/Bangkok",
+    audience: { kind: "all" },
+    reward_caps: {
+      max_awards_per_user: null,
+      max_referrals_per_user: null,
+    },
     reward_status: false,
     reward_distribution_mode: "after_days",
     reward_distribution_delay_days: 7,
@@ -318,13 +783,156 @@ const mockQuestStore: MockQuest[] = [
     __v: 0,
   },
 ];
+// App-open modal popup set (in-memory replace-set store, mirroring
+// `/admin/app-open-popups` on the real API). Order is array position, 1-based,
+// exactly as the Nest controller assigns it.
+let appOpenPopupSet: AppOpenPopup[] = [];
+
+function normalizeMockAppOpenPopup(
+  raw: unknown,
+  index: number,
+): AppOpenPopup | null {
+  if (!raw || typeof raw !== "object") return null;
+  const input = raw as Partial<AppOpenPopupInput>;
+  const duration = input.duration;
+  if (!APP_OPEN_POPUP_DURATIONS.includes(duration as AppOpenPopupDuration)) {
+    return null;
+  }
+  const str = (value: unknown): string =>
+    typeof value === "string" ? value.trim() : "";
+  const endForever = input.endForever !== false;
+  return {
+    id: str(input.id) || `popup-mock-${index + 1}-${Date.now()}`,
+    order: index + 1,
+    imageDesktop: str(input.imageDesktop),
+    imageMobile: str(input.imageMobile),
+    link: str(input.link),
+    duration: duration as AppOpenPopupDuration,
+    startDate: str(input.startDate),
+    endForever,
+    endDate: endForever ? "" : str(input.endDate),
+    enabled: input.enabled !== false,
+  };
+}
+
+/** Test hook — reset the in-memory popup set between specs. */
+export function __resetAppOpenPopupsForTest(): void {
+  appOpenPopupSet = [];
+}
+
 // V2 policy store — per category, the saved `banner` and `terms` blocks
 // (parsed JSON, as the real backend stores them). A block is only overwritten
 // when the PUT includes it, so saving one block never clobbers the other.
 const policyStore = new Map<string, { banner?: unknown; terms?: unknown }>();
 // Categories created via Policy Management "Create New" (in-memory; resets on
 // server restart, like the rest of the mock). Merged into get-category/list.
-const createdCategories: (typeof mockCategories)[number][] = [];
+type MockPolicyCategory = (typeof mockCategories)[number] & {
+  icon_key?: string;
+  name_normalized?: string;
+  lifecycle_status?: "active" | "retired" | "purging";
+  revision?: number;
+};
+const createdCategories: MockPolicyCategory[] = [];
+
+/**
+ * Read state for the mock notification inbox. Module-level (not per-session) on
+ * purpose: the real API shares read state across all admins, and local dev should
+ * reproduce that rather than a more convenient per-tab behaviour.
+ */
+const mockReadNotificationKeys = new Set<string>();
+
+/**
+ * Offers the mock catalogue presents as awaiting review. `mockOffers` generates
+ * everything as approved, so without this the offers half of the bell would always
+ * be empty in mock mode. Fabricating rows is the documented purpose of `/api/mock`
+ * — it is only reachable when `NEXT_PUBLIC_API_URL` is unset, and the admin carries
+ * an "ALL DATA IS MOCK" banner in that mode. NOT the same as the fixtures deleted
+ * from the bell itself, which rendered in production.
+ */
+const MOCK_PENDING_REVIEW_OFFER_COUNT = 2;
+
+/**
+ * Derives the notification inbox the way the real service does — pending
+ * withdrawals plus pending-review offers, merged newest-first — so local dev
+ * exercises the real code shape instead of a bespoke payload.
+ */
+function buildMockAdminNotificationInbox(
+  filter: "unread" | "all",
+  limit: number,
+) {
+  const BUCKET = 50;
+  const safeLimit =
+    Number.isFinite(limit) && limit > 0 ? Math.min(limit, 100) : 50;
+
+  const pendingWithdrawals = mockWithdraws
+    .filter((w) => w.status === "pending")
+    .slice(0, BUCKET);
+  const pendingOffers = mockOffers.slice(0, MOCK_PENDING_REVIEW_OFFER_COUNT);
+
+  const iso = (value: unknown): string => {
+    const date = value instanceof Date ? value : new Date(String(value ?? ""));
+    return Number.isNaN(date.getTime())
+      ? new Date(0).toISOString()
+      : date.toISOString();
+  };
+
+  const items = [
+    ...pendingWithdrawals.map((w) => {
+      const entityId = String(w._id);
+      const amount = Number(w.amount_net ?? Number.NaN);
+      const currency = String(w.currency ?? "").trim();
+      return {
+        key: `w:${entityId}`,
+        kind: "withdrawal_pending" as const,
+        entityId,
+        title: "New withdrawal request",
+        primary:
+          (typeof w.user_id === "object" && w.user_id
+            ? String((w.user_id as { username?: string }).username ?? "")
+            : "") || "Unknown member",
+        secondary: Number.isFinite(amount)
+          ? `${amount.toLocaleString("en-US", { maximumFractionDigits: 2 })}${currency ? ` ${currency}` : ""}`
+          : "Amount unavailable",
+        occurredAt: iso(w.createdAt),
+        href: "/withdraw",
+        read: mockReadNotificationKeys.has(`w:${entityId}`),
+      };
+    }),
+    ...pendingOffers.map((o) => {
+      const entityId = String(o._id);
+      return {
+        key: `o:${entityId}`,
+        kind: "offer_pending_review" as const,
+        entityId,
+        title: "New brand pending review",
+        primary:
+          String(
+            (o as { offer_name_display?: string }).offer_name_display ?? "",
+          ).trim() ||
+          String((o as { offer_name?: string }).offer_name ?? "").trim() ||
+          "Untitled offer",
+        secondary:
+          String((o as { source?: string }).source ?? "").trim() ||
+          "unknown source",
+        occurredAt: iso((o as { createdAt?: unknown }).createdAt),
+        href: `/brands/pending/${entityId}`,
+        read: mockReadNotificationKeys.has(`o:${entityId}`),
+      };
+    }),
+  ].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
+
+  const unreadCount = items.filter((i) => !i.read).length;
+  const visible = filter === "unread" ? items.filter((i) => !i.read) : items;
+  return {
+    items: visible.slice(0, safeLimit),
+    unreadCount,
+    hasMore: pendingWithdrawals.length >= BUCKET || visible.length > safeLimit,
+  };
+}
+const policyAggregateCommands = new Map<
+  string,
+  { signature: string; response: Record<string, unknown> }
+>();
 
 /** Mock OTP for admin verification when adding emails / phones on withdraw user (internal demo). */
 const MOCK_USER_CONTACT_OTP = "123456";
@@ -386,7 +994,7 @@ function buildWithdrawDetailUser(userId: string) {
   const edits = withdrawDetailUserEdits[userId];
   const u = mockUsers.find((x) => x._id === userId);
   if (!u) {
-    return { ...base, _id: userId, ...(edits ?? {}) };
+    return { ...base, _id: userId, ...edits };
   }
   const genderLabel =
     u.gender === "female" ? "Female" : u.gender === "male" ? "Male" : "";
@@ -406,7 +1014,7 @@ function buildWithdrawDetailUser(userId: string) {
     subscriptionPlan: u.subscriptionPlan,
     creditScore: u.creditScore,
   };
-  return { ...next, ...(edits ?? {}) };
+  return { ...next, ...edits };
 }
 
 function emptyWithdrawDetailForDeletedUser(userId: string) {
@@ -514,13 +1122,89 @@ function mockWithdrawDetailForUser(userId: string) {
 /** Admin-set app tracking link per offer (commission management). */
 const commissionAppDeeplinkByOfferId = new Map<string, string>();
 
-/** Homepage top-brand rail: ordered offer `_id`s + cashback labels (mock; in-memory). */
-let topBrandHomepageBrands: TopBrandConfigEntry[] = [
+/** Homepage top-brand rails (mock; in-memory). Dual lists for #378 Phase 2. */
+const DEFAULT_TOP_BRANDS: TopBrandConfigEntry[] = [
   { offerId: "o1", cashback: "Up to 12%" },
   { offerId: "o2", cashback: "Up to 10%" },
   { offerId: "o3", cashback: "Travel deals" },
   { offerId: "o5", cashback: "Limited time" },
 ];
+let topBrandHomepageBrandsDesktop: TopBrandConfigEntry[] =
+  DEFAULT_TOP_BRANDS.map((entry) => ({ ...entry }));
+let topBrandHomepageBrandsMobile: TopBrandConfigEntry[] =
+  DEFAULT_TOP_BRANDS.map((entry) => ({ ...entry }));
+
+const MAX_LANDING_RAILS = 12;
+
+/** In-memory landing rails for mock mode, seeded from the customer fixture. */
+type MockLandingRail = {
+  railId: string;
+  title: string;
+  emoji: string;
+  link: string;
+  cardVariant: string;
+  position: number;
+  enabled: boolean;
+  brandsDesktop: TopBrandConfigEntry[];
+  brandsMobile: TopBrandConfigEntry[];
+};
+
+let mockLandingRails: MockLandingRail[] = [
+  { railId: "trending", title: "Trending Brands", emoji: "", link: "/brand" },
+  {
+    railId: "travel",
+    title: "Travel Deals are Here!",
+    emoji: "✈️",
+    link: "/category/Travel",
+  },
+  {
+    railId: "makeup",
+    title: "Makeup Must Have!",
+    emoji: "💄",
+    link: "/category/Health & Beauty",
+  },
+].map((rail, index) => ({
+  ...rail,
+  cardVariant: "brandLogoBadge",
+  position: index,
+  enabled: true,
+  brandsDesktop: [] as TopBrandConfigEntry[],
+  brandsMobile: [] as TopBrandConfigEntry[],
+}));
+
+function normalizeMockTopBrands(raw: unknown): TopBrandConfigEntry[] {
+  const brands = Array.isArray(raw)
+    ? raw.map((entry) => ({
+        cashback: "",
+        offerId: String((entry as { offerId?: unknown }).offerId ?? "").trim(),
+      }))
+    : [];
+  const seen = new Set<string>();
+  const next: TopBrandConfigEntry[] = [];
+  for (const entry of brands) {
+    if (
+      !entry.offerId ||
+      !mockOffers.some((o) => o._id === entry.offerId) ||
+      seen.has(entry.offerId)
+    ) {
+      continue;
+    }
+    seen.add(entry.offerId);
+    next.push({ offerId: entry.offerId, cashback: "" });
+    if (next.length >= MAX_TOP_BRANDS) break;
+  }
+  return next;
+}
+
+function liveMockTopBrands(entries: TopBrandConfigEntry[]) {
+  return entries.map((entry) => {
+    const offer = mockOffers.find((row) => row._id === entry.offerId);
+    return {
+      offerId: entry.offerId,
+      cashback: resolveTopBrandCashbackLabel(offer, ""),
+    };
+  });
+}
 
 function allocateNewOfferIds(): {
   _id: string;
@@ -582,6 +1266,17 @@ function mockBodyField(body: unknown, key: string): string {
   return typeof value === "string" ? value : value == null ? "" : String(value);
 }
 
+function mockBodyHasField(body: unknown, key: string): boolean {
+  if (!body || typeof body !== "object") return false;
+  if (
+    "has" in body &&
+    typeof (body as { has: (name: string) => unknown }).has === "function"
+  ) {
+    return Boolean((body as { has: (name: string) => unknown }).has(key));
+  }
+  return Object.prototype.hasOwnProperty.call(body, key);
+}
+
 function handleMockGET(
   path: string[],
   joined: string,
@@ -626,13 +1321,62 @@ function handleMockGET(
   }
 
   if (joined === "admin/top-brands") {
-    const items = topBrandHomepageBrands
-      .map((entry) => mockOffers.find((o) => o._id === entry.offerId))
+    const orderDesktop = topBrandHomepageBrandsDesktop.map(
+      (entry) => entry.offerId,
+    );
+    const orderMobile = topBrandHomepageBrandsMobile.map(
+      (entry) => entry.offerId,
+    );
+    const unionIds = [...new Set([...orderDesktop, ...orderMobile])];
+    const items = unionIds
+      .map((id) => mockOffers.find((o) => o._id === id))
+      .filter((o) => o != null);
+    const brandsDesktop = liveMockTopBrands(topBrandHomepageBrandsDesktop);
+    const brandsMobile = liveMockTopBrands(topBrandHomepageBrandsMobile);
+    return ok({
+      order: orderDesktop,
+      orderDesktop,
+      orderMobile,
+      brands: brandsDesktop,
+      brandsDesktop,
+      brandsMobile,
+      items,
+      maxBrands: MAX_TOP_BRANDS,
+    });
+  }
+
+  if (joined === "admin/landing-rails") {
+    const unionIds = [
+      ...new Set(
+        mockLandingRails.flatMap((rail) => [
+          ...rail.brandsDesktop.map((e) => e.offerId),
+          ...rail.brandsMobile.map((e) => e.offerId),
+        ]),
+      ),
+    ];
+    const items = unionIds
+      .map((id) => mockOffers.find((o) => o._id === id))
       .filter((o) => o != null);
     return ok({
-      order: topBrandHomepageBrands.map((entry) => entry.offerId),
-      brands: topBrandHomepageBrands.map((entry) => ({ ...entry })),
+      rails: mockLandingRails
+        .slice()
+        .sort((a, b2) => a.position - b2.position)
+        .map((rail) => ({
+          railId: rail.railId,
+          title: rail.title,
+          emoji: rail.emoji,
+          link: rail.link,
+          cardVariant: rail.cardVariant,
+          position: rail.position,
+          enabled: rail.enabled,
+          orderDesktop: rail.brandsDesktop.map((e) => e.offerId),
+          orderMobile: rail.brandsMobile.map((e) => e.offerId),
+          brandsDesktop: rail.brandsDesktop.map((e) => ({ ...e })),
+          brandsMobile: rail.brandsMobile.map((e) => ({ ...e })),
+        })),
       items,
+      maxRails: MAX_LANDING_RAILS,
+      maxBrands: MAX_TOP_BRANDS,
     });
   }
 
@@ -717,7 +1461,180 @@ function handleMockGET(
   }
 
   if (joined === "point/admin-get-quest") {
-    return ok(mockQuestStore);
+    return ok(
+      mockQuestStore.map((quest) => ({
+        ...quest,
+        status:
+          quest.status === "close"
+            ? "close"
+            : deriveQuestStatus(quest.start_date, quest.end_date),
+      })),
+    );
+  }
+
+  if (joined === "point/admin-quest-capabilities") {
+    const revisionWorkflowEnabled = mockQuestRevisionWorkflowEnabled();
+    return ok({
+      revision_workflow_enabled: revisionWorkflowEnabled,
+      direct_create_enabled: !revisionWorkflowEnabled,
+    });
+  }
+
+  if (
+    path[0] === "point" &&
+    path[1] === "admin-quest" &&
+    path[3] === "effective-tasks"
+  ) {
+    const quest = mockQuestStore.find((q) => q._id === path[2]);
+    if (!quest) return jsonErr(404, { message: "Quest not found" });
+
+    const derivedStatus =
+      quest.status === "close"
+        ? "close"
+        : deriveQuestStatus(quest.start_date, quest.end_date);
+    const isPublishedRevision = Boolean(
+      quest.revision_of && quest.publication_status === "published",
+    );
+    const economicsEditable =
+      derivedStatus === "scheduled" && !isPublishedRevision;
+    const hasStoredTasks = quest.tasks.length > 0;
+    const allowLegacyCompatibility =
+      derivedStatus === "open" && quest.publication_status !== "draft";
+    const isLegacyQuest = (quest.reward_model ?? "legacy_v1") !== "task_v2";
+    const useLegacyOfferCompatibility =
+      !hasStoredTasks && isLegacyQuest && allowLegacyCompatibility;
+    const canonicalTasks = quest.tasks
+      .filter((task) => task.enabled !== false)
+      .map((task) => {
+        const offer =
+          task.task_type === "brand_purchase"
+            ? typeof task.offer === "string"
+              ? mockOffers.find((item) => item._id === task.offer)
+              : task.offer
+            : undefined;
+        const target =
+          task.task_type === "brand_purchase"
+            ? { kind: "purchase" as const, required_purchases: 1 as const }
+            : task.task_type === "friend_referral"
+              ? {
+                  kind: "referral" as const,
+                  completion_rule: task.completion_rule,
+                }
+              : {
+                  kind: "spend_thb_minor" as const,
+                  spend_scope: task.spend_scope,
+                  target_thb_minor: task.target_thb_minor,
+                };
+        return {
+          task_key: task.task_key,
+          task_kind: task.task_type,
+          points: task.points,
+          sort_order: task.sort_order,
+          target,
+          offer: offer
+            ? {
+                id: offer._id,
+                name:
+                  offer.offer_name_display || offer.offer_name || "Merchant",
+                href: `/shop/${offer._id}`,
+              }
+            : undefined,
+          wording_en: task.wording_en ?? task.wording,
+          wording_th: task.wording_th ?? "",
+          source: "quest_task",
+          editable_fields: economicsEditable
+            ? [
+                "task_type",
+                "offer",
+                "points",
+                "sort_order",
+                "enabled",
+                "wording_en",
+                "wording_th",
+                "notes",
+              ]
+            : ["wording_en", "wording_th", "notes"],
+        };
+      });
+    const legacyOfferTasks = !useLegacyOfferCompatibility
+      ? []
+      : (mockOffers as MockOffer[])
+          .filter(
+            (offer) =>
+              offer.disabled !== true && Number(offer.extra_point ?? 0) > 1,
+          )
+          .map((offer, index) => ({
+            task_key: `legacy:offer:${offer._id}`,
+            task_kind: "brand_purchase",
+            points: Number(offer.extra_point),
+            sort_order: index,
+            target: { kind: "purchase", required_purchases: 1 },
+            offer: {
+              id: offer._id,
+              name: offer.offer_name_display || offer.offer_name,
+              href: `/shop/${offer._id}`,
+            },
+            wording_en: `Shop at ${offer.offer_name_display || offer.offer_name}`,
+            wording_th: "",
+            source: "legacy_offer_fallback",
+            editable_fields: [],
+          }));
+    const legacySystemTasks =
+      !isLegacyQuest || !allowLegacyCompatibility
+        ? []
+        : [
+            {
+              task_key: "legacy:points-threshold:300",
+              task_kind: "points_threshold_bonus",
+              points: 50,
+              sort_order:
+                [...canonicalTasks, ...legacyOfferTasks].reduce(
+                  (highest, task) => Math.max(highest, Number(task.sort_order)),
+                  -1,
+                ) + 1,
+              target: {
+                kind: "quest_points_threshold",
+                threshold_points: 300,
+              },
+              wording_en: "Reach 300 quest points",
+              wording_th: "สะสมคะแนนเควสต์ให้ครบ 300 คะแนน",
+              source: "legacy_system_rule",
+              editable_fields: [],
+            },
+          ];
+    const effectiveTasks = [
+      ...canonicalTasks,
+      ...legacyOfferTasks,
+      ...legacySystemTasks,
+    ];
+
+    return ok({
+      contract_version: 1,
+      quest_id: quest._id,
+      config_revision: Number(quest.config_revision ?? 0),
+      catalog_source: hasStoredTasks
+        ? "canonical"
+        : effectiveTasks.length > 0
+          ? "legacy_compatibility"
+          : "none",
+      stored_task_count: quest.tasks.length,
+      effective_task_count: effectiveTasks.length,
+      capabilities: {
+        can_edit_campaign_economics: economicsEditable,
+        can_edit_task_economics: economicsEditable,
+        can_edit_rewards: economicsEditable,
+        can_edit_presentation: true,
+        can_create_revision:
+          mockQuestRevisionWorkflow(quest).can_create_revision,
+        freeze_reason: economicsEditable
+          ? null
+          : isPublishedRevision
+            ? "QUEST_REVISION_PUBLISHED"
+            : "QUEST_ALREADY_STARTED",
+      },
+      revision_workflow: mockQuestRevisionWorkflow(quest),
+      tasks: effectiveTasks,
+    });
   }
 
   if (
@@ -729,7 +1646,10 @@ function handleMockGET(
     if (!quest) return jsonErr(404, { message: "Quest not found" });
     return ok({
       data: quest.tasks
-        .filter((task) => task.enabled)
+        .filter(
+          (task): task is MockBrandPurchaseQuestTask =>
+            task.task_type === "brand_purchase" && task.enabled,
+        )
         .map((task) => {
           const offer =
             typeof task.offer === "string"
@@ -742,7 +1662,7 @@ function handleMockGET(
             merchant_id: task.merchant_id,
             offer_name:
               offer?.offer_name_display || offer?.offer_name || "Merchant",
-            extra_point: task.extra_point,
+            extra_point: task.points,
             sort_order: task.sort_order,
             tracking_link: offer?.tracking_link ?? "",
             customer_path: `/shop/${offerId}`,
@@ -770,7 +1690,7 @@ function handleMockGET(
         0,
         quest.tasks
           .filter((task) => task.enabled !== false)
-          .reduce((sum, task) => sum + task.extra_point, 0) -
+          .reduce((sum, task) => sum + task.points, 0) -
           index * 20,
       );
       return {
@@ -809,7 +1729,12 @@ function handleMockGET(
   }
 
   if (joined === "offer/get-category/list") {
-    let filtered = [...mockCategories, ...createdCategories];
+    let filtered = [...mockCategories, ...createdCategories].filter(
+      (category) =>
+        !("lifecycle_status" in category) ||
+        category.lifecycle_status == null ||
+        category.lifecycle_status === "active",
+    );
     if (search) {
       const s = search.toLowerCase();
       filtered = filtered.filter((c) => c.name.toLowerCase().includes(s));
@@ -839,12 +1764,47 @@ function handleMockGET(
 
   if (path[0] === "offer" && path[1] === "get-coupon-id") {
     const offerId = path[2];
-    const coupons = mockCoupons.filter((c) => c.offer_id._id === offerId);
+    const coupons = mockCoupons.filter(
+      (coupon) =>
+        coupon.offer_id._id === offerId &&
+        !archivedMockCouponIds.has(coupon._id),
+    );
     return ok(coupons);
   }
 
+  if (path[0] === "offer" && path[1] === "coupons" && path[3] === "insights") {
+    const coupon = mockCoupons.find((item) => item._id === path[2]);
+    if (!coupon) return jsonErr(404, { message: "Coupon not found." });
+    return ok({
+      coupon: {
+        code: coupon.code,
+        discount: coupon.discount,
+        id: coupon._id,
+        name: coupon.name,
+        offerName:
+          coupon.offer_id.offer_name_display ?? coupon.offer_id.offer_name,
+      },
+      metrics: {
+        codeCopies: 0,
+        copyRate: 0,
+        detailViews: 0,
+        usageAmount: coupon.quantity_used ?? 0,
+        usageUnit: "redemptions",
+      },
+      redemptions: {
+        data: [],
+        limit,
+        page,
+        total: 0,
+        totalPages: 0,
+      },
+    });
+  }
+
   if (joined === "offer/get-coupon") {
-    let filtered = [...mockCoupons];
+    let filtered = mockCoupons.filter(
+      (coupon) => !archivedMockCouponIds.has(coupon._id),
+    );
     if (search) {
       const s = search.toLowerCase();
       filtered = filtered.filter(
@@ -868,6 +1828,22 @@ function handleMockGET(
     const id = path[1];
     const offer = mockOffers.find((o) => o._id === id);
     return offer ? ok(offer) : jsonErr(404, { message: "Not found" });
+  }
+
+  // Admin notification inbox, derived from the same sources the real API uses.
+  if (
+    joined === "admin/notifications" ||
+    joined === "admin/notifications/unread-count"
+  ) {
+    const inbox = buildMockAdminNotificationInbox(
+      searchParams.get("filter") === "all" ? "all" : "unread",
+      Number(searchParams.get("limit") ?? 50),
+    );
+    return ok(
+      joined === "admin/notifications"
+        ? inbox
+        : { unreadCount: inbox.unreadCount, hasMore: inbox.hasMore },
+    );
   }
 
   if (joined === "admin/withdraw-all") {
@@ -949,8 +1925,14 @@ function handleMockGET(
     return ok(mockBannerHomeSmall);
   }
 
-  if (joined === "admin/banner-all-brand-page") {
-    return ok(mockBannerAllBrandPage);
+  // Whole set, including disabled and expired — matches the guarded admin GET.
+  if (joined === "admin/app-open-popups") {
+    return ok({ popups: appOpenPopupSet });
+  }
+
+  const specificPageBanner = resolveMockSpecificPageBanner(path, joined);
+  if (specificPageBanner) {
+    return ok(specificPageBanner);
   }
 
   if (path[0] === "admin" && path[1] === "get-mycashback-user") {
@@ -1057,7 +2039,37 @@ async function handleMockPOST(
   joined: string,
   body: unknown,
 ): Promise<MockApiResult> {
-  if (joined === "offer/create-category") {
+  const specificPageBanner = resolveMockSpecificPageBanner(path, joined);
+
+  // Notification inbox read-state. Shared across admins, exactly as the real API
+  // behaves, so a module-level Set is the correct model rather than per-session.
+  if (joined === "admin/notifications/read") {
+    const b = body as { keys?: unknown } | null;
+    const keys = Array.isArray(b?.keys) ? b.keys : [];
+    let marked = 0;
+    for (const key of keys) {
+      if (typeof key !== "string") continue;
+      if (!/^[wo]:[0-9a-zA-Z_-]{1,64}$/.test(key)) continue;
+      if (!mockReadNotificationKeys.has(key)) {
+        mockReadNotificationKeys.add(key);
+        marked += 1;
+      }
+    }
+    return ok({ marked });
+  }
+  if (joined === "admin/notifications/read-all") {
+    const { items } = buildMockAdminNotificationInbox("unread", 200);
+    let marked = 0;
+    for (const item of items) {
+      if (!mockReadNotificationKeys.has(item.key)) {
+        mockReadNotificationKeys.add(item.key);
+        marked += 1;
+      }
+    }
+    return ok({ marked });
+  }
+  // Mirrors POST /admin/create-category (PolicyTable's "New category" flow).
+  if (joined === "admin/create-category") {
     const b = body as { data?: { name?: string }; name?: string } | null;
     const name = (b?.data?.name ?? b?.name ?? "").trim();
     if (!name) return jsonErr(400, { message: "name is required" });
@@ -1108,11 +2120,186 @@ async function handleMockPOST(
     });
   }
 
+  if (
+    path[0] === "point" &&
+    path[1] === "admin-quest" &&
+    path[2] &&
+    path[3] === "revisions"
+  ) {
+    if (!mockQuestRevisionWorkflowEnabled()) {
+      return jsonErr(503, {
+        code: "QUEST_REVISION_WORKFLOW_DISABLED",
+        message: "Quest revision workflow is disabled.",
+      });
+    }
+    const source = mockQuestStore.find((quest) => quest._id === path[2]);
+    if (!source) return jsonErr(404, { message: "Quest not found" });
+    if (source.publication_status === "draft") {
+      return jsonErr(400, {
+        message:
+          "Create a revision from a published or legacy quest, not a draft.",
+      });
+    }
+    const input = (body ?? {}) as Record<string, unknown>;
+    const requestKey = String(input.request_key ?? "").trim();
+    const startDate = String(input.start_date ?? "");
+    const endDate = String(input.end_date ?? "");
+    const reason = String(input.reason ?? "").trim();
+    const signature = JSON.stringify({
+      source: source._id,
+      expected_campaign_revision: Number(input.expected_campaign_revision ?? 0),
+      expected_config_revision: Number(input.expected_config_revision ?? 0),
+      start_date: startDate,
+      end_date: endDate,
+      reason,
+    });
+    const replay = mockQuestRevisionCommands.get(requestKey);
+    if (replay) {
+      if (replay.signature !== signature) {
+        return jsonErr(409, {
+          message:
+            "request_key was already used for a different quest revision",
+        });
+      }
+      const replayQuest = mockQuestStore.find(
+        (quest) => quest._id === replay.questId,
+      );
+      if (!replayQuest) {
+        return jsonErr(409, {
+          message: "Quest revision creation lost its idempotency fence",
+        });
+      }
+      return ok({
+        quest: replayQuest,
+        revision_workflow: mockQuestRevisionWorkflow(replayQuest),
+        warnings: [],
+        blocked_decisions: replayQuest.blocked_decisions ?? [],
+      });
+    }
+    if (
+      Number(input.expected_campaign_revision ?? 0) !==
+        Number(source.campaign_revision ?? 0) ||
+      Number(input.expected_config_revision ?? 0) !==
+        Number(source.config_revision ?? 0)
+    ) {
+      return jsonErr(409, {
+        code: "QUEST_CONFIG_REVISION_CONFLICT",
+        message: "Quest changed. Reload and try again.",
+      });
+    }
+    const startTime = new Date(startDate).getTime();
+    const endTime = new Date(endDate).getTime();
+    if (
+      !Number.isFinite(startTime) ||
+      !Number.isFinite(endTime) ||
+      startTime <= Date.now() ||
+      endTime <= startTime
+    ) {
+      return jsonErr(400, {
+        message: "Quest revision requires a valid future, non-empty window.",
+      });
+    }
+    if (reason.length < 4 || reason.length > 500 || requestKey.length < 8) {
+      return jsonErr(400, { message: "Invalid quest revision request." });
+    }
+    const blockedDecisions =
+      (source.reward_model ?? "legacy_v1") === "legacy_v1"
+        ? ["legacy_points_threshold_semantics"]
+        : [];
+    const clonedTasks =
+      source.tasks.length > 0
+        ? source.tasks
+            .filter((task) => task.enabled !== false)
+            .map((task) => ({ ...task }))
+        : (mockOffers as MockOffer[])
+            .filter(
+              (offer) =>
+                offer.disabled !== true && Number(offer.extra_point ?? 0) > 1,
+            )
+            .map((offer, index) =>
+              mockQuestTaskFromOffer(offer, Number(offer.extra_point), index),
+            );
+    const revisionId = `q_revision_${requestKey
+      .replace(/[^A-Za-z0-9]/g, "")
+      .slice(-32)}`;
+    const nextRevisionNumber =
+      Math.max(
+        Number(source.revision_number ?? 0),
+        ...mockQuestStore
+          .filter((quest) => quest.revision_of === source._id)
+          .map((quest) => Number(quest.revision_number ?? 0)),
+      ) + 1;
+    const revision: MockQuest = {
+      ...source,
+      _id: revisionId,
+      revision_of: source._id,
+      revision_number: nextRevisionNumber,
+      revision_reason: reason,
+      publication_status: "draft",
+      blocked_decisions: blockedDecisions,
+      campaign_revision: 0,
+      config_revision: 0,
+      reward_model: "task_v2",
+      status: "scheduled",
+      reward_status: false,
+      start_date: new Date(startTime).toISOString(),
+      end_date: new Date(endTime).toISOString(),
+      tasks: clonedTasks,
+      rewards: source.rewards.map((reward) => ({ ...reward })),
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+      __v: 0,
+    };
+    mockQuestStore.unshift(revision);
+    mockQuestRevisionCommands.set(requestKey, {
+      signature,
+      questId: revision._id,
+    });
+    return ok({
+      quest: revision,
+      revision_workflow: mockQuestRevisionWorkflow(revision),
+      warnings: blockedDecisions.length
+        ? [
+            {
+              code: "LEGACY_POINTS_THRESHOLD_NOT_MATERIALIZED",
+              message:
+                "The legacy 300-point bonus was not copied because its future business semantics are unconfirmed.",
+            },
+          ]
+        : [],
+      blocked_decisions: blockedDecisions,
+    });
+  }
+
+  if (
+    path[0] === "point" &&
+    path[1] === "admin-quest" &&
+    path[2] &&
+    path[3] === "publish"
+  ) {
+    if (!mockQuestRevisionWorkflowEnabled()) {
+      return jsonErr(503, {
+        code: "QUEST_REVISION_WORKFLOW_DISABLED",
+        message: "Quest revision workflow is disabled.",
+      });
+    }
+    return jsonErr(503, {
+      code: "QUEST_REVISION_PUBLISH_NOT_READY",
+      message:
+        "Quest revision publication is disabled until the publication lock rollout is accepted.",
+    });
+  }
+
   if (joined === "point/create-quest") {
     const id = mockBodyField(body, "_id");
-    const existing = id
-      ? mockQuestStore.find((q) => q._id === id)
-      : undefined;
+    if (!id && mockQuestRevisionWorkflowEnabled()) {
+      return jsonErr(409, {
+        code: "QUEST_DIRECT_CREATE_DISABLED",
+        message:
+          "Direct Quest creation is disabled while revision workflow is enabled. Create a future revision from an existing Quest.",
+      });
+    }
+    const existing = id ? mockQuestStore.find((q) => q._id === id) : undefined;
     const now = new Date().toISOString();
     const quest: MockQuest = existing ?? {
       _id: `q_${Date.now()}`,
@@ -1139,12 +2326,9 @@ async function handleMockPOST(
 
     quest.start_date = mockBodyField(body, "start_date") || quest.start_date;
     quest.end_date = mockBodyField(body, "end_date") || quest.end_date;
-    quest.status = mockBodyField(body, "status") || quest.status || "open";
-    const rewardStatus = mockBodyField(body, "reward_status");
-    quest.reward_status =
-      rewardStatus === ""
-        ? Boolean(quest.reward_status)
-        : rewardStatus === "true";
+    if (!existing) {
+      quest.status = deriveQuestStatus(quest.start_date, quest.end_date);
+    }
     quest.facebook_page = mockBodyField(body, "facebook_page");
     quest.facebook_post = mockBodyField(body, "facebook_post");
     quest.line = mockBodyField(body, "line");
@@ -1400,17 +2584,28 @@ async function handleMockPOST(
     });
   }
 
+  // Artwork upload. The mock has no object store, so it hands back a stable
+  // absolute placeholder URL — enough for the admin form to store a real string
+  // on imageDesktop/imageMobile instead of silently dropping the file.
+  if (joined === "admin/app-open-popups/media") {
+    return ok({
+      url: `https://mock.gogocash.local/app-open-popups/${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2, 9)}.png`,
+    });
+  }
+
   if (
     joined === "admin/banner-home" ||
     joined === "admin/banner-home-small" ||
-    joined === "admin/banner-all-brand-page"
+    specificPageBanner != null
   ) {
     const target =
       joined === "admin/banner-home"
         ? mockBanner
         : joined === "admin/banner-home-small"
           ? mockBannerHomeSmall
-          : mockBannerAllBrandPage;
+          : specificPageBanner!;
     const raw = (body && typeof body === "object" ? body : {}) as Record<
       string,
       unknown
@@ -1468,8 +2663,10 @@ async function handleMockPOST(
       if (clearImageValue) {
         (target as Record<string, unknown>)[ik] = null;
       } else if (isUploadBlob(imageValue)) {
-        (target as Record<string, unknown>)[ik] =
-          mockDriveIdFromUpload(ik, imageValue);
+        (target as Record<string, unknown>)[ik] = mockDriveIdFromUpload(
+          ik,
+          imageValue,
+        );
       } else if (typeof imageValue === "string") {
         const s = imageValue.trim();
         (target as Record<string, unknown>)[ik] = s.length > 0 ? s : null;
@@ -1657,6 +2854,33 @@ async function handleMockPOST(
         active_policy: activePolicy,
         custom_terms: customTerms,
       };
+
+      const trackingPeriodMode = String(b.tracking_period_mode ?? "").trim();
+      if (trackingPeriodMode === "auto" || trackingPeriodMode === "manual") {
+        newOffer.tracking_period_mode = trackingPeriodMode;
+      }
+      if (trackingPeriodMode === "manual") {
+        const parseDay = (v: unknown): number | undefined => {
+          const n = Number(v);
+          if (Number.isInteger(n) && n >= 1 && n <= 365) return n;
+          return undefined;
+        };
+        const td = parseDay(b.tracking_days);
+        const cd = parseDay(b.confirm_days);
+        if (td !== undefined) newOffer.tracking_days = td;
+        if (cd !== undefined) newOffer.confirm_days = cd;
+      }
+      const flowType = String(b.flow_type ?? "").trim();
+      if (flowType === "two_step" || flowType === "three_step") {
+        newOffer.flow_type = flowType;
+      }
+      if (typeof b.tracking_subtitle === "string") {
+        newOffer.tracking_subtitle = b.tracking_subtitle.trim();
+      }
+      if (typeof b.confirm_subtitle === "string") {
+        newOffer.confirm_subtitle = b.confirm_subtitle.trim();
+      }
+
       const pickPath = (key: string) => {
         const v = b[key];
         return typeof v === "string" && v.trim().length > 0
@@ -1866,36 +3090,283 @@ async function handleMockPUT(
     content?: string;
   };
 
-  if (joined === "admin/top-brands") {
-    const raw = b?.brands;
-    const brands = Array.isArray(raw)
-      ? raw.map((entry) => ({
-          cashback: String(
-            (entry as { cashback?: unknown }).cashback ?? "",
-          ).trim(),
-          offerId: String(
-            (entry as { offerId?: unknown }).offerId ?? "",
-          ).trim(),
-        }))
-      : [];
-    const seen = new Set<string>();
-    const next: TopBrandConfigEntry[] = [];
-    for (const entry of brands) {
-      if (
-        !entry.offerId ||
-        !mockOffers.some((o) => o._id === entry.offerId) ||
-        seen.has(entry.offerId)
-      ) {
-        continue;
-      }
-      seen.add(entry.offerId);
-      next.push(entry);
+  if (joined === "policy/aggregate") {
+    const requestKey = mockBodyField(body, "request_key");
+    const categoryIdInput = mockBodyField(body, "category_id");
+    const categoryName = mockBodyField(body, "category_name")
+      .normalize("NFKC")
+      .trim()
+      .replace(/\s+/g, " ");
+    const iconKey = mockBodyField(body, "icon_key");
+    const rawPolicy = mockBodyField(body, "policy");
+    const formValue = (key: string): unknown =>
+      body &&
+      typeof body === "object" &&
+      "get" in body &&
+      typeof (body as { get: (name: string) => unknown }).get === "function"
+        ? (body as { get: (name: string) => unknown }).get(key)
+        : (b as Record<string, unknown>)[key];
+    const defaultBanner = formValue("default_banner");
+    if (!requestKey || !categoryName || !rawPolicy) {
+      return jsonErr(400, {
+        message: "request_key, category_name, and policy are required",
+      });
     }
-    topBrandHomepageBrands = next;
+    // Single admin allow-list — keep API category.schema.ts + app categoryIcons
+    // in sync (enforced by CategoryIcon.sync.test.ts).
+    if (!(CATEGORY_ICON_KEYS as readonly string[]).includes(iconKey)) {
+      return jsonErr(400, { message: "icon_key is invalid" });
+    }
+    let policy: Record<string, unknown>;
+    try {
+      const decoded = JSON.parse(rawPolicy) as unknown;
+      if (!decoded || typeof decoded !== "object" || Array.isArray(decoded)) {
+        throw new Error("invalid policy");
+      }
+      policy = decoded as Record<string, unknown>;
+    } catch {
+      return jsonErr(400, { message: "policy must contain valid JSON" });
+    }
+    const fileIdentity =
+      typeof File !== "undefined" && defaultBanner instanceof File
+        ? {
+            name: defaultBanner.name,
+            size: defaultBanner.size,
+            type: defaultBanner.type,
+            lastModified: defaultBanner.lastModified,
+          }
+        : null;
+    const signature = JSON.stringify({
+      category_id: categoryIdInput || null,
+      category_name: categoryName,
+      icon_key: iconKey,
+      policy,
+      default_banner: fileIdentity,
+    });
+    const replay = policyAggregateCommands.get(requestKey);
+    if (replay) {
+      return replay.signature === signature
+        ? ok(replay.response)
+        : jsonErr(409, {
+            message:
+              "request_key was already used for a different policy payload",
+          });
+    }
+
+    const normalizedName = categoryName.toLocaleLowerCase("en-US");
+    const allCategories = [
+      ...(mockCategories as MockPolicyCategory[]),
+      ...createdCategories,
+    ];
+    let category = categoryIdInput
+      ? allCategories.find((item) => item._id === categoryIdInput)
+      : undefined;
+    if (categoryIdInput && !category) {
+      return jsonErr(404, { message: "Category not found or inactive" });
+    }
+    if (
+      allCategories.some(
+        (item) =>
+          item._id !== categoryIdInput &&
+          item.name
+            .normalize("NFKC")
+            .trim()
+            .replace(/\s+/g, " ")
+            .toLocaleLowerCase("en-US") === normalizedName,
+      )
+    ) {
+      return jsonErr(409, {
+        message: `A category named "${categoryName}" already exists.`,
+      });
+    }
+    const categoryId = categoryIdInput || `cat_${Date.now()}`;
+    const existingPolicy = policyStore.get(categoryId);
+    if (!existingPolicy && (!policy.terms || policy.clear_terms)) {
+      return jsonErr(400, {
+        message: "Terms & conditions are required for a new policy.",
+      });
+    }
+    if (!categoryIdInput && (!policy.banner || policy.clear_banner)) {
+      return jsonErr(400, {
+        message: "Localized policy banner text is required for a new category.",
+      });
+    }
+    if (
+      (policy.terms !== undefined && policy.clear_terms) ||
+      (policy.banner !== undefined && policy.clear_banner)
+    ) {
+      return jsonErr(400, {
+        message: "A policy block and its clear flag cannot be sent together.",
+      });
+    }
+
+    const now = new Date().toISOString();
+    const banner =
+      typeof File !== "undefined" && defaultBanner instanceof File
+        ? `category-banner/${categoryId}/${defaultBanner.name}`
+        : (category?.banner ?? "");
+    if (!category) {
+      category = {
+        _id: categoryId,
+        name: categoryName,
+        image: "",
+        banner,
+        icon_key: iconKey,
+        name_normalized: normalizedName,
+        lifecycle_status: "active",
+        revision: 1,
+        createdAt: now,
+        updatedAt: now,
+      } as MockPolicyCategory;
+      createdCategories.push(category);
+    } else {
+      Object.assign(category, {
+        name: categoryName,
+        name_normalized: normalizedName,
+        icon_key: iconKey,
+        lifecycle_status: "active",
+        revision: (category.revision ?? 1) + 1,
+        ...(banner ? { banner } : {}),
+        updatedAt: now,
+      });
+    }
+
+    const savedPolicy = { ...existingPolicy };
+    if (policy.banner !== undefined) savedPolicy.banner = policy.banner;
+    if (policy.terms !== undefined) savedPolicy.terms = policy.terms;
+    if (policy.clear_banner) delete savedPolicy.banner;
+    if (policy.clear_terms) delete savedPolicy.terms;
+    policyStore.set(categoryId, savedPolicy);
+    const response = {
+      request_key: requestKey,
+      category: { ...category },
+      policy: { category_id: categoryId, ...savedPolicy },
+    };
+    policyAggregateCommands.set(requestKey, { signature, response });
+    return ok(response);
+  }
+
+  if (joined === "admin/top-brands") {
+    const hasDeviceLists =
+      b?.brandsDesktop !== undefined || b?.brandsMobile !== undefined;
+    if (
+      (Array.isArray(b?.brandsDesktop) &&
+        b.brandsDesktop.length > MAX_TOP_BRANDS) ||
+      (Array.isArray(b?.brandsMobile) &&
+        b.brandsMobile.length > MAX_TOP_BRANDS) ||
+      (Array.isArray(b?.brands) && b.brands.length > MAX_TOP_BRANDS)
+    ) {
+      return jsonErr(400, {
+        message: `Top brands is limited to ${MAX_TOP_BRANDS} offers.`,
+      });
+    }
+    // #479 — mirror API: refuse disabled / missing offers instead of silently
+    // persisting them in mock mode.
+    const rawEntries = [
+      ...(Array.isArray(b?.brandsDesktop) ? b.brandsDesktop : []),
+      ...(Array.isArray(b?.brandsMobile) ? b.brandsMobile : []),
+      ...(Array.isArray(b?.brands) ? b.brands : []),
+    ];
+    const badIds = [
+      ...new Set(
+        rawEntries
+          .map((entry) =>
+            String((entry as { offerId?: unknown }).offerId ?? "").trim(),
+          )
+          .filter(Boolean)
+          .filter((offerId) => {
+            const offer = mockOffers.find((row) => row._id === offerId) as
+              { disabled?: boolean; status?: string } | undefined;
+            if (!offer || offer.disabled === true) return true;
+            const status = String(offer.status ?? "")
+              .trim()
+              .toLowerCase();
+            return status === "pending_review" || status === "rejected";
+          }),
+      ),
+    ];
+    if (badIds.length > 0) {
+      return jsonErr(400, {
+        message: `Disabled or missing offers cannot be top brands: ${badIds.join(", ")}`,
+      });
+    }
+    if (hasDeviceLists) {
+      const nextDesktop = normalizeMockTopBrands(b?.brandsDesktop ?? b?.brands);
+      const nextMobile = normalizeMockTopBrands(b?.brandsMobile ?? b?.brands);
+      topBrandHomepageBrandsDesktop = nextDesktop;
+      topBrandHomepageBrandsMobile = nextMobile;
+      return ok({
+        success: true,
+        brands: nextDesktop.map((entry) => ({ ...entry })),
+        brandsDesktop: nextDesktop.map((entry) => ({ ...entry })),
+        brandsMobile: nextMobile.map((entry) => ({ ...entry })),
+        message: "Top brand homepage config saved (mock).",
+      });
+    }
+    const next = normalizeMockTopBrands(b?.brands);
+    topBrandHomepageBrandsDesktop = next;
+    topBrandHomepageBrandsMobile = next.map((entry) => ({ ...entry }));
     return ok({
       success: true,
       brands: next.map((entry) => ({ ...entry })),
+      brandsDesktop: next.map((entry) => ({ ...entry })),
+      brandsMobile: next.map((entry) => ({ ...entry })),
       message: "Top brand homepage config saved (mock).",
+    });
+  }
+
+  if (joined === "admin/landing-rails") {
+    const rawRails = Array.isArray(b?.rails) ? b.rails : [];
+    if (rawRails.length > MAX_LANDING_RAILS) {
+      return jsonErr(400, {
+        message: `You can create up to ${MAX_LANDING_RAILS} rails.`,
+      });
+    }
+    const seen = new Set<string>();
+    const next: MockLandingRail[] = [];
+    rawRails.forEach((rail: Record<string, unknown>, index: number) => {
+      const railId = String(rail?.railId ?? "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+      if (!railId || seen.has(railId)) return;
+      seen.add(railId);
+      const desktop = normalizeMockTopBrands(
+        (rail?.brandsDesktop as unknown) ?? rail?.brands,
+      );
+      const mobile = normalizeMockTopBrands(
+        (rail?.brandsMobile as unknown) ?? rail?.brands,
+      );
+      next.push({
+        railId,
+        title: String(rail?.title ?? "").trim(),
+        emoji: String(rail?.emoji ?? "").trim(),
+        link: String(rail?.link ?? "").trim(),
+        cardVariant: String(rail?.cardVariant ?? "").trim() || "brandLogoBadge",
+        position: Number(rail?.position ?? index) || index,
+        enabled: rail?.enabled !== false,
+        brandsDesktop: desktop,
+        brandsMobile: mobile,
+      });
+    });
+    mockLandingRails = next.sort((a, b2) => a.position - b2.position);
+    return ok({
+      success: true,
+      rails: mockLandingRails.map((rail) => ({
+        railId: rail.railId,
+        title: rail.title,
+        emoji: rail.emoji,
+        link: rail.link,
+        cardVariant: rail.cardVariant,
+        position: rail.position,
+        enabled: rail.enabled,
+        orderDesktop: rail.brandsDesktop.map((e) => e.offerId),
+        orderMobile: rail.brandsMobile.map((e) => e.offerId),
+        brandsDesktop: rail.brandsDesktop.map((e) => ({ ...e })),
+        brandsMobile: rail.brandsMobile.map((e) => ({ ...e })),
+      })),
+      message: "Landing rails saved (mock).",
     });
   }
 
@@ -1906,6 +3377,34 @@ async function handleMockPUT(
       datetime_updated: new Date().toISOString(),
     });
     return ok(mockOffers[idx]);
+  }
+
+  // Replace-set save for app-open modal popups. Mirrors the real endpoint's
+  // cap + duration-enum rejection so the admin form's error path is exercised
+  // in mock mode too. MUST stay above the generic `admin/:id` admin-user
+  // updater below, which would otherwise swallow this path and echo the body.
+  if (joined === "admin/app-open-popups") {
+    const raw = (b as { popups?: unknown }).popups;
+    if (!Array.isArray(raw)) {
+      return jsonErr(400, { message: "popups must be an array" });
+    }
+    if (raw.length > MAX_APP_OPEN_POPUPS) {
+      return jsonErr(400, {
+        message: `At most ${MAX_APP_OPEN_POPUPS} app-open popups may be configured.`,
+      });
+    }
+    const normalized: AppOpenPopup[] = [];
+    for (const [index, entry] of raw.entries()) {
+      const popup = normalizeMockAppOpenPopup(entry, index);
+      if (!popup) {
+        return jsonErr(400, {
+          message: `popups[${index}] is invalid: duration must be one of ${APP_OPEN_POPUP_DURATIONS.join(", ")}.`,
+        });
+      }
+      normalized.push(popup);
+    }
+    appOpenPopupSet = normalized;
+    return ok({ popups: appOpenPopupSet });
   }
 
   if (path[0] === "admin" && path.length === 2) {
@@ -1933,7 +3432,8 @@ async function handleMockPUT(
   }
 
   if (joined === "policy") {
-    // `fetcherPut` wraps the payload as `{ data: { category_id, banner?, terms? } }`.
+    // Real admin sends the DTO flat. Retain legacy `data` unwrapping so older
+    // static builds can still exercise mock mode during a staged rollout.
     const payload = (
       b && typeof b === "object" && "data" in b
         ? (b as { data: unknown }).data
@@ -1943,18 +3443,37 @@ async function handleMockPUT(
       categoryId?: string;
       banner?: unknown;
       terms?: unknown;
+      clear_banner?: boolean;
+      clear_terms?: boolean;
     } | null;
     const categoryId = payload?.category_id ?? payload?.categoryId;
     if (!categoryId) {
       return jsonErr(400, { message: "category_id is required" });
     }
+    const existing = policyStore.get(String(categoryId));
+    if (!existing && (!payload?.terms || payload.clear_terms)) {
+      return jsonErr(400, {
+        message: "Terms & conditions are required for a new policy.",
+      });
+    }
+    if (
+      (payload?.terms !== undefined && payload.clear_terms) ||
+      (payload?.banner !== undefined && payload.clear_banner)
+    ) {
+      return jsonErr(400, {
+        message: "A policy block and its clear flag cannot be sent together.",
+      });
+    }
     // Merge so an omitted block keeps its previously-saved value.
-    const existing = policyStore.get(String(categoryId)) ?? {};
+    const merged = existing ?? {};
     policyStore.set(String(categoryId), {
-      ...existing,
+      ...merged,
       ...(payload?.banner !== undefined ? { banner: payload.banner } : {}),
       ...(payload?.terms !== undefined ? { terms: payload.terms } : {}),
     });
+    const saved = policyStore.get(String(categoryId));
+    if (payload?.clear_banner) delete saved?.banner;
+    if (payload?.clear_terms) delete saved?.terms;
     return ok({ success: true, message: "Policy saved", categoryId });
   }
 
@@ -1999,6 +3518,50 @@ async function handleMockPATCH(
       message: "Conversion updated successfully",
       conversion_id: conversionId,
     });
+  }
+
+  if (
+    path[0] === "point" &&
+    path[1] === "admin-quest" &&
+    path[2] &&
+    path[3] === "campaign"
+  ) {
+    const quest = mockQuestStore.find((q) => q._id === path[2]);
+    if (!quest) return jsonErr(404, { message: "Quest not found" });
+
+    const expectedCampaignRevision = Number(
+      mockBodyField(body, "campaign_revision"),
+    );
+    const currentCampaignRevision = Number(quest.campaign_revision ?? 0);
+    if (
+      !Number.isSafeInteger(expectedCampaignRevision) ||
+      expectedCampaignRevision < 0 ||
+      expectedCampaignRevision !== currentCampaignRevision
+    ) {
+      return jsonErr(409, {
+        code: "QUEST_CONFIG_REVISION_CONFLICT",
+        message: "This quest changed while you were editing. Reload and retry.",
+      });
+    }
+
+    quest.start_date = mockBodyField(body, "start_date") || quest.start_date;
+    quest.end_date = mockBodyField(body, "end_date") || quest.end_date;
+    quest.facebook_page = mockBodyField(body, "facebook_page");
+    quest.facebook_post = mockBodyField(body, "facebook_post");
+    quest.line = mockBodyField(body, "line");
+    for (const field of [
+      "banner_en",
+      "banner_th",
+      "sub_banner_en",
+      "sub_banner_th",
+    ] as const) {
+      if (mockBodyHasField(body, field)) {
+        quest[field] = mockBodyField(body, field);
+      }
+    }
+    quest.campaign_revision = currentCampaignRevision + 1;
+    quest.updatedAt = new Date().toISOString();
+    return ok(quest);
   }
 
   if (
@@ -2083,60 +3646,191 @@ async function handleMockPATCH(
   ) {
     const quest = mockQuestStore.find((q) => q._id === path[2]);
     if (!quest) return jsonErr(404, { message: "Quest not found" });
+    const expectedConfigRevision = Number(b.expected_config_revision);
+    const currentConfigRevision = Number(quest.config_revision ?? 0);
+    if (
+      !Number.isSafeInteger(expectedConfigRevision) ||
+      expectedConfigRevision < 0 ||
+      expectedConfigRevision !== currentConfigRevision
+    ) {
+      return jsonErr(409, {
+        code: "QUEST_CONFIG_REVISION_CONFLICT",
+        message: "Quest task configuration changed. Reload and try again.",
+      });
+    }
+    const rewardModel = String(
+      b.reward_model ?? quest.reward_model ?? "legacy_v1",
+    );
+    if (rewardModel !== "legacy_v1" && rewardModel !== "task_v2") {
+      return jsonErr(400, { message: "Invalid quest reward model" });
+    }
+    const timezone = String(b.timezone ?? quest.timezone ?? "Asia/Bangkok");
+    if (timezone !== "Asia/Bangkok") {
+      return jsonErr(400, { message: "Quest timezone must be Asia/Bangkok" });
+    }
     const rawTasks = Array.isArray((b as { tasks?: unknown[] }).tasks)
       ? ((b as { tasks: unknown[] }).tasks as Array<Record<string, unknown>>)
       : [];
-    const seen = new Set<string>();
+    const existingTasksByKey = new Map(
+      quest.tasks.map((task) => [task.task_key, task]),
+    );
+    const seenOffers = new Set<string>();
+    const seenTaskKeys = new Set<string>();
     const tasks: MockQuestTask[] = [];
     for (const raw of rawTasks) {
-      const offerId = String(raw.offer ?? "");
-      const offer = mockOffers.find((o) => o._id === offerId);
-      if (!offer) {
-        return jsonErr(400, { message: "Quest task offer is not valid" });
-      }
-      if (seen.has(offerId)) {
-        return jsonErr(400, { message: "Duplicate quest task offer" });
-      }
-      seen.add(offerId);
-      const extraPoint = Number(raw.extra_point);
+      const taskType = String(raw.task_type ?? "");
       if (
-        !Number.isInteger(extraPoint) ||
-        extraPoint < 2 ||
-        extraPoint > 10000
+        taskType !== "brand_purchase" &&
+        taskType !== "friend_referral" &&
+        taskType !== "spend_target"
       ) {
+        return jsonErr(400, { message: "Quest task_type is invalid" });
+      }
+      if (rewardModel === "legacy_v1" && taskType !== "brand_purchase") {
+        return jsonErr(400, {
+          message: "legacy_v1 quests support only brand_purchase tasks",
+        });
+      }
+      const points = Number(raw.points ?? raw.extra_point);
+      if (!Number.isSafeInteger(points) || points < 2 || points > 10000) {
         return jsonErr(400, { message: "Invalid quest task points" });
       }
-      tasks.push({
-        offer,
-        offer_id: Number(raw.offer_id),
-        merchant_id: Number(raw.merchant_id),
-        extra_point: extraPoint,
+      const requestedTaskKey = String(raw.task_key ?? "").trim();
+      const existingTask = requestedTaskKey
+        ? existingTasksByKey.get(requestedTaskKey)
+        : undefined;
+      if (requestedTaskKey && !existingTask) {
+        return jsonErr(400, {
+          message:
+            "Quest task task_key is server-owned and does not belong to this quest",
+        });
+      }
+      if (requestedTaskKey && seenTaskKeys.has(requestedTaskKey)) {
+        return jsonErr(400, { message: "Duplicate quest task key" });
+      }
+
+      const wordingEn = String(raw.wording_en ?? raw.wording ?? "").trim();
+      const wordingTh = String(raw.wording_th ?? "").trim();
+      if (!wordingEn && !wordingTh) {
+        return jsonErr(400, {
+          message:
+            "Quest task requires customer-visible wording in English or Thai",
+        });
+      }
+      const common = {
+        task_key: requestedTaskKey || newMockQuestTaskKey(),
+        points,
         sort_order: tasks.length,
         enabled: raw.enabled !== false,
-        wording: String(raw.wording ?? ""),
-        wording_en: String(raw.wording_en ?? raw.wording ?? ""),
-        wording_th: String(raw.wording_th ?? ""),
-        notes: String(raw.notes ?? ""),
-      });
+        wording: wordingEn || wordingTh,
+        wording_en: wordingEn,
+        wording_th: wordingTh,
+        notes: String(raw.notes ?? "").trim(),
+      };
+
+      let normalizedTask: MockQuestTask;
+      if (taskType === "brand_purchase") {
+        const offerId = String(raw.offer ?? "");
+        const offer = (mockOffers as MockOffer[]).find(
+          (item) => item._id === offerId && item.disabled !== true,
+        );
+        if (!offer) {
+          return jsonErr(400, {
+            message: "Quest task offer is not valid",
+          });
+        }
+        if (seenOffers.has(offerId)) {
+          return jsonErr(400, { message: "Duplicate quest task offer" });
+        }
+        seenOffers.add(offerId);
+        normalizedTask = {
+          ...common,
+          task_type: "brand_purchase",
+          offer,
+          offer_id: Number(offer.offer_id),
+          merchant_id: Number(offer.merchant_id),
+          extra_point: points,
+        };
+      } else if (taskType === "friend_referral") {
+        const completionRule = String(raw.completion_rule ?? "");
+        if (
+          completionRule !== "account_created" &&
+          completionRule !== "first_earning_conversion"
+        ) {
+          return jsonErr(400, {
+            message: "Quest referral completion_rule is invalid",
+          });
+        }
+        normalizedTask = {
+          ...common,
+          task_type: "friend_referral",
+          completion_rule: completionRule,
+        };
+      } else {
+        const target = Number(raw.target_thb_minor);
+        if (
+          raw.spend_scope !== "any_shop_via_ggc" ||
+          !Number.isSafeInteger(target) ||
+          target < 1
+        ) {
+          return jsonErr(400, { message: "Quest spend target is invalid" });
+        }
+        normalizedTask = {
+          ...common,
+          task_type: "spend_target",
+          spend_scope: "any_shop_via_ggc",
+          target_thb_minor: target,
+        };
+      }
+
+      if (
+        existingTask &&
+        JSON.stringify(mockQuestTaskIdentity(existingTask)) !==
+          JSON.stringify(mockQuestTaskIdentity(normalizedTask))
+      ) {
+        normalizedTask.task_key = newMockQuestTaskKey();
+      }
+      if (seenTaskKeys.has(normalizedTask.task_key)) {
+        return jsonErr(400, { message: "Duplicate quest task key" });
+      }
+      seenTaskKeys.add(normalizedTask.task_key);
+      tasks.push(normalizedTask);
     }
 
     const previousTaskOfferIds = new Set(
-      quest.tasks.map((task) =>
-        typeof task.offer === "string" ? task.offer : task.offer._id,
-      ),
+      quest.tasks
+        .filter(
+          (task): task is MockBrandPurchaseQuestTask =>
+            task.task_type === "brand_purchase",
+        )
+        .map((task) =>
+          typeof task.offer === "string" ? task.offer : task.offer._id,
+        ),
     );
     for (const offer of mockOffers as MockOffer[]) {
       if (previousTaskOfferIds.has(offer._id)) offer.extra_point = 1;
     }
-    for (const task of tasks) {
+    for (const task of tasks.filter(
+      (item): item is MockBrandPurchaseQuestTask =>
+        item.task_type === "brand_purchase",
+    )) {
       const offer =
         typeof task.offer === "string"
           ? (mockOffers as MockOffer[]).find((o) => o._id === task.offer)
           : task.offer;
-      if (offer && task.enabled) offer.extra_point = task.extra_point;
+      if (offer && task.enabled) offer.extra_point = task.points;
     }
 
     quest.tasks = tasks;
+    quest.reward_model = rewardModel;
+    quest.timezone = "Asia/Bangkok";
+    if (b.audience && typeof b.audience === "object") {
+      quest.audience = b.audience as MockQuest["audience"];
+    }
+    if (b.reward_caps && typeof b.reward_caps === "object") {
+      quest.reward_caps = b.reward_caps as MockQuest["reward_caps"];
+    }
+    quest.config_revision = currentConfigRevision + 1;
     quest.updatedAt = new Date().toISOString();
     return ok(quest);
   }
@@ -2157,15 +3851,32 @@ async function handleMockPATCH(
     if (!cat) {
       return jsonErr(404, { message: "Category not found" });
     }
-    const body = b as { image?: string; banner?: string; name?: string };
-    if (typeof body.name === "string" && body.name.trim().length > 0) {
-      cat.name = body.name.trim();
+    const readCategoryField = (key: "name" | "image" | "banner") => {
+      const value =
+        body &&
+        typeof body === "object" &&
+        "get" in body &&
+        typeof (body as { get: (name: string) => unknown }).get === "function"
+          ? (body as { get: (name: string) => unknown }).get(key)
+          : (b as Record<string, unknown>)[key];
+      if (typeof File !== "undefined" && value instanceof File) {
+        return value.size > 0
+          ? `${key === "banner" ? "category-banner" : "category"}/${categoryId}/${Date.now()}-${value.name}`
+          : "";
+      }
+      return typeof value === "string" ? value : "";
+    };
+    const name = readCategoryField("name");
+    const image = readCategoryField("image");
+    const banner = readCategoryField("banner");
+    if (name.trim().length > 0) {
+      cat.name = name.trim();
     }
-    if (typeof body.image === "string" && body.image.length > 0) {
-      cat.image = body.image;
+    if (image.length > 0) {
+      cat.image = image;
     }
-    if (typeof body.banner === "string" && body.banner.length > 0) {
-      cat.banner = body.banner;
+    if (banner.length > 0) {
+      cat.banner = banner;
     }
     cat.updatedAt = new Date().toISOString();
     return ok({
@@ -2178,8 +3889,7 @@ async function handleMockPATCH(
   if (path[0] === "admin" && path[1] === "update-offer" && path[2]) {
     const offerId = path[2];
     const offer = mockOffers.find((o) => o._id === offerId) as
-      | Offer
-      | undefined;
+      Offer | undefined;
     if (!offer) {
       return jsonErr(404, { message: "Offer not found" });
     }
@@ -2285,6 +3995,19 @@ async function handleMockPATCH(
       const t = (b.note_to_user ?? "").trim();
       offer.note_to_user = t.length > 0 ? t : null;
     }
+    // Cashback tracking period (mirrors the real API: absent key = no change).
+    if (b.tracking_period_mode !== undefined) {
+      offer.tracking_period_mode =
+        b.tracking_period_mode === "manual" ? "manual" : "auto";
+    }
+    if (b.tracking_days !== undefined) {
+      const n = Number(b.tracking_days);
+      if (Number.isInteger(n) && n >= 1 && n <= 365) offer.tracking_days = n;
+    }
+    if (b.confirm_days !== undefined) {
+      const n = Number(b.confirm_days);
+      if (Number.isInteger(n) && n >= 1 && n <= 365) offer.confirm_days = n;
+    }
     if (b.affiliate_network_id !== undefined) {
       const id = (b.affiliate_network_id ?? "").trim();
       if (id && AFFILIATE_NETWORKS.some((n) => n.id === id)) {
@@ -2292,9 +4015,17 @@ async function handleMockPATCH(
       }
     }
     if (b.deeplink_store_id !== undefined) {
+      // Match production: free-text advertiser line (input+datalist), not a
+      // curated allow-list. Empty string clears back to unset.
       const sid = (b.deeplink_store_id ?? "").trim();
-      if (sid && isValidDeeplinkStoreId(sid)) {
-        offer.deeplink_store_id = sid;
+      offer.deeplink_store_id = sid.length > 0 ? sid : null;
+    }
+    // #1203 — partner-info save posts tracking_link; ignoring it made local
+    // mock saves look successful while the URL snapped back on refresh.
+    if (b.tracking_link !== undefined) {
+      const link = (b.tracking_link ?? "").trim();
+      if (link.length > 0) {
+        offer.tracking_link = link;
       }
     }
     if (b.offer_display_tags != null) {
@@ -2335,6 +4066,24 @@ async function handleMockPATCH(
 }
 
 function handleMockDELETE(path: string[], joined: string): MockApiResult {
+  if (path[0] === "offer" && path[1] === "coupons" && path.length === 3) {
+    const id = path[2];
+    const coupon = mockCoupons.find((item) => item._id === id);
+    if (!coupon) {
+      return jsonErr(404, { message: "Coupon not found." });
+    }
+    const alreadyArchived = archivedMockCouponIds.has(id);
+    archivedMockCouponIds.add(id);
+    return ok({
+      alreadyArchived,
+      archived: true,
+      id,
+      message: alreadyArchived
+        ? "Coupon was already deleted."
+        : "Coupon deleted successfully.",
+    });
+  }
+
   if (path[0] === "offer" && path.length === 2) {
     const id = path[1];
     const idx = mockOffers.findIndex((o) => o._id === id);
@@ -2342,9 +4091,14 @@ function handleMockDELETE(path: string[], joined: string): MockApiResult {
       return jsonErr(404, { message: "Offer not found" });
     }
     mockOffers.splice(idx, 1);
-    for (let i = topBrandHomepageBrands.length - 1; i >= 0; i -= 1) {
-      if (topBrandHomepageBrands[i].offerId === id) {
-        topBrandHomepageBrands.splice(i, 1);
+    for (let i = topBrandHomepageBrandsDesktop.length - 1; i >= 0; i -= 1) {
+      if (topBrandHomepageBrandsDesktop[i].offerId === id) {
+        topBrandHomepageBrandsDesktop.splice(i, 1);
+      }
+    }
+    for (let i = topBrandHomepageBrandsMobile.length - 1; i >= 0; i -= 1) {
+      if (topBrandHomepageBrandsMobile[i].offerId === id) {
+        topBrandHomepageBrandsMobile.splice(i, 1);
       }
     }
     return ok({ message: "Offer deleted successfully" });
@@ -2476,6 +4230,12 @@ function requiredWritePermission(
   }
 
   // Withdrawals: PII edits, deletes, contact-OTP, payouts.
+  // Notification inbox read-state. Shared across admins, so it is a real
+  // mutation — but it clears a queue, it does not manage admin users. Without
+  // this the fail-closed `admin` rule below would demand "adminUsers:manage",
+  // over-restricting a route the API itself gates at `support`.
+  if (p0 === "admin" && p1 === "notifications") return "withdraw:manage";
+
   if (p0 === "withdraw") return "withdraw:manage";
 
   // End-user data & lifecycle (incl. credit score, membership, subscription,
@@ -2506,22 +4266,29 @@ function requiredWritePermission(
   // Fee settings.
   if (p0 === "admin" && p1 === "update-fee-rate") return "fee:manage";
 
+  // Coupon creation/update/archive is separate from general brand management.
+  if (p0 === "offer" && (p1 === "coupons" || p1 === "update-coupon")) {
+    return "coupon:manage";
+  }
+
   if (p0 === "point" && (p1 === "create-quest" || p1 === "admin-quest")) {
     return "quest:manage";
   }
 
-  // Banners.
+  // Banners (incl. the app-open modal popup set and its artwork upload).
   if (
     joined === "admin/banner-home" ||
     joined === "admin/banner-home-small" ||
-    joined === "admin/banner-all-brand-page"
+    joined === "admin/banner-all-brand-page" ||
+    (p0 === "admin" && p1 === "banner-specific-page") ||
+    (p0 === "admin" && p1 === "app-open-popups")
   ) {
     return "banner:manage";
   }
 
   // Brands domain: offers, categories, top brands, commission management,
   // policy, missing orders, discover & search config.
-  if (p0 === "offer" || joined === "policy") return "brands:manage";
+  if (p0 === "offer" || p0 === "policy") return "brands:manage";
   if (
     p0 === "admin" &&
     (p1 === "top-brands" ||
@@ -2533,6 +4300,25 @@ function requiredWritePermission(
       p1 === "search")
   ) {
     return "brands:manage";
+  }
+
+  // Partner Program (#1060). Credential mint/revoke is separately gated
+  // by `partner:credentials` because it hands out the shared secret; every
+  // other partner write goes through `partner:manage`.
+  if (p0 === "admin" && p1 === "partners") {
+    if (path[3] === "credentials") return "partner:credentials";
+    return "partner:manage";
+  }
+
+  if (p0 === "admin" && p1 === "legal-documents") {
+    if (
+      path.includes("publish") ||
+      path.includes("cancel") ||
+      path.includes("archive")
+    ) {
+      return "legal:publish";
+    }
+    return "legal:manage";
   }
 
   // Fail closed for any other admin mutation; let unknown non-admin writes 404.
@@ -2550,6 +4336,17 @@ export async function handleMockApiRequest(
   // RBAC: enforce the write permission BEFORE any handler dispatch (including
   // the admin-features module) so no mutating route can run ungated.
   const callerRoleId = input.role ?? "viewer";
+  if (
+    m === "DELETE" &&
+    path[0] === "offer" &&
+    path[1] === "coupons" &&
+    !["admin", "super_admin"].includes(callerRoleId)
+  ) {
+    return jsonErr(403, {
+      message:
+        'Forbidden: coupon deletion requires an "admin" or "super_admin" role.',
+    });
+  }
   const writePermission = requiredWritePermission(m, path, joined);
   if (writePermission && !roleCan(callerRoleId, writePermission)) {
     return jsonErr(403, {
@@ -2560,8 +4357,14 @@ export async function handleMockApiRequest(
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;
 
+  const legalHit = tryMockLegalDocumentsRequest(input);
+  if (legalHit) return legalHit;
+
   const rolesHit = tryRolesRequest(input);
   if (rolesHit) return rolesHit;
+
+  const partnersHit = tryMockPartnersRequest(input);
+  if (partnersHit) return partnersHit;
 
   switch (m) {
     case "GET":

@@ -58,19 +58,18 @@ describe("Expo typography parity", () => {
     // retired. The font contract now lives entirely in the Expo app: the runtime
     // font registry (appFonts.ts) is the native source of truth, the locale
     // mechanism moved to the html lang attribute, and the web/native families are
-    // still pinned by the shared tokens, the web index.html, and app.config.ts.
+    // still pinned by the shared tokens, the web index.html, and app.config.js.
     const appFonts = readMobileFile("src/theme/appFonts.ts");
     const mobileHtml = readMobileFile("public/index.html");
-    const mobileConfig = readMobileFile("app.config.ts");
+    const mobileConfig = readMobileFile("app.config.js");
     const providers = readMobileFile("src/providers/AppProviders.tsx");
     const packageJson = readMobileFile("package.json");
 
     // Native runtime registers both families under the names the styles reference.
     expect(appFonts).toContain('"DM Sans": DMSans_400Regular');
     expect(appFonts).toContain("Anuphan: Anuphan_400Regular");
-    // Web locale switching is driven by the html lang attribute (replaces the
-    // retired body.locale-en / body.locale-th globals.css classes).
-    expect(mobileHtml).toContain('<html lang="%LANG_ISO_CODE%">');
+    // Apex document lang is Thai for SERP; in-app locale still switches copy.
+    expect(mobileHtml).toContain('<html lang="th">');
     expect(typography).toMatchObject({
       family: '"DM Sans", Anuphan, system-ui, sans-serif',
       thaiFamily: 'Anuphan, "DM Sans", system-ui, sans-serif',

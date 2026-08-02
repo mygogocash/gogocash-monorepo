@@ -39,11 +39,11 @@ import { GoGoPassBadge } from "@mobile/components/GoGoPassBadge";
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
+import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
 import {
   getAccountShellFrameMetrics,
   getDesktopShellOffset,
   mobileShellLayout,
-  profileHubMenuItems,
   profileHubSubNavItems,
   webAccountPageSurface,
   webProfileWalletHeroSurface,
@@ -54,7 +54,9 @@ import { useMemo } from "react";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { getThemeSurfaces, type ThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
+import { useUiFontFamilyVersion } from "@mobile/theme/uiFontFamily";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { useLegalProfileMenuItems } from "@mobile/legal/legalNavigation";
 
 export type AccountRouteId = "wallet" | "quest" | "profile";
 type WalletMetric = (typeof webWalletSummaryMetrics)[number];
@@ -66,6 +68,7 @@ const walletHeroGlassGradientStyle = {
 export function AccountPageShell({
   activeRouteId,
   children,
+  overlay,
   showProfileRail = false,
   showTitle = true,
   tabletContentMode = "capped",
@@ -73,6 +76,15 @@ export function AccountPageShell({
 }: {
   activeRouteId: AccountRouteId;
   children: ReactNode;
+  /**
+   * Full-screen layer (confirm dialogs, sheets) rendered as a SIBLING of the
+   * ScrollView rather than inside it. react-native-web's ScrollView sets
+   * `transform: translateZ(0)`, which makes it the containing block for any
+   * `position: fixed` descendant — so an overlay passed as `children` anchors to
+   * the scroll content box and lands off-screen for a scrolled user. Anything
+   * that must cover the viewport belongs here, not in `children`.
+   */
+  overlay?: ReactNode;
   showProfileRail?: boolean;
   showTitle?: boolean;
   /**
@@ -88,6 +100,11 @@ export function AccountPageShell({
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const [goLinkSheetOpen, setGoLinkSheetOpen] = useState(false);
+  // Owned here (not in DesktopProfileRail) so the confirm card can render in the
+  // overlay slot below, outside the ScrollView. Only the boolean lives here —
+  // useMobileLogout needs a QueryClientProvider, so it stays inside
+  // DesktopRailLogoutConfirm, which mounts only once the user opens the dialog.
+  const [railLogoutOpen, setRailLogoutOpen] = useState(false);
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const showBottomNav = !isDesktop;
   const pathname = normalizePathname(usePathname() ?? "/");
@@ -99,12 +116,12 @@ export function AccountPageShell({
   // The rounded surface card wraps content whenever the rail shows, plus the
   // mobile hub screens (profile/wallet) that opt in via showProfileRail.
   const useProfileSurface = showDesktopRail || (!isDesktop && showProfileRail);
-  // Profile/account-section pages (those with the desktop rail) adopt the navbar
-  // shell's width + gutter so the user-section card lines up with the header logo
-  // (left) and globe (right). Quest (no rail) keeps the legacy 1180/16 frame its
-  // internal hero/grid math depends on.
+  // Profile rail pages AND Quest adopt the homepage/navbar shell width + gutter
+  // so content left/right edges match Top Brands / header chrome. Other non-rail
+  // account pages keep the legacy 1180/16 frame.
+  const alignToHomepageShell = showDesktopRail || activeRouteId === "quest";
   const frameMetrics = getAccountShellFrameMetrics(width, {
-    alignToNavbarShell: showDesktopRail,
+    alignToNavbarShell: alignToHomepageShell,
     tabletFluid: tabletContentMode === "fluid",
   });
   // Rail and quest desktop pages use full-bleed scroll so the footer can break out to
@@ -118,7 +135,9 @@ export function AccountPageShell({
         isDesktop ? styles.profileSurfaceDesktop : styles.profileSurfaceMobile,
       ]}
     >
-      {showDesktopRail ? <DesktopProfileRail /> : null}
+      {showDesktopRail ? (
+        <DesktopProfileRail onLogoutPress={() => setRailLogoutOpen(true)} />
+      ) : null}
       <View
         style={[
           styles.profileContent,
@@ -178,9 +197,11 @@ export function AccountPageShell({
                 useDesktopHomepageFooter
                   ? [
                       styles.questContentDesktopCap,
+                      // Match homepage vertical rhythm (64 top) + horizontal shell gutters.
                       {
                         maxWidth: frameMetrics.maxWidth,
                         paddingHorizontal: frameMetrics.paddingHorizontal,
+                        paddingTop: mobileShellLayout.desktopHomeTopGap,
                       },
                     ]
                   : null,
@@ -216,9 +237,24 @@ export function AccountPageShell({
             onGoLinkPress={() => setGoLinkSheetOpen(true)}
           />
         ) : null}
+        {/* Overlay layer: sibling of the ScrollView (never inside it) and last in
+            DOM order so it paints above the bottom nav. */}
+        {railLogoutOpen ? (
+          <DesktopRailLogoutConfirm onCancel={() => setRailLogoutOpen(false)} />
+        ) : null}
+        {overlay}
       </View>
     </View>
   );
+}
+
+/**
+ * Mounted only while the desktop rail's logout dialog is open, so `useMobileLogout`
+ * (which needs a QueryClientProvider) is never called on a plain shell render.
+ */
+function DesktopRailLogoutConfirm({ onCancel }: { onCancel: () => void }) {
+  const { logout, pending } = useMobileLogout();
+  return <LogoutConfirmCard onCancel={onCancel} onConfirm={logout} pending={pending} />;
 }
 
 /**
@@ -226,18 +262,17 @@ export function AccountPageShell({
  * full menu, the "Profile" accordion sub-nav, external links (new tab), and Log
  * Out. Active state is derived from the current route via `usePathname`.
  */
-function DesktopProfileRail() {
+function DesktopProfileRail({ onLogoutPress }: { onLogoutPress: () => void }) {
   const styles = useAccountPageShellStyles();
   const { colors } = useTheme();
   const tc = useCopy();
   const pathname = normalizePathname(usePathname() ?? "/");
   const [profileSubOpen, setProfileSubOpen] = useState(() => shouldAutoExpandProfileSubNav(pathname));
-  const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
-  const { logout, pending: logoutPending } = useMobileLogout();
+  const profileMenuItems = useLegalProfileMenuItems();
 
   return (
     <View style={styles.desktopRail}>
-      {profileHubMenuItems.map((item) => {
+      {filterHiddenProfileMenuItems(profileMenuItems).map((item) => {
         const isExternal = "external" in item && item.external === true;
         const active = isProfileMenuItemActive(item, pathname);
         const label = tc(item.label);
@@ -249,8 +284,9 @@ function DesktopProfileRail() {
           return (
             <View key={item.label} style={styles.railAccordion}>
               <MotionPressable
+                accessibilityLabel={label}
                 accessibilityRole="button"
-                accessibilityState={{ expanded: profileSubOpen }}
+                accessibilityState={{ expanded: profileSubOpen, selected: active }}
                 onPress={() => setProfileSubOpen((open) => !open)}
                 pressScale={0.98}
                 style={StyleSheet.flatten([styles.railRow, active ? styles.railRowActive : null])}
@@ -265,11 +301,14 @@ function DesktopProfileRail() {
               </MotionPressable>
               {profileSubOpen ? (
                 <View style={styles.railSubNav}>
-                  {profileHubSubNavItems.map((sub) => {
+                  {filterHiddenProfileMenuItems(profileHubSubNavItems).map((sub) => {
                     const subActive = isProfileSubNavItemActive(pathname, sub.href);
                     return (
                       <Link asChild href={sub.href as never} key={sub.href}>
                         <MotionPressable
+                          accessibilityLabel={tc(sub.label)}
+                          accessibilityRole="button"
+                          accessibilityState={{ selected: subActive }}
                           pressScale={0.98}
                           style={StyleSheet.flatten([
                             styles.railSubRow,
@@ -299,7 +338,12 @@ function DesktopProfileRail() {
               rel="noopener noreferrer"
               target="_blank"
             >
-              <MotionPressable pressScale={0.98} style={styles.railRow}>
+              <MotionPressable
+                accessibilityLabel={label}
+                accessibilityRole="link"
+                pressScale={0.98}
+                style={styles.railRow}
+              >
                 <Icon color={colors.primaryDark} size={22} strokeWidth={typography.iconStrokeWidth} />
                 <Text style={styles.railLabel}>{label}</Text>
                 <ExternalLinkIcon
@@ -315,6 +359,9 @@ function DesktopProfileRail() {
         return (
           <Link asChild href={item.href as never} key={item.label}>
             <MotionPressable
+              accessibilityLabel={label}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
               pressScale={0.98}
               style={StyleSheet.flatten([styles.railRow, active ? styles.railRowActive : null])}
             >
@@ -328,20 +375,16 @@ function DesktopProfileRail() {
       <MotionPressable
         accessibilityLabel={tc("Log Out")}
         accessibilityRole="button"
-        onPress={() => setLogoutConfirmOpen(true)}
+        onPress={onLogoutPress}
         pressScale={0.98}
         style={styles.railRow}
       >
         <LogOutIcon color={colors.primaryDark} size={22} strokeWidth={typography.iconStrokeWidth} />
         <Text style={styles.railLabel}>{tc("Log Out")}</Text>
       </MotionPressable>
-      {logoutConfirmOpen ? (
-        <LogoutConfirmCard
-          onCancel={() => setLogoutConfirmOpen(false)}
-          onConfirm={logout}
-          pending={logoutPending}
-        />
-      ) : null}
+      {/* The confirm card is NOT rendered here: the rail sits inside the ScrollView,
+          whose translateZ(0) would trap the dialog's position:fixed. The shell renders
+          it in the overlay slot instead. */}
     </View>
   );
 }
@@ -354,7 +397,7 @@ export function AccountWalletHeroCard({
   amount = "0.00",
   avatarUrl,
   currency = "USD",
-  lastUpdated = "Last Updated: -",
+  lastUpdated = null,
   maskedId = "****",
   tier,
   title = "USER",
@@ -363,7 +406,7 @@ export function AccountWalletHeroCard({
   amount?: string;
   avatarUrl?: string | null;
   currency?: string;
-  lastUpdated?: string;
+  lastUpdated?: string | null;
   maskedId?: string;
   tier?: string;
   title?: string;
@@ -385,10 +428,7 @@ export function AccountWalletHeroCard({
               accessibilityLabel={tc("Profile avatar")}
               avatarUrl={avatarUrl}
               size={avatarSize}
-              style={[
-                styles.walletAvatar,
-                { borderRadius: radii.chip, height: avatarSize, width: avatarSize },
-              ]}
+              style={[styles.walletAvatar, { height: avatarSize, width: avatarSize }]}
             />
           </GoGoPassAvatar>
           <View style={[styles.walletHeroUser, isCompact ? styles.walletHeroUserCompact : null]}>
@@ -406,9 +446,11 @@ export function AccountWalletHeroCard({
                   <Text style={styles.walletHeroName}>{title}</Text>
                 </View>
                 <MaskedUserIdRow
-                  iconColor="rgba(255,255,255,0.82)"
+                  iconColor="rgba(255,255,255,0.95)"
+                  label={tc("User ID")}
+                  labelStyle={styles.walletHeroIdLabel}
                   maskedId={maskedId}
-                  rowStyle={styles.walletHeroIdRow}
+                  rowStyle={[styles.walletHeroIdChip, styles.walletHeroIdRow]}
                   textStyle={styles.walletHeroId}
                   userId={userId}
                 />
@@ -418,9 +460,11 @@ export function AccountWalletHeroCard({
         </View>
         {isCompact ? (
           <MaskedUserIdRow
-            iconColor="rgba(255,255,255,0.82)"
+            iconColor="rgba(255,255,255,0.95)"
+            label={tc("User ID")}
+            labelStyle={styles.walletHeroIdLabel}
             maskedId={maskedId}
-            rowStyle={styles.walletHeroIdRowCompact}
+            rowStyle={[styles.walletHeroIdChip, styles.walletHeroIdRowCompact]}
             textStyle={styles.walletHeroId}
             userId={userId}
           />
@@ -432,7 +476,7 @@ export function AccountWalletHeroCard({
             walletHeroGlassGradientStyle,
           ]}
         >
-          <Text style={styles.walletKicker}>{tc("Total Cashback Available")}</Text>
+          <Text style={styles.walletKicker}>{tc("Accumulated cashback from GoGoCash")}</Text>
           <View style={styles.walletAmountRow}>
             <Text style={[styles.walletAmount, isCompact ? styles.walletAmountCompact : null]}>
               {amount}
@@ -441,7 +485,7 @@ export function AccountWalletHeroCard({
               {currency}
             </Text>
           </View>
-          <Text style={styles.walletUpdated}>{lastUpdated}</Text>
+          {lastUpdated ? <Text style={styles.walletUpdated}>{lastUpdated}</Text> : null}
           <Link asChild href="/withdraw">
             <MotionPressable
               pressScale={0.98}
@@ -502,7 +546,8 @@ function CashbackMetricTile({ metric, primary }: { metric: WalletMetric; primary
   const { colors } = useTheme();
   const Icon = primary
     ? WalletCardsIcon
-    : metric.label === "Pending Cashback"
+    : metric.label === "Withdrawable — GoGoCash" ||
+        metric.label === "Withdrawable — MyCashback"
       ? HourglassIcon
       : BanknoteIcon;
 
@@ -525,14 +570,15 @@ function CashbackMetricTile({ metric, primary }: { metric: WalletMetric; primary
 
 function useAccountPageShellStyles() {
   const { colors, resolved } = useTheme();
+  const fontVersion = useUiFontFamilyVersion();
   return useMemo(
     () => createAccountPageShellStyles(colors, getThemeSurfaces(colors, resolved)),
-    [colors, resolved]
+    [colors, fontVersion, resolved],
   );
 }
 
 
-function createAccountPageShellStyles(colors: ThemeColors, surfaces: ThemeSurfaces) {
+export function createAccountPageShellStyles(colors: ThemeColors, surfaces: ThemeSurfaces) {
   // Frosted wallet glass stays light in every theme; body copy stays #3B3B3B.
   const walletGlassInk = "#3B3B3B";
 
@@ -558,6 +604,9 @@ function createAccountPageShellStyles(colors: ThemeColors, surfaces: ThemeSurfac
   desktopContentCap: {
     alignSelf: "center",
     flexGrow: 0,
+    // Shared desktop page rhythm: clear the sticky header, separate sections.
+    gap: mobileShellLayout.desktopPageSectionGap,
+    paddingTop: mobileShellLayout.desktopPageTopGap,
     width: "100%",
   },
   profileSurface: {
@@ -672,6 +721,8 @@ function createAccountPageShellStyles(colors: ThemeColors, surfaces: ThemeSurfac
   },
   questContentDesktopCap: {
     alignSelf: "center",
+    // Homepage section stack gap between hero and the two-column body.
+    gap: mobileShellLayout.desktopHomeStackGap,
   },
   desktopHomepageFooterCap: {
     alignSelf: "center",
@@ -705,12 +756,15 @@ function createAccountPageShellStyles(colors: ThemeColors, surfaces: ThemeSurfac
     paddingBottom: spacing.sm,
   },
   walletHeroHeaderCompact: {
-    minHeight: undefined,
+    // 0, not undefined — RN style merging SKIPS undefined, so the desktop
+    // minHeight (86) silently survived and forced a dead gap under the name.
+    minHeight: 0,
     paddingBottom: spacing.xs,
   },
   walletAvatar: {
+    // Fallback tint behind transparent regions of the avatar PNG. The circular crop is
+    // owned by ProfileAvatarImage, so no borderRadius here.
     backgroundColor: "#FFDDE7",
-    borderRadius: radii.chip,
   },
   walletHeroUser: {
     alignItems: "flex-end",
@@ -741,21 +795,38 @@ function createAccountPageShellStyles(colors: ThemeColors, surfaces: ThemeSurfac
     fontSize: 18,
     lineHeight: 24,
   },
+  // Redesign 2026-07-11 (founder): the ID was 58%-alpha text lost on the green
+  // band — now a labeled chip with solid-white value so it reads at a glance.
   walletHeroId: {
-    color: "rgba(255,255,255,0.58)",
+    color: colors.white,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: 13,
     fontVariant: ["tabular-nums"],
+    fontWeight: typography.labelWeight,
+  },
+  // Round 2 (founder): quiet chip — content-hugging, borderless, small type.
+  walletHeroIdChip: {
+    alignSelf: "flex-start",
+    backgroundColor: "rgba(255,255,255,0.14)",
+    borderRadius: radii.chip,
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+  },
+  walletHeroIdLabel: {
+    color: "rgba(255,255,255,0.72)",
+    fontFamily: typography.family,
+    fontSize: 11,
+    fontWeight: typography.labelWeight,
+    letterSpacing: 0.3,
   },
   walletHeroIdRow: {
     marginTop: spacing.sm,
     maxWidth: "100%",
   },
   walletHeroIdRowCompact: {
-    alignSelf: "stretch",
     marginBottom: spacing.xs,
     marginTop: spacing.xs,
-    width: "100%",
   },
   walletHeroGlassPanel: {
     alignItems: "center",
@@ -778,7 +849,10 @@ function createAccountPageShellStyles(colors: ThemeColors, surfaces: ThemeSurfac
   walletHeroGlassPanelCompact: {
     marginHorizontal: -14,
     marginTop: -6,
-    minHeight: undefined,
+    // 0, not undefined — same skip-merge pitfall as the header: the desktop
+    // minHeight (260) survived and left ~70px of empty gradient below the
+    // Withdraw button on phones.
+    minHeight: 0,
     paddingBottom: 20,
     paddingHorizontal: 16,
     paddingTop: 18,

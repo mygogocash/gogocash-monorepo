@@ -1,39 +1,68 @@
 /* eslint-disable prettier/prettier */
-import { Body, Controller, Get, Post, Req, UnauthorizedException, UseGuards, ValidationPipe } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  Headers,
+  Logger,
+  NotFoundException,
+  Param,
+  Post,
+  Query,
+  Req,
+  UnauthorizedException,
+  UseGuards,
+  ValidationPipe,
+} from '@nestjs/common';
 import { AuthService } from './auth.service';
 import {
   ApiBearerAuth,
   ApiBody,
+  ApiOperation,
   ApiResponse,
   ApiSecurity,
   ApiTags,
 } from '@nestjs/swagger';
 import {
+  FirebaseIdTokenDto,
   LineAuthDto,
+  LinkLineDto,
   MiniPaySiweDto,
+  MiniPaySiweLinkDto,
+  MobileAuthCallbackDto,
+  MobileAuthHandoffDto,
+  PhoneLoginEligibilityDto,
+  RefreshTokenDto,
   RequestOtpDto,
   SignInAiDto,
   SignInDto,
   SignInFirebaseDto,
+  SiweNonceQueryDto,
   TelegramAuthDto,
+  TelegramMiniAppDto,
   VerifyOtpDto,
 } from './dto/auth.dto';
-import { CrossmintAuthGuard } from './jwt-auth.guard';
 import { Request } from 'express';
 import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { OtpService } from './otp.service';
 // VerifyOtpDto exists in BOTH auth.dto (email-OTP) and otp.dto (legacy) —
 // alias the legacy one to disambiguate.
-import {
-  SendOtpDto,
-  VerifyOtpDto as LegacyVerifyOtpDto,
-} from './dto/otp.dto';
+import { SendOtpDto, VerifyOtpDto as LegacyVerifyOtpDto } from './dto/otp.dto';
 import { RateLimitGuard } from './rate-limit.guard';
 import { RateLimit } from './rate-limit.decorator';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { EmailService } from '../email/email.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { extractAnalyticsContext } from 'src/analytics/analytics-context';
+import { NotificationService } from 'src/notification/notification.service';
+import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
+import { CrossmintAuthGuard } from './jwt-auth.guard';
+import { isLinkableSocialProvider } from './social-link-policy';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 
 // Route-scoped strict validation for the UNAUTHENTICATED OTP endpoints. These
 // take `email` straight into a Mongo selector (otp.service `findOne({ email })`),
@@ -50,21 +79,129 @@ const otpBodyValidation = new ValidationPipe({
 @ApiTags('Auth')
 @Controller('auth')
 export class AuthController {
+  /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
+  private readonly logger = new Logger(AuthController.name);
   constructor(
     private readonly auth: AuthService,
     private readonly otpService: OtpService,
     private readonly emailService: EmailService,
     private readonly analytics: AnalyticsService,
+    private readonly notifications: NotificationService,
+    private readonly consentService: PdpaConsentService,
   ) {}
+
+  /**
+   * After login/register, append an ACCOUNT_LINK consent row when the client
+   * sent X-PDPA-Consent-ID. Never throws — a link failure must not block auth.
+   */
+  private linkPdpaConsentIfPresent(req: Request, userId?: string): void {
+    if (!userId) return;
+    const consentId = extractAnalyticsContext(req).consentId;
+    if (!consentId) return;
+    void this.consentService
+      .linkConsentToUser(consentId, userId)
+      .catch(() => undefined);
+  }
+
+  /**
+   * PDPA-safe person properties for auth identify/$set.
+   * Never includes email, phone_e164, full_name, or username.
+   * signup_date is $set_once so re-login cannot overwrite first-seen.
+   */
+  private buildAuthPersonProperties(input: {
+    analyticsCtx: ReturnType<typeof extractAnalyticsContext>;
+    authFlow: 'login' | 'register';
+    signupSource: string;
+    createdAt?: Date | string;
+  }): {
+    $set: Record<string, unknown>;
+    $set_once: Record<string, unknown>;
+  } {
+    const created =
+      input.createdAt instanceof Date
+        ? input.createdAt
+        : typeof input.createdAt === 'string' && input.createdAt
+          ? new Date(input.createdAt)
+          : new Date();
+    const signupDate = Number.isNaN(created.getTime())
+      ? new Date().toISOString().slice(0, 10)
+      : created.toISOString().slice(0, 10);
+
+    return {
+      $set: {
+        locale: input.analyticsCtx.locale,
+        region: input.analyticsCtx.region,
+        platform: 'api',
+        login_state: 'authenticated',
+        auth_flow: input.authFlow,
+        signup_source: input.signupSource,
+      },
+      $set_once: {
+        signup_date: signupDate,
+      },
+    };
+  }
+
+  /**
+   * Sign-in alert. `security.new_sign_in` is `alwaysSend: true`, so unlike every
+   * other wired event it ignores the per-user email opt-out — an alert a thief
+   * can switch off is not a security control. That makes the occurrence grain the
+   * whole ballgame.
+   *
+   * A sign-in has no natural business identity the way a withdrawal (`_id`) or a
+   * conversion (`conversion_id`) does, so the grain below is MANUFACTURED:
+   * (user, auth method, UTC day). The mobile app re-authenticates on launch, so a
+   * per-request grain would mean one email per app open. One per method per day is
+   * the compromise; it does mean a genuine second sign-in from elsewhere later the
+   * same day is not alerted. Narrowing that safely needs a stored device/IP
+   * fingerprint, which this codebase does not keep.
+   *
+   * Never throws: losing access to your own money because our mailer is down is
+   * strictly worse than a missing alert.
+   */
+  private async notifyNewSignIn(
+    outcome: unknown,
+    authMethod: string,
+  ): Promise<void> {
+    const result = (outcome ?? {}) as {
+      user?: { _id?: unknown; provider?: unknown } | null;
+      is_new_user?: boolean;
+      auth_flow?: string;
+    };
+    const userId = String(result.user?._id ?? '').trim();
+    if (!userId) return;
+    // A brand-new account is not a "new sign-in" — the member is looking at the
+    // screen that created it, and a breach-shaped warning about their own
+    // registration is worse than no email.
+    if (result.auth_flow === 'register' || result.is_new_user === true) return;
+
+    const now = new Date().toISOString();
+    try {
+      await this.notifications.dispatch({
+        userId,
+        event: 'security.new_sign_in',
+        occurrenceId: `${userId}:${authMethod}:${now.slice(0, 10)}`,
+        vars: {
+          detail: `Signed in with ${String(result.user?.provider ?? '').trim() || authMethod}`,
+          occurredAt: `${now.slice(0, 10)} ${now.slice(11, 16)} UTC`,
+        },
+      });
+    } catch {
+      // Swallowed by design: see the "never throws" note above.
+    }
+  }
 
   @Post('sign-in')
   @UseGuards(CrossmintAuthGuard)
+  @ApiOperation({
+    deprecated: true,
+    summary: 'Retired legacy sign-in endpoint (always returns 401)',
+  })
   @ApiBody({ type: SignInDto })
-  @ApiSecurity('access-token') // Apply the security scheme defined globally
-  @ApiBearerAuth() // This directly applies Bearer authentication
-  @ApiResponse({ status: 201, description: 'User login successfully' })
+  @ApiResponse({ status: 401, description: 'Legacy sign-in is disabled' })
   async login(@Body() body: SignInDto) {
-    // The guard has already validated the token and added the user payload to the request
+    // Defense in depth: the guard rejects before this method and signIn() also
+    // rejects if invoked directly by internal code.
     const user = await this.auth.signIn(body);
     return { message: 'Login successful!', user };
   }
@@ -75,45 +212,72 @@ export class AuthController {
   @ApiBody({ type: SignInFirebaseDto })
   @ApiResponse({ status: 201, description: 'User login successfully' })
   async loginFirebase(@Req() req: Request, @Body() body: SignInFirebaseDto) {
-    const authHeader = req.headers.authorization ?? "";
+    const authHeader = req.headers.authorization ?? '';
     // Prefer token from Authorization header, fallback to body.token for compatibility
-    const token = authHeader.startsWith("Bearer ")
+    const token = authHeader.startsWith('Bearer ')
       ? authHeader.slice(7)
       : body.token || null;
 
     if (!token) {
-      throw new UnauthorizedException('Firebase token is required in Authorization header or body');
+      throw new UnauthorizedException(
+        'Your session is missing. Please sign in again.',
+      );
     }
 
     // Sign in the user
-    const user = await this.auth.signInFirebase(token, body);
+    const user = await this.auth.signInFirebase(token, body, {
+      allowPhoneRegistration: false,
+    });
+
+    await this.notifyNewSignIn(user, 'firebase');
 
     // Track login event
     if (user.user?._id) {
+      const userId = user.user._id.toString();
+      this.linkPdpaConsentIfPresent(req, userId);
       const analyticsCtx = extractAnalyticsContext(req, {
-        userId: user.user._id.toString(),
+        userId,
         region: body.country,
       });
 
-      void this.analytics.capture(
-        'user_login',
+      // PDPA: person-property allowlist — never email/phone/name/username.
+      // signup_date is $set_once so first-seen is not overwritten on re-login.
+      const person = this.buildAuthPersonProperties({
         analyticsCtx,
-        {
-          method: 'firebase',
-          provider: user.user.provider || 'unknown',
-          is_new_user: user.is_new_user || false,
-          pathname: body.pathname,
-          $set: {
-            email: user.user.email,
-            username: user.user.username,
-          },
-        },
-      );
+        authFlow: 'login',
+        signupSource: user.user.provider || 'unknown',
+        createdAt: (user.user as { createdAt?: Date | string }).createdAt,
+      });
+      this.analytics
+        .capture('user_login', analyticsCtx, {
+          auth_provider: user.user.provider || 'unknown',
+          ...person,
+        })
+        .catch((error: unknown) =>
+          this.logger.error(
+            `Analytics emit failed for user_login: ${
+              error instanceof Error ? error.name : 'unknown error'
+            }`,
+          ),
+        );
     }
 
     return { message: 'Login successful!', ...user };
   }
 
+  /**
+   * Rotate an expired backend access JWT. Native clients hit this when the
+   * 1d SecureStore token expires; web usually refreshes via Firebase instead.
+   */
+  @Post('refresh')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 30 })
+  @ApiBody({ type: RefreshTokenDto })
+  @ApiOperation({ summary: 'Refresh backend access token' })
+  @ApiResponse({ status: 201, description: 'New access + refresh tokens' })
+  async refreshSession(@Body() body: RefreshTokenDto) {
+    return this.auth.refreshSession(body.refresh_token);
+  }
 
   @Post('register')
   @UseGuards(RateLimitGuard)
@@ -121,56 +285,103 @@ export class AuthController {
   @ApiBody({ type: SignInFirebaseDto })
   @ApiResponse({ status: 201, description: 'User registered successfully' })
   async register(@Req() req: Request, @Body() body: SignInFirebaseDto) {
-    const authHeader = req.headers.authorization ?? "";
+    const authHeader = req.headers.authorization ?? '';
     // Prefer token from Authorization header, fallback to body.token for compatibility
-    const token = authHeader.startsWith("Bearer ")
+    const token = authHeader.startsWith('Bearer ')
       ? authHeader.slice(7)
       : body.token || null;
 
     if (!token) {
-      throw new UnauthorizedException('Firebase token is required in Authorization header or body');
+      throw new UnauthorizedException(
+        'Your session is missing. Please sign in again.',
+      );
     }
 
     // Register/sign in the user
-    const user = await this.auth.signInFirebase(token, body);
+    const user = await this.auth.signInFirebase(token, body, {
+      allowPhoneRegistration: true,
+    });
+
+    // Skips itself when auth_flow is 'register'; this endpoint also serves
+    // existing members, who do get the alert.
+    await this.notifyNewSignIn(user, 'firebase');
 
     // Track registration event
     if (user.user?._id) {
+      const userId = user.user._id.toString();
+      this.linkPdpaConsentIfPresent(req, userId);
       const analyticsCtx = extractAnalyticsContext(req, {
-        userId: user.user._id.toString(),
+        userId,
         region: body.country,
       });
 
-      void this.analytics.capture(
-        'user_registered',
+      // PDPA: person-property allowlist — never email/phone/name/username.
+      // signup_date is $set_once so first-seen is not overwritten on re-login.
+      const authFlow = user.auth_flow === 'register' ? 'register' : 'login';
+      const person = this.buildAuthPersonProperties({
         analyticsCtx,
-        {
-          method: 'firebase',
-          provider: user.user.provider || 'unknown',
-          pathname: body.pathname,
-          referral_id: body.referral_id,
-          $set: {
-            email: user.user.email,
-            username: user.user.username,
-          },
-        },
-      );
+        authFlow,
+        signupSource: user.user.provider || 'unknown',
+        createdAt: (user.user as { createdAt?: Date | string }).createdAt,
+      });
+      if (authFlow === 'register') {
+        this.analytics
+          .capture('complete_registration', analyticsCtx, {
+            auth_provider: user.user.provider || 'unknown',
+            referrer_code: body.referral_id,
+            ...person,
+          })
+          .catch((error: unknown) =>
+            this.logger.error(
+              `Analytics emit failed for complete_registration: ${
+                error instanceof Error ? error.name : 'unknown error'
+              }`,
+            ),
+          );
+      } else {
+        this.analytics
+          .capture('user_login', analyticsCtx, {
+            auth_provider: user.user.provider || 'unknown',
+            ...person,
+          })
+          .catch((error: unknown) =>
+            this.logger.error(
+              `Analytics emit failed for user_login: ${
+                error instanceof Error ? error.name : 'unknown error'
+              }`,
+            ),
+          );
+      }
     }
 
     return { message: 'Registration successful!', ...user };
   }
 
+  @Post('phone-sign-in/eligibility')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 5 })
+  @ApiBody({ type: PhoneLoginEligibilityDto })
+  @ApiResponse({ status: 201, description: 'Phone login eligibility checked' })
+  async phoneSignInEligibility(
+    @Body(otpBodyValidation) body: PhoneLoginEligibilityDto,
+  ) {
+    return {
+      eligible: await this.auth.isPhoneLoginEligible(body.phone_e164),
+    };
+  }
+
   /**
-   * Issue a single-use SIWE nonce. Client fetches this before building the
-   * EIP-4361 message. The nonce is consumed on `POST /auth/minipay-siwe` and
-   * the collection has a 5-minute TTL so unused ones are pruned.
+   * Issue a single-use SIWE nonce bound to `address`. Client fetches this
+   * before building the EIP-4361 message. The nonce is consumed on
+   * `POST /auth/minipay-siwe` only for the same wallet; the collection has a
+   * 5-minute TTL so unused ones are pruned.
    */
   @Get('siwe-nonce')
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 20 })
   @ApiResponse({ status: 200, description: 'SIWE nonce issued' })
-  async siweNonce() {
-    return this.auth.issueSiweNonce();
+  async siweNonce(@Query() query: SiweNonceQueryDto) {
+    return this.auth.issueSiweNonce(query.address);
   }
 
   /**
@@ -186,6 +397,7 @@ export class AuthController {
   @ApiResponse({ status: 201, description: 'MiniPay SIWE login successful' })
   async loginMiniPaySiwe(@Body() body: MiniPaySiweDto) {
     const user = await this.auth.signInMiniPaySiwe(body);
+    await this.notifyNewSignIn(user, 'minipay');
     return { message: 'Login successful!', ...user };
   }
 
@@ -195,8 +407,34 @@ export class AuthController {
   @ApiBody({ type: TelegramAuthDto })
   @ApiResponse({ status: 201, description: 'User login successfully' })
   async loginTelegram(@Req() req: Request, @Body() body: TelegramAuthDto) {
-    // The guard has already validated the token and added the user payload to the request
+    // The global pipe enforces the signed-field allowlist; AuthService verifies
+    // the Telegram HMAC and freshness before any account lookup or mutation.
     const user = await this.auth.signInTelegram(body);
+    await this.notifyNewSignIn(user, 'telegram');
+    return { message: 'Login successful!', ...user };
+  }
+
+  /**
+   * Telegram Mini App auto-login. Accepts the raw `initData` query string and
+   * verifies it with the WebAppData-keyed HMAC (distinct from the widget's
+   * SHA256(bot_token) secret), then returns the same envelope as the widget
+   * login. Enables safe in-app auto-login without a separate widget round-trip.
+   */
+  @Post('log-in/telegram-miniapp')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 20 })
+  @ApiBody({ type: TelegramMiniAppDto })
+  @ApiResponse({ status: 201, description: 'User login successfully' })
+  async loginTelegramMiniApp(@Body() body: TelegramMiniAppDto) {
+    const user = await this.auth.signInTelegramMiniApp(
+      body.initData,
+      body.age_attested,
+      {
+        terms_version: body.terms_version,
+        terms_content_sha256: body.terms_content_sha256,
+      },
+    );
+    await this.notifyNewSignIn(user, 'telegram_miniapp');
     return { message: 'Login successful!', ...user };
   }
 
@@ -215,18 +453,212 @@ export class AuthController {
     return Boolean(user);
   }
 
-  @Post("firebase")
-  @UseGuards(FirebaseAuthGuard)
+  @Post('firebase')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
-  async authWithFirebase(@Req() req: Request, @Body() body: {idToken: string}) {
+  async authWithFirebase(
+    @Req() req: Request,
+    @Body() body: FirebaseIdTokenDto,
+  ) {
     const user = req['user'] as any;
     const id = user?.sub;
     // const authHeader = req.headers.authorization ?? "";
     // const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7) : null;
     const token = body.idToken ? body.idToken : null;
-    if (!token) throw new UnauthorizedException("Missing token");
+    if (!token) throw new UnauthorizedException('Missing token');
     return this.auth.verifyPhone(token, id);
+  }
+
+  // ── Social account linking (Profile → "Link to your Social Media") ────────
+  //
+  // All authenticated as an existing member: `Authorization` carries the
+  // GoGoCash session (who you are), the body/header carries the provider
+  // credential (that you own the identity). None of these mint a session — they
+  // attach an identity to the one you already have.
+
+  @Get('social-links')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Linked social identities for the current member' })
+  @ApiResponse({ status: 200, description: 'Link + unlink availability flags' })
+  async listSocialLinks(@Req() req: Request) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    return this.auth.getSocialLinks(id);
+  }
+
+  @Post('link/social')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('current_required')
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: FirebaseIdTokenDto })
+  @ApiOperation({ summary: 'Link a Google or Facebook identity' })
+  @ApiResponse({ status: 201, description: 'Identity linked' })
+  async linkFirebaseSocial(
+    @Req() req: Request,
+    @Body() body: FirebaseIdTokenDto,
+  ) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    const token = body.idToken ? body.idToken : null;
+    if (!token) throw new UnauthorizedException('Missing token');
+    return this.auth.linkFirebaseSocialIdentity(token, id);
+  }
+
+  @Post('link/line')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('current_required')
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: LinkLineDto })
+  @ApiOperation({ summary: 'Link a LINE identity' })
+  @ApiResponse({ status: 201, description: 'Identity linked' })
+  async linkLine(
+    @Req() req: Request,
+    @Body() body: LinkLineDto,
+    // `Authorization` is the GoGoCash session here, so the LINE token needs its
+    // own header (the login route, being unauthenticated, could use Bearer).
+    @Headers('x-line-access-token') lineAccessToken?: string,
+  ) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    return this.auth.linkLineIdentity({
+      accessToken: lineAccessToken?.trim() || undefined,
+      idLine: body.id_line,
+      userId: id,
+    });
+  }
+
+  @Post('link/telegram')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('current_required')
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: TelegramAuthDto })
+  @ApiOperation({ summary: 'Link a Telegram identity' })
+  @ApiResponse({ status: 201, description: 'Identity linked' })
+  async linkTelegram(@Req() req: Request, @Body() body: TelegramAuthDto) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    return this.auth.linkTelegramIdentity({ telegram: body, userId: id });
+  }
+
+  @Delete('link/:provider')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('current_required')
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Unlink a social identity' })
+  @ApiResponse({ status: 200, description: 'Identity unlinked' })
+  async unlinkSocial(@Req() req: Request, @Param('provider') provider: string) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    const normalized = provider?.trim().toLowerCase() ?? '';
+    if (!isLinkableSocialProvider(normalized)) {
+      throw new BadRequestException('Unknown sign-in method.');
+    }
+    return this.auth.unlinkSocialIdentity(id, normalized);
+  }
+
+  // ── MiniPay wallet link/unlink (partner identity) ─────────────────────────
+  //
+  // Sibling to the social link routes above, but on its own SIWE-verified
+  // path. MiniPay is a PARTNER provider (see LINKABLE_SOCIAL_PROVIDERS docstring)
+  // and its proof shape is EIP-4361, not a Firebase / provider access-token —
+  // routing it through the generic link paths would bypass the SIWE nonce and
+  // domain-binding checks. See #1060 Phase 11.
+
+  @Post('identities/minipay/link')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('current_required')
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiBody({ type: MiniPaySiweLinkDto })
+  @ApiOperation({ summary: 'Link a MiniPay wallet via SIWE' })
+  @ApiResponse({ status: 201, description: 'MiniPay wallet linked' })
+  async linkMiniPay(@Req() req: Request, @Body() body: MiniPaySiweLinkDto) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    return this.auth.linkMiniPayIdentity(id, body);
+  }
+
+  @Delete('identities/minipay')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('current_required')
+  @RateLimit({ windowMs: 60_000, max: 10 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Unlink the MiniPay wallet' })
+  @ApiResponse({ status: 200, description: 'MiniPay wallet unlinked' })
+  async unlinkMiniPay(@Req() req: Request) {
+    const id = (req['user'] as { sub?: string })?.sub ?? '';
+    return this.auth.unlinkMiniPayIdentity(id);
+  }
+
+  /**
+   * Kill switch: PKCE protects a code but does not prove which installed app
+   * initiated a claimable custom-scheme callback. Keep this route unavailable
+   * until the callback uses verified HTTPS links or device attestation.
+   */
+  @Post('mobile/init')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 20 })
+  @Header('Cache-Control', 'no-store')
+  @Header('Pragma', 'no-cache')
+  @ApiOperation({ summary: 'Native browser auth handoff is disabled' })
+  @ApiResponse({ status: 404, description: 'Native browser handoff disabled' })
+  async initializeMobileAuthHandoff(): Promise<never> {
+    throw new NotFoundException(
+      'Native browser authentication handoff is disabled.',
+    );
+  }
+
+  /**
+   * Disabled with the same kill switch as /mobile/init. Authentication does
+   * not make a private URL scheme exclusive to the legitimate native app.
+   */
+  @Post('mobile/handoff')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('essential')
+  @RateLimit({ windowMs: 60_000, max: 20 })
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Native browser auth handoff is disabled' })
+  @ApiResponse({ status: 404, description: 'Native browser handoff disabled' })
+  async mintMobileAuthHandoff(
+    @Req() req: Request,
+    @Body() body: MobileAuthHandoffDto,
+  ): Promise<never> {
+    void req;
+    void body;
+    throw new NotFoundException(
+      'Native browser authentication handoff is disabled.',
+    );
+  }
+
+  /**
+   * Public exchange remains hard-disabled so a second installed app cannot
+   * redeem an auth attempt that it initiated through a claimable URL scheme.
+   */
+  @Post('mobile/callback')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ windowMs: 60_000, max: 30 })
+  @ApiBody({ type: MobileAuthCallbackDto })
+  @ApiOperation({
+    summary: 'Native browser auth handoff is disabled',
+  })
+  @ApiResponse({ status: 404, description: 'Native browser handoff disabled' })
+  async exchangeMobileAuthHandoff(
+    @Body() body: MobileAuthCallbackDto,
+  ): Promise<never> {
+    void body;
+    throw new NotFoundException(
+      'Native browser authentication handoff is disabled.',
+    );
   }
 
   /**
@@ -253,12 +685,15 @@ export class AuthController {
   async loginLine(@Req() req: Request, @Body() body: LineAuthDto) {
     // Extract LINE access token from Authorization header for verification
     const authHeader = req.headers.authorization ?? '';
-    const accessToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : undefined;
+    const accessToken = authHeader.startsWith('Bearer ')
+      ? authHeader.slice(7)
+      : undefined;
 
     // Extract temporary OTP token from custom header (set after email OTP verification)
     const tempToken = req.headers['x-otp-token'] as string | undefined;
 
     const result = await this.auth.signInLine(body, accessToken, tempToken);
+    await this.notifyNewSignIn(result, 'line');
     return { message: 'Login successful!', ...result };
   }
 
@@ -274,9 +709,12 @@ export class AuthController {
     return {
       exists: !!user,
       // Only return email hint if account exists (for UX - show which account to use)
-      user: user ? {
-        hasEmail: !!user.email && user.email !== '' && user.email !== 'undefined',
-      } : null,
+      user: user
+        ? {
+            hasEmail:
+              !!user.email && user.email !== '' && user.email !== 'undefined',
+          }
+        : null,
     };
   }
 
@@ -285,7 +723,10 @@ export class AuthController {
   @RateLimit({ windowMs: 60_000, max: 5 })
   @ApiBody({ type: RequestOtpDto })
   @ApiResponse({ status: 201, description: 'OTP sent to email successfully' })
-  @ApiResponse({ status: 400, description: 'Invalid email or rate limit exceeded' })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid email or rate limit exceeded',
+  })
   async requestOtp(@Body(otpBodyValidation) body: RequestOtpDto) {
     // Generate and send OTP via email
     const otp = await this.otpService.createOtp(body.email);
@@ -301,7 +742,10 @@ export class AuthController {
   @UseGuards(RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 10 })
   @ApiBody({ type: VerifyOtpDto })
-  @ApiResponse({ status: 200, description: 'OTP verified, temporary token issued' })
+  @ApiResponse({
+    status: 200,
+    description: 'OTP verified, temporary token issued',
+  })
   @ApiResponse({ status: 401, description: 'Invalid or expired OTP' })
   async verifyOtp(@Body(otpBodyValidation) body: VerifyOtpDto) {
     // STEP 1: Verify OTP code (business logic in OtpService)

@@ -59,7 +59,7 @@ export function GoGoTrackPermissionGrantSection({
   const { colors } = useTheme();
   const tc = useCopy();
   const toast = useToast();
-  const { settings, setField } = useGoGoTrackSettings(undefined, {
+  const { settings, setField, setFields } = useGoGoTrackSettings(undefined, {
     onPersistError: () => toast.show(tc(toastErrorMessages.saveGoGoTrackSettingsFailed)),
   });
   const heroHintCopy =
@@ -69,6 +69,11 @@ export function GoGoTrackPermissionGrantSection({
   const { state, refreshPermission, requestPermission } = useGoGoTrack({
     detector,
     api: permissionsScopeApi,
+    // #973 — permission-only surface: it calls refreshPermission /
+    // requestPermission and never polls, so it has no legitimate package to
+    // upload. An empty allowlist states that, and fails closed if a poll is
+    // ever added here.
+    merchantPackages: [],
   });
 
   useEffect(() => {
@@ -100,11 +105,16 @@ export function GoGoTrackPermissionGrantSection({
       await requestPermission();
       return;
     }
-    void setField("backgroundPromptsEnabled", true);
-    if (state.supported && usageAccessGranted) {
-      void setField("usageStatsEnabled", true);
-    }
-    void setField("screenshotRecoveryEnabled", true);
+    // F1 — batch the "Enable all" intent into one write so the server
+    // sees one atomic POST and the local cache doesn't race between
+    // three optimistic overwrites.
+    setFields({
+      backgroundPromptsEnabled: true,
+      screenshotRecoveryEnabled: true,
+      ...(state.supported && usageAccessGranted
+        ? { usageStatsEnabled: true }
+        : {}),
+    });
   }
 
   async function handleToggle(field: GoGoTrackSettingsField) {
@@ -117,8 +127,12 @@ export function GoGoTrackPermissionGrantSection({
         await requestPermission();
         return;
       }
-      void setField("backgroundPromptsEnabled", true);
-      void setField("usageStatsEnabled", true);
+      // F1 — "flip background prompts on" implies "usage stats on" too.
+      // One batched write instead of two racing setField calls.
+      setFields({
+        backgroundPromptsEnabled: true,
+        usageStatsEnabled: true,
+      });
       return;
     }
 
@@ -411,7 +425,9 @@ function createGrantSectionStyles(colors: ThemeColors) {
       backgroundColor: colors.primaryDark,
     },
     toggleThumb: {
-      backgroundColor: pickThemed(colors, colors.white, colors.field),
+      // White in BOTH themes — the knob must contrast with the track, not
+      // recede into the card (dark-mode colors.field made it invisible).
+      backgroundColor: colors.white,
       borderRadius: radii.chip,
       boxShadow: pickThemed(colors, "0 1px 4px rgba(16, 37, 63, 0.2)", "none"),
       height: 28,

@@ -1,6 +1,16 @@
+import { describe, expect, it, vi } from "vitest";
+
+// Phase B telemetry — session now imports gototrack/telemetry which pulls
+// expo-constants. Stub the emitters for these node-only tests; behavior is
+// covered in gototrack-telemetry.test.ts.
+vi.mock("@mobile/gototrack/telemetry", () => ({
+  trackGoGoTrackPermissionRequested: vi.fn(),
+  trackGoGoTrackPermissionGranted: vi.fn(),
+  trackGoGoTrackPermissionDenied: vi.fn(),
+}));
+
 import type { GoGoTrackDetector } from "@mobile/gototrack/detector";
 import { createGoGoTrackSession } from "@mobile/gototrack/session";
-import { describe, expect, it, vi } from "vitest";
 
 function detectorWithPackages(
   packages: Array<string | null>,
@@ -35,7 +45,8 @@ describe("GoGoTrack session stale match clearing", () => {
       ),
     };
     const onChange = vi.fn();
-    const session = createGoGoTrackSession({ api, detector, onChange });
+    const session = createGoGoTrackSession({
+      isMerchantPackage: () => true, api, detector, onChange });
 
     await session.start();
     await session.poll();
@@ -64,7 +75,8 @@ describe("GoGoTrack session stale match clearing", () => {
         .mockRejectedValueOnce(new Error("GoGoTrack tracking is disabled")),
     };
     const onChange = vi.fn();
-    const session = createGoGoTrackSession({ api, detector, onChange });
+    const session = createGoGoTrackSession({
+      isMerchantPackage: () => true, api, detector, onChange });
 
     await session.start();
     await session.poll();
@@ -97,6 +109,7 @@ describe("GoGoTrack session stale match clearing", () => {
       ),
     };
     const session = createGoGoTrackSession({
+      isMerchantPackage: () => true,
       api,
       detector,
       cooldownMs: 60_000,

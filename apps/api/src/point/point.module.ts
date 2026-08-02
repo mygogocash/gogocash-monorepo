@@ -5,7 +5,6 @@ import { TasksService } from './tasksService';
 import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Point, PointSchema } from './schemas/point.schema';
-import { InvolveService } from 'src/involve/involve.service';
 import { CacheModule } from '@nestjs/cache-manager';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
@@ -21,13 +20,64 @@ import {
   SocialReward,
   SocialRewardSchema,
 } from './schemas/social-reward.schema';
+import {
+  ReferralPayout,
+  ReferralPayoutSchema,
+} from './schemas/referral-payout.schema';
 import { MediaModule } from 'src/media/media.module';
-import { AnalyticsService } from 'src/analytics/analytics.service';
+import { NotificationModule } from 'src/notification/notification.module';
+import { AnalyticsModule } from 'src/analytics/analytics.module';
+import {
+  QuestMediaWriteCommand,
+  QuestMediaWriteCommandSchema,
+} from './schemas/quest-media-write-command.schema';
+import {
+  QuestMediaCleanup,
+  QuestMediaCleanupSchema,
+} from './schemas/quest-media-cleanup.schema';
+import { QuestMediaWriteService } from './quest-media-write.service';
+import { QuestMediaCleanupService } from './quest-media-cleanup.service';
+import { QuestMediaQaService } from './quest-media-qa.service';
+import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
+import {
+  MembershipTier,
+  MembershipTierSchema,
+} from 'src/admin/membership/schemas/membership-tier.schema';
+import { QuestTaskCatalogService } from './quest-task-catalog.service';
+import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
+import { QuestRevisionService } from './quest-revision.service';
+import { QuestRevisionPreflightService } from './quest-revision-preflight.service';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard';
+import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import {
+  QuestTaskActivity,
+  QuestTaskActivitySchema,
+} from './schemas/quest-task-activity.schema';
+import { QuestTaskInsightsService } from './quest-task-insights.service';
+import { QuestTaskInsightsController } from './quest-task-insights.controller';
+import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-provisional-score.module';
+// #1060 Phase 8 — the preflight service consults PartnerRegistryService to
+// resolve settlement_hold_hours per (partner_key, action_key) so publish is
+// blocked when the draft's reward_distribution_delay_days can't cover the
+// partner's own clearing window plus a 7-day safety pad. Injection is strict
+// (no @Optional()) so a future composition that drops this import trips DI
+// at boot rather than silently downgrading the money-path partner guard.
+import { PartnerModule } from 'src/partner/partner.module';
 
 @Module({
   imports: [
     CacheModule.register(),
+    AnalyticsModule,
     MediaModule,
+    QuestTaskEngineModule,
+    QuestProvisionalScoreModule,
+    PartnerModule,
+    // The point TasksService cron dispatches cashback/referral notifications;
+    // without this import Nest fails bootstrap with UnknownDependenciesException
+    // (i.e. a failed deploy health check, not a local error).
+    NotificationModule,
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
       { name: Point.name, schema: PointSchema },
@@ -37,17 +87,39 @@ import { AnalyticsService } from 'src/analytics/analytics.service';
       { name: Conversion.name, schema: ConversionSchema },
       { name: FeeRate.name, schema: FeeRateSchema },
       { name: Quest.name, schema: QuestSchema },
+      { name: QuestTaskActivity.name, schema: QuestTaskActivitySchema },
+      { name: MembershipTier.name, schema: MembershipTierSchema },
       { name: SocialReward.name, schema: SocialRewardSchema },
-      { name: Quest.name, schema: QuestSchema },
+      { name: ReferralPayout.name, schema: ReferralPayoutSchema },
+      {
+        name: QuestMediaWriteCommand.name,
+        schema: QuestMediaWriteCommandSchema,
+      },
+      { name: QuestMediaCleanup.name, schema: QuestMediaCleanupSchema },
     ]),
   ],
-  controllers: [PointController],
+  controllers: [PointController, QuestTaskInsightsController],
+  // InvolveService removed: the point cron's only reference to it was
+  // fully commented-out dead code, so the provider (and its injection into
+  // TasksService) was vestigial.
   providers: [
     PointService,
     TasksService,
-    InvolveService,
     JwtService,
-    AnalyticsService,
+    QuestMediaWriteService,
+    QuestMediaCleanupService,
+    QuestMediaQaService,
+    QuestTaskCatalogService,
+    QuestEconomicMutationPolicy,
+    QuestRevisionPreflightService,
+    QuestRevisionService,
+    QuestTaskInsightsService,
+    RateLimitGuard,
+    // FirebaseAuthGuard is required so OptionalFirebaseAuthGuard can compose it;
+    // User + JwtService deps are already registered above.
+    FirebaseAuthGuard,
+    OptionalFirebaseAuthGuard,
+    AuthAdminGuard,
   ],
   exports: [PointService],
 })

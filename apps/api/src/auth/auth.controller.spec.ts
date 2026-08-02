@@ -1,15 +1,18 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
 import request from 'supertest';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { OtpService } from './otp.service';
 import { EmailService } from '../email/email.service';
 import { AnalyticsService } from 'src/analytics/analytics.service';
+import { NotificationService } from 'src/notification/notification.service';
+import { PdpaConsentService } from 'src/pdpa/pdpa-consent.service';
 import { RateLimitGuard } from './rate-limit.guard';
-import { CrossmintAuthGuard } from './jwt-auth.guard';
 import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
 // Mocked collaborators — the controller is exercised over real HTTP (supertest)
 // so the route-level ValidationPipe wiring is what's under test, not the pipe in
@@ -23,8 +26,24 @@ const otpService = {
   verifyOtpAndCreateToken: jest.fn(),
 };
 const emailService = { sendOtp: jest.fn() };
-const authService = { generateTempToken: jest.fn() };
-const analytics = { capture: jest.fn() };
+const authService = {
+  generateTempToken: jest.fn(),
+  isPhoneLoginEligible: jest.fn(),
+  issueSiweNonce: jest.fn(),
+  signIn: jest.fn(),
+  signInFirebase: jest.fn(),
+  signInTelegramMiniApp: jest.fn(),
+  signInLine: jest.fn(),
+};
+const analytics = { capture: jest.fn().mockResolvedValue(undefined) };
+const notifications = {
+  dispatch: jest.fn().mockResolvedValue({ status: 'sent' }),
+};
+const consentService = {
+  linkConsentToUser: jest
+    .fn()
+    .mockResolvedValue({ linked: true, id: 'link-1' }),
+};
 const allow = { canActivate: () => true };
 
 describe('AuthController', () => {
@@ -40,15 +59,17 @@ describe('AuthController', () => {
         { provide: OtpService, useValue: otpService },
         { provide: EmailService, useValue: emailService },
         { provide: AnalyticsService, useValue: analytics },
+        { provide: NotificationService, useValue: notifications },
+        { provide: PdpaConsentService, useValue: consentService },
       ],
     })
       .overrideGuard(RateLimitGuard)
       .useValue(allow)
-      .overrideGuard(CrossmintAuthGuard)
-      .useValue(allow)
       .overrideGuard(FirebaseAuthGuard)
       .useValue(allow)
       .overrideGuard(AuthAdminGuard)
+      .useValue(allow)
+      .overrideGuard(TermsAcceptanceGuard)
       .useValue(allow)
       .compile();
 
@@ -63,6 +84,235 @@ describe('AuthController', () => {
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  describe('POST /auth/sign-in > retired provider compatibility route', () => {
+    it('returns 401 before AuthService or provider logic can run', async () => {
+      const res = await request(app.getHttpServer())
+        .post('/auth/sign-in')
+        .send({
+          address: '0xabc',
+          id_crossmint: 'historical-id',
+          email: 'user@example.com',
+        });
+
+      expect(res.status).toBe(401);
+      expect(authService.signIn).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Firebase login/register intent', () => {
+    it('POST /auth/log-in disables implicit phone registration', async () => {
+      authService.signInFirebase.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'user-1', provider: 'phone' },
+      });
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/log-in')
+        .set('Authorization', 'Bearer firebase-token')
+        .send({ country: 'TH' });
+
+      expect(res.status).toBe(201);
+      expect(authService.signInFirebase).toHaveBeenCalledWith(
+        'firebase-token',
+        expect.objectContaining({ country: 'TH' }),
+        { allowPhoneRegistration: false },
+      );
+    });
+
+    it('POST /auth/register allows explicit phone registration', async () => {
+      authService.signInFirebase.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'user-1', provider: 'phone' },
+      });
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/register')
+        .set('Authorization', 'Bearer firebase-token')
+        .send({ country: 'TH' });
+
+      expect(res.status).toBe(201);
+      expect(authService.signInFirebase).toHaveBeenCalledWith(
+        'firebase-token',
+        expect.objectContaining({ country: 'TH' }),
+        { allowPhoneRegistration: true },
+      );
+    });
+
+    it('POST /auth/register records a login when Firebase resolves an existing user', async () => {
+      authService.signInFirebase.mockResolvedValue({
+        auth_flow: 'login',
+        is_new_user: false,
+        token: 'jwt',
+        user: {
+          _id: 'user-1',
+          email: 'member@gogocash.co',
+          provider: 'phone',
+          username: 'member',
+        },
+      });
+
+      await request(app.getHttpServer())
+        .post('/auth/register')
+        .set('Authorization', 'Bearer firebase-token')
+        .send({ country: 'TH' });
+
+      expect(analytics.capture).toHaveBeenCalledWith(
+        'user_login',
+        expect.any(Object),
+        expect.objectContaining({ auth_provider: 'phone' }),
+      );
+      expect(analytics.capture).not.toHaveBeenCalledWith(
+        'complete_registration',
+        expect.anything(),
+        expect.anything(),
+      );
+    });
+
+    it('POST /auth/log-in > given X-PDPA-Consent-ID > then links consent to the user', async () => {
+      authService.signInFirebase.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'user-1', provider: 'phone' },
+      });
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/log-in')
+        .set('Authorization', 'Bearer firebase-token')
+        .set('X-PDPA-Consent-ID', 'install-abc')
+        .send({ country: 'TH' });
+
+      expect(res.status).toBe(201);
+      expect(consentService.linkConsentToUser).toHaveBeenCalledWith(
+        'install-abc',
+        'user-1',
+      );
+    });
+
+    it('POST /auth/register > given X-PDPA-Consent-ID > then links consent to the user', async () => {
+      authService.signInFirebase.mockResolvedValue({
+        auth_flow: 'register',
+        is_new_user: true,
+        token: 'jwt',
+        user: { _id: 'user-2', provider: 'phone' },
+      });
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/register')
+        .set('Authorization', 'Bearer firebase-token')
+        .set('X-PDPA-Consent-ID', 'install-xyz')
+        .send({ country: 'TH' });
+
+      expect(res.status).toBe(201);
+      expect(consentService.linkConsentToUser).toHaveBeenCalledWith(
+        'install-xyz',
+        'user-2',
+      );
+    });
+
+    it('POST /auth/log-in > given no consent header > then does not link consent', async () => {
+      authService.signInFirebase.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'user-1', provider: 'phone' },
+      });
+
+      await request(app.getHttpServer())
+        .post('/auth/log-in')
+        .set('Authorization', 'Bearer firebase-token')
+        .send({ country: 'TH' });
+
+      expect(consentService.linkConsentToUser).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('analytics person properties > PDPA-safe $set allowlist', () => {
+    it('POST /auth/log-in > $set allowlist + signup_date via $set_once', async () => {
+      authService.signInFirebase.mockResolvedValue({
+        auth_flow: 'login',
+        token: 'jwt',
+        user: {
+          _id: 'user-1',
+          email: 'member@gogocash.co',
+          provider: 'google',
+          username: 'member',
+          createdAt: new Date('2026-01-15T12:00:00.000Z'),
+        },
+      });
+
+      await request(app.getHttpServer())
+        .post('/auth/log-in')
+        .set('Authorization', 'Bearer firebase-token')
+        .set('x-app-locale', 'th')
+        .send({ country: 'TH', pathname: '/login' });
+
+      const loginCall = analytics.capture.mock.calls.find(
+        ([event]) => event === 'user_login',
+      );
+      expect(loginCall).toBeDefined();
+      const props = loginCall![2];
+      const set = props.$set;
+
+      expect(set).not.toHaveProperty('email');
+      expect(set).not.toHaveProperty('username');
+      expect(set).not.toHaveProperty('name');
+      expect(set).not.toHaveProperty('phone_e164');
+      expect(set).not.toHaveProperty('full_name');
+      expect(set).not.toHaveProperty('signup_date');
+      expect(props).not.toHaveProperty('pathname');
+      expect(set).toEqual({
+        locale: 'th',
+        region: 'TH',
+        platform: 'api',
+        login_state: 'authenticated',
+        auth_flow: 'login',
+        signup_source: 'google',
+      });
+      expect(props.$set_once).toEqual({ signup_date: '2026-01-15' });
+    });
+
+    it('POST /auth/register > $set allowlist + signup_date via $set_once', async () => {
+      authService.signInFirebase.mockResolvedValue({
+        auth_flow: 'register',
+        is_new_user: true,
+        token: 'jwt',
+        user: {
+          _id: 'user-2',
+          email: 'newbie@gogocash.co',
+          provider: 'phone',
+          username: 'newbie',
+          createdAt: new Date('2026-07-27T08:00:00.000Z'),
+        },
+      });
+
+      await request(app.getHttpServer())
+        .post('/auth/register')
+        .set('Authorization', 'Bearer firebase-token')
+        .send({ country: 'TH', pathname: '/register' });
+
+      const registerCall = analytics.capture.mock.calls.find(
+        ([event]) => event === 'complete_registration',
+      );
+      expect(registerCall).toBeDefined();
+      const props = registerCall![2];
+      const set = props.$set;
+
+      expect(set).not.toHaveProperty('email');
+      expect(set).not.toHaveProperty('username');
+      expect(set).not.toHaveProperty('name');
+      expect(set).not.toHaveProperty('phone_e164');
+      expect(set).not.toHaveProperty('full_name');
+      expect(set).not.toHaveProperty('signup_date');
+      expect(props).not.toHaveProperty('pathname');
+      expect(set).toEqual({
+        locale: 'en',
+        region: 'TH',
+        platform: 'api',
+        login_state: 'authenticated',
+        auth_flow: 'register',
+        signup_source: 'phone',
+      });
+      expect(props.$set_once).toEqual({ signup_date: '2026-07-27' });
+    });
   });
 
   describe('POST /auth/email/request-otp > given a NoSQL operator object as email', () => {
@@ -98,6 +348,328 @@ describe('AuthController', () => {
 
       expect(res.status).toBe(400);
       expect(otpService.sendOtpToEmail).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST /auth/phone-sign-in/eligibility', () => {
+    it('given a valid E.164 phone > returns only the eligibility boolean', async () => {
+      authService.isPhoneLoginEligible.mockResolvedValue(true);
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/phone-sign-in/eligibility')
+        .send({ phone_e164: '+66812345678' });
+
+      expect(res.status).toBe(201);
+      expect(res.body).toEqual({ eligible: true });
+      expect(authService.isPhoneLoginEligible).toHaveBeenCalledWith(
+        '+66812345678',
+      );
+    });
+
+    it.each([[{ $gt: '' }], ['0812345678'], ['+66 81 234 5678'], ['+1234567']])(
+      'given malformed phone %p > rejects before any account lookup',
+      async (phone_e164) => {
+        const res = await request(app.getHttpServer())
+          .post('/auth/phone-sign-in/eligibility')
+          .send({ phone_e164 });
+
+        expect(res.status).toBe(400);
+        expect(authService.isPhoneLoginEligible).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  // The Mini App route has NO per-route ValidationPipe; only the global pipe
+  // (main.ts) validates its DTO. This block builds a dedicated app wired with
+  // the SAME GLOBAL_VALIDATION_PIPE_OPTIONS so the DTO boundary is exercised
+  // exactly as in production — the shared `app` above (per-route pipes only)
+  // would let malformed initData through.
+  describe('POST /auth/log-in/telegram-miniapp', () => {
+    let miniApp: INestApplication;
+
+    beforeEach(async () => {
+      const moduleRef: TestingModule = await Test.createTestingModule({
+        controllers: [AuthController],
+        providers: [
+          { provide: AuthService, useValue: authService },
+          { provide: OtpService, useValue: otpService },
+          { provide: EmailService, useValue: emailService },
+          { provide: AnalyticsService, useValue: analytics },
+          { provide: NotificationService, useValue: notifications },
+          { provide: PdpaConsentService, useValue: consentService },
+        ],
+      })
+        .overrideGuard(RateLimitGuard)
+        .useValue(allow)
+        .overrideGuard(FirebaseAuthGuard)
+        .useValue(allow)
+        .overrideGuard(AuthAdminGuard)
+        .useValue(allow)
+        .overrideGuard(TermsAcceptanceGuard)
+        .useValue(allow)
+        .compile();
+
+      miniApp = moduleRef.createNestApplication();
+      miniApp.useGlobalPipes(
+        new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS),
+      );
+      await miniApp.init();
+    });
+
+    afterEach(async () => {
+      await miniApp?.close();
+    });
+
+    it('given a valid initData string > calls signInTelegramMiniApp with the raw initData and returns the session envelope', async () => {
+      const initData =
+        'query_id=AA&user=%7B%22id%22%3A1%7D&auth_date=1700000000&hash=abc';
+      authService.signInTelegramMiniApp.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'u1', provider: 'telegram' },
+        is_new_user: false,
+        auth_flow: 'login',
+      });
+
+      const res = await request(miniApp.getHttpServer())
+        .post('/auth/log-in/telegram-miniapp')
+        .send({ initData });
+
+      expect(res.status).toBe(201);
+      // The raw query string is passed through untouched — its exact bytes are
+      // part of the signature the service verifies.
+      expect(authService.signInTelegramMiniApp).toHaveBeenCalledWith(
+        initData,
+        undefined,
+        {
+          terms_content_sha256: undefined,
+          terms_version: undefined,
+        },
+      );
+      expect(res.body).toMatchObject({
+        message: 'Login successful!',
+        token: 'jwt',
+        auth_flow: 'login',
+      });
+    });
+
+    it('given a missing initData > rejects with 400 before AuthService is called', async () => {
+      const res = await request(miniApp.getHttpServer())
+        .post('/auth/log-in/telegram-miniapp')
+        .send({});
+
+      expect(res.status).toBe(400);
+      expect(authService.signInTelegramMiniApp).not.toHaveBeenCalled();
+    });
+
+    it('given a NoSQL operator object as initData > rejects with 400 before AuthService is called', async () => {
+      const res = await request(miniApp.getHttpServer())
+        .post('/auth/log-in/telegram-miniapp')
+        .send({ initData: { $gt: '' } });
+
+      expect(res.status).toBe(400);
+      expect(authService.signInTelegramMiniApp).not.toHaveBeenCalled();
+    });
+  });
+
+  // Address-bound SIWE nonce (#1060 Phase 1): the global ValidationPipe must
+  // 400 missing/invalid `address` before AuthService issues an unbound nonce.
+  describe('GET /auth/siwe-nonce', () => {
+    let siweApp: INestApplication;
+    const ADDRESS = '0x' + 'a'.repeat(40);
+
+    beforeEach(async () => {
+      const moduleRef: TestingModule = await Test.createTestingModule({
+        controllers: [AuthController],
+        providers: [
+          { provide: AuthService, useValue: authService },
+          { provide: OtpService, useValue: otpService },
+          { provide: EmailService, useValue: emailService },
+          { provide: AnalyticsService, useValue: analytics },
+          { provide: NotificationService, useValue: notifications },
+          { provide: PdpaConsentService, useValue: consentService },
+        ],
+      })
+        .overrideGuard(RateLimitGuard)
+        .useValue(allow)
+        .overrideGuard(FirebaseAuthGuard)
+        .useValue(allow)
+        .overrideGuard(AuthAdminGuard)
+        .useValue(allow)
+        .overrideGuard(TermsAcceptanceGuard)
+        .useValue(allow)
+        .compile();
+
+      siweApp = moduleRef.createNestApplication();
+      siweApp.useGlobalPipes(
+        new ValidationPipe(GLOBAL_VALIDATION_PIPE_OPTIONS),
+      );
+      await siweApp.init();
+    });
+
+    afterEach(async () => {
+      await siweApp?.close();
+    });
+
+    it('given a valid address > issues a nonce bound to that wallet', async () => {
+      authService.issueSiweNonce.mockResolvedValue({ nonce: 'abc123nonce' });
+
+      const res = await request(siweApp.getHttpServer()).get(
+        `/auth/siwe-nonce?address=${ADDRESS}`,
+      );
+
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ nonce: 'abc123nonce' });
+      expect(authService.issueSiweNonce).toHaveBeenCalledWith(ADDRESS);
+    });
+
+    it('given a missing address > rejects with 400 before AuthService is called', async () => {
+      const res = await request(siweApp.getHttpServer()).get(
+        '/auth/siwe-nonce',
+      );
+
+      expect(res.status).toBe(400);
+      expect(authService.issueSiweNonce).not.toHaveBeenCalled();
+    });
+
+    it('given an invalid address > rejects with 400 before AuthService is called', async () => {
+      const res = await request(siweApp.getHttpServer()).get(
+        '/auth/siwe-nonce?address=not-an-address',
+      );
+
+      expect(res.status).toBe(400);
+      expect(authService.issueSiweNonce).not.toHaveBeenCalled();
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // security.new_sign_in notification.
+  //
+  // This is the ONLY wired event with alwaysSend:true — it deliberately ignores
+  // the per-user email opt-out, because a sign-in alert that a thief can switch
+  // off is not a security control. That makes it the one event capable of mailing
+  // a member who never opted in, so the occurrence grain matters enormously: the
+  // mobile app re-authenticates on launch, and a per-request grain would email on
+  // every app open. The grain is (user, provider, UTC day).
+  // ---------------------------------------------------------------------------
+  describe('security.new_sign_in notification', () => {
+    beforeEach(() => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-07-25T05:12:00.000Z'));
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('POST /auth/log-in > given a returning member > then dispatches security.new_sign_in bucketed to the UTC day', async () => {
+      authService.signInFirebase.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'user-1', provider: 'google' },
+        is_new_user: false,
+        auth_flow: 'login',
+      });
+
+      await request(app.getHttpServer())
+        .post('/auth/log-in')
+        .set('Authorization', 'Bearer firebase-token')
+        .send({ country: 'TH' });
+
+      expect(notifications.dispatch).toHaveBeenCalledWith({
+        userId: 'user-1',
+        event: 'security.new_sign_in',
+        // Bucket segment is the auth METHOD (stable, endpoint-derived); the
+        // member-facing detail names the provider THEY recognise. "firebase" is
+        // our vendor, "google" is the button they pressed.
+        occurrenceId: 'user-1:firebase:2026-07-25',
+        vars: {
+          detail: 'Signed in with google',
+          occurredAt: '2026-07-25 05:12 UTC',
+        },
+      });
+    });
+
+    it('POST /auth/register > given a brand-new account > then no sign-in alert is dispatched', async () => {
+      // The member is looking at the screen that just created the account.
+      // "New sign-in to your GoGoCash account" would read as a breach warning
+      // about their own registration.
+      authService.signInFirebase.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'user-2', provider: 'phone' },
+        is_new_user: true,
+        auth_flow: 'register',
+      });
+
+      await request(app.getHttpServer())
+        .post('/auth/register')
+        .set('Authorization', 'Bearer firebase-token')
+        .send({ country: 'TH' });
+
+      expect(notifications.dispatch).not.toHaveBeenCalled();
+    });
+
+    it('POST /auth/log-in twice in the same UTC day > then both use one occurrence id so the ledger sends once', async () => {
+      // The anti-spam guarantee. The app re-authenticates on every launch; this
+      // is what stops that becoming one email per launch.
+      authService.signInFirebase.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'user-1', provider: 'google' },
+        auth_flow: 'login',
+      });
+
+      await request(app.getHttpServer())
+        .post('/auth/log-in')
+        .set('Authorization', 'Bearer firebase-token')
+        .send({ country: 'TH' });
+      await request(app.getHttpServer())
+        .post('/auth/log-in')
+        .set('Authorization', 'Bearer firebase-token')
+        .send({ country: 'TH' });
+
+      const occurrenceIds = notifications.dispatch.mock.calls.map(
+        (call: [{ occurrenceId: string }]) => call[0].occurrenceId,
+      );
+      expect(occurrenceIds).toEqual([
+        'user-1:firebase:2026-07-25',
+        'user-1:firebase:2026-07-25',
+      ]);
+    });
+
+    it('POST /auth/log-in > given the mail transport throws > then the member is still signed in', async () => {
+      // Blast radius: a mail outage must never cost anyone access to their money.
+      authService.signInFirebase.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'user-1', provider: 'google' },
+        auth_flow: 'login',
+      });
+      notifications.dispatch.mockRejectedValue(new Error('mail exploded'));
+
+      const res = await request(app.getHttpServer())
+        .post('/auth/log-in')
+        .set('Authorization', 'Bearer firebase-token')
+        .send({ country: 'TH' });
+
+      expect(res.status).toBe(201);
+      expect(res.body.token).toBe('jwt');
+    });
+
+    it('POST /auth/line-login > given a returning LINE member > then dispatches with the line provider', async () => {
+      authService.signInLine.mockResolvedValue({
+        token: 'jwt',
+        user: { _id: 'user-3' },
+        auth_flow: 'login',
+      });
+
+      await request(app.getHttpServer())
+        .post('/auth/line-login')
+        .set('Authorization', 'Bearer line-token')
+        .send({ id_line: 'L1', email: 'member@gogocash.co' });
+
+      expect(notifications.dispatch).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: 'user-3',
+          event: 'security.new_sign_in',
+          occurrenceId: 'user-3:line:2026-07-25',
+        }),
+      );
     });
   });
 });

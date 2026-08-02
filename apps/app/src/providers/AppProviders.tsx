@@ -1,47 +1,65 @@
 import { useFonts } from "expo-font";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { type PostHog, PostHogProvider } from "posthog-react-native";
 import { PropsWithChildren, useEffect, useMemo } from "react";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { createSessionQueryCacheBridge } from "@mobile/account/sessionQueryCacheBridge";
+import { AnalyticsIdentityBridge } from "@mobile/analytics/AnalyticsIdentityBridge";
+import {
+  registerAnalyticsAdapter,
+  unregisterAnalyticsAdapter,
+} from "@mobile/analytics/bus";
+import { createPostHogClient } from "@mobile/analytics/createPostHogClient";
+import { createGA4Adapter } from "@mobile/analytics/destinations/ga4";
+import {
+  configureGtagMeasurement,
+  ensureGtagLoaded,
+  updateGtagAnalyticsConsent,
+} from "@mobile/analytics/destinations/gtagLoader";
+import { PostHogRoot } from "@mobile/analytics/PostHogRoot";
 import { RouteAnalyticsTracker } from "@mobile/analytics/RouteAnalyticsTracker";
+import { SessionReplayGate } from "@mobile/analytics/SessionReplayGate";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { resolveMobileSessionAccountScope } from "@mobile/auth/session";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
-import { getObservabilityConfig, initObservability } from "@mobile/observability/client";
+import {
+  getObservabilityConfig,
+  initObservability,
+} from "@mobile/observability/client";
+import {
+  initConsentStoreAsync,
+  useConsentStore,
+} from "@mobile/pdpa/consentStore";
 import { FavoriteBrandsProvider } from "@mobile/account/FavoriteBrandsProvider";
+import { GoGoTrackBackgroundPromptBridge } from "@mobile/gototrack/GoGoTrackBackgroundPromptBridge";
+import { DeepLinkReplay } from "@mobile/navigation/DeepLinkReplay";
+import { subscribeEarlyDeepLinkCapture } from "@mobile/navigation/pendingDeepLink";
 import { AccountResourceWarmup } from "@mobile/providers/AccountResourceWarmup";
+import { AppLifecycleTracker } from "@mobile/analytics/AppLifecycleTracker";
 import { PublicCatalogRefetchOnFocus } from "@mobile/providers/PublicCatalogRefetchOnFocus";
 import { customerQueryDefaults } from "@mobile/query/queryDefaults";
 import { PrivacyScreenGuard } from "@mobile/security/PrivacyScreenGuard";
 import { gogoCashRuntimeFonts } from "@mobile/theme/appFonts";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 import { useOtaUpdateOnLaunch } from "@mobile/updates/useOtaUpdateOnLaunch";
+import { LegalReacceptanceGate } from "@mobile/legal/LegalReacceptanceGate";
 
-// A no-op PostHog client used when no posthogKey is configured (local/web dev).
-// We mount <PostHogProvider> in BOTH cases so usePostHog() always resolves a
-// client from context; otherwise posthog-react-native console.error()s
-// "usePostHog was called without a PostHog client..." once per caller, which
-// surfaces as a dev error overlay. The provider only calls debug() on the client
-// when autocapture is disabled, so a minimal stub is sufficient — capture/
-// identify/reset are present so any consumer no-ops cleanly.
-const noOpPostHogClient = {
-  capture: () => undefined,
-  identify: () => undefined,
-  reset: () => undefined,
-  screen: () => undefined,
-  debug: () => undefined,
-  flush: () => undefined,
-  optIn: () => undefined,
-  optOut: () => undefined,
-} as unknown as PostHog;
+// Subscribe at module scope — the earliest JS moment — so a deep link that
+// arrives while the bootstrap gate below still withholds the router Stack is
+// buffered instead of dropped (DeepLinkReplay replays it once the Stack mounts).
+subscribeEarlyDeepLinkCapture();
 
 export function AppProviders({ children }: PropsWithChildren) {
   useOtaUpdateOnLaunch();
   const [fontsLoaded, fontError] = useFonts(gogoCashRuntimeFonts);
-  const { ready: sessionReady } = useAuthGuardSession();
+  const { isAuthed, ready: sessionReady } = useAuthGuardSession();
+  const session = useMobileSessionSnapshot();
+  const sessionScope = resolveMobileSessionAccountScope(session);
+  const accountTreeKey = sessionScope ?? (isAuthed ? "auth-pending" : "guest");
+  const { consent } = useConsentStore();
   const queryClient = useMemo(
     () =>
       new QueryClient({
@@ -49,29 +67,85 @@ export function AppProviders({ children }: PropsWithChildren) {
           queries: customerQueryDefaults,
         },
       }),
-    []
+    [],
   );
   const posthogConfig = useMemo(() => getObservabilityConfig(), []);
+  // Fenced construction: analytics init failure degrades to the no-op client
+  // instead of crashing boot (see createPostHogClient for the incident note).
+  // PDPA: gate construction on explicit analytics consent.
+  const posthogClient = useMemo(
+    () =>
+      createPostHogClient(posthogConfig, {
+        analyticsConsentGranted: consent.product_analytics,
+      }),
+    [posthogConfig, consent.product_analytics],
+  );
   const fontsReady = fontsLoaded || Boolean(fontError);
   const appReady = fontsReady && sessionReady;
 
   useEffect(() => {
+    initConsentStoreAsync();
     initObservability();
   }, []);
+
+  // GA4 web destination — only when marketing_analytics is granted AND a
+  // measurement id is configured. ensureGtagLoaded injects gtag.js once;
+  // without window.gtag the adapter no-ops. Bus also gates "GA" via
+  // DESTINATION_CONSENT_PURPOSE → marketing_analytics.
+  useEffect(() => {
+    const measurementId = posthogConfig?.gaMeasurementId?.trim() ?? "";
+    if (!measurementId) {
+      unregisterAnalyticsAdapter("GA");
+      return;
+    }
+
+    if (!consent.marketing_analytics) {
+      updateGtagAnalyticsConsent(measurementId, false);
+      unregisterAnalyticsAdapter("GA");
+      return;
+    }
+
+    if (!appReady) {
+      unregisterAnalyticsAdapter("GA");
+      return;
+    }
+
+    if (!ensureGtagLoaded(measurementId)) {
+      unregisterAnalyticsAdapter("GA");
+      return;
+    }
+    updateGtagAnalyticsConsent(measurementId, true);
+    registerAnalyticsAdapter(createGA4Adapter(measurementId));
+    configureGtagMeasurement(measurementId);
+    return () => unregisterAnalyticsAdapter("GA");
+  }, [
+    appReady,
+    consent.marketing_analytics,
+    posthogConfig?.gaMeasurementId,
+  ]);
 
   // Login/logout must not serve the previous identity's cached resource data.
   useEffect(
     () => createSessionQueryCacheBridge({ queryClient }),
-    [queryClient]
+    [queryClient],
   );
 
   const routedContent = appReady ? (
     <>
+      <DeepLinkReplay />
       <RouteAnalyticsTracker />
+      <AnalyticsIdentityBridge />
+      {/* F5 — re-syncs the native GoGoTrack monitor with the fresh JWT when the
+          customer has opted in, even if they never open the GoGoTrack tab. */}
+      <GoGoTrackBackgroundPromptBridge />
+      <SessionReplayGate />
       <AccountResourceWarmup />
       <PublicCatalogRefetchOnFocus />
+      <AppLifecycleTracker />
       <ToastProvider>
-        <FavoriteBrandsProvider>{children}</FavoriteBrandsProvider>
+        <FavoriteBrandsProvider key={accountTreeKey}>
+          {children}
+        </FavoriteBrandsProvider>
       </ToastProvider>
     </>
   ) : (
@@ -88,7 +162,9 @@ export function AppProviders({ children }: PropsWithChildren) {
         <LocaleProvider>
           {appReady ? (
             <SafeAreaProvider>
-              <PrivacyScreenGuard>{routedContent}</PrivacyScreenGuard>
+              <PrivacyScreenGuard>
+                <LegalReacceptanceGate>{routedContent}</LegalReacceptanceGate>
+              </PrivacyScreenGuard>
             </SafeAreaProvider>
           ) : (
             routedContent
@@ -98,23 +174,16 @@ export function AppProviders({ children }: PropsWithChildren) {
     </QueryClientProvider>
   );
 
-  // Keyless (local/web dev): still mount the provider with a no-op client and
-  // autocapture disabled so usePostHog() resolves a client (no warning overlay)
-  // without creating a real PostHog instance or sending any network traffic.
-  if (!posthogConfig?.posthogKey) {
-    return (
-      <PostHogProvider autocapture={false} client={noOpPostHogClient}>
-        {appTree}
-      </PostHogProvider>
-    );
-  }
-
+  // Platform-split root: native mounts PostHogProvider (autocapture off);
+  // web skips the provider entirely (lifecycle spam on tab switch — D4/D10).
+  // createPostHogClient is still called on both so the bus adapter is registered
+  // when consent + key are present (web → posthog-js, native → posthog-react-native).
   return (
-    <PostHogProvider
-      apiKey={posthogConfig.posthogKey}
-      options={{ host: posthogConfig.posthogHost || undefined }}
+    <PostHogRoot
+      client={posthogClient}
+      configured={Boolean(posthogConfig?.posthogKey)}
     >
       {appTree}
-    </PostHogProvider>
+    </PostHogRoot>
   );
 }

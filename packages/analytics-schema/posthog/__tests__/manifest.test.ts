@@ -1,0 +1,169 @@
+import { describe, expect, it } from "vitest";
+import { MANIFEST } from "../manifest.ts";
+import { validateManifest } from "../validate.ts";
+
+describe("MANIFEST — PH-3.1 structural shape", () => {
+  it("given the manifest > then it is internally consistent (no dangling references)", () => {
+    expect(validateManifest(MANIFEST)).toEqual([]);
+  });
+
+  it("given the manifest > then every key is unique within its own kind", () => {
+    for (const list of [
+      MANIFEST.actions,
+      MANIFEST.cohorts,
+      MANIFEST.insights,
+      MANIFEST.dashboards,
+      MANIFEST.alerts,
+    ]) {
+      const keys = list.map((entry) => entry.key);
+      expect(new Set(keys).size).toBe(keys.length);
+    }
+  });
+});
+
+describe("PH-3.3 — actions", () => {
+  it("defines exactly the 4 required money-path actions", () => {
+    const keys = MANIFEST.actions.map((a) => a.key).sort();
+    expect(keys).toEqual(
+      [
+        "activated_shopper",
+        "approved_cashback_earner",
+        "successful_withdrawer",
+        "verified_cashback_earner",
+      ].sort(),
+    );
+  });
+
+  it("activated_shopper is keyed off affiliate_link_opened, never points_granted", () => {
+    const action = MANIFEST.actions.find((a) => a.key === "activated_shopper");
+    expect(action).toBeDefined();
+    const events = action!.steps.map((s) => s.event);
+    expect(events).toContain("affiliate_link_opened");
+    expect(events).not.toContain("points_granted");
+  });
+
+  it("no action anywhere uses points_granted as an activation-funnel endpoint", () => {
+    for (const action of MANIFEST.actions) {
+      if (action.key === "activated_shopper" || action.key === "verified_cashback_earner") {
+        expect(action.steps.map((s) => s.event)).not.toContain("points_granted");
+      }
+    }
+  });
+});
+
+describe("PH-3.3 — cohorts", () => {
+  it("covers the 5 requested segments (first-time vs repeat modeled as 2 cohorts)", () => {
+    const keys = MANIFEST.cohorts.map((c) => c.key).sort();
+    expect(keys).toEqual(
+      [
+        "activated_no_conversion_14d",
+        "consented_beta",
+        "first_time_earner",
+        "gogotrack_enabled",
+        "quest_engaged_never_activated",
+        "repeat_earner",
+      ].sort(),
+    );
+  });
+
+  it("gogotrack_enabled cohort is a person-property filter on gototrack_enabled", () => {
+    const cohort = MANIFEST.cohorts.find((c) => c.key === "gogotrack_enabled");
+    expect(cohort?.groups[0].filters[0]).toMatchObject({
+      type: "person",
+      key: "gototrack_enabled",
+      value: true,
+    });
+  });
+});
+
+describe("PH-3.2 — dashboards", () => {
+  it("defines exactly the 7 required decision dashboards", () => {
+    const keys = MANIFEST.dashboards.map((d) => d.key).sort();
+    expect(keys).toEqual(
+      [
+        "acquisition_authentication",
+        "cashback_gogotrack",
+        "conversion_wallet_withdrawal",
+        "data_quality_compliance",
+        "error_release_quality",
+        "founder_north_star",
+        "quest_referral_retention",
+      ].sort(),
+    );
+  });
+
+  it("every dashboard declares an owner and at least one source event", () => {
+    for (const dashboard of MANIFEST.dashboards) {
+      expect(dashboard.owner.length).toBeGreaterThan(0);
+      expect(dashboard.sourceEvents.length).toBeGreaterThan(0);
+    }
+  });
+
+  it("founder_north_star leads with weekly activated shoppers, verified earners, approved earners", () => {
+    const dashboard = MANIFEST.dashboards.find((d) => d.key === "founder_north_star");
+    expect(dashboard?.insightKeys).toEqual([
+      "weekly_activated_shoppers",
+      "weekly_verified_cashback_earners",
+      "weekly_approved_cashback_earners",
+    ]);
+  });
+});
+
+describe("PH-3.2 — production filtering and money-path insight definitions", () => {
+  it("the 3 headline weekly insights filter to env=production and use weekly DAU math", () => {
+    for (const key of [
+      "weekly_activated_shoppers",
+      "weekly_verified_cashback_earners",
+      "weekly_approved_cashback_earners",
+    ]) {
+      const insight = MANIFEST.insights.find((i) => i.key === key);
+      expect(insight, key).toBeDefined();
+      expect(insight!.interval).toBe("week");
+      expect(insight!.properties).toContainEqual({ key: "env", value: "production", operator: "exact" });
+    }
+  });
+
+  it("weekly_verified_cashback_earners resolves to the verified_cashback_earner action, not a raw points event", () => {
+    const insight = MANIFEST.insights.find((i) => i.key === "weekly_verified_cashback_earners");
+    expect(insight?.series).toEqual([{ kind: "action", ref: "verified_cashback_earner", math: "dau" }]);
+  });
+});
+
+describe("PH-3.3 — alerts", () => {
+  it("defines exactly the 7 requested alerts", () => {
+    const keys = MANIFEST.alerts.map((a) => a.key).sort();
+    expect(keys).toEqual(
+      [
+        "activation_without_deeplink",
+        "conversion_drift",
+        "d14_queue_sla",
+        "error_regression_by_release",
+        "ingestion_schema_warning",
+        "volume_over_3x_baseline",
+        "withdraw_failure_spike",
+      ].sort(),
+    );
+  });
+
+  it("every posthog-synced alert references a real insight key", () => {
+    const insightKeys = new Set(MANIFEST.insights.map((i) => i.key));
+    for (const alert of MANIFEST.alerts) {
+      if (alert.syncTarget === "posthog") {
+        expect(insightKeys.has(alert.insightKey ?? "")).toBe(true);
+      }
+    }
+  });
+
+  it("operational alerts (no PostHog-observable insight) are marked syncTarget=operational", () => {
+    const d14 = MANIFEST.alerts.find((a) => a.key === "d14_queue_sla");
+    const ingestion = MANIFEST.alerts.find((a) => a.key === "ingestion_schema_warning");
+    expect(d14?.syncTarget).toBe("operational");
+    expect(ingestion?.syncTarget).toBe("operational");
+  });
+
+  it("every alert has a non-empty runbookAnchor", () => {
+    for (const alert of MANIFEST.alerts) {
+      expect(alert.runbookAnchor.length).toBeGreaterThan(0);
+    }
+  });
+});

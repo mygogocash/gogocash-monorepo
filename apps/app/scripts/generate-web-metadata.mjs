@@ -2,46 +2,40 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import {
+  buildWebEnvManifest,
+  ENV_MANIFEST_FILENAME,
+  serializeEnvManifest,
+} from "./webEnvManifest.mjs";
+import { buildRobotsTxt, buildSitemapXml } from "./webMetadataContent.mjs";
+import { assertWebExportEnv } from "./webExportEnvGuard.mjs";
+
+// Runs before `expo export`. A hosted build that lost its EXPO_PUBLIC_* args
+// must fail here rather than ship a bundle pointed at the wrong environment.
+assertWebExportEnv(process.env);
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(__dirname, "..");
-const routeMatrixPath = path.join(mobileRoot, "src/navigation/expoConversionMatrix.ts");
 const publicDir = path.join(mobileRoot, "public");
-const fallbackSiteUrl = "https://app-staging.gogocash.co";
-const siteUrl = (process.env.EXPO_PUBLIC_FRONTEND_URL || fallbackSiteUrl).replace(/\/+$/, "");
-const locales = ["en", "th"];
+// Production apex is the canonical crawl host; staging/preview builds still
+// override via EXPO_PUBLIC_FRONTEND_URL.
+const fallbackSiteUrl = "https://gogocash.co";
+const siteUrl = process.env.EXPO_PUBLIC_FRONTEND_URL || fallbackSiteUrl;
 
-function xmlEscape(value) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("\"", "&quot;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
-
-function getConcreteRoutes() {
-  const source = fs.readFileSync(routeMatrixPath, "utf8");
-  const routes = [...source.matchAll(/webPath:\s*"([^"]+)"[\s\S]*?owner:\s*"expo_customer"/g)]
-    .map((match) => match[1])
-    .filter((webPath) => !webPath.includes("["));
-
-  return [...new Set(routes)];
-}
-
-function localizedRoute(locale, webPath) {
-  return `${siteUrl}/${locale}${webPath === "/" ? "" : webPath}`;
-}
-
-const sitemapEntries = getConcreteRoutes()
-  .flatMap((webPath) => locales.map((locale) => localizedRoute(locale, webPath)))
-  .map((loc) => `  <url><loc>${xmlEscape(loc)}</loc></url>`)
-  .join("\n");
-
+// EVERY FILE WRITTEN BELOW IS GITIGNORED (see .gitignore "Generated web
+// metadata"). They are environment-specific build outputs: their content
+// changes with EXPO_PUBLIC_FRONTEND_URL, so committing them means any local
+// build for a non-staging environment dirties the working tree and risks a
+// placeholder host being committed. Do not re-add them to git — assert the
+// generators in web-metadata-content.test.ts instead.
 fs.mkdirSync(publicDir, { recursive: true });
+fs.writeFileSync(path.join(publicDir, "sitemap.xml"), buildSitemapXml(siteUrl));
+fs.writeFileSync(path.join(publicDir, "robots.txt"), buildRobotsTxt(siteUrl));
+// Cross-environment build-reuse guard (#646). public/ is copied verbatim into
+// the export output, so this ships alongside the bundle and lets
+// scripts/railway-acceptance.sh ask the DEPLOYED artifact which API host it was
+// built against — the one question a bundle grep cannot answer.
 fs.writeFileSync(
-  path.join(publicDir, "sitemap.xml"),
-  `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${sitemapEntries}\n</urlset>\n`
-);
-fs.writeFileSync(
-  path.join(publicDir, "robots.txt"),
-  `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}/sitemap.xml\n`
+  path.join(publicDir, ENV_MANIFEST_FILENAME),
+  serializeEnvManifest(buildWebEnvManifest(process.env))
 );

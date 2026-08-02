@@ -56,6 +56,30 @@ describe("i18n screen copy coverage — CustomerWalletScreen", () => {
   });
 });
 
+describe("i18n screen copy coverage — linked MyCashback conditions (#1209)", () => {
+  const copy = [
+    "MyCashback balance",
+    "Subject to withdrawal conditions",
+    "MyCashback withdrawal conditions",
+    "Have at least 50 THB available in GoGoCash.",
+    "Withdraw at least 25 THB from each balance; the MyCashback amount cannot exceed the GoGoCash amount.",
+    "The available GoGoCash balance must cover the MyCashback amount, and the GoGoCash withdrawal must cover the fee.",
+  ] as const;
+
+  it("translates every condition to Thai", () => {
+    expectAllTranslatedToThai(copy);
+  });
+
+  it("uses the founder-requested Thai balance and banner labels exactly", () => {
+    expect(translateCopy("MyCashback balance", "th")).toBe(
+      "ยอดเงินคงเหลือจาก MyCashback",
+    );
+    expect(translateCopy("MyCashback withdrawal conditions", "th")).toBe(
+      "เงื่อนไขในการถอนยอดเงินจาก MyCashback",
+    );
+  });
+});
+
 // Brand names render identically in en/th (like "LINE"), so they are excluded from the translate check.
 const BRAND_LABELS = new Set<string>(["GoGoPass", "GoGoTrack"]);
 
@@ -72,7 +96,11 @@ describe("i18n screen copy coverage — AccountPageShell (shared chrome)", () =>
   it("translates the wallet hero card prose to Thai", () => {
     // Only AccountWalletHeroCard is rendered (by the profile screens). CashbackSummaryBreakdown +
     // webWalletSummaryMetrics are an unused export, so their copy is intentionally not keyed here.
-    expectAllTranslatedToThai(["Total Cashback Available", "Withdraw", "Profile avatar"]);
+    expectAllTranslatedToThai([
+      "Accumulated cashback from GoGoCash",
+      "Withdraw",
+      "Profile avatar",
+    ]);
   });
 });
 
@@ -149,7 +177,7 @@ describe("i18n screen copy coverage — CustomerMembershipScreen", () => {
       "Best value",
       "Annual",
       "~฿41/mo effective when billed yearly",
-      "Online checkout is not available.",
+      "Online checkout isn't available right now. Please try again later.",
       "Get ฿490/year",
       "Start for ฿49/month",
       // perks
@@ -180,8 +208,8 @@ describe("i18n screen copy coverage — CustomerCreditScoreScreen", () => {
       // "My Rating Score" now resolves via the web `navCreditScore` th value (translated + re-synced).
       webCreditScorePage.title,
       webCreditScorePage.heroLabel,
-      // tier ("Starter") + progressTitle ("⭐ Starter — 💜 Trusted") are tier proper-nouns/emoji — kept English.
-      webCreditScorePage.pointsToTrusted,
+      webCreditScorePage.progressTitle,
+      webCreditScorePage.pointsToNextTier,
       webCreditScorePage.breakdownTitle,
       webCreditScorePage.completeSectionLabel,
       webCreditScorePage.todoSectionLabel,
@@ -204,7 +232,6 @@ describe("i18n screen copy coverage — CustomerCreditScoreScreen", () => {
       webCreditScorePage.boostCta,
       // Inline literals (statuses + streak month label)
       "Active",
-      "Coming 2027",
       "Month",
       "In progress",
       "Locked",
@@ -217,13 +244,20 @@ describe("i18n screen copy coverage — CustomerAgeVerificationScreen", () => {
     // All copy lives in local PDPA consts in the screen; values reused from the web catalog's pdpa* keys.
     expectAllTranslatedToThai([
       "Age verification",
-      "To meet PDPA requirements and unlock the full service, enter your birth date below. You must be over 20 years old to continue.",
+      "To meet PDPA requirements and unlock the full service, enter your birth date below. You must be at least 20 years old to continue.",
       "Birth date",
       "Verify",
-      "Use your real birth date. Access is available only for users over 20 years old.",
+      "Use your real birth date. Access is available only for users who are at least 20 years old.",
       "Verification complete",
       "Please enter your birth date, then tap Verify.",
-      "You must be over 20 years old to continue.",
+      "You must be at least 20 years old to continue.",
+      // Persisted-verification states (the answer is stored on the user doc, so the screen can
+      // report "already verified", the read/write in flight, and a failed save).
+      "Checking your age verification…",
+      "Your age is already verified. You will not be asked again.",
+      "Saving your verification…",
+      "We could not save your verification. Please try again.",
+      "Verified birth date",
     ]);
   });
 });
@@ -316,7 +350,7 @@ describe("i18n screen copy coverage — CustomerAuthCallbackScreen", () => {
       "Signing you in",
       "Your Firebase session was saved. Redirecting to GoGoCash.",
       "Open the latest sign-in link and try again.",
-      "GoGoCash could not complete the secure token handoff.",
+      "We couldn't finish signing you in. Open the latest sign-in link and try again.",
       "Saving your Firebase token and preparing your GoGoCash session.",
       "Back to sign in",
     ]);
@@ -352,8 +386,7 @@ describe("i18n screen copy coverage — CustomerProfileScreen", () => {
       "GoGoQuest History",
       "Age Verification",
       "Consent Preferences",
-      "Privacy Policy",
-      "Terms of Use",
+      "Privacy Notice",
       "Terms of Service",
       "Help Center",
       "Connect with GoGoCash",
@@ -389,18 +422,29 @@ describe("i18n screen copy coverage — CustomerProfilePhoneScreen", () => {
   it("translates all profile-phone prose copy to Thai", () => {
     expectAllTranslatedToThai([
       "Verify Phone",
-      "Change Your Phone Number",
-      "To keep your account secure, please enter current mobile phone number linked to your account before updating your phone number.",
+      "Link Your Phone Number",
+      "Add a verified phone number to this account. Your current sign-in method will stay connected.",
       "Mobile Number",
       "Thailand (TH)",
-      "To keep your account secure, enter the mobile phone number linked to your account.",
+      "Enter a Thai mobile number that you own.",
       "Invalid phone number",
       "We will send a verification code to confirm your number.",
       "Back",
       "Continue",
+      "Sending...",
       "Verification Code",
-      "Enter Current Phone Number",
-      "Please wait for 1 minute before requesting another code.",
+      "Enter the code we sent",
+      "We sent a verification code to {phone}.",
+      "Linking...",
+      "Didn't receive a code? Go back and request a new one.",
+      "Start again",
+      "This verification attempt expired. Start phone verification again.",
+      "That code is invalid or expired. Check the code or request a new one.",
+      "This phone number is already linked to another account. Keep using your original sign-in method or contact support.",
+      "We couldn't link this phone to your account. Keep using your original sign-in method and try again, or contact support.",
+      "Your sign-in session expired. Sign in again with your original method, then return to Profile > Verify Phone.",
+      "We couldn't finish linking your phone. Please try again. Your original sign-in still works.",
+      "Phone verification isn't available in this app build yet. Open GoGoCash in your web browser to link your number.",
     ]);
   });
 });
@@ -433,23 +477,24 @@ describe("i18n screen copy coverage — CustomerPrivacyCenterScreen", () => {
     expectAllTranslatedToThai([
       "Privacy center",
       "Consent preferences",
-      "We collect this information for the stated purpose under PDPA. See Privacy Policy for details.",
+      "We collect this information for the stated purpose under PDPA. See Privacy Notice for details.",
       "Get the full GoGoCash experience",
-      "Optional consents let us personalize offers, measure what works, share aggregated insights with partners, and run eligibility checks—so cashback and rewards work smoothly for you.",
+      "Optional consents let us personalize offers, measure what works, and improve session quality—so cashback and rewards work smoothly for you.",
       "Accept all optional consents",
       "All optional consents are already on.",
-      "One tap enables marketing, analytics, B2B aggregated insights, and AI credit scoring where applicable. You can turn any item off below.",
+      "One tap enables marketing, analytics, and session replay. You can turn any item off below.",
       "Optional data uses",
       "Off",
       "On",
-      "Marketing communications",
-      "Email, SMS, LINE, or push about offers and updates you may like.",
+      "Marketing analytics",
+      "Google Analytics and advertising measurement cookies for campaign performance. Separate from product analytics.",
       "Analytics",
       "Helps us fix bugs, improve flows, and understand feature usage in aggregate.",
+      "Session replay",
+      "Masked recordings of web sessions help us diagnose friction. Never enabled on money or KYC screens.",
+      "Not offered yet — we do not record a consent decision for this use.",
       "B2B aggregated insights",
       "Anonymous or aggregated trends shared with merchants and partners to improve programs.",
-      "AI credit scoring",
-      "Automated checks for offers or limits where you choose products that use scoring.",
       "Cashback tracking (required for service)",
       "Always on",
       "We track eligible purchases and cashback while your account is active so we can credit rewards and meet merchant agreements. This is not optional while you use the service.",
@@ -457,9 +502,9 @@ describe("i18n screen copy coverage — CustomerPrivacyCenterScreen", () => {
   });
 });
 
-describe("i18n screen copy coverage — CustomerPrivacyPolicyScreen", () => {
+describe("i18n screen copy coverage — CustomerPrivacyNoticeScreen", () => {
   it("translates the privacy-policy article label to Thai", () => {
     // Body is rendered from a bulk markdown document (data) parsed at runtime — out of tc() scope.
-    expectAllTranslatedToThai(["Privacy Policy"]);
+    expectAllTranslatedToThai(["Privacy Notice"]);
   });
 });

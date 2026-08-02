@@ -17,6 +17,13 @@ steps:
       - build
       - --file
       - apps/admin/Dockerfile
+      - --build-arg
+      - NEXT_PUBLIC_API_URL=https://api-staging.gogocash.co
+      # Pre-launch surfaces hidden in staging (default-ENABLED; only "0" hides).
+      - --build-arg
+      - NEXT_PUBLIC_ENABLE_CREDIT_SCORE=0
+      - --build-arg
+      - NEXT_PUBLIC_ENABLE_GOGOPASS=0
       - --tag
       - ${_REGION}-docker.pkg.dev/$PROJECT_ID/${_ARTIFACT_REPO}/gogocash-admin:$COMMIT_SHA
       - --tag
@@ -24,12 +31,12 @@ steps:
       - .
 
   - id: export-app-web
-    name: node:22-bookworm
+    name: node:26-bookworm
     entrypoint: bash
     args:
       - -ceu
       - |
-        npm install -g "npm@${_NPM_VERSION}"
+        (cd /tmp && npm install -g "npm@${_NPM_VERSION}")
         npm ci
         EXPO_PUBLIC_API_URL=https://api-staging.gogocash.co \
           EXPO_PUBLIC_APP_ENV=staging \
@@ -59,7 +66,7 @@ images:
 
 substitutions:
   _ARTIFACT_REPO: gogocash
-  _NPM_VERSION: "10.9.0"
+  _NPM_VERSION: "12.0.1"
   _REGION: asia-southeast1
 
 options:

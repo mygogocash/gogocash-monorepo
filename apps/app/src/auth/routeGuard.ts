@@ -1,4 +1,7 @@
-import { mobileParityRoutes, type MobileRoute } from "@mobile/navigation/routes";
+import {
+  mobileParityRoutes,
+  type MobileRoute,
+} from "@mobile/navigation/routes";
 
 export type AccountDataSource = "backend" | "disabled" | "fixtures";
 
@@ -7,17 +10,25 @@ const authRoutePaths = new Set(["/auth/callback", "/login", "/register"]);
 export function normalizePathname(pathname: string): string {
   const withoutHash = pathname.split("#")[0] ?? "/";
   const withoutQuery = withoutHash.split("?")[0] ?? "/";
-  const withLeadingSlash = withoutQuery.startsWith("/") ? withoutQuery : `/${withoutQuery}`;
+  const withLeadingSlash = withoutQuery.startsWith("/")
+    ? withoutQuery
+    : `/${withoutQuery}`;
   const withoutTrailingSlash =
-    withLeadingSlash.length > 1 ? withLeadingSlash.replace(/\/+$/, "") : withLeadingSlash;
+    withLeadingSlash.length > 1
+      ? withLeadingSlash.replace(/\/+$/, "")
+      : withLeadingSlash;
 
   return withoutTrailingSlash || "/";
 }
 
-export function findRouteForPathname(pathname: string): MobileRoute | undefined {
+export function findRouteForPathname(
+  pathname: string,
+): MobileRoute | undefined {
   const normalizedPathname = normalizePathname(pathname);
 
-  return mobileParityRoutes.find((route) => routePathMatches(route.nativePath, normalizedPathname));
+  return mobileParityRoutes.find((route) =>
+    routePathMatches(route.nativePath, normalizedPathname),
+  );
 }
 
 export function isProtectedNativePath(pathname: string): boolean {
@@ -40,7 +51,9 @@ export function buildLoginRedirectWithCallback(pathname: string): string {
   return `/login?callbackUrl=${encodeURIComponent(callbackPath)}`;
 }
 
-export function isAllowedInternalCallbackPath(value: string | null | undefined): boolean {
+export function isAllowedInternalCallbackPath(
+  value: string | null | undefined,
+): boolean {
   if (!value) {
     return false;
   }
@@ -50,7 +63,7 @@ export function isAllowedInternalCallbackPath(value: string | null | undefined):
     value.startsWith("//") ||
     value.includes("://") ||
     value.includes("\\") ||
-    /[\u0000-\u001F\u007F]/.test(value)
+    hasControlCharacter(value)
   ) {
     return false;
   }
@@ -64,7 +77,17 @@ export function isAllowedInternalCallbackPath(value: string | null | undefined):
   return Boolean(findRouteForPathname(normalizedPathname));
 }
 
-export function sanitizeCallbackPath(value: string | null | undefined, fallback = "/"): string {
+function hasControlCharacter(value: string): boolean {
+  return [...value].some((character) => {
+    const codePoint = character.codePointAt(0) ?? 0;
+    return codePoint <= 31 || codePoint === 127;
+  });
+}
+
+export function sanitizeCallbackPath(
+  value: string | null | undefined,
+  fallback = "/",
+): string {
   if (!isAllowedInternalCallbackPath(value)) {
     return fallback;
   }
@@ -75,7 +98,7 @@ export function sanitizeCallbackPath(value: string | null | undefined, fallback 
 export function shouldBlockProductionFixtureData(
   pathname: string,
   appEnv: string,
-  accountDataSource: AccountDataSource
+  accountDataSource: AccountDataSource,
 ): boolean {
   if (appEnv !== "production") {
     return false;

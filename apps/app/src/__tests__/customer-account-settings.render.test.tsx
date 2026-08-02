@@ -3,8 +3,8 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // CustomerAccountSettingsScreen renders through AccountPageShell ->
 // CustomerDesktopHeader -> CustomerLocaleRegionControl -> i18n/LocaleProvider, which
@@ -16,9 +16,85 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+const clientPost = vi.fn();
+const clientGet = vi.fn();
+const clientPatch = vi.fn();
+vi.mock("@mobile/api/sharedClient", () => ({
+  getSharedMobileApiClient: async () => ({
+    get: clientGet,
+    post: clientPost,
+    patch: clientPatch,
+  }),
+  resetSharedMobileApiClientForTests: () => {},
+}));
+
+// Server-truth notification preferences: default the shared GET to "email
+// available but OFF" (a member who has never opted in), which is what the
+// backend actually reports for an absent preference row.
+const emailOffState = {
+  email: { enabled: false, available: true, comingSoon: false },
+  line: { enabled: false, available: false, comingSoon: true },
+};
+
+const mockLogout = vi.fn().mockResolvedValue(undefined);
+vi.mock("@mobile/auth/useMobileLogout", () => ({
+  useMobileLogout: () => ({ logout: mockLogout, pending: false }),
+}));
+
+const activeSession = vi.hoisted(() => ({
+  _id: "user-a",
+  access_token: "backend-user-a",
+  email: "seeker@example.com",
+}));
+const sessionState = vi.hoisted(() => ({
+  current: activeSession as
+    | typeof activeSession
+    | {
+        _id: string;
+        access_token: string;
+        email: string;
+      },
+}));
+const getSession = vi.fn(async () => sessionState.current);
+vi.mock("@mobile/auth/sharedSessionStore", () => ({
+  getSharedSessionStore: async () => ({ getSession }),
+  resetSharedSessionStoreForTests: () => {},
+}));
+
+vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
+  useMobileSessionSnapshot: () => activeSession,
+}));
+
+vi.mock("@mobile/auth/session", async () => {
+  const actual = await vi.importActual<typeof import("@mobile/auth/session")>(
+    "@mobile/auth/session",
+  );
+  return {
+    ...actual,
+    resolveMobileSessionFirebaseId: () => "firebase-user-a",
+  };
+});
+
+// Change-password seam — the section dynamic-imports the module, so mocking it
+// keeps firebase/auth out of the render suite while exercising the UI wiring.
+const hasEmailPasswordCredential = vi.fn(() => false);
+const changeEmailPassword = vi.fn();
+vi.mock("@mobile/auth/emailPasswordAuth", () => ({
+  getEmailPasswordCredentialOwner: () =>
+    hasEmailPasswordCredential()
+      ? Promise.resolve({
+          email: activeSession.email,
+          uid: "firebase-user-a",
+        })
+      : Promise.resolve(null),
+  hasEmailPasswordCredential: () => hasEmailPasswordCredential(),
+  changeEmailPassword: (...args: unknown[]) => changeEmailPassword(...args),
+}));
+
 import { CustomerAccountSettingsScreen } from "@mobile/screens/CustomerAccountSettingsScreen";
 import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
+import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 
 // Wave B (B2) per-screen UX pass for the account-settings screen. RENDER suite: it
@@ -29,7 +105,9 @@ import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 // test documents why with a source-signal check that the screen stayed dependency-free
 // of the interaction primitives (so a future reviewer sees the skip was deliberate,
 // not forgotten):
-//   - KeyboardAwareScreen: SKIPPED — there is no TextInput on the screen.
+//   - KeyboardAwareScreen: SKIPPED — the only TextInputs (the change-password row)
+//     live inside the AccountPageShell ScrollView, so a nested keyboard-aware
+//     scroll is not adopted (it would fight the shell's own scroll).
 //   - haptics.impact (setting change): SKIPPED — the Line/Email toggles are display-only
 //     "Coming soon" placeholders. They render a real react-native Switch for web parity,
 //     but each is permanently `disabled` with no state setter, so there is no setting
@@ -42,8 +120,11 @@ import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 //   - hitSlop: SKIPPED — the only chevron is the back row, whose Pressable target is the
 //     full 48px row (>= 44px), so its tap target already meets the minimum.
 const settingsSource = readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerAccountSettingsScreen.tsx"),
-  "utf8"
+  resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../screens/CustomerAccountSettingsScreen.tsx",
+  ),
+  "utf8",
 );
 
 // The screen now consumes useToast() (PDPA actions), so mount inside a ToastProvider — the same
@@ -56,12 +137,35 @@ const renderScreen = () =>
       createElement(
         LocaleProvider,
         {},
-        createElement(ToastProvider, {}, createElement(CustomerAccountSettingsScreen))
-      )
-    )
+        createElement(
+          ToastProvider,
+          {},
+          createElement(CustomerAccountSettingsScreen),
+        ),
+      ),
+    ),
   );
 
+beforeEach(() => {
+  sessionState.current = activeSession;
+  getSession.mockReset();
+  getSession.mockImplementation(async () => sessionState.current);
+  mockLogout.mockClear();
+});
+
 describe("CustomerAccountSettingsScreen (render)", () => {
+  beforeEach(() => {
+    clientPost.mockReset();
+    clientGet.mockReset();
+    clientGet.mockResolvedValue(emailOffState);
+    clientPatch.mockReset();
+    clientPatch.mockResolvedValue(emailOffState);
+  });
+
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
   it("mounts without throwing", () => {
     expect(() => renderScreen()).not.toThrow();
   });
@@ -75,34 +179,211 @@ describe("CustomerAccountSettingsScreen (render)", () => {
     expect(screen.getByText("Light")).toBeTruthy();
     expect(screen.getByText("Dark")).toBeTruthy();
     expect(screen.getByText("Your Subscription")).toBeTruthy();
-    expect(screen.getByText("Receive Notifications about Updates")).toBeTruthy();
+    expect(
+      screen.getByText("Receive Notifications about Updates"),
+    ).toBeTruthy();
     expect(screen.getByText("Join our Community")).toBeTruthy();
     // PDPA data rights (web parity): export + deletion actions.
     expect(screen.getByText("Request data export")).toBeTruthy();
     expect(screen.getByText("Request account deletion")).toBeTruthy();
   });
 
-  it("renders both notification rows with the Coming soon pill", () => {
+  // Behaviour change (email notifications shipped): the email channel now has a
+  // real Resend transport and a real per-user opt-in, so ONLY the LINE row keeps
+  // the Coming-soon badge. This assertion was previously `toBe(2)`.
+  it("renders both notification rows, with Coming soon on LINE only", () => {
     renderScreen();
     expect(screen.getByText("Notifications via Line")).toBeTruthy();
     expect(screen.getByText("Notifications via Email")).toBeTruthy();
-    expect(screen.getAllByText("Coming soon").length).toBe(2);
+    expect(screen.getAllByText("Coming soon").length).toBe(1);
+  });
+
+  // react-native-web's Switch renders a real <input type="checkbox" role="switch">,
+  // so the meaningful assertions are the input's checked/disabled properties.
+  const emailSwitch = () =>
+    screen.getByLabelText("Notifications via Email") as HTMLInputElement;
+  const lineSwitch = () =>
+    screen.getByLabelText("Notifications via Line") as HTMLInputElement;
+
+  it("email toggle > given the server reports opted-out > then the switch starts OFF and enabled", async () => {
+    renderScreen();
+
+    await waitFor(() => {
+      expect(clientGet).toHaveBeenCalledWith("/notifications/preferences", {
+        expectedSessionIdentity: {
+          accessToken: "backend-user-a",
+          accountId: "user-a",
+        },
+      });
+    });
+    await waitFor(() => {
+      expect(emailSwitch().disabled).toBe(false);
+    });
+    expect(emailSwitch().checked).toBe(false);
+  });
+
+  it("email toggle > given a tap > then it PATCHes the opt-in and reflects the confirmed state", async () => {
+    clientPatch.mockResolvedValue({
+      email: { enabled: true, available: true, comingSoon: false },
+      line: { enabled: false, available: false, comingSoon: true },
+    });
+    renderScreen();
+
+    await waitFor(() => {
+      expect(emailSwitch().disabled).toBe(false);
+    });
+    fireEvent.click(emailSwitch());
+
+    await waitFor(() => {
+      expect(clientPatch).toHaveBeenCalledWith(
+        "/notifications/preferences",
+        { email: true },
+        undefined,
+        {
+          expectedSessionIdentity: {
+            accessToken: "backend-user-a",
+            accountId: "user-a",
+          },
+        },
+      );
+    });
+    await waitFor(() => {
+      expect(emailSwitch().checked).toBe(true);
+    });
+  });
+
+  it("email toggle > given the PATCH fails > then it rolls back and toasts", async () => {
+    clientPatch.mockRejectedValue(new Error("backend down"));
+    renderScreen();
+
+    await waitFor(() => {
+      expect(emailSwitch().disabled).toBe(false);
+    });
+    fireEvent.click(emailSwitch());
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(toastErrorMessages.submitRequestFailed),
+      ).toBeTruthy();
+    });
+    expect(emailSwitch().checked).toBe(false);
+  });
+
+  it("email toggle > given the address is unverified > then the switch stays disabled with a note", async () => {
+    clientGet.mockResolvedValue({
+      email: { enabled: false, available: false, comingSoon: false },
+      line: { enabled: false, available: false, comingSoon: true },
+    });
+    renderScreen();
+
+    expect(
+      await screen.findByText(
+        "Verify your email address to receive email notifications.",
+      ),
+    ).toBeTruthy();
+    expect(emailSwitch().disabled).toBe(true);
+  });
+
+  it("email toggle > given the preference read fails > then the switch stays OFF and disabled (fail safe)", async () => {
+    clientGet.mockRejectedValue(new Error("network"));
+    renderScreen();
+
+    await waitFor(() => {
+      expect(clientGet).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(emailSwitch().disabled).toBe(true);
+    });
+    expect(emailSwitch().checked).toBe(false);
+    expect(clientPatch).not.toHaveBeenCalled();
+  });
+
+  it("LINE row > given no transport exists > then its switch stays disabled", async () => {
+    renderScreen();
+
+    await waitFor(() => {
+      expect(clientGet).toHaveBeenCalled();
+    });
+    expect(lineSwitch().disabled).toBe(true);
+  });
+
+  it("pdpa export > given a successful POST /pdpa/data-export > then toasts with masked session email", async () => {
+    clientPost.mockResolvedValue({
+      requestId: "req-1",
+      status: "sent",
+      delivery: "attachment",
+    });
+
+    renderScreen();
+    fireEvent.click(screen.getByText("Request data export"));
+
+    await waitFor(() => {
+      expect(clientPost).toHaveBeenCalledWith(
+        "/pdpa/data-export",
+        { locale: "en" },
+        undefined,
+        {
+          expectedSessionIdentity: {
+            accessToken: "backend-user-a",
+            accountId: "user-a",
+          },
+        },
+      );
+    });
+    await waitFor(() => {
+      expect(screen.getByText(/Request submitted/)).toBeTruthy();
+      expect(screen.getByText(/s\*\*\*@example\.com/)).toBeTruthy();
+    });
+  });
+
+  it("pdpa export > given API failure > then keeps the user and shows an error toast", async () => {
+    clientPost.mockRejectedValue(new Error("upstream failed"));
+
+    renderScreen();
+    fireEvent.click(screen.getByText("Request data export"));
+
+    await waitFor(() => {
+      expect(clientPost).toHaveBeenCalled();
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByText(toastErrorMessages.submitRequestFailed),
+      ).toBeTruthy();
+    });
+    expect(screen.getByText("Request data export")).toBeTruthy();
   });
 });
 
 describe("CustomerAccountSettingsScreen — Wave B foundations deliberately not applicable (source signals)", () => {
-  it("has no TextInput, so KeyboardAwareScreen is correctly not adopted", () => {
-    expect(settingsSource).not.toContain("TextInput");
+  // Superseded (self-service password change shipped): the screen now has
+  // TextInputs for the change-password row. It still does NOT adopt a
+  // standalone KeyboardAwareScreen — the whole page already lives inside the
+  // AccountPageShell ScrollView, so the fields stay reachable when the keyboard
+  // is up without a second scroll container fighting the shell's.
+  it("keeps password inputs inside the AccountPageShell scroll (no nested KeyboardAwareScreen)", () => {
+    expect(settingsSource).toContain("TextInput");
     expect(settingsSource).not.toContain("KeyboardAwareScreen");
   });
 
-  it("keeps the toggles display-only — no interactive setting-change handler exists to hook a haptic onto", () => {
-    // The rows render a disabled react-native Switch (web parity) and carry no onPress;
-    // the only state is read-only (no setter is wired), confirming there is no setting change.
+  // Superseded (email notifications shipped): the email Switch is now a REAL
+  // setting change wired to PATCH /notifications/preferences, so the old
+  // "display-only, no setter" signal no longer describes the screen. What still
+  // holds — and is worth pinning — is that the LINE row has no setter.
+  it("wires the email toggle to the backend and leaves LINE without a setter", () => {
     expect(settingsSource).toContain("<Switch");
-    expect(settingsSource).toContain("disabled");
+    expect(settingsSource).toContain("onValueChange");
+    expect(settingsSource).toContain("createNotificationsApi");
     expect(settingsSource).not.toContain("setIsLineEnabled");
-    expect(settingsSource).not.toContain("setIsEmailEnabled");
+  });
+
+  it("still dims a switch while it is genuinely disabled so it READS as disabled", () => {
+    // User report 2026-07-10: a functionally disabled switch rendered at full
+    // strength (dark mode even showed a live mint on-track) invites taps that do
+    // nothing. The dimming now applies conditionally — only when disabled.
+    expect(settingsSource).toMatch(/switchDisabled:[\s\S]*?opacity: 0\.5/);
+    expect(settingsSource).toMatch(
+      /style=\{disabled \? styles\.switchDisabled : undefined\}/,
+    );
   });
 
   it("uses the web LINE brand logo for the Line notification row (not a generic chat bubble)", () => {
@@ -119,5 +400,244 @@ describe("CustomerAccountSettingsScreen — Wave B foundations deliberately not 
     // The old flat-color + letter-glyph approach is gone.
     expect(settingsSource).not.toContain("communityBrandStyles");
     expect(settingsSource).not.toContain("communityGlyph");
+  });
+
+  // Country selector (2026-07-10): the screen lives at the /language route yet
+  // carried no language or region UI — the only picker was the desktop header
+  // globe. This section gives settings muscle-memory a home for both.
+  describe("language & country section", () => {
+    it("renders both languages and the active country", () => {
+      globalThis.localStorage?.clear();
+      renderScreen();
+
+      expect(screen.getByText("Language & Country")).toBeTruthy();
+      expect(screen.getByText("English")).toBeTruthy();
+      expect(screen.getByText("ไทย")).toBeTruthy();
+      expect(screen.getByLabelText("Change country").textContent).toContain(
+        "Thailand",
+      );
+    });
+
+    it("given a tap on ไทย > then the Thai locale persists", () => {
+      globalThis.localStorage?.clear();
+      renderScreen();
+
+      fireEvent.click(screen.getByText("ไทย"));
+
+      expect(globalThis.localStorage.getItem("gogocash.locale")).toBe("th");
+    });
+
+    it("given a country pick via the row > then the region sheet opens and the choice persists", () => {
+      globalThis.localStorage?.clear();
+      renderScreen();
+
+      fireEvent.click(screen.getByLabelText("Change country"));
+      fireEvent.click(screen.getByText("Singapore"));
+
+      expect(globalThis.localStorage.getItem("gogocash.region")).toBe("SG");
+      expect(screen.getByLabelText("Change country").textContent).toContain(
+        "Singapore",
+      );
+    });
+  });
+});
+
+// Google Play launch blocker (2026-07-11): the deletion button was a no-op
+// toast. Founder-decided semantics: 30-day soft delete via the real backend.
+describe("account deletion (Play policy)", () => {
+  it("given a single tap > then it arms a confirm step and fires no request", async () => {
+    clientPost.mockClear();
+    renderScreen();
+
+    fireEvent.click(screen.getByText("Request account deletion"));
+
+    expect(
+      await screen.findByText("Tap again to permanently delete"),
+    ).toBeTruthy();
+    expect(clientPost).not.toHaveBeenCalled();
+  });
+
+  it("given tap + confirm > then POSTs /user/account-deletion and signs out", async () => {
+    clientPost.mockClear();
+    mockLogout.mockClear();
+    clientPost.mockResolvedValue({
+      deletionScheduledFor: "2026-08-10T00:00:00.000Z",
+    });
+    renderScreen();
+
+    fireEvent.click(screen.getByText("Request account deletion"));
+    fireEvent.click(await screen.findByText("Tap again to permanently delete"));
+
+    expect(await screen.findByText(/Deletion scheduled/)).toBeTruthy();
+    expect(clientPost).toHaveBeenCalledWith(
+      "/user/account-deletion",
+      undefined,
+      undefined,
+      {
+        expectedSessionIdentity: {
+          accessToken: "backend-user-a",
+          accountId: "user-a",
+        },
+      },
+    );
+    expect(mockLogout).toHaveBeenCalledWith({
+      expectedAccessToken: "backend-user-a",
+    });
+  });
+
+  it("does not log out B when A's deletion response arrives after an account switch", async () => {
+    let resolveDeletion: (() => void) | undefined;
+    clientPost.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveDeletion = () =>
+            resolve({
+              deletionScheduledFor: "2026-08-10T00:00:00.000Z",
+            });
+        }),
+    );
+    renderScreen();
+
+    fireEvent.click(screen.getByText("Request account deletion"));
+    fireEvent.click(await screen.findByText("Tap again to permanently delete"));
+    await waitFor(() => {
+      expect(clientPost).toHaveBeenCalledWith(
+        "/user/account-deletion",
+        undefined,
+        undefined,
+        {
+          expectedSessionIdentity: {
+            accessToken: "backend-user-a",
+            accountId: "user-a",
+          },
+        },
+      );
+    });
+    sessionState.current = {
+      _id: "user-b",
+      access_token: "backend-user-b",
+      email: "new@example.com",
+    };
+    getSession.mockImplementation(async () => sessionState.current);
+    resolveDeletion?.();
+
+    await waitFor(() => {
+      expect(screen.getByText(/Deletion scheduled/)).toBeTruthy();
+    });
+    expect(mockLogout).not.toHaveBeenCalled();
+  });
+
+  it("given the backend rejects > then shows the shared error toast and stays signed in", async () => {
+    clientPost.mockClear();
+    mockLogout.mockClear();
+    clientPost.mockRejectedValue(new Error("boom"));
+    renderScreen();
+
+    fireEvent.click(screen.getByText("Request account deletion"));
+    fireEvent.click(await screen.findByText("Tap again to permanently delete"));
+
+    expect(
+      await screen.findByText(
+        "Could not complete your request. Please try again.",
+      ),
+    ).toBeTruthy();
+    expect(mockLogout).not.toHaveBeenCalled();
+  });
+
+  it("public deletion URL > given Play's Data safety form > then the /account-deletion route exists", () => {
+    const route = readFileSync(
+      resolve(
+        dirname(fileURLToPath(import.meta.url)),
+        "../../app/account-deletion.tsx",
+      ),
+      "utf8",
+    );
+    expect(route).toContain("account");
+    expect(settingsSource).not.toContain(
+      "this build has no backend wired here",
+    );
+  });
+});
+
+describe("CustomerAccountSettingsScreen GoGoPass rollout flag (render)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('given EXPO_PUBLIC_ENABLE_GOGOPASS="0" > then the Stripe subscription card hides, other sections stay', () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "0");
+    renderScreen();
+    expect(screen.queryByText("Your Subscription")).toBeNull();
+    expect(screen.queryByText("Open Stripe Subscription")).toBeNull();
+    // Neighbouring sections are untouched.
+    expect(
+      screen.getByText("Receive Notifications about Updates"),
+    ).toBeTruthy();
+    expect(screen.getByText("Join our Community")).toBeTruthy();
+  });
+
+  it("given the flag unset > then the subscription card still renders (default unchanged)", () => {
+    delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
+    renderScreen();
+    expect(screen.getByText("Your Subscription")).toBeTruthy();
+  });
+});
+
+// Self-service password change (email-lockout recovery): the pair to the
+// auth-screen "Forgot password?" link. Only shown for members who actually have
+// a Firebase email/password credential to change.
+describe("CustomerAccountSettingsScreen change-password (render)", () => {
+  beforeEach(() => {
+    hasEmailPasswordCredential.mockReset().mockReturnValue(true);
+    changeEmailPassword.mockReset().mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("given a phone/social-only account > then the password section is hidden", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    hasEmailPasswordCredential.mockReturnValue(false);
+    renderScreen();
+
+    // Give the async credential probe a tick; it must resolve to "hidden".
+    await waitFor(() => expect(hasEmailPasswordCredential).toHaveBeenCalled());
+    expect(screen.queryByPlaceholderText("New password")).toBeNull();
+  });
+
+  it("given an email/password account > then it updates the Firebase password", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    renderScreen();
+
+    const newPassword = await screen.findByPlaceholderText("New password");
+    fireEvent.change(newPassword, { target: { value: "brand-new-pw" } });
+    fireEvent.change(screen.getByPlaceholderText("Confirm new password"), {
+      target: { value: "brand-new-pw" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Update password" }));
+
+    await waitFor(() => {
+      expect(changeEmailPassword).toHaveBeenCalledWith(
+        "brand-new-pw",
+        "firebase-user-a",
+      );
+    });
+    expect(await screen.findByText(/Password updated/)).toBeTruthy();
+  });
+
+  it("given mismatched confirmation > then it warns and never calls Firebase", async () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+    renderScreen();
+
+    const newPassword = await screen.findByPlaceholderText("New password");
+    fireEvent.change(newPassword, { target: { value: "brand-new-pw" } });
+    fireEvent.change(screen.getByPlaceholderText("Confirm new password"), {
+      target: { value: "different-pw" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Update password" }));
+
+    expect(await screen.findByText(/Passwords do not match/)).toBeTruthy();
+    expect(changeEmailPassword).not.toHaveBeenCalled();
   });
 });

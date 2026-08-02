@@ -1,0 +1,84 @@
+# Depot CI — canonical gates
+
+Native Depot CI is the **sole** scheduled CI/CD engine for this private repo.
+GitHub Actions workflow files under `.github/workflows/` are retired (see that
+directory's README). Project: `8jr212srbj` (`depot.json`).
+
+## Workflows
+
+| File | Trigger | What it does | Secrets |
+| --- | --- | --- | --- |
+| `ci.yml` | PR → `main`, push → `main` | Path-filtered FAST gate on sized Depot runners. Push runs bind `CI gate` to the exact merge SHA. | none |
+| `devsecops.yml` | PR → `main`, push → `main` / `preview` / `production`, weekly | Gitleaks `HEAD` baseline, Semgrep `1.171.0`, Trivy vulnerability + misconfiguration scan, and blocking `Release readiness · DevSecOps`. | none |
+| `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` cache warm into Depot Registry. | OIDC → Depot |
+| `images.yml` | push → `preview` / `production` | Build immutable candidates, inject/upload private PostHog web maps, publish map-free GHCR images only after exact-digest Trivy scans. | `GHCR_TOKEN`; branch-scoped `POSTHOG_CLI_*`; lane-scoped `*_PUBLIC_BUILD_CONFIG_JSON` |
+| `pre-deploy-verify.yml` | push → `preview` / `production` | Prove exact Railway deployment identity for API/admin/app and production backup, then run acceptance smoke. | environment-scoped Railway read token |
+| `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest, restore with oplog replay, and assert collection/schema floors in throwaway Mongo. | read-only `MONGO_BACKUP_R2_*` + `RESTORE_DRILL_DEADMAN_URL` |
+| `posthog-control-plane.yml` | manual | Read-only plan, or protected main-only plan/apply/re-plan. | environment-scoped PostHog personal keys |
+| `railway-config-drift.yml` | manual (main only) | Compare Railway service config drift. | environment-scoped Railway token |
+| `native-android.yml` | manual | `eas build --local` Android on `depot-ubuntu-24.04-8` (#1131 Phase 3). EAS still owns credentials/versioning. | `EXPO_TOKEN`; optional `DEPOT_TOKEN` |
+
+Every third-party action is pinned to a full commit SHA. Downloaded scanner and
+native-tool archives are verified against their official release SHA-256 values
+before extraction; npm-distributed CLIs stay inside the repository's seven-day
+release-age window.
+
+## Runner sizing
+
+| Job class                                                    | Label                  |
+| ------------------------------------------------------------ | ---------------------- |
+| Heavy (api / app / admin / repo-wide)                        | `depot-ubuntu-24.04-8` |
+| Medium (mcp / knowledge / delivery / secrets / bake / scans) | `depot-ubuntu-24.04-4` |
+| Light (changes / workflows / ci-gate)                        | `depot-ubuntu-24.04`   |
+
+## Secrets (Depot CI settings)
+
+Depot never receives `MONGO_BACKUP_URI` and never produces a dump. The restore
+workflow receives only four workflow-scoped, read-only
+`MONGO_BACKUP_R2_{ACCOUNT_ID,ACCESS_KEY_ID,SECRET_ACCESS_KEY,BUCKET}` values
+for the private bucket. Never reuse app `R2_*` (public media).
+The producer publishes a SHA-256 sidecar beside each archive; the drill
+requires an exact digest match before restoring into an authenticated Mongo
+container exposed only on runner loopback.
+
+Image publish: set `GHCR_TOKEN` (PAT with `write:packages`) if the default
+`GITHUB_TOKEN` cannot publish to the `mygogocash` GHCR namespace.
+
+Native Android (`native-android.yml`): set `EXPO_TOKEN` (EAS access token) so
+`eas build --local` can fetch signing credentials. Optional `DEPOT_TOKEN` enables
+Gradle remote cache via `apps/app/plugins/withDepotBuildCache.js`. Never name a
+client env `EXPO_PUBLIC_DEPOT_*` — that prefix is inlined into the JS bundle.
+
+PostHog control plane: create protected Depot/GitHub environments named
+`posthog-preview-plan`, `posthog-production-plan`, `posthog-preview-apply`, and
+`posthog-production-apply`. Set `POSTHOG_PROJECT_ID` as an environment
+variable; the reviewed workflow pins GoGoCash to PostHog US so a personal key
+cannot be redirected. Use a read-only personal key for plan and a scoped write
+key for apply. Require reviewer approval on both apply environments.
+Never copy either personal key into Railway runtime variables.
+
+Web source maps: set branch-scoped variants of `POSTHOG_CLI_API_KEY`,
+`POSTHOG_CLI_PROJECT_ID`, and `POSTHOG_CLI_HOST`, restricted to this repository
+and `images.yml`. Preview and production must target distinct PostHog projects.
+The API key needs only `error_tracking:write` and `organization:read`. BuildKit
+mounts it into deploy targets; never convert it to a Docker build argument.
+Set `PREVIEW_PUBLIC_BUILD_CONFIG_JSON` and
+`PRODUCTION_PUBLIC_BUILD_CONFIG_JSON` under the same repo/workflow/branch
+boundaries. They contain only browser-public auth/analytics identifiers;
+`scripts/deployment/public-build-config.mjs` rejects private or unknown fields
+and emits only a value-free fingerprint.
+
+Import from GitHub once: `depot ci migrate secrets-and-vars`.
+
+## Contract
+
+`scripts/ci-workflows.test.mjs` (pre-push + workflows job) keeps this tree lean,
+Depot-only, and secret-safe. Promotion separately requires the `CI gate` and
+`Release readiness · DevSecOps` checks; see
+[`docs/release-readiness.md`](../../docs/release-readiness.md).
+
+## Related
+
+[`docs/depot.md`](../../docs/depot.md),
+[`docs/depot-railway-image-cutover.md`](../../docs/depot-railway-image-cutover.md),
+[`knowledge/delivery/ci-workflows.md`](../../knowledge/delivery/ci-workflows.md).

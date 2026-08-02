@@ -46,7 +46,7 @@ export class DiscoverService {
         },
         $setOnInsert: { type, title: type, sort_order: 0, is_active: true },
       },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     return result;
   }
@@ -64,7 +64,7 @@ export class DiscoverService {
     return this.sectionModel.findOneAndUpdate(
       { type, 'items._id': itemId },
       { $set: update },
-      { new: true },
+      { returnDocument: 'after' },
     );
   }
 
@@ -72,7 +72,7 @@ export class DiscoverService {
     return this.sectionModel.findOneAndUpdate(
       { type },
       { $pull: { items: { _id: itemId } } },
-      { new: true },
+      { returnDocument: 'after' },
     );
   }
 }

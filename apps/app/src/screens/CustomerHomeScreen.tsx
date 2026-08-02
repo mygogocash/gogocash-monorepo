@@ -1,10 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   ChevronUp as ChevronUpIcon,
   Search as SearchIcon,
 } from "@mobile/theme/icons";
-import { Animated, RefreshControl, ScrollView, TextInput, useWindowDimensions, View } from "react-native";
+import {
+  Animated,
+  findNodeHandle,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
@@ -17,11 +26,23 @@ import {
 import { CustomerDesktopHeader } from "@mobile/components/CustomerDesktopHeader";
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerCookieConsentBanner } from "@mobile/components/CustomerCookieConsentBanner";
-import { IntroAfterLoginModal } from "@mobile/components/IntroAfterLoginModal";
+import { AppOpenPopupModal } from "@mobile/components/AppOpenPopupModal";
 import { CustomerLineOfficialFab } from "@mobile/components/CustomerLineOfficialFab";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
-import { resolveHomePromoSections, resolveLiveBrandCards } from "@mobile/account/brandCatalogResource";
+import { resolveMobileSessionIdentity } from "@mobile/auth/session";
+import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
+import { buildLoginRedirectWithCallback } from "@mobile/auth/routeGuard";
+import { getMobileEnv } from "@mobile/config/env";
+import {
+  openGoLinkTracked,
+  useGoLinkResolution,
+} from "@mobile/features/useGoLinkResolution";
+import {
+  resolveHomeLandingRails,
+  resolveLiveBrandCards,
+} from "@mobile/account/brandCatalogResource";
+import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { usePublicCatalogPullToRefresh } from "@mobile/account/usePublicCatalogPullToRefresh";
 import {
@@ -41,15 +62,25 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { motion } from "@mobile/theme/motion";
 
 import { createHomeScreenStyles } from "./home/customerHomeStyles";
-import { CustomerMobileBottomNav } from "./home/CustomerMobileBottomNav";
+import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { resolveGoLinkMode } from "@mobile/config/featureFlags";
 import { DesktopGoLinkBanner } from "./home/DesktopGoLinkBanner";
 import { homeGoLinkShopNowRoute, homeIconStrokeWidth, webSearchInputFocusReset } from "./home/homeAssets";
 import { HomeHeroBanners } from "./home/HomeHeroBanners";
 import { HomeSearchPopularPopover } from "./home/HomeSearchPopularPopover";
+import { filterHomePromoSectionsForSurface } from "./home/homePromoVisibility";
+import type { SearchAnchorFrame } from "./home/searchPopoverFrame";
 import { HomeScreenThemeProvider } from "./home/homeScreenHooks";
+import { BrowseShortcuts } from "./home/BrowseShortcuts";
 import { MobileTabletHomeHeader } from "./home/MobileTabletHomeHeader";
 import { PromoSection } from "./home/PromoSection";
 import { TopBrandSection } from "./home/TopBrandSection";
+import { BrandCategorySection } from "./home/BrandCategorySection";
+import { resolveBrandCategoryTiles } from "./home/brandCategoryTiles";
+import {
+  isHomeTopBrandsSection,
+  scrollHomeTopBrandsIntoView,
+} from "./home/homeSectionFocus";
 
 export function CustomerHomeScreen() {
   const { colors, resolved } = useTheme();
@@ -60,27 +91,56 @@ export function CustomerHomeScreen() {
     [styles, colors, surfaces]
   );
   const session = useMobileSessionSnapshot();
+  const snapshotIdentity = resolveMobileSessionIdentity(session);
+  const homeOwnerRef = useRef(snapshotIdentity);
+  if (!homeOwnerRef.current && snapshotIdentity) {
+    homeOwnerRef.current = snapshotIdentity;
+  }
   const mobileTabletGreetingName =
     typeof session?.username === "string" ? session.username.trim() || undefined : undefined;
   const [mobileTabletGoLinkCovered, setMobileTabletGoLinkCovered] = useState(false);
   const reducedMotion = useReducedMotion();
   const goLinkToggleProgress = useRef(new Animated.Value(0)).current;
+  const desktopScrollRef = useRef<ScrollView>(null);
+  const mobileScrollRef = useRef<ScrollView>(null);
+  const topBrandsAnchorRef = useRef<View>(null);
   const tc = useCopy();
   const { region } = useLocale();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { section: homeSectionParam } = useLocalSearchParams<{
+    section?: string | string[];
+  }>();
   const { width } = useWindowDimensions();
   const homeLayout = getResponsiveHomeLayoutMetrics(width);
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
   const [desktopGoLinkGuidelineOpen, setDesktopGoLinkGuidelineOpen] = useState(false);
   const [desktopGoLinkResultHref, setDesktopGoLinkResultHref] = useState("");
+  // The home hero card renders the same result dialog as the /golink screen —
+  // it MUST carry the live resolution wiring too (regression: unwired, it fell
+  // back to the fixtures demo product in backend mode).
+  const { isAuthed } = useAuthGuardSession();
+  const {
+    live: liveGoLink,
+    match: goLinkMatch,
+    productPreview: goLinkProductPreview,
+  } = useGoLinkResolution(Boolean(desktopGoLinkResultHref), desktopGoLinkResultHref);
   const [searchPopoverOpen, setSearchPopoverOpen] = useState(false);
   const [searchPopoverMounted, setSearchPopoverMounted] = useState(false);
+  const [searchAnchorFrame, setSearchAnchorFrame] = useState<SearchAnchorFrame | null>(null);
   const [goLinkSheetOpen, setGoLinkSheetOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  // GoLink 3-state: "hidden" removes the surface, "comingSoon" shows it disabled.
+  const goLinkMode = resolveGoLinkMode();
   const brandCatalogResource = useCustomerAccountResource({
     fixtureData: webHomePromoSections,
     resourceId: "brandCatalog",
+  });
+  // Admin-curated homepage rails (GET /offer/landing-rails). Prefer these; the
+  // fixture is the fallback when the API is unavailable / not in backend mode.
+  const landingRailsResource = useCustomerAccountResource({
+    fixtureData: { data: [] },
+    resourceId: "landingRails",
   });
   const { onRefresh: onPullToRefresh, refreshing } = usePublicCatalogPullToRefresh();
   const homeRefreshControl = (
@@ -90,16 +150,27 @@ export function CustomerHomeScreen() {
       tintColor={colors.primaryDark}
     />
   );
-  const promoSections = resolveHomePromoSections(
-    brandCatalogResource.source,
-    brandCatalogResource.data,
-    webHomePromoSections,
-    region,
+  const promoSections = filterHomePromoSectionsForSurface(
+    resolveHomeLandingRails(
+      brandCatalogResource.source,
+      landingRailsResource.data,
+      brandCatalogResource.data,
+      webHomePromoSections,
+      region,
+    ),
+    {
+      currentHostname:
+        Platform.OS === "web" && typeof window !== "undefined"
+          ? window.location.hostname
+          : undefined,
+      frontendUrl: getMobileEnv().frontendUrl,
+    },
   );
   const liveCards = useMemo(
     () => resolveLiveBrandCards(brandCatalogResource.source, brandCatalogResource.data, [], region),
     [brandCatalogResource.source, brandCatalogResource.data, region],
   );
+  const brandCategoryTiles = useMemo(() => resolveBrandCategoryTiles(liveCards), [liveCards]);
   const searchTopPadding = Math.max(8, insets.top + 8);
   const searchPopoverTop = searchTopPadding + 62;
   const openMobileSearch = useCallback(() => {
@@ -121,9 +192,30 @@ export function CustomerHomeScreen() {
     setSearchPopoverMounted(false);
   }, []);
   const handleDesktopGoLinkShopNow = useCallback(() => {
+    const pastedUrl = desktopGoLinkResultHref;
+    const offer = goLinkMatch.offer;
     setDesktopGoLinkResultHref("");
-    router.push(homeGoLinkShopNowRoute as never);
-  }, [router]);
+    if (!liveGoLink) {
+      router.push(homeGoLinkShopNowRoute as never);
+      return;
+    }
+    if (!offer) {
+      return;
+    }
+    if (!isAuthed) {
+      router.push(buildLoginRedirectWithCallback("/") as never);
+      return;
+    }
+    const requestIdentity = homeOwnerRef.current;
+    if (!requestIdentity) {
+      return;
+    }
+    void openGoLinkTracked(offer, pastedUrl, {
+      apiUrl: getMobileEnv().apiUrl,
+      requestIdentity,
+      userId: requestIdentity.accountId,
+    });
+  }, [desktopGoLinkResultHref, goLinkMatch.offer, isAuthed, liveGoLink, router, session]);
 
   useEffect(() => {
     goLinkToggleProgress.stopAnimation();
@@ -140,23 +232,79 @@ export function CustomerHomeScreen() {
     outputRange: ["0deg", "180deg"],
   });
 
+  const scrollToTopBrands = useCallback(() => {
+    const scroll = homeLayout.isDesktop
+      ? desktopScrollRef.current
+      : mobileScrollRef.current;
+    const anchor = topBrandsAnchorRef.current;
+    scrollHomeTopBrandsIntoView(() => {
+      if (!scroll || !anchor) return;
+      const scrollHandle = findNodeHandle(scroll);
+      if (!scrollHandle) return;
+      anchor.measureLayout(
+        scrollHandle,
+        (_x, y) => {
+          scroll.scrollTo({ animated: true, y: Math.max(0, y - 16) });
+        },
+        () => undefined,
+      );
+    });
+  }, [homeLayout.isDesktop]);
+
+  // Quest tips CTA (and similar) land on /?section=top-brands — scroll once the
+  // Top Brands block has laid out.
+  useEffect(() => {
+    if (!isHomeTopBrandsSection(homeSectionParam)) return;
+    const timer = setTimeout(scrollToTopBrands, 80);
+    return () => clearTimeout(timer);
+  }, [homeSectionParam, scrollToTopBrands]);
+
   const homeSections = (
     <>
       {webHomeSectionOrder.includes("banner") ? (
         <HomeHeroBanners homeLayout={homeLayout} />
       ) : null}
-      {homeLayout.isDesktop ? (
+      {homeLayout.isDesktop && goLinkMode !== "hidden" ? (
         <DesktopGoLinkBanner
+          comingSoon={goLinkMode === "comingSoon"}
           onOpenGuideline={() => setDesktopGoLinkGuidelineOpen(true)}
           onResultHref={setDesktopGoLinkResultHref}
         />
       ) : null}
-      {webHomeSectionOrder.includes("extra") ? (
-        <TopBrandSection brandCatalogData={brandCatalogResource.data} homeLayout={homeLayout} />
+      {/* #497 — the explore bar belongs between the banners and Top Brands on
+          mobile/tablet. Desktop reaches the same destinations from the header nav
+          (CustomerDesktopHeader), so rendering it here too would duplicate them. */}
+      {!homeLayout.isDesktop ? (
+        <View style={styles.mobileTabletExploreBar}>
+          <BrowseShortcuts />
+        </View>
       ) : null}
-      {promoSections.filter((section) => section.cards.length > 0).map((section) => (
-        <PromoSection homeLayout={homeLayout} key={section.id} {...section} />
-      ))}
+      {brandCatalogResource.status !== "ready" ? (
+        <CustomerAccountResourceState
+          embedded
+          emptyBody={tc("No partner brands are available right now.")}
+          emptyTitle={tc("Nothing to explore yet")}
+          resource={brandCatalogResource}
+          resourceLabel="catalog"
+        />
+      ) : (
+        <>
+          {webHomeSectionOrder.includes("extra") ? (
+            <View collapsable={false} ref={topBrandsAnchorRef}>
+              <TopBrandSection
+                brandCatalogData={brandCatalogResource.data}
+                homeLayout={homeLayout}
+              />
+            </View>
+          ) : null}
+          <BrandCategorySection isDesktop={homeLayout.isDesktop} tiles={brandCategoryTiles} />
+          {promoSections
+            .filter((section) => section.cards.length > 0)
+            .map((section) => (
+              <PromoSection homeLayout={homeLayout} key={section.id} {...section} />
+            ))}
+        </>
+      )}
     </>
   );
 
@@ -169,6 +317,7 @@ export function CustomerHomeScreen() {
           <View style={styles.desktopShellFrame}>
             <CustomerDesktopHeader
               onSearchFocus={openSearchPopover}
+              onSearchFrameChange={setSearchAnchorFrame}
               onSearchQueryChange={setSearchQuery}
               searchQuery={searchQuery}
               viewportWidth={width}
@@ -182,6 +331,7 @@ export function CustomerHomeScreen() {
                   paddingTop: mobileShellLayout.desktopHomeTopGap,
                 },
               ]}
+              ref={desktopScrollRef}
               refreshControl={homeRefreshControl}
               showsVerticalScrollIndicator={false}
             >
@@ -208,6 +358,7 @@ export function CustomerHomeScreen() {
           </View>
           {searchPopoverMounted ? (
             <HomeSearchPopularPopover
+              anchor={searchAnchorFrame}
               horizontalPadding={homeLayout.contentHorizontalPadding}
               liveCards={liveCards}
               onClose={closeSearchPopover}
@@ -215,6 +366,7 @@ export function CustomerHomeScreen() {
               onSelectRecent={(term) => setSearchQuery(term)}
               query={searchQuery}
               top={searchPopoverTop}
+              viewportWidth={width}
               visible={searchPopoverOpen}
             />
           ) : null}
@@ -230,11 +382,14 @@ export function CustomerHomeScreen() {
           {desktopGoLinkResultHref ? (
             <GoLinkResultDialog
               href={desktopGoLinkResultHref}
+              live={liveGoLink}
+              match={goLinkMatch}
               onClose={() => setDesktopGoLinkResultHref("")}
               onShopNow={handleDesktopGoLinkShopNow}
+              productPreview={goLinkProductPreview}
             />
           ) : null}
-          <IntroAfterLoginModal />
+          <AppOpenPopupModal />
           <CustomerCookieConsentBanner isDesktop />
           <CustomerLineOfficialFab />
         </View>
@@ -250,6 +405,7 @@ export function CustomerHomeScreen() {
           <ScrollView
             style={styles.mobileTabletPageScroll}
             contentContainerStyle={styles.mobileTabletPageScrollContent}
+            ref={mobileScrollRef}
             refreshControl={homeRefreshControl}
             showsVerticalScrollIndicator={false}
           >
@@ -306,19 +462,22 @@ export function CustomerHomeScreen() {
                 },
               ]}
             >
-              <MotionPressable
-                accessibilityLabel={tc(
-                  mobileTabletGoLinkCovered ? "Show GoLink banner" : "Cover GoLink banner"
-                )}
-                accessibilityRole="button"
-                onPress={() => setMobileTabletGoLinkCovered((covered) => !covered)}
-                pressScale={motion.scale.subtlePress}
-                style={styles.mobileTabletSheetToggleButton}
-              >
-                <Animated.View style={{ transform: [{ rotate: goLinkToggleChevronRotate }] }}>
-                  <ChevronUpIcon color={colors.ink} size={18} strokeWidth={homeIconStrokeWidth} />
-                </Animated.View>
-              </MotionPressable>
+              {goLinkMode !== "hidden" ? (
+                <MotionPressable
+                  accessibilityLabel={tc(
+                    mobileTabletGoLinkCovered ? "Show GoLink banner" : "Cover GoLink banner"
+                  )}
+                  accessibilityRole="button"
+                  onPress={() => setMobileTabletGoLinkCovered((covered) => !covered)}
+                  pressScale={motion.scale.subtlePress}
+                  style={styles.mobileTabletSheetToggleButton}
+                  testID="mobile-tablet-golink-sheet-toggle"
+                >
+                  <Animated.View style={{ transform: [{ rotate: goLinkToggleChevronRotate }] }}>
+                    <ChevronUpIcon color={colors.ink} size={18} strokeWidth={homeIconStrokeWidth} />
+                  </Animated.View>
+                </MotionPressable>
+              ) : null}
               {homeSections}
             </View>
           </ScrollView>
@@ -335,8 +494,24 @@ export function CustomerHomeScreen() {
               presentation="homeSheet"
             />
           ) : null}
+          {/* The mobile header's GoLink banner shares the desktop handlers —
+              the dialogs must be mounted in THIS branch too, or the (i) and
+              link-submit taps set state that nothing renders. */}
+          {desktopGoLinkGuidelineOpen ? (
+            <GoLinkGuidelineDialog onClose={() => setDesktopGoLinkGuidelineOpen(false)} />
+          ) : null}
+          {desktopGoLinkResultHref ? (
+            <GoLinkResultDialog
+              href={desktopGoLinkResultHref}
+              live={liveGoLink}
+              match={goLinkMatch}
+              onClose={() => setDesktopGoLinkResultHref("")}
+              onShopNow={handleDesktopGoLinkShopNow}
+              productPreview={goLinkProductPreview}
+            />
+          ) : null}
         </View>
-        <IntroAfterLoginModal />
+        <AppOpenPopupModal />
         <CustomerCookieConsentBanner isDesktop={false} />
       </View>
     </HomeScreenThemeProvider>

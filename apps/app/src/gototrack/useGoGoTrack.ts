@@ -24,6 +24,17 @@ export type UseGoGoTrackOptions = {
   detector: GoGoTrackDetector;
   api: GoGoTrackHookApi;
   appVersion?: string;
+  /**
+   * #973 — Android packages of the enabled merchant catalogue. The runner
+   * uploads a foreground package only when it appears here, so a member opening
+   * a banking, health or dating app produces no request at all.
+   *
+   * FAILS CLOSED: while the catalogue is loading, or if its fetch failed, this
+   * is empty and nothing is uploaded. Detecting nothing is a recoverable
+   * product gap; uploading an unbounded app-usage log is not, and it would make
+   * the store privacy contract and the Play declaration untrue.
+   */
+  merchantPackages: readonly string[];
 };
 
 /**
@@ -36,12 +47,21 @@ export type UseGoGoTrackOptions = {
 export function useGoGoTrack(options: UseGoGoTrackOptions) {
   const sessionRef = useRef<GoGoTrackSession | null>(null);
   const onChangeRef = useRef<() => void>(() => {});
+  // The session is built once and never recreated, but the merchant catalogue
+  // arrives asynchronously — so the predicate handed to it must read live data
+  // rather than close over a snapshot, or it would stay permanently empty and
+  // detection would never fire. A ref refreshed each render keeps the function
+  // identity stable while the contents stay current.
+  const merchantPackagesRef = useRef<Set<string>>(new Set());
+  merchantPackagesRef.current = new Set(options.merchantPackages);
 
   if (sessionRef.current === null) {
     sessionRef.current = createGoGoTrackSession({
       detector: options.detector,
       api: options.api,
       appVersion: options.appVersion,
+      isMerchantPackage: (packageName) =>
+        merchantPackagesRef.current.has(packageName),
       onChange: () => onChangeRef.current(),
     });
   }

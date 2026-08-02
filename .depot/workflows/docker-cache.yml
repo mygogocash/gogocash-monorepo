@@ -1,0 +1,66 @@
+name: Docker cache (Depot)
+
+# Warm Depot's persistent NVMe Docker layer cache for every Railway Dockerfile.
+# Does NOT deploy and does NOT live inside ci.yml (that gate stays lean — no
+# docker build / next build / expo export). Auth via OIDC trust on project
+# 8jr212srbj — add a GitHub trust relationship in Depot project settings if
+# the bake job fails with auth errors.
+
+on:
+  pull_request:
+    paths:
+      - "apps/api/Dockerfile"
+      - "apps/admin/Dockerfile"
+      - "apps/app/Dockerfile.web.railway"
+      - "apps/app/Dockerfile.web.depot"
+      - "scripts/backup/Dockerfile"
+      - "packages/**"
+      - "scripts/setup-git-hooks.mjs"
+      - "docker-bake.hcl"
+      - "package.json"
+      - "package-lock.json"
+      - ".npmrc"
+      - ".depot/workflows/docker-cache.yml"
+  push:
+    # preview/production image publish lives in images.yml — keep this lane
+    # cache-warm only on main + PRs so we do not double-bake deploy tags.
+    branches: [main]
+    paths:
+      - "apps/api/Dockerfile"
+      - "apps/admin/Dockerfile"
+      - "apps/app/Dockerfile.web.railway"
+      - "apps/app/Dockerfile.web.depot"
+      - "scripts/backup/Dockerfile"
+      - "packages/**"
+      - "scripts/setup-git-hooks.mjs"
+      - "docker-bake.hcl"
+      - "package.json"
+      - "package-lock.json"
+      - ".npmrc"
+      - ".depot/workflows/docker-cache.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: docker-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  bake:
+    name: Bake Railway images on Depot
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: depot/setup-action@15c09a5f77a0840ad4bce955686522a257853461 # v1.7.1
+      - name: Bake cache-warm group
+        uses: depot/bake-action@1d58c2668346981089b088b7ef36755b206b20e9 # v1.13.0
+        with:
+          project: 8jr212srbj
+          files: docker-bake.hcl
+          targets: cache-warm
+          # Persist images in Depot Registry so layers stay hot across runs.
+          save: true

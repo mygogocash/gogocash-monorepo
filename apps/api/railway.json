@@ -5,13 +5,17 @@
     "dockerfilePath": "apps/api/Dockerfile",
     "watchPatterns": [
       "apps/api/**",
+      "packages/**",
       "package.json",
       "package-lock.json",
+      ".npmrc",
       "apps/api/railway.json"
     ]
   },
   "deploy": {
-    "startCommand": "node /app/apps/api/dist/main",
+    "numReplicas": 1,
+    "sleepApplication": false,
+    "startCommand": "node -r /app/apps/api/dist/analytics/tracing.bootstrap.js /app/apps/api/dist/main",
     "healthcheckPath": "/health",
     "healthcheckTimeout": 120,
     "restartPolicyType": "ON_FAILURE",

@@ -1,54 +1,112 @@
-# Store release checklist
+# Store release evidence ledger
 
-Pre-flight for App Store and Google Play submission via EAS.
+This ledger records evidence for issue #1124. A green source test or successful
+EAS build is launch preparation, not proof that either store release is live.
 
-## Build & submit commands
+## Release lanes
+
+Run one reviewed platform at a time. Never submit `--latest` or use
+`--platform all`.
 
 ```bash
 cd apps/app
-eas build --profile production --platform all
-eas submit --profile production --platform all
+
+# Android production-backed closed cohort
+eas build --platform android --profile production-closed
+eas submit --platform android --profile production-closed --id <BUILD_ID>
+
+# iOS production candidate, only after interactive Apple credentials exist
+eas build --platform ios --profile production
+eas submit --platform ios --profile production --id <BUILD_ID>
+
+# Android final production release, only after Play grants production access
+eas build --platform android --profile production
+eas submit --platform android --profile production --id <BUILD_ID>
 ```
 
-Configure store credentials on EAS (`eas credentials`) before submit. See `eas.json` `submit.production` — replace placeholder `ascAppId` after App Store Connect setup.
+`submit.production.ios.ascAppId` holds the **real numeric** App Store Connect
+app id in source (committed in #1261). It identifies a public listing, so it is
+not a credential. Never replace it with a placeholder — a shaped one passes a
+presence check and fails only at submit;
+`store-launch-config-contract.test.ts` fails the suite on anything non-numeric.
+`assetlinks.json` intentionally remains empty until the real Play App Signing
+SHA-256 is available.
 
-## Privacy & disclosures
+## Agent-checkable gates (no founder console)
 
-### GoGoTrack (Android)
+Run offline any time; add `--live` for public URL probes:
 
-- Permission: `PACKAGE_USAGE_STATS` (Usage Access)
-- Disclose in Play Data safety form: app usage data for cashback activation
-- In-app: Play Store Usage Access disclosure + in-app permission flow
+```bash
+npm run store-release:agent-preflight
+npm run store-release:agent-preflight:live
+npm run store-release:eas-capability
+```
 
-### Firebase phone auth
+### EAS capability (M1 / GGC-208)
 
-- Identity / phone number collection
-- See Firebase console auth settings
+`npm run store-release:eas-capability` fails closed when `EXPO_TOKEN` is empty
+or unset, otherwise confirms `eas whoami --non-interactive` resolves and prints
+**only** the account handle — never the token. Run it first on a fresh Cloud
+Agent boot before any `eas env:list`, `eas build`, or `eas submit`.
 
-### Analytics & crash reporting
+`EXPO_TOKEN` lives on the **Cursor Cloud env `gogocash`** (created at expo.dev →
+Account → Access Tokens) and is founder-owned; it must never be pasted into chat
+or committed to git. It **injects only on a new agent boot** — a token added to
+the Cloud env does not reach an agent that was already running, which is the
+detail that most often looks like "the token isn't set" when it is.
 
-- PostHog (`EXPO_PUBLIC_POSTHOG_KEY`) — product analytics
-- Sentry (`EXPO_PUBLIC_SENTRY_DSN`) — crash reporting when enabled
+| Gate                                      | Owner | Current status | Required evidence                                                                                         |
+| ----------------------------------------- | ----- | -------------- | --------------------------------------------------------------------------------------------------------- |
+| Play listing asset dimensions             | Repo  | ✅             | Contract in `scripts/store-release-agent-preflight.mjs`                                                     |
+| Legal + account-deletion public URLs      | Repo  | ✅             | Live probe 2026-07-29 — `evidence/store-release/issue-1124-agent-preflight-20260729T120356Z.md`           |
+| Production API `/health`                  | Repo  | ✅             | `{"status":"ok"}` on tip `44a9c59b` — `evidence/store-release/issue-1124-production-promote-20260730T013102Z.md` |
+| Committed `assetlinks.json` fail-closed   | Repo  | ✅ empty `[]` | Real Play signing SHA still blocked                                                                       |
+| EAS production env **name** checklist     | Repo  | ✅ printed    | Includes `ANDROID_APP_SIGNING_CERT_SHA1`; values/file secrets remain founder (L0-01)                       |
+| EAS agent capability (M1 / GGC-208)       | Repo + Founder | ◐ token founder-owned | `npm run store-release:eas-capability` — fails closed without `EXPO_TOKEN`; else `eas whoami` handle only, no token print |
+| Play Data safety + declarations paste kit | Repo  | ✅           | `apps/app/store/play/DATA_SAFETY.md` + `DECLARATIONS.md` pinned by `play-data-safety-declarations` tests  |
+| L0-01 Firebase file local validator       | Repo  | ✅           | `npm run store-release:l0-01-firebase-files` — rejects staging; fingerprints + eas commands; no key print |
+| iOS App Privacy + ASC paste kit           | Repo  | ✅           | `apps/app/store/ios/{APP_PRIVACY,DECLARATIONS,LISTING}.md` pinned by `ios-app-privacy-declarations` tests |
+| AASA fail-closed + nginx JSON MIME        | Repo  | ✅ preview + production live | preview digest pin `18e7b1f9…` + prod GitHub deploy on tip `44a9c59b` — `issue-1124-preview-app-digest-pin-*` + `issue-1124-production-promote-*` |
+| Closed-beta invite send path (#1157)      | Repo  | ✅ API | `POST /admin/closed-beta/invite` + dryRun; see `docs/closed-beta-invite-email.md` — send only after Play opt-in URL exists |
+| Promote `preview → production`            | Repo  | ✅ shipped | Tip `d808f53e` (aligned main/preview/production 2026-07-30); #1203/#1204 + promote evidence on tip |
 
-Deep checklist: [apps/app/docs/security-pentest-checklist.md](../apps/app/docs/security-pentest-checklist.md)
+## Human gates
 
-## OTA policy
+| Gate                                           | Owner                   | Current status | Required evidence                                                                                                        |
+| ---------------------------------------------- | ----------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Production Android + iOS Firebase files in EAS | Founder                 | Blocked        | Download prod files → local validator PASS → EAS `production` secrets; project `gogocash-7518f`; device OTP proof        |
+| Play app + closed track                        | Founder                 | Blocked        | `co.gogocash.app` entry, first accepted AAB, opt-in URL                                                                  |
+| Play tester clock                              | Founder                 | Blocked        | Day 1 date and daily proof of at least 12 opted-in testers for 14 continuous days                                        |
+| Play Google OAuth signing association          | Founder + repo          | Blocked        | Play App Signing SHA-1 registered in Firebase; refreshed JSON passes type-1 OAuth validator; device Google login         |
+| Play App Links signing association              | Founder + repo          | Blocked        | 32-pair SHA-256 committed, live assetlinks match, device verification                                                    |
+| Apple credentials + ASC app                    | Founder                 | Blocked        | team, distribution certificate, provisioning profile, numeric ASC app ID                                                 |
+| Store declarations + reviewer access           | Founder                 | ◐ kits ready   | Play `store/play/*` + iOS `store/ios/*`; evidence = submitted forms + working reviewer sign-in                            |
+| Closed-test withdrawal containment             | Founder + API owner     | ◐ names ready  | Apply printed posture → restart → blocked settlement probe                                                               |
+| Physical-device acceptance                     | Founder + release owner | Blocked        | Android and iPhone receipts for auth, wallet, deep links, consent, and production API                                    |
+| Store releases                                 | Founder                 | Blocked        | public App Store and Play listing URLs                                                                                   |
 
-- JS-only fixes: `eas update --channel production` after native `runtimeVersion` matches
-- Native or plugin changes: new `eas build` + store release
+## Build and device evidence
 
-See [ota-rollout.md](./ota-rollout.md).
+Append one row per exact artifact. Do not overwrite failed or superseded rows.
 
-## Native build smoke log
+| Date      | Source SHA | Platform/profile              | EAS build ID | App version/build | EAS environment | Artifact hash | Store track/build | Signing/config hash | Device/OS | API host                  | Owner | Result/evidence |
+| --------- | ---------- | ----------------------------- | ------------ | ----------------- | --------------- | ------------- | ----------------- | ------------------- | --------- | ------------------------- | ----- | --------------- |
+| _pending_ |            | Android / `production-closed` |              |                   | `production`    |               | Play `GoGoCash Alpha` |                     |           | `https://api.gogocash.co` |       |                 |
+| _pending_ |            | iOS / `production`            |              |                   | `production`    |               | TestFlight        |                     |           | `https://api.gogocash.co` |       |                 |
 
-Record successful preview builds here (owner runs with `EXPO_TOKEN`):
+## Privacy and release policy
 
-| Date | Profile | Platform | EAS build ID | API URL verified |
-|------|---------|----------|--------------|------------------|
-| _pending_ | preview | android | | `https://api-staging.gogocash.co` |
+- PostHog is the production analytics provider and remains consent-gated.
+- Founder policy disables Sentry; `EXPO_PUBLIC_SENTRY_DSN` must stay unset.
+- Native session replay remains disabled.
+- GoGoTrack and GoGoPass are pinned off in every store-distributed v1 profile.
+- Phone number and payout data must be declared from the shipped behavior.
+- JavaScript-only fixes may use EAS Update only when `runtimeVersion` is
+  compatible; native/config-plugin changes require a new store build.
 
-## Related
-
-- [firebase-native-eas.md](./firebase-native-eas.md)
-- [ios-dev-client.md](./ios-dev-client.md)
-- [mobile-expo-delegation-plan.md](./mobile-expo-delegation-plan.md) Phase 7
+Deep checks:
+[PLAYSTORE_LAUNCH.md](./PLAYSTORE_LAUNCH.md),
+[APPSTORE_LAUNCH.md](./APPSTORE_LAUNCH.md),
+[production-closed-android-rollout.md](./production-closed-android-rollout.md),
+[ota-rollout.md](./ota-rollout.md), and
+[security-pentest-checklist.md](../apps/app/docs/security-pentest-checklist.md).

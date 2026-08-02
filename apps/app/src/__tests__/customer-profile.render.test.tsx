@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // CustomerProfileScreen pulls in AccountPageShell -> CustomerDesktopHeader ->
 // CustomerLocaleRegionControl -> i18n/LocaleProvider, which reaches expo-localization
@@ -98,6 +98,8 @@ describe("CustomerProfileScreen (render)", () => {
     expect(screen.getAllByText("Log Out").length).toBeGreaterThan(0);
     expect(screen.getByText("Invite your Friends")).toBeTruthy();
     expect(screen.getByText("Copy Link")).toBeTruthy();
+    expect(screen.getAllByText("Terms of Service")).toHaveLength(1);
+    expect(screen.queryByText("Terms of Use")).toBeNull();
   });
 });
 
@@ -132,25 +134,47 @@ describe("CustomerProfileScreen — Wave B foundations adopted (source signals)"
 });
 
 describe("CustomerProfileScreen — responsive desktop panel (render)", () => {
-  it("renders the rich ProfileInfoPanel cashback breakdown rows at desktop width (>= 1024)", () => {
-    // Drive the desktop branch: width 1440 >= mobileShellLayout.desktopBreakpoint (1024),
-    // so CustomerProfileScreen mounts <ProfileInfoPanel> instead of the account hub. The
-    // panel's cashback card renders the BALANCE BREAKDOWN rows from webProfileInfoCashbackCard.
-    // (useCopy is stubbed to a passthrough in the render harness, so labels render verbatim.)
+  it("renders Personal Information (no cashback frame) at desktop width (>= 1024)", () => {
+    // #1158 — financial frame left ProfileInfoPanel; desktop profile shows personal
+    // info only. Cashback breakdown lives on MyCashBack Setup when linked.
     viewport.width = 1440;
     renderScreen();
 
-    expect(screen.getByText("Linked My Cashback")).toBeTruthy();
-    expect(screen.getByText("GoGoCash balance")).toBeTruthy();
+    expect(screen.getByText("Personal Information")).toBeTruthy();
+    expect(screen.queryByText("Linked My Cashback")).toBeNull();
+    expect(screen.queryByText("BALANCE BREAKDOWN")).toBeNull();
   });
 
   it("renders the hub (not the desktop panel) at mobile width", () => {
     // Counterpart guard: at the default mobile width the hub renders and the desktop-only
-    // breakdown rows are absent — proving the branch is width-driven, not always-on.
+    // personal-info panel is absent — proving the branch is width-driven, not always-on.
     viewport.width = 375;
     renderScreen();
 
     expect(screen.getByText("Invite your Friends")).toBeTruthy();
+    // Hub still lists Personal Information as a menu row; the cashback frame must not mount.
     expect(screen.queryByText("Linked My Cashback")).toBeNull();
+    expect(screen.queryByText("BALANCE BREAKDOWN")).toBeNull();
+  });
+});
+
+describe("CustomerProfileScreen GoGoPass rollout flag (render)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('hub > given EXPO_PUBLIC_ENABLE_GOGOPASS="0" > then the GoGoPass menu row is gone but neighbours stay', () => {
+    vi.stubEnv("EXPO_PUBLIC_ENABLE_GOGOPASS", "0");
+    renderScreen();
+    expect(screen.queryByText("GoGoPass")).toBeNull();
+    // The rows around the filtered item must be untouched (no over-filtering).
+    expect(screen.getByText("GoGoTrack")).toBeTruthy();
+    expect(screen.getByText("Missing Orders")).toBeTruthy();
+  });
+
+  it("hub > given the flag unset > then the GoGoPass row still renders (default unchanged)", () => {
+    delete process.env.EXPO_PUBLIC_ENABLE_GOGOPASS;
+    renderScreen();
+    expect(screen.getByText("GoGoPass")).toBeTruthy();
   });
 });

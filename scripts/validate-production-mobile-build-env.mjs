@@ -1,0 +1,439 @@
+#!/usr/bin/env node
+
+import fs from "node:fs";
+import path from "node:path";
+import { createHash } from "node:crypto";
+import { fileURLToPath } from "node:url";
+
+import { APPROVED_PRODUCTION_PUBLIC_VALUE_SHA256 } from "./mobile-production-public-identities.mjs";
+
+const PRODUCTION_BUILD_PROFILES = new Set(["production", "production-closed"]);
+const EXPECTED_VALUES = {
+  EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "backend",
+  EXPO_PUBLIC_API_URL: "https://api.gogocash.co",
+  EXPO_PUBLIC_APP_ENV: "production",
+  EXPO_PUBLIC_EAS_PROJECT_ID: "0039c25f-f88e-491d-8da9-85b8d6e66558",
+  EXPO_PUBLIC_ENABLE_GOGOPASS: "0",
+  EXPO_PUBLIC_ENABLE_GOTOTRACK: "0",
+  EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN: "gogocash-7518f.firebaseapp.com",
+  EXPO_PUBLIC_FIREBASE_PROJECT_ID: "gogocash-7518f",
+  EXPO_PUBLIC_FRONTEND_URL: "https://app.gogocash.co",
+  EXPO_PUBLIC_POSTHOG_HOST: "https://us.i.posthog.com",
+};
+const COMMON_REQUIRED_VALUES = [
+  "EXPO_PUBLIC_EAS_PROJECT_ID",
+  "EXPO_PUBLIC_FIREBASE_API_KEY",
+  "EXPO_PUBLIC_FIREBASE_APP_ID",
+  "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN",
+  "EXPO_PUBLIC_FIREBASE_PROJECT_ID",
+  "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID",
+  "EXPO_PUBLIC_POSTHOG_HOST",
+  "EXPO_PUBLIC_POSTHOG_KEY",
+];
+const PLATFORM_REQUIRED_VALUES = {
+  android: [
+    "ANDROID_APP_SIGNING_CERT_SHA1",
+    "ANDROID_FIREBASE_API_FINGERPRINT_SHA256",
+    "GOOGLE_SERVICES_JSON",
+  ],
+  ios: [
+    "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID",
+    "GOOGLE_SERVICE_INFO_PLIST",
+    "IOS_FIREBASE_API_FINGERPRINT_SHA256",
+  ],
+};
+const ANDROID_PACKAGE = "co.gogocash.app";
+const IOS_BUNDLE_ID = "co.gogocash.app";
+const SHAPED_PLACEHOLDER_PATTERN =
+  /(?:REPLACE_WITH|SET_VIA|CHANGE_ME|YOUR_[A-Z0-9_]+_HERE)/i;
+
+function trimmed(env, name) {
+  return typeof env[name] === "string" ? env[name].trim() : "";
+}
+
+function validHttpsUrl(value) {
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+function sha256(value) {
+  return createHash("sha256").update(value).digest("hex");
+}
+
+function validSha256Fingerprint(value) {
+  return /^[a-f0-9]{64}$/i.test(value);
+}
+
+function normalizeSha1Fingerprint(value) {
+  return value.replaceAll(":", "").toUpperCase();
+}
+
+function validSha1Fingerprint(value) {
+  return /^[A-F0-9]{40}$/.test(normalizeSha1Fingerprint(value));
+}
+
+function fail(errors) {
+  throw new Error(
+    [
+      "Production mobile build preflight failed:",
+      ...errors.map((error) => `- ${error}`),
+      "No secret values were printed.",
+    ].join("\n"),
+  );
+}
+
+function decodeXmlText(value) {
+  return value
+    .replaceAll("&amp;", "&")
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&apos;", "'");
+}
+
+function readPlistString(plist, key) {
+  const escapedKey = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = plist.match(
+    new RegExp(`<key>\\s*${escapedKey}\\s*</key>\\s*<string>([^<]*)</string>`),
+  );
+  return match ? decodeXmlText(match[1].trim()) : "";
+}
+
+function isFirebaseAppIdForProject(value, projectNumber, platform) {
+  if (!/^\d+$/.test(projectNumber)) return false;
+  return new RegExp(`^1:${projectNumber}:${platform}:[A-Za-z0-9]+$`).test(
+    value,
+  );
+}
+
+export function validateProductionMobileBuildEnv({
+  env = process.env,
+  expectedPublicValueFingerprints = APPROVED_PRODUCTION_PUBLIC_VALUE_SHA256,
+  readFile = (filePath) => fs.readFileSync(filePath, "utf8"),
+} = {}) {
+  const profile = trimmed(env, "EAS_BUILD_PROFILE");
+  if (!PRODUCTION_BUILD_PROFILES.has(profile)) {
+    return { checked: false, profile: profile || null };
+  }
+
+  const errors = [];
+  const platform = trimmed(env, "EAS_BUILD_PLATFORM").toLowerCase();
+  const platformRequiredValues = Object.hasOwn(
+    PLATFORM_REQUIRED_VALUES,
+    platform,
+  )
+    ? PLATFORM_REQUIRED_VALUES[platform]
+    : [];
+  if (platformRequiredValues.length === 0) {
+    errors.push("EAS_BUILD_PLATFORM must equal android or ios");
+  }
+  const requiredValues = [...COMMON_REQUIRED_VALUES, ...platformRequiredValues];
+  for (const name of requiredValues) {
+    const value = trimmed(env, name);
+    if (!value) {
+      errors.push(`${name} is required`);
+    } else if (SHAPED_PLACEHOLDER_PATTERN.test(value)) {
+      errors.push(`${name} must not contain a release placeholder`);
+    }
+  }
+  for (const [name, expected] of Object.entries(EXPECTED_VALUES)) {
+    const actual = trimmed(env, name);
+    if (actual !== expected) {
+      errors.push(`${name} must equal the production release contract`);
+    }
+  }
+
+  const posthogHost = trimmed(env, "EXPO_PUBLIC_POSTHOG_HOST");
+  if (posthogHost && !validHttpsUrl(posthogHost)) {
+    errors.push("EXPO_PUBLIC_POSTHOG_HOST must be an HTTPS URL");
+  }
+  const posthogKey = trimmed(env, "EXPO_PUBLIC_POSTHOG_KEY");
+  if (posthogKey && !posthogKey.startsWith("phc_")) {
+    errors.push("EXPO_PUBLIC_POSTHOG_KEY must be a public project key");
+  }
+
+  for (const [name, expectedFingerprint] of Object.entries(
+    expectedPublicValueFingerprints,
+  )) {
+    const value = trimmed(env, name);
+    if (
+      requiredValues.includes(name) &&
+      value &&
+      sha256(value) !== expectedFingerprint
+    ) {
+      errors.push(`${name} must match the approved production identity`);
+    }
+  }
+  const sentryDsn = trimmed(env, "EXPO_PUBLIC_SENTRY_DSN");
+  if (sentryDsn) {
+    errors.push("EXPO_PUBLIC_SENTRY_DSN must remain unset by founder policy");
+  }
+  const authDomain = trimmed(env, "EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN");
+  if (authDomain && authDomain.includes("://")) {
+    errors.push("EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN must be a hostname");
+  }
+  if (trimmed(env, "SENTRY_DISABLE_AUTO_UPLOAD") !== "true") {
+    errors.push("SENTRY_DISABLE_AUTO_UPLOAD must equal true");
+  }
+  for (const name of [
+    "ANDROID_FIREBASE_API_FINGERPRINT_SHA256",
+    "IOS_FIREBASE_API_FINGERPRINT_SHA256",
+  ]) {
+    const fingerprint = trimmed(env, name);
+    if (
+      requiredValues.includes(name) &&
+      fingerprint &&
+      !validSha256Fingerprint(fingerprint)
+    ) {
+      errors.push(`${name} must be a SHA-256 fingerprint`);
+    }
+  }
+  const androidAppSigningCertSha1 = trimmed(
+    env,
+    "ANDROID_APP_SIGNING_CERT_SHA1",
+  );
+  if (
+    requiredValues.includes("ANDROID_APP_SIGNING_CERT_SHA1") &&
+    androidAppSigningCertSha1 &&
+    !validSha1Fingerprint(androidAppSigningCertSha1)
+  ) {
+    errors.push("ANDROID_APP_SIGNING_CERT_SHA1 must be a SHA-1 fingerprint");
+  }
+
+  let googleServices;
+  const googleServicesPath = trimmed(env, "GOOGLE_SERVICES_JSON");
+  if (platform === "android" && googleServicesPath) {
+    try {
+      googleServices = JSON.parse(readFile(path.resolve(googleServicesPath)));
+    } catch {
+      errors.push("GOOGLE_SERVICES_JSON must reference readable valid JSON");
+    }
+  }
+
+  if (googleServices) {
+    const projectId = String(googleServices.project_info?.project_id ?? "");
+    const projectNumber = String(
+      googleServices.project_info?.project_number ?? "",
+    ).trim();
+    if (projectId !== trimmed(env, "EXPO_PUBLIC_FIREBASE_PROJECT_ID")) {
+      errors.push(
+        "GOOGLE_SERVICES_JSON project_id must match EXPO_PUBLIC_FIREBASE_PROJECT_ID",
+      );
+    }
+    if (!/^\d+$/.test(projectNumber)) {
+      errors.push("GOOGLE_SERVICES_JSON project_number is required");
+    }
+    if (
+      projectNumber &&
+      !isFirebaseAppIdForProject(
+        trimmed(env, "EXPO_PUBLIC_FIREBASE_APP_ID"),
+        projectNumber,
+        "web",
+      )
+    ) {
+      errors.push(
+        "EXPO_PUBLIC_FIREBASE_APP_ID must belong to the native Firebase project",
+      );
+    }
+
+    const androidClient = Array.isArray(googleServices.client)
+      ? googleServices.client.find(
+          (client) =>
+            client?.client_info?.android_client_info?.package_name ===
+            ANDROID_PACKAGE,
+        )
+      : undefined;
+    if (!androidClient) {
+      errors.push(
+        `GOOGLE_SERVICES_JSON must contain Android package ${ANDROID_PACKAGE}`,
+      );
+    } else {
+      const nativeAppId = String(
+        androidClient.client_info?.mobilesdk_app_id ?? "",
+      ).trim();
+      if (!isFirebaseAppIdForProject(nativeAppId, projectNumber, "android")) {
+        errors.push(
+          "GOOGLE_SERVICES_JSON mobilesdk_app_id must belong to the native Firebase project",
+        );
+      }
+      const apiKeys = Array.isArray(androidClient.api_key)
+        ? androidClient.api_key.map((entry) =>
+            String(entry?.current_key ?? "").trim(),
+          )
+        : [];
+      if (
+        !apiKeys.some(
+          (apiKey) => apiKey && !SHAPED_PLACEHOLDER_PATTERN.test(apiKey),
+        )
+      ) {
+        errors.push("GOOGLE_SERVICES_JSON must contain a native API key");
+      } else {
+        const nativeApiKey = apiKeys.find(
+          (apiKey) => apiKey && !SHAPED_PLACEHOLDER_PATTERN.test(apiKey),
+        );
+        const expectedFingerprint = trimmed(
+          env,
+          "ANDROID_FIREBASE_API_FINGERPRINT_SHA256",
+        );
+        if (
+          nativeApiKey &&
+          validSha256Fingerprint(expectedFingerprint) &&
+          sha256(nativeApiKey) !== expectedFingerprint.toLowerCase()
+        ) {
+          errors.push(
+            "GOOGLE_SERVICES_JSON native API key must match the approved fingerprint",
+          );
+        }
+      }
+
+      const expectedAppSigningSha1 = normalizeSha1Fingerprint(
+        androidAppSigningCertSha1,
+      );
+      const matchingAndroidOAuthClient = Array.isArray(
+        androidClient.oauth_client,
+      )
+        ? androidClient.oauth_client.some((entry) => {
+            const androidInfo = entry?.android_info;
+            return (
+              Number(entry?.client_type) === 1 &&
+              androidInfo?.package_name === ANDROID_PACKAGE &&
+              validSha1Fingerprint(String(androidInfo?.certificate_hash ?? "")) &&
+              normalizeSha1Fingerprint(
+                String(androidInfo?.certificate_hash ?? ""),
+              ) === expectedAppSigningSha1
+            );
+          })
+        : false;
+      if (!matchingAndroidOAuthClient) {
+        errors.push(
+          `GOOGLE_SERVICES_JSON must contain an Android OAuth client for ${ANDROID_PACKAGE} with the reviewed app-signing SHA-1`,
+        );
+      }
+    }
+
+    const webClientIds = Array.isArray(googleServices.client)
+      ? googleServices.client.flatMap((client) =>
+          Array.isArray(client?.oauth_client)
+            ? client.oauth_client
+                .filter((entry) => Number(entry?.client_type) === 3)
+                .map((entry) => String(entry?.client_id ?? "").trim())
+            : [],
+        )
+      : [];
+    if (
+      !webClientIds.includes(trimmed(env, "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID"))
+    ) {
+      errors.push(
+        "GOOGLE_SERVICES_JSON web OAuth client must match EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID",
+      );
+    }
+  }
+
+  let googleServiceInfo;
+  const googleServiceInfoPath = trimmed(env, "GOOGLE_SERVICE_INFO_PLIST");
+  if (platform === "ios" && googleServiceInfoPath) {
+    try {
+      googleServiceInfo = readFile(path.resolve(googleServiceInfoPath));
+    } catch {
+      errors.push(
+        "GOOGLE_SERVICE_INFO_PLIST must reference a readable valid plist",
+      );
+    }
+  }
+
+  if (googleServiceInfo) {
+    const projectId = readPlistString(googleServiceInfo, "PROJECT_ID");
+    const projectNumber = readPlistString(googleServiceInfo, "GCM_SENDER_ID");
+    if (projectId !== trimmed(env, "EXPO_PUBLIC_FIREBASE_PROJECT_ID")) {
+      errors.push(
+        "GOOGLE_SERVICE_INFO_PLIST PROJECT_ID must match EXPO_PUBLIC_FIREBASE_PROJECT_ID",
+      );
+    }
+    if (readPlistString(googleServiceInfo, "BUNDLE_ID") !== IOS_BUNDLE_ID) {
+      errors.push(
+        `GOOGLE_SERVICE_INFO_PLIST BUNDLE_ID must equal ${IOS_BUNDLE_ID}`,
+      );
+    }
+    if (!/^\d+$/.test(projectNumber)) {
+      errors.push("GOOGLE_SERVICE_INFO_PLIST GCM_SENDER_ID is required");
+    }
+    if (
+      projectNumber &&
+      !isFirebaseAppIdForProject(
+        trimmed(env, "EXPO_PUBLIC_FIREBASE_APP_ID"),
+        projectNumber,
+        "web",
+      )
+    ) {
+      errors.push(
+        "EXPO_PUBLIC_FIREBASE_APP_ID must belong to the native Firebase project",
+      );
+    }
+    const iosApiKey = readPlistString(googleServiceInfo, "API_KEY");
+    if (!iosApiKey || SHAPED_PLACEHOLDER_PATTERN.test(iosApiKey)) {
+      errors.push("GOOGLE_SERVICE_INFO_PLIST API_KEY is required");
+    } else {
+      const expectedFingerprint = trimmed(
+        env,
+        "IOS_FIREBASE_API_FINGERPRINT_SHA256",
+      );
+      if (
+        validSha256Fingerprint(expectedFingerprint) &&
+        sha256(iosApiKey) !== expectedFingerprint.toLowerCase()
+      ) {
+        errors.push(
+          "GOOGLE_SERVICE_INFO_PLIST API_KEY must match the approved fingerprint",
+        );
+      }
+    }
+    if (
+      readPlistString(googleServiceInfo, "CLIENT_ID") !==
+      trimmed(env, "EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID")
+    ) {
+      errors.push(
+        "GOOGLE_SERVICE_INFO_PLIST CLIENT_ID must match EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID",
+      );
+    }
+    if (
+      !isFirebaseAppIdForProject(
+        readPlistString(googleServiceInfo, "GOOGLE_APP_ID"),
+        projectNumber,
+        "ios",
+      )
+    ) {
+      errors.push(
+        "GOOGLE_SERVICE_INFO_PLIST GOOGLE_APP_ID must belong to the native Firebase project",
+      );
+    }
+  }
+
+  if (errors.length > 0) fail(errors);
+
+  console.log(
+    `[production-mobile-preflight] ${profile}/${platform}: required environment and native Firebase identity validated`,
+  );
+  return {
+    checked: true,
+    platform,
+    profile,
+  };
+}
+
+function isDirectExecution() {
+  return (
+    process.argv[1] &&
+    path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+  );
+}
+
+if (isDirectExecution()) {
+  try {
+    validateProductionMobileBuildEnv();
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+  }
+}

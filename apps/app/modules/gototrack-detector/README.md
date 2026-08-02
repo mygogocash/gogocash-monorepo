@@ -110,8 +110,8 @@ disclosure + a privacy-policy entry describing the Usage-Access usage. No
 ## Test matrix (CI gates)
 
 EAS profile for device acceptance: **`development`** (dev client). Full plan:
-[`docs/gototrack-android-acceptance-plan.md`](../../../docs/gototrack-android-acceptance-plan.md).
-Device QA tasks: [docs/mobile-expo-delegation-plan.md](../../../docs/mobile-expo-delegation-plan.md) Phase 5.
+[`docs/gototrack-android-acceptance-plan.md`](../../../../docs/gototrack-android-acceptance-plan.md).
+Device QA tasks: [docs/mobile-expo-delegation-plan.md](../../../../docs/mobile-expo-delegation-plan.md) Phase 5.
 
 | When to run | Command | What it proves |
 |-------------|---------|----------------|
@@ -186,5 +186,5 @@ npm run gototrack:artifact -w @gogocash/mobile -- --run-id <github-actions-run-i
 ## Delegation plan
 
 EAS profile: **`development`** (dev client). Full acceptance plan:
-[`docs/gototrack-android-acceptance-plan.md`](../../../docs/gototrack-android-acceptance-plan.md).
-Delegation tasks: [docs/mobile-expo-delegation-plan.md](../../../docs/mobile-expo-delegation-plan.md) Phase 5.
+[`docs/gototrack-android-acceptance-plan.md`](../../../../docs/gototrack-android-acceptance-plan.md).
+Delegation tasks: [docs/mobile-expo-delegation-plan.md](../../../../docs/mobile-expo-delegation-plan.md) Phase 5.

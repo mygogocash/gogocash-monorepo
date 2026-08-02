@@ -9,6 +9,7 @@ export type BrandSectionEditValues = {
   lookup_value: string;
   disabled: boolean;
   extra_store: boolean;
+  is_platform?: boolean;
   offer_display_tags: OfferDisplayTags;
   syncLookup: boolean;
 };

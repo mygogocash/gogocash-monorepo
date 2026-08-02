@@ -43,7 +43,9 @@ describe("cookie consent storage runtime", () => {
     }));
 
     const localStorageMock = {
-      getItem: vi.fn(() => "1"),
+      getItem: vi.fn((key: string) =>
+        key === "pdpa_consent_banner_dismissed_v1" ? "1" : null,
+      ),
       setItem: vi.fn(),
       removeItem: vi.fn(),
     };

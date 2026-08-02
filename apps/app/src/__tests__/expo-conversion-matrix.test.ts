@@ -44,9 +44,9 @@ const publicDetailBatchRoutes = [
     routeId: "categoryDetail",
   },
   {
-    component: "CustomerPrivacyPolicyScreen",
-    file: "apps/app/app/privacy-policy.tsx",
-    routeId: "privacyPolicy",
+    component: "CustomerPrivacyNoticeScreen",
+    file: "apps/app/app/privacy-notice.tsx",
+    routeId: "privacyNotice",
   },
 ] as const;
 
@@ -89,6 +89,11 @@ const profileDetailBatchRoutes = [
     component: "CustomerProfileDetailScreen",
     file: "apps/app/app/profile/info.tsx",
     routeId: "profileInfo",
+  },
+  {
+    component: "CustomerMyCashbackSetupScreen",
+    file: "apps/app/app/profile/mycashback.tsx",
+    routeId: "profileMycashback",
   },
   {
     component: "CustomerProfilePhoneScreen",

@@ -1,22 +1,39 @@
 /* eslint-disable prettier/prettier */
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  Optional,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { Cron, CronExpression } from '@nestjs/schedule';
+import { getAdminAuth } from 'src/auth/firebase-admin.provider';
+import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
+import { actorKeyForUserId } from 'src/analytics/actor-key';
+import { AnalyticsService } from 'src/analytics/analytics.service';
+import { PosthogPersonDeletionService } from 'src/analytics/posthog-person-deletion.service';
 import { CreateUserDto, UpdateCountryDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { InjectModel } from '@nestjs/mongoose';
 import { User } from './schemas/user.schema';
 import { Model, Types } from 'mongoose';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
+import { resolveLinkedMyCashbackIds } from './mycashback-link';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { toIso2Server } from 'src/utils/country';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
+import { QuestTaskActivity } from 'src/point/schemas/quest-task-activity.schema';
 
 /**
  * Coerce any `country` field on an arbitrary DTO to canonical ISO-2 in place
  * (returns a new object — never mutates the input). Defence-in-depth: even if
  * a caller forgets to canonicalise upstream, persisted documents stay clean.
  */
-function withCanonicalCountry<T extends { country?: string | null }>(dto: T): T {
+function withCanonicalCountry<T extends { country?: string | null }>(
+  dto: T,
+): T {
   if (dto?.country === undefined) return dto;
   return { ...dto, country: toIso2Server(dto.country) };
 }
@@ -41,13 +58,32 @@ const SELF_EDITABLE_PROFILE_FIELDS = [
   'state',
   'city',
   'zip',
-  'email_mcb',
   // avatar_url is server-set only via POST /user/profile/avatar (upload).
   'consent',
 ] as const;
 
+// `email_mcb` was removed from the list above (#832). It is a MyCashback
+// *account identifier*, not a contact detail, and the PDPA data export used it
+// as a join key against `usermycashbacks` — so a customer could write a
+// stranger's address here and have the export hand them that stranger's rows.
+// That join resolves through `mycashback_linked_ids` now, but the field stays
+// server-controlled on purpose: its name invites the next reader to treat it as
+// an ownership signal, and a customer-writable field must never be one.
+//
+// This leaves `email_mcb` with no request-driven write path — the only other
+// caller of the unfiltered `update()` is auth account-linking, which sets a
+// fixed field list that never included it. That is intended: no client in this
+// monorepo has ever sent `email_mcb` (grep apps/app, apps/admin), the values are
+// legacy migration data, stored values are untouched, and it is still returned
+// in the PDPA profile export. Reinstate a write path deliberately — with a link
+// flow, not an allowlist entry — if the product ever needs one.
+
+const EXACT_OBJECT_ID_HEX = /^[0-9a-f]{24}$/i;
+
 /** Copy only allowlisted keys from an arbitrary (untrusted) body. */
-function pickSelfEditableFields(dto: Record<string, unknown>): Record<string, unknown> {
+function pickSelfEditableFields(
+  dto: Record<string, unknown>,
+): Record<string, unknown> {
   const safe: Record<string, unknown> = {};
   for (const key of SELF_EDITABLE_PROFILE_FIELDS) {
     if (Object.prototype.hasOwnProperty.call(dto, key)) {
@@ -59,29 +95,33 @@ function pickSelfEditableFields(dto: Record<string, unknown>): Record<string, un
 
 @Injectable()
 export class UserService {
+  /** Analytics emits are fire-and-forget; a rejection must be logged, not thrown. */
+  private readonly logger = new Logger(UserService.name);
   constructor(
     @InjectModel(User.name) private userModel: Model<User>,
     @InjectModel(UserMyCashback.name)
     private userMyCashbacksModel: Model<UserMyCashback>,
+    @InjectModel(QuestTaskActivity.name)
+    private questTaskActivityModel: Model<QuestTaskActivity>,
     private readonly storedMediaService: StoredMediaService,
+    @Optional() private readonly analytics?: AnalyticsService,
+    @Optional()
+    private readonly posthogPersonDeletion?: PosthogPersonDeletionService,
   ) {}
 
-  async createFromCrossmint(createUserDto: CreateUserDto) {
-    // Find or create the user in the database
-    const user = await this.userModel.findOneAndUpdate(
-      { id_crossmint: createUserDto.id_crossmint },
-      withCanonicalCountry(createUserDto),
-      { upsert: true, new: true },
-    );
-
-    return user;
-  }
   async createFromFirebase(createUserDto: CreateUserDto) {
+    if (process.env.QUEST_TASK_V2_ENABLED?.trim().toLowerCase() === 'true') {
+      throw new ServiceUnavailableException({
+        code: 'CENTRAL_REGISTRATION_REQUIRED',
+        message:
+          'New accounts must use the verified transactional registration service.',
+      });
+    }
     // Find or create the user in the database
     const user = await this.userModel.findOneAndUpdate(
       { id_firebase: createUserDto.id_firebase },
       withCanonicalCountry(createUserDto),
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
 
     return user;
@@ -89,14 +129,19 @@ export class UserService {
 
   async findAll(page: number = 1, limit: number = 10, search?: string) {
     const skip = (page - 1) * limit;
+    const trimmedSearch = search?.trim() ?? '';
+    const escapedSearch = escapeRegexLiteral(trimmedSearch);
 
-    const query = search
+    const query = trimmedSearch
       ? {
           $or: [
-            { username: { $regex: escapeRegexLiteral(search), $options: 'i' } },
-            { email: { $regex: escapeRegexLiteral(search), $options: 'i' } },
-            { address: { $regex: escapeRegexLiteral(search), $options: 'i' } },
-            { mobile: { $regex: escapeRegexLiteral(search), $options: 'i' } },
+            { username: { $regex: escapedSearch, $options: 'i' } },
+            { email: { $regex: escapedSearch, $options: 'i' } },
+            { address: { $regex: escapedSearch, $options: 'i' } },
+            { mobile: { $regex: escapedSearch, $options: 'i' } },
+            ...(EXACT_OBJECT_ID_HEX.test(trimmedSearch)
+              ? [{ _id: new Types.ObjectId(trimmedSearch) }]
+              : []),
           ],
         }
       : {};
@@ -122,6 +167,101 @@ export class UserService {
   findOne(data: { [key: string]: string | Types.ObjectId }) {
     return this.userModel.findOne(data);
   }
+
+  /**
+   * How many users match `data`, capped at `limit`.
+   *
+   * `findOne` silently returns an ARBITRARY document when an identity field is
+   * held by more than one user, which turns "which account did I just sign into"
+   * into a coin flip. Callers on an auth path use this to detect that state and
+   * refuse, instead of authenticating into whichever document Mongo happened to
+   * return. The cap keeps it a bounded count — one is enough to know, two is
+   * enough to know it is ambiguous.
+   */
+  countBy(
+    data: { [key: string]: string | Types.ObjectId },
+    limit = 2,
+  ): Promise<number> {
+    return this.userModel.countDocuments(data, { limit }).exec();
+  }
+
+  /**
+   * Atomically claims a Firebase-verified canonical phone for one user.
+   *
+   * `verified_phone_e164` is protected by a sparse unique Mongo index. The
+   * database therefore arbitrates concurrent claims across app instances;
+   * the legacy `mobile` field is written in the same document operation for
+   * existing readers and display surfaces.
+   */
+  async claimVerifiedPhone(id: Types.ObjectId | string, phoneE164: string) {
+    try {
+      return await this.userModel.findByIdAndUpdate(
+        id,
+        {
+          $set: {
+            mobile: phoneE164,
+            verified_phone_e164: phoneE164,
+          },
+        },
+        { returnDocument: 'after', runValidators: true },
+      );
+    } catch (error) {
+      if ((error as { code?: number })?.code === 11000) {
+        throw new ConflictException(
+          'This phone number is already linked to another account. Sign in with that account or use a different phone number.',
+        );
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Atomically claims one social identity (`id_google` / `id_facebook` /
+   * `id_line` / `id_telegram`) for one user.
+   *
+   * Same contract as `claimVerifiedPhone`: each field carries a partial unique
+   * index, so the DATABASE arbitrates two members racing to link the same
+   * identity across API replicas. A check-then-write in the service cannot —
+   * both replicas would read "free" and both would write.
+   */
+  async claimSocialIdentity(
+    id: Types.ObjectId | string,
+    field: 'id_google' | 'id_facebook' | 'id_line' | 'id_telegram',
+    value: string,
+  ) {
+    try {
+      return await this.userModel.findByIdAndUpdate(
+        id,
+        { $set: { [field]: value } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    } catch (error) {
+      if ((error as { code?: number })?.code === 11000) {
+        throw new ConflictException(
+          'This account is already linked to another GoGoCash member. Sign in with that account, or unlink it there first.',
+        );
+      }
+      throw error;
+    }
+  }
+
+  /**
+   * Drops a linked social identity. `$unset` rather than `$set: ''` so the
+   * partial unique index (which only covers non-empty strings) stops tracking
+   * the document entirely, and a later re-link cannot collide with its own
+   * leftover empty value.
+   */
+  async releaseSocialIdentity(
+    id: Types.ObjectId | string,
+    field: 'id_google' | 'id_facebook' | 'id_line' | 'id_telegram',
+  ) {
+    return this.userModel.findByIdAndUpdate(
+      id,
+      { $unset: { [field]: '' } },
+      { returnDocument: 'after' },
+    );
+  }
+
   async update(id: Types.ObjectId, updateUserDto: UpdateUserDto) {
     // delete updateUserDto.mobile; // prevent updating mobile directly;
     // Order matters: unwrap the legacy { data: {...} } envelope FIRST, THEN
@@ -133,7 +273,7 @@ export class UserService {
     return this.userModel.findByIdAndUpdate(
       id,
       withCanonicalCountry(updateUserDto),
-      { new: true },
+      { returnDocument: 'after' },
     );
   }
 
@@ -157,7 +297,7 @@ export class UserService {
     // before it can reach the document.
     const safe = pickSelfEditableFields(body);
     return this.userModel.findByIdAndUpdate(id, withCanonicalCountry(safe), {
-      new: true,
+      returnDocument: 'after',
     });
   }
 
@@ -176,7 +316,7 @@ export class UserService {
     return this.userModel.findByIdAndUpdate(
       id,
       { avatar_url },
-      { new: true },
+      { returnDocument: 'after' },
     );
   }
 
@@ -189,11 +329,232 @@ export class UserService {
     return this.storedMediaService.getReadableStream(ref);
   }
 
+  private readonly deletionLogger = new Logger('AccountDeletion');
+
+  /** 30-day grace window before the anonymizing purge (Play soft-delete). */
+  static readonly DELETION_GRACE_DAYS = 30;
+
+  async requestAccountDeletion(id: string, now: Date = new Date()) {
+    const scheduledFor = new Date(
+      now.getTime() + UserService.DELETION_GRACE_DAYS * 24 * 60 * 60 * 1000,
+    );
+    const updated = await this.userModel.findOneAndUpdate(
+      // Only untouched accounts transition; a repeat request must not push
+      // the purge date out indefinitely.
+      { _id: new Types.ObjectId(id), deletion_requested_at: null },
+      { deletion_requested_at: now, deletion_scheduled_for: scheduledFor },
+      { returnDocument: 'after' },
+    );
+    if (updated) {
+      if (this.analytics) {
+        this.analytics
+          .capture(
+            'data_deletion_requested',
+            { userId: id, distinctId: id, platform: 'api' },
+            {
+              request_id: String(updated._id ?? id),
+              scope: 'account',
+            },
+          )
+          .catch((error: unknown) =>
+            this.logger.error(
+              `Analytics emit failed for data_deletion_requested: ${
+                error instanceof Error ? error.name : 'unknown error'
+              }`,
+            ),
+          );
+      }
+      return {
+        deletionScheduledFor: updated.deletion_scheduled_for ?? scheduledFor,
+      };
+    }
+
+    // Already pending (or unknown id) — surface the existing schedule.
+    const existing = await this.userModel
+      .find({ _id: new Types.ObjectId(id) })
+      .limit(1)
+      .exec();
+    const pending = existing[0];
+    if (!pending?.deletion_scheduled_for) {
+      throw new UnauthorizedException('User not found');
+    }
+    return { deletionScheduledFor: pending.deletion_scheduled_for };
+  }
+
+  async cancelAccountDeletion(id: string) {
+    await this.userModel.findOneAndUpdate(
+      // Once purged there is nothing to restore.
+      { _id: new Types.ObjectId(id), anonymized_at: null },
+      { deletion_requested_at: null, deletion_scheduled_for: null },
+      { returnDocument: 'after' },
+    );
+    return { cancelled: true };
+  }
+
+  /**
+   * Daily anonymizing purge. Deletes the Firebase credential first — if that
+   * fails (transient), the user is skipped and retried on the next run so we
+   * never orphan a live credential against an anonymized record. PII fields
+   * are blanked; the doc (and financial history keyed on _id) survives.
+   *
+   * The purge also RELEASES the MyCashback authorisation grant (#810). That is
+   * not a financial record — `withdraws` already holds the immutable history of
+   * what moved, stamped with the `mycashback_id` set each row settled against,
+   * and none of it is touched here. `mycashback_linked_ids` is a standing
+   * permission to move money in the future, and it is enforced by the GLOBAL
+   * unique index `uniq_user_mycashback_linked_id`: at most one user may hold a
+   * given MyCashback account. Since there is no unlink flow anywhere in the
+   * monorepo (the audited backfill is the only writer), leaving the grant on a
+   * purged document makes a dead account squat a live MyCashback account
+   * permanently — the real owner can never be linked without DB surgery, and
+   * `PdpaGatherService.findMyCashbacks` would keep resolving that account's rows
+   * from an anonymized user. Releasing it is also what anonymization means.
+   *
+   * Deduction stays correct after the release because the balance side is scoped
+   * BY ACCOUNT, not by user: `checkWithdrawMyCashback` sums the withdraws
+   * carrying each `mycashback_id`, whoever they were booked under. So money this
+   * user already drew is still deducted from whoever is linked next.
+   */
+  @Cron(CronExpression.EVERY_DAY_AT_3AM)
+  async purgeDueAccountDeletionsCron() {
+    if (!isLegacyCronEnabled()) return;
+    const purged = await this.purgeDueAccountDeletions(new Date());
+    if (purged > 0) {
+      this.deletionLogger.log(
+        `Anonymized ${purged} account(s) past the grace window`,
+      );
+    }
+  }
+
+  async purgeDueAccountDeletions(now: Date): Promise<number> {
+    const due = await this.userModel
+      .find({
+        deletion_scheduled_for: { $lte: now, $ne: null },
+        anonymized_at: null,
+      })
+      .exec();
+
+    let purged = 0;
+    for (const user of due) {
+      try {
+        await getAdminAuth().deleteUser(user.id_firebase);
+      } catch (error) {
+        const code = (error as { code?: string })?.code;
+        if (code !== 'auth/user-not-found') {
+          this.deletionLogger.error(
+            `Firebase delete failed for user ${String(user._id)} — retrying next run`,
+            error instanceof Error ? error.stack : String(error),
+          );
+          continue;
+        }
+      }
+
+      // Read before the write so the released grant can be logged. `find()`
+      // above is unprojected, so the field is present.
+      const releasedMyCashbackIds = resolveLinkedMyCashbackIds(user);
+      const userIdHex = String(user._id);
+
+      // First-party quest telemetry stores HMAC(actor) only — recompute and wipe.
+      try {
+        const actorKey = actorKeyForUserId(userIdHex);
+        const wiped = await this.questTaskActivityModel.deleteMany({
+          actor_key: actorKey,
+        });
+        if ((wiped.deletedCount ?? 0) > 0) {
+          this.deletionLogger.log(
+            `Purged ${wiped.deletedCount} quest_task_activities for anonymized user ${userIdHex}`,
+          );
+        }
+      } catch (error) {
+        this.deletionLogger.error(
+          `quest_task_activities purge failed for user ${userIdHex} — retrying next run`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        continue;
+      }
+
+      await this.userModel.updateOne(
+        { _id: user._id },
+        {
+          $set: {
+            anonymized_at: now,
+            disabled: true,
+            address: '',
+            avatar_url: '',
+            birthdate: '',
+            city: '',
+            email: '',
+            email_mcb: '',
+            gender: '',
+            id_card: '',
+            id_firebase: `deleted:${String(user._id)}`,
+            id_line: '',
+            id_telegram: '',
+            id_twitter: '',
+            legal_address: '',
+            mobile: '',
+            passport: '',
+            state: '',
+            username: '',
+            zip: '',
+            // Release the MyCashback authorisation grant. `[]` rather than
+            // unset: it matches the schema default, and the unique index keys
+            // on `mycashback_linked_ids.0`, so an empty array drops out of the
+            // index and frees the account for its genuine owner.
+            //
+            // `mycashback_linked_at` / `mycashback_linked_by` are deliberately
+            // NOT cleared. They record which operation granted an authorisation
+            // that moved real money, and a settled withdrawal can still be
+            // disputed after the account is gone — that is exactly when the
+            // provenance matters, since the contact fields are blanked. Neither
+            // identifies the data subject: one is a timestamp, the other names
+            // an operation (`backfill:unambiguous-phone`, `admin:<id>`).
+            ...(releasedMyCashbackIds.length > 0
+              ? { mycashback_link_released_at: now }
+              : {}),
+            mycashback_linked_ids: [],
+          },
+        },
+      );
+      if (releasedMyCashbackIds.length > 0) {
+        this.deletionLogger.log(
+          `Released MyCashback link(s) for anonymized user ${String(user._id)}: ${releasedMyCashbackIds
+            .map(String)
+            .join(', ')}`,
+        );
+      }
+
+      // PH-1.3: enqueue the PostHog person-deletion job only AFTER the Mongo
+      // anonymize above has durably committed — never before, since the
+      // deletion record's `distinct_id` and the anonymize are the two halves
+      // of "this user is gone" and only one of them is retried by the next
+      // cron tick's `anonymized_at: null` filter. A failure here does not
+      // roll back the anonymize (already committed); it is logged loudly so
+      // ops can backfill via `enqueueDeletion`/`suppress` directly.
+      if (this.posthogPersonDeletion) {
+        try {
+          await this.posthogPersonDeletion.enqueueDeletion({
+            distinctId: userIdHex,
+            userId: userIdHex,
+          });
+        } catch (error) {
+          this.deletionLogger.error(
+            `PostHog person-deletion enqueue failed for anonymized user ${userIdHex} — needs manual backfill`,
+            error instanceof Error ? error.stack : String(error),
+          );
+        }
+      }
+
+      purged += 1;
+    }
+    return purged;
+  }
+
   updateCountry(updateCountryDto: UpdateCountryDto, id: string) {
     return this.userModel.findOneAndUpdate(
       { _id: new Types.ObjectId(id) },
       { country: toIso2Server(updateCountryDto.country) },
-      { new: true },
+      { returnDocument: 'after' },
     );
   }
 
@@ -205,9 +566,14 @@ export class UserService {
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
-    if (!user.email || !user?.mobile) {
-      throw new Error('User email or mobile not found');
-    }
+    // The old "no email AND no mobile => no match" guard is gone with the
+    // heuristic it protected (#810). It existed because a phone-OTP customer has
+    // no email and the email lookup then built `$regex: undefined`, which
+    // MongoDB rejects (a 500 on GET /user/balance/me/mycashback). Nothing reads
+    // those contact fields any more, so the guard could only do harm: it sat
+    // AHEAD of the link check and would hide the balance of an explicitly linked
+    // user who happens to have neither field. The link resolution below returns
+    // the same `{ userMyCashback: null }` shape for a genuinely unlinked user.
     // let userMyCashback: UserMyCashback[] = null;
     // if (user?.mobile) {
     //   userMyCashback = await this.userMyCashbacksModel
@@ -237,56 +603,29 @@ export class UserService {
     //     .lean();
     // }
 
-   
-    const mobileData = user?.mobile?.includes('+66')
-      ? user?.mobile?.slice(3)
-      : user?.mobile;
-    const mobile = '0' + mobileData;
-
-    // const myCashbackDataList = await this.userMyCashbackModel
-    //   .find({
-    //     $or: [{ email: user.email }, { phoneNumber: user.mobile }, { phoneNumber: mobile }],
-    //   })
-    //   .lean();
-
-    let myCashbackDataList = [];
-    if (user?.mobile) {
-      myCashbackDataList = await this.userMyCashbacksModel
-        .find({
-          $or: [{ phoneNumber: user.mobile }, { phoneNumber: mobile }],
-        })
-        .lean();
+    // #810 — read ONLY explicitly linked MyCashback accounts.
+    //
+    // This previously matched `phoneNumber` (both Thai formats) with an `email`
+    // fallback. That is the same heuristic the withdraw path used to settle
+    // money against, and it silently aggregated every account sharing a recycled
+    // Thai mobile. This surface must agree with the withdraw path exactly —
+    // showing a balance here that the money path will not honour (or vice versa)
+    // is how the customer ends up unable to see what is being debited. Both now
+    // resolve through `resolveLinkedMyCashbackIds`.
+    const linkedMyCashbackIds = resolveLinkedMyCashbackIds(user);
+    if (linkedMyCashbackIds.length < 1) {
+      return { userMyCashback: null, user };
     }
 
-    if (myCashbackDataList?.length < 1) {
-      myCashbackDataList = await this.userMyCashbacksModel
-        .find({
-            email: { $regex: user.email }, 
-          // email: { $regex: user.email, $options: 'i' }, // Use $regex for case-insensitive search on user.email
-          // $or: [{ email: user.email }, { phoneNumber: user.mobile }, { phoneNumber: mobile }],
-        })
-        .lean();
+    const myCashbackDataList = await this.userMyCashbacksModel
+      .find({ _id: { $in: linkedMyCashbackIds } })
+      .lean();
+
+    if (myCashbackDataList.length < 1) {
+      return { userMyCashback: null, user };
     }
-    
 
-    if (
-      myCashbackDataList[0]?.email === user.email ||
-      myCashbackDataList[0]?.phoneNumber === user.mobile ||
-      myCashbackDataList[0]?.phoneNumber === mobile
-    ) {
-      // const balanceByCurrency = userMyCashback?.reduce((acc, cashback) => {
-      //   cashback.balance?.forEach((balance) => {
-      //     const currency = balance.currency || 'THB'; // Default to THB if no currency specified
-      //     acc[currency] = {
-      //       ...balance,
-      //       amount: (acc[currency]?.amount || 0) + (balance.amount || 0),
-      //     };
-      //   });
-      //   return acc;
-      // }, {});
-      // console.log('balanceByCurrency', balanceByCurrency);
-
-      const myCashbackDataGroupCurrency = myCashbackDataList?.reduce(
+    const myCashbackDataGroupCurrency = myCashbackDataList.reduce(
       (acc, cashback) => {
         cashback.balance?.forEach((balance) => {
           const currency = balance.currency || 'THB'; // Default to THB if no currency specified
@@ -299,8 +638,17 @@ export class UserService {
       },
       {},
     );
-      return { userMyCashback: myCashbackDataList, sumBalance: myCashbackDataGroupCurrency, user };
-    }
-    return { userMyCashback: null, user };
+    return {
+      userMyCashback: myCashbackDataList,
+      sumBalance: myCashbackDataGroupCurrency,
+      user,
+    };
   }
+
+  // `isOwnedMyCashbackRecord` was deleted with the heuristic it post-filtered
+  // (#810). It decided MyCashback-account ownership from a matching email or
+  // phone number, which is precisely the inference that let a recycled Thai
+  // mobile hand one customer another's balance. Ownership is now a persisted
+  // link (`mycashback_linked_ids`), so there is nothing left to post-filter —
+  // only linked ids are ever fetched. Do not reintroduce a matcher here.
 }

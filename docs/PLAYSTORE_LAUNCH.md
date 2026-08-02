@@ -1,0 +1,258 @@
+# Google Play launch runbook — co.gogocash.app
+
+Re-audited 2026-07-29 (4-dimension readiness audit: build config, Play policy
+compliance, production infra, store assets). This file is the single list of
+what remains, who owns it, and in what order. Update it as items close.
+
+## Status at a glance
+
+| #   | Item                                                        | Owner                                                 | Severity                    | Status                       |
+| --- | ----------------------------------------------------------- | ----------------------------------------------------- | --------------------------- | ---------------------------- |
+| 1   | Production Firebase project + google-services secret        | Founder (console)                                     | **Blocker**                 | ☐                            |
+| 2   | Account deletion — real backend flow + web URL              | Repo                                                  | **Blocker**                 | ✅ (30-day soft delete)      |
+| 3   | GoGoTrack `PACKAGE_USAGE_STATS` gated out of store builds   | Repo                                                  | **Blocker**                 | ✅ this PR                   |
+| 4   | Android App Links (intentFilters + assetlinks.json)         | Repo + Founder (SHA)                                  | Required                    | ✅ config / ☐ real SHA       |
+| 5   | Production profile: backend data + no-Sentry policy         | Repo                                                  | Required                    | ✅ guarded                   |
+| 6   | Depot CI + local store configuration contracts              | Repo                                                  | Required                    | ✅ source gates / ☐ artifact |
+| 7   | Play Console account, first manual AAB upload, submit creds | Founder (console)                                     | Required                    | ☐                            |
+| 8   | Store listing: copy, screenshots, feature graphic, icon     | ✅ drafted in `apps/app/store/play/` — founder review | Required                    | ✅ dimensions / ◐ founder paste |
+| 9   | Data safety form + Financial features declaration           | Founder — paste kit in `store/play/`                  | Required                    | ✅ kit / ☐ console submit    |
+| 10  | Reviewer login credentials (App access)                     | Founder — steps in `DECLARATIONS.md`                  | Required                    | ✅ kit / ☐ credentials       |
+| 11  | Legal URLs live check (privacy/terms)                       | Repo                                                  | Required                    | ✅ 2026-07-29 probe          |
+| 12  | Production Railway services healthy at candidate SHA        | Repo + Founder                                        | Required for launch traffic | ✅ `/health` / ☐ exact SHA   |
+| 13  | PostHog production key + consent/device verification        | Founder (EAS secrets)                                 | Required                    | ◐ key / ☐ device evidence    |
+
+## 1. Production Firebase (blocker)
+
+The repo's committed `apps/app/google-services.json` is the **gogocash-staging**
+project. Production config now refuses that fallback and the build preflight
+stops until the approved production file is present. Do once:
+
+1. Firebase console → open production project `gogocash-7518f` → add Android app
+   `co.gogocash.app` (and iOS) → download `google-services.json` (+
+   `GoogleService-Info.plist`).
+2. Enable the same auth providers as staging (Phone, Email/Password, Google).
+3. Local validator (fingerprints + `eas env:create` commands; never prints keys;
+   rejects committed staging files):
+
+```bash
+npm run store-release:l0-01-firebase-files -- \
+  --android ./google-services.prod.json \
+  --ios ./GoogleService-Info.prod.plist
+```
+
+4. Run the printed `eas env:create` commands on EAS environment `production`
+   (file secrets + `ANDROID_FIREBASE_API_FINGERPRINT_SHA256` /
+   `IOS_FIREBASE_API_FINGERPRINT_SHA256`). Production never falls back to the
+   committed staging file.
+5. Add the production SHA-256 (from Play App Signing, see §4) to the Firebase
+   Android app so phone OTP's SafetyNet/Play Integrity works.
+
+## 2. Account deletion (blocker — Play policy)
+
+Google Play requires apps with account creation to offer **in-app deletion**
+and a **public web deletion URL**. Both are now implemented.
+
+**Implemented 2026-07-11** (founder chose the 30-day soft delete):
+
+- `apps/api`: `POST /user/account-deletion` schedules an anonymizing purge 30
+  days out (idempotent — repeat requests keep the original clock);
+  `POST /user/account-deletion/cancel` clears it inside the grace window; a
+  daily 03:00 cron deletes the Firebase credential then blanks all PII fields
+  (financial records keyed on `_id` survive — PDPA/financial retention).
+  Firebase-delete failures skip the user and retry the next run so a live
+  credential is never orphaned against an anonymized record.
+- `apps/app`: the Account Setting deletion button is real — two-tap confirm →
+  POST → toast → sign-out. Localized (en+th).
+- **Data safety form deletion URL: `https://app.gogocash.co/account-deletion`**
+  (public route, no sign-in required; live probe 200 on 2026-07-29).
+
+Follow-ups (not blockers): Account Settings **Request data export** already
+posts session-bound `POST /pdpa/data-export` (see
+[data-rights](../knowledge/compliance/data-rights.md)); consider surfacing a
+"deletion pending — cancel?" banner for users who sign back in mid-window.
+
+## 3. GoGoTrack usage-access (blocker — handled)
+
+`PACKAGE_USAGE_STATS` is a restricted permission: Play demands a declaration
+form with core-functionality justification and rejects most apps that carry it.
+Store builds (`production` / `closedtest` / `beta`) pin
+`EXPO_PUBLIC_ENABLE_GOTOTRACK=0` so the config plugin strips Usage Access + FGS
+via `tools:node="remove"`. Dev / the Route C `gototrack` EAS profile keep the
+native surface.
+
+The `FOREGROUND_SERVICE` / `specialUse` service is **already declared** in the
+native module library manifest
+(`apps/app/modules/gototrack-detector/android/src/main/AndroidManifest.xml`) as
+`co.gogocash.gototrack.GototrackMonitorService` with
+`PROPERTY_SPECIAL_USE_FGS_SUBTYPE` matching
+`docs/gototrack-play-internal-checklist.md`. It merges at Gradle time — do not
+re-add it in the config plugin (store-privacy tests forbid a raw `<service>`
+string there). To ship GoGoTrack in a store build later: use a dedicated track,
+set `EXPO_PUBLIC_ENABLE_GOTOTRACK=1` only on that profile, and complete Play's
+restricted-permission + Data safety paperwork (prominent disclosure + demo
+video). **Never** arm the flag on profiles that submit to `GoGoCash Alpha`.
+
+## 4. Android App Links
+
+The app has `autoVerify` intent filters for `app.gogocash.co` and
+`app-staging.gogocash.co`. The committed `/.well-known/assetlinks.json` is an
+empty array until a real signing certificate exists; this disables verification
+honestly instead of publishing a shaped fake. After the first Play upload:
+
+1. Play Console → Setup → App signing → copy the **App signing key certificate**
+   SHA-256.
+2. Add a complete statement to
+   `apps/app/public/.well-known/assetlinks.json`; every fingerprint must contain
+   exactly 32 colon-separated hex pairs (add the upload-key SHA too if
+   sideloaded builds should verify).
+3. Redeploy the web app; verify with
+   `https://developers.google.com/digital-asset-links/tools/generator`.
+
+## 5–6. Build & CI contract (handled in this PR)
+
+- `eas.json` production: `EXPO_PUBLIC_ACCOUNT_DATA_SOURCE=backend` and
+  `SENTRY_DISABLE_AUTO_UPLOAD=true`. Founder policy keeps Sentry disabled.
+- Target API pinned to 36 via expo-build-properties (Play requires 35+).
+- Depot CI runs repository gates. Native builds and submissions are explicit
+  EAS operator actions, recorded by exact source SHA and build ID in
+  `docs/store-release-checklist.md`.
+- `store-launch-config-contract.test.ts` rejects shaped placeholders, malformed
+  fingerprints, nonnumeric ASC IDs, and staging-channel production routing.
+
+## 7. Play Console mechanics (updated 2026-07-11 from the live console)
+
+Console reality check (founder screenshots):
+
+- The developer account is a **personal account** (ID 7809578781158392361) →
+  Google requires a **closed test with ≥12 testers running continuously for
+  14 days** before production access can even be requested. **This is the
+  longest lead-time item on the whole launch — start the clock first.**
+- The one existing Play app is **`co.gogocash.app.staging`** (Draft, internal
+  testing since May 2026). The store app must be a **new app entry** for the
+  production package **`co.gogocash.app`** — package names are permanent, and
+  the staging entry stays as the internal-distribution channel.
+- Android developer verification: already complete ✅.
+
+Critical path to start the 14-day clock:
+
+1. Preferred: configure §1 Firebase, align the reviewed source across release
+   lanes, then run
+   `eas build --platform android --profile production-closed`. This produces a
+   production-backed AAB on an isolated OTA channel with GoGoTrack and GoGoPass
+   pinned off.
+2. The legacy `closedtest` profile remains a staging-backed AAB lane. Do not use
+   it as production acceptance evidence.
+3. Play Console → **Create app** (`GoGoCash`, App, Free, Shopping) for
+   `co.gogocash.app` → **the first AAB upload is manual**.
+4. Closed testing → create track → select countries (TH at minimum) → add a
+   12+ tester email list → roll out → get testers to opt in and install.
+   The 14 days count while the test stays live with 12+ testers.
+5. Store listing + Data safety + content rating (§8–§9) can be completed in
+   parallel during the 14 days; production access application comes after.
+6. `eas submit` works after the app exists + a Google Play **service-account
+   JSON** is attached via `eas credentials`. `production-closed` targets
+   `alpha`; final production submission targets `production`.
+
+## 8. Store listing
+
+**Console-ready assets now live in `apps/app/store/play/`** (2026-07-11):
+512×512 icon, 1024×500 feature graphic, five 1080×1920 screenshots captured
+from the device, and `LISTING.md` with en-US + th-TH copy ready to paste.
+Review/replace with designed versions any time — specs are already correct.
+Splash remains 240×240 — consider a ≥1024px source asset eventually.
+
+Copy drafts (edit freely):
+
+- **Short (≤30 chars)** en: `Cashback on every purchase` · th: `เงินคืนทุกการช้อป`
+- **Full description** skeleton: what GoGoCash is (cashback on Shopee/Lazada/
+  Traveloka + 100s of brands), how it works (copy link → paste → shop & earn),
+  GoGoLink, withdraw to PromptPay/bank, referral rewards. Localize to th-TH
+  (catalog strings in `src/messages/th.json` are a good source).
+
+## 9. Data safety + declarations
+
+**Paste-ready kit (repo):**
+[`apps/app/store/play/DATA_SAFETY.md`](../apps/app/store/play/DATA_SAFETY.md)
+and
+[`apps/app/store/play/DECLARATIONS.md`](../apps/app/store/play/DECLARATIONS.md).
+Pinned by `apps/app/src/__tests__/play-data-safety-declarations.test.ts` to
+`eas.json` store flags (GoGoTrack/GoGoPass off, Sentry unused).
+
+Summary (re-derive from the exact AAB before submit):
+
+- Personal info: phone number (OTP auth), email (email/password auth), name/avatar.
+- Financial info: payout details (PromptPay ID / bank account) for withdrawals.
+- App activity / Usage Access: only if GoGoTrack ships (it does NOT in this
+  first build — `PACKAGE_USAGE_STATS` absent).
+- Analytics: PostHog is configured for production and remains consent-gated.
+- Crash data: Sentry is disabled by founder policy.
+- Data deletion: `https://app.gogocash.co/account-deletion`.
+- **Financial features**, **IARC**, **no ads** — see `DECLARATIONS.md`.
+  GoGoPass is gated off the Android store binary, so do not answer Play Billing
+  as if GoGoPass ships in this AAB.
+
+## 10. Reviewer access
+
+The app requires login. Create a dedicated review account — full steps in
+`DECLARATIONS.md`:
+
+- Easiest: email/password account (flow shipped in #194) — enter the
+  credentials in Play Console → App access with step-by-step login notes.
+- If phone OTP must be reviewable: add a Firebase **test phone number** with a
+  fixed OTP in the production Firebase project.
+
+## 11. Legal URLs (verify they resolve)
+
+Hardcoded in the app: `gogocash.co/privacy-policy`, `gogocash.co/term-of-use`
+(singular!), `gogocash.co/terms-of-service`. **All three are served by this
+repo**, not a separate marketing site: the routes are `apps/app/app/
+privacy-policy.tsx`, `term-of-use.tsx` and `terms-of-service.tsx`, plus the
+server-side redirect in `apps/app/nginx.conf.template`. So a 404 here means the
+app-web deploy is stale or a route regressed — fix it in this repo, do not go
+looking for another one. Click all three before submitting; a 404 in front of a
+reviewer is an instant rejection. The privacy policy URL also goes in the store
+listing.
+
+**Agent receipt (2026-07-29):** `npm run store-release:agent-preflight:live`
+confirmed marketing + app-web legal routes and
+`https://app.gogocash.co/account-deletion` return 200 (`privacy-policy`
+redirects to `privacy-notice`). Evidence:
+`evidence/store-release/issue-1124-agent-preflight-20260729T120356Z.md`.
+
+## 12. Production runtime traffic
+
+Production runs on Railway. Before inviting a store cohort, align the reviewed
+source SHA across `main`, `preview`, and `production`, then prove API/app/admin
+health at that exact release. The mobile production build points at
+`api.gogocash.co`; smoke-test auth, offers, consent, and withdrawal containment
+from the installed artifact.
+
+## 13. Observability
+
+The production EAS environment must provide `EXPO_PUBLIC_POSTHOG_KEY` and
+`EXPO_PUBLIC_POSTHOG_HOST`. Sentry stays disabled. Before inviting the cohort,
+prove on an installed artifact that consent granted produces events in the
+production PostHog project, consent denied produces none, and Firebase phone
+OTP reaches `gogocash-7518f`.
+
+For production-backed closed testing, the API must also start with
+`PRODUCTION_CLOSED_TEST_MODE=true`, requests explicitly enabled, and settlement
+explicitly disabled. The startup invariant and required evidence are defined in
+[production-closed-android-rollout.md](production-closed-android-rollout.md).
+
+## Post-launch roadmap
+
+- **Play Integrity API** (withdraw fraud protection, activates the 7 console
+  integrity services): full phased plan in [PLAY_INTEGRITY_PLAN.md](PLAY_INTEGRITY_PLAN.md).
+  Start after production access; founder Phase 0 (GCP linkage) can happen any time.
+
+## Suggested order
+
+1. §1 Firebase native files and §7 Play/Apple console setup.
+2. Build the exact `production-closed` candidate and inspect its merged
+   manifest before upload.
+3. Start the ≥12 tester clock and add the real signing SHA to §4.
+4. Complete §8–§11 forms and reviewer access during the clock.
+5. Complete §13 device evidence, then submit the reviewed final production
+   artifact.

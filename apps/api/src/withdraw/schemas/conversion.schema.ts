@@ -3,20 +3,76 @@ import { HydratedDocument, Types } from 'mongoose';
 
 export type ConversionDocument = HydratedDocument<Conversion>;
 
-@Schema({ timestamps: true })
+// Provider identity changes require a controlled backfill/index swap. Never
+// let application bootstrap race that migration via Mongoose auto-indexing.
+@Schema({ timestamps: true, autoIndex: false })
 export class Conversion {
   // Core IDs
-  @Prop({ required: true, unique: true, index: true })
+  @Prop({ required: true, index: true })
   conversion_id: number;
+
+  /** Provider-stable string form used with source + account as the identity. */
+  @Prop({ type: String, required: false })
+  provider_conversion_id?: string;
+
+  /** Provider/publisher account namespace; legacy Involve rows use default. */
+  @Prop({ type: String, required: false, default: 'default' })
+  provider_account?: string;
 
   @Prop({ required: true, index: true })
   offer_id: number;
+
+  /**
+   * GoGoCash catalogue identity whose customer-facing financial policy applies
+   * to this conversion. Manual offers keep the provider identity above for
+   * reconciliation while these fields pin their curated `max_cap`.
+   */
+  @Prop({ type: Number, required: false })
+  catalog_offer_id?: number;
+
+  @Prop({ type: String, required: false, enum: ['manual'] })
+  catalog_offer_source?: 'manual';
+
+  /** Write-once financial policy disclosed when the manual click was issued. */
+  @Prop({ type: Number, required: false, min: 0 })
+  catalog_max_cap?: number;
+
+  @Prop({
+    type: String,
+    required: false,
+    uppercase: true,
+    minlength: 3,
+    maxlength: 8,
+  })
+  catalog_currency?: string;
+
+  @Prop({ type: Number, required: false, min: 1 })
+  catalog_policy_version?: number;
 
   @Prop({ required: true })
   offer_name: string;
 
   @Prop({ required: true, index: true })
   merchant_id: number;
+
+  /**
+   * Affiliate network of origin. `'involve'` default keeps every pre-existing
+   * conversion valid without a backfill migration — the source-scoped balance
+   * joins read a missing field as 'involve', so legacy money math is unchanged.
+   * New networks namespace their `conversion_id` as `'opt:<id>'` / `'act:<id>'`
+   * (string-prefixed) so the existing unique `conversion_id` index stays
+   * collision-free even when two networks reuse the same numeric id.
+   */
+  @Prop({ default: 'involve', enum: ['involve', 'optimise', 'accesstrade'] })
+  source: string;
+
+  /**
+   * Optional network sub-account / publisher id this conversion was attributed
+   * to (Optimise & Accesstrade support multiple accounts per network). No
+   * default: absent for legacy Involve rows, set only by the new-network sync.
+   */
+  @Prop({ required: false })
+  network_account?: string;
 
   // Affiliate subs
   @Prop({ required: false })
@@ -37,6 +93,13 @@ export class Conversion {
   // Parsed user reference (recommended)
   @Prop({ type: Types.ObjectId, required: false, index: true })
   user_id?: Types.ObjectId;
+
+  /** Verified click receipt linkage used to establish catalogue attribution. */
+  @Prop({ type: String, required: false })
+  attribution_source?: string;
+
+  @Prop({ type: Types.ObjectId, required: false })
+  activation_event_id?: Types.ObjectId;
 
   // Advertiser subs (Shopee)
   @Prop({ required: false })
@@ -92,9 +155,92 @@ export class Conversion {
 
   @Prop({ type: String, required: false })
   flag_reason: string;
+
+  /** Current immutable lifecycle high-water projection. */
+  @Prop({ type: Number, required: false, min: 0, default: 0 })
+  lifecycle_transition_version?: number;
+
+  @Prop({ type: String, required: false })
+  lifecycle_transition_id?: string;
+
+  @Prop({ type: Date, required: false })
+  lifecycle_occurred_at?: Date;
+
+  @Prop({ type: String, required: false })
+  lifecycle_ordering_key?: string;
+
+  @Prop({ type: String, required: false })
+  lifecycle_payload_hash?: string;
+
+  /** Synthetic quest-payout conversions are never affiliate quest inputs. */
+  @Prop({ type: Boolean, required: false, default: false })
+  quest_synthetic_reward?: boolean;
+
+  /** Legacy rank payout effect identity owned by the keyed scheduler. */
+  @Prop({ type: String, required: false })
+  quest_payout_key?: string;
+
+  /** Durable authorization/state for the legacy purchase Point writer. */
+  @Prop({
+    type: String,
+    required: false,
+    enum: ['pending', 'ready', 'completed', 'quarantined'],
+  })
+  legacy_point_reconciliation_status?:
+    'pending' | 'ready' | 'completed' | 'quarantined';
+
+  @Prop({ type: Number, required: false, min: 1 })
+  legacy_point_reconciliation_version?: number;
+
+  @Prop({ type: String, required: false })
+  legacy_point_payout_key?: string;
+
+  /** Frozen before ledger mutation so USD retries cannot observe a new rate. */
+  @Prop({ type: Number, required: false, min: 0 })
+  legacy_point_amount?: number;
+
+  @Prop({ type: Date, required: false })
+  legacy_point_reconciled_at?: Date;
+
+  @Prop({ type: Date, required: false })
+  legacy_point_completed_at?: Date;
+
+  /** Reversal effect identity; set when a completed payout is clawed back. */
+  @Prop({ type: String, required: false })
+  legacy_point_reversal_key?: string;
+
+  @Prop({ type: Date, required: false })
+  legacy_point_reversed_at?: Date;
 }
 
 export const ConversionSchema = SchemaFactory.createForClass(Conversion);
 
 /** Hot path: checkWithdraw approved conversions by indexed user_id. */
 ConversionSchema.index({ user_id: 1, conversion_status: 1 });
+ConversionSchema.index(
+  { source: 1, provider_account: 1, provider_conversion_id: 1 },
+  {
+    name: 'uniq_conversion_provider_identity',
+    unique: true,
+    partialFilterExpression: {
+      provider_account: { $type: 'string' },
+      provider_conversion_id: { $type: 'string' },
+    },
+  },
+);
+ConversionSchema.index({
+  legacy_point_reconciliation_status: 1,
+  legacy_point_reconciliation_version: 1,
+  conversion_status: 1,
+  datetime_conversion: 1,
+});
+ConversionSchema.index(
+  { quest_payout_key: 1 },
+  {
+    name: 'uniq_conversion_quest_payout_key',
+    unique: true,
+    partialFilterExpression: {
+      quest_payout_key: { $type: 'string', $gt: '' },
+    },
+  },
+);

@@ -1,0 +1,308 @@
+import posthog from "posthog-js";
+
+import {
+  registerAnalyticsAdapter,
+  unregisterAnalyticsAdapter,
+} from "./adapters";
+import { createPostHogAdapter } from "./destinations/posthog";
+import {
+  noOpPostHogClient,
+  type CreatePostHogClientOptions,
+  type PostHogAnalyticsContract,
+  type PostHogClientConfig,
+  type PostHogClientSurface,
+  type PostHogPropertyValue,
+} from "./posthogContract";
+
+export {
+  noOpPostHogClient,
+  type CreatePostHogClientOptions,
+  type PostHogClientConfig,
+  type PostHogClientSurface,
+};
+
+/**
+ * Web PostHog runtime via posthog-js. Keeping posthog-react-native's constructor
+ * out of the web bundle is load-bearing — that module blanked beta.gogocash.co
+ * on 2026-07-19 when storage was missing.
+ */
+let live = false;
+let initializedKey: string | null = null;
+let lastConfig: PostHogClientConfig | null = null;
+let currentRoute: string | null = null;
+/** Tracks whether we already opted in — opt_in only on false→true (PH-0.2). */
+let capturingOptedIn = false;
+type FeatureFlagSubscription = {
+  callback: () => void;
+  unsubscribe?: () => void;
+};
+const featureFlagSubscriptions = new Set<FeatureFlagSubscription>();
+
+function detachFeatureFlagSubscription(
+  subscription: FeatureFlagSubscription,
+): void {
+  try {
+    subscription.unsubscribe?.();
+  } catch (error) {
+    console.warn("[analytics] onFeatureFlags unsubscribe failed", error);
+  } finally {
+    subscription.unsubscribe = undefined;
+  }
+}
+
+function detachFeatureFlagSubscriptions(): void {
+  for (const subscription of featureFlagSubscriptions) {
+    detachFeatureFlagSubscription(subscription);
+  }
+}
+
+function bindFeatureFlagSubscription(
+  subscription: FeatureFlagSubscription,
+): void {
+  detachFeatureFlagSubscription(subscription);
+  if (!live) return;
+  subscription.unsubscribe = posthog.onFeatureFlags(() => {
+    try {
+      subscription.callback();
+    } catch (error) {
+      console.warn("[analytics] onFeatureFlags callback failed", error);
+    }
+  });
+}
+
+function rebindFeatureFlagSubscriptions(): void {
+  for (const subscription of featureFlagSubscriptions) {
+    bindFeatureFlagSubscription(subscription);
+  }
+}
+
+function suppressVendorOptInEvent<T extends { event?: string }>(
+  event: T | null,
+): T | null {
+  if (event?.event === "$opt_in") {
+    return null;
+  }
+  return event;
+}
+
+function asSurface(): PostHogClientSurface {
+  return {
+    capture: (event, properties) => {
+      posthog.capture(event, properties);
+    },
+    captureException: (error, additionalProperties) => {
+      const ph = posthog as typeof posthog & {
+        captureException?: (
+          err: unknown,
+          props?: Record<string, PostHogPropertyValue>,
+        ) => void;
+      };
+      if (typeof ph.captureException === "function") {
+        ph.captureException(error, additionalProperties);
+      }
+    },
+    identify: (distinctId, properties) => {
+      posthog.identify(distinctId, properties);
+    },
+    reset: () => {
+      posthog.reset();
+    },
+    optIn: () => {
+      posthog.opt_in_capturing();
+    },
+    optOut: () => {
+      posthog.opt_out_capturing();
+    },
+    flush: () => {
+      // Deliberately unused on withdraw — kept for surface parity with native.
+    },
+  };
+}
+
+/**
+ * Stop the live web client from sending anything else.
+ *
+ * Order: unregister adapter → reset identity → opt out. Never flush — pending
+ * events must not ship after consent withdrawal.
+ */
+function teardownLiveClient(): void {
+  detachFeatureFlagSubscriptions();
+  if (!live && !initializedKey) {
+    unregisterAnalyticsAdapter("PH");
+    capturingOptedIn = false;
+    return;
+  }
+
+  unregisterAnalyticsAdapter("PH");
+  live = false;
+  capturingOptedIn = false;
+
+  try {
+    // reset() before opt_out so identity is cleared; opt_out sticks after.
+    posthog.reset();
+    posthog.opt_out_capturing();
+  } catch (error) {
+    console.warn("[analytics] PostHog teardown failed", error);
+  }
+}
+
+/**
+ * Analytics must NEVER take the app down. Init failure degrades to the no-op
+ * client. Construction is gated on explicit product_analytics consent.
+ */
+export function createPostHogClient(
+  config: PostHogClientConfig | null | undefined,
+  options?: CreatePostHogClientOptions,
+): PostHogClientSurface {
+  lastConfig = config ?? null;
+
+  if (!config?.posthogKey) {
+    teardownLiveClient();
+    return noOpPostHogClient;
+  }
+  if (options?.analyticsConsentGranted !== true) {
+    teardownLiveClient();
+    return noOpPostHogClient;
+  }
+
+  try {
+    if (initializedKey !== config.posthogKey) {
+      // Fresh key (or first boot): init with privacy-first defaults.
+      // capture_pageview off — we emit typed page_view via the bus.
+      // opt_out_capturing_by_default — belt-and-suspenders; we opt in below.
+      // Session recording keys verified against posthog-js@1.407.x
+      // (@posthog/types SessionRecordingOptions + disable_session_recording).
+      // Recording stays off until SessionReplayGate calls startSessionRecording.
+      //
+      // Heatmaps (web only, consent-gated by this factory):
+      // - capture_heatmaps — geometric click/move/rage/dead-click maps
+      // - capture_pageleave — scrollmaps
+      // - click-scoped autocapture — named clickmaps (element overlays).
+      //   RNW Pressables are often class-less divs, so selectors stay noisy;
+      //   $el_text / href still make clickmaps useful. Native stays off.
+      //
+      // Logs (web only): structured posthog.logger / captureLog identity.
+      // captureConsoleLogs stays false — console autocapture can forward
+      // tokens/PII from app + third-party chatter.
+      posthog.init(config.posthogKey, {
+        // Same-origin first-party proxy (apps/app/nginx.conf.template /ingest).
+        // Native keeps EXPO_PUBLIC_POSTHOG_HOST; web must not call us.i directly.
+        api_host: "/ingest",
+        ui_host: "https://us.posthog.com",
+        autocapture: {
+          dom_event_allowlist: ["click"],
+          capture_copied_text: false,
+        },
+        capture_pageview: false,
+        capture_pageleave: true,
+        capture_heatmaps: true,
+        rageclick: true,
+        opt_out_capturing_by_default: true,
+        person_profiles: "identified_only",
+        disable_session_recording: true,
+        // PH-0.2 — drop the vendor $opt_in noise that opt_in_capturing emits.
+        before_send: suppressVendorOptInEvent,
+        logs: {
+          serviceName: "gogocash-app",
+          environment:
+            process.env.EXPO_PUBLIC_APP_ENV?.trim() || "unknown",
+          captureConsoleLogs: false,
+        },
+        session_recording: {
+          maskAllInputs: true,
+          maskTextSelector: "*",
+          blockSelector: '[data-ph-block="true"]',
+          collectFonts: false,
+          recordHeaders: false,
+          recordBody: false,
+        },
+      });
+      initializedKey = config.posthogKey;
+    }
+
+    // PH-0.2 — only opt in on the consent false→true transition. Re-init while
+    // already granted must not re-fire opt_in_capturing (and its $opt_in event).
+    if (!capturingOptedIn) {
+      posthog.opt_in_capturing();
+      capturingOptedIn = true;
+    }
+    live = true;
+    // Drop any prior adapter then re-register against the live surface.
+    unregisterAnalyticsAdapter("PH");
+    registerAnalyticsAdapter(createPostHogAdapter(asSurface()));
+    rebindFeatureFlagSubscriptions();
+    return asSurface();
+  } catch (error) {
+    console.warn(
+      "[analytics] PostHog init failed — analytics disabled for this session",
+      error,
+    );
+    teardownLiveClient();
+    return noOpPostHogClient;
+  }
+}
+
+export const posthogAnalytics: PostHogAnalyticsContract = {
+  start: createPostHogClient,
+  stop: teardownLiveClient,
+  setConsent(granted: boolean): void {
+    createPostHogClient(lastConfig, { analyticsConsentGranted: granted });
+  },
+  setRoute(pathname: string): void {
+    currentRoute = pathname;
+  },
+  capture(
+    event: string,
+    properties?: Record<string, PostHogPropertyValue>,
+  ): void {
+    if (!live) return;
+    posthog.capture(event, properties);
+  },
+  identify(
+    distinctId: string,
+    traits?: Record<string, PostHogPropertyValue>,
+  ): void {
+    if (!live) return;
+    posthog.identify(distinctId, traits);
+  },
+  reset(): void {
+    if (!live) return;
+    posthog.reset();
+  },
+  getFeatureFlag(
+    key: string,
+    options?: { sendEvent?: boolean },
+  ): string | boolean | undefined {
+    if (!live) return undefined;
+    try {
+      const value = posthog.getFeatureFlag(key, {
+        send_event: options?.sendEvent,
+      });
+      if (typeof value === "string" || typeof value === "boolean") {
+        return value;
+      }
+      return undefined;
+    } catch (error) {
+      console.warn("[analytics] getFeatureFlag failed", error);
+      return undefined;
+    }
+  },
+  onFeatureFlags(callback: () => void): () => void {
+    const subscription: FeatureFlagSubscription = { callback };
+    featureFlagSubscriptions.add(subscription);
+    try {
+      bindFeatureFlagSubscription(subscription);
+    } catch (error) {
+      console.warn("[analytics] onFeatureFlags failed", error);
+    }
+    return () => {
+      detachFeatureFlagSubscription(subscription);
+      featureFlagSubscriptions.delete(subscription);
+    };
+  },
+};
+
+/** Test / debug helper — current route last passed to setRoute. */
+export function _getPostHogRouteForTesting(): string | null {
+  return currentRoute;
+}

@@ -23,12 +23,15 @@ import {
   insightRangeLabel,
   insightRangeShortLabel,
 } from "@/components/ecommerce/DashboardInsightRangeControl";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { withdrawListHref } from "@/lib/withdrawStatusFilter";
 
-function formatPayoutAmount(value: number): string {
-  return value.toLocaleString(undefined, {
+function formatPayoutAmount(value: number, currency = "THB"): string {
+  const amount = value.toLocaleString(undefined, {
     minimumFractionDigits: 0,
     maximumFractionDigits: 2,
   });
+  return `${amount} ${currency}`;
 }
 
 function DeltaText({
@@ -65,7 +68,7 @@ type ExecutiveSummaryProps = {
 export function ExecutiveSummary({
   range = "30d",
 }: ExecutiveSummaryProps = {}) {
-  const { data, isLoading, isError } = useQuery({
+  const { data, isLoading, isError, error } = useQuery({
     queryKey: [...DASHBOARD_INSIGHTS_QUERY_KEY, range],
     queryFn: () => fetchDashboardInsights(range),
     staleTime: 60_000,
@@ -74,7 +77,7 @@ export function ExecutiveSummary({
   if (isLoading) {
     return (
       <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 md:gap-6 lg:grid-cols-3 xl:grid-cols-4">
-        {[1, 2, 3, 4, 5, 6, 7].map((i) => (
+        {[1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
           <div
             key={i}
             className="min-w-0 animate-pulse rounded-2xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]"
@@ -90,9 +93,14 @@ export function ExecutiveSummary({
 
   if (isError || !data) {
     return (
-      <p className="border-error-200 bg-error-50 text-error-800 dark:border-error-800 dark:bg-error-950/30 dark:text-error-200 rounded-xl border px-4 py-3 text-sm">
-        Could not load dashboard insights. Refresh the page or check your
-        connection.
+      <p
+        role="alert"
+        className="border-error-200 bg-error-50 text-error-800 dark:border-error-800 dark:bg-error-950/30 dark:text-error-200 rounded-xl border px-4 py-3 text-sm"
+      >
+        {getApiErrorMessage(
+          error,
+          "Could not load dashboard insights. Refresh the page or check your connection.",
+        )}
       </p>
     );
   }
@@ -124,7 +132,8 @@ export function ExecutiveSummary({
       href: "/users",
     },
     {
-      label: "MyCashBack users",
+      label: "MyCashback legacy reach",
+      sublabel: "Separate legacy audience; not active GoGoCash users",
       value: k.mycashbackUsers.toLocaleString(),
       icon: (
         <UserCircleIcon className="size-6 text-gray-800 dark:text-white/90" />
@@ -133,8 +142,23 @@ export function ExecutiveSummary({
       href: "/users/mycashback",
     },
     {
+      label: `Conversion approval (${insightRangeShortLabel(range)})`,
+      sublabel: "Approved or paid share of commercial conversions",
+      value:
+        insights.conversionHealth?.approvedRatePct != null
+          ? `${insights.conversionHealth.approvedRatePct}%`
+          : "Unavailable",
+      icon: <BoxIconLine className="size-6 text-gray-800 dark:text-white/90" />,
+      bgIcon: "bg-gray-100 dark:bg-gray-800",
+      href: "/conversion",
+    },
+    {
+      // Live/scheduled/ended are derived from campaign schedules and are always
+      // known, so this card is never "Unavailable". Deeper quest engagement /
+      // attribution analytics remain gated separately (see the quest analytics
+      // section, which keys off availability.quests).
       label: "Quests live",
-      sublabel: `${insights.quests.overlappingSelectedRange} in window · ${insights.quests.engagement.pointsIssuedInOverlapping.toLocaleString()} pts (mock)`,
+      sublabel: `${insights.quests.scheduled} scheduled · ${insights.quests.ended} ended`,
       value: String(insights.quests.liveNow),
       icon: (
         <TrophyIcon className="size-6 text-amber-600 dark:text-amber-400" />
@@ -144,6 +168,7 @@ export function ExecutiveSummary({
     },
     {
       label: `Conversions (${insightRangeShortLabel(range)})`,
+      sublabel: "Commercial conversions across currencies",
       value: k.conversionCount.toLocaleString(),
       icon: <BoxIconLine className="size-6 text-gray-800 dark:text-white/90" />,
       bgIcon: "bg-gray-100 dark:bg-gray-800",
@@ -152,7 +177,7 @@ export function ExecutiveSummary({
     },
     {
       label: `GMV (${insightRangeShortLabel(range)})`,
-      value: formatPayoutAmount(k.conversionTotalSaleAmount),
+      value: formatPayoutAmount(k.conversionTotalSaleAmount, insights.currency),
       icon: (
         <DollarLineIcon className="size-6 text-gray-800 dark:text-white/90" />
       ),
@@ -165,7 +190,7 @@ export function ExecutiveSummary({
     },
     {
       label: `Cashback / payout (${insightRangeShortLabel(range)})`,
-      value: formatPayoutAmount(k.conversionTotalPayout),
+      value: formatPayoutAmount(k.conversionTotalPayout, insights.currency),
       icon: (
         <DollarLineIcon className="text-success-600 dark:text-success-400 size-6" />
       ),
@@ -178,13 +203,13 @@ export function ExecutiveSummary({
     },
     {
       label: "Pending withdrawals",
-      sublabel: `${pending.count} requests · ${formatPayoutAmount(pending.total)}`,
+      sublabel: `${pending.count} requests · ${formatPayoutAmount(pending.total, insights.currency)}`,
       value: String(pending.count),
       icon: (
         <DollarLineIcon className="text-warning-600 dark:text-warning-400 size-6" />
       ),
       bgIcon: "bg-warning-50 dark:bg-warning-500/10",
-      href: "/withdraw?status=pending",
+      href: withdrawListHref("pending"),
     },
   ];
 
@@ -203,13 +228,28 @@ export function ExecutiveSummary({
             </span>
           ) : null}
         </p>
-        {insights.payoutRatio != null ? (
-          <p className="text-xs text-gray-500 dark:text-gray-400">
-            Payout / GMV:{" "}
-            <span className="font-semibold text-gray-800 tabular-nums dark:text-gray-200">
-              {(insights.payoutRatio * 100).toFixed(2)}%
-            </span>
-          </p>
+        {insights.dataQuality || insights.payoutRatio != null ? (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
+            {insights.dataQuality ? (
+              <span
+                className={`rounded-full px-2.5 py-1 font-semibold ${
+                  insights.dataQuality.level === "high"
+                    ? "bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-400"
+                    : "bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-300"
+                }`}
+              >
+                Data confidence: {insights.dataQuality.level}
+              </span>
+            ) : null}
+            {insights.payoutRatio != null ? (
+              <span>
+                Payout / GMV:{" "}
+                <span className="font-semibold text-gray-800 tabular-nums dark:text-gray-200">
+                  {(insights.payoutRatio * 100).toFixed(2)}%
+                </span>
+              </span>
+            ) : null}
+          </div>
         ) : null}
       </div>
       <p className="text-sm leading-relaxed break-words text-gray-600 dark:text-gray-400">

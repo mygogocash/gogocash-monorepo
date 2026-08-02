@@ -67,4 +67,17 @@ describe("useCustomerAccountResource source contract", () => {
     expect(resourceFile).toContain("getSharedMobileApiClient");
     expect(resourceFile).not.toContain("createAvailableSessionStore");
   });
+
+  it("the shared client delegates authenticated 401s to the full mobile teardown", () => {
+    const sharedClientFile = readFileSync(
+      join(__dirname, "..", "api", "sharedClient.ts"),
+      "utf8",
+    );
+
+    expect(sharedClientFile).toContain("clearMobileAppSession");
+    expect(sharedClientFile).toContain(
+      "invalidateSession: invalidateSharedMobileSession",
+    );
+    expect(sharedClientFile).not.toContain("getCachedFirebaseIdToken");
+  });
 });

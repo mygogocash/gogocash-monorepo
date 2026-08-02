@@ -5,6 +5,11 @@ import type { MobileSessionStore } from "@mobile/auth/session";
 
 function createSessionStore(token: string | null): MobileSessionStore {
   return {
+    clearSessionIfAccessTokenMatches: vi.fn(async (expected) => {
+      if (token !== expected) return false;
+      token = null;
+      return true;
+    }),
     getSession: vi.fn(async () =>
       token
         ? {
@@ -12,11 +17,17 @@ function createSessionStore(token: string | null): MobileSessionStore {
             email: "tester@gogocash.co",
             username: "tester",
           }
-        : null
+        : null,
     ),
     setSession: vi.fn(),
     clearSession: vi.fn(async () => {
       token = null;
+    }),
+    updateSessionIfAccessTokenMatches: vi.fn(async (expected, updates) => {
+      if (token !== expected) return false;
+      token =
+        typeof updates.access_token === "string" ? updates.access_token : token;
+      return true;
     }),
   };
 }
@@ -33,23 +44,28 @@ describe("GoGoCash mobile API client", () => {
 
     await expect(client.get("/offers")).resolves.toEqual({ ok: true });
 
-    expect(fetchMock).toHaveBeenCalledWith("https://api-staging.gogocash.co/offers", {
-      headers: {
-        Accept: "application/json",
-        Authorization: "Bearer mobile-token",
-        "Content-Type": "application/json",
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api-staging.gogocash.co/offers",
+      {
+        headers: {
+          Accept: "application/json",
+          Authorization: "Bearer mobile-token",
+          "Content-Type": "application/json",
+        },
+        method: "GET",
       },
-      method: "GET",
-    });
+    );
   });
 
   it("mobile api client > given expired session > then clears secure session and reports unauthorized", async () => {
-    const unauthorizedHandler = vi.fn();
+    const invalidateSession = vi.fn(async () => {});
     const sessionStore = createSessionStore("expired-token");
     const client = createMobileApiClient({
       baseUrl: "https://api-staging.gogocash.co",
-      fetchImpl: vi.fn(async () => Response.json({ message: "expired" }, { status: 401 })),
-      onUnauthorized: unauthorizedHandler,
+      fetchImpl: vi.fn(async () =>
+        Response.json({ message: "expired" }, { status: 401 }),
+      ),
+      invalidateSession,
       sessionStore,
     });
 
@@ -58,17 +74,20 @@ describe("GoGoCash mobile API client", () => {
       message: "expired",
     });
 
-    expect(sessionStore.clearSession).toHaveBeenCalledOnce();
-    expect(unauthorizedHandler).toHaveBeenCalledOnce();
+    expect(sessionStore.clearSession).not.toHaveBeenCalled();
+    expect(invalidateSession).toHaveBeenCalledOnce();
+    expect(invalidateSession).toHaveBeenCalledWith("expired-token");
   });
 
   it("mobile api client > given 401 on a request that sent no bearer > then the session is NOT cleared", async () => {
-    const unauthorizedHandler = vi.fn();
+    const invalidateSession = vi.fn(async () => {});
     const sessionStore = createSessionStore(null);
     const client = createMobileApiClient({
       baseUrl: "https://api-staging.gogocash.co",
-      fetchImpl: vi.fn(async () => Response.json({ message: "unauthorized" }, { status: 401 })),
-      onUnauthorized: unauthorizedHandler,
+      fetchImpl: vi.fn(async () =>
+        Response.json({ message: "unauthorized" }, { status: 401 }),
+      ),
+      invalidateSession,
       sessionStore,
     });
 
@@ -77,7 +96,27 @@ describe("GoGoCash mobile API client", () => {
     // A public/unauthenticated request 401-ing must never force-logout a user
     // whose stored session was never even presented.
     expect(sessionStore.clearSession).not.toHaveBeenCalled();
-    expect(unauthorizedHandler).not.toHaveBeenCalled();
+    expect(invalidateSession).not.toHaveBeenCalled();
+  });
+
+  it("mobile api client > given full teardown fails after an authenticated 401 > then returns a typed fail-closed error", async () => {
+    const sessionStore = createSessionStore("expired-token");
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn(async () =>
+        Response.json({ message: "expired" }, { status: 401 }),
+      ),
+      invalidateSession: vi.fn(async () => {
+        throw new Error("secure teardown failed");
+      }),
+      sessionStore,
+    });
+
+    await expect(client.get("/profile")).rejects.toMatchObject({
+      code: "SESSION_TEARDOWN_FAILED",
+      message: "Could not clear the expired session.",
+      status: 401,
+    });
   });
 
   it("mobile api client > given post body > then serializes json and preserves custom headers", async () => {
@@ -89,27 +128,131 @@ describe("GoGoCash mobile API client", () => {
     });
 
     await expect(
-      client.post("/auth/log-in", { provider: "firebase" }, { "X-PostHog-Distinct-Id": "abc" })
+      client.post(
+        "/auth/log-in",
+        { provider: "firebase" },
+        { "X-PostHog-Distinct-Id": "abc" },
+      ),
     ).resolves.toEqual({ created: true });
 
-    expect(fetchMock).toHaveBeenCalledWith("https://api-staging.gogocash.co/auth/log-in", {
-      body: JSON.stringify({ provider: "firebase" }),
-      headers: {
-        Accept: "application/json",
-        "Content-Type": "application/json",
-        "X-PostHog-Distinct-Id": "abc",
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api-staging.gogocash.co/auth/log-in",
+      {
+        body: JSON.stringify({ provider: "firebase" }),
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          "X-PostHog-Distinct-Id": "abc",
+        },
+        method: "POST",
       },
-      method: "POST",
+    );
+  });
+
+  it("mobile api client > given a durable consent id > then sends it with API requests", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ ok: true }));
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: fetchMock,
+      getConsentId: async () => "consent-install-123",
+      sessionStore: createSessionStore("mobile-token"),
     });
+
+    await client.get("/withdraw/check");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api-staging.gogocash.co/withdraw/check",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          "X-PDPA-Consent-ID": "consent-install-123",
+        }),
+      }),
+    );
+  });
+
+  it("mobile api client > given a PUT > then sends the JSON body with the bearer token", async () => {
+    // PUT /user/profile is the API's self-service profile update verb (the age gate persists the
+    // verified birthdate through it), so the client has to be able to speak PUT at all.
+    const fetchMock = vi.fn(async () => Response.json({ ok: true }));
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: fetchMock,
+      sessionStore: createSessionStore("mobile-token"),
+    });
+
+    await expect(
+      client.put("/user/profile", { birthdate: "1990-01-01" }),
+    ).resolves.toEqual({
+      ok: true,
+    });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api-staging.gogocash.co/user/profile",
+      {
+        body: JSON.stringify({ birthdate: "1990-01-01" }),
+        headers: {
+          Accept: "application/json",
+          Authorization: "Bearer mobile-token",
+          "Content-Type": "application/json",
+        },
+        method: "PUT",
+      },
+    );
   });
 
   it("mobile api client > given server failure > then throws typed ApiError", async () => {
     const client = createMobileApiClient({
       baseUrl: "https://api-staging.gogocash.co",
-      fetchImpl: vi.fn(async () => Response.json({ message: "bad gateway" }, { status: 502 })),
+      fetchImpl: vi.fn(async () =>
+        Response.json({ message: "bad gateway" }, { status: 502 }),
+      ),
       sessionStore: createSessionStore(null),
     });
 
     await expect(client.get("/wallet")).rejects.toBeInstanceOf(ApiError);
+  });
+
+  it("mobile api client > given a safe server error code > then preserves it on ApiError", async () => {
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn(async () =>
+        Response.json(
+          {
+            code: "WITHDRAW_METHOD_DUPLICATE",
+            message: "Account number already exists",
+          },
+          { status: 409 },
+        ),
+      ),
+      sessionStore: createSessionStore("mobile-token"),
+    });
+
+    await expect(client.post("/withdraw/method")).rejects.toMatchObject({
+      code: "WITHDRAW_METHOD_DUPLICATE",
+      message: "Account number already exists",
+      status: 409,
+    });
+  });
+
+  it("mobile api client > given an unsafe server error code > then does not expose it", async () => {
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn(async () =>
+        Response.json(
+          {
+            code: "<script>alert('unsafe')</script>",
+            message: "Request rejected",
+          },
+          { status: 400 },
+        ),
+      ),
+      sessionStore: createSessionStore("mobile-token"),
+    });
+
+    await expect(client.post("/withdraw/method")).rejects.toMatchObject({
+      code: undefined,
+      message: "Request rejected",
+      status: 400,
+    });
   });
 });

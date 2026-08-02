@@ -8,23 +8,26 @@ classified by when it matters. Non-secret values are the staging defaults from
 Railway project **GoGoCash** · services `gogocash-api`, `gogocash-admin`, `app-web` (`@gogocash/mobile`), `MongoDB`.
 
 ## Classification
+
 - **BOOT-CRITICAL** — the app crashes / won't bind the port without it.
 - **RUNTIME-LAZY** — only a feature degrades; the app still boots and passes `/health`.
-- **BUILD-TIME** — inlined into the image at build (must be set *before* the build; Railway forwards a
+- **BUILD-TIME** — inlined into the image at build (must be set _before_ the build; Railway forwards a
   service variable as a Docker build arg only when the Dockerfile declares a matching `ARG`).
 
 > `PORT` is injected by Railway for all three services — never set it manually.
 
 ## The one boot-critical var (API)
+
 **`MONGO_URI`** — `apps/api/src/app.module.ts:38` `MongooseModule.forRoot(process.env.MONGO_URI!, { lazyConnection: true })`.
-`lazyConnection` defers the *handshake*, not the URI *parse*; an undefined URI throws at module init before the
+`lazyConnection` defers the _handshake_, not the URI _parse_; an undefined URI throws at module init before the
 port binds. **Already set** on `gogocash-api` to `${{MongoDB.MONGO_URL}}`. Everything else in the API is
-constructed defensively (JWT/PostHog/Firebase/GCS/ethers are all lazy) and will NOT crash boot.
+constructed defensively (JWT/PostHog/Firebase/R2/ethers are all lazy) and will NOT crash boot.
 
 ⇒ The API passes its DB-free `/health` probe with only `MONGO_URI` + `PORT`. Auth/email/etc. need their
-secrets to *function*, but not to boot.
+secrets to _function_, but not to boot.
 
 ## gogocash-api — ready-to-paste
+
 ```bash
 # minimum to boot: MONGO_URI already set. Add:
 railway variables --set 'NODE_ENV=production' --service gogocash-api
@@ -32,35 +35,124 @@ railway variables --set 'NODE_ENV=production' --service gogocash-api
 # minimum to be USABLE (auth + Mongo-touching routes)
 railway variables --set 'JWT_SECRET=<SET_ME: openssl rand -hex 32 — customer JWT>' --service gogocash-api
 railway variables --set 'JWT_ADMIN_SECRET=<SET_ME: openssl rand -hex 32 — admin JWT>' --service gogocash-api
-railway variables --set 'CROSSMINT_SECRET=<SET_ME: Crossmint backend JWT secret>' --service gogocash-api
 
 # non-secret config (safe defaults — already applied by the migration)
 railway variables --set 'MAIL_FROM=GoGoCash <noreply@gogocash.co>' --service gogocash-api
+# Recipient for internal ops alerts (new withdrawal requests, offers awaiting
+# review). Defaults to info@gogocash.co in code, so setting it is only needed to
+# override. Must be a SINGLE address — fan-out belongs in the mailbox, not the app.
+railway variables --set 'OPS_ALERT_EMAIL=info@gogocash.co' --service gogocash-api
 railway variables --set 'WEB_APP_URL=https://app-staging.gogocash.co' --service gogocash-api
 railway variables --set 'API_BASE_URL=https://api-staging.gogocash.co' --service gogocash-api
 railway variables --set 'ADMIN_APP_URL=https://admin-staging.gogocash.co' --service gogocash-api
+railway variables --set 'LINE_CHANNEL_ID=2008237916' --service gogocash-api # must match the staging LIFF channel
 railway variables --set 'POSTHOG_HOST=https://us.i.posthog.com' --service gogocash-api
 railway variables --set 'POSTHOG_ENABLED=true' --service gogocash-api
-railway variables --set 'GCS_CATALOG_BUCKET=gogocash-catalog-staging' --service gogocash-api
-railway variables --set 'GCS_MAX_UPLOAD_BYTES=10485760' --service gogocash-api
+# Optional verbose server capture logs (RUNTIME-LAZY; default false)
+# railway variables --set 'POSTHOG_DEBUG=true' --service gogocash-api
+# GA4 Measurement Protocol (server-side). Off unless ENABLED=true AND both IDs set.
+# railway variables --set 'GA4_MEASUREMENT_PROTOCOL_ENABLED=false' --service gogocash-api
+# railway variables --set 'GA4_MEASUREMENT_ID=<SET_ME>' --service gogocash-api
+# railway variables --set 'GA4_API_SECRET=<SET_ME: secret — never commit>' --service gogocash-api
+# Batch window for GA4 conversion events (RUNTIME-LAZY; default 250ms, max 2000). 0 disables batching.
+# railway variables --set 'GA4_BATCH_WINDOW_MS=250' --service gogocash-api
+railway variables --set 'R2_BUCKET=gogocash-catalog-staging' --service gogocash-api
+railway variables --set 'R2_ENDPOINT=https://187ab61ed9dbc6e616cb23e6b95aa8f1.r2.cloudflarestorage.com' --service gogocash-api
+railway variables --set 'R2_PUBLIC_BASE_URL=https://media-staging.gogocash.co' --service gogocash-api
+railway variables --set 'MEDIA_MAX_UPLOAD_BYTES=10485760' --service gogocash-api
 railway variables --set 'OPTIMISE_CONTACT_ID=2442123' --service gogocash-api
 railway variables --set 'OPTIMISE_API_BASE=https://api.optimisemedia.com' --service gogocash-api
 railway variables --set 'STRIPE_BILLING_ENABLED=false' --service gogocash-api
-railway variables --set 'CUSTOMER_FRONTEND_URL=https://app.gogocash.co' --service gogocash-api
+railway variables --set 'CUSTOMER_FRONTEND_URL=https://app-staging.gogocash.co' --service gogocash-api
 
 # secrets for full functionality (user-entered)
 railway variables --set 'FIREBASE_PROJECT_ID=<SET_ME: e.g. gogocash-staging-637d5>' --service gogocash-api
-railway variables --set 'CROSSMINT_AUTH_BASE=<SET_ME>' --service gogocash-api
-railway variables --set 'CROSSMINT_PROJECT_ID=<SET_ME>' --service gogocash-api
 railway variables --set 'INVOLVE_SECRET=<SET_ME>' --service gogocash-api
 railway variables --set 'INVOLVE_POSTBACK_SECRET=<SET_ME: openssl rand -hex 32 — FAILS CLOSED if empty>' --service gogocash-api
+railway variables --set 'OPTIMISE_POSTBACK_SECRET=<SET_ME: openssl rand -hex 32 — FAILS CLOSED on /optimise/postback; pull cron unaffected>' --service gogocash-api
+railway variables --set 'ACCESSTRADE_POSTBACK_SECRET=<SET_ME: openssl rand -hex 32 — FAILS CLOSED on /accesstrade/postback>' --service gogocash-api
+# Partner Program (#1060): AES-256-GCM KEK for optional partner HMAC signing-secret envelopes.
+# Credential issue still works without it; encryptHmacSecret / decryptHmacSecret fail closed.
+railway variables --set 'PARTNER_SIGNING_KEK=<SET_ME: openssl rand -hex 32 — 32-byte hex or base64url>' --service gogocash-api
 railway variables --set 'INVOLVE_AI_API_KEY=<SET_ME: FAILS CLOSED on /involve/create-affiliate-ai>' --service gogocash-api
-railway variables --set 'TELEGRAM_BOT_TOKEN=<SET_ME: BotFather token — also GATES TelegramBotModule; omit to disable>' --service gogocash-api
+# Telegram commands are intentionally commented: replace the placeholder and
+# uncomment only after the corresponding rollout is approved.
+# railway variables --set 'TELEGRAM_LOGIN_BOT_TOKEN=<SET_ME: Login Widget BotFather token>' --service gogocash-api
+# railway variables --set 'TELEGRAM_BOT_TOKEN=<SET_ME: poller/Mini App BotFather token; single owner only>' --service gogocash-api
 railway variables --set 'RESEND_API_KEY=<SET_ME: email OTP/invites>' --service gogocash-api
 railway variables --set 'POSTHOG_KEY=<SET_ME: empty disables analytics>' --service gogocash-api
+# Production MUST be enforce (API rejects boot on missing/shadow/unknown).
+# Preview/staging may use shadow during soak; use a dedicated PostHog project key.
+# railway variables --set 'SERVER_ANALYTICS_CONSENT_GATE=enforce' --service gogocash-api
+# railway variables --set 'SERVER_ANALYTICS_CONSENT_GATE=shadow' --service gogocash-api  # non-prod soak only
+# OTLP tracing (PostHog Tracing beta) — fail-closed; see docs/posthog-tracing.md
+# railway variables --set 'POSTHOG_TRACING_ENABLED=true' --service gogocash-api
+# railway variables --set 'POSTHOG_TRACING_SAMPLE_RATE=0.1' --service gogocash-api
+# OTLP logs (PostHog Logs) — fail-closed; see docs/posthog-logs.md
+# railway variables --set 'POSTHOG_LOGS_ENABLED=true' --service gogocash-api
+# railway variables --set 'POSTHOG_LOGS_INCLUDE_DEBUG=true' --service gogocash-api
+
+railway variables --set 'R2_ACCESS_KEY_ID=<SET_ME: Cloudflare R2 S3 API token access key>' --service gogocash-api
+railway variables --set 'R2_SECRET_ACCESS_KEY=<SET_ME: Cloudflare R2 S3 API token secret>' --service gogocash-api
 ```
-Optional / feature-gated (set only if used): `INVOLVE_SECRET_OLD`, `SIWE_EXPECTED_DOMAIN`,
-`GCS_CATALOG_PUBLIC_BASE_URL`, `OPTIMISE_API_KEY`/`OPTIMISE_AGENCY_ID`, `STRIPE_SECRET_KEY` +
+
+### Production URL producers
+
+Production must override every outbound URL producer below. These values create
+email links, checkout returns, Telegram/Mini App links, billing callbacks, and
+branded email assets; no new output may contain a `*-beta` hostname.
+
+| Variable | Production value |
+| --- | --- |
+| `ADMIN_APP_URL` | `https://admin.gogocash.co` |
+| `WEB_APP_URL` | `https://app.gogocash.co` |
+| `CUSTOMER_APP_URL` | `https://app.gogocash.co` |
+| `CUSTOMER_FRONTEND_URL` | `https://app.gogocash.co` |
+| `API_BASE_URL` | `https://api.gogocash.co` |
+| `EMAIL_LOGO_URL` | `https://media.gogocash.co/email/gogocash-logo.png` |
+
+The production env template and `scripts/railway-apply-secrets.sh` carry and
+forward this exact set without logging their values.
+
+### Quest task-v2 flag (RUNTIME-LAZY)
+
+```bash
+railway variables --set 'QUEST_TASK_V2_ENABLED=true' --service gogocash-api
+```
+
+Status (2026-07-18): `true` on **dev** and **staging** since the completed quest
+task-v2 rollout (issue #353, exact-once acceptance passed 7/7 on both envs).
+**Not yet enabled on production.** Rollback: set `QUEST_TASK_V2_ENABLED=false` —
+the outbox consumer no-ops instantly. The added task-v2 indexes are harmless
+while disabled, but `conversions.conversion_id_1` must stay NON-unique: identity
+uniqueness is now enforced by the composite unique index
+`uniq_conversion_provider_identity` on
+(source, provider_account, provider_conversion_id).
+
+### Legacy cron gate (RUNTIME-LAZY)
+
+```bash
+railway variables --set 'CRON_ENABLED=false' --service gogocash-api
+```
+
+Gates every LEGACY in-process scheduled job (conversion sync, point awards, monthly
+payout, account-deletion purge, media recovery). Only the literal string `false`
+disables — any other value (or unset) leaves the jobs running. Use it to single-own
+scheduled jobs when two API stacks share one database: exactly one stack keeps the
+default (enabled), the other sets `CRON_ENABLED=false`. Quest task-v2 jobs are
+governed solely by `QUEST_TASK_V2_ENABLED` (above) and ignore this gate; the
+`legacy-cron-gate.sweep` spec enforces both sides of that split.
+
+Optional / feature-gated (set only if used): `CORS_EXTRA_ORIGINS` (comma-separated exact-match
+origins merged into the API CORS allow-list at runtime — use for Railway preview hosts
+`*.up.railway.app` or new custom domains without a code deploy; no wildcards), e.g.
+`https://admin-staging.gogocash.co,https://app-staging.gogocash.co,https://gogocash-admin-production.up.railway.app`,
+`INVOLVE_SECRET_OLD`, MiniPay (`MINIPAY_ENABLED=false` by default;
+production `SIWE_EXPECTED_DOMAIN=app.gogocash.co,beta.gogocash.co,gogocash.co,www.gogocash.co`;
+preview `SIWE_EXPECTED_DOMAIN=preview.gogocash.co,app-staging.gogocash.co`;
+plus `CHAIN_ID_WITHDRAW_CELO`, `RPC_URL_CELO`, and
+`CONTRACT_WITHDRAW_ADDRESS_CELO` before enabling),
+`OPTIMISE_API_KEY`/`OPTIMISE_AGENCY_ID`, `STRIPE_SECRET_KEY` +
 `STRIPE_COMMERCE_WEBHOOK_SECRET` + `STRIPE_PRICE_*`, `TG_OPS_WITHDRAWALS_CHAT_ID`/`TG_ALERTS_CHAT_ID`,
 withdrawal on-chain (`PRIVATE_KEY_WITHDRAW`, `CHAIN_ID_WITHDRAW_*`, `RPC_URL_*`, `CONTRACT_WITHDRAW_ADDRESS_*`),
 legacy Google Drive (`GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI/REFRESH_TOKEN`).
@@ -69,39 +161,127 @@ legacy Google Drive (`GOOGLE_CLIENT_ID/SECRET/REDIRECT_URI/REFRESH_TOKEN`).
 > correctly-spelled names — use those on Railway.
 
 ## gogocash-admin
+
 ```bash
 # BUILD-TIME (set BEFORE build; Dockerfile declares ARG NEXT_PUBLIC_API_URL)
 railway variables --set 'NEXT_PUBLIC_API_URL=https://api-staging.gogocash.co' --service gogocash-admin
+# PRE-LAUNCH FEATURE FLAGS (build-time; Dockerfile declares ARG NEXT_PUBLIC_ENABLE_*).
+# Set to "0" to keep the pre-launch surfaces HIDDEN (credit tier + membership +
+# subscription columns/filters). Default-ENABLED, so an UNSET var ships them VISIBLE
+# — you MUST set both here for Railway (the live deploy) to hide them.
+railway variables --set 'NEXT_PUBLIC_ENABLE_CREDIT_SCORE=0' --service gogocash-admin
+# Customer app My Rating Score (loyalty). #959 Phase 4 launched — fail-open
+# (unset/enabled). Hide again with literal "0". Web: rebuild after var change.
+# railway variables --set 'EXPO_PUBLIC_ENABLE_CREDIT_SCORE=0' --service gogocash-app
+railway variables --set 'NEXT_PUBLIC_ENABLE_GOGOPASS=0' --service gogocash-admin
+# RUNTIME BFF upstream (server-only). Prefer the private Railway service hostname so
+# /api/backend/* does not hairpin through the public edge (Cloudflare header spoof /
+# wrong host). Same value on staging and production:
+railway variables --set 'API_URL=http://gogocash-api.railway.internal:8080' --service gogocash-admin
 # AUTH-CRITICAL (boots without them but every route redirects to /signin)
 railway variables --set 'NEXTAUTH_SECRET=<SET_ME: openssl rand -base64 32>' --service gogocash-admin
 railway variables --set 'NEXTAUTH_URL=https://admin-staging.gogocash.co' --service gogocash-admin   # exact public HTTPS, no trailing slash
 ```
+
+| Variable              | Staging                                     | Production                                  | Notes                                        |
+| --------------------- | ------------------------------------------- | ------------------------------------------- | -------------------------------------------- |
+| `NEXT_PUBLIC_API_URL` | `https://api-staging.gogocash.co`           | `https://api.gogocash.co`                   | Build-time — browser/BFF mode signal         |
+| `NEXT_PUBLIC_APP_URL` | `https://app-staging.gogocash.co`           | `https://app.gogocash.co`                   | Build-time — customer deep-link origin       |
+| `API_URL`             | `http://gogocash-api.railway.internal:8080` | `http://gogocash-api.railway.internal:8080` | Runtime — Nest upstream for `/api/backend/*` |
+| `NEXTAUTH_URL`        | `https://admin-staging.gogocash.co`         | `https://admin.gogocash.co`                 | Exact public HTTPS, no trailing slash        |
+
+**Do not** point `API_URL` at `https://gogocash-api-*.up.railway.app` or the public custom domain.
+That path was the residual #407 admin-beta failure mode after Atlas integrity was
+ready: the BFF must use the private service DNS. On Railway the admin BFF
+**requires** `API_URL` and rejects public-edge values at runtime
+(`ADMIN_UPSTREAM_MISSING` / `ADMIN_UPSTREAM_UNSAFE_PUBLIC` → 503).
+
+**Do not** use Railway-injected `RAILWAY_SERVICE_GOGOCASH_API_URL` (public host,
+often scheme-less) as the BFF upstream — that is not `API_URL`.
+
+Verify from the admin container:
+
+```bash
+railway ssh -s gogocash-admin -e production -- \
+  'node -e "fetch(\"http://gogocash-api.railway.internal:8080/health\").then(r=>r.text().then(t=>console.log(r.status,t)))"'
+```
+
+Railway staging and production both use the private `API_URL` pattern above.
+Canonical `admin.gogocash.co` is the Railway production admin and is covered by
+the `main → preview → production` promote chain. `admin-beta.gogocash.co` is
+inbound compatibility only and redirects to the canonical host; never use it in
+build variables, authentication configuration, invitations, or callbacks.
+
 Do **not** set `ALLOW_MOCK_ADMIN_PASSWORD`, `BUILD_FOR_FIREBASE`, or `NEXT_PUBLIC_FIREBASE_STATIC` on Railway
 (the last two switch on the Firebase static-export path, which disables the API routes the Node server needs).
 If `NEXT_PUBLIC_API_URL` is empty at build, the admin silently falls back to its in-memory `/api/mock` backend.
 
 ## app-web (`@gogocash/mobile`) — ALL build-time (`EXPO_PUBLIC_*` inlined at `expo export`)
+
 ```bash
 railway variables --set 'EXPO_PUBLIC_API_URL=https://api-staging.gogocash.co' --service app-web
 railway variables --set 'EXPO_PUBLIC_APP_ENV=staging' --service app-web
 railway variables --set 'EXPO_PUBLIC_ACCOUNT_DATA_SOURCE=backend' --service app-web
 railway variables --set 'EXPO_PUBLIC_FRONTEND_URL=https://app-staging.gogocash.co' --service app-web
+# LINE Login channel 2008237916 / LIFF 2008237916-KY5oR5mW — if still "Developing",
+# non-Tester users get 400 on access.line.me. Publish channel + LIFF for public QA:
+# docs/line-login-channel.md (#382)
+railway variable set 'EXPO_PUBLIC_LIFF_ID=2008237916-KY5oR5mW' --service '@gogocash/mobile' --environment staging
 railway variables --set 'EXPO_PUBLIC_FIREBASE_API_KEY=<SET_ME: public web key>' --service app-web
 railway variables --set 'EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=<SET_ME>' --service app-web
 railway variables --set 'EXPO_PUBLIC_FIREBASE_PROJECT_ID=<SET_ME>' --service app-web
 railway variables --set 'EXPO_PUBLIC_FIREBASE_APP_ID=<SET_ME>' --service app-web
 # optional: EXPO_PUBLIC_POSTHOG_KEY/HOST, EXPO_PUBLIC_SENTRY_DSN, EXPO_PUBLIC_EAS_PROJECT_ID
+# Client GA4 (web gtag) — public measurement id only. Rebuild required (build ARG).
+# railway variables --set 'EXPO_PUBLIC_GA4_MEASUREMENT_ID=G-XXXXXXXX' --service app-web
+# Web PostHog uses same-origin /ingest (nginx → us.i.posthog.com); EXPO_PUBLIC_POSTHOG_HOST
+# still matters for native / local Expo web without the nginx proxy.
 railway variables --set 'EXPO_PUBLIC_EAS_PROJECT_ID=0039c25f-f88e-491d-8da9-85b8d6e66558' --service app-web
+# GoGoLink 3-state (build-time; Dockerfile.web.railway declares both ARGs).
+# Unset → comingSoon (visible, non-clickable). Launch web:
+#   EXPO_PUBLIC_GOLINK_COMING_SOON=0  (rebuild required — inlined at expo export)
+# Hide entirely: EXPO_PUBLIC_ENABLE_GOLINK=0 (wins over coming-soon).
+# railway variables --set 'EXPO_PUBLIC_GOLINK_COMING_SOON=0' --service app-web
+# railway variables --set 'EXPO_PUBLIC_ENABLE_GOLINK=1' --service app-web
 ```
+
 The nginx runtime reads no env except `$PORT`; all `EXPO_PUBLIC_*` must be present when the build runs the export.
 
+| Variable                          | Staging                           | Production                |
+| --------------------------------- | --------------------------------- | ------------------------- |
+| `EXPO_PUBLIC_API_URL`             | `https://api-staging.gogocash.co` | `https://api.gogocash.co` |
+| `EXPO_PUBLIC_APP_ENV`             | `staging`                         | `production`              |
+| `EXPO_PUBLIC_ACCOUNT_DATA_SOURCE` | `backend`                         | `backend`                 |
+| `EXPO_PUBLIC_FRONTEND_URL`        | `https://app-staging.gogocash.co` | `https://app.gogocash.co` |
+
+`beta.gogocash.co` and `api-beta.gogocash.co` are not valid values for a new
+hosted build. The build guards fail closed if either appears.
+
+### PostHog first-party `/ingest` proxy (app-web only)
+
+`apps/app/nginx.conf.template` reverse-proxies:
+
+| Path              | Upstream                                  |
+| ----------------- | ----------------------------------------- |
+| `/ingest/static/` | `https://us-assets.i.posthog.com/static/` |
+| `/ingest/`        | `https://us.i.posthog.com/`               |
+
+Web `posthog-js` sets `api_host: "/ingest"`. **Do not** add an equivalent proxy on `gogocash-api` — that would turn the authenticated Nest API into an open relay.
+
 ## Special notes
-- **GCS credential gap** (`apps/api/src/media/gcs-object-storage.service.ts` `new Storage()` = ADC): Railway has no
-  ambient GCP identity. Provide a service-account JSON file and `GOOGLE_APPLICATION_CREDENTIALS=/path/to/key.json`
-  (file mount), or leave uploads disabled (`GCS_MEDIA_UPLOAD_DISABLED=true`). Uploads fail with HTTP 503 (not a
-  crash) until ADC is provided — RUNTIME-LAZY, but catalog/withdraw-slip media is broken without it.
-- **`TELEGRAM_BOT_TOKEN` changes the dependency graph** (`app.module.ts:51-54`): `TelegramBotModule` loads only
-  when it's set and ≠ `'PLACEHOLDER'`. Unset = Telegram cleanly disabled.
-- **Fail-closed secrets**: `INVOLVE_POSTBACK_SECRET` and `INVOLVE_AI_API_KEY` reject every request when empty.
+
+- **R2 media uploads** (`apps/api/src/media/r2-object-storage.service.ts`): all admin/customer media uploads require
+  `R2_BUCKET`, `R2_ENDPOINT`, `R2_PUBLIC_BASE_URL`, `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY`. Missing any of
+  these returns HTTP 503 (not a crash) — RUNTIME-LAZY, but catalog/withdraw-slip/avatar media is broken until set.
+  Create an S3 API token in Cloudflare → R2 → **Manage R2 API Tokens** (**Object Read & Write** on the bucket).
+  Set `MEDIA_UPLOAD_DISABLED=true` only to deliberately disable uploads.
+- **Telegram login and polling have separate runtime gates.**
+  `TELEGRAM_LOGIN_BOT_TOKEN` verifies Login Widget callbacks without starting a
+  poller or enabling Mini App login. `TELEGRAM_BOT_TOKEN` verifies Mini App
+  initData and changes the dependency graph (`app.module.ts:57-60`) by loading
+  `TelegramBotModule`; exactly one deployed API instance may own it. Leave both
+  unset to keep both Telegram authentication paths fail-closed.
+- **Fail-closed secrets**: `INVOLVE_POSTBACK_SECRET`, `OPTIMISE_POSTBACK_SECRET`, `ACCESSTRADE_POSTBACK_SECRET`, and `INVOLVE_AI_API_KEY` reject every request when empty. Optimise/Accesstrade pull cron does not use the postback secrets.
+- **Partner Program**: after setting `OPTIMISE_POSTBACK_SECRET` / `ACCESSTRADE_POSTBACK_SECRET`, append `?token=<secret>` (or `&token=`) on the vendor postback URL in each network's portal. `PARTNER_SIGNING_KEK` is required only for HMAC signing-secret envelope encrypt/decrypt; leave unset to keep that path unavailable. Per-partner kill switch is exact-string `PARTNER_<KEY>_ENABLED=false` (e.g. `PARTNER_MINIPAY_ENABLED=false`).
 - **Admin "boots ≠ works"**: without `NEXTAUTH_SECRET` the Next.js server binds the port (looks deployed) but
   every protected route redirects to `/signin` — the admin is unusable.

@@ -7,17 +7,18 @@ import {
 } from "@mobile/account/topBrandResource";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { BrandCard } from "@mobile/components/BrandCard";
-import { CarouselDots } from "@mobile/components/CarouselDots";
+import { CarouselRail } from "@mobile/components/CarouselRail";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import { prefetchRemoteImages } from "@mobile/lib/prefetchRemoteImages";
-import { getCarouselDotCount, webTopBrandCards } from "@mobile/design/webDesignParity";
+import { webTopBrandCards } from "@mobile/design/webDesignParity";
 import { motion } from "@mobile/theme/motion";
-import { viewAllLabel } from "./homeAssets";
 import {
-  chunkTopBrandCards,
-  getPagedScrollIndex,
+  arrangeTopBrandCardsRowMajor,
+  getTopBrandGridMetrics,
+  getTopBrandSectionLayoutMode,
 } from "./homeHelpers";
 import { useHomeScreenColors, useHomeScreenStyles } from "./homeScreenHooks";
 import { type HomeLayoutMetrics, type TopBrandCardProps } from "./homeTypes";
@@ -37,26 +38,53 @@ export function TopBrandSection({
     fixtureData: webTopBrandCards,
     resourceId: "topBrand",
   });
+  const apiBaseUrl = useMemo(() => getMobileEnv().apiUrl, []);
   const topBrands = resolveTopBrands(
     topBrandResource.source,
     topBrandResource.data,
     webTopBrandCards,
     brandCatalogData,
     region,
+    apiBaseUrl,
+    homeLayout.isDesktop ? "desktop" : "mobile",
   );
-  const topBrandPages = chunkTopBrandCards(topBrands, homeLayout.topBrandCardsPerPage);
-  const [activeTopBrandPage, setActiveTopBrandPage] = useState(0);
-  const topBrandDotCount = getCarouselDotCount(
+  // Top Brands is intentionally unique on the phone home page: every curated brand
+  // expands into the two-column vertical grid. Tablet and desktop keep their existing
+  // adaptive rail/pager behavior, and PromoSection remains unchanged.
+  const layoutMode = getTopBrandSectionLayoutMode(
+    homeLayout,
     topBrands.length,
-    homeLayout.topBrandCardsPerPage
   );
-  const topBrandMaxPageIndex = Math.max(0, topBrandPages.length - 1);
-  const activeTopBrandDot = Math.min(activeTopBrandPage, topBrandDotCount - 1);
+  const isPager = layoutMode === "pager";
+  const topBrandColumns = arrangeTopBrandCardsRowMajor(
+    topBrands,
+    homeLayout.topBrandRowsPerPage,
+  );
+  const gridMetrics = getTopBrandGridMetrics(homeLayout);
   const topBrandScrollX = useMemo(() => new Animated.Value(0), []);
+  // #498 — the rail is proportional, so it needs the real scroll geometry rather than a
+  // page count. Measured from the ScrollView instead of derived, so it stays correct
+  // whatever the column count works out to be.
+  const [railContentWidth, setRailContentWidth] = useState(0);
+  const [railVisibleWidth, setRailVisibleWidth] = useState(0);
 
   useEffect(() => {
     prefetchRemoteImages(topBrands.map((brand) => brand.logoUri));
   }, [topBrands]);
+
+  // When the resolved brand list is empty, collapse the whole section instead of
+  // leaving a blank block. The pager path (always on desktop) wraps its scroller in
+  // a fixed `topBrandGridHeight` View, so with zero cards it used to reserve a large
+  // empty dark area between the hero and the category buttons. Mirror the sibling
+  // BrandCategorySection, which returns null on empty tiles.
+  //
+  // Keep the section mounted while a backend request is still in flight: during that
+  // window `resolveTopBrands` reports [] with source "backend", and collapsing then
+  // popping the section back in would shift the page (CLS). Once the resource
+  // resolves empty/error/offline (any non-loading state), the section is gone for good.
+  if (topBrands.length === 0 && topBrandResource.status !== "loading") {
+    return null;
+  }
 
   return (
     <View style={styles.section} testID="home-top-brands">
@@ -69,48 +97,69 @@ export function TopBrandSection({
         </View>
         <Link asChild href="/brand">
           <MotionPressable pressScale={motion.scale.subtlePress}>
-            <Text style={styles.sectionAction}>{tc(viewAllLabel)}</Text>
+            {/* Only the words go through tc — the arrow suffix breaks the catalog match. */}
+            <Text style={styles.sectionAction}>{`${tc("View all")}  →`}</Text>
           </MotionPressable>
         </Link>
       </View>
 
       <View style={styles.topBrandPager}>
+        {layoutMode === "grid" ? (
+          <View
+            style={[
+              styles.brandGrid,
+              {
+                alignSelf: gridMetrics.frameWidth ? "center" : undefined,
+                gap: homeLayout.topBrandGap,
+                justifyContent: gridMetrics.columns === 1 ? "center" : "flex-start",
+                width: gridMetrics.frameWidth ?? "100%",
+              },
+            ]}
+          >
+            {topBrands.map((card) => (
+              <BrandCard
+                cardHeight={gridMetrics.cardHeight}
+                cardWidth={gridMetrics.cardWidth}
+                key={card.id ?? card.brand}
+                {...card}
+                size="L"
+              />
+            ))}
+          </View>
+        ) : (
         <View style={{ height: homeLayout.topBrandGridHeight, overflow: "hidden", width: "100%" }}>
         <Animated.ScrollView
-          contentContainerStyle={styles.topBrandPagerContent}
-          decelerationRate="fast"
-          disableIntervalMomentum
+          contentContainerStyle={[
+            styles.topBrandPagerContent,
+            { gap: homeLayout.topBrandGap },
+          ]}
+          decelerationRate="normal"
+
           horizontal
           onScroll={Animated.event(
             [{ nativeEvent: { contentOffset: { x: topBrandScrollX } } }],
             { useNativeDriver: motion.useNativeDriver }
           )}
-          onMomentumScrollEnd={(event) =>
-            setActiveTopBrandPage(
-              getPagedScrollIndex(event, homeLayout.topBrandGroupWidth, topBrandMaxPageIndex)
-            )
-          }
-          pagingEnabled
+
+          onContentSizeChange={(width) => setRailContentWidth(width)}
+          onLayout={(event) => setRailVisibleWidth(event.nativeEvent.layout.width)}
           scrollEventThrottle={16}
           showsHorizontalScrollIndicator={false}
-          snapToAlignment="start"
-          snapToInterval={homeLayout.topBrandGroupWidth}
+
+
           style={[styles.topBrandScroll, { height: homeLayout.topBrandGridHeight }]}
         >
-          {topBrandPages.map((pageCards, pageIndex) => (
-            <Animated.View
-              key={`top-brand-page-${pageIndex}`}
-              style={[
-                styles.topBrandPage,
-                styles.brandGrid,
-                {
-                  gap: homeLayout.topBrandGap,
-                  height: homeLayout.topBrandGridHeight,
-                  width: homeLayout.topBrandGroupWidth,
-                },
-              ]}
+          {/* One continuous group, laid out row-major from the saved admin order.
+              The renderer uses vertical columns, so the adapter keeps each first-row
+              position adjacent on screen instead of transposing the saved sequence:
+                row 1: [1] [2] [3] [4] [5] [6]
+                row 2: [7] [8] [9] [10] [11]          */}
+          {topBrandColumns.map((columnCards, columnIndex) => (
+            <View
+              key={`top-brand-column-${columnIndex}`}
+              style={{ gap: homeLayout.topBrandGap }}
             >
-              {pageCards.map((card) => (
+              {columnCards.map((card) => (
                 <BrandCard
                   cardHeight={homeLayout.topBrandCardHeight}
                   cardWidth={homeLayout.topBrandCardWidth}
@@ -119,19 +168,20 @@ export function TopBrandSection({
                   size="L"
                 />
               ))}
-            </Animated.View>
+            </View>
           ))}
         </Animated.ScrollView>
         </View>
-        <CarouselDots
-          activeIndex={activeTopBrandDot}
-          color={colors.primary}
-          containerStyle={styles.topBrandDots}
-          count={topBrandDotCount}
-          pageWidth={homeLayout.topBrandGroupWidth}
-          scrollX={topBrandScrollX}
-          size={12}
-        />
+        )}
+        {isPager ? (
+          <CarouselRail
+            color={colors.primary}
+            containerStyle={styles.topBrandDots}
+            contentWidth={railContentWidth}
+            scrollX={topBrandScrollX}
+            visibleWidth={railVisibleWidth}
+          />
+        ) : null}
       </View>
     </View>
   );

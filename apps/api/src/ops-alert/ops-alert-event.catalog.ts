@@ -1,0 +1,136 @@
+/**
+ * Typed catalog of INTERNAL operations alerts — email to the ops mailbox, never
+ * to a member.
+ *
+ * Deliberately separate from `notification-event.catalog.ts` rather than a few
+ * extra keys in it. Three concrete reasons, not style:
+ *  1. Every key there is member copy and ends in a `SIGN_OFF` about the
+ *     recipient's own GoGoCash account. `notification-email.tsx` additionally
+ *     HARDCODES an opt-out line ("turn them off in Account settings"). Sending
+ *     either to info@gogocash.co would be wrong text and a nonsense instruction.
+ *  2. `NotificationService.dispatch` resolves its recipient from `users.email`
+ *     and gates on the member's `email_enabled` preference. An ops alert has no
+ *     user and must not be silenceable by anyone's preference row.
+ *  3. Keeping the consent gate free of a bypass branch is the point — see
+ *     `ops-alert.service.ts`.
+ *
+ * Dependency-free so it is unit-testable without Nest, Mongo, or a transport.
+ * As with the member catalog, an entry here does NOT mean a hook point fires it.
+ *
+ * PDPA: these bodies must never carry member PII. Amounts, currency, method,
+ * internal ids and a MASKED user reference only — no email, phone, bank account,
+ * or wallet address. Asserted in `ops-alert-event.catalog.spec.ts`.
+ */
+
+export const OPS_ALERT_EVENT_KEYS = [
+  'ops.withdrawal.requested',
+  'ops.offers.pending_review_batch',
+] as const;
+
+export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
+
+/**
+ * Every field is a pre-formatted string: the caller that owns the money
+ * formatting owns the string, so rendering never guesses a currency or rounding.
+ */
+export interface OpsAlertVars {
+  readonly amount?: string;
+  readonly currency?: string;
+  readonly method?: string;
+  /** Internal id of the subject record (withdrawal id, batch digest). */
+  readonly reference?: string;
+  /** MASKED member reference, e.g. the last 6 hex of the ObjectId. Never PII. */
+  readonly userRef?: string;
+  readonly count?: string;
+  /** Pre-truncated, comma-joined names for a batch alert. */
+  readonly items?: string;
+  readonly occurredAt?: string;
+}
+
+export interface RenderedOpsAlert {
+  readonly subject: string;
+  readonly text: string;
+  readonly lines: readonly string[];
+}
+
+export interface OpsAlertEventDefinition {
+  readonly key: OpsAlertEventKey;
+  readonly label: string;
+  /** Short uppercase tag rendered in the email header. */
+  readonly tag: string;
+  readonly subject: (vars: OpsAlertVars) => string;
+  readonly lines: (vars: OpsAlertVars) => readonly string[];
+}
+
+/** "1,500.00 THB", or a neutral placeholder when the caller passed nothing. */
+function money(vars: OpsAlertVars): string {
+  const amount = vars.amount?.trim();
+  const currency = vars.currency?.trim();
+  if (!amount) return 'an unspecified amount';
+  return currency ? `${amount} ${currency}` : amount;
+}
+
+function optionalLine(label: string, value?: string): readonly string[] {
+  const trimmed = value?.trim();
+  return trimmed ? [`${label}: ${trimmed}`] : [];
+}
+
+/**
+ * Operator sign-off. Distinct from the member one on purpose: there is nothing
+ * for the recipient to opt out of, and the useful information is where to act.
+ */
+const SIGN_OFF = [
+  '',
+  'This is an automated internal GoGoCash operations alert. Do not reply.',
+];
+
+const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
+  'ops.withdrawal.requested': {
+    key: 'ops.withdrawal.requested',
+    label: 'Withdrawal requested (ops)',
+    tag: 'Withdrawals',
+    subject: (vars) => `New withdrawal request — ${money(vars)}`,
+    lines: (vars) => [
+      `A member submitted a withdrawal request for ${money(vars)}.`,
+      ...optionalLine('Method', vars.method),
+      ...optionalLine('Withdrawal id', vars.reference),
+      ...optionalLine('Member ref', vars.userRef),
+      ...optionalLine('Requested at', vars.occurredAt),
+      'Review it in Withdraw Management.',
+    ],
+  },
+  'ops.offers.pending_review_batch': {
+    key: 'ops.offers.pending_review_batch',
+    label: 'Offers awaiting review (ops)',
+    tag: 'Catalog',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} offer(s) awaiting review`
+        : 'Offers awaiting review';
+    },
+    lines: (vars) => [
+      `A catalogue sync added ${vars.count?.trim() || 'new'} offer(s) with status pending_review.`,
+      ...optionalLine('Offers', vars.items),
+      ...optionalLine('Batch ref', vars.reference),
+      'Approve or reject them in Brands Management.',
+    ],
+  },
+};
+
+export const OPS_ALERT_EVENT_CATALOG: Readonly<
+  Record<OpsAlertEventKey, OpsAlertEventDefinition>
+> = definitions;
+
+export function renderOpsAlertEvent(
+  key: OpsAlertEventKey,
+  vars: OpsAlertVars,
+): RenderedOpsAlert {
+  const definition = OPS_ALERT_EVENT_CATALOG[key];
+  const lines = definition.lines(vars).filter((line) => line.trim().length > 0);
+  return {
+    subject: definition.subject(vars),
+    lines,
+    text: [...lines, ...SIGN_OFF].join('\n'),
+  };
+}

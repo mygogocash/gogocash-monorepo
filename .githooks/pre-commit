@@ -1,0 +1,40 @@
+#!/usr/bin/env sh
+# GoGoCash pre-commit secret scan (issue #539).
+#
+# Blocks a commit that stages a credential, using the repo's .gitleaks.toml.
+# Activated by `npm install` (root `prepare` script wires core.hooksPath here).
+#
+# REQUIRES gitleaks, and blocks the commit without it.
+#
+# This used to warn-and-allow, on the stated grounds that "CI
+# (.github/workflows/secret-scan.yml) is the hard gate, so we don't block
+# contributors who lack the binary". GitHub Actions is being retired for cost, so
+# that hard gate is gone: warn-and-allow would mean a credential can reach the
+# repo with NOTHING checking it anywhere. A one-time `brew install gitleaks` is a
+# far smaller cost than a leaked production secret.
+#
+# Bypass once (only for a verified false positive):  git commit --no-verify
+# Disable entirely:                                  git config --unset core.hooksPath
+set -eu
+
+ROOT=$(git rev-parse --show-toplevel)
+# Thai-legal drafting markers — must not reach apps/ or packages/ (docs drafts exempt).
+# See docs/legal/thai-alignment/EPIC.md and scripts/check-legal-placeholders.sh.
+sh "$ROOT/scripts/check-legal-placeholders.sh"
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+  printf '\033[31m[pre-commit] gitleaks not found — commit blocked.\033[0m\n' >&2
+  printf '[pre-commit] This is the ONLY secret scan left; there is no CI behind it.\n' >&2
+  printf '[pre-commit] Install it: brew install gitleaks  (or https://github.com/gitleaks/gitleaks#installing)\n' >&2
+  exit 1
+fi
+
+if gitleaks git --staged --no-banner --redact --config .gitleaks.toml; then
+  exit 0
+fi
+
+printf '\033[31m[pre-commit] Potential secret detected in staged changes — commit blocked.\033[0m\n' >&2
+printf '[pre-commit] If it is a REAL secret: unstage it, rotate it, and load it from a secret manager.\n' >&2
+printf '[pre-commit] If it is a verified false positive: add an allowlist entry to .gitleaks.toml,\n' >&2
+printf '[pre-commit] or bypass this one commit with: git commit --no-verify\n' >&2
+exit 1

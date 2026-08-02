@@ -1,0 +1,92 @@
+# App Store launch runbook — `co.gogocash.app`
+
+This runbook prepares iOS without claiming external work is complete. The
+App Store release remains blocked until the evidence ledger contains a real
+TestFlight build, physical-device acceptance, review approval, and live URL.
+
+## Source contract
+
+- Bundle identifier: `co.gogocash.app`
+- EAS build/submit profile: `production`
+- EAS environment: `production`
+- Runtime: production API and web hosts
+- Export compliance: `ITSAppUsesNonExemptEncryption=false`
+- Apple Sign-In: hidden for v1; shipping providers are phone/email and native
+  Google. Facebook/Apple are explicit native rollout gates; LINE/Telegram are
+  web-only. Browser-to-native auth handoff is disabled.
+- Sentry: disabled by founder policy
+- GoGoTrack and GoGoPass: disabled
+
+## Human prerequisites
+
+1. Purchase and activate Apple Developer Program membership.
+2. Run `eas credentials -p ios` interactively for the GoGoCash organization.
+3. Create the App Store Connect app for `co.gogocash.app`.
+4. Upload production `GoogleService-Info.plist` to EAS as the
+   `GOOGLE_SERVICE_INFO_PLIST` file secret.
+5. Set `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID` in the EAS production environment.
+6. Complete App Privacy, export compliance, reviewer sign-in, screenshots,
+   support URL, privacy URL, age rating, and financial-feature disclosures —
+   paste kits live in
+   [`apps/app/store/ios/`](../apps/app/store/ios/APP_PRIVACY.md)
+   (`APP_PRIVACY.md`, `DECLARATIONS.md`, `LISTING.md`), pinned by
+   `ios-app-privacy-declarations` tests.
+
+Never paste Apple credentials or two-factor codes into issues, chat, shell
+history, source files, or EAS JSON.
+
+Universal Links: committed
+`public/.well-known/apple-app-site-association` is fail-closed (`details: []`)
+until a real Apple Team ID exists. nginx serves it as `application/json`
+(see `nginx.conf.template`). Do not invent a Team ID.
+
+## Fail-closed build gate
+
+For `EAS_BUILD_PLATFORM=ios`, the production pre-install check requires the
+plist, `IOS_FIREBASE_API_FINGERPRINT_SHA256`, and iOS OAuth client. It verifies:
+
+- Firebase project is `gogocash-7518f`
+- plist bundle ID is `co.gogocash.app`
+- plist native API key matches the independently reviewed SHA-256 fingerprint
+- plist iOS client matches `EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID`
+- Sentry remains disabled
+
+The Expo config also refuses to fall back to committed staging Firebase files
+when `EXPO_PUBLIC_APP_ENV=production`.
+
+## Build and submit
+
+Record the clean source SHA before spending a build credit:
+
+```bash
+git status --short
+git rev-parse HEAD
+cd apps/app
+eas build --platform ios --profile production
+eas submit --platform ios --profile production --id <REVIEWED_BUILD_ID>
+```
+
+`submit.production.ios.ascAppId` now carries the **real numeric** App Store
+Connect app id, committed in #1261. It is not a secret — it identifies a public
+App Store listing — so it lives in source rather than in EAS credentials.
+
+What stays banned is a **placeholder**: the field was once the literal
+`SET_VIA_EAS_CREDENTIALS_OR_...`, which is shaped enough to pass a presence
+check and fail at submit time.
+`apps/app/src/__tests__/store-launch-config-contract.test.ts` enforces
+`/^\d+$/`, so a non-numeric value fails the suite. Note that guard checks the
+*shape*, not that the digits name our app — if the listing is ever recreated,
+update the value here deliberately.
+
+## Acceptance
+
+- EAS build ID and artifact hash match the recorded source SHA.
+- Installed iPhone reaches `https://api.gogocash.co`.
+- Cold start, login/logout, phone OTP, every visible social provider, wallet,
+  withdrawal containment, legal links, consent allow/deny, offline recovery,
+  and custom-scheme return pass.
+- PostHog events appear only with consent and in the production project.
+- App Store Connect upload requires no unexpected capabilities or permission
+  purpose strings.
+- TestFlight and final review receipts are appended to
+  `docs/store-release-checklist.md`.

@@ -1,8 +1,18 @@
 import 'reflect-metadata';
+import {
+  ExecutionContext,
+  INestApplication,
+  Logger,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import type { Request } from 'express';
+import request from 'supertest';
 import { WithdrawController } from './withdraw.controller';
 import { WithdrawService } from './withdraw.service';
+import { UserContactOtpService } from './user-contact-otp.service';
 import {
   CreateManualWithdrawRequestDto,
   CreateWithdrawDto,
@@ -11,13 +21,14 @@ import {
   MarkWithdrawPaidDto,
   RequestCreateRewardList,
 } from './dto/create-withdraw.dto';
-import {
-  CreateWithdrawMethod,
-  UpdateWithdrawDto,
-} from './dto/update-withdraw.dto';
+import { CreateWithdrawMethod } from './dto/update-withdraw.dto';
 import { RequestCreateConversionReward } from 'src/user/dto/create-conversion-reward.dto';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { RolesGuard } from 'src/admin/roles.guard';
+import { ROLES_KEY } from 'src/admin/roles.decorator';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
 /**
  * The controller is a thin authorization/identity boundary in front of
@@ -45,8 +56,6 @@ function makeService(): jest.Mocked<Partial<WithdrawService>> {
     createBankTransfer: jest.fn().mockResolvedValue({ _id: 'bt1' }),
     findAll: jest.fn().mockResolvedValue({ data: [], total: 0 }),
     detailWithdraw: jest.fn().mockResolvedValue({ _id: 'w1' }),
-    update: jest.fn().mockResolvedValue({ _id: 'w1', updated: true }),
-    remove: jest.fn().mockReturnValue({ deleted: true }),
     createWithdrawMethod: jest.fn().mockResolvedValue({ _id: 'm1' }),
     getBankList: jest.fn().mockReturnValue([{ code: '004', name: 'KBANK' }]),
     getMethodId: jest.fn().mockReturnValue({ _id: 'm1' }),
@@ -62,8 +71,134 @@ function makeService(): jest.Mocked<Partial<WithdrawService>> {
 function reqWithUser(sub: string | undefined): Request {
   return {
     user: sub === undefined ? undefined : { sub },
+    // Real Express requests always carry a headers object; analytics context
+    // extraction reads it, so the fixture must model that.
+    headers: {},
   } as unknown as Request;
 }
+
+describe('CreateWithdrawMethod account-number boundary', () => {
+  const methodDto = (accountNo: unknown) =>
+    plainToInstance(CreateWithdrawMethod, {
+      account_no: accountNo,
+      account_name: 'QA Shopper',
+      bank_name: 'KBANK',
+      bank_code: '004',
+      is_default: false,
+    });
+
+  it('preserves a leading-zero digit string exactly', async () => {
+    const dto = methodDto('0012345678');
+
+    expect(await validate(dto)).toHaveLength(0);
+    expect(dto.account_no).toBe('0012345678');
+  });
+
+  it.each([
+    [42, '42'],
+    [1e3, '1000'],
+  ])(
+    'accepts safe legacy JSON number %p and normalizes it to %s',
+    async (input, expected) => {
+      const dto = methodDto(input);
+
+      expect(await validate(dto)).toHaveLength(0);
+      expect(dto.account_no).toBe(expected);
+    },
+  );
+
+  it.each([
+    1.5,
+    -1,
+    Number.MAX_SAFE_INTEGER + 1,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    '1e3',
+    '12-34',
+    ' 1234',
+  ])('rejects invalid account-number input %p', async (input) => {
+    const errors = await validate(methodDto(input));
+
+    expect(errors.some((error) => error.property === 'account_no')).toBe(true);
+  });
+
+  it('records only a redacted compatibility counter for a legacy number', async () => {
+    const logger = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+    const dto = methodDto(987654321);
+
+    expect(await validate(dto)).toHaveLength(0);
+    expect(logger).toHaveBeenCalledWith({
+      count: 1,
+      event: 'withdraw_method_legacy_account_number',
+    });
+    expect(JSON.stringify(logger.mock.calls)).not.toContain('987654321');
+  });
+});
+
+describe('WithdrawController unsupported mutation routes (HTTP)', () => {
+  const authorization = 'Bearer authenticated-regression-member';
+  let app: INestApplication;
+
+  beforeAll(async () => {
+    const authenticatedGuard = {
+      canActivate(context: ExecutionContext) {
+        const httpRequest = context.switchToHttp().getRequest<Request>();
+        if (httpRequest.headers.authorization !== authorization) {
+          throw new UnauthorizedException();
+        }
+        httpRequest.user = { sub: 'authenticated-member' };
+        return true;
+      },
+    };
+    const moduleRef = await Test.createTestingModule({
+      controllers: [WithdrawController],
+      providers: [
+        { provide: WithdrawService, useValue: makeService() },
+        {
+          provide: UserContactOtpService,
+          useValue: {
+            sendOtp: jest.fn(),
+            verifyOtp: jest.fn(),
+            updateWithdrawUser: jest.fn(),
+          },
+        },
+      ],
+    })
+      .overrideGuard(FirebaseAuthGuard)
+      .useValue(authenticatedGuard)
+      .overrideGuard(AuthAdminGuard)
+      .useValue(authenticatedGuard)
+      .overrideGuard(RolesGuard)
+      .useValue(authenticatedGuard)
+      .overrideGuard(RateLimitGuard)
+      .useValue(authenticatedGuard)
+      .overrideGuard(TermsAcceptanceGuard)
+      .useValue(authenticatedGuard)
+      .compile();
+
+    app = moduleRef.createNestApplication();
+    await app.init();
+  });
+
+  afterAll(async () => {
+    await app.close();
+  });
+
+  it('returns 404 for an authenticated PATCH /withdraw/:id request', async () => {
+    await request(app.getHttpServer())
+      .patch('/withdraw/withdraw-1')
+      .set('Authorization', authorization)
+      .send({ amount_net: 99 })
+      .expect(404);
+  });
+
+  it('returns 404 for an authenticated DELETE /withdraw/:id request', async () => {
+    await request(app.getHttpServer())
+      .delete('/withdraw/withdraw-1')
+      .set('Authorization', authorization)
+      .expect(404);
+  });
+});
 
 describe('WithdrawController', () => {
   let controller: WithdrawController;
@@ -73,13 +208,29 @@ describe('WithdrawController', () => {
     service = makeService();
     const moduleRef: TestingModule = await Test.createTestingModule({
       controllers: [WithdrawController],
-      providers: [{ provide: WithdrawService, useValue: service }],
+      providers: [
+        { provide: WithdrawService, useValue: service },
+        {
+          provide: UserContactOtpService,
+          useValue: {
+            sendOtp: jest.fn(),
+            verifyOtp: jest.fn(),
+            updateWithdrawUser: jest.fn(),
+          },
+        },
+      ],
     })
       // Guards carry real Mongoose/JWT dependencies; we test controller
       // delegation logic, not the guards themselves, so stub them to allow.
       .overrideGuard(FirebaseAuthGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(AuthAdminGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(RolesGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(RateLimitGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(TermsAcceptanceGuard)
       .useValue({ canActivate: () => true })
       .compile();
 
@@ -88,6 +239,33 @@ describe('WithdrawController', () => {
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  it('create / createBankTransfer / request-manual > delegate analytics to the service', async () => {
+    // Funnel emits live in WithdrawService (after commit). Controller must not
+    // wrap createBankTransfer again — that double-fired withdraw_requested.
+    const dto = plainToInstance(CreateWithdrawDto, {
+      amount_total: 250,
+      currency: 'THB',
+    });
+    await controller.create(reqWithUser('user-self'), dto, 'idem-1');
+    await controller.createBankTransfer(
+      reqWithUser('user-self'),
+      dto,
+      'idem-1',
+    );
+    await controller.createManualRequest(
+      reqWithUser('user-self'),
+      {
+        amount: 10,
+        currency: 'USDT',
+        address: '0xabc',
+      } as never,
+      'manual-idem-1',
+    );
+    expect(service.create).toHaveBeenCalled();
+    expect(service.createBankTransfer).toHaveBeenCalled();
+    expect(service.createManualWithdrawRequest).toHaveBeenCalled();
   });
 
   describe('checkWithdraw (self-service)', () => {
@@ -151,12 +329,20 @@ describe('WithdrawController', () => {
     // A withdrawal moves money: the body must be paired with the AUTHENTICATED
     // caller's id, never a body-supplied owner, to prevent withdrawing on
     // behalf of another account.
-    it('create > given a withdraw body and authed user > then service.create is called with (body, callerSub)', async () => {
+    it('create > given a withdraw body and command key > then service receives the authenticated owner and key', async () => {
       const body: CreateWithdrawDto = { amount_net: 50, currency: 'USDT' };
 
-      const result = await controller.create(reqWithUser('owner-1'), body);
+      const result = await controller.create(
+        reqWithUser('owner-1'),
+        body,
+        'onchain-command-1',
+      );
 
-      expect(service.create).toHaveBeenCalledWith(body, 'owner-1');
+      expect(service.create).toHaveBeenCalledWith(
+        body,
+        'owner-1',
+        'onchain-command-1',
+      );
       expect(result).toEqual({ _id: 'w1' });
     });
   });
@@ -164,19 +350,26 @@ describe('WithdrawController', () => {
   describe('approveWithdraw (admin, V-2b)', () => {
     it('approveWithdraw > given a withdraw id + admin > then service.approveWithdrawRequest is called with (id, adminSub)', () => {
       controller.approveWithdraw(reqWithUser('admin-9'), 'w-1');
-      expect(service.approveWithdrawRequest).toHaveBeenCalledWith(
-        'w-1',
-        'admin-9',
-      );
+      expect(service.approveWithdrawRequest).toHaveBeenCalledWith('w-1', {
+        id: 'admin-9',
+        label: 'admin-9',
+      });
     });
 
-    it('approveWithdraw > is protected by AuthAdminGuard', () => {
+    it('approveWithdraw > requires current approver authorization', () => {
       const guards =
         (Reflect.getMetadata(
           '__guards__',
           WithdrawController.prototype.approveWithdraw,
         ) as unknown[]) ?? [];
       expect(guards).toContain(AuthAdminGuard);
+      expect(guards).toContain(RolesGuard);
+      expect(
+        Reflect.getMetadata(
+          ROLES_KEY,
+          WithdrawController.prototype.approveWithdraw,
+        ),
+      ).toEqual(['approver']);
     });
   });
 
@@ -184,18 +377,23 @@ describe('WithdrawController', () => {
     // Manual payout request is balance-gated downstream; the controller must
     // bind the request to the caller's own id so the balance check applies to
     // the right account.
-    it('createManualRequest > given a manual body > then service is called with (body, callerSub)', () => {
+    it('createManualRequest > given a manual body > then service is called with the body, caller, and command key', () => {
       const body: CreateManualWithdrawRequestDto = {
         address: '0x' + 'a'.repeat(40),
         currency: 'USDT',
         amount: 12.5,
       };
 
-      controller.createManualRequest(reqWithUser('owner-1'), body);
+      controller.createManualRequest(
+        reqWithUser('owner-1'),
+        body,
+        'manual-idem-1',
+      );
 
       expect(service.createManualWithdrawRequest).toHaveBeenCalledWith(
         body,
         'owner-1',
+        'manual-idem-1',
       );
     });
   });
@@ -204,30 +402,50 @@ describe('WithdrawController', () => {
     // The admin who confirms a payout is recorded for audit. When the request
     // carries an admin sub it must be forwarded as-is.
     it('markPaid > given an admin sub > then service.markWithdrawPaid records that admin id', () => {
-      const body: MarkWithdrawPaidDto = { tx_hash: '0x' + 'b'.repeat(64) };
+      const body: MarkWithdrawPaidDto = {
+        tx_hash: '0x' + 'b'.repeat(64),
+        acknowledged_chain: 'CELO',
+        acknowledged_currency: 'USDT',
+        acknowledged_amount: 50,
+        acknowledged_recipient: '0x' + 'a'.repeat(40),
+      };
 
       controller.markPaid(reqWithUser('admin-7'), 'withdraw-1', body);
 
       expect(service.markWithdrawPaid).toHaveBeenCalledWith(
         'withdraw-1',
         body,
-        'admin-7',
+        { id: 'admin-7', label: 'admin-7' },
       );
     });
 
-    // Audit fields must never be silently empty: a missing sub is stamped as
-    // the literal 'unknown' rather than undefined, so the record stays
-    // queryable and the gap is visible.
-    it("markPaid > given no admin sub on the request > then it stamps 'unknown' as the admin id", () => {
-      const body: MarkWithdrawPaidDto = { tx_hash: '0x' + 'b'.repeat(64) };
+    it('markPaid > given no admin identity > then it fails closed', () => {
+      const body: MarkWithdrawPaidDto = {
+        tx_hash: '0x' + 'b'.repeat(64),
+        acknowledged_chain: 'CELO',
+        acknowledged_currency: 'USDT',
+        acknowledged_amount: 50,
+        acknowledged_recipient: '0x' + 'a'.repeat(40),
+      };
 
-      controller.markPaid(reqWithUser(undefined), 'withdraw-1', body);
+      expect(() =>
+        controller.markPaid(reqWithUser(undefined), 'withdraw-1', body),
+      ).toThrow(UnauthorizedException);
+      expect(service.markWithdrawPaid).not.toHaveBeenCalled();
+    });
 
-      expect(service.markWithdrawPaid).toHaveBeenCalledWith(
-        'withdraw-1',
-        body,
-        'unknown',
+    it('markPaid > requires current approver authorization', () => {
+      const guards =
+        (Reflect.getMetadata(
+          '__guards__',
+          WithdrawController.prototype.markPaid,
+        ) as unknown[]) ?? [];
+      expect(guards).toEqual(
+        expect.arrayContaining([AuthAdminGuard, RolesGuard]),
       );
+      expect(
+        Reflect.getMetadata(ROLES_KEY, WithdrawController.prototype.markPaid),
+      ).toEqual(['approver']);
     });
   });
 
@@ -239,9 +457,17 @@ describe('WithdrawController', () => {
         currency: 'THB',
       };
 
-      await controller.createBankTransfer(reqWithUser('owner-1'), body);
+      await controller.createBankTransfer(
+        reqWithUser('owner-1'),
+        body,
+        'idem-1',
+      );
 
-      expect(service.createBankTransfer).toHaveBeenCalledWith(body, 'owner-1');
+      expect(service.createBankTransfer).toHaveBeenCalledWith(
+        body,
+        'owner-1',
+        'idem-1',
+      );
     });
   });
 
@@ -276,27 +502,6 @@ describe('WithdrawController', () => {
       expect(service.detailWithdraw).toHaveBeenCalledWith(
         'withdraw-42',
         undefined,
-      );
-    });
-  });
-
-  describe('update / remove (id coercion)', () => {
-    it('update > given an id and patch body > then service.update is called with (id, body)', async () => {
-      const body: UpdateWithdrawDto = { amount_net: 99 };
-
-      await controller.update('withdraw-1', body);
-
-      expect(service.update).toHaveBeenCalledWith('withdraw-1', body);
-    });
-
-    // remove() coerces the route string to a number via `+id`; document that
-    // contract so a future signature change can't silently pass a string.
-    it('remove > given a numeric string id > then service.remove receives the coerced number', () => {
-      controller.remove('15');
-
-      expect(service.remove).toHaveBeenCalledWith(15);
-      expect(typeof (service.remove as jest.Mock).mock.calls[0][0]).toBe(
-        'number',
       );
     });
   });
@@ -361,19 +566,34 @@ describe('WithdrawController', () => {
   });
 
   describe('signature', () => {
-    it('getSign > given a sign DTO > then it delegates the DTO unchanged to service.getSign', () => {
+    it('getSign > given a sign DTO > then it binds the request to the authenticated subject', () => {
       const dto: GETSignDTO = {
         userid: 'u1',
-        userAddress: '0xabc',
+        userAddress: '0x' + 'a'.repeat(40),
         totalCashbackAmount: '100',
-        conversionIdHashes: ['0xhash'],
-        expireAt: '2026-01-01',
+        conversionIdHashes: ['1'],
+        expireAt: String(Math.floor(Date.now() / 1000) + 300),
         chain: 42220,
       };
 
-      controller.getSign(dto);
+      controller.getSign(reqWithUser('u1'), dto);
 
-      expect(service.getSign).toHaveBeenCalledWith(dto);
+      expect(service.getSign).toHaveBeenCalledWith(dto, 'u1');
+    });
+
+    it('getSign > given no authenticated subject > then it forwards no fallback identity', () => {
+      const dto = {
+        userid: 'attacker-controlled',
+        userAddress: '0x' + 'a'.repeat(40),
+        totalCashbackAmount: '100',
+        conversionIdHashes: ['1'],
+        expireAt: String(Math.floor(Date.now() / 1000) + 300),
+        chain: 42220,
+      } as GETSignDTO;
+
+      controller.getSign(reqWithUser(undefined), dto);
+
+      expect(service.getSign).toHaveBeenCalledWith(dto, undefined);
     });
   });
 

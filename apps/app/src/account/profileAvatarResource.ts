@@ -1,4 +1,5 @@
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
+import type { MobileSessionIdentity } from "@mobile/auth/session";
 
 type UploadProfileAvatarResponse = {
   avatar_url?: string;
@@ -8,6 +9,7 @@ export async function uploadProfileAvatar(
   apiUrl: string,
   file: Blob,
   filename: string,
+  expectedSessionIdentity: MobileSessionIdentity,
 ): Promise<string> {
   const client = await getSharedMobileApiClient(apiUrl);
   if (!client) {
@@ -20,6 +22,7 @@ export async function uploadProfileAvatar(
   const response = await client.postFormData<UploadProfileAvatarResponse>(
     "/user/profile/avatar",
     formData,
+    { expectedSessionIdentity },
   );
 
   const avatarUrl =

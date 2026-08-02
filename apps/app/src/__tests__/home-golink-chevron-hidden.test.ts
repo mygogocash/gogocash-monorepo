@@ -1,0 +1,21 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it } from "vitest";
+
+const homeSource = readFileSync(
+  resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerHomeScreen.tsx"),
+  "utf8",
+);
+
+describe("CustomerHomeScreen > GoLink sheet chevron (#1122)", () => {
+  it("given the mobile content sheet > then the chevron is gated on goLinkMode !== hidden", () => {
+    expect(homeSource).toContain('goLinkMode !== "hidden"');
+    expect(homeSource).toContain('testID="mobile-tablet-golink-sheet-toggle"');
+    // Chevron must not render unconditionally next to homeSections.
+    expect(homeSource).toMatch(
+      /goLinkMode !== "hidden" \? \(\s*<MotionPressable[\s\S]*mobile-tablet-golink-sheet-toggle/,
+    );
+  });
+});

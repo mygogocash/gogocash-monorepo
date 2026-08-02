@@ -1,4 +1,5 @@
 import { OtpService } from './otp.service';
+import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 
 /**
  * The legacy UserOtp flow (POST /auth/send-otp) must deliver its OTP through
@@ -14,7 +15,15 @@ describe('OtpService.sendOtpToEmail (Resend via EmailService)', () => {
     } as unknown as never;
     const otpModel = {} as unknown as never;
 
-    const service = new OtpService(emailService, userOtpModel, otpModel);
+    const branded = new BrandedEmailRenderer({
+      get: () => 'https://logo.test/gogocash-logo.png',
+    } as never);
+    const service = new OtpService(
+      emailService,
+      userOtpModel,
+      otpModel,
+      branded,
+    );
 
     const result = await service.sendOtpToEmail('u@e.co');
 

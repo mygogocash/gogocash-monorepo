@@ -1,7 +1,11 @@
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const { isMiniPayRuntimeMock } = vi.hoisted(() => ({
+  isMiniPayRuntimeMock: vi.fn(() => false),
+}));
 
 // Withdraw renders inside AccountPageShell, whose chrome reaches expo-localization (the
 // native `expo` global is absent under happy-dom). Device locale is not under test — stub
@@ -10,10 +14,16 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+vi.mock("@mobile/auth/minipaySiwe", () => ({
+  isMiniPayRuntime: isMiniPayRuntimeMock,
+}));
+
 import { CustomerMoneyActionScreen } from "@mobile/screens/CustomerMoneyActionScreen";
 
 function renderWithdrawScreen() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     createElement(
       QueryClientProvider,
@@ -25,9 +35,14 @@ function renderWithdrawScreen() {
 
 // The Expo /withdraw screen (mode="withdraw") must mirror the web MyWalletWithdraw form step:
 // a centered amount with a green underline + "Available Amount", a "Withdrawal Method" + a
-// "Select your bank" selector, "Minimum withdrawal" + "Manage Method", and a "Total Withdrawal
-// Amount" breakdown (Active Balance / Withdraw Fee / You will receive). CTA is "Withdraw".
+// bank selector hydrated from the saved default, "Minimum withdrawal" + "Manage Method", and a
+// "Total Withdrawal Amount" breakdown (Active Balance / Withdraw Fee / You will receive).
+// CTA is "Withdraw".
 describe("CustomerMoneyActionScreen — withdraw web parity (form step)", () => {
+  beforeEach(() => {
+    isMiniPayRuntimeMock.mockReturnValue(false);
+  });
+
   it("withdraw form > renders the web Withdraw page copy + structure", () => {
     renderWithdrawScreen();
 
@@ -36,16 +51,40 @@ describe("CustomerMoneyActionScreen — withdraw web parity (form step)", () => 
     expect(screen.getByText(/Available Amount/)).toBeTruthy();
     expect(screen.getByText("Withdrawal Method")).toBeTruthy();
     expect(screen.getAllByText("Bank Transfer").length).toBeGreaterThan(0);
-    expect(screen.getByText("Select your bank")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Withdrawal Method" })).toBeNull();
+    expect(screen.getByTestId("withdraw-method-select").getAttribute("aria-label")).toContain(
+      "Bank Transfer",
+    );
+    // The fixture mirrors a persisted default payout method. The form should
+    // hydrate it instead of presenting the selector as missing/invalid.
+    expect(screen.getByText("Kasikorn Bank")).toBeTruthy();
+    expect(screen.queryByText("Select your bank")).toBeNull();
     expect(screen.getByText(/Minimum withdrawal/)).toBeTruthy();
     expect(screen.getByText("Manage Method")).toBeTruthy();
     expect(screen.getByText("Total Withdrawal Amount")).toBeTruthy();
     expect(screen.getByText("Active Balance")).toBeTruthy();
     expect(screen.getByText("Withdraw Fee")).toBeTruthy();
     expect(screen.getByText("You will receive")).toBeTruthy();
+    expect(screen.getByText("Remaining cashback")).toBeTruthy();
+    expect(screen.getByText("Discount code")).toBeTruthy();
+    expect(screen.getByText("Optional")).toBeTruthy();
+    expect(screen.getByTestId("withdraw-coupon-input")).toBeTruthy();
 
     // CTA is the web "Withdraw" (was "Confirm & Dispatch").
     expect(screen.getByRole("button", { name: "Withdraw" })).toBeTruthy();
+  });
+
+  it("withdraw method > given multiple methods > then restores the interactive selector", () => {
+    isMiniPayRuntimeMock.mockReturnValue(true);
+    renderWithdrawScreen();
+
+    const methodSelect = screen.getByRole("button", {
+      name: "Withdrawal Method",
+    });
+    fireEvent.click(methodSelect);
+
+    expect(screen.getByRole("button", { name: "Bank Transfer" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "MiniPay (Crypto)" })).toBeTruthy();
   });
 
   it("withdraw form > 'You will receive' reflects the entered amount minus the withdraw fee", () => {
@@ -56,12 +95,15 @@ describe("CustomerMoneyActionScreen — withdraw web parity (form step)", () => 
 
     // Withdraw fee is 20.00 → user receives 980.00 THB.
     expect(screen.getByText("980.00 THB")).toBeTruthy();
+    // Fixture balance 3180.24 − 1000 = 2180.24 remaining.
+    expect(screen.getByText("2,180.24 THB")).toBeTruthy();
   });
 
   it("withdraw form > given no amount entered > then 'You will receive' shows an em dash, not 0.00", () => {
     renderWithdrawScreen();
 
     // The empty form must not imply a 0.00 payout before anything is typed.
-    expect(screen.getByText("—")).toBeTruthy();
+    // Both "You will receive" and "Remaining cashback" show an em dash when empty.
+    expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(1);
   });
 });

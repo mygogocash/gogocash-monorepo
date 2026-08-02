@@ -3,10 +3,11 @@
  * strings; roles map to the permissions they hold. Pure and unit-tested so the
  * same logic backs UI gating, route middleware, and API enforcement.
  */
-import type { Role } from "./roles";
+import { asRole, isRole, type Role } from "./roles";
 
 export const RESOURCES = [
   "dashboard",
+  "activity",
   "users",
   "adminUsers",
   "brands",
@@ -20,12 +21,25 @@ export const RESOURCES = [
   "payments",
   "coupon",
   "quest",
+  // Partner Program (issue #1060). `partner:credentials` is high-risk and
+  // gated separately from `partner:manage`: a partner-manage caller can
+  // shape actions/config; only a `partner:credentials` caller can mint or
+  // revoke the shared secrets used at ingest-time.
+  "partner",
+  "legal",
 ] as const;
 export type Resource = (typeof RESOURCES)[number];
 export type Action = "view" | "manage";
-export type Permission = `${Resource}:${Action}` | "withdraw:approve" | "payments:refund";
+export type Permission =
+  | `${Resource}:${Action}`
+  | "withdraw:approve"
+  | "payments:refund"
+  | "partner:credentials"
+  | "legal:publish";
 
-const allView = RESOURCES.map((r) => `${r}:view` as Permission);
+const allView = RESOURCES.filter((r) => r !== "legal").map(
+  (r) => `${r}:view` as Permission,
+);
 const allManage = RESOURCES.map((r) => `${r}:manage` as Permission);
 
 /** Every assignable permission — used by the Role Management permission picker. */
@@ -33,16 +47,28 @@ export const ALL_PERMISSIONS: Permission[] = [
   ...RESOURCES.flatMap((r) => [`${r}:view`, `${r}:manage`] as Permission[]),
   "withdraw:approve",
   "payments:refund",
+  "partner:credentials",
+  "legal:publish",
 ];
 
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
-  super_admin: [...allView, ...allManage, "withdraw:approve", "payments:refund"],
+  super_admin: [
+    ...allView,
+    ...allManage,
+    "withdraw:approve",
+    "payments:refund",
+    "partner:credentials",
+    "legal:view",
+    "legal:publish",
+  ],
   // Full operational access, but cannot manage other admins / their roles.
   admin: [
     ...allView,
     ...allManage.filter((p) => p !== "adminUsers:manage"),
     "withdraw:approve",
     "payments:refund",
+    "partner:credentials",
+    "legal:view",
   ],
   // Content operations only; read everything else.
   editor: [
@@ -52,6 +78,8 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "coupon:manage",
     "quest:manage",
     "conversion:manage",
+    "legal:view",
+    "legal:manage",
   ],
   viewer: [...allView],
 };
@@ -88,6 +116,9 @@ const ROUTE_VIEW_PERMISSION: { prefix: string; permission: Permission }[] = [
   { prefix: "/reward", permission: "quest:view" },
   { prefix: "/points", permission: "quest:view" },
   { prefix: "/dashboard", permission: "dashboard:view" },
+  { prefix: "/activity", permission: "activity:view" },
+  { prefix: "/partners", permission: "partner:view" },
+  { prefix: "/legal", permission: "legal:view" },
 ];
 
 export function can(
@@ -103,6 +134,24 @@ export function canAny(
   permissions: Permission[],
 ): boolean {
   return permissions.some((p) => can(role, p));
+}
+
+/**
+ * Client permission check against an optional dynamic role payload
+ * (GET /admin/roles). Built-in tiers never lose static-matrix grants when the
+ * API list lags (e.g. missing catalog:*); custom roles stay exact to the API.
+ */
+export function canWithDynamicPermissions(
+  roleId: string | null | undefined,
+  permission: Permission,
+  dynamicPerms?: readonly string[] | null,
+): boolean {
+  if (!roleId) return false;
+  if (!dynamicPerms) {
+    return can(asRole(roleId), permission);
+  }
+  if (dynamicPerms.includes(permission)) return true;
+  return isRole(roleId) && ROLE_PERMISSIONS[roleId].includes(permission);
 }
 
 /** The permission needed to view a route, or null if the route isn't gated. */

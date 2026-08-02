@@ -1,6 +1,13 @@
 import type { OfferListResponse, OfferRecord } from "@mobile/api/catalogTypes";
+import { getMobileEnv } from "@mobile/config/env";
+import { formatCatalogCashback } from "@mobile/api/offerCashbackFormat";
 import { resolvePublicOfferLogo } from "@mobile/api/offerLogo";
-import { resolveRemoteImageUri } from "@mobile/api/mediaUrl";
+import { resolveOfferMediaUrl } from "@mobile/api/mediaUrl";
+import { BRAND_LOGO_IMAGE_WIDTH } from "@mobile/api/optimizedImageUrl";
+import {
+  resolveExpireInDays,
+  resolveOfferDisplayCategory,
+} from "@mobile/api/offerDisplayCategory";
 
 // View-model the brand cards consume — the same field shape as the
 // webFavoriteBrandsPage.recentBrands fixture rows, plus the live-only extras
@@ -12,6 +19,8 @@ export type CatalogBrand = {
   cashback: string;
   href: string;
   showGrabCoupon: boolean;
+  /** #724-adjacent — "Expire in {n} days" tag; null when the admin toggle is off. */
+  expireInDays: number | null;
   logo?: string;
   tint: string;
   countries?: string;
@@ -37,16 +46,11 @@ export function deriveCatalogTint(name: string): string {
   return CATALOG_TINT_PALETTE[hash % CATALOG_TINT_PALETTE.length];
 }
 
-function formatCashback(commission: OfferRecord["commission_store"]): string {
-  const value = typeof commission === "number" ? String(commission) : commission?.trim();
-  if (!value) {
-    return "0%";
-  }
-  return value.endsWith("%") ? value : `${value}%`;
-}
-
-function resolveLogo(offer: OfferRecord): string | undefined {
-  return resolveRemoteImageUri(resolvePublicOfferLogo(offer));
+function resolveLogo(offer: OfferRecord, apiBaseUrl?: string): string | undefined {
+  const baseUrl = apiBaseUrl ?? getMobileEnv().apiUrl;
+  return resolveOfferMediaUrl(resolvePublicOfferLogo(offer), baseUrl, {
+    width: BRAND_LOGO_IMAGE_WIDTH,
+  });
 }
 
 export function isCustomerVisibleOffer({
@@ -79,10 +83,15 @@ export function mapOffersToCatalogBrands(response: OfferListResponse): CatalogBr
       {
         id: offer._id,
         name,
-        category: offer.categories?.trim() || "Others",
-        cashback: formatCashback(offer.commission_store),
+        category: resolveOfferDisplayCategory(offer, "Others"),
+        cashback: formatCatalogCashback(offer),
         href: `/shop/${offer._id}`,
-        showGrabCoupon: Boolean(offer.extra_store),
+        // #724-adjacent bug: the Grab Coupon pill must come from the admin
+        // "Grab Coupon" toggle (offer_display_tags.grab_coupon_tag), NOT from
+        // extra_store — extra_store is the Top Brands flag, so a Top Brand with
+        // the coupon toggle OFF was falsely showing "Grab Coupon".
+        showGrabCoupon: offer.offer_display_tags?.grab_coupon_tag === true,
+        expireInDays: resolveExpireInDays(offer),
         logo: resolveLogo(offer),
         tint: deriveCatalogTint(name),
         countries: offer.countries?.trim() || undefined,

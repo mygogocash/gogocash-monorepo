@@ -1,4 +1,4 @@
-import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import {
   CreateGoogleDriveDto,
   FileGoogleDriveDto,
@@ -9,6 +9,7 @@ import { readMulterUploadBuffer } from 'src/common/multer-upload-buffer';
 import { Readable } from 'stream';
 @Injectable()
 export class GoogleDriveService {
+  private readonly logger = new Logger(GoogleDriveService.name);
   private driveClient;
   private folderId = '1IEy_ICq0l2oxYHyS-E2jSxUVJOK79zH1'; // Replace with your folder ID
 
@@ -36,8 +37,12 @@ export class GoogleDriveService {
       'GOOGLE_REFRESH_TOKEN',
     ].filter((key) => !process.env[key]?.trim());
     if (missing.length === 0) return;
+    // Preserve the missing-credential detail server-side; clients get generic copy.
+    this.logger.error(
+      `Google Drive image uploads are not configured (missing: ${missing.join(', ')}).`,
+    );
     throw new HttpException(
-      `Google Drive is not configured (missing: ${missing.join(', ')}). Brand/category/quest image uploads require GOOGLE_* credentials in the API environment.`,
+      'Image uploads are temporarily unavailable. Please try again later or contact an administrator.',
       HttpStatus.SERVICE_UNAVAILABLE,
     );
   }
@@ -86,7 +91,7 @@ export class GoogleDriveService {
       const publicUrl = `https://drive.google.com/uc?export=view&id=${fileId}`;
       return { ...response.data, publicUrl };
     } catch (error) {
-      console.error('Error uploading file to Google Drive:', error);
+      this.logger.error('Error uploading file to Google Drive:', error);
       throw error;
     }
   }
@@ -96,9 +101,9 @@ export class GoogleDriveService {
       await this.driveClient.files.delete({
         fileId,
       });
-      console.log(`File with ID: ${fileId} deleted successfully.`);
+      this.logger.log(`File with ID: ${fileId} deleted successfully.`);
     } catch (error) {
-      console.error('Error deleting file from Google Drive:', error);
+      this.logger.error('Error deleting file from Google Drive:', error);
       return error;
     }
   }
@@ -110,7 +115,9 @@ export class GoogleDriveService {
     );
   }
   create(createGoogleDriveDto: CreateGoogleDriveDto) {
-    console.log(createGoogleDriveDto);
+    this.logger.debug(
+      `createGoogleDriveDto: ${JSON.stringify(createGoogleDriveDto)}`,
+    );
     return 'This action adds a new googleDrive';
   }
 
@@ -123,7 +130,9 @@ export class GoogleDriveService {
   }
 
   update(id: number, updateGoogleDriveDto: UpdateGoogleDriveDto) {
-    console.log(updateGoogleDriveDto);
+    this.logger.debug(
+      `updateGoogleDriveDto: ${JSON.stringify(updateGoogleDriveDto)}`,
+    );
     return `This action updates a #${id} googleDrive`;
   }
 

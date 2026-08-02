@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   type BannerHomeDocument,
@@ -37,6 +37,30 @@ describe("mapBackendHomeBanners", () => {
       { id: "home-banner-3", href: "/shop/3", placement: "main", imageUri: "https://cdn/b3.png" },
       { id: "home-banner-4", href: "/shop/4", placement: "side", imageUri: "https://cdn/b4.png" },
       { id: "home-banner-5", href: "/shop/5", placement: "side", imageUri: "https://cdn/b5.png" },
+    ]);
+  });
+
+  it("given staging media slots > then main/side banners keep raw media URLs", () => {
+    const doc: BannerHomeDocument = {
+      image_1: "https://media-staging.gogocash.co/banner-home/main.png",
+      image_4: "https://media-staging.gogocash.co/banner-home/side.png",
+      link_1: "/shop/1",
+      link_4: "/shop/4",
+    };
+
+    expect(mapBackendHomeBanners(doc)).toEqual([
+      {
+        id: "home-banner-1",
+        href: "/shop/1",
+        placement: "main",
+        imageUri: "https://media-staging.gogocash.co/banner-home/main.png",
+      },
+      {
+        id: "home-banner-4",
+        href: "/shop/4",
+        placement: "side",
+        imageUri: "https://media-staging.gogocash.co/banner-home/side.png",
+      },
     ]);
   });
 
@@ -80,7 +104,7 @@ describe("mapBackendHomeBanners", () => {
         href: "/quest",
         placement: "main",
         imageUri:
-          "https://drive.google.com/uc?export=view&id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh",
+          "https://drive.google.com/thumbnail?id=1wqlSrCi2LQ2Q6NohLnWbtpvbvO17_yKh&sz=w1600",
       },
     ]);
   });
@@ -216,5 +240,58 @@ describe("resolveHomeHeroBanners", () => {
     };
 
     expect(resolveHomeHeroBanners("backend", doc, FIXTURE_BANNERS)).toEqual([]);
+  });
+});
+
+/**
+ * Home banners came out of resolveRemoteImageUri with a hardcoded `undefined`
+ * API base and an `?? String(slot.image)` fallback. Two consequences:
+ *   - a server-relative `image_N` never got a host, so it was unfetchable natively;
+ *   - a ref the resolver deliberately REJECTS (local-media, which the customer app
+ *     cannot stream — it needs AuthAdminGuard) was handed to <Image> verbatim,
+ *     guaranteeing a broken tile. Backend banners carry no bundled `asset`, and
+ *     resolveHeroBannerImageSource prefers imageUri over asset, so the raw string
+ *     also suppressed any fallback the screen might otherwise have used.
+ */
+describe("mapBackendHomeBanners > image ref resolution", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("given a server-relative image ref > then resolves it against the API host", () => {
+    vi.stubEnv("EXPO_PUBLIC_API_URL", "https://api.dev.gogocash.co");
+
+    const doc: BannerHomeDocument = {
+      image_1: "/media/banner-home/hero.png",
+      link_1: "/shop/1",
+    };
+
+    expect(mapBackendHomeBanners(doc)[0]?.imageUri).toBe(
+      "https://api.dev.gogocash.co/media/banner-home/hero.png",
+    );
+  });
+
+  it("given an unresolvable image ref > then drops the slot instead of emitting a broken uri", () => {
+    const doc: BannerHomeDocument = {
+      image_1: "local-media:banner-abc123",
+      link_1: "/shop/1",
+      image_2: "https://cdn/b2.png",
+      link_2: "/shop/2",
+    };
+
+    expect(mapBackendHomeBanners(doc)).toEqual([
+      { id: "home-banner-2", href: "/shop/2", placement: "main", imageUri: "https://cdn/b2.png" },
+    ]);
+  });
+
+  it("given a bare Drive id image ref > then routes it to the thumbnail endpoint at hero width", () => {
+    const doc: BannerHomeDocument = {
+      image_1: "12EGxE4BoGdsrwzToHf4LyCDO91ORqhyc",
+      link_1: "/shop/1",
+    };
+
+    expect(mapBackendHomeBanners(doc)[0]?.imageUri).toBe(
+      "https://drive.google.com/thumbnail?id=12EGxE4BoGdsrwzToHf4LyCDO91ORqhyc&sz=w1600",
+    );
   });
 });

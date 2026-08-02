@@ -18,41 +18,110 @@ function normalizeSource(source: string) {
 
 // Desktop quest layout parity (regression guard).
 //
-// On desktop the Tasks / How-to-win tabs render a TWO-COLUMN flex row: the active
-// content column beside the leaderboard column. react-native-web gives a plain View
-// `flex-shrink: 0` (RN semantics, unlike the web default of 1). So a row sibling that
-// declares `width: "100%"` (leaderboardPanel) will NOT shrink, and a neighboring
-// `flex: 1` child collapses to width 0 — which made "Let's Got the Tasks Done!" wrap
-// one glyph per line (height ~672px, width 0).
-//
-// The fix: wrap BOTH row children in the symmetric `questColumn` (flex: 1, minWidth: 0)
-// so the row splits evenly and `width: "100%"` resolves against a real column width.
-// These assertions pin that structure so the collapse cannot silently return.
+// Prod reference: homepage gutters + top gap; full-width hero; then equal
+// columns with a 96px gap — sub banner + tasks | tips + leaderboard.
 describe("Quest desktop two-column layout parity", () => {
   const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+  const shellFile = readMobileFile("src/components/AccountPageShell.tsx");
+  const designFile = readMobileFile("src/design/webDesignParity.ts");
   const normalized = normalizeSource(questScreen);
 
-  it("desktop quest row > given the active content column > then it is wrapped in the symmetric questColumn", () => {
+  it("desktop quest shell > given homepage gutters > then Quest aligns to the navbar/home frame", () => {
+    expect(shellFile).toContain('activeRouteId === "quest"');
+    expect(shellFile).toContain("alignToHomepageShell");
+    expect(shellFile).toContain("desktopHomeTopGap");
+    expect(shellFile).toContain("desktopHomeStackGap");
+    expect(questScreen).toContain("getAccountShellFrameMetrics");
+    expect(questScreen).toContain("alignToNavbarShell: isDesktop");
+  });
+
+  it("desktop quest > given prod content order > then hero is full-width and columns are sub+tasks | tips+leaderboard", () => {
+    expect(normalized).toContain("source={questMedia.hero}");
     expect(normalized).toContain(
-      '<View style={styles.questColumn}> <QuestTaskPanel />'
+      "{isDesktop ? ( // 2. Equal columns @ 96px gap: sub banner + tasks | tips + leaderboard. <View style={[styles.questGrid, styles.questGridDesktop]}>",
+    );
+    expect(normalized).toContain(
+      '<View style={[styles.questColumn, styles.questColumnPrimary]}> <Image alt={tc("GoGoQuest how to earn illustration")}',
+    );
+    expect(normalized).toContain("<QuestTaskPanel /> </View>");
+    expect(normalized).toContain(
+      "<QuestLeaderboardPanel liveRefreshActive={liveRefreshActive} mediaColumnWidth={columnWidth} promoSource={questMedia.promo} scrollable />",
+    );
+    expect(questScreen).toContain("resolveQuestMediaSources");
+    expect(questScreen).toContain("HOME_TOP_BRANDS_HREF");
+    expect(questScreen).not.toContain("hidePromo");
+  });
+
+  it("quest desktop columns > given equal width split > then gap is 96px and columns can shrink (minWidth:0)", () => {
+    expect(questScreen).toContain("QUEST_DESKTOP_COLUMN_GAP = 96");
+    expect(questScreen).toContain("QUEST_DESKTOP_PRIMARY_FLEX = 1");
+    expect(questScreen).toContain("QUEST_DESKTOP_RAIL_FLEX = 1");
+    const gridDesktop = questScreen.match(/questGridDesktop:\s*\{([^}]*)\}/);
+    expect(gridDesktop?.[1] ?? "").toContain("gap: QUEST_DESKTOP_COLUMN_GAP");
+    const column = questScreen.match(/questColumn:\s*\{([^}]*)\}/);
+    expect(column?.[1] ?? "").toContain("minWidth: 0");
+  });
+
+  it("desktop quest > given two-column layout > then the How to score / Task / Leaderboard tab strip is not rendered", () => {
+    expect(normalized).toContain(
+      "{isDesktop ? null : ( <View style={styles.tabStrip}>",
     );
   });
 
-  it("desktop quest row > given the leaderboard sibling > then it is wrapped in questColumn (not a bare flex-shrink:0 panel)", () => {
-    // This is the exact regression: the desktop leaderboard sibling must be wrapped so
-    // it cannot starve the flex:1 content column to width 0.
+  it("mobile quest tabs > given the mock layout > then How to score is sub-only and Task owns the list", () => {
+    // Mobile how-to tab ends at the sub banner (no nested task panel).
     expect(normalized).toContain(
-      '<View style={styles.questColumn}> <QuestLeaderboardPanel mediaColumnWidth={mediaColumnWidth} />'
+      '{activeTab === "how-to-win" ? ( <View style={styles.questColumn}> <Image alt={tc("GoGoQuest how to earn illustration")} resizeMode="cover" source={questMedia.howToEarn} style={[styles.howToEarnImage, { height: howToEarnHeight }]} /> </View> ) : null}',
     );
+    expect(normalized).toContain(
+      '{activeTab === "tasks" ? ( <View style={styles.questColumn}> <QuestTaskPanel />',
+    );
+    expect(normalized).toContain(
+      '{activeTab === "leaderboard" ? ( <QuestLeaderboardPanel liveRefreshActive={liveRefreshActive} mediaColumnWidth={contentWidth} promoSource={questMedia.promo} scrollable />',
+    );
+    expect(designFile).toContain('label: "How to score!"');
+    expect(designFile).toContain('label: "Task"');
   });
 
-  it("questColumn style > given a desktop split column > then it can both grow and shrink (flex:1 + minWidth:0)", () => {
-    const block = questScreen.match(/questColumn:\s*\{([^}]*)\}/);
-    expect(block, "questColumn style block should exist").not.toBeNull();
-    const body = block?.[1] ?? "";
-    expect(body).toContain("flex: 1");
-    // minWidth: 0 lets the column shrink below its intrinsic content width instead of
-    // forcing the sibling to collapse.
-    expect(body).toContain("minWidth: 0");
+  it("desktop leaderboard > given many participants > then trophies stop after top 5 and the fixture lists ~20 ranks", () => {
+    expect(normalized).toContain("QUEST_TROPHY_REWARD_TOP_N");
+    expect(normalized).toContain("rankListScroll");
+    expect(normalized).toContain("QUEST_LEADERBOARD_SCROLL_VISIBLE_ROWS = 10");
+    expect(questScreen).not.toContain("quest-rank/rank6_10.png");
+    expect(questScreen).not.toContain("questRank6to10");
+    const rowCount = (designFile.match(/rank:\s*\d+/g) ?? []).length;
+    expect(rowCount).toBeGreaterThanOrEqual(20);
+  });
+
+  it("quest task list > given leaderboard rank-row size parity > then logo and type match rank rows", () => {
+    const title = questScreen.match(/taskTitle:\s*\{([^}]*)\}/)?.[1] ?? "";
+    const row = questScreen.match(/taskRow:\s*\{([^}]*)\}/)?.[1] ?? "";
+    const logo = questScreen.match(/taskLogo:\s*\{([^}]*)\}/)?.[1] ?? "";
+    const name = questScreen.match(/taskName:\s*\{([^}]*)\}/)?.[1] ?? "";
+    const pill = questScreen.match(/taskPointsPill:\s*\{([^}]*)\}/)?.[1] ?? "";
+    const points =
+      questScreen.match(/taskPointsText:\s*\{([^}]*)\}/)?.[1] ?? "";
+    const rankRow = questScreen.match(/rankRow:\s*\{([^}]*)\}/)?.[1] ?? "";
+    const rankAvatar =
+      questScreen.match(/rankAvatarImage:\s*\{([^}]*)\}/)?.[1] ?? "";
+    const rankName = questScreen.match(/rankName:\s*\{([^}]*)\}/)?.[1] ?? "";
+
+    expect(title).toContain("fontSize: 18");
+    expect(row).toContain("minHeight: 72");
+    expect(rankRow).toContain("minHeight: 72");
+    expect(logo).toMatch(/height:\s*46/);
+    expect(logo).toMatch(/width:\s*46/);
+    expect(rankAvatar).toMatch(/height:\s*46/);
+    expect(name).toContain("fontSize: 18");
+    expect(rankName).toContain("fontSize: 18");
+    expect(points).toContain("fontSize: 18");
+    expect(pill).toContain("minHeight: 32");
+    expect(pill).toContain("borderWidth: 1");
+    expect(pill).toContain("primarySoft");
+    expect(normalized).toContain("const label = points.trim();");
+    expect(normalized).not.toContain(
+      'const label = points.replace(/\\s*Points\\b/i, "").trim();',
+    );
+    expect(normalized).toContain("accessibilityLabel={points}");
   });
 });

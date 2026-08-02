@@ -55,23 +55,30 @@ describe("Remaining customer route parity", () => {
     const ratingRoute = readMobileFile("app/profile/my-rating.tsx");
 
     expect(ratingRoute).toContain("Redirect");
-    expect(ratingRoute).toContain('href="/credit-score"');
+    // Flag-aware alias: -> /credit-score when enabled, -> /profile when hidden.
+    expect(ratingRoute).toContain("isCreditScoreEnabled");
+    expect(ratingRoute).toContain("/credit-score");
+    expect(ratingRoute).toContain("/profile");
     expect(ratingRoute).not.toContain("CustomerProfileDetailScreen");
   });
 
   it("auth callback > given a Firebase callback > then Expo exchanges or persists the handoff and redirects safely", () => {
-    const callbackScreen = readMobileFile("src/screens/CustomerAuthCallbackScreen.tsx");
+    const callbackScreen = readMobileFile(
+      "src/screens/CustomerAuthCallbackScreen.tsx",
+    );
 
     expect(callbackScreen).toContain("useLocalSearchParams");
-    expect(callbackScreen).toContain("persistMobileSession");
+    expect(callbackScreen).toContain("persistMobileSessionIfEmpty");
     expect(callbackScreen).toContain("sanitizeCallbackPath");
     expect(callbackScreen).toContain("exchangeMobileAuthCode");
     expect(callbackScreen).toContain("createDevRawTokenSession");
     expect(callbackScreen).toContain("access_token");
     expect(callbackScreen).toContain('provider: "firebase"');
     expect(callbackScreen).toContain('auth_flow: "telegram"');
-    expect(callbackScreen).toContain("router.replace(callbackUrl");
-    expect(callbackScreen).not.toContain("GoGoCash is completing the secure session handoff.");
+    expect(callbackScreen).toContain("router.replace(destination");
+    expect(callbackScreen).not.toContain(
+      "GoGoCash is completing the secure session handoff.",
+    );
   });
 
   it("protected route gating > given native route protection > then Expo gates via Stack.Protected and a synchronous session read", () => {
@@ -84,7 +91,9 @@ describe("Remaining customer route parity", () => {
     expect(rootLayout).toContain("Stack.Protected");
     expect(rootLayout).toContain("guard={isAuthed}");
 
-    const protectedListMatch = rootLayout.match(/PROTECTED_SCREEN_NAMES = \[([\s\S]*?)\] as const;/);
+    const protectedListMatch = rootLayout.match(
+      /PROTECTED_SCREEN_NAMES = \[([\s\S]*?)\] as const;/,
+    );
     expect(protectedListMatch?.[1] ?? "").not.toContain('"wallet"');
 
     // Wallet and profile self-guard with `<Redirect>` so unauthenticated taps reach
@@ -100,21 +109,39 @@ describe("Remaining customer route parity", () => {
     expect(tabsLayout).toContain('name="profile"');
     expect(profileRoute).toContain("buildProtectedLoginRedirect");
     expect(profileRoute).toContain("router.replace");
-    expect(profileRoute).toContain("if (!ready || !isAuthed)");
+    // Profile splits the hydrate window (!ready -> neutral loading) from logged-out
+    // (ready && !isAuthed -> "Sign in required") so an authed user never sees a Sign-in
+    // flash on cold start. The combined `!ready || !isAuthed` guard is the regression.
+    expect(profileRoute).toContain("if (!ready)");
+    expect(profileRoute).toContain("if (!isAuthed)");
+    expect(profileRoute).toContain('variant="loading"');
+    expect(profileRoute).not.toContain("if (!ready || !isAuthed)");
+    // Wallet mirrors the loading treatment instead of a blank screen while hydrating.
     expect(walletRoute).toContain("if (!ready)");
+    expect(walletRoute).toContain('variant="loading"');
 
-    const bottomNav = readMobileFile("src/components/CustomerMobileBottomNav.tsx");
-    expect(bottomNav).toContain("protectedBottomNavHrefs");
-    expect(bottomNav).toContain("buildProtectedLoginRedirect");
+    const bottomNav = readMobileFile(
+      "src/components/CustomerMobileBottomNav.tsx",
+    );
+    expect(bottomNav).toContain("queueProtectedBottomNavWhileSessionHydrates");
     expect(bottomNav).toContain("handleBottomNavPress");
+    // Native session hydrate is async (`ready: false`). Swallowing the press leaves Wallet/Profile
+    // dead until the next tap — push the protected href so the route self-guard can run.
+    expect(bottomNav).not.toMatch(/if\s*\(\s*!ready\s*\)\s*\{\s*return;\s*\}/);
 
-    // Home uses its own bottom nav chrome; it must intercept wallet/profile the same way
-    // as AccountPageShell — `<Link href="/profile">` mounts the tab and leaves a blank scene.
-    const homeBottomNav = readMobileFile("src/screens/home/CustomerMobileBottomNav.tsx");
-    expect(homeBottomNav).toContain("protectedBottomNavHrefs");
-    expect(homeBottomNav).toContain("buildProtectedLoginRedirect");
-    expect(homeBottomNav).toContain("handleBottomNavPress");
-    expect(homeBottomNav).not.toMatch(/<Link[^>]+href=\{item\.href/);
+    // Home re-exports the shared bottom nav — no second implementation to drift (#1148).
+    const homeBottomNav = readMobileFile(
+      "src/screens/home/CustomerMobileBottomNav.tsx",
+    );
+    expect(homeBottomNav).toContain(
+      'from "@mobile/components/CustomerMobileBottomNav"',
+    );
+    expect(homeBottomNav).not.toContain(
+      "queueProtectedBottomNavWhileSessionHydrates",
+    );
+    // Profile tab must not paint a blank scene while the login redirect settles.
+    expect(profileRoute).toContain('variant="unauthenticated"');
+    expect(profileRoute).toContain("Sign in required");
 
     // The guard signal is synchronous-correct on web (localStorage) and async on native.
     expect(guardSession).toContain("createAvailableSessionStore");
@@ -130,7 +157,9 @@ describe("Remaining customer route parity", () => {
   });
 
   it("auth callback loading > given Firebase session handoff states > then Expo uses the shared Next typography tokens", () => {
-    const callbackScreen = readMobileFile("src/screens/CustomerAuthCallbackScreen.tsx");
+    const callbackScreen = readMobileFile(
+      "src/screens/CustomerAuthCallbackScreen.tsx",
+    );
     const stateFile = readMobileFile("src/components/CustomerRouteState.tsx");
 
     expect(callbackScreen).toContain("CustomerRouteState");
@@ -146,7 +175,9 @@ describe("Remaining customer route parity", () => {
   });
 
   it("mycashback sign-in > given the Next desktop reference > then Expo renders the method/verify/success linking flow", () => {
-    const signInScreen = readMobileFile("src/screens/CustomerMyCashbackSignInScreen.tsx");
+    const signInScreen = readMobileFile(
+      "src/screens/CustomerMyCashbackSignInScreen.tsx",
+    );
 
     expect(signInScreen).toContain("Select Your Preferred Link");
     expect(signInScreen).toContain("LinkOtpBoxes");
@@ -156,7 +187,9 @@ describe("Remaining customer route parity", () => {
   });
 
   it("age verification > given the PDPA Next flow > then Expo validates over-20 birth dates", () => {
-    const ageScreen = readMobileFile("src/screens/CustomerAgeVerificationScreen.tsx");
+    const ageScreen = readMobileFile(
+      "src/screens/CustomerAgeVerificationScreen.tsx",
+    );
 
     expect(ageScreen).toContain("pdpaAgeVerifyTitle");
     expect(ageScreen).toContain("pdpaAgeVerifyBody");
@@ -169,7 +202,9 @@ describe("Remaining customer route parity", () => {
   });
 
   it("withdraw method add/edit > given desktop > then Expo renders the AccountPageShell sub-page + wires ?id= edit prefill", () => {
-    const moneyAction = readMobileFile("src/screens/CustomerMoneyActionScreen.tsx");
+    const moneyAction = readMobileFile(
+      "src/screens/CustomerMoneyActionScreen.tsx",
+    );
     // Desktop-only: the Add/Edit form renders inside the profile shell (rail), like the list + withdraw.
     expect(moneyAction).toContain('mode === "methodCreate" && isDesktop');
     expect(moneyAction).toContain("showProfileRail");
@@ -179,9 +214,13 @@ describe("Remaining customer route parity", () => {
   });
 
   it("subscription routes > given Stripe is disabled locally > then Expo shows the real disabled billing contract", () => {
-    const subscriptionScreen = readMobileFile("src/screens/CustomerSubscriptionScreen.tsx");
+    const subscriptionScreen = readMobileFile(
+      "src/screens/CustomerSubscriptionScreen.tsx",
+    );
 
-    expect(subscriptionScreen).toContain("Stripe checkout is not enabled in this environment.");
+    expect(subscriptionScreen).toContain(
+      "Stripe checkout is not enabled in this environment.",
+    );
     expect(subscriptionScreen).toContain("GoGoPass Annual");
     expect(subscriptionScreen).toContain("49 THB");
     expect(subscriptionScreen).toContain("490 THB");
@@ -191,7 +230,9 @@ describe("Remaining customer route parity", () => {
   });
 
   it("membership landing > given the Next savings + social-proof sections > then Expo renders the proof card and stat row", () => {
-    const membershipScreen = readMobileFile("src/screens/CustomerMembershipScreen.tsx");
+    const membershipScreen = readMobileFile(
+      "src/screens/CustomerMembershipScreen.tsx",
+    );
     const parityFixture = readMobileFile("src/design/webDesignParity.ts");
 
     expect(parityFixture).toContain("webMembershipLanding");
@@ -206,22 +247,32 @@ describe("Remaining customer route parity", () => {
     expect(membershipScreen).toContain("webMembershipLanding");
     expect(membershipScreen).toContain("styles.savingsSection");
     expect(membershipScreen).toContain("styles.socialSection");
-    expect(membershipScreen).toContain("webMembershipLanding.savings.youSaveValue");
-    expect(membershipScreen).toContain("webMembershipLanding.socialProof.stats.map");
+    expect(membershipScreen).toContain(
+      "webMembershipLanding.savings.youSaveValue",
+    );
+    expect(membershipScreen).toContain(
+      "webMembershipLanding.socialProof.stats.map",
+    );
   });
 
   it("profile detail routes > given offer and phone flows > then Expo keeps the Next data and OTP contracts visible", () => {
-    const offerScreen = readMobileFile("src/screens/CustomerProfileOffersScreen.tsx");
-    const phoneScreen = readMobileFile("src/screens/CustomerProfilePhoneScreen.tsx");
+    const offerScreen = readMobileFile(
+      "src/screens/CustomerProfileOffersScreen.tsx",
+    );
+    const phoneScreen = readMobileFile(
+      "src/screens/CustomerProfilePhoneScreen.tsx",
+    );
 
     expect(offerScreen).toContain("offer_id");
     expect(offerScreen).toContain("deeplink");
     expect(offerScreen).toContain("createdAt");
     expect(offerScreen).toContain("copyToClipboard");
 
-    expect(phoneScreen).toContain("Change Your Phone Number");
+    expect(phoneScreen).toContain("Link Your Phone Number");
     expect(phoneScreen).toContain("Verification Code");
     expect(phoneScreen).toContain("Invalid phone number");
+    expect(phoneScreen).toContain("sendPhoneOtpWithRecaptcha(phoneE164)");
+    expect(phoneScreen).toContain("linkVerifiedPhone");
     expect(phoneScreen).toContain("/profile/cf-phone");
     expect(phoneScreen).toContain("#00B14F");
   });

@@ -12,6 +12,47 @@ The single source of truth for design tokens is **`src/app/globals.css`** (Tailw
 - **Font:** `Outfit` (`--font-outfit`), applied to `<body>` via `font-outfit`. Body default: `font-normal … bg-gray-50`.
 - **Dark mode:** class-based. A `.dark` class on `<html>` toggles it (`@custom-variant dark (&:where(.dark, .dark *))`). **Always pair light + dark utilities** (e.g. `text-gray-800 dark:text-white/90`). Theme state lives in `src/context/ThemeContext.tsx`; toggles in `src/components/common/ThemeToggleButton.tsx`.
 
+#### The pairing rule is enforced, not just advised
+
+`npm run lint:dark-pairs` (in `lint` and `lint:ci`, so Depot CI runs it) fails the
+build on a light surface with no `dark:` twin. It was added after four dashboard
+cards shipped white-on-dark: `DashboardActionCenter.tsx` and
+`DashboardInsightDetails.tsx` contained **zero** `dark:` tokens, and nothing in
+`lint`, `typecheck`, or `test` noticed.
+
+- Rule lives in `scripts/dark-pairing.mjs`, shared by the CLI gate and the runtime
+  assertion in `DashboardAvailability.test.tsx`, so the two cannot drift.
+- Flags light **backgrounds** (`bg-white`, `bg-*-25…200`), dark **ink**
+  (`text-black`, `text-*-700…950`), and light **hairlines** (`border-*-50…200`,
+  `divide-*-25…200`) when the same string has no `dark:` token of the same
+  property family. Family-level, not shade-level — a dark twin may change shade.
+- **Resting state only.** `hover:` / `focus:` / `group-*` / `data-*` are out of
+  scope: the resting state carries the theme. `border-*-300` is excluded too — it
+  is the standard input border and reads acceptably in both themes.
+- Test files are skipped (they quote class names as assertion data).
+- Escape hatch: a `dark-ok:` comment on the line or within five lines above, **with
+  the reason**. Current uses are all the same shape — a white pip on a coloured
+  track (`Switch`, `Radio`, `Calendar`, `CommissionManagementClient`) or a white
+  plate behind a merchant logo (`PendingOfferReviewContent`). Deliberately not a
+  path allowlist: allowlisting a file blinds the gate to its next real bug.
+- Fixtures in `lint-fixtures/dark-mode/` pin both verdicts; `src/lib/darkModeContract.test.ts`
+  spawns the real script against them.
+
+It cannot see arbitrary values (`bg-[#fff]`), computed class names, or `.css`.
+
+#### Which dark treatment for a semantic colour
+
+Two conventions are live, and they are not interchangeable — pick by surface size:
+
+| Surface | Treatment | Reference |
+| --- | --- | --- |
+| Badge / pill | `dark:bg-error-500/15 dark:text-error-400` | `src/lib/adminPayoutStatus.ts` |
+| Bordered alert / tile | `dark:border-error-800 dark:bg-error-950/30 dark:text-error-200` | `src/lib/dashboardAlertSeverity.ts` |
+
+Keep such maps in `src/lib/` rather than inline in a component: a class map in a
+module is assertable by a plain string test, whereas one nested in a component is
+only reachable through a render.
+
 ### Breakpoints (custom — note the extras)
 
 | Token  | Width  | Notes                                                        |

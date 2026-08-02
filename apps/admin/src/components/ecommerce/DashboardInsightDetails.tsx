@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowRightIcon } from "@/icons";
@@ -7,252 +8,413 @@ import {
   DASHBOARD_INSIGHTS_QUERY_KEY,
   fetchDashboardInsights,
 } from "@/lib/query/dashboardQueries";
-import type { DashboardAlert, DashboardInsightRangeValue } from "@/types/api";
+import type { DashboardInsightRangeValue } from "@/types/api";
 import { insightRangeLabel } from "@/components/ecommerce/DashboardInsightRangeControl";
 import { DashboardQuestAnalyticsSection } from "@/components/ecommerce/DashboardQuestAnalyticsSection";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { formatDateTime } from "@/lib/dateFormat";
 
-type DashboardInsightDetailsProps = {
-  range?: DashboardInsightRangeValue;
-};
-
-function severityStyles(s: DashboardAlert["severity"]): string {
-  switch (s) {
-    case "high":
-      return "border-error-200 bg-error-50/90 dark:border-error-800 dark:bg-error-950/25";
-    case "medium":
-      return "border-warning-200 bg-warning-50/80 dark:border-warning-900/40 dark:bg-warning-950/20";
-    default:
-      return "border-gray-200 bg-gray-50/90 dark:border-gray-700 dark:bg-gray-800/40";
-  }
+function money(value: number, currency = "THB"): string {
+  return `${value.toLocaleString(undefined, { maximumFractionDigits: 2 })} ${currency}`;
 }
 
-export function DashboardInsightDetails({ range = "30d" }: DashboardInsightDetailsProps = {}) {
-  const { data, isLoading } = useQuery({
+function Panel({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="min-w-0 rounded-2xl border border-gray-200 bg-white p-5 sm:p-6 dark:border-gray-800 dark:bg-white/[0.03]">
+      <h3 className="text-lg font-semibold text-gray-900 dark:text-white/90">
+        {title}
+      </h3>
+      <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+        {description}
+      </p>
+      <div className="mt-4">{children}</div>
+    </section>
+  );
+}
+
+function Metric({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="rounded-xl bg-gray-50 p-3 dark:bg-white/[0.04]">
+      <dt className="text-xs font-medium text-gray-500 dark:text-gray-400">
+        {label}
+      </dt>
+      <dd className="mt-1 text-base font-semibold text-gray-900 tabular-nums dark:text-white">
+        {value}
+      </dd>
+    </div>
+  );
+}
+
+function EmptyUpgrade({ children }: { children: ReactNode }) {
+  return (
+    <p className="rounded-xl border border-gray-200 bg-gray-50 p-4 text-sm text-gray-600 dark:border-gray-800 dark:bg-white/[0.04] dark:text-gray-400">
+      {children}
+    </p>
+  );
+}
+
+function RankedList({
+  rows,
+}: {
+  rows: { key: string; label: string; value: string }[];
+}) {
+  if (rows.length === 0)
+    return <EmptyUpgrade>No rows in this window.</EmptyUpgrade>;
+  return (
+    <ol className="space-y-2">
+      {rows.map((row, index) => (
+        <li
+          key={row.key}
+          className="flex items-center justify-between gap-3 text-sm"
+        >
+          <span className="min-w-0 truncate text-gray-700 dark:text-gray-300">
+            <span className="mr-2 text-xs text-gray-400 dark:text-gray-500">
+              {index + 1}
+            </span>
+            {row.label}
+          </span>
+          <span className="shrink-0 font-semibold text-gray-900 tabular-nums dark:text-white">
+            {row.value}
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function DashboardInsightDetails({
+  range = "30d",
+}: {
+  range?: DashboardInsightRangeValue;
+} = {}) {
+  const { data, isLoading, isError, error } = useQuery({
     queryKey: [...DASHBOARD_INSIGHTS_QUERY_KEY, range],
     queryFn: () => fetchDashboardInsights(range),
     staleTime: 60_000,
   });
 
-  if (isLoading || !data) {
+  if (isLoading) {
     return (
-      <div className="min-w-0 w-full space-y-4">
-        <div className="h-40 animate-pulse rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]" />
-        <div className="h-48 animate-pulse rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]" />
+      <div className="grid gap-6 lg:grid-cols-2">
+        {[1, 2, 3, 4].map((key) => (
+          <div
+            key={key}
+            className="h-64 animate-pulse rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]"
+          />
+        ))}
       </div>
     );
   }
 
-  const byStatusEntries = Object.entries(data.conversionsByStatus).sort((a, b) => b[1] - a[1]);
-  const wm = data.withdrawMetrics;
+  if (isError || !data) {
+    return (
+      <p
+        role="alert"
+        className="border-error-200 bg-error-50 text-error-800 dark:border-error-800 dark:bg-error-950/30 dark:text-error-200 rounded-xl border px-4 py-3 text-sm"
+      >
+        {getApiErrorMessage(
+          error,
+          "Could not load dashboard insights. Refresh the page or check your connection.",
+        )}
+      </p>
+    );
+  }
+
+  const rangeText = insightRangeLabel(range);
+  const growth = data.growth;
+  const conversionHealth = data.conversionHealth;
+  const intent = data.intent;
+  const rewards = data.rewards;
+  const catalog = data.catalogHealth;
+  const queue = data.withdrawQueue;
+  const quality = data.dataQuality;
+  const statusRows = Object.entries(data.conversionsByStatus).sort(
+    (a, b) => b[1] - a[1],
+  );
 
   return (
-    <div className="min-w-0 w-full space-y-6">
-      {data.alerts.length > 0 ? (
-        <div className="min-w-0 rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03] sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">Alerts &amp; anomalies</h3>
-            <span className="text-xs text-gray-500 dark:text-gray-400">
-              {data.alerts.length} active
-            </span>
-          </div>
-          <ul className="mt-4 space-y-3">
-            {data.alerts.map((a) => (
-              <li key={a.id}>
-                <Link
-                  href={a.href}
-                  className={`flex flex-col gap-1 rounded-xl border p-4 transition-colors hover:opacity-95 sm:flex-row sm:items-start sm:justify-between ${severityStyles(a.severity)}`}
-                >
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-gray-900 dark:text-white">
-                      <span className="mr-2 uppercase text-[10px] tracking-wide text-gray-500 dark:text-gray-400">
-                        {a.severity}
-                      </span>
-                      {a.title}
-                    </p>
-                    <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">{a.body}</p>
-                  </div>
-                  <ArrowRightIcon className="mt-2 size-5 shrink-0 text-gray-400 sm:mt-0" />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-
-      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="min-w-0 rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03] sm:p-6">
-          <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">Conversion economics</h3>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            Status mix for conversions in the selected window ({insightRangeLabel(range)}).
-          </p>
-          <dl className="mt-4 space-y-3">
-            {byStatusEntries.map(([status, count]) => (
-              <div key={status} className="flex items-center justify-between gap-4 text-sm">
-                <dt className="capitalize text-gray-600 dark:text-gray-400">{status}</dt>
-                <dd className="font-semibold tabular-nums text-gray-900 dark:text-white">{count}</dd>
+    <div className="w-full min-w-0 space-y-6">
+      <div className="grid min-w-0 gap-6 lg:grid-cols-2">
+        <Panel
+          title="Growth & reach"
+          description={`${rangeText}; MyCashback remains a separate legacy audience.`}
+        >
+          {growth ? (
+            <>
+              <dl className="grid grid-cols-2 gap-3">
+                <Metric
+                  label="New GoGoCash users"
+                  value={growth.newGoGoCashUsers.toLocaleString()}
+                />
+                <Metric
+                  label="New legacy reach"
+                  value={
+                    growth.newMyCashbackReach == null
+                      ? "Unavailable"
+                      : growth.newMyCashbackReach.toLocaleString()
+                  }
+                />
+              </dl>
+              <div className="mt-5 grid gap-5 sm:grid-cols-2">
+                <div>
+                  <h4 className="mb-2 text-sm font-semibold text-gray-800 dark:text-white/90">
+                    Sign-in providers
+                  </h4>
+                  <RankedList
+                    rows={growth.providerMix.slice(0, 6).map((row) => ({
+                      key: row.provider,
+                      label: row.provider,
+                      value: row.users.toLocaleString(),
+                    }))}
+                  />
+                </div>
+                <div>
+                  <h4 className="mb-2 text-sm font-semibold text-gray-800 dark:text-white/90">
+                    Countries
+                  </h4>
+                  <RankedList
+                    rows={growth.countryMix.slice(0, 6).map((row) => ({
+                      key: row.country,
+                      label: row.country,
+                      value: row.users.toLocaleString(),
+                    }))}
+                  />
+                </div>
               </div>
-            ))}
+            </>
+          ) : (
+            <EmptyUpgrade>
+              Growth dimensions will appear after the API upgrade completes.
+            </EmptyUpgrade>
+          )}
+        </Panel>
+
+        <Panel
+          title="Commercial performance"
+          description="Counts span currencies; money includes financially eligible THB only."
+        >
+          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+            <Metric
+              label="Approval rate"
+              value={
+                conversionHealth?.approvedRatePct == null
+                  ? "Unavailable"
+                  : `${conversionHealth.approvedRatePct}%`
+              }
+            />
+            <Metric
+              label="Pending rate"
+              value={
+                conversionHealth?.pendingRatePct == null
+                  ? "Unavailable"
+                  : `${conversionHealth.pendingRatePct}%`
+              }
+            />
+            <Metric
+              label="Rejected rate"
+              value={
+                conversionHealth?.rejectedRatePct == null
+                  ? "Unavailable"
+                  : `${conversionHealth.rejectedRatePct}%`
+              }
+            />
           </dl>
+          <div className="mt-5 grid gap-5 sm:grid-cols-2">
+            <div>
+              <h4 className="mb-2 text-sm font-semibold text-gray-800 dark:text-white/90">
+                Conversion status
+              </h4>
+              <RankedList
+                rows={statusRows.map(([status, count]) => ({
+                  key: status,
+                  label: status,
+                  value: count.toLocaleString(),
+                }))}
+              />
+            </div>
+            <div>
+              <h4 className="mb-2 text-sm font-semibold text-gray-800 dark:text-white/90">
+                Currency mix
+              </h4>
+              {data.currencyBreakdown ? (
+                <RankedList
+                  rows={data.currencyBreakdown.map((row) => ({
+                    key: row.currency,
+                    label: row.currency,
+                    value: `${row.conversions.toLocaleString()} conv.`,
+                  }))}
+                />
+              ) : (
+                <EmptyUpgrade>Currency mix unavailable.</EmptyUpgrade>
+              )}
+            </div>
+          </div>
           <Link
             href="/conversion"
-            className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-brand-500 hover:text-brand-600 dark:text-brand-400"
+            className="text-brand-500 mt-4 inline-flex items-center gap-1 text-sm font-medium"
           >
-            Open conversions
-            <ArrowRightIcon className="size-4" />
+            Open conversions <ArrowRightIcon className="size-4" />
           </Link>
-        </div>
+        </Panel>
 
-        <div className="min-w-0 rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03] sm:p-6">
-          <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">Cash &amp; liquidity</h3>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Withdrawal queue health (all time).</p>
-          <dl className="mt-4 space-y-3 text-sm">
-            <div className="flex justify-between gap-4">
-              <dt className="text-gray-600 dark:text-gray-400">Approval rate</dt>
-              <dd className="font-semibold text-gray-900 dark:text-white">
-                {wm.approvalRatePct != null ? `${wm.approvalRatePct}%` : "—"}
-              </dd>
+        <Panel
+          title="Customer intent & rewards"
+          description="Clicks and favorites are directional demand signals, not an attributed conversion funnel."
+        >
+          {intent && rewards ? (
+            <>
+              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <Metric
+                  label="Deeplink clicks"
+                  value={intent.clicks.toLocaleString()}
+                />
+                <Metric
+                  label="Unique clickers"
+                  value={intent.uniqueClickers.toLocaleString()}
+                />
+                <Metric
+                  label="Points issued"
+                  value={rewards.pointsIssued.toLocaleString()}
+                />
+                <Metric
+                  label="Points revoked"
+                  value={
+                    rewards.pointsRevoked == null
+                      ? "Unavailable"
+                      : rewards.pointsRevoked.toLocaleString()
+                  }
+                />
+              </dl>
+              <div className="mt-5 grid gap-5 sm:grid-cols-2">
+                <div>
+                  <h4 className="mb-2 text-sm font-semibold text-gray-800 dark:text-white/90">
+                    Most clicked
+                  </h4>
+                  <RankedList
+                    rows={intent.topClickedOffers.slice(0, 6).map((row) => ({
+                      key: `${row.networkId}-${row.offerId}`,
+                      label: row.offerName,
+                      value: row.clicks.toLocaleString(),
+                    }))}
+                  />
+                </div>
+                <div>
+                  <h4 className="mb-2 text-sm font-semibold text-gray-800 dark:text-white/90">
+                    Most favorited
+                  </h4>
+                  <RankedList
+                    rows={intent.topFavoritedOffers.slice(0, 6).map((row) => ({
+                      key: row.offerId,
+                      label: row.offerName,
+                      value: row.favorites.toLocaleString(),
+                    }))}
+                  />
+                </div>
+              </div>
+            </>
+          ) : (
+            <EmptyUpgrade>
+              Intent and reward signals will appear after the API upgrade
+              completes.
+            </EmptyUpgrade>
+          )}
+        </Panel>
+
+        <Panel
+          title="Operational health"
+          description="Catalog readiness, withdrawal aging, and data-confidence checks."
+        >
+          {catalog && queue ? (
+            <>
+              <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <Metric
+                  label="Live offers"
+                  value={catalog.liveOffers.toLocaleString()}
+                />
+                <Metric
+                  label="Missing logos"
+                  value={catalog.missingLogo.toLocaleString()}
+                />
+                <Metric
+                  label="Missing banners"
+                  value={catalog.missingBanner.toLocaleString()}
+                />
+                <Metric
+                  label="Pending under 24h"
+                  value={queue.pendingAgeBuckets.under24h.toLocaleString()}
+                />
+                <Metric
+                  label="Pending 24–48h"
+                  value={queue.pendingAgeBuckets.from24To48h.toLocaleString()}
+                />
+                <Metric
+                  label="Pending over 48h"
+                  value={queue.pendingAgeBuckets.over48h.toLocaleString()}
+                />
+              </dl>
+              <p className="mt-4 text-sm text-gray-600 dark:text-gray-400">
+                Pending gross:{" "}
+                <strong>{money(queue.pendingGross, data.currency)}</strong>
+                {queue.oldestPendingAt
+                  ? ` · oldest ${formatDateTime(queue.oldestPendingAt, { seconds: false })}`
+                  : ""}
+              </p>
+            </>
+          ) : (
+            <EmptyUpgrade>
+              Operational health will appear after the API upgrade completes.
+            </EmptyUpgrade>
+          )}
+          {quality ? (
+            <div className="mt-4 rounded-xl border border-gray-200 p-4 dark:border-gray-800">
+              <p className="text-sm font-semibold text-gray-900 dark:text-white">
+                Data confidence: {quality.level}
+              </p>
+              {quality.notices.length > 0 ? (
+                <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-gray-600 dark:text-gray-400">
+                  {quality.notices.map((notice) => (
+                    <li key={notice}>{notice}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
+                  No quality caveats triggered for this window.
+                </p>
+              )}
             </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-gray-600 dark:text-gray-400">Rejected share (of decided)</dt>
-              <dd className="font-semibold text-gray-900 dark:text-white">
-                {wm.rejectedSharePct != null ? `${wm.rejectedSharePct}%` : "—"}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-gray-600 dark:text-gray-400">Pending over 48h</dt>
-              <dd className="font-semibold text-gray-900 dark:text-white">{wm.pendingOver48hCount}</dd>
-            </div>
-          </dl>
-          <Link
-            href="/withdraw"
-            className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-brand-500 hover:text-brand-600 dark:text-brand-400"
-          >
-            Open withdrawals
-            <ArrowRightIcon className="size-4" />
-          </Link>
-        </div>
+          ) : null}
+        </Panel>
       </div>
 
       <section className="min-w-0" aria-label="Quest analytics">
-        <h3 className="mb-4 text-xl font-semibold tracking-tight text-gray-900 dark:text-white sm:text-2xl">
-          Quest analytics
+        <h3 className="mb-4 text-xl font-semibold tracking-tight text-gray-900 sm:text-2xl dark:text-white">
+          Quest schedule
         </h3>
-        <DashboardQuestAnalyticsSection quests={data.quests} rangeLabel={insightRangeLabel(range)} />
+        <DashboardQuestAnalyticsSection
+          quests={data.quests}
+          rangeLabel={rangeText}
+          availability={data.availability.quests}
+        />
       </section>
 
-      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="min-w-0 rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03] sm:p-6">
-          <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">Affiliate networks</h3>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-            Conversions and GMV by network ({insightRangeLabel(range)}).
+      {!data.availability.commissionHealth.available ? (
+        <div className="rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-800 dark:bg-white/[0.03]">
+          <p className="text-sm font-semibold text-gray-900 dark:text-white/90">
+            Commission analytics unavailable
           </p>
-          <div className="mt-4 min-w-0 max-w-full overflow-x-auto">
-            <table className="w-full min-w-[320px] text-left text-sm">
-              <thead>
-                <tr className="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500 dark:border-gray-700 dark:text-gray-400">
-                  <th className="pb-2 pr-3 font-medium">Network</th>
-                  <th className="pb-2 pr-3 font-medium">Conv.</th>
-                  <th className="pb-2 pr-3 font-medium">GMV</th>
-                  <th className="pb-2 font-medium">Payout</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.networkBreakdown.map((row) => (
-                  <tr
-                    key={row.networkId}
-                    className="border-b border-gray-100 dark:border-gray-800/80"
-                  >
-                    <td className="py-2 pr-3 font-medium text-gray-900 dark:text-white">{row.networkName}</td>
-                    <td className="py-2 pr-3 tabular-nums text-gray-700 dark:text-gray-300">
-                      {row.conversions}
-                    </td>
-                    <td className="py-2 pr-3 tabular-nums text-gray-700 dark:text-gray-300">
-                      {row.gmv.toLocaleString()}
-                    </td>
-                    <td className="py-2 tabular-nums text-gray-700 dark:text-gray-300">
-                      {row.payout.toLocaleString()}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <Link
-            href="/brands?tab=commission"
-            className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-brand-500 hover:text-brand-600 dark:text-brand-400"
-          >
-            Commission management
-            <ArrowRightIcon className="size-4" />
-          </Link>
+          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+            {data.availability.commissionHealth.reason}
+          </p>
         </div>
-
-        <div className="min-w-0 rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03] sm:p-6">
-          <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">Commission &amp; cap hygiene</h3>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">Live brands catalog (non-disabled).</p>
-          <dl className="mt-4 space-y-3 text-sm">
-            <div className="flex justify-between gap-4">
-              <dt className="text-gray-600 dark:text-gray-400">Missing admin max cap</dt>
-              <dd className="font-semibold text-gray-900 dark:text-white">
-                {data.commissionHealth.missingAdminCap}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-gray-600 dark:text-gray-400">Missing partner max cap</dt>
-              <dd className="font-semibold text-gray-900 dark:text-white">
-                {data.commissionHealth.missingPartnerCap}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt className="text-gray-600 dark:text-gray-400">Admin cap &gt; partner cap</dt>
-              <dd className="font-semibold text-error-600 dark:text-error-400">
-                {data.commissionHealth.adminOverPartner}
-              </dd>
-            </div>
-          </dl>
-          <Link
-            href="/brands"
-            className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-brand-500 hover:text-brand-600 dark:text-brand-400"
-          >
-            Review brands
-            <ArrowRightIcon className="size-4" />
-          </Link>
-        </div>
-      </div>
-
-      <div className="min-w-0 rounded-2xl border border-gray-200 bg-white p-5 dark:border-gray-800 dark:bg-white/[0.03] sm:p-6">
-        <h3 className="text-lg font-semibold text-gray-800 dark:text-white/90">
-          Top merchants ({insightRangeLabel(range)})
-        </h3>
-        <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">By conversion count in the selected window.</p>
-        <div className="mt-4 min-w-0 max-w-full overflow-x-auto">
-          <table className="w-full min-w-[400px] text-left text-sm">
-            <thead>
-              <tr className="border-b border-gray-200 text-xs uppercase tracking-wide text-gray-500 dark:border-gray-700 dark:text-gray-400">
-                <th className="pb-2 pr-3 font-medium">Offer</th>
-                <th className="pb-2 pr-3 font-medium">Conv.</th>
-                <th className="pb-2 pr-3 font-medium">GMV</th>
-                <th className="pb-2 font-medium">Payout</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.topOffers.map((row) => (
-                <tr key={`${row.offerId}-${row.merchantId}`} className="border-b border-gray-100 dark:border-gray-800/80">
-                  <td className="max-w-[220px] truncate py-2 pr-3 font-medium text-gray-900 dark:text-white">
-                    {row.offerName}
-                  </td>
-                  <td className="py-2 pr-3 tabular-nums text-gray-700 dark:text-gray-300">{row.conversions}</td>
-                  <td className="py-2 pr-3 tabular-nums text-gray-700 dark:text-gray-300">
-                    {row.gmv.toLocaleString()} {row.currency}
-                  </td>
-                  <td className="py-2 tabular-nums text-gray-700 dark:text-gray-300">
-                    {row.payout.toLocaleString()} {row.currency}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      ) : null}
     </div>
   );
 }

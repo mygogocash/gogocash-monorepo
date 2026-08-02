@@ -282,6 +282,7 @@ export default function CommissionManagementClient({
                       : "bg-gray-300 dark:bg-gray-600"
                   }`}
                 >
+                  {/* dark-ok: toggle knob is a white pip on a coloured track. */}
                   <span
                     className={`absolute top-0.5 left-0.5 size-6 rounded-full bg-white shadow transition-transform ${
                       autoFindBestCashback ? "translate-x-5" : "translate-x-0"

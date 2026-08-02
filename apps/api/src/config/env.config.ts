@@ -1,26 +1,75 @@
+import { Logger } from '@nestjs/common';
 import { registerAs } from '@nestjs/config';
 
-export default registerAs('env', () => ({
-  PORT: process.env.PORT || 8080,
-  CROSSMINT_BASE_URL: process.env.CROSSMINT_AUTH_BASE,
-  CROSSMINT_PROJECT_ID: process.env.CROSSMINT_PROJECT_ID,
-  CROSSMINT_SECRET: process.env.CROSSMINT_SECRET,
-  MONGO_URI: process.env.MONGO_URI,
-  JWT_SECRET: process.env.JWT_SECRET,
-  JWT_ADMIN_SECRET: process.env.JWT_ADMIN_SECRET,
-  INVOLVE_SECRET: process.env.INVOLVE_SECRET,
-  /** Optimise Media affiliate network (loaded from Google Secret Manager in prod/staging). */
-  OPTIMISE_API_KEY: process.env.OPTIMISE_API_KEY,
-  OPTIMISE_CONTACT_ID: process.env.OPTIMISE_CONTACT_ID || '2442123',
-  OPTIMISE_AGENCY_ID: process.env.OPTIMISE_AGENCY_ID,
-  OPTIMISE_API_BASE:
-    process.env.OPTIMISE_API_BASE || 'https://api.optimisemedia.com',
-  // Email (Resend) — RESEND_API_KEY loaded from Google Secret Manager in
-  // prod/staging. MAIL_FROM must be an address on a Resend-verified domain.
-  RESEND_API_KEY: process.env.RESEND_API_KEY,
-  MAIL_FROM: process.env.MAIL_FROM || 'GoGoCash <noreply@gogocash.co>',
-  // Base URL of the admin app — used to build invite / password-reset links.
-  ADMIN_APP_URL:
-    process.env.ADMIN_APP_URL || 'https://admin-staging.gogocash.co',
-  WEB_URL: process.env.WEB_APP_URL,
-}));
+const logger = new Logger('EnvConfig');
+
+/** Ops mailbox that receives internal operations alerts. */
+const DEFAULT_OPS_ALERT_EMAIL = 'info@gogocash.co';
+
+function validateEnv(): void {
+  const missingInProd: string[] = [];
+  if (!process.env.MONGO_URI) missingInProd.push('MONGO_URI');
+  if (!process.env.JWT_SECRET) missingInProd.push('JWT_SECRET');
+
+  // Shape, not presence: the default below means this is never unset, so the
+  // only realistic failure is an override that is not an address (a bare mailbox
+  // name, or a comma-separated list Resend would reject as one `to`). Fan-out
+  // belongs in the mailbox, not in this app.
+  const opsAlertEmail = process.env.OPS_ALERT_EMAIL?.trim();
+  if (
+    opsAlertEmail !== undefined &&
+    !/^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/.test(opsAlertEmail)
+  ) {
+    missingInProd.push('OPS_ALERT_EMAIL (must be a single email address)');
+  }
+
+  if (process.env.NODE_ENV === 'production' && missingInProd.length > 0) {
+    logger.error(
+      `CRITICAL: Missing required production environment variables: ${missingInProd.join(', ')}`,
+    );
+  }
+}
+
+export default registerAs('env', () => {
+  validateEnv();
+
+  return {
+    PORT: process.env.PORT || 8080,
+    MONGO_URI: process.env.MONGO_URI,
+    JWT_SECRET: process.env.JWT_SECRET,
+    JWT_ADMIN_SECRET: process.env.JWT_ADMIN_SECRET,
+    INVOLVE_SECRET: process.env.INVOLVE_SECRET,
+    /** Optimise Media affiliate network (loaded from Google Secret Manager in prod/staging). */
+    OPTIMISE_API_KEY: process.env.OPTIMISE_API_KEY,
+    OPTIMISE_CONTACT_ID: process.env.OPTIMISE_CONTACT_ID || '2442123',
+    OPTIMISE_AGENCY_ID: process.env.OPTIMISE_AGENCY_ID,
+    OPTIMISE_API_BASE:
+      process.env.OPTIMISE_API_BASE ||
+      'https://public.api.optimisemedia.com/v1',
+    /**
+     * Accesstrade Global affiliate network.
+     */
+    ACCESSTRADE_USERNAME: process.env.ACCESSTRADE_USERNAME,
+    ACCESSTRADE_PASSWORD: process.env.ACCESSTRADE_PASSWORD,
+    ACCESSTRADE_SITE_ID: process.env.ACCESSTRADE_SITE_ID,
+    ACCESSTRADE_API_BASE:
+      process.env.ACCESSTRADE_API_BASE || 'https://gurkha.accesstrade.in.th',
+    // Email (Resend)
+    RESEND_API_KEY: process.env.RESEND_API_KEY,
+    MAIL_FROM: process.env.MAIL_FROM || 'GoGoCash <noreply@gogocash.co>',
+    // Recipient for internal operations alerts (new withdrawal requests, offers
+    // awaiting review). Single-valued on purpose: info@gogocash.co is a
+    // distribution mailbox, so adding recipients is a mailbox change, which keeps
+    // one ledger row and one idempotency key per occurrence.
+    OPS_ALERT_EMAIL: process.env.OPS_ALERT_EMAIL || DEFAULT_OPS_ALERT_EMAIL,
+    // Public https URL of the logo rendered in branded transactional emails.
+    // Must be reachable by recipients' mail clients; defaults to the R2 public
+    // bucket (R2_PUBLIC_BASE_URL) path where the logo is published.
+    EMAIL_LOGO_URL:
+      process.env.EMAIL_LOGO_URL ||
+      'https://media.gogocash.co/email/gogocash-logo.png',
+    LINE_CHANNEL_ID: process.env.LINE_CHANNEL_ID,
+    ADMIN_APP_URL: process.env.ADMIN_APP_URL || 'https://admin.gogocash.co',
+    WEB_URL: process.env.WEB_APP_URL,
+  };
+});

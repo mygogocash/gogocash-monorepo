@@ -4,6 +4,7 @@ import { AgentActivateCashbackDto } from './dto/agent-activate-cashback.dto';
 import { AgentMatchMerchantDto } from './dto/agent-match-merchant.dto';
 import { DetectionPlatform } from './dto/detection-request.dto';
 import { buildGototrackActivateAppDeepLink } from './gototrack-agent-deeplink';
+import { assertGototrackEnabled } from './gototrack-gate';
 import { GototrackService } from './gototrack.service';
 
 type LeanMerchant = {
@@ -25,6 +26,7 @@ export class GototrackAgentService {
   ) {}
 
   async searchMerchants(query?: string) {
+    assertGototrackEnabled();
     const merchants = (await this.gototrackService.searchMerchants(
       query,
     )) as LeanMerchant[];
@@ -92,18 +94,17 @@ export class GototrackAgentService {
     const activation = await this.gototrackService.activate(userId, {
       detectionEventId: request.detectionEventId,
       merchantId: request.merchantId,
-      offerId: request.offerId,
-      networkMerchantId: request.networkMerchantId,
       source: 'gototrack_agent',
     });
 
     await this.analytics.capture(
-      'gototrack_agent_activation_completed',
+      'gototrack_activation_completed',
       { platform: 'api', userId },
       {
         merchant_id: request.merchantId,
         activation_event_id: activation.activationEventId,
         conversation_id: request.conversationId,
+        source: 'gototrack_agent',
       },
     );
 
@@ -125,6 +126,7 @@ export class GototrackAgentService {
   }
 
   async getTimeline(userId: string) {
+    assertGototrackEnabled();
     const timeline = await this.gototrackService.getTimeline(userId);
 
     return {

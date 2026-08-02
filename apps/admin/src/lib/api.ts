@@ -1,3 +1,8 @@
+import type {
+  AdminNotificationInboxResponse,
+  AdminNotificationReadResponse,
+  AdminNotificationUnreadCountResponse,
+} from "@gogocash/contracts";
 import {
   LoginRequest,
   LoginResponse,
@@ -7,6 +12,8 @@ import {
   AdminUsersQuery,
   AdminUsersResponse,
   DataAdminUsers,
+  AdminDeleteResponse,
+  AdminCreateInput,
   RoleDef,
   RolesResponse,
   RegularUser,
@@ -21,7 +28,11 @@ import {
   OffersResponse,
   TopBrandConfigEntry,
   TopBrandsAdminResponse,
+  SaveTopBrandsPayload,
   SaveTopBrandsResponse,
+  LandingRailsAdminResponse,
+  SaveLandingRailsPayload,
+  SaveLandingRailsResponse,
   WithdrawQuery,
   ResponseWithdraws,
   ConversionQuery,
@@ -30,27 +41,627 @@ import {
   FeeSettingsForm,
 } from "@/types/api";
 import type { Permission } from "@/lib/rbac";
-import type { DataSession } from "@/types/authSession";
+import { friendlyStatusMessage } from "@/lib/getApiErrorMessage";
+import {
+  SIGN_IN_PATH,
+  shouldRedirectToSignInOn401,
+} from "@/lib/axios/sessionRedirect";
+import {
+  resolveAdminApiBaseURL,
+  resolveAdminRuntimeApiUrl,
+} from "@/lib/backendProxy";
 import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
 import { AxiosRequestConfig } from "axios";
 
-class ApiClient {
-  private getBaseURL(): string {
-    // Use real API when configured; fall back to local mock.
-    const realApi = process.env.NEXT_PUBLIC_API_URL;
-    if (realApi) return realApi;
+export type CanonicalBrand = {
+  _id: string;
+  brand_name: string;
+  brand_slug: string;
+  default_country?: string;
+  is_global?: boolean;
+};
 
-    if (typeof window !== "undefined") {
-      return `${window.location.origin}/api/mock`;
-    }
-    const appOrigin = (
-      process.env.NEXTAUTH_URL || "http://localhost:3000"
-    ).replace(/\/$/, "");
-    return `${appOrigin}/api/mock`;
+export type AffiliateIntegrationCandidate = {
+  _id: string;
+  source: "involve" | "optimise" | "accesstrade";
+  offer_id: number;
+  merchant_id: number;
+  provider_external_id?: string;
+  partner_display_name?: string;
+  partner_availability?: "available" | "unavailable" | "unknown";
+  status: "pending_review" | "approved" | "rejected";
+  disabled?: boolean;
+};
+
+export type AffiliateIntegrationSyncResult = {
+  integration_id: string;
+  source: "involve" | "optimise" | "accesstrade";
+  partner_availability: "unknown" | "available" | "unavailable";
+  partner_last_synced_at: string;
+  partner_last_sync_state: "succeeded" | "failed";
+  partner_last_sync_error: string | null;
+  commercial_fields_updated: string[];
+};
+
+export type AttachAffiliateIntegrationInput = {
+  source: "involve" | "optimise" | "accesstrade" | "manual";
+  sync_mode: "manual" | "managed";
+  integration_id?: string;
+  tracking_link?: string;
+  countries: string[];
+  priority?: number;
+  route_enabled?: boolean;
+  currency?: string;
+  commission_store?: number;
+  max_cap?: number;
+  affiliate_network_id?: string;
+};
+
+type DashboardEndpoint = "stats" | "summary" | "insights";
+
+const DASHBOARD_UPGRADE_MESSAGE =
+  "Dashboard data is temporarily unavailable during an API upgrade. Please retry after the API deployment completes.";
+
+/**
+ * Raised when Admin and API dashboard contracts do not belong to the same
+ * release. Keeping this distinct from transport errors lets the UI fail closed
+ * instead of presenting legacy fields as zero-valued business data.
+ */
+export class DashboardResponseCompatibilityError extends Error {
+  readonly code = "DASHBOARD_API_INCOMPATIBLE";
+
+  constructor(readonly endpoint: DashboardEndpoint) {
+    super(DASHBOARD_UPGRADE_MESSAGE);
+    this.name = "DashboardResponseCompatibilityError";
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value);
+}
+
+function hasFiniteNumbers(value: unknown, keys: readonly string[]): boolean {
+  return isRecord(value) && keys.every((key) => isFiniteNumber(value[key]));
+}
+
+function isNullableFiniteNumber(value: unknown): value is number | null {
+  return value === null || isFiniteNumber(value);
+}
+
+function isPeriod(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.from === "string" &&
+    typeof value.to === "string"
+  );
+}
+
+function isWithdrawBucket(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    hasFiniteNumbers(value, ["count", "total"]) &&
+    (value.oldestAt === undefined ||
+      value.oldestAt === null ||
+      typeof value.oldestAt === "string")
+  );
+}
+
+function isWithdrawByStatus(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isWithdrawBucket(value.pending) &&
+    isWithdrawBucket(value.approved) &&
+    isWithdrawBucket(value.rejected)
+  );
+}
+
+function isAvailabilityEntry(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.available === "boolean" &&
+    typeof value.reason === "string"
+  );
+}
+
+function isDashboardAvailability(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isAvailabilityEntry(value.clicks) &&
+    isAvailabilityEntry(value.commissionHealth) &&
+    isAvailabilityEntry(value.quests)
+  );
+}
+
+function isKpiSnapshot(value: unknown): boolean {
+  return hasFiniteNumbers(value, [
+    "gogocashUsers",
+    "mycashbackUsers",
+    "conversionCount",
+    "conversionTotalPayout",
+    "conversionTotalSaleAmount",
+  ]);
+}
+
+function isKpiBlock(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isKpiSnapshot(value.current) &&
+    (value.prior === null || isKpiSnapshot(value.prior)) &&
+    isFiniteNumber(value.newUsersInPeriod)
+  );
+}
+
+function isStatisticsBundle(value: unknown): boolean {
+  if (
+    !isRecord(value) ||
+    !Array.isArray(value.categories) ||
+    !value.categories.every((category) => typeof category === "string") ||
+    !Array.isArray(value.series) ||
+    typeof value.description !== "string"
+  ) {
+    return false;
+  }
+  const expectedSeries = [
+    "Clicks",
+    "Conversions",
+    "Sale Amount",
+    "Estimated Earnings",
+  ];
+  const categoryCount = value.categories.length;
+  return (
+    value.series.length === expectedSeries.length &&
+    value.series.every(
+      (series, index) =>
+        isRecord(series) &&
+        series.name === expectedSeries[index] &&
+        Array.isArray(series.data) &&
+        series.data.length === categoryCount &&
+        series.data.every(isFiniteNumber),
+    )
+  );
+}
+
+function isStatisticsByTab(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    ["day", "week", "month", "quarter", "year"].every((tab) =>
+      isStatisticsBundle(value[tab]),
+    )
+  );
+}
+
+function isNumberRecord(value: unknown): boolean {
+  return isRecord(value) && Object.values(value).every(isFiniteNumber);
+}
+
+function isDashboardAlert(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    ["low", "medium", "high"].includes(String(value.severity)) &&
+    typeof value.title === "string" &&
+    typeof value.body === "string" &&
+    typeof value.href === "string" &&
+    (value.category === undefined ||
+      ["commercial", "withdrawals", "catalog", "data-quality"].includes(
+        String(value.category),
+      )) &&
+    (value.metric === undefined || typeof value.metric === "string") &&
+    (value.evidence === undefined || typeof value.evidence === "string") &&
+    (value.deltaPct === undefined || isFiniteNumber(value.deltaPct))
+  );
+}
+
+function isDashboardTopOffer(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.offerId) &&
+    typeof value.offerName === "string" &&
+    isFiniteNumber(value.merchantId) &&
+    typeof value.networkId === "string" &&
+    typeof value.providerAccount === "string" &&
+    hasFiniteNumbers(value, ["conversions", "gmv", "payout"]) &&
+    value.currency === "THB"
+  );
+}
+
+function isDashboardNetwork(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.networkId === "string" &&
+    typeof value.networkName === "string" &&
+    hasFiniteNumbers(value, ["offersCount", "conversions", "gmv", "payout"]) &&
+    value.currency === "THB"
+  );
+}
+
+function isOptionalDashboardBlock(
+  value: unknown,
+  validator: (candidate: unknown) => boolean,
+): boolean {
+  return value === undefined || validator(value);
+}
+
+function isStringCountRows(
+  value: unknown,
+  label: string,
+  count: string,
+): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (row) =>
+        isRecord(row) &&
+        typeof row[label] === "string" &&
+        isFiniteNumber(row[count]),
+    )
+  );
+}
+
+function isDashboardGrowth(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isFiniteNumber(value.newGoGoCashUsers) &&
+    isNullableFiniteNumber(value.newMyCashbackReach) &&
+    isStringCountRows(value.registrations, "date", "users") &&
+    isStringCountRows(value.providerMix, "provider", "users") &&
+    isStringCountRows(value.countryMix, "country", "users")
+  );
+}
+
+function isDashboardConversionHealth(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    isNullableFiniteNumber(value.approvedRatePct) &&
+    isNullableFiniteNumber(value.pendingRatePct) &&
+    isNullableFiniteNumber(value.rejectedRatePct) &&
+    (value.latestConversionAt === null ||
+      typeof value.latestConversionAt === "string") &&
+    isFiniteNumber(value.attributedConversions) &&
+    isNullableFiniteNumber(value.attributionCoveragePct)
+  );
+}
+
+function isDashboardCurrencyBreakdown(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (row) =>
+        isRecord(row) &&
+        typeof row.currency === "string" &&
+        hasFiniteNumbers(row, ["conversions", "gmv", "payout"]),
+    )
+  );
+}
+
+function isDashboardIntent(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    hasFiniteNumbers(value, ["clicks", "uniqueClickers"]) &&
+    (value.latestClickAt === null || typeof value.latestClickAt === "string") &&
+    Array.isArray(value.topClickedOffers) &&
+    value.topClickedOffers.every(
+      (row) =>
+        isRecord(row) &&
+        hasFiniteNumbers(row, ["offerId", "merchantId", "clicks"]) &&
+        typeof row.networkId === "string" &&
+        typeof row.offerName === "string",
+    ) &&
+    Array.isArray(value.topFavoritedOffers) &&
+    value.topFavoritedOffers.every(
+      (row) =>
+        isRecord(row) &&
+        typeof row.offerId === "string" &&
+        typeof row.offerName === "string" &&
+        isFiniteNumber(row.favorites),
+    )
+  );
+}
+
+function isDashboardRewards(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    hasFiniteNumbers(value, ["events", "pointsIssued", "uniqueEarners"]) &&
+    (value.revokedEvents === undefined ||
+      isFiniteNumber(value.revokedEvents)) &&
+    (value.pointsRevoked === undefined ||
+      isFiniteNumber(value.pointsRevoked)) &&
+    Array.isArray(value.byCategory) &&
+    value.byCategory.every(
+      (row) =>
+        isRecord(row) &&
+        typeof row.category === "string" &&
+        hasFiniteNumbers(row, ["events", "pointsIssued"]),
+    )
+  );
+}
+
+function isDashboardCatalogHealth(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    hasFiniteNumbers(value, [
+      "totalOffers",
+      "liveOffers",
+      "disabledOffers",
+      "missingLogo",
+      "missingBanner",
+      "missingTrackingLink",
+      "missingCommission",
+    ]) &&
+    Array.isArray(value.sources) &&
+    value.sources.every(
+      (row) =>
+        isRecord(row) &&
+        typeof row.source === "string" &&
+        hasFiniteNumbers(row, ["total", "live"]),
+    ) &&
+    Array.isArray(value.categories) &&
+    value.categories.every(
+      (row) =>
+        isRecord(row) &&
+        typeof row.category === "string" &&
+        hasFiniteNumbers(row, ["total", "live"]),
+    )
+  );
+}
+
+function isDashboardWithdrawQueue(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    hasFiniteNumbers(value.pendingAgeBuckets, [
+      "under24h",
+      "from24To48h",
+      "over48h",
+    ]) &&
+    (value.oldestPendingAt === null ||
+      typeof value.oldestPendingAt === "string") &&
+    hasFiniteNumbers(value, [
+      "pendingGross",
+      "pendingNet",
+      "approvedGross",
+      "approvedNet",
+      "feesCollected",
+    ])
+  );
+}
+
+function isDashboardDataQuality(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    ["high", "limited"].includes(String(value.level)) &&
+    Array.isArray(value.notices) &&
+    value.notices.every((notice) => typeof notice === "string") &&
+    (value.latestConversionAt === null ||
+      typeof value.latestConversionAt === "string") &&
+    (value.latestClickAt === null || typeof value.latestClickAt === "string") &&
+    hasFiniteNumbers(value, [
+      "attributedConversions",
+      "unknownConversionStatuses",
+      "unknownWithdrawalStatuses",
+    ]) &&
+    isNullableFiniteNumber(value.attributionCoveragePct)
+  );
+}
+
+function isQuestFunnel(value: unknown): boolean {
+  return hasFiniteNumbers(value, [
+    "viewed",
+    "joined",
+    "tasksStarted",
+    "fullyCompleted",
+  ]);
+}
+
+function isQuestLifecycle(value: unknown): boolean {
+  return ["live", "scheduled", "ended"].includes(String(value));
+}
+
+function isQuestRow(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    ["id", "status", "rewardStatus", "startDate", "endDate"].every(
+      (key) => typeof value[key] === "string",
+    ) &&
+    hasFiniteNumbers(value, [
+      "taskCount",
+      "participantCount",
+      "activeParticipants",
+      "pointsIssued",
+      "taskOfferCount",
+      "taskMerchantCount",
+      "conditionalTaskCount",
+      "attributedConversions",
+      "attributedGmv",
+      "attributedPayout",
+    ]) &&
+    isQuestLifecycle(value.lifecycle) &&
+    typeof value.overlapsSelectedRange === "boolean" &&
+    isQuestFunnel(value.funnel) &&
+    typeof value.channelFacebook === "boolean" &&
+    typeof value.channelLine === "boolean" &&
+    typeof value.channelBanner === "boolean" &&
+    isNullableFiniteNumber(value.daysUntilEnd)
+  );
+}
+
+function isQuestTimelineRow(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    ["id", "shortId", "startDate", "endDate"].every(
+      (key) => typeof value[key] === "string",
+    ) &&
+    isQuestLifecycle(value.lifecycle) &&
+    isFiniteNumber(value.progressThroughSchedulePct)
+  );
+}
+
+function isQuestLeaderboard(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.questId === "string" &&
+    typeof value.questShortId === "string" &&
+    Array.isArray(value.rows) &&
+    value.rows.every(
+      (row) =>
+        isRecord(row) &&
+        isFiniteNumber(row.rank) &&
+        typeof row.label === "string" &&
+        isFiniteNumber(row.points),
+    )
+  );
+}
+
+function isQuestMetrics(value: unknown): boolean {
+  if (
+    !isRecord(value) ||
+    !hasFiniteNumbers(value, [
+      "totalQuests",
+      "liveNow",
+      "scheduled",
+      "ended",
+      "overlappingSelectedRange",
+      "totalParticipantsInOverlapping",
+    ]) ||
+    !Array.isArray(value.rows) ||
+    !value.rows.every(isQuestRow) ||
+    !Array.isArray(value.timeline) ||
+    !value.timeline.every(isQuestTimelineRow) ||
+    !hasFiniteNumbers(value.engagement, [
+      "enrolledInOverlapping",
+      "activeInOverlapping",
+      "fullCompletesInOverlapping",
+      "pointsIssuedInOverlapping",
+    ]) ||
+    !isRecord(value.attribution) ||
+    !hasFiniteNumbers(value.attribution, [
+      "attributedConversionsInPeriod",
+      "attributedGmvInPeriod",
+      "attributedPayoutInPeriod",
+    ]) ||
+    !isNullableFiniteNumber(value.attribution.shareOfPeriodConversionsPct) ||
+    !isQuestFunnel(value.funnelTotals) ||
+    !hasFiniteNumbers(value.taskMix, [
+      "offerTasks",
+      "merchantTasks",
+      "conditionalTasks",
+    ]) ||
+    !hasFiniteNumbers(value.channels, [
+      "questsWithFacebook",
+      "questsWithLine",
+      "questsWithBanner",
+    ])
+  ) {
+    return false;
+  }
+  return (
+    value.leaderboardPreview === null ||
+    isQuestLeaderboard(value.leaderboardPreview)
+  );
+}
+
+function decodeDashboardStats(value: unknown): DashboardStatsResponse {
+  if (!hasFiniteNumbers(value, ["gogocashUsers", "mycashbackUsers"])) {
+    throw new DashboardResponseCompatibilityError("stats");
+  }
+  return value as unknown as DashboardStatsResponse;
+}
+
+function decodeDashboardSummary(value: unknown): DashboardSummaryResponse {
+  const valid =
+    isRecord(value) &&
+    value.currency === "THB" &&
+    hasFiniteNumbers(value, ["conversionCount", "conversionTotalPayout"]) &&
+    (value.conversionTotalSaleAmount === undefined ||
+      isFiniteNumber(value.conversionTotalSaleAmount)) &&
+    isWithdrawByStatus(value.withdrawByStatus) &&
+    (value.period === undefined || isPeriod(value.period)) &&
+    (value.lastUpdated === undefined ||
+      typeof value.lastUpdated === "string") &&
+    (value.priorPeriod === undefined ||
+      (isRecord(value.priorPeriod) &&
+        hasFiniteNumbers(value.priorPeriod, [
+          "conversionCount",
+          "conversionTotalPayout",
+        ]) &&
+        (value.priorPeriod.conversionTotalSaleAmount === undefined ||
+          isFiniteNumber(value.priorPeriod.conversionTotalSaleAmount))));
+  if (!valid) throw new DashboardResponseCompatibilityError("summary");
+  return value as unknown as DashboardSummaryResponse;
+}
+
+function decodeDashboardInsights(value: unknown): DashboardInsightsResponse {
+  const valid =
+    isRecord(value) &&
+    typeof value.lastUpdated === "string" &&
+    typeof value.range === "string" &&
+    value.currency === "THB" &&
+    isDashboardAvailability(value.availability) &&
+    isPeriod(value.period) &&
+    isKpiBlock(value.kpis) &&
+    isWithdrawByStatus(value.withdrawByStatus) &&
+    isRecord(value.withdrawMetrics) &&
+    isNullableFiniteNumber(value.withdrawMetrics.approvalRatePct) &&
+    isFiniteNumber(value.withdrawMetrics.pendingOver48hCount) &&
+    isNullableFiniteNumber(value.withdrawMetrics.rejectedSharePct) &&
+    isOptionalDashboardBlock(value.growth, isDashboardGrowth) &&
+    isOptionalDashboardBlock(
+      value.conversionHealth,
+      isDashboardConversionHealth,
+    ) &&
+    isOptionalDashboardBlock(
+      value.currencyBreakdown,
+      isDashboardCurrencyBreakdown,
+    ) &&
+    isOptionalDashboardBlock(value.intent, isDashboardIntent) &&
+    isOptionalDashboardBlock(value.rewards, isDashboardRewards) &&
+    isOptionalDashboardBlock(value.catalogHealth, isDashboardCatalogHealth) &&
+    isOptionalDashboardBlock(value.withdrawQueue, isDashboardWithdrawQueue) &&
+    isOptionalDashboardBlock(value.dataQuality, isDashboardDataQuality) &&
+    isNumberRecord(value.conversionsByStatus) &&
+    isNullableFiniteNumber(value.payoutRatio) &&
+    Array.isArray(value.topOffers) &&
+    value.topOffers.every(isDashboardTopOffer) &&
+    Array.isArray(value.networkBreakdown) &&
+    value.networkBreakdown.every(isDashboardNetwork) &&
+    hasFiniteNumbers(value.commissionHealth, [
+      "missingAdminCap",
+      "missingPartnerCap",
+      "adminOverPartner",
+    ]) &&
+    Array.isArray(value.alerts) &&
+    value.alerts.every(isDashboardAlert) &&
+    typeof value.insightSummary === "string" &&
+    isStatisticsByTab(value.statistics) &&
+    isQuestMetrics(value.quests);
+  if (!valid) throw new DashboardResponseCompatibilityError("insights");
+  return value as unknown as DashboardInsightsResponse;
+}
+
+class ApiClient {
+  private getRuntimeApiUrl(): string | undefined {
+    const isBrowser = typeof window !== "undefined";
+    return resolveAdminRuntimeApiUrl({
+      isBrowser,
+      publicApiUrl: process.env.NEXT_PUBLIC_API_URL,
+      serverApiUrl: process.env["API_URL"],
+    });
+  }
+
+  private getBaseURL(): string {
+    const isBrowser = typeof window !== "undefined";
+    return resolveAdminApiBaseURL({
+      realApiUrl: this.getRuntimeApiUrl(),
+      isBrowser,
+      appOrigin: process.env.NEXTAUTH_URL || "http://localhost:3000",
+    });
   }
 
   private get isRealApi(): boolean {
-    return !!process.env.NEXT_PUBLIC_API_URL;
+    return Boolean(this.getRuntimeApiUrl());
   }
 
   private async request<T>(
@@ -77,14 +688,12 @@ class ApiClient {
       ...options.headers,
     } as Record<string, string>;
 
-    const hasAuthorization = Object.keys(headers).some(
-      (key) => key.toLowerCase() === "authorization",
-    );
-    if (!hasAuthorization && typeof window !== "undefined") {
-      const { getSession } = await import("next-auth/react");
-      const session = (await getSession()) as DataSession | null;
-      if (session?.accessToken) {
-        headers.Authorization = `Bearer ${session.accessToken}`;
+    // Browser real-API traffic uses the BFF; never attach Bearer from getSession.
+    if (typeof window !== "undefined" && this.isRealApi) {
+      for (const key of Object.keys(headers)) {
+        if (key.toLowerCase() === "authorization") {
+          delete headers[key];
+        }
       }
     }
 
@@ -101,7 +710,7 @@ class ApiClient {
       isStaticHostingClient()
     ) {
       const { handleMockApiRequest } = await import("@/lib/mockApiCore");
-      const u = new URL(url);
+      const u = new URL(url, window.location.origin);
       const prefix = "/api/mock";
       const pathname = u.pathname;
       const rest = pathname.startsWith(prefix)
@@ -117,7 +726,7 @@ class ApiClient {
       if (result.status >= 400) {
         const data = result.body as { message?: string; errors?: unknown };
         const apiError: ApiError = {
-          message: data?.message || `HTTP Error ${result.status}`,
+          message: data?.message || friendlyStatusMessage(result.status),
           status: result.status,
           errors: data?.errors as ApiError["errors"],
         };
@@ -131,20 +740,58 @@ class ApiClient {
       return response.data;
     } catch (error) {
       if (axios.default.isAxiosError(error) && error.response) {
-        const message =
-          error.response.data?.message || `HTTP Error ${error.response.status}`;
+        // Session-expiry recovery: a 401 through the BFF means the NextAuth
+        // session is gone — send the browser back to sign-in (same behavior
+        // as the shared axios client) instead of stranding the user among
+        // inline error banners. The mapped error is still thrown for callers.
+        if (
+          typeof window !== "undefined" &&
+          shouldRedirectToSignInOn401({
+            status: error.response.status,
+            realApi: this.isRealApi,
+            isBrowser: true,
+            pathname: window.location.pathname,
+            data: error.response.data,
+          })
+        ) {
+          window.location.assign(SIGN_IN_PATH);
+        }
+        // Prefer the backend's own message (RolesGuard etc.); otherwise use
+        // plain, status-aware copy — never a raw "HTTP Error 403".
+        // Preserve Nest structured `code`/`reason` so getApiErrorMessage can
+        // append ops-actionable detail for POLICY_* 503s (#407).
+        const data = error.response.data as
+          | {
+              message?: string | string[];
+              errors?: Record<string, string[]>;
+              code?: string;
+              reason?: string;
+            }
+          | undefined;
+        const rawMessage = data?.message;
+        const message = Array.isArray(rawMessage)
+          ? rawMessage.filter((part) => typeof part === "string").join(", ") ||
+            friendlyStatusMessage(error.response.status)
+          : rawMessage || friendlyStatusMessage(error.response.status);
         throw Object.assign(new Error(message), {
           status: error.response.status,
-          errors: error.response.data?.errors,
+          errors: data?.errors,
+          ...(typeof data?.code === "string" ? { code: data.code } : {}),
+          ...(typeof data?.reason === "string" ? { reason: data.reason } : {}),
         } satisfies Partial<ApiError>);
       }
 
-      // Network or other non-HTTP errors — still an Error instance so
-      // global error handlers / Sentry / `instanceof Error` narrowing work.
-      const message = error instanceof Error ? error.message : "Network error";
-      throw Object.assign(new Error(message), {
-        status: 0,
-      } satisfies Partial<ApiError>);
+      // No HTTP response reached us (offline, DNS, CORS, timeout). Never surface
+      // the raw transport string — show a friendly, actionable message. Still an
+      // Error instance so `instanceof Error` narrowing / global handlers work.
+      throw Object.assign(
+        new Error(
+          "Couldn't reach the server. Check your connection and try again.",
+        ),
+        {
+          status: 0,
+        } satisfies Partial<ApiError>,
+      );
     }
   }
 
@@ -175,12 +822,12 @@ class ApiClient {
     });
   }
 
-  async getProfile(token: string): Promise<LoginResponse> {
+  async getProfile(token?: string): Promise<LoginResponse> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
     return this.request<LoginResponse>("/auth/profile", {
       method: "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      headers,
     });
   }
 
@@ -232,31 +879,31 @@ class ApiClient {
 
   // User management endpoints
   async updateProfile(
-    token: string,
     userData: Partial<{ name: string; email: string; avatar: string }>,
+    token?: string,
   ): Promise<LoginResponse> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
     return this.request<LoginResponse>("/user/profile", {
       method: "PUT",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      headers,
       body: JSON.stringify(userData),
     });
   }
 
   async changePassword(
-    token: string,
     passwordData: {
       current_password: string;
       password: string;
       password_confirmation: string;
     },
+    token?: string,
   ): Promise<{ message: string }> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
     return this.request<{ message: string }>("/user/change-password", {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      headers,
       body: JSON.stringify(passwordData),
     });
   }
@@ -363,7 +1010,7 @@ class ApiClient {
   }
 
   async createAdminUser(
-    userData: Omit<DataAdminUsers, "_id" | "createdAt" | "updatedAt" | "__v">,
+    userData: AdminCreateInput,
     token?: string,
   ): Promise<DataAdminUsers> {
     const headers: Record<string, string> = {};
@@ -391,7 +1038,7 @@ class ApiClient {
     }
 
     return this.request<DataAdminUsers>(`/admin/${userId}`, {
-      method: "PUT",
+      method: "PATCH",
       headers,
       body: JSON.stringify(userData),
     });
@@ -400,13 +1047,13 @@ class ApiClient {
   async deleteAdminUser(
     userId: string,
     token?: string,
-  ): Promise<{ message: string }> {
+  ): Promise<AdminDeleteResponse> {
     const headers: Record<string, string> = {};
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     }
 
-    return this.request<{ message: string }>(`/admin/${userId}`, {
+    return this.request<AdminDeleteResponse>(`/admin/${userId}`, {
       method: "DELETE",
       headers,
     });
@@ -574,10 +1221,14 @@ class ApiClient {
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     }
-    return this.request<DashboardStatsResponse>("/dashboard/stats", {
+    const endpoint = this.isRealApi
+      ? "/admin/dashboard/stats"
+      : "/dashboard/stats";
+    const response = await this.request<unknown>(endpoint, {
       method: "GET",
       headers,
     });
+    return decodeDashboardStats(response);
   }
 
   // Dashboard summary (management insights: conversion + withdraw aggregates)
@@ -586,10 +1237,14 @@ class ApiClient {
     if (token) {
       headers.Authorization = `Bearer ${token}`;
     }
-    return this.request<DashboardSummaryResponse>("/dashboard/summary", {
+    const endpoint = this.isRealApi
+      ? "/admin/dashboard/summary"
+      : "/dashboard/summary";
+    const response = await this.request<unknown>(endpoint, {
       method: "GET",
       headers,
     });
+    return decodeDashboardSummary(response);
   }
 
   async getDashboardInsights(
@@ -603,10 +1258,14 @@ class ApiClient {
     const q = new URLSearchParams();
     if (params.range) q.set("range", params.range);
     const qs = q.toString();
-    return this.request<DashboardInsightsResponse>(
-      qs ? `/dashboard/insights?${qs}` : "/dashboard/insights",
+    const endpoint = this.isRealApi
+      ? "/admin/dashboard/insights"
+      : "/dashboard/insights";
+    const response = await this.request<unknown>(
+      qs ? `${endpoint}?${qs}` : endpoint,
       { method: "GET", headers },
     );
+    return decodeDashboardInsights(response);
   }
 
   // Offer Management (from /offer endpoint)
@@ -638,17 +1297,39 @@ class ApiClient {
   }
 
   async saveTopBrands(
-    brands: TopBrandConfigEntry[],
+    payload: SaveTopBrandsPayload | TopBrandConfigEntry[],
   ): Promise<SaveTopBrandsResponse> {
+    const body = Array.isArray(payload)
+      ? { brands: payload }
+      : {
+          brandsDesktop: payload.brandsDesktop,
+          brandsMobile: payload.brandsMobile,
+          brands: payload.brandsDesktop,
+        };
     return this.request<SaveTopBrandsResponse>("/admin/top-brands", {
       method: "PUT",
-      body: JSON.stringify({ brands }),
+      body: JSON.stringify(body),
+    });
+  }
+
+  async getLandingRails(): Promise<LandingRailsAdminResponse> {
+    return this.request<LandingRailsAdminResponse>("/admin/landing-rails", {
+      method: "GET",
+    });
+  }
+
+  async saveLandingRails(
+    payload: SaveLandingRailsPayload,
+  ): Promise<SaveLandingRailsResponse> {
+    return this.request<SaveLandingRailsResponse>("/admin/landing-rails", {
+      method: "PUT",
+      body: JSON.stringify(payload),
     });
   }
 
   async getWithdraws(
     query: WithdrawQuery = {},
-    token: string,
+    token?: string,
   ): Promise<ResponseWithdraws> {
     // Build query parameters
     const params = new URLSearchParams();
@@ -665,10 +1346,69 @@ class ApiClient {
 
     return this.request<ResponseWithdraws>(endpoint, {
       method: "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
+  }
+
+  // Admin notification inbox (the header bell). Derived server-side from pending
+  // withdrawals + pending-review offers; only read state is persisted, and it is
+  // SHARED across admins.
+  async getAdminNotifications(
+    query: { filter?: "unread" | "all"; limit?: number } = {},
+  ): Promise<AdminNotificationInboxResponse> {
+    const params = new URLSearchParams();
+    if (query.filter) params.append("filter", query.filter);
+    if (query.limit) params.append("limit", String(query.limit));
+    const qs = params.toString();
+
+    return this.request<AdminNotificationInboxResponse>(
+      qs ? `/admin/notifications?${qs}` : "/admin/notifications",
+      { method: "GET" },
+    );
+  }
+
+  async getAdminNotificationUnreadCount(): Promise<AdminNotificationUnreadCountResponse> {
+    return this.request<AdminNotificationUnreadCountResponse>(
+      "/admin/notifications/unread-count",
+      { method: "GET" },
+    );
+  }
+
+  /** Requires API role `support`+; a viewer gets a 403 the UI renders inline. */
+  async markAdminNotificationsRead(
+    keys: readonly string[],
+  ): Promise<AdminNotificationReadResponse> {
+    return this.request<AdminNotificationReadResponse>(
+      "/admin/notifications/read",
+      { method: "POST", body: JSON.stringify({ keys }) },
+    );
+  }
+
+  async markAllAdminNotificationsRead(): Promise<AdminNotificationReadResponse> {
+    return this.request<AdminNotificationReadResponse>(
+      "/admin/notifications/read-all",
+      { method: "POST" },
+    );
+  }
+
+  /**
+   * Approve an offer awaiting review. `POST /admin/offer/:id/approve`,
+   * `@Roles('approver')`. Pending offers are listed via
+   * `getOffers({ status: "pending_review" })`.
+   */
+  async approveOffer(id: string): Promise<unknown> {
+    return this.request<unknown>(
+      `/admin/offer/${encodeURIComponent(id)}/approve`,
+      { method: "POST" },
+    );
+  }
+
+  /** Reject an offer awaiting review. `POST /admin/offer/:id/reject`. */
+  async rejectOffer(id: string, reason?: string): Promise<unknown> {
+    return this.request<unknown>(
+      `/admin/offer/${encodeURIComponent(id)}/reject`,
+      { method: "POST", body: JSON.stringify(reason ? { reason } : {}) },
+    );
   }
 
   /**
@@ -678,18 +1418,31 @@ class ApiClient {
    */
   async markWithdrawPaid(
     id: string,
-    tx_hash: string,
-    token: string,
+    acknowledgement: {
+      txHash: string;
+      chain: "CELO";
+      currency: "USDT" | "USDC" | "cUSD";
+      amount: number;
+      recipient: string;
+    },
+    token?: string,
   ): Promise<{ success: boolean; data: unknown }> {
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
     return this.request<{ success: boolean; data: unknown }>(
       `/withdraw/${id}/mark-paid`,
       {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({ tx_hash }),
+        headers,
+        body: JSON.stringify({
+          tx_hash: acknowledgement.txHash,
+          acknowledged_chain: acknowledgement.chain,
+          acknowledged_currency: acknowledgement.currency,
+          acknowledged_amount: acknowledgement.amount,
+          acknowledged_recipient: acknowledgement.recipient,
+        }),
       },
     );
   }
@@ -701,13 +1454,13 @@ class ApiClient {
       reward_currency: string;
       user: string;
     },
-    token: string,
+    token?: string,
   ): Promise<unknown> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
     return this.request(`/withdraw/create-conversion-reward`, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      headers,
       body: JSON.stringify(body),
     });
   }
@@ -718,20 +1471,20 @@ class ApiClient {
       point_amount: number;
       user: string;
     },
-    token: string,
+    token?: string,
   ): Promise<unknown> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
     return this.request(`/point/admin-create-point`, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      headers,
       body: JSON.stringify(body),
     });
   }
 
   async getConversion(
     query: ConversionQuery = {},
-    token: string,
+    token?: string,
   ): Promise<ResponseConversion> {
     // Build query parameters
     const params = new URLSearchParams();
@@ -748,15 +1501,13 @@ class ApiClient {
 
     return this.request<ResponseConversion>(endpoint, {
       method: "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
   }
 
   async getCreatedConversions(
     query: ConversionQuery = {},
-    token: string,
+    token?: string,
   ): Promise<ResponseConversion> {
     const params = new URLSearchParams();
     if (query.search) params.append("search", query.search);
@@ -770,33 +1521,29 @@ class ApiClient {
       : "/admin/created-conversions";
     return this.request<ResponseConversion>(endpoint, {
       method: "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
     });
   }
 
-  async getFee(token: string): Promise<ResponseFee[]> {
+  async getFee(token?: string): Promise<ResponseFee[]> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
     return this.request(`/admin/get-fee-rate`, {
       method: "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      headers,
     });
   }
 
-  async updateFee(query: FeeSettingsForm, token: string): Promise<ResponseFee> {
-    // Build query parameters
-    // const form = new FormData();
-    // if (query.system) form.append('system', query.system.toString());
-    // if (query.store) form.append('store', query.store.toString());
-    // if (query.minimum_withdraw) form.append('minimum_withdraw', query.minimum_withdraw.toString());
+  async updateFee(
+    query: FeeSettingsForm,
+    token?: string,
+  ): Promise<ResponseFee> {
     const { id, ...dt } = query;
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
     return this.request<ResponseFee>(`/admin/update-fee-rate/${id}`, {
       method: "PATCH",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      headers,
       body: JSON.stringify(dt),
     });
   }
@@ -807,12 +1554,12 @@ class ApiClient {
     });
   }
 
-  async updateListOffer(token: string): Promise<Offer[]> {
+  async updateListOffer(token?: string): Promise<Offer[]> {
+    const headers: Record<string, string> = {};
+    if (token) headers.Authorization = `Bearer ${token}`;
     return this.request<Offer[]>(`/involve`, {
       method: "GET",
-      headers: {
-        Authorization: `Bearer ${token}`,
-      },
+      headers,
     });
   }
 
@@ -844,7 +1591,7 @@ class ApiClient {
     const baseURL = this.getBaseURL();
     const endpoint = "/offer";
     const headers: Record<string, string> = { Accept: "application/json" };
-    if (token) {
+    if (token && !(typeof window !== "undefined" && this.isRealApi)) {
       headers.Authorization = `Bearer ${token}`;
     }
 
@@ -877,7 +1624,7 @@ class ApiClient {
       if (result.status >= 400) {
         const data = result.body as { message?: string; errors?: unknown };
         const apiError: ApiError = {
-          message: data?.message || `HTTP Error ${result.status}`,
+          message: data?.message || friendlyStatusMessage(result.status),
           status: result.status,
           errors: data?.errors as ApiError["errors"],
         };
@@ -901,10 +1648,15 @@ class ApiClient {
       // instead of leaking a raw AxiosError on this one endpoint.
       if (axios.isAxiosError(err)) {
         const data = err.response?.data as
-          | { message?: string; errors?: unknown }
-          | undefined;
+          { message?: string; errors?: unknown } | undefined;
+        // Prefer the backend message; otherwise friendly copy — status-aware
+        // when a response arrived, connection copy when none did. Never leak
+        // the raw axios error string ("Request failed with status code 403").
+        const fallback = err.response
+          ? friendlyStatusMessage(err.response.status)
+          : "Couldn't reach the server. Check your connection and try again.";
         const apiError: ApiError = {
-          message: data?.message || err.message || "Request failed",
+          message: data?.message || fallback,
           status: err.response?.status ?? 0,
           errors: data?.errors as ApiError["errors"],
         };
@@ -912,6 +1664,77 @@ class ApiClient {
       }
       throw err;
     }
+  }
+
+  /**
+   * Brand-owned creation path. The multipart request is sent through the
+   * same-origin admin BFF in real deployments, keeping JWT credentials out of
+   * browser JavaScript.
+   */
+  async createCanonicalBrand(formData: FormData): Promise<CanonicalBrand> {
+    if (typeof window !== "undefined" && isStaticHostingClient()) {
+      throw {
+        message:
+          "Brand-owned creation needs a connected GoGoCash API; static demo mode cannot upload R2 media.",
+        status: 503,
+      } satisfies ApiError;
+    }
+    const axios = await import("axios");
+    try {
+      const response = await axios.default.post<CanonicalBrand>(
+        `${this.getBaseURL()}/brand`,
+        formData,
+        { headers: { Accept: "application/json" } },
+      );
+      return response.data;
+    } catch (err) {
+      if (axios.isAxiosError(err)) {
+        const data = err.response?.data as { message?: string } | undefined;
+        throw {
+          message:
+            data?.message ||
+            (err.response
+              ? friendlyStatusMessage(err.response.status)
+              : "Couldn't reach the server. Check your connection and try again."),
+          status: err.response?.status ?? 0,
+        } satisfies ApiError;
+      }
+      throw err;
+    }
+  }
+
+  async getAffiliateIntegrationCandidates(
+    source?: "involve" | "optimise" | "accesstrade",
+    search?: string,
+  ): Promise<AffiliateIntegrationCandidate[]> {
+    const params = new URLSearchParams();
+    if (source) params.set("source", source);
+    if (search?.trim()) params.set("search", search.trim());
+    const suffix = params.toString() ? `?${params.toString()}` : "";
+    return this.request<AffiliateIntegrationCandidate[]>(
+      `/brand/integration-candidates${suffix}`,
+      { method: "GET" },
+    );
+  }
+
+  async attachAffiliateIntegration(
+    brandId: string,
+    input: AttachAffiliateIntegrationInput,
+  ): Promise<Offer> {
+    return this.request<Offer>(`/brand/${brandId}/integrations`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async syncAffiliateIntegration(
+    brandId: string,
+    integrationId: string,
+  ): Promise<AffiliateIntegrationSyncResult> {
+    return this.request<AffiliateIntegrationSyncResult>(
+      `/brand/${brandId}/integrations/${integrationId}/sync`,
+      { method: "POST" },
+    );
   }
 
   async updateOffer(

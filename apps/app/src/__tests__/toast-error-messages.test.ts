@@ -49,6 +49,7 @@ describe("toast error messages — canonical patterns", () => {
     expect(isApprovedUserErrorMessage(authSendErrorMessages.securityCheck)).toBe(true);
     expect(isApprovedUserErrorMessage(authSendErrorMessages.invalidPhone)).toBe(true);
     expect(isApprovedUserErrorMessage(authSendErrorMessages.notConfigured)).toBe(true);
+    expect(isApprovedUserErrorMessage(authSendErrorMessages.smsUnavailable)).toBe(true);
   });
 
   it("given userErrorMessageFromUnknown > then it never returns raw provider error text", () => {

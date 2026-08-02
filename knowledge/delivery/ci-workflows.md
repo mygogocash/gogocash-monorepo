@@ -1,0 +1,94 @@
+---
+type: Runbook
+title: CI workflows
+description: Native Depot CI gates, DevSecOps, GHCR image publish, and retired lanes.
+tags: [audience:internal, delivery, testing]
+timestamp: 2026-07-28T00:00:00Z
+---
+
+# CI workflows
+
+## Current — native Depot CI (2026-07-28)
+
+The private monorepo schedules **native Depot CI** only (`.depot/workflows/*`,
+project `8jr212srbj`). Active `.github/workflows/*.yml` files are retired under
+`.github/workflows/_retired/`. See [docs/depot.md](../../docs/depot.md).
+
+None of the heavy _product_ jobs that got CI deleted returned inside `ci.yml`
+(no Mongo e2e, no `next build` / `expo export` / EAS / macOS). Docker image
+builds and DevSecOps live in separate lanes so the PR gate stays lean.
+
+| Workflow | When | What |
+| --- | --- | --- |
+| `ci.yml` | PR → `main`, push → `main` | Path-filtered fast gate on sized Depot runners (`-8` for api/app/admin/repo-wide). Mirrors `.githooks/pre-push`. Single `ci-gate` status check. The push run attaches evidence to the exact merge SHA used by promotion. |
+| `devsecops.yml` | PR → `main`, push → deploy branches, weekly | Gitleaks `HEAD` baseline, Semgrep `1.171.0`, exact-policy Trivy vulnerability + misconfiguration scan, and a blocking release-readiness aggregate. |
+| `docker-cache.yml` | Dockerfile / bake / lockfile on PR + `main` | `depot/bake-action` `cache-warm` group → Depot Registry. |
+| `images.yml` | push → `preview` / `production` | Require preview = main or production = preview, then bake immutable candidates → private PostHog web source-map upload → exact-digest Trivy scan → map-free `ghcr.io/mygogocash/*` lane tags. GHCR login uses Depot secret `GHCR_TOKEN` only (PAT with `write:packages`) — `GITHUB_TOKEN` cannot auth to Packages on Depot CI. Production publishes only env-specific frontends; neutral API/backup promotion is held until signed preview provenance exists. |
+| `pre-deploy-verify.yml` | push → `preview` / `production` | Waits for exact-SHA Railway deployments across API/admin/app and production `mongo-backup`, then runs `scripts/railway-acceptance.sh`. |
+| `mongo-restore-drill.yml` | weekly + exact-key manual | Verify Railway archive digest, restore with oplog replay, and assert collection/schema floors in throwaway Mongo. |
+| `posthog-control-plane.yml` | manual | Protected PostHog plan/apply/re-plan without placing personal keys in Railway. |
+| `railway-config-drift.yml` | schedule + manual (main) | Read-only Railway config/availability drift. |
+| `native-android.yml` | manual | Android `eas build --local` on `depot-ubuntu-24.04-8` (#1131 Phase 3). |
+| `.depot/actions/setup-node-monorepo` | — | Composite: Node 26.5.1 + node_modules/turbo caching. |
+
+Advisory merge gate on GitHub Free (no branch protection). `.githooks/` remain
+load-bearing. Promotion fails closed unless the exact source SHA has successful
+`CI gate` and `Release readiness · DevSecOps` checks plus a current independent
+GitHub approval covering the final PR head. Contract:
+`scripts/ci-workflows.test.mjs`; evidence schema: `docs/release-readiness.md`.
+
+The root `packageManager` and every install surface pin npm `12.0.1`.
+`devEngines` temporarily accepts `>=11.17.0 <13` because `actions/setup-node` invokes
+the npm bundled with Node 26 before the composite can upgrade it. The composite
+then installs and verifies exactly `12.0.1` before `npm ci`; do not tighten
+`devEngines` to the exact pin unless setup-node no longer runs npm during
+bootstrap. Aggregate gates enumerate each `needs.<job>.result` explicitly:
+native Depot does not reliably expand `needs.*.result`, and an empty expansion
+can otherwise make a failed workflow look green.
+
+Third-party actions are pinned to immutable commit SHAs. Gitleaks, Trivy, and
+sccache archives are verified against their official release SHA-256 values
+before extraction, while npm-distributed CI CLIs respect the seven-day
+release-age policy.
+
+Exact SHAs pushed directly to `main`, `preview`, or `production` are scanned
+too. Because Railway still watches deploy branches, that post-push result is
+detection rather than a pre-deploy barrier. The safe release path remains a
+green PR into `main`, followed by deliberate promotion of the already-scanned
+SHA.
+
+⚠️ **Backup ownership and secret hygiene (money-path PII).** Railway's
+`mongo-backup` service is the sole scheduled producer (`0 17 * * *` UTC). The
+Depot does not produce dumps. The recurring verifier gets only four
+workflow-scoped, read-only `MONGO_BACKUP_R2_*` values. Railway alone holds
+`MONGO_BACKUP_URI` and the write-capable backup R2 token. Never reuse app
+`R2_*`.
+
+⚠️ **Railway image pull.** `images.yml` publishes GHCR tags; Railway still
+builds from Dockerfiles until each service Source is flipped — see
+[depot-railway-image-cutover.md](../../docs/depot-railway-image-cutover.md).
+The PostHog web symbol set matches the served bundle only after Railway pulls
+that exact injected app-web image; see
+[posthog-web-sourcemaps.md](../../docs/posthog-web-sourcemaps.md).
+
+## Retired lanes (deleted 2026-07-25, recoverable at `e80ee652`)
+
+⚠️ See [GITHUB-ACTIONS-RETIREMENT.md](../../docs/GITHUB-ACTIONS-RETIREMENT.md).
+
+| Workflow                                      | Role                                                                                              |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| `ci.yml` (Actions)                            | CI gate only — **never** a staging deploy                                                         |
+| `codeql.yml`                                  | Static analysis — replaced by Semgrep in `devsecops.yml`; traps in [codeql](../testing/codeql.md) |
+| `app-ota-staging.yml`                         | Standalone OTA publisher — **intentionally removed**                                              |
+| `release-staging.yml`, `deploy-*-staging.yml` | Legacy GCP Cloud Run rollback                                                                     |
+
+## The native-compatibility filter
+
+Any OTA replacement CI must reproduce the JS-only vs native-sensitive split —
+see [ota-vs-native](./ota-vs-native.md).
+
+## Branch protection
+
+Release gates should target the **`production`** branch. Note this never
+actually enforced: the repo is private on the GitHub Free plan, where the
+branch-protection API answers _"Upgrade to GitHub Pro"_.

@@ -2,16 +2,20 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   exchangeFirebaseIdToken,
+  FirebaseLoginExchangeError,
+  getFirebaseLoginExchangeErrorKind,
+  isPhoneLinkRequiredError,
   mapLoginResponseToMobileSession,
 } from "@mobile/auth/firebaseLogin";
 import { mobileSessionFields } from "@mobile/config/mobileAppConfig";
 
 // Maps the backend POST /auth/log-in envelope into the persisted mobile session.
-// The session schema is pinned to exactly 15 fields (mobile-launch-contract +
-// security-pentest), so the mapper must only ever emit keys from that list.
+// The session schema is pinned to mobileSessionFields (incl. refresh_token for
+// native JWT rotation — #1104), so the mapper must only ever emit keys from that list.
 const fullResponse = {
   message: "Login success",
   token: "backend-jwt-abc123",
+  refresh_token: "backend-refresh-xyz",
   is_new_user: false,
   auth_flow: "login" as const,
   user: {
@@ -34,6 +38,7 @@ describe("firebase login > mapLoginResponseToMobileSession", () => {
     const session = mapLoginResponseToMobileSession(fullResponse);
     expect(session).toMatchObject({
       access_token: "backend-jwt-abc123",
+      refresh_token: "backend-refresh-xyz",
       _id: "665f1c2e9b3a7d0012345678",
       email: "user@example.com",
       username: "gogo_user",
@@ -77,7 +82,7 @@ describe("firebase login > mapLoginResponseToMobileSession", () => {
     expect(session.provider).toBe("telegram");
   });
 
-  it("emits only keys from the pinned 15-field session schema", () => {
+  it("emits only keys from the pinned session schema", () => {
     const session = mapLoginResponseToMobileSession(fullResponse);
     const allowed = new Set<string>(mobileSessionFields);
     for (const key of Object.keys(session)) {
@@ -114,6 +119,30 @@ describe("firebase login > exchangeFirebaseIdToken", () => {
     });
   });
 
+  it("given registration intent > posts to the explicit /auth/register endpoint", async () => {
+    const fetchImpl = okFetch({
+      ...fullResponse,
+      auth_flow: "register",
+      is_new_user: true,
+    });
+
+    await exchangeFirebaseIdToken({
+      ageAttested: true,
+      apiUrl: "https://api-staging.gogocash.co",
+      fetchImpl,
+      idToken: "firebase-id-token",
+      intent: "register",
+    });
+
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe(
+      "https://api-staging.gogocash.co/auth/register",
+    );
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))).toMatchObject({
+      age_attested: true,
+      token: "firebase-id-token",
+    });
+  });
+
   it("returns the mapped session on success", async () => {
     const session = await exchangeFirebaseIdToken({
       apiUrl: "https://api-staging.gogocash.co",
@@ -124,18 +153,93 @@ describe("firebase login > exchangeFirebaseIdToken", () => {
     expect(session.provider).toBe("firebase");
   });
 
-  it("surfaces the backend error message on a failed exchange", async () => {
+  it("maps an unlinked verified phone to a safe, actionable error without exposing backend text", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: () =>
+        Promise.resolve({
+          message:
+            "This phone number is not linked to an account. Sign in with your original method, then link it from Profile > Verify Phone.",
+        }),
+      ok: false,
+      status: 401,
+    } as unknown as Response);
+
+    const error = await exchangeFirebaseIdToken({
+      apiUrl: "https://api-staging.gogocash.co",
+      fetchImpl,
+      idToken: "verified-phone-token",
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(FirebaseLoginExchangeError);
+    expect(error).toMatchObject({ kind: "phone-link-required", status: 401 });
+    expect(getFirebaseLoginExchangeErrorKind(error)).toBe(
+      "phone-link-required",
+    );
+    expect(isPhoneLinkRequiredError(error)).toBe(true);
+    expect(String(error)).not.toContain("original method");
+  });
+
+  it.each([
+    [403, "account-disabled"],
+    [429, "service-unavailable"],
+    [503, "service-unavailable"],
+    [401, "identity-verification"],
+  ] as const)(
+    "maps status %i to the safe %s exchange kind",
+    async (status, expectedKind) => {
+      const fetchImpl = vi.fn().mockResolvedValue({
+        json: () => Promise.resolve({ message: "sensitive provider details" }),
+        ok: false,
+        status,
+      } as unknown as Response);
+
+      await expect(
+        exchangeFirebaseIdToken({
+          apiUrl: "https://api-staging.gogocash.co",
+          fetchImpl,
+          idToken: "bad-token",
+        }),
+      ).rejects.toMatchObject({
+        kind: expectedKind,
+        status,
+      });
+    },
+  );
+
+  it("does not classify arbitrary server text as phone-link-required", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       json: () => Promise.resolve({ message: "Firebase token is required" }),
       ok: false,
       status: 401,
     } as unknown as Response);
+
     await expect(
       exchangeFirebaseIdToken({
         apiUrl: "https://api-staging.gogocash.co",
         fetchImpl,
         idToken: "bad-token",
-      })
-    ).rejects.toThrow("Firebase token is required");
+      }),
+    ).rejects.toMatchObject({ kind: "identity-verification", status: 401 });
+  });
+
+  it("maps AGE_ATTESTATION_REQUIRED to a clear age-attestation exchange kind (#1118)", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: () =>
+        Promise.resolve({
+          code: "AGE_ATTESTATION_REQUIRED",
+          message: "Age attestation is required for registration.",
+        }),
+      ok: false,
+      status: 400,
+    } as unknown as Response);
+
+    await expect(
+      exchangeFirebaseIdToken({
+        apiUrl: "https://api-staging.gogocash.co",
+        fetchImpl,
+        idToken: "firebase-id-token",
+        intent: "register",
+      }),
+    ).rejects.toMatchObject({ kind: "age-attestation", status: 400 });
   });
 });

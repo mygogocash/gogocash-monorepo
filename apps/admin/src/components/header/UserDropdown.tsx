@@ -24,8 +24,8 @@ export default function UserDropdown() {
       >
         <span className="mr-3 h-11 w-11 overflow-hidden rounded-full">
           <div className="h-10 w-10 flex-shrink-0">
-            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300">
-              <span className="text-sm font-medium text-gray-700">
+            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-300 dark:bg-gray-700">
+              <span className="text-sm font-medium text-gray-700 dark:text-gray-200">
                 {session?.user?.name?.charAt(0).toUpperCase()}
               </span>
             </div>

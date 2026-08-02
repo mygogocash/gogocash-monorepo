@@ -1,9 +1,10 @@
-"use client";
-
 import { useCallback } from "react";
 import { useSession } from "next-auth/react";
 import { useRolesQuery } from "@/hooks/useRoles";
-import { asRole, can as staticCan, type Permission } from "@/lib/rbac";
+import {
+  canWithDynamicPermissions,
+  type Permission,
+} from "@/lib/rbac";
 
 /**
  * Resolves the current user's role + permission checks from the dynamic role
@@ -22,9 +23,7 @@ export function usePermissions() {
 
   const can = useCallback(
     (permission: Permission): boolean =>
-      perms
-        ? perms.includes(permission)
-        : staticCan(asRole(roleId), permission),
+      canWithDynamicPermissions(roleId, permission, perms),
     [perms, roleId],
   );
   const canAny = useCallback(
@@ -33,6 +32,8 @@ export function usePermissions() {
   );
 
   return {
+    /** Original API role, retained for routes whose backend minimum role is explicit. */
+    apiRole: session?.user?.apiRole,
     role: roleId,
     /** True once the session is known and the role list has settled (success or error). */
     ready: status !== "loading" && settled,

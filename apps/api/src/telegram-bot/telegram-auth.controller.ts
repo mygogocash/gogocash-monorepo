@@ -238,6 +238,15 @@ export class TelegramAuthController {
     @Body() body: { sessionId: string; type: LoginType },
     @Res() res: Response,
   ): Promise<any> {
+    // SECURITY (prod-readiness F4): this is an unfinished MOCK endpoint that
+    // mints a JWT_SECRET-signed session token from an unvalidated,
+    // attacker-controlled sessionId with NO credential verification. Such a
+    // token is accepted by FirebaseAuthGuard platform-wide, so the endpoint
+    // must never be reachable in staging/production. Default-deny: only run
+    // when explicitly opted in for a local demo via TELEGRAM_MOCK_AUTH_ENABLED.
+    if (process.env.TELEGRAM_MOCK_AUTH_ENABLED !== 'true') {
+      return res.status(HttpStatus.NOT_FOUND).send('Not found');
+    }
     try {
       const { sessionId, type } = body;
 
@@ -291,8 +300,13 @@ export class TelegramAuthController {
     @Query('sessionId') sessionId: string,
     @Res() res: Response,
   ): Promise<any> {
+    // SECURITY (prod-readiness F4): same mock token-minting risk as /complete.
+    // Default-deny outside an explicitly opted-in local demo.
+    if (process.env.TELEGRAM_MOCK_AUTH_ENABLED !== 'true') {
+      return res.status(HttpStatus.NOT_FOUND).send('Not found');
+    }
     try {
-      console.log('sessionId', sessionId);
+      this.logger.debug(`sessionId: ${sessionId}`);
       //   const data = this.verificationData.get(sessionId);
       const data = await this.telegramBotService.getLoginSession(12345);
       if (!data) {

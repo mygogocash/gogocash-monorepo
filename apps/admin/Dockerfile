@@ -8,12 +8,23 @@
 # The single root package-lock.json drives the npm workspace install; the admin
 # app no longer carries its own lockfile.
 #
-# NEXT_PUBLIC_API_URL is inlined by Next at build time. It defaults to the
-# STAGING API so the admin talks to the real staging backend instead of the
-# in-process mock. For other environments pass `--build-arg NEXT_PUBLIC_API_URL=...`.
+# NEXT_PUBLIC_API_URL and NEXT_PUBLIC_APP_URL are inlined by Next at build time.
+# Pass them explicitly so admin API calls and customer-app deep links target the
+# same environment. NEXT_PUBLIC_API_URL has no default to avoid silently pointing
+# production builds at staging.
+#
+# NEXT_PUBLIC_ENABLE_CREDIT_SCORE / NEXT_PUBLIC_ENABLE_GOGOPASS are pre-launch
+# feature flags (default-ENABLED; only the literal "0" hides). They are declared
+# as build ARGs so a "0" set as a Railway service variable or a CI --build-arg is
+# inlined by Next into the client bundle; without the ARG the value never reaches
+# Next and the surfaces cannot be hidden. See src/config/featureFlags.ts.
 
-FROM node:22-slim AS builder
+FROM node:26.5.1-slim@sha256:deae974a69e140f44f434ab29cb519fb5f8fe250fd364b8ca446bd0761acdc6a AS builder
 WORKDIR /app
+
+# Bootstrap the required npm before package.json is present; otherwise the
+# devEngines gate correctly rejects the older npm bundled in the base image.
+RUN npm install --global npm@12.0.1
 
 # 1) Install dependencies from the lockfile first, for layer caching.
 #    Copy only the manifests needed to resolve the workspace tree. The admin
@@ -25,19 +36,50 @@ COPY package.json package-lock.json .npmrc ./
 COPY apps/admin/package.json ./apps/admin/package.json
 COPY apps/admin/.npmrc ./apps/admin/.npmrc
 COPY apps/admin/scripts ./apps/admin/scripts
+# Root `prepare` lifecycle script (scripts/setup-git-hooks.mjs, #539/#694) runs
+# during `npm ci` here because scripts are NOT ignored (unlike the api image,
+# which uses --ignore-scripts). Provide the root scripts/ dir so it resolves;
+# it self-no-ops outside a git work tree, so the Docker build simply skips the
+# hook wiring. Without this, npm ci fails with MODULE_NOT_FOUND.
+COPY scripts ./scripts
+# Shared workspace packages (#19): admin depends on @gogocash/contracts (source
+# transpiled by Next via transpilePackages) and @gogocash/tsconfig — npm ci
+# must see the workspace dirs, and next build must see the contracts source.
+COPY packages ./packages
 # --legacy-peer-deps: the lockfile carries a peerOptional conflict
 # (@types/node vs vite) that strict `npm ci` rejects; mirrored in .npmrc.
-RUN npm ci --legacy-peer-deps
+# --include=dev: Railway injects NODE_ENV=production into the image build,
+# which would otherwise omit typescript (devDependency). Next then tries to
+# auto-install TS via yarn and dies on Corepack / packageManager mismatch.
+RUN npm ci --legacy-peer-deps --include=dev
 
 # 2) Copy the admin source and build the standalone bundle.
 COPY apps/admin ./apps/admin
-ARG NEXT_PUBLIC_API_URL=https://api-staging.gogocash.co
+ARG NEXT_PUBLIC_API_URL
+ARG NEXT_PUBLIC_APP_URL
+# Pre-launch feature flags — optional (no required-check): unset/empty reads as
+# enabled, only the literal "0" hides. See the header note and featureFlags.ts.
+ARG NEXT_PUBLIC_ENABLE_CREDIT_SCORE
+ARG NEXT_PUBLIC_ENABLE_GOGOPASS
+# Not a NEXT_PUBLIC_* value and never inlined into the bundle: it is recorded in
+# the build's env manifest (#646, scripts/envManifest.mjs) so an operator can
+# confirm two environments really did build the same source SHA. Railway supplies
+# it automatically, but only to builds that declare the ARG. Absent = manifest
+# reports `"commit": null`; nothing else changes.
+ARG RAILWAY_GIT_COMMIT_SHA
+ENV RAILWAY_GIT_COMMIT_SHA=$RAILWAY_GIT_COMMIT_SHA
+RUN test -n "$NEXT_PUBLIC_API_URL" || (echo "ERROR: NEXT_PUBLIC_API_URL build-arg is required" >&2 && exit 1)
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
+ENV NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL
+ENV NEXT_PUBLIC_ENABLE_CREDIT_SCORE=$NEXT_PUBLIC_ENABLE_CREDIT_SCORE
+ENV NEXT_PUBLIC_ENABLE_GOGOPASS=$NEXT_PUBLIC_ENABLE_GOGOPASS
 ENV STANDALONE=1
 ENV NEXT_TELEMETRY_DISABLED=1
+# Production mode for the Next compile only — after deps are fully installed.
+ENV NODE_ENV=production
 RUN npm run build:standalone -w gogocash-admin
 
-FROM node:22-slim AS runner
+FROM node:26.5.1-slim@sha256:deae974a69e140f44f434ab29cb519fb5f8fe250fd364b8ca446bd0761acdc6a AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1

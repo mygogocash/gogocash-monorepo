@@ -1,7 +1,9 @@
+import { ServiceUnavailableException } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigService } from '@nestjs/config';
 import { EmailService } from './email.service';
 import { RESEND_CLIENT } from './resend.provider';
+import { BrandedEmailRenderer } from './branded-email.renderer';
 
 /**
  * EmailService must send through Resend (not Gmail/SMTP). These tests inject a
@@ -26,6 +28,12 @@ describe('EmailService (Resend)', () => {
             get: (k: string) => (k === 'env.MAIL_FROM' ? FROM : undefined),
           },
         },
+        {
+          provide: BrandedEmailRenderer,
+          useValue: new BrandedEmailRenderer({
+            get: () => 'https://logo.test/gogocash-logo.png',
+          } as never),
+        },
       ],
     }).compile();
     service = moduleRef.get(EmailService);
@@ -42,8 +50,48 @@ describe('EmailService (Resend)', () => {
     expect(`${payload.html ?? ''} ${payload.text ?? ''}`).toContain('123456');
   });
 
+  it('sendBetaInvite > sends the localized invite with join URL + traceability chips in the payload', async () => {
+    await service.sendBetaInvite({
+      to: 'tester@example.com',
+      locale: 'en',
+      url: 'https://play.google.com/apps/testing/co.gogocash.app',
+      userId: 'usr_9f3a21',
+      appVersion: '0.3.1',
+    });
+
+    expect(send).toHaveBeenCalledTimes(1);
+    const payload = send.mock.calls[0][0];
+    expect(payload.from).toBe(FROM);
+    expect(payload.to).toBe('tester@example.com');
+    expect(payload.subject).toMatch(/closed beta/i);
+    expect(payload.html).toContain('Join on Google Play');
+    expect(payload.html).toContain('usr_9f3a21');
+    // Plain-text fallback repeats the join link and traceability chips.
+    expect(payload.text).toContain(
+      'https://play.google.com/apps/testing/co.gogocash.app',
+    );
+    expect(payload.text).toContain('usr_9f3a21');
+    expect(payload.text).toContain('0.3.1');
+  });
+
+  it('sendBetaInvite > given the th locale > sends the Thai subject and body', async () => {
+    await service.sendBetaInvite({
+      to: 'tester@example.com',
+      locale: 'th',
+      url: 'https://play.google.com/apps/testing/co.gogocash.app',
+      userId: 'usr_2',
+      appVersion: '0.3.1',
+    });
+
+    const payload = send.mock.calls[0][0];
+    expect(payload.subject).toContain('GoGoCash แบบปิด');
+    expect(payload.html).toContain('เข้าร่วมบน Google Play');
+  });
+
   it('sendEmail > forwards to/subject/html to Resend and defaults the from address', async () => {
-    await service.sendEmail({ to: 'a@b.co', subject: 'Hi', html: '<p>x</p>' });
+    await expect(
+      service.sendEmail({ to: 'a@b.co', subject: 'Hi', html: '<p>x</p>' }),
+    ).resolves.toEqual({ providerMessageId: 'email_123' });
 
     expect(send).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -55,14 +103,60 @@ describe('EmailService (Resend)', () => {
     );
   });
 
-  it('sendOtp > when Resend returns an error > throws (does not swallow)', async () => {
+  it('sendEmail > given attachments > forwards filename+content to Resend', async () => {
+    const content = Buffer.from('zip-bytes');
+    await service.sendEmail({
+      to: 'a@b.co',
+      subject: 'Your data export',
+      html: '<p>export</p>',
+      attachments: [{ filename: 'gogocash-data-export.zip', content }],
+    });
+
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: 'a@b.co',
+        attachments: [{ filename: 'gogocash-data-export.zip', content }],
+      }),
+    );
+  });
+
+  it('sendOtp > when Resend returns an error > throws an actionable 503 without exposing provider details', async () => {
     send.mockResolvedValueOnce({
       data: null,
       error: { message: 'domain not verified' },
     });
 
-    await expect(service.sendOtp('user@example.com', '123456')).rejects.toThrow(
-      /domain not verified|Email delivery failed/i,
+    const error = await service
+      .sendOtp('user@example.com', '123456')
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ServiceUnavailableException);
+    expect((error as ServiceUnavailableException).getStatus()).toBe(503);
+    expect((error as Error).message).toMatch(/temporarily unavailable/i);
+    expect((error as Error).message).not.toContain('domain not verified');
+  });
+
+  it('sendEmail > when the provider returns no error and no message id > rejects instead of reporting success', async () => {
+    send.mockResolvedValueOnce({ data: null, error: null });
+
+    await expect(
+      service.sendEmail({ to: 'a@b.co', subject: 'Hi' }),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('sendEmail > when the SDK throws before acknowledgement > returns the same retryable 503', async () => {
+    send.mockRejectedValueOnce(
+      new Error('network failed for private-recipient@example.com'),
+    );
+
+    const error = await service
+      .sendEmail({ to: 'private-recipient@example.com', subject: 'Hi' })
+      .catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(ServiceUnavailableException);
+    expect((error as ServiceUnavailableException).getStatus()).toBe(503);
+    expect((error as Error).message).not.toContain(
+      'private-recipient@example.com',
     );
   });
 });

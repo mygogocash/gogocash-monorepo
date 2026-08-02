@@ -18,6 +18,19 @@ type DetectionRunnerOptions = {
   appVersion?: string;
   cooldownMs?: number;
   detector: GoGoTrackDetector;
+  /**
+   * #973 — REQUIRED, not optional. The runner must not upload a package it
+   * cannot justify: the store privacy contract lists "No raw UsageEvents
+   * timeline upload" and "No broad installed-app inventory upload" as explicit
+   * non-goals, and the Play restricted-permission declaration is written from
+   * that contract. Making this mandatory means a future caller has to make a
+   * deliberate decision instead of silently reintroducing broad upload by
+   * leaving an optional field unset.
+   *
+   * The caller owns the source and caching of the allowlist — the merchant
+   * catalogue is already fetched for matching, so this costs no extra request.
+   */
+  isMerchantPackage: (packageName: string) => boolean;
   now?: () => Date;
   onDetection?: (event: GoGoTrackDetectionEvent) => void;
 };
@@ -71,26 +84,39 @@ export function createGoGoTrackDetectionRunner(options: DetectionRunnerOptions) 
         return { detected: false, packageName: null, suppressed: false };
       }
 
+      // #973 — drop anything that is not a known merchant BEFORE the cooldown
+      // bookkeeping. Ordering matters twice over: the package never leaves the
+      // device, and a stream of unrelated apps cannot occupy cooldown slots and
+      // delay a real merchant's next legitimate detection.
+      if (!options.isMerchantPackage(packageName)) {
+        return { detected: false, packageName, suppressed: true };
+      }
+
       const observedAt = now();
+      const observedAtMs = observedAt.getTime();
       const lastDetectionAt = lastDetectionByPackage.get(packageName);
       if (
         lastDetectionAt !== undefined &&
-        observedAt.getTime() - lastDetectionAt < cooldownMs
+        observedAtMs - lastDetectionAt < cooldownMs
       ) {
         return { detected: false, packageName, suppressed: true };
       }
 
-      const response = await options.api.detect({
-        appVersion: options.appVersion,
-        method: "android_package",
-        observedAt: observedAt.toISOString(),
-        packageName,
-        platform: "android",
-      });
-      lastDetectionByPackage.set(packageName, observedAt.getTime());
-      options.onDetection?.({ packageName, response });
-
-      return { detected: true, packageName, suppressed: false };
+      lastDetectionByPackage.set(packageName, observedAtMs);
+      try {
+        const response = await options.api.detect({
+          appVersion: options.appVersion,
+          method: "android_package",
+          observedAt: observedAt.toISOString(),
+          packageName,
+          platform: "android",
+        });
+        options.onDetection?.({ packageName, response });
+        return { detected: true, packageName, suppressed: false };
+      } catch (error) {
+        lastDetectionByPackage.delete(packageName);
+        throw error;
+      }
     },
   };
 }

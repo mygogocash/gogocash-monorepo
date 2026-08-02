@@ -6,12 +6,13 @@
 // cosmetic feedback (success/impact/error cues), so we fire-and-forget and
 // silently degrade rather than surfacing an error to the caller.
 //
-// This module intentionally has NO static `react-native` import. Platform.OS is
-// read through a lazy `import("react-native")` and expo-haptics is lazily imported
-// too (mirroring i18n/localeStorage.ts's dynamic-import discipline). That keeps the
-// node test environment — which cannot parse the Flow-typed react-native source —
-// from ever loading react-native or the native binary, so the unit tests live in
-// the fast source suite.
+// This module imports `react-native` NOWHERE — not statically, and not through a
+// dynamic `import("react-native")` (see defaultPlatformOS for why the dynamic form
+// is fatal, not merely slow). expo-haptics is still lazily imported, mirroring
+// i18n/localeStorage.ts's dynamic-import discipline — note that pattern lazily
+// loads a SPECIFIC package, never a barrel. Keeping react-native out entirely also
+// keeps the node test environment — which cannot parse the Flow-typed react-native
+// source — from ever loading it, so the unit tests live in the fast source suite.
 
 type ExpoHapticsModule = {
   notificationAsync: (type: unknown) => Promise<void>;
@@ -28,9 +29,20 @@ export type HapticsCallOptions = {
 };
 
 async function defaultPlatformOS(): Promise<string> {
-  // Lazy import so the node source suite never statically parses react-native.
-  const rn = (await import("react-native")) as { Platform?: { OS?: string } };
-  return rn.Platform?.OS ?? "web";
+  // NEVER import the `react-native` barrel here — not statically, and not via
+  // `await import("react-native")`. Metro compiles a namespace import into
+  // metroImportAll, which copies every enumerable export off react-native's
+  // index. Those exports are LAZY GETTERS, so enumerating them invokes them —
+  // including `get PushNotificationIOS`, which constructs a NativeEventEmitter
+  // over a native module that is not linked in this build. The resulting
+  // invariant violation is raised inside Metro's guardedLoadModule, which
+  // routes it to ErrorUtils.reportFatalError instead of rethrowing — so it
+  // escapes runHaptic's try/catch and aborts the process (RCTFatalException).
+  //
+  // runHaptic only ever compares against "web", so a document probe is
+  // sufficient and pulls in no module at all: React Native (Hermes) has no
+  // `document`, react-native-web runs in a DOM.
+  return typeof document === "undefined" ? "native" : "web";
 }
 
 async function defaultLoadModule(): Promise<ExpoHapticsModule> {

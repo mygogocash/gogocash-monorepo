@@ -3,14 +3,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { expoConversionRouteOwnership } from "@mobile/navigation/expoConversionMatrix";
-
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
 const publicDir = path.join(mobileRoot, "public");
-
-const siteUrl = "https://app-staging.gogocash.co";
-const locales = ["en", "th"] as const;
 
 function readPublicFile(fileName: string) {
   return fs.readFileSync(path.join(publicDir, fileName));
@@ -20,10 +15,23 @@ function readPublicText(fileName: string) {
   return readPublicFile(fileName).toString("utf8");
 }
 
-function localizedRoute(locale: (typeof locales)[number], webPath: string) {
-  return `${siteUrl}/${locale}${webPath === "/" ? "" : webPath}`;
+/** Read IHDR width/height from a PNG buffer (no native deps). */
+function pngSize(bytes: Buffer): { width: number; height: number } {
+  expect(bytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))).toBe(
+    true,
+  );
+  return {
+    width: bytes.readUInt32BE(16),
+    height: bytes.readUInt32BE(20),
+  };
 }
 
+/**
+ * COMMITTED public assets only — icons, the manifest, the HTML shell. The
+ * generated per-environment files (robots.txt, sitemap.xml) moved to
+ * web-metadata-content.test.ts, which asserts the generator instead of reading
+ * whatever the last `export:web` happened to leave on disk.
+ */
 describe("GoGoCash Expo web metadata parity", () => {
   it("web metadata parity > given the Next.js browser identity contract > then Expo public files expose matching GoGoCash icons and manifest", () => {
     const expectedFiles = [
@@ -35,9 +43,13 @@ describe("GoGoCash Expo web metadata parity", () => {
       "android-chrome-512x512.png",
       "site.webmanifest",
       "index.html",
-      "robots.txt",
       "home/banner.webp",
+      "home/og-overview.webp",
+      "llms.txt",
     ];
+    // robots.txt and sitemap.xml are deliberately absent: they are generated
+    // per-environment at build time and gitignored, so they do not exist in a
+    // fresh checkout. Their content is asserted in web-metadata-content.test.ts.
 
     for (const fileName of expectedFiles) {
       expect(fs.existsSync(path.join(publicDir, fileName)), fileName).toBe(true);
@@ -48,8 +60,11 @@ describe("GoGoCash Expo web metadata parity", () => {
     const manifest = JSON.parse(readPublicText("site.webmanifest")) as {
       background_color: string;
       display: string;
-      icons: Array<{ src: string; sizes: string; type: string }>;
+      icons: Array<{ src: string; sizes: string; type: string; purpose?: string }>;
+      id?: string;
+      lang?: string;
       name: string;
+      scope?: string;
       short_name: string;
       start_url: string;
       theme_color: string;
@@ -58,45 +73,95 @@ describe("GoGoCash Expo web metadata parity", () => {
     expect(manifest).toMatchObject({
       background_color: "#ffffff",
       display: "standalone",
+      id: "/",
+      lang: "th",
       name: "GoGoCash",
+      scope: "/",
       short_name: "GoGoCash",
       start_url: "/",
       theme_color: "#00B14F",
     });
     expect(manifest.icons).toEqual([
-      { src: "/android-chrome-192x192.png", sizes: "192x192", type: "image/png" },
-      { src: "/android-chrome-512x512.png", sizes: "512x512", type: "image/png" },
+      {
+        src: "/android-chrome-192x192.png",
+        sizes: "192x192",
+        type: "image/png",
+        purpose: "any",
+      },
+      {
+        src: "/android-chrome-512x512.png",
+        sizes: "512x512",
+        type: "image/png",
+        purpose: "any",
+      },
     ]);
 
+    // Pixel sizes must match filenames so iOS/Android home-screen installs stay sharp.
+    expect(pngSize(readPublicFile("favicon-16x16.png"))).toEqual({ width: 16, height: 16 });
+    expect(pngSize(readPublicFile("favicon-32x32.png"))).toEqual({ width: 32, height: 32 });
+    expect(pngSize(readPublicFile("apple-touch-icon.png"))).toEqual({
+      width: 180,
+      height: 180,
+    });
+    expect(pngSize(readPublicFile("android-chrome-192x192.png"))).toEqual({
+      width: 192,
+      height: 192,
+    });
+    expect(pngSize(readPublicFile("android-chrome-512x512.png"))).toEqual({
+      width: 512,
+      height: 512,
+    });
+
     const html = readPublicText("index.html");
-    expect(html).toContain("<title>%WEB_TITLE%</title>");
-    expect(html).toContain('<meta name="description" content="GoGoCash is a cashback platform');
+    expect(html).toContain("<html lang=\"th\">");
+    expect(html).toContain(
+      "<title>GoGoCash — Earn Cashback on Every Spend</title>",
+    );
+    expect(html).toContain('name="description"');
+    expect(html).toContain("Cashback on shopping at Shopee");
+    expect(html).toContain("แพลตฟอร์มแคชแบ็ก");
+    expect(html).toContain('name="keywords"');
+    expect(html).toContain("แคชแบ็ก");
     expect(html).toContain('<meta name="theme-color" content="#00B14F"');
     expect(html).toContain('<meta name="mobile-web-app-capable" content="yes"');
     expect(html).toContain('<link rel="manifest" href="/site.webmanifest"');
-    expect(html).toContain('<link rel="shortcut icon" href="/favicon.ico"');
-    expect(html).toContain('<link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png"');
+    expect(html).toContain('<link rel="icon" href="/favicon.ico" sizes="any"');
+    expect(html).toContain('<link rel="canonical" href="https://gogocash.co/"');
     expect(html).toContain('<meta property="og:site_name" content="GoGoCash"');
+    expect(html).toContain('<meta property="og:url" content="https://gogocash.co/"');
+    expect(html).toContain('<meta property="og:locale" content="th_TH"');
+    expect(html).toContain('<meta property="og:locale:alternate" content="en_US"');
     expect(html).toContain('<meta name="twitter:card" content="summary_large_image"');
-    expect(html).toContain('<meta property="og:image" content="/home/banner.webp"');
-  });
-
-  it("web metadata parity > given the migrated route catalog > then sitemap exposes localized concrete customer URLs", () => {
-    const sitemap = readPublicText("sitemap.xml");
-    const locs = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
-    const concreteRoutes = expoConversionRouteOwnership
-      .filter((route) => route.owner === "expo_customer")
-      .filter((route) => !route.webPath.includes("["));
-    const expectedLocs = concreteRoutes.flatMap((route) =>
-      locales.map((locale) => localizedRoute(locale, route.webPath))
+    expect(html).toContain(
+      '<meta property="og:image" content="https://gogocash.co/home/og-overview.webp"',
     );
+    expect(html).toContain(
+      '<meta name="twitter:image" content="https://gogocash.co/home/og-overview.webp"',
+    );
+    expect(html).toContain(
+      '<meta property="og:title" content="GoGoCash — Earn Cashback on Every Spend"',
+    );
+    expect(html).toContain(
+      '<meta name="twitter:title" content="GoGoCash — Earn Cashback on Every Spend"',
+    );
+    expect(html).not.toContain("Save Cash on Every Spend");
+    expect(html).toContain('<meta property="og:image:width" content="1200"');
+    expect(html).toContain('<meta property="og:image:height" content="630"');
+    expect(html).toContain(
+      '<meta property="og:image:alt" content="GoGoCash — Earn Cashback on Every Spend"',
+    );
+    expect(html).toContain('<meta property="og:type" content="website"');
+    expect(html).toContain("application/ld+json");
+    expect(html).toContain('"@type": "Organization"');
+    expect(html).toContain('"@type": "WebSite"');
+    expect(html).toContain('"@type": "SoftwareApplication"');
+    expect(html).toContain('"sameAs": ["https://gogocash.gitbook.io/doc"]');
+    expect(html).not.toContain("learn.gogocash.co");
 
-    expect(sitemap).toContain('urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"');
-    expect(locs).toEqual(expectedLocs);
-    expect(locs).toContain("https://app-staging.gogocash.co/en");
-    expect(locs).toContain("https://app-staging.gogocash.co/th/privacy-policy");
-    expect(sitemap).not.toContain("[");
-    expect(sitemap).not.toContain("]");
-    expect(sitemap).not.toContain("& ");
+    const llms = readPublicText("llms.txt");
+    expect(llms).toContain("# GoGoCash");
+    expect(llms).not.toContain("learn.gogocash.co");
+    expect(llms).not.toContain("## Learn");
+    expect(llms).toContain("https://gogocash.co/home/og-overview.webp");
   });
 });

@@ -9,6 +9,8 @@ import { ReferralConfig } from './schemas/referral-config.schema';
 import { User } from 'src/user/schemas/user.schema';
 import { Point } from 'src/point/schemas/point.schema';
 import { UpdateReferralConfigDto } from './dto/referral.dto';
+import { AdminActivityService } from '../activity/admin-activity.service';
+import type { AdminActor } from '../activity/admin-activity.actor';
 
 @Injectable()
 export class ReferralsService {
@@ -19,6 +21,7 @@ export class ReferralsService {
     private readonly userModel: Model<User>,
     @InjectModel(Point.name)
     private readonly pointModel: Model<Point>,
+    private readonly adminActivity: AdminActivityService,
   ) {}
 
   async getConfig() {
@@ -57,7 +60,11 @@ export class ReferralsService {
       patch.require_approval = data.require_approval;
 
     const config = await this.referralConfigModel
-      .findOneAndUpdate({}, { $set: patch }, { new: true, upsert: true })
+      .findOneAndUpdate(
+        {},
+        { $set: patch },
+        { returnDocument: 'after', upsert: true },
+      )
       .lean()
       .exec();
 
@@ -167,14 +174,14 @@ export class ReferralsService {
     };
   }
 
-  async approve(id: string) {
+  async approve(id: string, actor: AdminActor) {
     const pointId = requireObjectId(id, 'record id');
 
     const point = await this.pointModel
       .findOneAndUpdate(
         { _id: pointId, action: 'referral' },
         { $set: { type: 'add' } },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .lean()
       .exec();
@@ -183,17 +190,31 @@ export class ReferralsService {
       throw new NotFoundException(`Referral point record ${id} not found`);
     }
 
+    // prod-readiness F16: referral approve/reject is a money decision (grants /
+    // reverses the referral payout). Record who did it so the action is
+    // auditable, matching wallets/credit-scores/withdraw-fee-coupons.
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'referral.approved',
+      entity_type: 'point',
+      entity_id: id,
+      summary: 'Approved referral payout',
+      metadata: { referral_point_id: id },
+    });
+
     return point;
   }
 
-  async reject(id: string) {
+  async reject(id: string, actor: AdminActor) {
     const pointId = requireObjectId(id, 'record id');
 
     const point = await this.pointModel
       .findOneAndUpdate(
         { _id: pointId, action: 'referral' },
         { $set: { type: 'remove' } },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .lean()
       .exec();
@@ -201,6 +222,17 @@ export class ReferralsService {
     if (!point) {
       throw new NotFoundException(`Referral point record ${id} not found`);
     }
+
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'referral.rejected',
+      entity_type: 'point',
+      entity_id: id,
+      summary: 'Rejected referral payout',
+      metadata: { referral_point_id: id },
+    });
 
     return point;
   }

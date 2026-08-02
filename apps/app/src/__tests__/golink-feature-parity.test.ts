@@ -271,7 +271,10 @@ describe("GoGoLink feature parity", () => {
     expect(screenFile).toContain("GoLinkResultDialog");
     expect(screenFile).toContain("LA GLACE Pads");
     expect(screenFile).toContain("Earn cashback");
-    expect(screenFile).toContain("5.80");
+    // Fixture-mode demo amounts come from the parity constant — no hardcoded literals.
+    expect(screenFile).toContain("webGoLinkFeature.demoCashbackAmount");
+    expect(screenFile).toContain("webGoLinkFeature.demoCashbackPercent");
+    expect(screenFile).not.toMatch(/>\s*5\.80\s*</);
     expect(screenFile).toContain("Check exclusions and T&Cs");
     expect(screenFile).toContain("Link pasted successfully!");
     expect(screenFile).toContain("Shop Now");

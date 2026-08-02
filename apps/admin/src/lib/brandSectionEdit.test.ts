@@ -38,6 +38,14 @@ describe("isBrandSectionDirty", () => {
       isBrandSectionDirty({ ...baseSnapshot, extra_store: false }, baseSnapshot),
     ).toBe(true);
   });
+
+  // #503 PR-B — flipping the platform-brand flag marks the section dirty.
+  it("isBrandSectionDirty > given platform toggle change > then true", () => {
+    const snapshot = { ...baseSnapshot, is_platform: false };
+    expect(
+      isBrandSectionDirty({ ...snapshot, is_platform: true }, snapshot),
+    ).toBe(true);
+  });
 });
 
 describe("brandSectionSaveBlockedMessage", () => {

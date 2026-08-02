@@ -3,20 +3,59 @@ import {
   Controller,
   Delete,
   Get,
+  Headers,
   Param,
   Patch,
   Post,
+  Put,
   Query,
+  Req,
+  UploadedFiles,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiSecurity, ApiTags } from '@nestjs/swagger';
-import { BrandService } from './brand.service';
+import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import { Request } from 'express';
+import { BrandService, type BrandMutationActor } from './brand.service';
 import { CreateBrandDto } from './dto/create-brand.dto';
 import { UpdateBrandDto } from './dto/update-brand.dto';
 import { ListBrandsDto } from './dto/list-brands.dto';
 import { AuthAdminGuard } from '../admin/jwt-auth-admin.guard';
 import { RolesGuard } from '../admin/roles.guard';
 import { Roles } from '../admin/roles.decorator';
+import {
+  CreateAffiliateIntegrationDto,
+  UpdateAffiliateIntegrationDto,
+  UpsertBrandRouteDto,
+} from './dto/affiliate-integration.dto';
+import {
+  ReviewAffiliateProductImportDto,
+  StageAffiliateProductImportDto,
+} from './dto/affiliate-product-import.dto';
+import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
+
+type AdminRequest = Request & {
+  user?: { sub?: string; email?: string; username?: string };
+};
+
+function mutationActor(req: AdminRequest): BrandMutationActor {
+  return {
+    id: String(req.user?.sub ?? ''),
+    label:
+      String(req.user?.email ?? req.user?.username ?? req.user?.sub ?? '') ||
+      'Unknown admin',
+  };
+}
+
+const BRAND_MEDIA_INTERCEPTOR = FileFieldsInterceptor(
+  [
+    { name: 'logo', maxCount: 1 },
+    { name: 'logo_circle', maxCount: 1 },
+    { name: 'banner', maxCount: 1 },
+  ],
+  { limits: { fileSize: resolveMaxUploadBytes() } },
+);
 
 @ApiTags('Brand')
 @Controller('brand')
@@ -27,7 +66,8 @@ export class BrandController {
    * Customer-facing variant resolver.
    *
    * `GET /brand/resolve/:slug?country=Thailand` returns the brand plus the variant
-   * selected for that country (exact-match → default_country → first variant).
+   * selected for that country (exact-match → default_country). It fails closed
+   * rather than choosing an arbitrary integration when no approved route exists.
    * Used by the customer app's `/open/brand/:slug` deep-link route so the right
    * tracking link is opened without a client-side join.
    */
@@ -49,6 +89,18 @@ export class BrandController {
     return this.brandService.list(query);
   }
 
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiBearerAuth()
+  @ApiSecurity('access-token')
+  @Roles('superadmin')
+  @Get('integration-candidates')
+  listIntegrationCandidates(
+    @Query('source') source?: string,
+    @Query('search') search?: string,
+  ) {
+    return this.brandService.listIntegrationCandidates(source, search);
+  }
+
   @UseGuards(AuthAdminGuard)
   @ApiBearerAuth()
   @ApiSecurity('access-token')
@@ -63,8 +115,17 @@ export class BrandController {
   @ApiBody({ type: CreateBrandDto })
   @Roles('support')
   @Post()
-  create(@Body() dto: CreateBrandDto) {
-    return this.brandService.create(dto);
+  @UseInterceptors(BRAND_MEDIA_INTERCEPTOR)
+  create(
+    @Body() dto: CreateBrandDto,
+    @UploadedFiles()
+    files: {
+      logo?: Express.Multer.File[];
+      logo_circle?: Express.Multer.File[];
+      banner?: Express.Multer.File[];
+    } = {},
+  ) {
+    return this.brandService.createWithMedia(dto, files);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)
@@ -75,6 +136,134 @@ export class BrandController {
   @Patch(':id')
   update(@Param('id') id: string, @Body() dto: UpdateBrandDto) {
     return this.brandService.update(id, dto);
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiBearerAuth()
+  @ApiSecurity('access-token')
+  @Roles('support')
+  @Post(':id/media')
+  @UseInterceptors(BRAND_MEDIA_INTERCEPTOR)
+  updateMedia(
+    @Param('id') id: string,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
+    @UploadedFiles()
+    files: {
+      logo?: Express.Multer.File[];
+      logo_circle?: Express.Multer.File[];
+      banner?: Express.Multer.File[];
+    } = {},
+  ) {
+    return this.brandService.updateMedia(id, files, idempotencyKey);
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiBearerAuth()
+  @ApiSecurity('access-token')
+  @ApiBody({ type: CreateAffiliateIntegrationDto })
+  @Roles('superadmin')
+  @Post(':id/integrations')
+  attachIntegration(
+    @Param('id') id: string,
+    @Body() dto: CreateAffiliateIntegrationDto,
+    @Req() req: AdminRequest,
+  ) {
+    return this.brandService.attachIntegration(id, dto, mutationActor(req));
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiBearerAuth()
+  @ApiSecurity('access-token')
+  @ApiBody({ type: UpdateAffiliateIntegrationDto })
+  @Roles('superadmin')
+  @Patch(':id/integrations/:integrationId')
+  updateIntegration(
+    @Param('id') id: string,
+    @Param('integrationId') integrationId: string,
+    @Body() dto: UpdateAffiliateIntegrationDto,
+    @Req() req: AdminRequest,
+  ) {
+    return this.brandService.updateIntegration(
+      id,
+      integrationId,
+      dto,
+      mutationActor(req),
+    );
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiBearerAuth()
+  @ApiSecurity('access-token')
+  @Roles('superadmin')
+  @Post(':id/integrations/:integrationId/sync')
+  syncIntegration(
+    @Param('id') id: string,
+    @Param('integrationId') integrationId: string,
+    @Req() req: AdminRequest,
+  ) {
+    return this.brandService.syncIntegration(
+      id,
+      integrationId,
+      mutationActor(req),
+    );
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiBearerAuth()
+  @ApiSecurity('access-token')
+  @ApiBody({ type: UpsertBrandRouteDto })
+  @Roles('superadmin')
+  @Put(':id/routes')
+  upsertRoute(
+    @Param('id') id: string,
+    @Body() dto: UpsertBrandRouteDto,
+    @Req() req: AdminRequest,
+  ) {
+    return this.brandService.upsertRoute(id, dto, mutationActor(req));
+  }
+
+  @UseGuards(AuthAdminGuard)
+  @ApiBearerAuth()
+  @ApiSecurity('access-token')
+  @Get(':id/product-imports')
+  listProductImports(
+    @Param('id') id: string,
+    @Query('status') status?: 'pending_review' | 'approved' | 'rejected',
+  ) {
+    return this.brandService.listProductImports(id, status);
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiBearerAuth()
+  @ApiSecurity('access-token')
+  @ApiBody({ type: StageAffiliateProductImportDto })
+  @Roles('support')
+  @Post(':id/product-imports')
+  stageProductImport(
+    @Param('id') id: string,
+    @Body() dto: StageAffiliateProductImportDto,
+  ) {
+    return this.brandService.stageProductImport(id, dto);
+  }
+
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @ApiBearerAuth()
+  @ApiSecurity('access-token')
+  @ApiBody({ type: ReviewAffiliateProductImportDto })
+  @Roles('approver')
+  @Post(':id/product-imports/:importId/review')
+  reviewProductImport(
+    @Param('id') id: string,
+    @Param('importId') importId: string,
+    @Body() dto: ReviewAffiliateProductImportDto,
+    @Req() req: AdminRequest,
+  ) {
+    return this.brandService.reviewProductImport(
+      id,
+      importId,
+      dto,
+      mutationActor(req),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)

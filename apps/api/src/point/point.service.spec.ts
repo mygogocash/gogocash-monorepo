@@ -1,7 +1,12 @@
-import { HttpException, UnauthorizedException } from '@nestjs/common';
+import {
+  HttpException,
+  HttpStatus,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/mongoose';
-import { Types } from 'mongoose';
+import { createHash } from 'node:crypto';
+import { Model, Types } from 'mongoose';
 import { buildApprovedUserConversionsFilter } from 'src/withdraw/conversion-user-id.util';
 import { PointService } from './point.service';
 import { User } from 'src/user/schemas/user.schema';
@@ -11,9 +16,17 @@ import { Offer } from 'src/offer/schemas/offer.schema';
 import { Quest } from './schemas/quest.schema';
 import { SocialReward } from './schemas/social-reward.schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
-import { StoredMediaService } from 'src/media/stored-media.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import * as helper from 'src/utils/helper';
+import { QuestMediaWriteService } from './quest-media-write.service';
+import {
+  QUEST_CONFIG_REVISION_CONFLICT,
+  QUEST_TASK_STATE_INSPECTOR,
+} from './quest-task.contract';
+import { legacyQuestPayoutConfigChecksum } from 'src/tasks/legacy-reward-manifest';
+import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.schema';
+import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
+import { QuestProvisionalScoreService } from 'src/quest-provisional-score/quest-provisional-score.service';
 
 // convertToTHB hits a live FX HTTP endpoint; mock at the module seam so the
 // suite stays Fast/Repeatable and never touches the network.
@@ -42,6 +55,58 @@ function makeQuery(result: unknown) {
   return q;
 }
 
+/**
+ * Lightweight PointService construction for tests that only exercise the
+ * point ledger writers. Bypasses the Nest TestingModule (unnecessary DI
+ * overhead for a single-model unit test) and stubs everything except the
+ * `pointModel` query methods under test, matching how `TasksService` specs
+ * in this codebase construct services directly via `new`.
+ */
+function buildPointService(
+  pointModelOverrides: Partial<{
+    findOneAndUpdate: (...args: unknown[]) => unknown;
+    findOne: (...args: unknown[]) => unknown;
+  }> = {},
+): PointService {
+  const pointModelStub = {
+    findOneAndUpdate: jest.fn(),
+    findOne: jest.fn(),
+    ...pointModelOverrides,
+  } as unknown as Model<Point>;
+  const analyticsStub = {
+    capture: jest.fn().mockResolvedValue(undefined),
+  } as unknown as AnalyticsService;
+  return new PointService(
+    {} as Model<User>,
+    pointModelStub,
+    {} as Model<Conversion>,
+    {} as Model<Offer>,
+    analyticsStub,
+    {} as Model<Quest>,
+    {} as Model<SocialReward>,
+    {} as Model<Deeplink>,
+    {} as Model<MembershipTier>,
+    {} as QuestMediaWriteService,
+    {} as QuestEconomicMutationPolicy,
+    undefined,
+  );
+}
+
+function reconciledLegacySocialQuest(_id: Types.ObjectId) {
+  const quest = {
+    _id,
+    reward_model: 'legacy_v1',
+    legacy_payout_reconciliation_status: 'ready',
+    legacy_payout_reconciliation_version: 1,
+    facebook_page: 'https://facebook.example/gogocash',
+    facebook_post: 'https://facebook.example/gogocash/posts/frozen',
+    line: 'https://line.example/gogocash',
+    legacy_payout_config_checksum: '',
+  };
+  quest.legacy_payout_config_checksum = legacyQuestPayoutConfigChecksum(quest);
+  return quest;
+}
+
 describe('PointService', () => {
   let service: PointService;
 
@@ -52,8 +117,13 @@ describe('PointService', () => {
   let questModel: Record<string, jest.Mock>;
   let socialRewardModel: Record<string, jest.Mock>;
   let deeplinkModel: Record<string, jest.Mock>;
+  let membershipTierModel: Record<string, jest.Mock>;
   let analytics: { capture: jest.Mock };
-  let storedMediaService: { replace: jest.Mock; upload: jest.Mock };
+  let questMediaWrite: { execute: jest.Mock };
+  let questTaskStateInspector: { withTaskConfigEditFence: jest.Mock };
+  let questProvisionalScoreEngine: {
+    refreshPointDerivedProjection: jest.Mock;
+  };
 
   // Captures documents constructed via `new this.pointModel({...})` so we can
   // assert what gets persisted by addPointsToUser.
@@ -76,15 +146,21 @@ describe('PointService', () => {
       return doc;
     }) as unknown as Record<string, jest.Mock> & jest.Mock;
     pointModelFn.findOne = jest.fn();
+    pointModelFn.findOneAndUpdate = jest.fn();
     pointModelFn.aggregate = jest.fn();
     pointModelFn.find = jest.fn();
     pointModel = pointModelFn;
 
     userModel = { findOne: jest.fn() };
     conversionModel = { aggregate: jest.fn(), find: jest.fn() };
-    offerModel = { find: jest.fn() };
+    offerModel = {
+      find: jest.fn(),
+      updateMany: jest.fn(),
+      bulkWrite: jest.fn(),
+    };
     questModel = {
-      findOne: jest.fn(),
+      // Default: no covering quest → leaderboard stays on the legacy path.
+      findOne: jest.fn().mockReturnValue(makeQuery(null)),
       find: jest.fn(),
       findOneAndUpdate: jest.fn(),
       findByIdAndUpdate: jest.fn(),
@@ -93,18 +169,29 @@ describe('PointService', () => {
     };
     socialRewardModel = {
       findOne: jest.fn(),
+      findOneAndUpdate: jest.fn(),
+      countDocuments: jest.fn().mockResolvedValue(0),
       find: jest.fn(),
       create: jest.fn(),
     };
     deeplinkModel = { aggregate: jest.fn().mockResolvedValue([]) };
+    membershipTierModel = { find: jest.fn().mockReturnValue(makeQuery([])) };
     analytics = { capture: jest.fn().mockResolvedValue(undefined) };
-    storedMediaService = {
-      replace: jest
-        .fn()
-        .mockResolvedValue(
-          'https://storage.googleapis.com/gogocash-catalog-staging/quests/banner.png',
+    questMediaWrite = { execute: jest.fn() };
+    questTaskStateInspector = {
+      withTaskConfigEditFence: jest.fn(async (_questId, operation) =>
+        operation(
+          {
+            has_outbox: false,
+            has_progress: false,
+            has_award: false,
+          },
+          undefined as never,
         ),
-      upload: jest.fn(),
+      ),
+    };
+    questProvisionalScoreEngine = {
+      refreshPointDerivedProjection: jest.fn().mockResolvedValue(1),
     };
 
     const moduleRef: TestingModule = await Test.createTestingModule({
@@ -120,8 +207,21 @@ describe('PointService', () => {
           useValue: socialRewardModel,
         },
         { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
+        {
+          provide: getModelToken(MembershipTier.name),
+          useValue: membershipTierModel,
+        },
         { provide: AnalyticsService, useValue: analytics },
-        { provide: StoredMediaService, useValue: storedMediaService },
+        { provide: QuestMediaWriteService, useValue: questMediaWrite },
+        QuestEconomicMutationPolicy,
+        {
+          provide: QUEST_TASK_STATE_INSPECTOR,
+          useValue: questTaskStateInspector,
+        },
+        {
+          provide: QuestProvisionalScoreService,
+          useValue: questProvisionalScoreEngine,
+        },
       ],
     }).compile();
 
@@ -189,7 +289,12 @@ describe('PointService', () => {
       expect(analytics.capture).toHaveBeenCalledTimes(1);
       const [event, , props] = analytics.capture.mock.calls[0];
       expect(event).toBe('points_granted');
-      expect(props).toMatchObject({ points: 250, conversion_id: 777 });
+      expect(props).toMatchObject({
+        points: 250,
+        reason: 'purchase',
+        source: 'conversion_approval',
+      });
+      expect(props).not.toHaveProperty('conversion_id');
     });
 
     // The dedup lookup and the stored doc must default the action to 'purchase'
@@ -218,6 +323,432 @@ describe('PointService', () => {
       expect(constructedPointDocs[0].data).toMatchObject({
         action: 'referral',
       });
+      expect(analytics.capture).toHaveBeenCalledWith(
+        'points_granted',
+        expect.objectContaining({ userId, distinctId: userId }),
+        expect.objectContaining({
+          points: 50,
+          reason: 'referral',
+          source: 'conversion_approval',
+        }),
+      );
+      expect(
+        questProvisionalScoreEngine.refreshPointDerivedProjection,
+      ).toHaveBeenCalledWith('saved-point');
+    });
+
+    it('addPointsToUser > a projection refresh failure never rolls back the durable Point row', async () => {
+      pointModel.findOne.mockReturnValue(makeQuery(null));
+      questProvisionalScoreEngine.refreshPointDerivedProjection.mockRejectedValue(
+        new Error('projection unavailable'),
+      );
+
+      await expect(
+        service.addPointsToUser(userId, 50, 3, 'referral'),
+      ).resolves.toMatchObject({ _id: 'saved-point', point: 50 });
+      expect(constructedPointDocs[0].save).toHaveBeenCalledTimes(1);
+    });
+
+    it('addPointsToUser > given an idempotency key on a fresh insert > then it emits points_granted with the real action', async () => {
+      const durable = {
+        _id: 'task-point',
+        idempotency_key: 'quest:q1:task:t1:user:u1:epoch:0',
+        point: 75,
+        user_id: new Types.ObjectId(userId),
+        conversion_id: 991,
+        type: 'add',
+        action: 'quest_task_v2',
+      };
+      pointModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({
+          value: durable,
+          ok: 1,
+          lastErrorObject: {
+            n: 1,
+            updatedExisting: false,
+            upserted: durable._id,
+          },
+          upsertedId: durable._id,
+        }),
+      );
+
+      await expect(
+        service.addPointsToUser(
+          userId,
+          75,
+          991,
+          'quest_task_v2',
+          durable.idempotency_key,
+        ),
+      ).resolves.toBe(durable);
+
+      expect(pointModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { idempotency_key: durable.idempotency_key },
+        {
+          $setOnInsert: {
+            user_id: new Types.ObjectId(userId),
+            point: 75,
+            conversion_id: 991,
+            type: 'add',
+            action: 'quest_task_v2',
+            idempotency_key: durable.idempotency_key,
+          },
+        },
+        {
+          upsert: true,
+          returnDocument: 'after',
+          setDefaultsOnInsert: true,
+          includeResultMetadata: true,
+        },
+      );
+      expect(constructedPointDocs).toHaveLength(0);
+      expect(analytics.capture).toHaveBeenCalledTimes(1);
+      expect(analytics.capture).toHaveBeenCalledWith(
+        'points_granted',
+        expect.objectContaining({
+          userId,
+          distinctId: userId,
+          platform: 'api',
+        }),
+        expect.objectContaining({
+          points: 75,
+          reason: 'quest_task_v2',
+          source: 'conversion_approval',
+        }),
+      );
+    });
+
+    it('addPointsToUser > given an idempotency key replay > then it returns the durable grant without emitting points_granted', async () => {
+      const durable = {
+        _id: 'task-point',
+        idempotency_key: 'quest:q1:task:t1:user:u1:epoch:0',
+        point: 75,
+        user_id: new Types.ObjectId(userId),
+        conversion_id: 991,
+        type: 'add',
+        action: 'quest_task_v2',
+      };
+      pointModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({
+          value: durable,
+          ok: 1,
+          lastErrorObject: { n: 1, updatedExisting: true },
+        }),
+      );
+
+      await expect(
+        service.addPointsToUser(
+          userId,
+          75,
+          991,
+          'quest_task_v2',
+          durable.idempotency_key,
+        ),
+      ).resolves.toBe(durable);
+
+      expect(analytics.capture).not.toHaveBeenCalled();
+    });
+
+    it('addPointsToUser > given a blank idempotency key > then it rejects before writing', async () => {
+      pointModel.findOne.mockReturnValue(makeQuery(null));
+      await expect(
+        service.addPointsToUser(userId, 75, 991, 'quest_task_v2', '   '),
+      ).rejects.toMatchObject({ status: 400 });
+      expect(pointModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('addPointsToUser > given an upsert loses a unique-key race > then it returns the winning durable grant', async () => {
+      const key = 'quest:q1:task:t1:user:u1:epoch:0';
+      const winner = {
+        _id: 'winner',
+        idempotency_key: key,
+        point: 75,
+        user_id: new Types.ObjectId(userId),
+        conversion_id: 991,
+        type: 'add',
+        action: 'quest_task_v2',
+      };
+      pointModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockRejectedValue({ code: 11000 }),
+      });
+      pointModel.findOne.mockReturnValue(makeQuery(winner));
+
+      await expect(
+        service.addPointsToUser(userId, 75, 991, 'quest_task_v2', key),
+      ).resolves.toBe(winner);
+      expect(pointModel.findOne).toHaveBeenCalledWith({ idempotency_key: key });
+      expect(constructedPointDocs).toHaveLength(0);
+    });
+
+    it.each([
+      ['user', { user_id: new Types.ObjectId() }],
+      ['point amount', { point: 76 }],
+      ['conversion', { conversion_id: 992 }],
+      ['action', { action: 'referral' }],
+    ])(
+      'addPointsToUser > given the same idempotency key with a different %s effect > then it fails closed',
+      async (_label, conflictingFields) => {
+        const key = 'quest:q1:task:t1:user:u1:epoch:0';
+        const existing = {
+          _id: 'existing-keyed-point',
+          idempotency_key: key,
+          point: 75,
+          user_id: new Types.ObjectId(userId),
+          conversion_id: 991,
+          type: 'add',
+          action: 'quest_task_v2',
+          ...conflictingFields,
+        };
+        pointModel.findOneAndUpdate.mockReturnValue(
+          makeQuery({
+            value: existing,
+            ok: 1,
+            lastErrorObject: { n: 1, updatedExisting: true },
+          }),
+        );
+
+        await expect(
+          service.addPointsToUser(userId, 75, 991, 'quest_task_v2', key),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: expect.objectContaining({
+            code: 'POINT_IDEMPOTENCY_KEY_CONFLICT',
+          }),
+        });
+        expect(analytics.capture).not.toHaveBeenCalled();
+      },
+    );
+
+    it('addPointsToUser > given a unique-key race winner with different semantics > then it fails closed', async () => {
+      const key = 'quest:q1:task:t1:user:u1:epoch:0';
+      pointModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockRejectedValue({ code: 11000 }),
+      });
+      pointModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: 'wrong-winner',
+          idempotency_key: key,
+          point: 999,
+          user_id: new Types.ObjectId(userId),
+          conversion_id: 991,
+          type: 'add',
+          action: 'quest_task_v2',
+        }),
+      );
+
+      await expect(
+        service.addPointsToUser(userId, 75, 991, 'quest_task_v2', key),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'POINT_IDEMPOTENCY_KEY_CONFLICT',
+        }),
+      });
+    });
+  });
+
+  describe('removePointsFromUser', () => {
+    const USER = '68bf99fed9667685c1637607';
+
+    it('given an idempotency key > writes a remove-type ledger row', async () => {
+      const captured: Record<string, unknown>[] = [];
+      const service = buildPointService({
+        findOneAndUpdate: (_f: unknown, update: Record<string, unknown>) => {
+          const doc = (update as { $setOnInsert: Record<string, unknown> })
+            .$setOnInsert;
+          captured.push(doc);
+          return {
+            exec: () =>
+              Promise.resolve({
+                value: doc,
+                upsertedId: 'new-remove',
+                lastErrorObject: { upserted: 'new-remove' },
+              }),
+          };
+        },
+      });
+      await service.removePointsFromUser(
+        USER,
+        250,
+        999,
+        'purchase_reversal',
+        'k1',
+      );
+      expect(captured[0].type).toBe('remove');
+      expect(captured[0].point).toBe(250);
+      expect(captured[0].idempotency_key).toBe('k1');
+    });
+
+    it('given a fresh insert > emits points_clawed_back with the real action', async () => {
+      const durable = {
+        _id: 'remove-1',
+        user_id: new Types.ObjectId(USER),
+        point: 250,
+        conversion_id: 999,
+        type: 'remove',
+        action: 'purchase_reversal',
+        idempotency_key: 'k1',
+      };
+      const analyticsStub = { capture: jest.fn().mockResolvedValue(undefined) };
+      const service = new PointService(
+        {} as Model<User>,
+        {
+          findOneAndUpdate: jest.fn().mockReturnValue({
+            exec: jest.fn().mockResolvedValue({
+              value: durable,
+              upsertedId: durable._id,
+              lastErrorObject: { upserted: durable._id },
+            }),
+          }),
+          findOne: jest.fn(),
+        } as unknown as Model<Point>,
+        {} as Model<Conversion>,
+        {} as Model<Offer>,
+        analyticsStub as unknown as AnalyticsService,
+        {} as Model<Quest>,
+        {} as Model<SocialReward>,
+        {} as Model<Deeplink>,
+        {} as Model<MembershipTier>,
+        {} as QuestMediaWriteService,
+        {} as QuestEconomicMutationPolicy,
+        undefined,
+      );
+
+      await service.removePointsFromUser(
+        USER,
+        250,
+        999,
+        'purchase_reversal',
+        'k1',
+      );
+
+      expect(analyticsStub.capture).toHaveBeenCalledTimes(1);
+      expect(analyticsStub.capture).toHaveBeenCalledWith(
+        'points_clawed_back',
+        expect.objectContaining({
+          userId: USER,
+          distinctId: USER,
+          platform: 'api',
+        }),
+        expect.objectContaining({
+          points: 250,
+          reason: 'purchase_reversal',
+          source: 'conversion_reversal',
+        }),
+      );
+    });
+
+    it('given an idempotency key replay > returns the durable row without emitting points_clawed_back', async () => {
+      const durable = {
+        _id: 'remove-1',
+        user_id: new Types.ObjectId(USER),
+        point: 250,
+        conversion_id: 999,
+        type: 'remove',
+        action: 'purchase_reversal',
+        idempotency_key: 'k1',
+      };
+      const analyticsStub = { capture: jest.fn().mockResolvedValue(undefined) };
+      const service = new PointService(
+        {} as Model<User>,
+        {
+          findOneAndUpdate: jest.fn().mockReturnValue({
+            exec: jest.fn().mockResolvedValue({
+              value: durable,
+              lastErrorObject: { n: 1, updatedExisting: true },
+            }),
+          }),
+          findOne: jest.fn(),
+        } as unknown as Model<Point>,
+        {} as Model<Conversion>,
+        {} as Model<Offer>,
+        analyticsStub as unknown as AnalyticsService,
+        {} as Model<Quest>,
+        {} as Model<SocialReward>,
+        {} as Model<Deeplink>,
+        {} as Model<MembershipTier>,
+        {} as QuestMediaWriteService,
+        {} as QuestEconomicMutationPolicy,
+        undefined,
+      );
+
+      await expect(
+        service.removePointsFromUser(USER, 250, 999, 'purchase_reversal', 'k1'),
+      ).resolves.toBe(durable);
+      expect(analyticsStub.capture).not.toHaveBeenCalled();
+    });
+
+    it('given a repeated key > writes via $setOnInsert so an existing row is never overwritten', async () => {
+      const updates: Record<string, unknown>[] = [];
+      const service = buildPointService({
+        findOneAndUpdate: (_f: unknown, update: Record<string, unknown>) => {
+          updates.push(update);
+          return {
+            exec: () =>
+              Promise.resolve({
+                value: (update as { $setOnInsert: Record<string, unknown> })
+                  .$setOnInsert,
+                upsertedId: 'new-remove',
+              }),
+          };
+        },
+      });
+      await service.removePointsFromUser(
+        USER,
+        250,
+        999,
+        'purchase_reversal',
+        'k1',
+      );
+      // The dedup guarantee is the unique index plus $setOnInsert — assert the
+      // write shape can only insert, never mutate a row that already exists.
+      expect(updates[0]).toHaveProperty('$setOnInsert');
+      expect(updates[0]).not.toHaveProperty('$set');
+    });
+
+    it('given a concurrent duplicate-key race > returns the winning row instead of throwing', async () => {
+      const winner = {
+        user_id: new Types.ObjectId(USER),
+        point: 250,
+        conversion_id: 999,
+        type: 'remove',
+        action: 'purchase_reversal',
+        idempotency_key: 'k1',
+      };
+      const service = buildPointService({
+        findOneAndUpdate: () => ({
+          exec: () =>
+            Promise.reject(Object.assign(new Error('dup'), { code: 11000 })),
+        }),
+        findOne: () => ({ exec: () => Promise.resolve(winner) }),
+      });
+      await expect(
+        service.removePointsFromUser(USER, 250, 999, 'purchase_reversal', 'k1'),
+      ).resolves.toMatchObject({ idempotency_key: 'k1', type: 'remove' });
+    });
+
+    it('given an empty idempotency key > rejects', async () => {
+      const service = buildPointService({
+        findOneAndUpdate: () => ({ exec: () => Promise.resolve({}) }),
+      });
+      await expect(
+        service.removePointsFromUser(
+          USER,
+          250,
+          999,
+          'purchase_reversal',
+          '   ',
+        ),
+      ).rejects.toThrow();
+    });
+
+    it('given a negative amount > rejects', async () => {
+      const service = buildPointService({
+        findOneAndUpdate: () => ({ exec: () => Promise.resolve({}) }),
+      });
+      await expect(
+        service.removePointsFromUser(USER, -5, 999, 'purchase_reversal', 'k2'),
+      ).rejects.toThrow();
     });
   });
 
@@ -288,52 +819,305 @@ describe('PointService', () => {
     const questId = new Types.ObjectId().toHexString();
     const offerObjectId = new Types.ObjectId();
 
-    it('updateQuestTasks > given duplicate offers > then it rejects the payload before writing', async () => {
+    const config = (tasks: Array<Record<string, unknown>>, revision = 0) =>
+      ({
+        reward_model: 'task_v2',
+        expected_config_revision: revision,
+        timezone: 'Asia/Bangkok',
+        audience: { kind: 'all' },
+        reward_caps: {
+          max_awards_per_user: 1,
+          max_referrals_per_user: null,
+        },
+        tasks,
+      }) as any;
+
+    const futureQuest = (overrides: Record<string, unknown> = {}) => ({
+      _id: new Types.ObjectId(questId),
+      reward_model: 'task_v2',
+      config_revision: 0,
+      start_date: new Date('2099-06-01T00:00:00.000Z'),
+      end_date: new Date('2099-06-30T00:00:00.000Z'),
+      timezone: 'Asia/Bangkok',
+      audience: { kind: 'all' },
+      reward_caps: {
+        max_awards_per_user: 1,
+        max_referrals_per_user: null,
+      },
+      tasks: [],
+      ...overrides,
+    });
+
+    const referralTask = (overrides: Record<string, unknown> = {}) => ({
+      task_type: 'friend_referral',
+      completion_rule: 'account_created',
+      points: 50,
+      enabled: true,
+      wording_en: 'Invite a friend',
+      wording_th: 'ชวนเพื่อน',
+      notes: '',
+      ...overrides,
+    });
+
+    it.each([
+      referralTask(),
+      {
+        task_type: 'spend_target',
+        spend_scope: 'any_shop_via_ggc',
+        target_thb_minor: 100_000,
+        points: 50,
+        enabled: true,
+        wording_en: 'Spend THB 1,000',
+        wording_th: 'ใช้จ่าย 1,000 บาท',
+        notes: '',
+      },
+    ])(
+      'rejects non-brand task type $task_type under legacy_v1',
+      async (task) => {
+        questModel.findById.mockReturnValue(
+          makeQuery(futureQuest({ reward_model: 'legacy_v1' })),
+        );
+
+        await expect(
+          service.updateQuestTasks(questId, {
+            ...config([task]),
+            reward_model: 'legacy_v1',
+          }),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: expect.stringContaining('legacy_v1'),
+        });
+        expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
+
+    it('rejects a membership audience under legacy_v1 with an actionable version error', async () => {
+      const tierId = new Types.ObjectId();
+      questModel.findById.mockReturnValue(
+        makeQuery(
+          futureQuest({
+            reward_model: 'legacy_v1',
+            audience: { kind: 'all' },
+            reward_caps: {
+              max_awards_per_user: null,
+              max_referrals_per_user: null,
+            },
+          }),
+        ),
+      );
+
       await expect(
         service.updateQuestTasks(questId, {
-          tasks: [
-            {
-              offer: offerObjectId.toHexString(),
-              offer_id: 101,
-              merchant_id: 1001,
-              extra_point: 50,
-              enabled: true,
-            },
-            {
-              offer: offerObjectId.toHexString(),
-              offer_id: 101,
-              merchant_id: 1001,
-              extra_point: 25,
-              enabled: true,
-            },
-          ],
+          ...config([]),
+          reward_model: 'legacy_v1',
+          audience: {
+            kind: 'membership_tiers',
+            tier_ids: [tierId.toHexString()],
+          },
+          reward_caps: {
+            max_awards_per_user: null,
+            max_referrals_per_user: null,
+          },
         }),
-      ).rejects.toThrow(HttpException);
-
+      ).rejects.toMatchObject({
+        status: 400,
+        response: expect.objectContaining({
+          code: 'QUEST_LEGACY_ADVANCED_CONFIG_UNSUPPORTED',
+          message: expect.stringContaining('task_v2'),
+        }),
+      });
       expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
-    it('updateQuestTasks > given invalid points > then it rejects the payload before writing', async () => {
+    it.each(['max_awards_per_user', 'max_referrals_per_user'] as const)(
+      'rejects non-null %s under legacy_v1 instead of silently upgrading',
+      async (field) => {
+        questModel.findById.mockReturnValue(
+          makeQuery(
+            futureQuest({
+              reward_model: 'legacy_v1',
+              audience: { kind: 'all' },
+              reward_caps: {
+                max_awards_per_user: null,
+                max_referrals_per_user: null,
+              },
+            }),
+          ),
+        );
+
+        await expect(
+          service.updateQuestTasks(questId, {
+            ...config([]),
+            reward_model: 'legacy_v1',
+            audience: { kind: 'all' },
+            reward_caps: {
+              max_awards_per_user: null,
+              max_referrals_per_user: null,
+              [field]: 1,
+            },
+          }),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: expect.objectContaining({
+            code: 'QUEST_LEGACY_ADVANCED_CONFIG_UNSUPPORTED',
+            message: expect.stringContaining('task_v2'),
+          }),
+        });
+        expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
+
+    it('keeps the default all-audience/null-cap legacy_v1 contract compatible', async () => {
+      const legacyQuest = futureQuest({
+        reward_model: 'legacy_v1',
+        audience: { kind: 'all' },
+        reward_caps: {
+          max_awards_per_user: null,
+          max_referrals_per_user: null,
+        },
+      });
+      questModel.findById.mockReturnValue(makeQuery(legacyQuest));
+
       await expect(
         service.updateQuestTasks(questId, {
-          tasks: [
-            {
-              offer: offerObjectId.toHexString(),
-              offer_id: 101,
-              merchant_id: 1001,
-              extra_point: 1,
-              enabled: true,
-            },
-          ],
+          ...config([]),
+          reward_model: 'legacy_v1',
+          audience: { kind: 'all' },
+          reward_caps: {
+            max_awards_per_user: null,
+            max_referrals_per_user: null,
+          },
         }),
-      ).rejects.toThrow(HttpException);
+      ).resolves.toMatchObject({ reward_model: 'legacy_v1' });
+    });
 
+    it('rejects legacy task or eligibility economics changes after manifest resolution starts', async () => {
+      questModel.findById.mockReturnValue(
+        makeQuery(
+          futureQuest({
+            reward_model: 'legacy_v1',
+            legacy_payout_resolution_started_at: new Date(
+              '2026-07-01T00:00:00.000Z',
+            ),
+          }),
+        ),
+      );
+
+      await expect(
+        service.updateQuestTasks(questId, {
+          ...config([]),
+          reward_model: 'legacy_v1',
+          reward_caps: {
+            max_awards_per_user: 2,
+            max_referrals_per_user: null,
+          },
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        message: expect.stringContaining('frozen'),
+      });
       expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
-    it('updateQuestTasks > given an active quest task list > then it stores normalized tasks and mirrors offer extra_point values', async () => {
-      const secondOfferObjectId = new Types.ObjectId();
-      const quest = { _id: questId, status: 'open', tasks: [] };
+    it('allows legacy task wording changes after economics freeze', async () => {
+      const taskKey = 'task_legacy_wording_1234';
+      const existingTask = {
+        task_key: taskKey,
+        task_type: 'brand_purchase' as const,
+        offer: offerObjectId,
+        offer_id: 101,
+        merchant_id: 1001,
+        points: 50,
+        extra_point: 50,
+        sort_order: 0,
+        enabled: true,
+        wording: 'Buy now',
+        wording_en: 'Buy now',
+        wording_th: 'ซื้อเลย',
+        notes: '',
+      };
+      const quest = futureQuest({
+        reward_model: 'legacy_v1',
+        start_date: new Date('2020-01-01T00:00:00.000Z'),
+        reward_caps: {
+          max_awards_per_user: null,
+          max_referrals_per_user: null,
+        },
+        legacy_payout_resolution_started_at: new Date(
+          '2026-07-01T00:00:00.000Z',
+        ),
+        tasks: [existingTask],
+      });
+      questModel.findById.mockReturnValue(makeQuery(quest));
+      questModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({
+          ...quest,
+          tasks: [
+            {
+              ...existingTask,
+              wording: 'Buy from this brand',
+              wording_en: 'Buy from this brand',
+            },
+          ],
+        }),
+      );
+
+      await expect(
+        service.updateQuestTasks(questId, {
+          reward_model: 'legacy_v1',
+          expected_config_revision: 0,
+          timezone: 'Asia/Bangkok',
+          audience: { kind: 'all' },
+          reward_caps: {
+            max_awards_per_user: null,
+            max_referrals_per_user: null,
+          },
+          tasks: [
+            {
+              ...existingTask,
+              offer: offerObjectId.toHexString(),
+              wording: 'Buy from this brand',
+              wording_en: 'Buy from this brand',
+            },
+          ],
+        }),
+      ).resolves.toMatchObject({
+        tasks: [
+          expect.objectContaining({
+            wording_en: 'Buy from this brand',
+          }),
+        ],
+      });
+      expect(questModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.not.objectContaining({ start_date: expect.anything() }),
+        expect.any(Object),
+        expect.any(Object),
+      );
+    });
+
+    it('rejects a task with no customer-visible wording', async () => {
+      questModel.findById.mockReturnValue(makeQuery(futureQuest()));
+
+      await expect(
+        service.updateQuestTasks(
+          questId,
+          config([
+            referralTask({
+              wording: '',
+              wording_en: '',
+              wording_th: '',
+            }),
+          ]),
+        ),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: expect.stringContaining('wording'),
+      });
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('resolves brand provider identifiers from Offer and assigns a server task key', async () => {
+      const quest = futureQuest();
       questModel.findById.mockReturnValue(makeQuery(quest));
       offerModel.find.mockReturnValue(
         makeQuery([
@@ -344,8 +1128,200 @@ describe('PointService', () => {
             status: 'approved',
             disabled: false,
           },
+        ]),
+      );
+      questModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({
+          ...quest,
+          config_revision: 1,
+          revision_request_key: 'private-task-command',
+          revision_payload_hash: 'a'.repeat(64),
+          banner_assets: { banner_en: { owner_key: 'private-owner' } },
+        }),
+      );
+
+      const result = await service.updateQuestTasks(
+        questId,
+        config([
           {
-            _id: secondOfferObjectId,
+            task_type: 'brand_purchase',
+            offer: offerObjectId.toHexString(),
+            points: 50,
+            enabled: true,
+            wording_en: ' Make an order ',
+          },
+        ]),
+      );
+      expect(result).not.toHaveProperty('revision_request_key');
+      expect(result).not.toHaveProperty('revision_payload_hash');
+      expect(result).not.toHaveProperty('banner_assets');
+
+      const [filter, update] = questModel.findOneAndUpdate.mock.calls[0];
+      expect(filter).toEqual(
+        expect.objectContaining({
+          _id: new Types.ObjectId(questId),
+          config_revision: 0,
+          start_date: { $gt: expect.any(Date) },
+          $or: [
+            { task_v2_state_frozen_at: { $exists: false } },
+            { task_v2_state_frozen_at: null },
+          ],
+        }),
+      );
+      expect(update.$set.tasks[0]).toEqual(
+        expect.objectContaining({
+          task_key: expect.stringMatching(/^task_[A-Za-z0-9_-]{12,80}$/),
+          task_type: 'brand_purchase',
+          offer: offerObjectId,
+          offer_id: 101,
+          merchant_id: 1001,
+          points: 50,
+          extra_point: 50,
+          sort_order: 0,
+          wording: 'Make an order',
+          wording_en: 'Make an order',
+        }),
+      );
+      expect(update.$inc).toEqual({ config_revision: 1 });
+      expect(
+        questTaskStateInspector.withTaskConfigEditFence,
+      ).toHaveBeenCalledWith(questId, expect.any(Function));
+    });
+
+    it('preserves an existing server task key across a wording-only save', async () => {
+      const taskKey = 'task_existing_key_1234';
+      const existingTask = {
+        ...referralTask(),
+        task_key: taskKey,
+        sort_order: 0,
+        wording: 'Invite a friend',
+      };
+      const quest = futureQuest({ tasks: [existingTask] });
+      questModel.findById.mockReturnValue(makeQuery(quest));
+      questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
+
+      await service.updateQuestTasks(
+        questId,
+        config([
+          referralTask({ task_key: taskKey, wording_en: 'Invite one friend' }),
+        ]),
+      );
+
+      const [, update] = questModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set.tasks[0].task_key).toBe(taskKey);
+    });
+
+    it('requires a revision to remain draft in the task-economic CAS', async () => {
+      const quest = futureQuest({
+        revision_of: new Types.ObjectId(),
+        publication_status: 'draft',
+      });
+      questModel.findById.mockReturnValue(makeQuery(quest));
+      questModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ ...quest, config_revision: 1 }),
+      );
+
+      await service.updateQuestTasks(
+        questId,
+        config([referralTask({ wording: 'Invite a friend' })]),
+      );
+
+      expect(questModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          publication_status: 'draft',
+          start_date: { $gt: expect.any(Date) },
+        }),
+        expect.any(Object),
+        expect.any(Object),
+      );
+    });
+
+    it('allows a frozen wording-only edit when the unchanged brand offer is now inactive', async () => {
+      const taskKey = 'task_frozen_brand_1234';
+      const existingTask = {
+        task_key: taskKey,
+        task_type: 'brand_purchase',
+        offer: offerObjectId,
+        offer_id: 101,
+        merchant_id: 1001,
+        points: 50,
+        extra_point: 50,
+        sort_order: 0,
+        enabled: true,
+        wording: 'Buy now',
+        wording_en: 'Buy now',
+        wording_th: 'ซื้อเลย',
+        notes: '',
+      };
+      const quest = futureQuest({
+        start_date: new Date('2020-01-01T00:00:00.000Z'),
+        task_v2_state_frozen_at: new Date('2026-01-01T00:00:00.000Z'),
+        tasks: [existingTask],
+      });
+      questModel.findById.mockReturnValue(makeQuery(quest));
+      questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
+
+      await service.updateQuestTasks(
+        questId,
+        config([
+          {
+            ...existingTask,
+            offer: offerObjectId.toHexString(),
+            wording: 'Buy from this brand',
+            wording_en: 'Buy from this brand',
+            notes: 'Copy-only review',
+          },
+        ]),
+      );
+
+      expect(offerModel.find).not.toHaveBeenCalled();
+      expect(questModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: new Types.ObjectId(questId), config_revision: 0 },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            tasks: [
+              expect.objectContaining({
+                task_key: taskKey,
+                offer: offerObjectId,
+                offer_id: 101,
+                merchant_id: 1001,
+                wording_en: 'Buy from this brand',
+              }),
+            ],
+          }),
+        }),
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('revalidates and rejects a changed brand offer on a frozen quest', async () => {
+      const taskKey = 'task_frozen_brand_1234';
+      const replacementOfferId = new Types.ObjectId();
+      const existingTask = {
+        task_key: taskKey,
+        task_type: 'brand_purchase',
+        offer: offerObjectId,
+        offer_id: 101,
+        merchant_id: 1001,
+        points: 50,
+        extra_point: 50,
+        sort_order: 0,
+        enabled: true,
+        wording: 'Buy now',
+        wording_en: 'Buy now',
+        wording_th: 'ซื้อเลย',
+        notes: '',
+      };
+      const quest = futureQuest({
+        start_date: new Date('2020-01-01T00:00:00.000Z'),
+        task_v2_state_frozen_at: new Date('2026-01-01T00:00:00.000Z'),
+        tasks: [existingTask],
+      });
+      questModel.findById.mockReturnValue(makeQuery(quest));
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: replacementOfferId,
             offer_id: 202,
             merchant_id: 2002,
             status: 'approved',
@@ -353,78 +1329,828 @@ describe('PointService', () => {
           },
         ]),
       );
-      offerModel.updateMany = jest.fn().mockResolvedValue({ modifiedCount: 0 });
-      offerModel.bulkWrite = jest.fn().mockResolvedValue({ modifiedCount: 1 });
-      questModel.findOneAndUpdate.mockReturnValue(
-        makeQuery({ _id: questId, status: 'open' }),
+
+      await expect(
+        service.updateQuestTasks(
+          questId,
+          config([
+            {
+              ...existingTask,
+              offer: replacementOfferId.toHexString(),
+            },
+          ]),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'QUEST_TASK_CONFIG_FROZEN',
+        }),
+      });
+      expect(offerModel.find).toHaveBeenCalledWith(
+        expect.objectContaining({
+          _id: { $in: [replacementOfferId] },
+          status: { $nin: ['pending_review', 'rejected'] },
+          disabled: { $ne: true },
+        }),
+      );
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('returns a semantic task no-op before the inspector or revision write', async () => {
+      const taskKey = 'task_existing_key_1234';
+      const existingTask = {
+        ...referralTask(),
+        task_key: taskKey,
+        sort_order: 0,
+        wording: 'Invite a friend',
+      };
+      const quest = futureQuest({
+        tasks: [existingTask],
+        revision_request_key: 'private-task-command',
+        banner_assets: { banner_en: { owner_key: 'private-owner' } },
+      });
+      questModel.findById.mockReturnValue(makeQuery(quest));
+
+      const result = await service.updateQuestTasks(
+        questId,
+        config([referralTask({ task_key: taskKey })]),
+      );
+      expect(result).toEqual(expect.objectContaining({ config_revision: 0 }));
+      expect(result).not.toHaveProperty('revision_request_key');
+      expect(result).not.toHaveProperty('banner_assets');
+      expect(
+        questTaskStateInspector.withTaskConfigEditFence,
+      ).not.toHaveBeenCalled();
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(offerModel.bulkWrite).not.toHaveBeenCalled();
+    });
+
+    it('returns an unchanged task-v2 config without an inspector or revision write', async () => {
+      const taskKey = 'task_existing_key_1234';
+      const existingTask = {
+        ...referralTask(),
+        task_key: taskKey,
+        sort_order: 0,
+        wording: 'Invite a friend',
+      };
+      const quest = futureQuest({ tasks: [existingTask] });
+      questModel.findById.mockReturnValue(makeQuery(quest));
+
+      await expect(
+        service.updateQuestTasks(
+          questId,
+          config([referralTask({ task_key: taskKey })]),
+        ),
+      ).resolves.toEqual(
+        expect.objectContaining({ _id: quest._id, config_revision: 0 }),
       );
 
-      const result = await service.updateQuestTasks(questId, {
+      expect(
+        questTaskStateInspector.withTaskConfigEditFence,
+      ).not.toHaveBeenCalled();
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('assigns a fresh task key when pre-start task economics change', async () => {
+      const taskKey = 'task_existing_key_1234';
+      const existingTask = {
+        ...referralTask(),
+        task_key: taskKey,
+        sort_order: 0,
+        wording: 'Invite a friend',
+      };
+      const quest = futureQuest({ tasks: [existingTask] });
+      questModel.findById.mockReturnValue(makeQuery(quest));
+      questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
+
+      await service.updateQuestTasks(
+        questId,
+        config([referralTask({ task_key: taskKey, points: 75 })]),
+      );
+
+      const [, update] = questModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set.tasks[0].task_key).toMatch(/^task_/);
+      expect(update.$set.tasks[0].task_key).not.toBe(taskKey);
+    });
+
+    it('assigns fresh task keys when global audience or cap eligibility changes', async () => {
+      const tierId = new Types.ObjectId();
+      const taskKey = 'task_existing_key_1234';
+      const existingTask = {
+        ...referralTask(),
+        task_key: taskKey,
+        sort_order: 0,
+        wording: 'Invite a friend',
+      };
+      const quest = futureQuest({ tasks: [existingTask] });
+      questModel.findById.mockReturnValue(makeQuery(quest));
+      questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
+      membershipTierModel.find.mockReturnValue(
+        makeQuery([{ _id: tierId, is_active: true }]),
+      );
+
+      const payload = config([
+        referralTask({ task_key: taskKey }),
+      ]) as unknown as Record<string, unknown>;
+      await service.updateQuestTasks(questId, {
+        ...payload,
+        audience: {
+          kind: 'membership_tiers',
+          tier_ids: [tierId.toHexString()],
+        },
+        reward_caps: {
+          max_awards_per_user: 2,
+          max_referrals_per_user: 3,
+        },
+      } as never);
+
+      const [, update] = questModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set.tasks[0].task_key).not.toBe(taskKey);
+    });
+
+    it('normalizes, deduplicates, and sorts active membership tier ids inside the fenced transaction', async () => {
+      const firstTierId = new Types.ObjectId('6942b79d7b9f8214ada6eed5');
+      const secondTierId = new Types.ObjectId('5942b79d7b9f8214ada6eed5');
+      const transactionSession = { id: 'task-config-session' };
+      const quest = futureQuest();
+      questModel.findById.mockReturnValue(makeQuery(quest));
+      questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
+      membershipTierModel.find.mockReturnValue(
+        makeQuery([{ _id: firstTierId }, { _id: secondTierId }]),
+      );
+      questTaskStateInspector.withTaskConfigEditFence.mockImplementationOnce(
+        async (_id, operation) =>
+          operation(
+            { has_outbox: false, has_progress: false, has_award: false },
+            transactionSession,
+          ),
+      );
+
+      await service.updateQuestTasks(questId, {
+        ...config([]),
+        audience: {
+          kind: 'membership_tiers',
+          tier_ids: [
+            firstTierId.toHexString().toUpperCase(),
+            secondTierId.toHexString(),
+            firstTierId.toHexString(),
+          ],
+        },
+      });
+
+      expect(membershipTierModel.find).toHaveBeenCalledWith(
+        {
+          _id: { $in: [secondTierId, firstTierId] },
+          is_active: true,
+        },
+        { _id: 1 },
+        { session: transactionSession },
+      );
+      expect(
+        questModel.findOneAndUpdate.mock.calls[0][1].$set.audience,
+      ).toEqual({
+        kind: 'membership_tiers',
+        tier_ids: [secondTierId.toHexString(), firstTierId.toHexString()],
+      });
+    });
+
+    it('rejects a non-canonical membership tier id before entering the config fence', async () => {
+      questModel.findById.mockReturnValue(makeQuery(futureQuest()));
+
+      await expect(
+        service.updateQuestTasks(questId, {
+          ...config([]),
+          audience: { kind: 'membership_tiers', tier_ids: ['gogopass'] },
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: expect.objectContaining({
+          code: 'QUEST_MEMBERSHIP_TIER_ID_INVALID',
+        }),
+      });
+      expect(
+        questTaskStateInspector.withTaskConfigEditFence,
+      ).not.toHaveBeenCalled();
+      expect(membershipTierModel.find).not.toHaveBeenCalled();
+    });
+
+    it.each(['missing', 'inactive'])(
+      'rejects a newly selected %s membership tier before the quest write',
+      async () => {
+        const tierId = new Types.ObjectId();
+        questModel.findById.mockReturnValue(makeQuery(futureQuest()));
+        membershipTierModel.find.mockReturnValue(makeQuery([]));
+
+        await expect(
+          service.updateQuestTasks(questId, {
+            ...config([]),
+            audience: {
+              kind: 'membership_tiers',
+              tier_ids: [tierId.toHexString()],
+            },
+          }),
+        ).rejects.toMatchObject({
+          status: 400,
+          response: expect.objectContaining({
+            code: 'QUEST_MEMBERSHIP_TIERS_UNAVAILABLE',
+            tier_ids: [tierId.toHexString()],
+          }),
+        });
+        expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
+
+    it('revalidates an unchanged selected tier when new task economics are saved', async () => {
+      const tierId = new Types.ObjectId();
+      const taskKey = 'task_membership_economics_1234';
+      const existingTask = {
+        ...referralTask(),
+        task_key: taskKey,
+        sort_order: 0,
+        wording: 'Invite a friend',
+      };
+      const quest = futureQuest({
+        audience: {
+          kind: 'membership_tiers',
+          tier_ids: [tierId.toHexString()],
+        },
+        tasks: [existingTask],
+      });
+      questModel.findById.mockReturnValue(makeQuery(quest));
+      membershipTierModel.find.mockReturnValue(makeQuery([]));
+
+      await expect(
+        service.updateQuestTasks(questId, {
+          ...config([referralTask({ task_key: taskKey, points: 75 })]),
+          audience: {
+            kind: 'membership_tiers',
+            tier_ids: [tierId.toHexString()],
+          },
+        }),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: expect.objectContaining({
+          code: 'QUEST_MEMBERSHIP_TIERS_UNAVAILABLE',
+        }),
+      });
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('allows a frozen wording-only edit when its unchanged selected tier is now unavailable', async () => {
+      const tierId = new Types.ObjectId();
+      const taskKey = 'task_frozen_membership_1234';
+      const existingTask = {
+        ...referralTask(),
+        task_key: taskKey,
+        sort_order: 0,
+        wording: 'Invite a friend',
+      };
+      const quest = futureQuest({
+        audience: {
+          kind: 'membership_tiers',
+          tier_ids: [tierId.toHexString()],
+        },
+        start_date: new Date('2020-01-01T00:00:00.000Z'),
+        task_v2_state_frozen_at: new Date('2026-01-01T00:00:00.000Z'),
+        tasks: [existingTask],
+      });
+      questModel.findById.mockReturnValue(makeQuery(quest));
+      questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
+
+      await service.updateQuestTasks(questId, {
+        ...config([
+          referralTask({
+            task_key: taskKey,
+            wording_en: 'Invite one eligible friend',
+          }),
+        ]),
+        audience: {
+          kind: 'membership_tiers',
+          tier_ids: [tierId.toHexString()],
+        },
+      });
+
+      expect(membershipTierModel.find).not.toHaveBeenCalled();
+      expect(questModel.findOneAndUpdate).toHaveBeenCalled();
+    });
+
+    it('rejects a client task key that does not belong to the quest', async () => {
+      questModel.findById.mockReturnValue(makeQuery(futureQuest()));
+
+      await expect(
+        service.updateQuestTasks(
+          questId,
+          config([referralTask({ task_key: 'task_forged_key_12345' })]),
+        ),
+      ).rejects.toMatchObject({
+        status: 400,
+        response: expect.stringContaining('task_key'),
+      });
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    /**
+     * Expectation changed deliberately: this used to assert that a STARTED
+     * quest refused task edits, which is exactly the freeze operators hit when
+     * trying to reprice a brand mid-campaign. Task economics now move while a
+     * campaign runs; the fence that remains is settlement.
+     */
+    it('allows economic edits while the earning window is still open', async () => {
+      const taskKey = 'task_existing_key_1234';
+      const quest = futureQuest({
+        start_date: new Date('2020-01-01T00:00:00.000Z'),
+        end_date: new Date('2099-01-01T00:00:00.000Z'),
         tasks: [
           {
-            offer: offerObjectId.toHexString(),
-            offer_id: 101,
-            merchant_id: 1001,
-            extra_point: 50,
-            enabled: true,
-            wording: ' Make an order on Klook Travel ',
-          },
-          {
-            offer: secondOfferObjectId.toHexString(),
-            offer_id: 202,
-            merchant_id: 2002,
-            extra_point: 25,
-            enabled: false,
-            notes: 'hold',
+            ...referralTask(),
+            task_key: taskKey,
+            sort_order: 0,
+            wording: 'Invite a friend',
           },
         ],
       });
+      questModel.findById.mockReturnValue(makeQuery(quest));
 
-      expect(questModel.findOneAndUpdate).toHaveBeenCalledWith(
-        { _id: new Types.ObjectId(questId) },
-        {
+      // The write itself may still fail on the mocked revision CAS; what this
+      // pins is that the freeze no longer blocks it from being attempted.
+      await service
+        .updateQuestTasks(
+          questId,
+          config([referralTask({ task_key: taskKey, points: 75 })]),
+        )
+        .catch(() => undefined);
+
+      expect(questModel.findOneAndUpdate).toHaveBeenCalled();
+    });
+
+    /**
+     * Live editing is scoped to the task list. audience, reward_caps,
+     * reward_model and timezone ride in the same payload, and the admin UI
+     * keeps them on the strict flag — but a direct API call bypasses the UI, so
+     * the refusal has to live here. Raising a cap mid-campaign would
+     * retroactively change how much anyone could have earned.
+     */
+    it('given a running campaign > then a task-only edit is accepted but a reward-cap change is refused', async () => {
+      const taskKey = 'task_existing_key_1234';
+      const runningQuest = () =>
+        futureQuest({
+          start_date: new Date('2020-01-01T00:00:00.000Z'),
+          end_date: new Date('2099-01-01T00:00:00.000Z'),
+          audience: { kind: 'all' },
+          reward_caps: { max_awards_per_user: 1, max_referrals_per_user: null },
           tasks: [
             {
-              offer: offerObjectId,
-              offer_id: 101,
-              merchant_id: 1001,
-              extra_point: 50,
+              ...referralTask(),
+              task_key: taskKey,
               sort_order: 0,
-              enabled: true,
-              wording: 'Make an order on Klook Travel',
-              wording_en: 'Make an order on Klook Travel',
-              wording_th: '',
-              notes: '',
-            },
-            {
-              offer: secondOfferObjectId,
-              offer_id: 202,
-              merchant_id: 2002,
-              extra_point: 25,
-              sort_order: 1,
-              enabled: false,
-              wording: '',
-              wording_en: '',
-              wording_th: '',
-              notes: 'hold',
+              wording: 'Invite a friend',
             },
           ],
-        },
-        { new: true },
-      );
-      expect(offerModel.updateMany).toHaveBeenCalledWith(
-        { _id: { $in: [] } },
-        { $set: { extra_point: 1 } },
-      );
-      expect(offerModel.bulkWrite).toHaveBeenCalledWith([
-        {
-          updateOne: {
-            filter: { _id: offerObjectId },
-            update: { $set: { extra_point: 50 } },
+        });
+
+      questModel.findById.mockReturnValue(makeQuery(runningQuest()));
+      await service
+        .updateQuestTasks(
+          questId,
+          config([referralTask({ task_key: taskKey, points: 75 })]),
+        )
+        .catch(() => undefined);
+      expect(questModel.findOneAndUpdate).toHaveBeenCalled();
+
+      questModel.findOneAndUpdate.mockClear();
+      questModel.findById.mockReturnValue(makeQuery(runningQuest()));
+      await expect(
+        service.updateQuestTasks(questId, {
+          ...config([referralTask({ task_key: taskKey })]),
+          reward_caps: {
+            max_awards_per_user: 99,
+            max_referrals_per_user: null,
           },
-        },
+        } as never),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({ code: 'QUEST_TASK_CONFIG_FROZEN' }),
+      });
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('rejects economic edits once the earning window has closed with a stable 409 code', async () => {
+      const taskKey = 'task_existing_key_1234';
+      const quest = futureQuest({
+        start_date: new Date('2020-01-01T00:00:00.000Z'),
+        end_date: new Date('2020-12-31T00:00:00.000Z'),
+        tasks: [
+          {
+            ...referralTask(),
+            task_key: taskKey,
+            sort_order: 0,
+            wording: 'Invite a friend',
+          },
+        ],
+      });
+      questModel.findById.mockReturnValue(makeQuery(quest));
+
+      await expect(
+        service.updateQuestTasks(
+          questId,
+          config([referralTask({ task_key: taskKey, points: 75 })]),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({ code: 'QUEST_TASK_CONFIG_FROZEN' }),
+      });
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it.each(['has_outbox', 'has_progress', 'has_award'] as const)(
+      'rejects economic edits when the inspector reports %s',
+      async (effect) => {
+        const taskKey = 'task_existing_key_1234';
+        const quest = futureQuest({
+          tasks: [
+            {
+              ...referralTask(),
+              task_key: taskKey,
+              sort_order: 0,
+              wording: 'Invite a friend',
+            },
+          ],
+        });
+        questModel.findById.mockReturnValue(makeQuery(quest));
+        questTaskStateInspector.withTaskConfigEditFence.mockImplementationOnce(
+          async (_id, operation) =>
+            operation({
+              has_outbox: effect === 'has_outbox',
+              has_progress: effect === 'has_progress',
+              has_award: effect === 'has_award',
+            }),
+        );
+
+        await expect(
+          service.updateQuestTasks(
+            questId,
+            config([referralTask({ task_key: taskKey, points: 75 })]),
+          ),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: expect.objectContaining({
+            code: 'QUEST_TASK_CONFIG_FROZEN',
+          }),
+        });
+      },
+    );
+
+    it('allows wording and notes edits after start and does not require the no-effect filter', async () => {
+      const taskKey = 'task_existing_key_1234';
+      const existingTask = {
+        ...referralTask(),
+        task_key: taskKey,
+        sort_order: 0,
+        wording: 'Invite a friend',
+      };
+      const quest = futureQuest({
+        start_date: new Date('2020-01-01T00:00:00.000Z'),
+        end_date: new Date('2099-01-01T00:00:00.000Z'),
+        task_v2_state_frozen_at: new Date('2026-01-01T00:00:00.000Z'),
+        tasks: [existingTask],
+      });
+      questModel.findById.mockReturnValue(makeQuery(quest));
+      questModel.findOneAndUpdate.mockReturnValue(makeQuery(quest));
+
+      await service.updateQuestTasks(
+        questId,
+        config([
+          referralTask({
+            task_key: taskKey,
+            wording_en: 'Invite one friend',
+            notes: 'Copy reviewed',
+          }),
+        ]),
+      );
+
+      const [filter, update] = questModel.findOneAndUpdate.mock.calls[0];
+      expect(filter).toEqual({
+        _id: new Types.ObjectId(questId),
+        config_revision: 0,
+      });
+      expect(update.$set.tasks[0]).toEqual(
+        expect.objectContaining({
+          task_key: taskKey,
+          points: 50,
+          wording_en: 'Invite one friend',
+          notes: 'Copy reviewed',
+        }),
+      );
+    });
+
+    it('fails closed for task_v2 when the state inspector is unavailable', async () => {
+      questModel.findById.mockReturnValue(makeQuery(futureQuest()));
+      (
+        service as unknown as { questTaskStateInspector?: unknown }
+      ).questTaskStateInspector = undefined;
+
+      await expect(
+        service.updateQuestTasks(questId, config([referralTask()])),
+      ).rejects.toMatchObject({
+        status: 503,
+        response: expect.objectContaining({
+          code: 'QUEST_TASK_STATE_INSPECTOR_UNAVAILABLE',
+        }),
+      });
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it.each(['feature_disabled', 'unsupported_mongo_topology'])(
+      'does not mutate task-v2 config when the engine reports %s',
+      async (reason) => {
+        questModel.findById.mockReturnValue(makeQuery(futureQuest()));
+        questTaskStateInspector.withTaskConfigEditFence.mockRejectedValueOnce(
+          new HttpException(
+            {
+              code: 'QUEST_TASK_V2_UNAVAILABLE',
+              message: `Task-v2 unavailable: ${reason}`,
+            },
+            503,
+          ),
+        );
+
+        await expect(
+          service.updateQuestTasks(questId, config([referralTask()])),
+        ).rejects.toMatchObject({
+          status: 503,
+          response: expect.objectContaining({
+            code: 'QUEST_TASK_V2_UNAVAILABLE',
+          }),
+        });
+        expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+        expect(offerModel.bulkWrite).not.toHaveBeenCalled();
+      },
+    );
+
+    it('returns a stable revision conflict before writing stale state', async () => {
+      questModel.findById.mockReturnValue(
+        makeQuery(futureQuest({ config_revision: 3 })),
+      );
+
+      await expect(
+        service.updateQuestTasks(questId, config([referralTask()], 2)),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'QUEST_CONFIG_REVISION_CONFLICT',
+        }),
+      });
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('quest task read and projection isolation', () => {
+    const questId = new Types.ObjectId().toHexString();
+    const offerObjectId = new Types.ObjectId();
+
+    it('maps a missing-model legacy offer task to canonical brand_purchase on read', async () => {
+      questModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: questId,
+            start_date: new Date('2099-01-01T00:00:00.000Z'),
+            end_date: new Date('2099-02-01T00:00:00.000Z'),
+            tasks: [
+              {
+                offer: offerObjectId,
+                offer_id: 101,
+                merchant_id: 1001,
+                extra_point: 50,
+                sort_order: 4,
+                enabled: true,
+                wording: 'Legacy',
+              },
+            ],
+          },
+        ]),
+      );
+
+      const [quest] = await service.getQuestAdmin();
+
+      expect(quest).toEqual(
+        expect.objectContaining({
+          reward_model: 'legacy_v1',
+          config_revision: 0,
+          timezone: 'Asia/Bangkok',
+          tasks: [
+            expect.objectContaining({
+              task_key: expect.stringMatching(/^task_/),
+              task_type: 'brand_purchase',
+              points: 50,
+              extra_point: 50,
+              sort_order: 4,
+              wording: 'Legacy',
+            }),
+          ],
+        }),
+      );
+    });
+
+    it('removes revision command secrets and actor identifiers from admin quest reads', async () => {
+      questModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: questId,
+            start_date: new Date('2099-01-01T00:00:00.000Z'),
+            end_date: new Date('2099-02-01T00:00:00.000Z'),
+            revision_reason: 'Visible operator context',
+            revision_request_key: 'private-revision-command',
+            revision_payload_hash: 'a'.repeat(64),
+            publish_request_key: 'private-publish-command',
+            publish_payload_hash: 'b'.repeat(64),
+            revision_created_by: 'private-creator-id',
+            published_by: 'private-publisher-id',
+            banner_assets: {
+              banner_en: {
+                url: 'https://cdn.example/banner.png',
+                owner_key: 'private-owner',
+                object_key: 'private/object.png',
+              },
+            },
+            media_command_key: 'private-media-command',
+            media_attempt_token: 'private-media-attempt',
+            qa_marker: 'private-qa-marker',
+            legacy_payout_config_checksum: 'c'.repeat(64),
+            legacy_payout_resolution_command_key: 'private-payout-command',
+            legacy_payout_resolution_plan_checksum: 'd'.repeat(64),
+            tasks: [],
+          },
+        ]),
+      );
+
+      const [quest] = await service.getQuestAdmin();
+
+      expect(quest).toEqual(
+        expect.objectContaining({
+          revision_reason: 'Visible operator context',
+        }),
+      );
+      expect(quest).not.toHaveProperty('revision_request_key');
+      expect(quest).not.toHaveProperty('revision_payload_hash');
+      expect(quest).not.toHaveProperty('publish_request_key');
+      expect(quest).not.toHaveProperty('publish_payload_hash');
+      expect(quest).not.toHaveProperty('revision_created_by');
+      expect(quest).not.toHaveProperty('published_by');
+      expect(quest).not.toHaveProperty('banner_assets');
+      expect(quest).not.toHaveProperty('media_command_key');
+      expect(quest).not.toHaveProperty('media_attempt_token');
+      expect(quest).not.toHaveProperty('qa_marker');
+      expect(quest).not.toHaveProperty('legacy_payout_config_checksum');
+      expect(quest).not.toHaveProperty('legacy_payout_resolution_command_key');
+      expect(quest).not.toHaveProperty(
+        'legacy_payout_resolution_plan_checksum',
+      );
+    });
+
+    it('does not fall back to global offer bonuses for task_v2 referral-only quests', async () => {
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'task_v2',
+          tasks: [
+            {
+              task_key: 'task_referral_key_1234',
+              task_type: 'friend_referral',
+              completion_rule: 'account_created',
+              points: 50,
+              enabled: true,
+            },
+          ],
+        }),
+      );
+      offerModel.find.mockReturnValue(
+        makeQuery([{ merchant_id: 9999, extra_point: 999 }]),
+      );
+
+      await expect(
+        (
+          service as unknown as {
+            getQuestExtraPointTasksForRange: (
+              start: string,
+              end: string,
+            ) => Promise<unknown[]>;
+          }
+        ).getQuestExtraPointTasksForRange('2026-07-01', '2026-07-31'),
+      ).resolves.toEqual([]);
+      expect(questModel.findOne).toHaveBeenCalledWith({
+        publication_status: { $ne: 'draft' },
+        start_date: { $lte: new Date('2026-07-01') },
+        end_date: { $gte: new Date('2026-07-31') },
+      });
+      expect(offerModel.find).not.toHaveBeenCalled();
+    });
+
+    // This list feeds getQuestRankListOfPoint, which feeds frozen payout
+    // manifests. The first case is the production state today (7 quests, all
+    // with zero stored tasks, verified 2026-08-01) and must not move.
+    const extraPointTasksForRange = () =>
+      (
+        service as unknown as {
+          getQuestExtraPointTasksForRange: (
+            start: string,
+            end: string,
+          ) => Promise<unknown[]>;
+        }
+      ).getQuestExtraPointTasksForRange('2026-07-01', '2026-07-31');
+
+    it('given a legacy quest storing no tasks > then the live offer catalogue passes through unchanged', async () => {
+      questModel.findOne.mockReturnValue(
+        makeQuery({ _id: questId, reward_model: 'legacy_v1', tasks: [] }),
+      );
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { merchant_id: 1, extra_point: 50 },
+          { merchant_id: 2, extra_point: 50 },
+        ]),
+      );
+
+      await expect(extraPointTasksForRange()).resolves.toEqual([
+        { merchant_id: 1, extra_point: 50 },
+        { merchant_id: 2, extra_point: 50 },
       ]);
-      expect(result).toEqual({ _id: questId, status: 'open' });
+    });
+
+    it('given a legacy quest with partial task coverage > then the task prices its merchant and uncovered offer merchants still pay', async () => {
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          tasks: [
+            {
+              task_type: 'brand_purchase',
+              merchant_id: 1,
+              points: 70,
+              sort_order: 1,
+              enabled: true,
+            },
+          ],
+        }),
+      );
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          { merchant_id: 1, extra_point: 50 },
+          { merchant_id: 2, extra_point: 50 },
+        ]),
+      );
+
+      // The old all-or-nothing rule dropped merchant 2 entirely here.
+      await expect(extraPointTasksForRange()).resolves.toEqual([
+        { merchant_id: 1, extra_point: 70 },
+        { merchant_id: 2, extra_point: 50 },
+      ]);
+    });
+
+    it('includes only brand_purchase tasks in deeplink summaries', async () => {
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'task_v2',
+          tasks: [
+            {
+              task_key: 'task_referral_key_1234',
+              task_type: 'friend_referral',
+              completion_rule: 'account_created',
+              points: 50,
+              enabled: true,
+            },
+            {
+              task_key: 'task_brand_key_1234567',
+              task_type: 'brand_purchase',
+              offer: {
+                _id: offerObjectId,
+                offer_name_display: 'Brand',
+                tracking_link: 'https://shop.example',
+              },
+              offer_id: 101,
+              merchant_id: 1001,
+              points: 75,
+              extra_point: 75,
+              sort_order: 1,
+              enabled: true,
+            },
+          ],
+        }),
+      );
+      deeplinkModel.aggregate.mockResolvedValue([]);
+
+      const result = await service.getQuestTaskDeeplinkSummary(questId);
+
+      expect(deeplinkModel.aggregate.mock.calls[0][0][0].$match).toEqual({
+        $or: [{ offer_id: 101, merchant_id: 1001 }],
+      });
+      expect(result.data).toHaveLength(1);
+      expect(result.data[0]).toEqual(
+        expect.objectContaining({
+          offer_id: 101,
+          merchant_id: 1001,
+          extra_point: 75,
+        }),
+      );
     });
   });
 
@@ -434,6 +2160,7 @@ describe('PointService', () => {
     it('updateQuestRewards > given duplicate ranks > then it rejects before writing', async () => {
       await expect(
         service.updateQuestRewards(questId, {
+          expected_config_revision: 0,
           rewards: [
             { rank: 1, reward: 1200, currency: 'THB' },
             { rank: 1, reward: 800, currency: 'THB' },
@@ -447,11 +2174,18 @@ describe('PointService', () => {
     it('updateQuestRewards > given valid rewards > then it stores them sorted by rank', async () => {
       const endDate = new Date('2026-06-30T00:00:00.000Z');
       questModel.findById.mockReturnValue(
-        makeQuery({ _id: questId, end_date: endDate }),
+        makeQuery({
+          _id: questId,
+          start_date: new Date('2099-06-01T00:00:00.000Z'),
+          end_date: endDate,
+        }),
       );
       questModel.findOneAndUpdate.mockReturnValue(
         makeQuery({
           _id: questId,
+          revision_request_key: 'private-reward-command',
+          publish_payload_hash: 'b'.repeat(64),
+          banner_assets: { banner_en: { owner_key: 'private-owner' } },
           rewards: [
             { rank: 1, reward: 1200, currency: 'THB' },
             { rank: 2, reward: 800, currency: 'THB' },
@@ -459,25 +2193,39 @@ describe('PointService', () => {
         }),
       );
 
-      await service.updateQuestRewards(questId, {
+      const result = await service.updateQuestRewards(questId, {
+        expected_config_revision: 0,
         rewards: [
           { rank: 2, reward: 800, currency: 'THB' },
           { rank: 1, reward: 1200, currency: 'THB' },
         ],
       });
+      expect(result).not.toHaveProperty('revision_request_key');
+      expect(result).not.toHaveProperty('publish_payload_hash');
+      expect(result).not.toHaveProperty('banner_assets');
 
       expect(questModel.findOneAndUpdate).toHaveBeenCalledWith(
-        { _id: new Types.ObjectId(questId) },
         {
-          rewards: [
-            { rank: 1, reward: 1200, currency: 'THB' },
-            { rank: 2, reward: 800, currency: 'THB' },
+          _id: new Types.ObjectId(questId),
+          start_date: { $gt: expect.any(Date) },
+          $or: [
+            { config_revision: 0 },
+            { config_revision: { $exists: false } },
           ],
-          reward_distribution_mode: 'campaign_end',
-          reward_distribution_delay_days: 0,
-          reward_distribution_scheduled_at: endDate,
         },
-        { new: true },
+        {
+          $set: {
+            rewards: [
+              { rank: 1, reward: 1200, currency: 'THB' },
+              { rank: 2, reward: 800, currency: 'THB' },
+            ],
+            reward_distribution_mode: 'campaign_end',
+            reward_distribution_delay_days: 0,
+            reward_distribution_scheduled_at: endDate,
+          },
+          $inc: { config_revision: 1 },
+        },
+        { returnDocument: 'after' },
       );
     });
 
@@ -485,28 +2233,71 @@ describe('PointService', () => {
       questModel.findById.mockReturnValue(
         makeQuery({
           _id: questId,
+          start_date: new Date('2099-06-01T00:00:00.000Z'),
           end_date: new Date('2026-06-30T00:00:00.000Z'),
         }),
       );
       questModel.findOneAndUpdate.mockReturnValue(makeQuery({ _id: questId }));
 
       await service.updateQuestRewards(questId, {
+        expected_config_revision: 0,
         reward_distribution_mode: 'after_days',
         reward_distribution_delay_days: 7,
         rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
       });
 
       expect(questModel.findOneAndUpdate).toHaveBeenCalledWith(
-        { _id: new Types.ObjectId(questId) },
         {
-          rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
-          reward_distribution_mode: 'after_days',
-          reward_distribution_delay_days: 7,
-          reward_distribution_scheduled_at: new Date(
-            '2026-07-07T00:00:00.000Z',
-          ),
+          _id: new Types.ObjectId(questId),
+          start_date: { $gt: expect.any(Date) },
+          $or: [
+            { config_revision: 0 },
+            { config_revision: { $exists: false } },
+          ],
         },
-        { new: true },
+        {
+          $set: {
+            rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+            reward_distribution_mode: 'after_days',
+            reward_distribution_delay_days: 7,
+            reward_distribution_scheduled_at: new Date(
+              '2026-07-07T00:00:00.000Z',
+            ),
+          },
+          $inc: { config_revision: 1 },
+        },
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('requires a revision to remain draft in the reward-economic CAS', async () => {
+      const sourceId = new Types.ObjectId();
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          revision_of: sourceId,
+          publication_status: 'draft',
+          config_revision: 2,
+          reward_model: 'legacy_v1',
+          start_date: new Date('2099-06-01T00:00:00.000Z'),
+          end_date: new Date('2099-06-30T00:00:00.000Z'),
+          rewards: [],
+        }),
+      );
+      questModel.findOneAndUpdate.mockReturnValue(makeQuery({ _id: questId }));
+
+      await service.updateQuestRewards(questId, {
+        expected_config_revision: 2,
+        rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+      });
+
+      expect(questModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          publication_status: 'draft',
+          start_date: { $gt: expect.any(Date) },
+        }),
+        expect.any(Object),
+        expect.any(Object),
       );
     });
 
@@ -520,6 +2311,7 @@ describe('PointService', () => {
 
       await expect(
         service.updateQuestRewards(questId, {
+          expected_config_revision: 0,
           reward_distribution_mode: 'after_days',
           reward_distribution_delay_days: 0,
           rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
@@ -528,6 +2320,251 @@ describe('PointService', () => {
 
       expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
+
+    it('fences task-v2 reward economics and increments the shared config revision', async () => {
+      const endDate = new Date('2099-06-30T00:00:00.000Z');
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'task_v2',
+          config_revision: 4,
+          start_date: new Date('2099-06-01T00:00:00.000Z'),
+          end_date: endDate,
+          rewards: [],
+          reward_distribution_mode: 'campaign_end',
+          reward_distribution_delay_days: 0,
+          reward_distribution_scheduled_at: endDate,
+        }),
+      );
+      questModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({ _id: questId, config_revision: 5 }),
+      );
+
+      await service.updateQuestRewards(questId, {
+        expected_config_revision: 4,
+        rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+        reward_distribution_mode: 'campaign_end',
+        reward_distribution_delay_days: 0,
+      });
+
+      expect(
+        questTaskStateInspector.withTaskConfigEditFence,
+      ).toHaveBeenCalledWith(questId, expect.any(Function), {
+        start_at: new Date('2099-06-01T00:00:00.000Z'),
+        end_at: endDate,
+      });
+      expect(questModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          _id: new Types.ObjectId(questId),
+          config_revision: 4,
+          start_date: { $gt: expect.any(Date) },
+          $or: [
+            { task_v2_state_frozen_at: { $exists: false } },
+            { task_v2_state_frozen_at: null },
+          ],
+        }),
+        {
+          $set: expect.objectContaining({
+            rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+          }),
+          $inc: { config_revision: 1 },
+        },
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('returns an unchanged task-v2 reward config without a fence or revision write', async () => {
+      const endDate = new Date('2099-06-30T00:00:00.000Z');
+      const quest = {
+        _id: questId,
+        reward_model: 'task_v2',
+        config_revision: 4,
+        start_date: new Date('2099-06-01T00:00:00.000Z'),
+        end_date: endDate,
+        rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+        reward_distribution_mode: 'campaign_end',
+        reward_distribution_delay_days: 0,
+        reward_distribution_scheduled_at: endDate,
+        revision_request_key: 'private-reward-command',
+        banner_assets: { banner_en: { owner_key: 'private-owner' } },
+      };
+      questModel.findById.mockReturnValue(makeQuery(quest));
+
+      const result = await service.updateQuestRewards(questId, {
+        expected_config_revision: 4,
+        rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+        reward_distribution_mode: 'campaign_end',
+        reward_distribution_delay_days: 0,
+      });
+      expect(result).toEqual(
+        expect.objectContaining({ _id: questId, config_revision: 4 }),
+      );
+      expect(result).not.toHaveProperty('revision_request_key');
+      expect(result).not.toHaveProperty('banner_assets');
+
+      expect(
+        questTaskStateInspector.withTaskConfigEditFence,
+      ).not.toHaveBeenCalled();
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('rejects a legacy reward edit after immutable manifest resolution begins', async () => {
+      const endDate = new Date('2099-06-30T00:00:00.000Z');
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          config_revision: 4,
+          start_date: new Date('2099-06-01T00:00:00.000Z'),
+          end_date: endDate,
+          rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+          reward_distribution_mode: 'campaign_end',
+          reward_distribution_delay_days: 0,
+          reward_distribution_scheduled_at: endDate,
+          legacy_payout_resolution_started_at: new Date(
+            '2026-07-17T00:00:00.000Z',
+          ),
+        }),
+      );
+
+      await expect(
+        service.updateQuestRewards(questId, {
+          expected_config_revision: 4,
+          rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('rejects reward economics after a legacy quest starts', async () => {
+      const endDate = new Date('2099-06-30T00:00:00.000Z');
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          config_revision: 4,
+          start_date: new Date('2020-06-01T00:00:00.000Z'),
+          end_date: endDate,
+          rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+          reward_distribution_mode: 'campaign_end',
+          reward_distribution_delay_days: 0,
+          reward_distribution_scheduled_at: endDate,
+        }),
+      );
+
+      // Still refused, but as a PROMPT rather than a wall: the campaign is
+      // running, so the caller has to acknowledge what the change means.
+      await expect(
+        service.updateQuestRewards(questId, {
+          expected_config_revision: 4,
+          rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'QUEST_REWARD_LIVE_CHANGE_UNCONFIRMED',
+          freeze_reason: 'QUEST_ALREADY_STARTED',
+        }),
+      });
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given an acknowledged reward change on a running legacy quest > then the write is attempted', async () => {
+      const endDate = new Date('2099-06-30T00:00:00.000Z');
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          config_revision: 4,
+          start_date: new Date('2020-06-01T00:00:00.000Z'),
+          end_date: endDate,
+          rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+          reward_distribution_mode: 'campaign_end',
+          reward_distribution_delay_days: 0,
+          reward_distribution_scheduled_at: endDate,
+        }),
+      );
+
+      await service
+        .updateQuestRewards(questId, {
+          expected_config_revision: 4,
+          rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
+          acknowledge_live_reward_change: true,
+        })
+        .catch(() => undefined);
+
+      expect(questModel.findOneAndUpdate).toHaveBeenCalled();
+    });
+
+    it('given a closed window > then acknowledgement does not unlock reward changes', async () => {
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          config_revision: 4,
+          start_date: new Date('2020-06-01T00:00:00.000Z'),
+          end_date: new Date('2020-06-30T00:00:00.000Z'),
+          rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+          reward_distribution_mode: 'campaign_end',
+          reward_distribution_delay_days: 0,
+        }),
+      );
+
+      await expect(
+        service.updateQuestRewards(questId, {
+          expected_config_revision: 4,
+          rewards: [{ rank: 1, reward: 9999, currency: 'THB' }],
+          acknowledge_live_reward_change: true,
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          freeze_reason: 'QUEST_ECONOMICS_WINDOW_CLOSED',
+        }),
+      });
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it.each(['has_outbox', 'has_progress', 'has_award'] as const)(
+      'rejects task-v2 reward changes when the inspector reports %s',
+      async (effect) => {
+        const endDate = new Date('2099-06-30T00:00:00.000Z');
+        questModel.findById.mockReturnValue(
+          makeQuery({
+            _id: questId,
+            reward_model: 'task_v2',
+            config_revision: 2,
+            start_date: new Date('2099-06-01T00:00:00.000Z'),
+            end_date: endDate,
+            rewards: [],
+            reward_distribution_mode: 'campaign_end',
+            reward_distribution_delay_days: 0,
+            reward_distribution_scheduled_at: endDate,
+          }),
+        );
+        questTaskStateInspector.withTaskConfigEditFence.mockImplementationOnce(
+          async (_id, operation) =>
+            operation({
+              has_outbox: effect === 'has_outbox',
+              has_progress: effect === 'has_progress',
+              has_award: effect === 'has_award',
+            }),
+        );
+
+        await expect(
+          service.updateQuestRewards(questId, {
+            expected_config_revision: 2,
+            rewards: [{ rank: 1, reward: 1200, currency: 'THB' }],
+          }),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: expect.objectContaining({
+            code: 'QUEST_TASK_CONFIG_FROZEN',
+          }),
+        });
+        expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('getQuestAdminLeaderboard', () => {
@@ -769,6 +2806,360 @@ describe('PointService', () => {
     });
   });
 
+  describe('getQuestRankListOfPoint reward-model L1', () => {
+    const questId = new Types.ObjectId().toHexString();
+    const startDate = '2026-07-01';
+    const endDate = '2026-07-31';
+
+    it('task_v2 > given covering quest > then ranks from ledger prefix pipeline (not conversion lookup)', async () => {
+      const winnerId = new Types.ObjectId();
+      const runnerId = new Types.ObjectId();
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'task_v2',
+          start_date: new Date('2026-07-01T00:00:00.000Z'),
+          end_date: new Date('2026-07-31T00:00:00.000Z'),
+        }),
+      );
+      pointModel.aggregate.mockResolvedValue([
+        {
+          _id: winnerId,
+          user_id: winnerId,
+          username: 'winner',
+          email: 'winner@example.com',
+          point: 150,
+          conversion: [],
+          unique_merchants: [],
+          extra_point_received: 0,
+          extra_point_referral: 0,
+          point_social_reward: 0,
+          bonus_over_300_received: 0,
+        },
+        {
+          _id: runnerId,
+          user_id: runnerId,
+          username: 'runner',
+          email: 'runner@example.com',
+          point: 75,
+          conversion: [],
+          unique_merchants: [],
+          extra_point_received: 0,
+          extra_point_referral: 0,
+          point_social_reward: 0,
+          bonus_over_300_received: 0,
+        },
+      ]);
+
+      const rows = await service.getQuestRankListOfPoint(startDate, endDate);
+
+      expect(pointModel.aggregate).toHaveBeenCalledTimes(1);
+      const [pipeline] = pointModel.aggregate.mock.calls[0];
+      expect(JSON.stringify(pipeline[0])).toContain(`quest:${questId}:task:`);
+      expect(JSON.stringify(pipeline)).toContain('$multiply');
+      expect(JSON.stringify(pipeline)).not.toContain('conversions');
+      expect(rows.map((row: { point: number }) => row.point)).toEqual([
+        150, 75,
+      ]);
+    });
+
+    it('task_v2 > given remove nets award to zero > then pipeline drops non-positive nets', async () => {
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'task_v2',
+        }),
+      );
+      pointModel.aggregate.mockResolvedValue([]);
+
+      const rows = await service.getQuestRankListOfPoint(startDate, endDate);
+
+      expect(rows).toEqual([]);
+      const [pipeline] = pointModel.aggregate.mock.calls[0];
+      expect(pipeline).toEqual(
+        expect.arrayContaining([{ $match: { point: { $gt: 0 } } }]),
+      );
+    });
+
+    it('legacy_v1 > given covering quest > then keeps conversion aggregation path byte-compatible', async () => {
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'legacy_v1',
+          start_date: new Date('2026-07-01T00:00:00.000Z'),
+          end_date: new Date('2026-07-31T00:00:00.000Z'),
+          tasks: [],
+        }),
+      );
+      jest
+        .spyOn(
+          service as unknown as {
+            getQuestExtraPointTasksForRange: () => Promise<unknown[]>;
+          },
+          'getQuestExtraPointTasksForRange',
+        )
+        .mockResolvedValue([]);
+      const userObjectId = new Types.ObjectId();
+      pointModel.aggregate
+        .mockResolvedValueOnce([]) // referral sidecar
+        .mockResolvedValueOnce([
+          {
+            _id: userObjectId,
+            user_id: userObjectId,
+            username: 'legacy-leader',
+            email: 'legacy@example.com',
+            point: 200,
+            unique_merchants: [],
+            conversion: [],
+            extra_point_received: 0,
+            bonus_over_300_received: 0,
+          },
+        ])
+        .mockResolvedValueOnce([]); // social sidecar
+
+      const rows = await service.getQuestRankListOfPoint(startDate, endDate);
+
+      expect(pointModel.aggregate).toHaveBeenCalledTimes(3);
+      const pointsListPipeline = pointModel.aggregate.mock.calls[1][0];
+      expect(JSON.stringify(pointsListPipeline)).toContain('conversions');
+      expect(JSON.stringify(pointsListPipeline)).not.toContain(
+        `quest:${questId}:task:`,
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0].point).toBe(200);
+    });
+
+    it('getPublicQuestLeaderboard > given task_v2 covering quest > then strips PII from ledger ranks', async () => {
+      const userObjectId = new Types.ObjectId();
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'task_v2',
+        }),
+      );
+      pointModel.aggregate.mockResolvedValue([
+        {
+          _id: userObjectId,
+          user_id: userObjectId,
+          username: 'v2-leader',
+          email: 'secret@example.com',
+          point: 90,
+          conversion: [],
+          unique_merchants: [],
+          extra_point_received: 0,
+          extra_point_referral: 0,
+          point_social_reward: 0,
+          bonus_over_300_received: 0,
+        },
+      ]);
+
+      const result = (await service.getPublicQuestLeaderboard(
+        startDate,
+        endDate,
+      )) as Array<Record<string, unknown>>;
+
+      expect(result).toEqual([
+        expect.objectContaining({
+          username: 'v2-leader',
+          point: 90,
+        }),
+      ]);
+      expect(result[0]).not.toHaveProperty('email');
+    });
+
+    it('getQuestAdminLeaderboard > given task_v2 quest > then uses quest ledger and skips latest_available fallback', async () => {
+      const previousEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'development';
+      questModel.findById.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          reward_model: 'task_v2',
+          start_date: new Date('2026-07-01T00:00:00.000Z'),
+          end_date: new Date('2026-07-31T00:00:00.000Z'),
+          status: 'open',
+          reward_status: false,
+          rewards: [{ rank: 1, reward: 500, currency: 'THB' }],
+        }),
+      );
+      pointModel.aggregate.mockResolvedValue([]);
+
+      try {
+        const result = await service.getQuestAdminLeaderboard(questId);
+        expect(result.data_source).toBe('quest_range');
+        expect(result.data).toEqual([]);
+        // One ledger aggregate only — no conversion "latest available" probe.
+        expect(pointModel.aggregate).toHaveBeenCalledTimes(1);
+        expect(JSON.stringify(pointModel.aggregate.mock.calls[0][0])).toContain(
+          `quest:${questId}:task:`,
+        );
+      } finally {
+        process.env.NODE_ENV = previousEnv;
+      }
+    });
+  });
+
+  // prod-readiness F1: getPublicQuestLeaderboard feeds the PUBLIC `check-points`
+  // route, so its rows must never carry PII (email) or per-user merchant
+  // purchase history (unique_merchants / conversion), while still exposing the
+  // leaderboard/rank fields the customer mappers read.
+  describe('getPublicQuestLeaderboard PII stripping', () => {
+    it('given a row with email/unique_merchants/conversion > then only non-PII leaderboard fields are returned', async () => {
+      const userObjectId = new Types.ObjectId();
+      jest
+        .spyOn(
+          service as unknown as {
+            getQuestExtraPointTasksForRange: () => Promise<unknown[]>;
+          },
+          'getQuestExtraPointTasksForRange',
+        )
+        .mockResolvedValue([]);
+      pointModel.aggregate
+        .mockResolvedValueOnce([]) // extraPointReference (referral)
+        .mockResolvedValueOnce([
+          {
+            _id: userObjectId,
+            user_id: userObjectId,
+            username: 'leader',
+            email: 'secret@example.com',
+            unique_merchants: ['merchant-a', 'merchant-b'],
+            point: 420,
+            conversion: [{ merchant_id: 'merchant-a', saleAmount: 420 }],
+            extra_point_received: 10,
+            bonus_over_300_received: 50,
+          },
+        ]) // pointsList
+        .mockResolvedValueOnce([]); // addPointSocial
+
+      const result = (await service.getPublicQuestLeaderboard(
+        '2026-01-01',
+        '2026-01-31',
+      )) as Array<Record<string, unknown>>;
+
+      expect(result).toHaveLength(1);
+      const row = result[0];
+      // PII / behavioral data must be gone.
+      expect(row).not.toHaveProperty('email');
+      expect(row).not.toHaveProperty('unique_merchants');
+      expect(row).not.toHaveProperty('conversion');
+      // Leaderboard/rank fields the customer mappers need must survive.
+      expect(row.username).toBe('leader');
+      expect(row.point).toBe(420);
+      expect(row.extra_point_received).toBe(10);
+      expect(row.bonus_over_300_received).toBe(50);
+      expect(String(row.user_id)).toBe(userObjectId.toHexString());
+    });
+  });
+
+  // The customer quest-history period picker (/quest/history "How shoppers rank") queries these
+  // two routes per selected period. The non-prod `latest_available` fallback is deliberately
+  // scoped to getQuestAdminLeaderboard, which LABELS the substitution (data_source +
+  // empty_range_*). These guards pin that it never leaks into the customer surfaces: an empty
+  // selected window must answer empty, never another round's rows presented as the chosen period.
+  describe('customer quest windows are period-exact (no latest-available fallback)', () => {
+    const emptyWindowAggregates = () => {
+      jest
+        .spyOn(
+          service as unknown as {
+            getQuestExtraPointTasksForRange: () => Promise<unknown[]>;
+          },
+          'getQuestExtraPointTasksForRange',
+        )
+        .mockResolvedValue([]);
+      pointModel.aggregate
+        .mockResolvedValueOnce([]) // extraPointReference (referral)
+        .mockResolvedValueOnce([]) // pointsList
+        .mockResolvedValueOnce([]); // addPointSocial
+    };
+
+    it('getPublicQuestLeaderboard > given a non-prod env and an empty selected window > then it returns empty for exactly that window', async () => {
+      const previousEnv = process.env.NODE_ENV;
+      // NODE_ENV !== 'production' is precisely when shouldUseLatestAvailableLeaderboardFallback()
+      // is armed — the condition under which the bug was suspected.
+      process.env.NODE_ENV = 'development';
+      emptyWindowAggregates();
+
+      try {
+        await expect(
+          service.getPublicQuestLeaderboard('2026-02-01', '2026-02-28'),
+        ).resolves.toEqual([]);
+      } finally {
+        process.env.NODE_ENV = previousEnv;
+      }
+
+      // Only the three window-scoped aggregates ran: no extra probe for a "latest available" round.
+      expect(pointModel.aggregate).toHaveBeenCalledTimes(3);
+      for (const [pipeline] of pointModel.aggregate.mock.calls) {
+        expect(JSON.stringify(pipeline)).not.toContain('latestConversionDate');
+      }
+    });
+
+    it('getMyQuestRankListOfPoint > given an empty selected window > then the user is unranked for that window, not ranked from another one', async () => {
+      const userId = new Types.ObjectId().toHexString();
+      userModel.findOne.mockResolvedValue({ _id: new Types.ObjectId(userId) });
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockResolvedValue([] as never);
+
+      const result = await service.getMyQuestRankListOfPoint(
+        userId,
+        '2026-02-01',
+        '2026-02-28',
+      );
+
+      expect(rankSpy).toHaveBeenCalledTimes(1);
+      expect(rankSpy).toHaveBeenCalledWith('2026-02-01', '2026-02-28');
+      // rank 0 => unranked; the client maps that to honest zeros rather than a placement.
+      expect(result.rank).toBe(0);
+      expect(result.point).toBeUndefined();
+    });
+
+    it('getQuestLiveRankBundle > returns one PII-stripped leaderboard snapshot plus the authenticated rank', async () => {
+      const userId = new Types.ObjectId().toHexString();
+      userModel.findOne.mockResolvedValue({ _id: new Types.ObjectId(userId) });
+      const otherUserId = new Types.ObjectId().toHexString();
+      const rows = [
+        {
+          _id: new Types.ObjectId(otherUserId),
+          user_id: new Types.ObjectId(otherUserId),
+          username: 'first',
+          email: 'private@example.com',
+          point: 900,
+          conversion: [{ sale_amount: 900 }],
+        },
+        {
+          _id: new Types.ObjectId(userId),
+          user_id: new Types.ObjectId(userId),
+          username: 'me',
+          email: 'me@example.com',
+          point: 400,
+          extra_point_referral: 30,
+          conversion: [{ sale_amount: 370 }],
+        },
+      ];
+      const rankSpy = jest
+        .spyOn(service, 'getQuestRankListOfPoint')
+        .mockResolvedValue(rows as never);
+
+      const result = await service.getQuestLiveRankBundle(
+        userId,
+        '2026-07-01',
+        '2026-07-31',
+      );
+
+      expect(rankSpy).toHaveBeenCalledTimes(1);
+      expect(result.my_rank).toMatchObject({
+        user_id: rows[1].user_id,
+        point: 400,
+        rank: 2,
+      });
+      expect(result.leaderboard).toHaveLength(2);
+      expect(JSON.stringify(result)).not.toContain('private@example.com');
+      expect(JSON.stringify(result)).not.toContain('me@example.com');
+      expect(JSON.stringify(result)).not.toContain('sale_amount');
+      expect(JSON.stringify(result)).not.toContain('conversion');
+    });
+  });
+
   describe('questSocial', () => {
     const userId = new Types.ObjectId().toHexString();
 
@@ -785,10 +3176,10 @@ describe('PointService', () => {
     // existing reward record rather than minting a duplicate claim.
     it('questSocial > given an existing reward for the action > then it returns it without creating another', async () => {
       questModel.findOne.mockReturnValue(
-        makeQuery({ _id: new Types.ObjectId() }),
+        makeQuery(reconciledLegacySocialQuest(new Types.ObjectId())),
       );
       const existing = { _id: 'sr-1', reward_status: false };
-      socialRewardModel.findOne.mockReturnValue(makeQuery(existing));
+      socialRewardModel.findOneAndUpdate.mockResolvedValue(existing);
 
       const result = await service.questSocial(userId, 'facebook', 'follow');
 
@@ -798,18 +3189,24 @@ describe('PointService', () => {
 
     it('questSocial > given no existing reward > then it creates a new unclaimed reward', async () => {
       questModel.findOne.mockReturnValue(
-        makeQuery({ _id: new Types.ObjectId() }),
+        makeQuery(reconciledLegacySocialQuest(new Types.ObjectId())),
       );
-      socialRewardModel.findOne.mockReturnValue(makeQuery(null));
-      socialRewardModel.create.mockResolvedValue({
+      socialRewardModel.findOneAndUpdate.mockResolvedValue({
         toObject: () => ({ _id: 'new-sr', reward_status: false }),
       });
 
       const result = await service.questSocial(userId, 'facebook', 'follow');
 
-      expect(socialRewardModel.create).toHaveBeenCalledTimes(1);
-      expect(socialRewardModel.create).toHaveBeenCalledWith(
-        expect.objectContaining({ reward_status: false, action: 'follow' }),
+      expect(socialRewardModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(socialRewardModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({ legacy_payout_key: expect.any(String) }),
+        {
+          $setOnInsert: expect.objectContaining({
+            reward_status: false,
+            action: 'follow',
+          }),
+        },
+        { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true },
       );
       expect(result).toMatchObject({ reward_status: false });
     });
@@ -833,24 +3230,44 @@ describe('PointService', () => {
       const saved = { _id: 'sr', reward_status: true };
       const reward = {
         _id: new Types.ObjectId(),
+        quest_id: new Types.ObjectId(),
         type: 'facebook',
         action: 'follow',
         reward_status: false,
-        save: jest.fn().mockResolvedValue(saved),
+        legacy_payout_key: '',
       };
+      reward.legacy_payout_key = `legacy:quest:${reward.quest_id}:social:facebook:follow:user:${userId}`;
       socialRewardModel.findOne.mockResolvedValue(reward);
-      // addPointsToUser's internal dedup finds nothing => it grants.
-      pointModel.findOne.mockReturnValue(makeQuery(null));
+      questModel.findOne.mockReturnValue(
+        makeQuery(reconciledLegacySocialQuest(reward.quest_id)),
+      );
+      const durablePoint = {
+        _id: 'point',
+        user_id: new Types.ObjectId(userId),
+        point: 50,
+        conversion_id: 0,
+        type: 'add',
+        action: `reward_quest_social:facebook:follow:${reward._id}`,
+        idempotency_key: `legacy:quest:${reward.quest_id}:social:facebook:follow:user:${userId}`,
+      };
+      pointModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({
+          value: durablePoint,
+          ok: 1,
+          lastErrorObject: {
+            n: 1,
+            updatedExisting: false,
+            upserted: durablePoint._id,
+          },
+          upsertedId: durablePoint._id,
+        }),
+      );
+      socialRewardModel.findOneAndUpdate.mockResolvedValue(saved);
 
       const result = await service.updateQuestSocial(userId, rewardId);
 
-      expect(constructedPointDocs).toHaveLength(1);
-      expect(constructedPointDocs[0].data).toMatchObject({
-        point: 50,
-        type: 'add',
-      });
-      expect(reward.reward_status).toBe(true);
-      expect(reward.save).toHaveBeenCalledTimes(1);
+      expect(pointModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
+      expect(socialRewardModel.findOneAndUpdate).toHaveBeenCalledTimes(1);
       expect(result).toBe(saved);
     });
   });
@@ -867,33 +3284,125 @@ describe('PointService', () => {
     });
 
     it('getQuestSocial > given an open quest > then it returns the quest with the user social rewards', async () => {
-      const quest = { _id: 'q1', status: 'open' };
+      const quest = {
+        _id: 'q1',
+        status: 'open',
+        revision_reason: 'Private reason',
+        revision_created_by: 'admin-private',
+      };
       const rewards = [{ _id: 'sr1' }];
       questModel.findOne.mockReturnValue(makeQuery(quest));
       socialRewardModel.find.mockReturnValue(makeQuery(rewards));
 
       await expect(service.getQuestSocial(userId)).resolves.toEqual({
-        quest,
+        quest: { _id: 'q1', status: 'open' },
         socialRewards: rewards,
       });
     });
   });
 
-  describe('getQuestOpen', () => {
-    it('getQuestOpen > then it only returns currently active open quests', async () => {
-      questModel.findOne.mockReturnValue(makeQuery({ _id: 'q1' }));
+  describe('closeQuest', () => {
+    it('updates exactly one non-draft quest with a campaign revision CAS', async () => {
+      const questId = new Types.ObjectId();
+      questModel.findOneAndUpdate.mockReturnValue(
+        makeQuery({
+          _id: questId,
+          campaign_revision: 4,
+          config_revision: 2,
+          publication_status: 'published',
+          start_date: new Date('2026-07-01T00:00:00.000Z'),
+          end_date: new Date('2099-07-31T23:59:59.999Z'),
+          status: 'close',
+          tasks: [],
+        }),
+      );
 
-      await service.getQuestOpen();
+      await expect(
+        service.closeQuest({
+          quest_id: questId.toHexString(),
+          expected_campaign_revision: 3,
+          status: 'close',
+        }),
+      ).resolves.toEqual(expect.objectContaining({ status: 'close' }));
+
+      expect(questModel.findOneAndUpdate).toHaveBeenCalledWith(
+        {
+          _id: questId,
+          campaign_revision: 3,
+          publication_status: { $ne: 'draft' },
+          status: { $ne: 'close' },
+        },
+        {
+          $set: { status: 'close' },
+          $inc: { campaign_revision: 1 },
+        },
+        { returnDocument: 'after' },
+      );
+      expect(questModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it('fails closed when the quest is stale, missing, or still a draft', async () => {
+      const questId = new Types.ObjectId();
+      questModel.findOneAndUpdate.mockReturnValue(makeQuery(null));
+
+      await expect(
+        service.closeQuest({
+          quest_id: questId.toHexString(),
+          expected_campaign_revision: 0,
+          status: 'close',
+        }),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: QUEST_CONFIG_REVISION_CONFLICT,
+        }),
+      });
+      expect(questModel.updateOne).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getQuestOpen', () => {
+    it('getQuestOpen > then a published scheduled revision becomes active by date', async () => {
+      questModel.findOne.mockReturnValue(
+        makeQuery({
+          _id: 'q1',
+          start_date: new Date('2026-01-01'),
+          end_date: new Date('2099-01-01'),
+          status: 'scheduled',
+          publication_status: 'published',
+          revision_reason: 'Private launch rationale',
+          revision_created_by: 'admin-private',
+          revision_payload_hash: 'b'.repeat(64),
+          banner_assets: {
+            banner_en: {
+              url: 'https://cdn.example.com/banner.png',
+              owner_key: 'private-owner',
+              owner_attempt_token: 'private-attempt',
+              bucket: 'private-bucket',
+              object_key: 'private/object.png',
+              sha256: 'c'.repeat(64),
+              original_name: 'private.png',
+            },
+          },
+        }),
+      );
+
+      const result = await service.getQuestOpen();
 
       expect(questModel.findOne).toHaveBeenCalledWith(
         expect.objectContaining({
-          status: 'open',
+          publication_status: { $ne: 'draft' },
+          status: { $ne: 'close' },
           $and: expect.arrayContaining([
             expect.objectContaining({ $or: expect.any(Array) }),
             expect.objectContaining({ $or: expect.any(Array) }),
           ]),
         }),
       );
+      expect(result).not.toHaveProperty('revision_reason');
+      expect(result).not.toHaveProperty('revision_created_by');
+      expect(result).not.toHaveProperty('revision_payload_hash');
+      expect(result).not.toHaveProperty('banner_assets');
     });
   });
 
@@ -905,10 +3414,35 @@ describe('PointService', () => {
     });
 
     it('getQuestAll > given quests exist > then it returns them', async () => {
-      const quests = [{ _id: 'q1' }, { _id: 'q2' }];
+      const quests = [
+        {
+          _id: 'q1',
+          start_date: new Date('2026-01-01'),
+          end_date: new Date('2099-01-01'),
+          revision_reason: 'Unreleased campaign rationale',
+          revision_created_by: 'admin-secret',
+          revision_request_key: 'private-command-key',
+          revision_payload_hash: 'a'.repeat(64),
+        },
+        {
+          _id: 'q2',
+          start_date: new Date('2099-02-01'),
+          end_date: new Date('2099-03-01'),
+        },
+      ];
       questModel.find.mockReturnValue(makeQuery(quests));
 
-      await expect(service.getQuestAll()).resolves.toBe(quests);
+      const result = await service.getQuestAll();
+
+      expect(questModel.find).toHaveBeenCalledWith({
+        publication_status: { $ne: 'draft' },
+      });
+      expect(result).toEqual([
+        expect.objectContaining({ _id: 'q1', status: 'open' }),
+        expect.objectContaining({ _id: 'q2', status: 'scheduled' }),
+      ]);
+      expect(JSON.stringify(result)).not.toContain('admin-secret');
+      expect(JSON.stringify(result)).not.toContain('private-command-key');
     });
   });
 
@@ -992,40 +3526,978 @@ describe('PointService', () => {
   });
 
   describe('createQuest', () => {
-    it('createQuest > given no _id > then upserts on a fresh ObjectId instead of matching status open', async () => {
-      questModel.findById.mockResolvedValue(null);
-      const saved = { _id: new Types.ObjectId().toHexString(), status: 'open' };
-      questModel.findByIdAndUpdate.mockResolvedValue(saved);
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9ZQmcAAAAASUVORK5CYII=',
+      'base64',
+    );
+    const image = (fieldname: string, buffer = png) =>
+      ({
+        fieldname,
+        originalname: `${fieldname}.png`,
+        mimetype: 'image/png',
+        size: buffer.length,
+        buffer,
+      }) as Express.Multer.File;
+    const allFiles = () => ({
+      banner_en: [image('banner_en')],
+      banner_th: [image('banner_th')],
+      sub_banner_en: [image('sub_banner_en')],
+      sub_banner_th: [image('sub_banner_th')],
+    });
+    const dto = (overrides: Record<string, unknown> = {}) =>
+      ({
+        request_key: 'quest-media:point-service-test',
+        campaign_revision: 0,
+        expected_config_revision: 0,
+        start_date: new Date('2099-06-27'),
+        end_date: new Date('2099-06-30'),
+        facebook_post: '',
+        facebook_page: '',
+        line: '',
+        ...overrides,
+      }) as never;
 
-      const result = await service.createQuest(
-        {
-          start_date: new Date('2026-06-27'),
-          end_date: new Date('2026-06-30'),
+    it('blocks direct creation when the revision workflow rollout is enabled', async () => {
+      const previous = process.env.QUEST_REVISION_WORKFLOW_ENABLED;
+      process.env.QUEST_REVISION_WORKFLOW_ENABLED = 'true';
+      try {
+        await expect(
+          service.createQuest(dto(), allFiles()),
+        ).rejects.toMatchObject({
+          status: 409,
+          response: expect.objectContaining({
+            code: 'QUEST_DIRECT_CREATE_DISABLED',
+          }),
+        });
+      } finally {
+        if (previous === undefined) {
+          delete process.env.QUEST_REVISION_WORKFLOW_ENABLED;
+        } else {
+          process.env.QUEST_REVISION_WORKFLOW_ENABLED = previous;
+        }
+      }
+      expect(questModel.findById).not.toHaveBeenCalled();
+      expect(questMediaWrite.execute).not.toHaveBeenCalled();
+    });
+
+    it('allows a guarded QA create while ordinary direct creation is disabled', async () => {
+      const previousWorkflow = process.env.QUEST_REVISION_WORKFLOW_ENABLED;
+      const previousQa = process.env.QUEST_MEDIA_QA_ENABLED;
+      const previousNodeEnv = process.env.NODE_ENV;
+      process.env.QUEST_REVISION_WORKFLOW_ENABLED = 'true';
+      process.env.QUEST_MEDIA_QA_ENABLED = 'true';
+      process.env.NODE_ENV = 'test';
+      questModel.findById.mockResolvedValue(null);
+      questMediaWrite.execute.mockResolvedValue({
+        _id: 'qa-quest',
+        campaign_revision: 1,
+      });
+
+      try {
+        await expect(
+          service.createQuest(
+            dto({
+              request_key: 'quest-media:qa:revision-workflow-test',
+              qa_marker: 'quest-media-qa:revision-workflow-test',
+              qa_cleanup_nonce: 'n'.repeat(32),
+            }),
+            allFiles(),
+          ),
+        ).resolves.toEqual(expect.objectContaining({ campaign_revision: 1 }));
+      } finally {
+        if (previousWorkflow === undefined) {
+          delete process.env.QUEST_REVISION_WORKFLOW_ENABLED;
+        } else {
+          process.env.QUEST_REVISION_WORKFLOW_ENABLED = previousWorkflow;
+        }
+        if (previousQa === undefined) {
+          delete process.env.QUEST_MEDIA_QA_ENABLED;
+        } else {
+          process.env.QUEST_MEDIA_QA_ENABLED = previousQa;
+        }
+        process.env.NODE_ENV = previousNodeEnv;
+      }
+
+      expect(questMediaWrite.execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requestKey: 'quest-media:qa:revision-workflow-test',
+          qaMarker: 'quest-media-qa:revision-workflow-test',
+        }),
+      );
+    });
+
+    it('requires all four actual multipart files for a new quest and ignores body strings', async () => {
+      questModel.findById.mockResolvedValue(null);
+
+      await expect(
+        service.createQuest(
+          dto({
+            banner_en: 'stored:untrusted-en',
+            banner_th: 'stored:untrusted-th',
+            sub_banner_en: 'stored:untrusted-sub-en',
+            sub_banner_th: 'stored:untrusted-sub-th',
+          }),
+          {},
+        ),
+      ).rejects.toMatchObject({
+        message:
+          'All four quest banners are required when creating a quest: Banner EN, Banner TH, Sub banner EN, Sub banner TH.',
+        status: HttpStatus.BAD_REQUEST,
+      });
+      expect(questModel.findById).not.toHaveBeenCalled();
+      expect(questMediaWrite.execute).not.toHaveBeenCalled();
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('validates every selected image before the durable writer or persistence', async () => {
+      questModel.findById.mockResolvedValue(null);
+      const files = allFiles();
+      files.banner_th = [image('banner_th', Buffer.from('spoofed'))];
+
+      await expect(service.createQuest(dto(), files)).rejects.toMatchObject({
+        message:
+          'Banner TH must be a genuine PNG, JPEG, or WebP image. Please choose the image again.',
+      });
+      expect(questModel.findById).not.toHaveBeenCalled();
+      expect(questMediaWrite.execute).not.toHaveBeenCalled();
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('rejects a nonexistent update id before the writer can upsert a partial-banner quest', async () => {
+      const missingQuestId = new Types.ObjectId();
+      questModel.findById.mockResolvedValue(null);
+
+      await expect(
+        service.createQuest(
+          dto({ _id: String(missingQuestId), campaign_revision: 0 }),
+          { banner_en: [image('banner_en')] },
+        ),
+      ).rejects.toMatchObject({
+        message: 'Quest not found',
+        status: HttpStatus.NOT_FOUND,
+      });
+      expect(questModel.findById).toHaveBeenCalledWith(missingQuestId);
+      expect(questMediaWrite.execute).not.toHaveBeenCalled();
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('passes four validated files, a stable command key, and a derived status to the durable writer', async () => {
+      questModel.findById.mockResolvedValue(null);
+      const saved = {
+        _id: 'quest-with-media',
+        campaign_revision: 1,
+        media_command_key: 'private-media-command',
+        banner_assets: { banner_en: { owner_key: 'private-owner' } },
+      };
+      questMediaWrite.execute.mockResolvedValue(saved);
+
+      const result = await service.createQuest(dto(), allFiles());
+      expect(result).toEqual(
+        expect.objectContaining({
+          _id: 'quest-with-media',
+          campaign_revision: 1,
+        }),
+      );
+      expect(result).not.toHaveProperty('media_command_key');
+      expect(result).not.toHaveProperty('banner_assets');
+
+      expect(questMediaWrite.execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          requestKey: 'quest-media:point-service-test',
+          expectedRevision: 0,
+          payloadHash: expect.stringMatching(/^[a-f0-9]{64}$/),
+          questPatch: expect.objectContaining({ status: 'scheduled' }),
+          uploads: [
+            expect.objectContaining({ role: 'banner_en' }),
+            expect.objectContaining({ role: 'banner_th' }),
+            expect.objectContaining({ role: 'sub_banner_en' }),
+            expect.objectContaining({ role: 'sub_banner_th' }),
+          ],
+        }),
+      );
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('keeps an id-less create replay hash stable after later reward settings mutate the quest', async () => {
+      const committedQuest = {
+        _id: new Types.ObjectId(),
+        campaign_revision: 1,
+        end_date: new Date('2099-06-30'),
+        reward_distribution_mode: 'manual',
+        reward_distribution_delay_days: 0,
+        reward_distribution_scheduled_at: null,
+      };
+      questModel.findById
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(committedQuest);
+      questMediaWrite.execute.mockResolvedValue({
+        _id: committedQuest._id,
+        campaign_revision: 1,
+      });
+
+      await service.createQuest(dto(), allFiles());
+      await service.createQuest(dto(), allFiles());
+
+      const initial = questMediaWrite.execute.mock.calls[0][0];
+      const replay = questMediaWrite.execute.mock.calls[1][0];
+      expect(replay.payloadHash).toBe(initial.payloadHash);
+      expect(replay.questPatch).toEqual(initial.questPatch);
+      expect(replay.questPatch).toEqual(
+        expect.objectContaining({
+          reward_distribution_mode: 'campaign_end',
+          reward_distribution_delay_days: 0,
+          reward_distribution_scheduled_at: new Date('2099-06-30'),
+        }),
+      );
+    });
+
+    it('keeps a task-v2 schedule media retry stable after the first commit rotates task keys', async () => {
+      const questId = new Types.ObjectId();
+      const previousQuest = {
+        _id: questId,
+        campaign_revision: 3,
+        config_revision: 5,
+        reward_model: 'task_v2',
+        start_date: new Date('2099-06-27'),
+        end_date: new Date('2099-06-30'),
+        tasks: [
+          {
+            task_key: 'task_schedule_old_1234',
+            task_type: 'friend_referral',
+            completion_rule: 'account_created',
+            points: 50,
+            sort_order: 0,
+            enabled: true,
+            wording: 'Invite',
+            wording_en: 'Invite',
+            wording_th: 'ชวนเพื่อน',
+            notes: '',
+          },
+        ],
+      };
+      const committedQuest = {
+        ...previousQuest,
+        campaign_revision: 4,
+        config_revision: 6,
+        start_date: new Date('2099-07-01'),
+        end_date: new Date('2099-07-31'),
+        tasks: [
+          {
+            ...previousQuest.tasks[0],
+            task_key: 'task_schedule_revision_6_1234',
+          },
+        ],
+      };
+      questModel.findById
+        .mockResolvedValueOnce(previousQuest)
+        .mockResolvedValueOnce(committedQuest);
+      questMediaWrite.execute.mockResolvedValue(committedQuest);
+      const request = dto({
+        _id: String(questId),
+        campaign_revision: 3,
+        expected_config_revision: 5,
+        start_date: new Date('2099-07-01'),
+        end_date: new Date('2099-07-31'),
+      });
+      const files = { banner_en: [image('banner_en')] };
+
+      await service.createQuest(request, files);
+      await service.createQuest(request, files);
+
+      const initial = questMediaWrite.execute.mock.calls[0][0];
+      const replay = questMediaWrite.execute.mock.calls[1][0];
+      expect(initial).toEqual(
+        expect.objectContaining({
+          economicChange: true,
+          taskV2EconomicChange: true,
+          commitFence: expect.any(Function),
+        }),
+      );
+      expect(replay).toEqual(
+        expect.objectContaining({
+          economicChange: false,
+          taskV2EconomicChange: false,
+        }),
+      );
+      expect(replay.payloadHash).toBe(initial.payloadHash);
+    });
+
+    it('binds guarded QA marker and cleanup nonce identity into the durable command', async () => {
+      const previousEnabled = process.env.QUEST_MEDIA_QA_ENABLED;
+      const previousNodeEnv = process.env.NODE_ENV;
+      process.env.QUEST_MEDIA_QA_ENABLED = 'true';
+      process.env.NODE_ENV = 'test';
+      questModel.findById.mockResolvedValue(null);
+      questMediaWrite.execute.mockResolvedValue({
+        _id: 'qa-quest',
+        campaign_revision: 1,
+      });
+      const marker = 'quest-media-qa:point-service-test';
+      const firstNonce = 'a'.repeat(32);
+      const secondNonce = 'b'.repeat(32);
+
+      try {
+        await service.createQuest(
+          dto({
+            request_key: 'quest-media:qa:point-service-test',
+            qa_marker: marker,
+            qa_cleanup_nonce: firstNonce,
+          }),
+          allFiles(),
+        );
+        await service.createQuest(
+          dto({
+            request_key: 'quest-media:qa:point-service-test',
+            qa_marker: marker,
+            qa_cleanup_nonce: secondNonce,
+          }),
+          allFiles(),
+        );
+      } finally {
+        if (previousEnabled === undefined) {
+          delete process.env.QUEST_MEDIA_QA_ENABLED;
+        } else {
+          process.env.QUEST_MEDIA_QA_ENABLED = previousEnabled;
+        }
+        process.env.NODE_ENV = previousNodeEnv;
+      }
+
+      const first = questMediaWrite.execute.mock.calls[0][0];
+      const second = questMediaWrite.execute.mock.calls[1][0];
+      expect(first).toEqual(
+        expect.objectContaining({
+          qaMarker: marker,
+          qaCleanupNonceHash: createHash('sha256')
+            .update(firstNonce)
+            .digest('hex'),
+        }),
+      );
+      expect(second).toEqual(
+        expect.objectContaining({
+          qaMarker: marker,
+          qaCleanupNonceHash: createHash('sha256')
+            .update(secondNonce)
+            .digest('hex'),
+        }),
+      );
+      expect(second.payloadHash).not.toBe(first.payloadHash);
+    });
+
+    it('carries the same guarded QA ownership through a four-banner replacement', async () => {
+      const previousEnabled = process.env.QUEST_MEDIA_QA_ENABLED;
+      const previousNodeEnv = process.env.NODE_ENV;
+      process.env.QUEST_MEDIA_QA_ENABLED = 'true';
+      process.env.NODE_ENV = 'test';
+      const questId = new Types.ObjectId();
+      const marker = 'quest-media-qa:replacement-test';
+      const existingQuestRecord = {
+        _id: questId,
+        campaign_revision: 1,
+        config_revision: 0,
+        qa_marker: marker,
+        start_date: new Date('2099-06-27'),
+        end_date: new Date('2099-06-30'),
+        facebook_post: '',
+        facebook_page: '',
+        line: '',
+        reward_model: 'legacy_v1',
+      };
+      const existingQuest = {
+        ...existingQuestRecord,
+        toObject: () => existingQuestRecord,
+        $isDefault: () => false,
+      };
+      questModel.findById.mockResolvedValue(existingQuest);
+      questMediaWrite.execute.mockResolvedValue({
+        ...existingQuestRecord,
+        campaign_revision: 2,
+      });
+
+      try {
+        await service.createQuest(
+          dto({
+            _id: String(questId),
+            request_key: 'quest-media:qa:replacement-test',
+            campaign_revision: 1,
+            qa_marker: marker,
+            qa_cleanup_nonce: 'r'.repeat(32),
+          }),
+          allFiles(),
+        );
+      } finally {
+        if (previousEnabled === undefined) {
+          delete process.env.QUEST_MEDIA_QA_ENABLED;
+        } else {
+          process.env.QUEST_MEDIA_QA_ENABLED = previousEnabled;
+        }
+        process.env.NODE_ENV = previousNodeEnv;
+      }
+
+      expect(questMediaWrite.execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          questId,
+          expectedRevision: 1,
+          qaMarker: marker,
+          uploads: expect.arrayContaining([
+            expect.objectContaining({ role: 'banner_en' }),
+            expect.objectContaining({ role: 'banner_th' }),
+            expect.objectContaining({ role: 'sub_banner_en' }),
+            expect.objectContaining({ role: 'sub_banner_th' }),
+          ]),
+        }),
+      );
+    });
+
+    it('rejects a QA replacement that does not own the existing marker', async () => {
+      const previousEnabled = process.env.QUEST_MEDIA_QA_ENABLED;
+      const previousNodeEnv = process.env.NODE_ENV;
+      process.env.QUEST_MEDIA_QA_ENABLED = 'true';
+      process.env.NODE_ENV = 'test';
+      const questId = new Types.ObjectId();
+      questModel.findById.mockResolvedValue({
+        qa_marker: 'quest-media-qa:different-owner',
+        toObject: () => ({
+          qa_marker: 'quest-media-qa:different-owner',
+        }),
+        $isDefault: () => false,
+      });
+
+      try {
+        await expect(
+          service.createQuest(
+            dto({
+              _id: String(questId),
+              request_key: 'quest-media:qa:replacement-owner-test',
+              qa_marker: 'quest-media-qa:replacement-owner-test',
+              qa_cleanup_nonce: 'o'.repeat(32),
+            }),
+            allFiles(),
+          ),
+        ).rejects.toMatchObject({
+          message: 'QA marker does not own the existing quest',
+        });
+      } finally {
+        if (previousEnabled === undefined) {
+          delete process.env.QUEST_MEDIA_QA_ENABLED;
+        } else {
+          process.env.QUEST_MEDIA_QA_ENABLED = previousEnabled;
+        }
+        process.env.NODE_ENV = previousNodeEnv;
+      }
+
+      expect(questMediaWrite.execute).not.toHaveBeenCalled();
+    });
+
+    it('routes a genuine one-field replacement through the fenced writer', async () => {
+      const questId = new Types.ObjectId();
+      questModel.findById.mockResolvedValue({
+        _id: questId,
+        campaign_revision: 7,
+        start_date: new Date('2099-06-27'),
+        end_date: new Date('2099-06-30'),
+        banner_en: 'stored:old-banner-en',
+      });
+      questMediaWrite.execute.mockResolvedValue({
+        _id: questId,
+        campaign_revision: 8,
+      });
+
+      await service.createQuest(
+        dto({ _id: String(questId), campaign_revision: 7 }),
+        { banner_en: [image('banner_en')] },
+      );
+
+      expect(questMediaWrite.execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          questId,
+          expectedRevision: 7,
+          uploads: [expect.objectContaining({ role: 'banner_en' })],
+        }),
+      );
+    });
+
+    it('preserves closed status and payout-owned reward state on a presentation-only save', async () => {
+      const questId = new Types.ObjectId();
+      const existing = {
+        _id: questId,
+        revision_of: new Types.ObjectId(),
+        publication_status: 'published',
+        campaign_revision: 7,
+        config_revision: 4,
+        reward_model: 'task_v2',
+        start_date: new Date('2099-06-27'),
+        end_date: new Date('2099-06-30'),
+        status: 'close',
+        reward_status: false,
+        facebook_post: '',
+        facebook_page: '',
+        line: '',
+      };
+      questModel.findById.mockResolvedValue(existing);
+      questModel.findOneAndUpdate.mockResolvedValue({
+        ...existing,
+        campaign_revision: 8,
+      });
+
+      await service.createQuest(
+        dto({
+          _id: String(questId),
+          campaign_revision: 7,
+          expected_config_revision: 4,
           status: 'open',
-          facebook_post: '',
-          facebook_page: '',
-          line: '',
-        } as never,
+          reward_status: true,
+        }),
         {},
       );
 
-      expect(questModel.findById).toHaveBeenCalledTimes(1);
-      expect(questModel.findOne).not.toHaveBeenCalled();
-      const [questId, update, options] =
-        questModel.findByIdAndUpdate.mock.calls[0];
-      expect(questId).toBeInstanceOf(Types.ObjectId);
-      expect(update).toEqual({
-        $set: expect.objectContaining({
+      expect(questModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          _id: questId,
+          campaign_revision: 7,
+        }),
+        {
+          $set: expect.not.objectContaining({
+            status: expect.anything(),
+            reward_status: expect.anything(),
+            reward_distribution_mode: expect.anything(),
+            reward_distribution_delay_days: expect.anything(),
+            reward_distribution_scheduled_at: expect.anything(),
+          }),
+          $inc: { campaign_revision: 1 },
+        },
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('does not pass closed status or payout-owned reward state to the media writer', async () => {
+      const questId = new Types.ObjectId();
+      questModel.findById.mockResolvedValue({
+        _id: questId,
+        revision_of: new Types.ObjectId(),
+        publication_status: 'published',
+        campaign_revision: 7,
+        config_revision: 4,
+        reward_model: 'task_v2',
+        start_date: new Date('2099-06-27'),
+        end_date: new Date('2099-06-30'),
+        status: 'close',
+        reward_status: false,
+        facebook_post: '',
+        facebook_page: '',
+        line: '',
+      });
+      questMediaWrite.execute.mockResolvedValue({
+        _id: questId,
+        campaign_revision: 8,
+      });
+
+      await service.createQuest(
+        dto({
+          _id: String(questId),
+          campaign_revision: 7,
+          expected_config_revision: 4,
           status: 'open',
-          facebook_post: '',
+          reward_status: true,
+        }),
+        { banner_en: [image('banner_en')] },
+      );
+
+      expect(questMediaWrite.execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          questPatch: expect.not.objectContaining({
+            status: expect.anything(),
+            reward_status: expect.anything(),
+            reward_distribution_mode: expect.anything(),
+            reward_distribution_delay_days: expect.anything(),
+            reward_distribution_scheduled_at: expect.anything(),
+          }),
+          requireDraftPublication: false,
+        }),
+      );
+    });
+
+    it('updates social-reward configuration through the economic fence and leaves banner refs untouched', async () => {
+      const questId = new Types.ObjectId();
+      const savedRecord = {
+        _id: questId,
+        campaign_revision: 4,
+        revision_request_key: 'private-revision-command',
+        banner_assets: { banner_en: { owner_key: 'private-owner' } },
+      };
+      const saved = { toObject: () => savedRecord };
+      questModel.findById.mockResolvedValue({
+        _id: questId,
+        revision_of: new Types.ObjectId(),
+        publication_status: 'draft',
+        campaign_revision: 3,
+        config_revision: 2,
+        reward_model: 'task_v2',
+        start_date: new Date('2099-06-27'),
+        end_date: new Date('2099-06-30'),
+        tasks: [
+          {
+            task_key: 'task_schedule_old_1234',
+            task_type: 'friend_referral',
+            completion_rule: 'account_created',
+            points: 50,
+            sort_order: 0,
+            enabled: true,
+            wording: 'Invite',
+            wording_en: 'Invite',
+            wording_th: 'ชวนเพื่อน',
+            notes: '',
+          },
+        ],
+        banner_en: 'stored:keep-me',
+      });
+      questModel.findOneAndUpdate.mockResolvedValue(saved);
+
+      const result = await service.createQuest(
+        dto({
+          _id: String(questId),
+          campaign_revision: 3,
+          expected_config_revision: 2,
+          facebook_post: 'copy-only-change',
+        }),
+        {},
+      );
+      expect(result).toEqual(
+        expect.objectContaining({ _id: questId, campaign_revision: 4 }),
+      );
+      expect(result).not.toHaveProperty('revision_request_key');
+      expect(result).not.toHaveProperty('banner_assets');
+
+      expect(questModel.findOneAndUpdate).toHaveBeenCalledWith(
+        {
+          _id: questId,
+          campaign_revision: 3,
+          config_revision: 2,
+          publication_status: 'draft',
+          start_date: { $gt: expect.any(Date) },
+          $or: [
+            { task_v2_state_frozen_at: { $exists: false } },
+            { task_v2_state_frozen_at: null },
+          ],
+        },
+        {
+          $set: expect.not.objectContaining({ banner_en: expect.anything() }),
+          $inc: { campaign_revision: 1, config_revision: 1 },
+        },
+        { returnDocument: 'after' },
+      );
+      expect(questMediaWrite.execute).not.toHaveBeenCalled();
+      expect(
+        questTaskStateInspector.withTaskConfigEditFence,
+      ).toHaveBeenCalledWith(String(questId), expect.any(Function), {
+        start_at: new Date('2099-06-27'),
+        end_at: new Date('2099-06-30'),
+      });
+    });
+
+    it('matches missing legacy revisions even when Mongoose hydrated defaults to zero', async () => {
+      const questId = new Types.ObjectId();
+      const legacyRecord = {
+        _id: questId,
+        start_date: new Date('2099-06-27'),
+        end_date: new Date('2099-06-30'),
+        reward_model: 'legacy_v1',
+        campaign_revision: 0,
+        config_revision: 0,
+      };
+      questModel.findById.mockResolvedValue({
+        ...legacyRecord,
+        $isDefault: jest.fn(
+          (path: string) =>
+            path === 'campaign_revision' || path === 'config_revision',
+        ),
+        toObject: jest.fn(() => ({ ...legacyRecord })),
+      });
+      questModel.findOneAndUpdate.mockResolvedValue({
+        ...legacyRecord,
+        start_date: new Date('2099-07-01'),
+        end_date: new Date('2099-07-31'),
+        campaign_revision: 1,
+        config_revision: 1,
+      });
+
+      await service.createQuest(
+        dto({
+          _id: String(questId),
+          campaign_revision: 0,
+          expected_config_revision: 0,
+          start_date: new Date('2099-07-01'),
+          end_date: new Date('2099-07-31'),
+        }),
+        {},
+      );
+
+      expect(questModel.findOneAndUpdate).toHaveBeenCalledWith(
+        {
+          _id: questId,
+          $and: [
+            {
+              $or: [
+                { campaign_revision: 0 },
+                { campaign_revision: { $exists: false } },
+              ],
+            },
+            {
+              $or: [
+                { config_revision: 0 },
+                { config_revision: { $exists: false } },
+              ],
+            },
+          ],
+          start_date: { $gt: expect.any(Date) },
+        },
+        expect.objectContaining({
+          $inc: { campaign_revision: 1, config_revision: 1 },
+        }),
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('serializes a direct task-v2 schedule change against event adoption and both revisions', async () => {
+      const questId = new Types.ObjectId();
+      questModel.findById.mockResolvedValue({
+        _id: questId,
+        campaign_revision: 3,
+        config_revision: 5,
+        reward_model: 'task_v2',
+        start_date: new Date('2099-06-27'),
+        end_date: new Date('2099-06-30'),
+        tasks: [
+          {
+            task_key: 'task_schedule_old_1234',
+            task_type: 'friend_referral',
+            completion_rule: 'account_created',
+            points: 50,
+            sort_order: 0,
+            enabled: true,
+            wording: 'Invite',
+            wording_en: 'Invite',
+            wording_th: 'ชวนเพื่อน',
+            notes: '',
+          },
+        ],
+      });
+      questModel.findOneAndUpdate.mockResolvedValue({
+        _id: questId,
+        campaign_revision: 4,
+        config_revision: 6,
+      });
+
+      await service.createQuest(
+        dto({
+          _id: String(questId),
+          campaign_revision: 3,
+          expected_config_revision: 5,
+          start_date: new Date('2099-07-01'),
+          end_date: new Date('2099-07-31'),
+        }),
+        {},
+      );
+
+      expect(
+        questTaskStateInspector.withTaskConfigEditFence,
+      ).toHaveBeenCalledWith(String(questId), expect.any(Function), {
+        start_at: new Date('2099-07-01'),
+        end_at: new Date('2099-07-31'),
+      });
+      expect(questModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          _id: questId,
+          campaign_revision: 3,
+          config_revision: 5,
+          start_date: { $gt: expect.any(Date) },
+          $or: [
+            { task_v2_state_frozen_at: { $exists: false } },
+            { task_v2_state_frozen_at: null },
+          ],
+        }),
+        {
+          $set: expect.objectContaining({
+            start_date: new Date('2099-07-01'),
+            end_date: new Date('2099-07-31'),
+            tasks: [
+              expect.objectContaining({
+                task_key: expect.not.stringMatching(/^task_schedule_old_1234$/),
+              }),
+            ],
+          }),
+          $inc: { campaign_revision: 1, config_revision: 1 },
+        },
+        { returnDocument: 'after' },
+      );
+    });
+
+    it('passes a commit-only task-v2 schedule fence to the durable media writer', async () => {
+      const questId = new Types.ObjectId();
+      questModel.findById.mockResolvedValue({
+        _id: questId,
+        campaign_revision: 7,
+        config_revision: 4,
+        reward_model: 'task_v2',
+        start_date: new Date('2099-06-27'),
+        end_date: new Date('2099-06-30'),
+        tasks: [
+          {
+            task_key: 'task_media_schedule_old_1234',
+            task_type: 'friend_referral',
+            completion_rule: 'account_created',
+            points: 50,
+            sort_order: 0,
+            enabled: true,
+            wording: 'Invite',
+            wording_en: 'Invite',
+            wording_th: 'ชวนเพื่อน',
+            notes: '',
+          },
+        ],
+      });
+      questMediaWrite.execute.mockResolvedValue({
+        _id: questId,
+        campaign_revision: 8,
+        config_revision: 5,
+      });
+
+      await service.createQuest(
+        dto({
+          _id: String(questId),
+          campaign_revision: 7,
+          expected_config_revision: 4,
+          start_date: new Date('2099-07-01'),
+          end_date: new Date('2099-07-31'),
+        }),
+        { banner_en: [image('banner_en')] },
+      );
+
+      const input = questMediaWrite.execute.mock.calls[0][0];
+      expect(input).toEqual(
+        expect.objectContaining({
+          expectedConfigRevision: 4,
+          economicChange: true,
+          taskV2EconomicChange: true,
+          commitFence: expect.any(Function),
+          questPatch: expect.objectContaining({
+            tasks: [
+              expect.objectContaining({
+                task_key: expect.not.stringMatching(
+                  /^task_media_schedule_old_1234$/,
+                ),
+              }),
+            ],
+          }),
+        }),
+      );
+      const committed = jest.fn().mockResolvedValue('saved');
+      await expect(input.commitFence(committed)).resolves.toBe('saved');
+      expect(
+        questTaskStateInspector.withTaskConfigEditFence,
+      ).toHaveBeenCalledWith(String(questId), expect.any(Function), {
+        start_at: new Date('2099-07-01'),
+        end_at: new Date('2099-07-31'),
+      });
+      expect(committed).toHaveBeenCalledWith(
+        {
+          has_outbox: false,
+          has_progress: false,
+          has_award: false,
+        },
+        undefined,
+      );
+    });
+
+    it('rejects schedule economics after a legacy quest starts', async () => {
+      const questId = new Types.ObjectId();
+      questModel.findById.mockResolvedValue({
+        _id: questId,
+        campaign_revision: 2,
+        config_revision: 3,
+        reward_model: 'legacy_v1',
+        start_date: new Date('2020-06-01T00:00:00.000Z'),
+        end_date: new Date('2099-06-30T00:00:00.000Z'),
+      });
+
+      await expect(
+        service.createQuest(
+          dto({
+            _id: String(questId),
+            campaign_revision: 2,
+            expected_config_revision: 3,
+            start_date: new Date('2099-07-01T00:00:00.000Z'),
+            end_date: new Date('2099-07-31T00:00:00.000Z'),
+          }),
+          {},
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'QUEST_TASK_CONFIG_FROZEN',
+          freeze_reason: 'QUEST_ALREADY_STARTED',
         }),
       });
-      expect(options).toMatchObject({
-        upsert: true,
-        new: true,
-        setDefaultsOnInsert: true,
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(questMediaWrite.execute).not.toHaveBeenCalled();
+    });
+
+    it('rejects social-reward configuration changes after a legacy quest starts', async () => {
+      const questId = new Types.ObjectId();
+      questModel.findById.mockResolvedValue({
+        _id: questId,
+        campaign_revision: 2,
+        config_revision: 3,
+        reward_model: 'legacy_v1',
+        start_date: new Date('2020-06-01T00:00:00.000Z'),
+        end_date: new Date('2099-06-30T00:00:00.000Z'),
+        facebook_post: 'https://facebook.example/original',
+        facebook_page: '',
+        line: '',
       });
-      expect(result).toBe(saved);
+
+      await expect(
+        service.createQuest(
+          dto({
+            _id: String(questId),
+            campaign_revision: 2,
+            expected_config_revision: 3,
+            start_date: new Date('2020-06-01T00:00:00.000Z'),
+            end_date: new Date('2099-06-30T00:00:00.000Z'),
+            facebook_post: 'https://facebook.example/changed',
+          }),
+          {},
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'QUEST_TASK_CONFIG_FROZEN',
+          freeze_reason: 'QUEST_ALREADY_STARTED',
+        }),
+      });
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
+      expect(questMediaWrite.execute).not.toHaveBeenCalled();
+    });
+
+    it('rejects a brand-new campaign whose start window already began', async () => {
+      questModel.findById.mockResolvedValue(null);
+
+      await expect(
+        service.createQuest(
+          dto({
+            start_date: new Date(Date.now() - 60_000),
+            end_date: new Date('2099-06-30T00:00:00.000Z'),
+          }),
+          allFiles(),
+        ),
+      ).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({
+          code: 'QUEST_TASK_CONFIG_FROZEN',
+          freeze_reason: 'QUEST_ALREADY_STARTED',
+        }),
+      });
+      expect(questMediaWrite.execute).not.toHaveBeenCalled();
+      expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
   });
 });

@@ -1,0 +1,53 @@
+name: Docker cache (Depot)
+
+# Warm Depot's persistent NVMe Docker layer cache for every Railway Dockerfile.
+# Does NOT deploy and does NOT live inside ci.yml (that gate stays lean — no
+# docker build / next build / expo export). Auth via OIDC trust on project
+# 8jr212srbj — add a GitHub trust relationship in Depot project settings if
+# the bake job fails with auth errors.
+
+on:
+  pull_request:
+    paths:
+      - "apps/api/Dockerfile"
+      - "apps/admin/Dockerfile"
+      - "apps/app/Dockerfile.web.railway"
+      - "scripts/backup/Dockerfile"
+      - "docker-bake.hcl"
+      - "package-lock.json"
+      - ".github/workflows/docker-cache.yml"
+  push:
+    branches: [main, preview, production]
+    paths:
+      - "apps/api/Dockerfile"
+      - "apps/admin/Dockerfile"
+      - "apps/app/Dockerfile.web.railway"
+      - "scripts/backup/Dockerfile"
+      - "docker-bake.hcl"
+      - "package-lock.json"
+      - ".github/workflows/docker-cache.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: docker-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  bake:
+    name: Bake Railway images on Depot
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: depot/setup-action@v1
+      - name: Bake api + admin + app-web + backup
+        uses: depot/bake-action@v1
+        with:
+          project: 8jr212srbj
+          files: docker-bake.hcl
+          # Persist images in Depot Registry so layers stay hot across runs.
+          save: true

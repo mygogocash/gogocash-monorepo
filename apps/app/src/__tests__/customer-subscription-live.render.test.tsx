@@ -5,7 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("expo-router", () => ({
   Link: ({ children }: { children: ReactNode }) => children,
-  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), back: vi.fn(), navigate: vi.fn() }),
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    back: vi.fn(),
+    navigate: vi.fn(),
+  }),
   usePathname: () => "/billing",
 }));
 
@@ -17,16 +22,25 @@ vi.mock("@mobile/api/sharedClient", () => ({
   resetSharedMobileApiClientForTests: () => {},
 }));
 
+vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
+  useMobileSessionSnapshot: () => ({
+    _id: "subscription-user",
+    access_token: "subscription-user-token",
+  }),
+}));
+
 import { CustomerSubscriptionScreen } from "@mobile/screens/CustomerSubscriptionScreen";
 
 function renderScreen() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     createElement(
       QueryClientProvider,
       { client: queryClient },
-      createElement(CustomerSubscriptionScreen, { mode: "billing" })
-    )
+      createElement(CustomerSubscriptionScreen, { mode: "billing" }),
+    ),
   );
 }
 
@@ -59,7 +73,9 @@ describe("CustomerSubscriptionScreen — live subscription status", () => {
     renderScreen();
 
     await waitFor(() => {
-      expect(screen.getAllByRole("link", { name: "View Plans" })).toHaveLength(2);
+      expect(screen.getAllByRole("link", { name: "View Plans" })).toHaveLength(
+        2,
+      );
     });
   });
 });

@@ -1,8 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useCallback } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
 
 export const OFFERS_MANAGEMENT_TABS = [
   { id: "brands" as const, label: "Brands" },
@@ -22,6 +21,10 @@ export const OFFERS_MANAGEMENT_TABS = [
     id: "top-brands" as const,
     label: "Top brands",
   },
+  {
+    id: "landing-rails" as const,
+    label: "Landing rails",
+  },
 ] as const;
 
 export type OffersManagementTabId = (typeof OFFERS_MANAGEMENT_TABS)[number]["id"];
@@ -31,8 +34,13 @@ export function offersManagementTabFromSearch(tabParam: string | null): OffersMa
   if (tabParam === "deeplink") return "deeplink";
   if (tabParam === "commission") return "commission";
   if (tabParam === "top-brands") return "top-brands";
+  if (tabParam === "landing-rails") return "landing-rails";
   if (tabParam === "offers") return "brands";
   return "brands";
+}
+
+export function offersManagementTabHref(id: OffersManagementTabId): string {
+  return id === "brands" ? "/brands" : `/brands?tab=${id}`;
 }
 
 const tabButtonClass = (selected: boolean) =>
@@ -45,39 +53,28 @@ const tabButtonClass = (selected: boolean) =>
 export default function OffersManagementTabs() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const router = useRouter();
   const createBrandActive = pathname === "/brands/create-brand";
   const queryActiveTab = offersManagementTabFromSearch(searchParams.get("tab"));
-
-  const setTab = useCallback(
-    (id: OffersManagementTabId) => {
-      const next = new URLSearchParams(searchParams.toString());
-      if (id === "brands") next.delete("tab");
-      else next.set("tab", id);
-      const qs = next.toString();
-      router.push(qs ? `/brands?${qs}` : "/brands", { scroll: false });
-    },
-    [router, searchParams],
-  );
 
   const onBrandsListWithTabs = pathname === "/brands";
   const missingOrdersActive = pathname === "/missing-orders";
   const searchConfigActive = pathname === "/search-config";
+  const createShopActive = pathname === "/catalog/shops";
+  const createProductActive = pathname === "/catalog/products";
 
   const renderQueryTab = (t: (typeof OFFERS_MANAGEMENT_TABS)[number]) => {
     const selected =
       onBrandsListWithTabs && !createBrandActive && queryActiveTab === t.id;
     return (
-      <button
+      <Link
         key={t.id}
-        type="button"
+        href={offersManagementTabHref(t.id)}
         role="tab"
         aria-selected={selected}
-        onClick={() => setTab(t.id)}
         className={tabButtonClass(selected)}
       >
         {t.label}
-      </button>
+      </Link>
     );
   };
 
@@ -95,6 +92,22 @@ export default function OffersManagementTabs() {
       >
         Create brand
       </Link>
+      <Link
+        href="/catalog/shops"
+        role="tab"
+        aria-selected={createShopActive}
+        className={tabButtonClass(createShopActive)}
+      >
+        Create shop
+      </Link>
+      <Link
+        href="/catalog/products"
+        role="tab"
+        aria-selected={createProductActive}
+        className={tabButtonClass(createProductActive)}
+      >
+        Create Product
+      </Link>
       {OFFERS_MANAGEMENT_TABS.map((t) => renderQueryTab(t))}
       <Link
         href="/missing-orders"
@@ -102,7 +115,7 @@ export default function OffersManagementTabs() {
         aria-selected={missingOrdersActive}
         className={tabButtonClass(missingOrdersActive)}
       >
-        Missing orders
+        Missing conversions
       </Link>
       <Link
         href="/search-config"

@@ -1,0 +1,94 @@
+---
+type: Flow
+title: GoGoLink
+description: Paste a merchant URL, match a live offer, mint a per-user tracking link, open the tracked deeplink.
+tags: [audience:public, cashback, involve]
+timestamp: 2026-07-28T00:00:00Z
+---
+
+# GoGoLink
+
+Paste a merchant product/store URL → match it to a live catalog offer → mint a
+per-user tracking link (`aff_sub=user_id:<id>`) → open the tracked deeplink so
+the purchase attributes cashback to that user.
+
+## 3-state rollout
+
+Resolved in `apps/app/src/config/featureFlags.ts` via `resolveGoLinkMode()`:
+
+| Env | Effect when set |
+| --- | --- |
+| `EXPO_PUBLIC_ENABLE_GOLINK=0` | `hidden` — tab and paste box removed; **wins over everything** |
+| `EXPO_PUBLIC_GOLINK_COMING_SOON` unset / not `"0"` | `comingSoon` — visible, non-clickable (fail-**closed** default) |
+| `EXPO_PUBLIC_GOLINK_COMING_SOON=0` | `enabled` — fully clickable / live flow |
+
+**Launch requires** an explicit `EXPO_PUBLIC_GOLINK_COMING_SOON=0` on each
+profile. Removing `ENABLE_GOLINK=0` alone only moves a profile from `hidden` to
+`comingSoon`.
+
+- Native: `apps/app/eas.json` beta + production pin `GOLINK_COMING_SOON=0`
+- Web: Railway **build** variable on `app-web` (Dockerfile already declares the
+  ARG) — rebuild required; `EXPO_PUBLIC_*` is inlined at export time
+
+## Client match vs API preview
+
+| Concern | Client (`golinkResolve.ts`) | API (`golink-preview.util.ts`) |
+| --- | --- | --- |
+| Purpose | Brand token → catalog offer | SSRF-safe Open Graph fetch |
+| Match rule | Alias suffix / DNS-label + short TLD tail | Exact / `.${suffix}` against 61 host suffixes |
+| IP hosts | Rejected | Rejected (`isIP`) |
+| `konvy.com` | No alias — registrable-label fallback | Allowlisted |
+
+Do **not** use `host.includes(needle)` — that over-matches
+`shopee-scam.example.com`. Parity is locked by
+`golink-host-alias-parity.test.ts` (lists stay in two apps because the API does
+not runtime-load `@gogocash/contracts`).
+
+## Live-flow requirements
+
+Resolution is skipped unless `accountDataSource === "backend"`. Minting needs an
+authenticated user; otherwise Shop Now silently falls back to the raw
+`tracking_link` and attribution cannot be proven.
+
+Catalog fetch must **search by brand token** (`buildGoLinkCatalogQuery`), not
+scrape `GET /offer?limit=100&page=1`. Staging TH has 121 country-filtered
+offers; Shopee sits on page 2 of an unscoped page-1 scrape, which falsely
+surfaces "This store isn't supported by GoGoLink yet."
+
+### Client mint timeout (`affiliateDeeplink.ts`)
+
+`POST /involve/create-affiliate` can take tens of seconds when auth refresh +
+provider latency stack (API `PROVIDER_TIMEOUT_MS` is 10s each). The Shop Now
+overlay only covers ~2.5s. The client therefore caps the mint await at
+`DEFAULT_MINT_TIMEOUT_MS` (**2500**) and returns `null` with a
+`MintFallbackReason` (`timeout`, `missing_auth`, `rate_limited`, …).
+
+| Surface | On mint `null` |
+| --- | --- |
+| Shop Detail | Fail-closed — ask before opening an unattributed URL |
+| GoGoLink | Keeps its existing explicit product-link fallback |
+
+Do not raise the client timeout without also covering the overlay / UX wait.
+Lost attribution is measurable via the fallback reason — treat `timeout` /
+`server_error` differently from `missing_auth`.
+
+### Shopee Commission Xtra (Option A)
+
+For Shopee TH product URLs that embed `i.{shopId}.{itemId}` (or
+`/product/{shopId}/{itemId}`), resolution also queries
+`GET /explore/shops?shopId=<id>&country=Thailand`. A hit prefers that Involve
+Xtra shop: boosted `cashbackRate`, pre-minted `trackingLink`, Shop Now via
+`appendUserAffSub` + `registerXtraClick` (no `/deeplink/generate` mint). Misses
+fall through to the parent Shopee catalog offer. Short links without a shopId
+cannot hit Xtra until expanded.
+
+## Surfaces
+
+- `/golink` redirects home unless fully `enabled` (`app/golink.tsx`)
+- Home paste box + both bottom-nav copies — see
+  [bottom-nav-duplication](../surfaces/bottom-nav-duplication.md)
+
+## Related
+
+[offer](./offer.md), [commission-parsing](./commission-parsing.md),
+[postback-pipeline](../ledger/postback-pipeline.md)

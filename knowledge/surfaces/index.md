@@ -1,0 +1,19 @@
+---
+type: Index
+title: Surfaces
+description: Which file owns which UI area, and the duplications that must stay in sync.
+tags: [audience:internal, surfaces]
+timestamp: 2026-07-26T00:00:00Z
+---
+
+# Surfaces
+
+Where a given screen actually lives. The customer app has real duplication that
+is intentional but dangerous — editing one copy and not the other is a recurring
+bug class.
+
+## Concepts
+
+- [account-page-shell](./account-page-shell.md) — the desktop profile shell and its rail
+- [bottom-nav-duplication](./bottom-nav-duplication.md) — two nav implementations, one behaviour
+- [theme-scope](./theme-scope.md) — dark mode is customer-app only

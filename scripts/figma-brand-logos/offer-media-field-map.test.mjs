@@ -50,5 +50,5 @@ test("planOfferMediaUpdates > maps categories to FormOffer offer fields", () => 
 
   assert.equal(plans.length, 2);
   assert.deepEqual(plans[0].offerFields, ["logo_desktop", "logo_mobile"]);
-  assert.deepEqual(plans[1].offerFields, ["logo_circle"]);
+  assert.deepEqual(plans[1].offerFields, ["banner", "banner_mobile"]);
 });

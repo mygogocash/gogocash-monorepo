@@ -1,4 +1,4 @@
-import { Link, usePathname } from "expo-router";
+import { Link, Redirect, usePathname } from "expo-router";
 import {
   CheckCircle2 as CheckIcon,
   ChevronLeft as ChevronLeftIcon,
@@ -9,7 +9,9 @@ import {
 import { type ComponentType } from "react";
 import { Platform, StyleSheet, Switch, Text, useWindowDimensions, View } from "react-native";
 
+import { useUiFlag } from "@mobile/analytics/uiFlags";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { isGoGoTrackEnabled } from "@mobile/config/featureFlags";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useToast } from "@mobile/hooks/useToast";
 import { haptics } from "@mobile/lib/haptics";
@@ -24,6 +26,8 @@ import { motion } from "@mobile/theme/motion";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
+
+const GOTOTRACK_EDUCATION_VARIANTS = ["control", "test"] as const;
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import {
   createUnsupportedGoGoTrackDetector,
@@ -34,6 +38,7 @@ import {
   GoGoTrackPermissionDisclosure,
   GoGoTrackPermissionGrantSection,
 } from "@mobile/gototrack/GoGoTrackPermissionGrantSection";
+import { GoGoTrackUsageAccessBanner } from "@mobile/gototrack/GoGoTrackUsageAccessBanner";
 import {
   type GoGoTrackMerchant,
   useGoGoTrackMerchants,
@@ -138,6 +143,12 @@ export function CustomerGoGoTrackScreen({
   );
   const merchantLabel = merchant?.name ?? merchantRouteId;
 
+  // GoGoTrack rollout flag: when hidden every gototrack route bounces to the
+  // profile hub. Guard sits below the hooks so hook order stays unconditional.
+  if (!isGoGoTrackEnabled()) {
+    return <Redirect href="/profile" />;
+  }
+
   return (
     <AccountPageShell activeRouteId="profile" showProfileRail showTitle={false} title={tc(copy.title)}>
       <View style={styles.page}>
@@ -206,6 +217,10 @@ function HubContent({ detector }: { detector: GoGoTrackDetector }) {
   useGoGoTrackBackgroundPrompts(detector);
   return (
     <View style={{ gap: spacing.lg, width: "100%" }}>
+      {/* F7 — top-of-hub CTA that self-hides once Usage Access is granted.
+          Ranks above the detection banner so an ungranted Android device
+          cannot miss the permission ask. */}
+      <GoGoTrackUsageAccessBanner detector={detector} />
       <GoGoTrackDetectionBanner detector={detector} />
       <GoGoTrackPermissionGrantSection detector={detector} />
     </View>
@@ -215,6 +230,11 @@ function HubContent({ detector }: { detector: GoGoTrackDetector }) {
 function OnboardingContent() {
   const styles = useThemedStyles(createGoGoTrackScreenStyles);
   const tc = useCopy();
+  const educationVariant = useUiFlag<"control" | "test">(
+    "gototrack-education-v1",
+    "control",
+    GOTOTRACK_EDUCATION_VARIANTS,
+  );
   const backgroundPromptCopy =
     Platform.OS === "ios"
       ? "Optional: enable Live Activity prompts in Settings after setup. GoGoCash only shows them when you opt in."
@@ -235,6 +255,20 @@ function OnboardingContent() {
         ))}
         <Text style={styles.rowBody}>{tc(backgroundPromptCopy)}</Text>
       </View>
+      {educationVariant === "test" ? (
+        <View style={styles.card}>
+          <SectionHeader
+            icon={ShieldIcon}
+            subtitle="Android only uses Usage Access to recognize supported store apps — never to read messages, passwords, or payment details."
+            title="Why GoGoTrack needs Usage Access before it can detect supported stores"
+          />
+          <Text style={styles.rowBody}>
+            {tc(
+              "You stay in control: grant access, shop as usual, then earn cashback when a match is confirmed. Nothing is activated until you continue to permissions.",
+            )}
+          </Text>
+        </View>
+      ) : null}
       <PrimaryLink
         href="/gototrack/permissions"
         label="Continue to permissions"

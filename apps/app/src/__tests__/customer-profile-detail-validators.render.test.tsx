@@ -82,10 +82,9 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
     expect(screen.getByTestId("keyboard-aware-scroll")).toBeTruthy();
   });
 
-  // The web-parity ProfileInfoPanel renders a BLANK form (placeholder-only inputs), so a
-  // clean save requires filling every required field — National ID (13 digits), Legal
-  // Address (>= 10 chars), Zip Code (5 digits), and a valid past Birthdate. Username
-  // defaults to the session value ("Mock User", already >= 3 chars).
+  // Helper for a full-form save. #958 allows single-field saves; this path still
+  // exercises filling ID + address + zip + birthdate together. Username defaults
+  // to the session value ("Mock User", already >= 3 chars).
   function enterEditAndFillValid() {
     fireEvent.click(screen.getByText("Edit"));
     fireEvent.change(screen.getByPlaceholderText("Citizen or Passport ID"), {
@@ -129,5 +128,70 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
 
     expect(errorSpy).toHaveBeenCalledTimes(1);
     expect(successSpy).not.toHaveBeenCalled();
+  });
+
+  // #958 — name-only edit with empty address / zip / birthdate / id must succeed.
+  it("#958 > saves a name-only change without requiring address, zip, birthdate, or id", () => {
+    const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
+    const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
+    renderInfoScreen(createElement(CustomerProfileDetailScreen, { mode: "info" }));
+
+    fireEvent.click(screen.getByText("Edit"));
+    fireEvent.change(screen.getByDisplayValue("Mock User"), {
+      target: { value: "Kirsah" },
+    });
+    fireEvent.click(screen.getByText("Save"));
+
+    expect(successSpy).toHaveBeenCalledTimes(1);
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(
+      screen.queryByText("Address must be at least 10 characters."),
+    ).toBeNull();
+    expect(
+      screen.queryByText("Zip Code must be exactly 5 digits."),
+    ).toBeNull();
+    expect(
+      screen.queryByText("Birthdate must be in DD-MM-YYYY format."),
+    ).toBeNull();
+    expect(
+      screen.queryByText("National ID must be exactly 13 digits."),
+    ).toBeNull();
+    expect(
+      screen.getByText("Personal information updated successfully!"),
+    ).toBeTruthy();
+  });
+
+  it("#958 > dirty invalid zip blocks save with zip error only", () => {
+    const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
+    const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
+    renderInfoScreen(createElement(CustomerProfileDetailScreen, { mode: "info" }));
+
+    fireEvent.click(screen.getByText("Edit"));
+    fireEvent.change(screen.getByDisplayValue("Mock User"), {
+      target: { value: "Kirsah" },
+    });
+    fireEvent.change(screen.getByPlaceholderText("Zip Code"), {
+      target: { value: "123" },
+    });
+    fireEvent.click(screen.getByText("Save"));
+
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(successSpy).not.toHaveBeenCalled();
+    // Banner prefixes each line with "- " (see ProfileInfoPanel error list).
+    expect(
+      screen.getByText((content) =>
+        content.includes("Zip Code must be exactly 5 digits."),
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.queryByText((content) =>
+        content.includes("Address must be at least 10 characters."),
+      ),
+    ).toBeNull();
+    expect(
+      screen.queryByText((content) =>
+        content.includes("Birthdate must be in DD-MM-YYYY format."),
+      ),
+    ).toBeNull();
   });
 });

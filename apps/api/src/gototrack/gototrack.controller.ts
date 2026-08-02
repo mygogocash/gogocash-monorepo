@@ -18,9 +18,14 @@ import {
 } from '@nestjs/swagger';
 import { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
+import { RateLimit } from 'src/auth/rate-limit.decorator';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { ActivationRequestDto } from './dto/activation-request.dto';
 import { DetectionRequestDto } from './dto/detection-request.dto';
 import { GototrackSettingsDto } from './dto/gototrack-settings.dto';
+import { ACTIVATE_RATE_LIMIT, DETECT_RATE_LIMIT } from './gototrack-rate-limit';
 import { GototrackService } from './gototrack.service';
 
 const getRequestUserId = (req: Request) => {
@@ -32,20 +37,32 @@ const getRequestUserId = (req: Request) => {
 
 @ApiTags('GoGoTrack')
 @Controller('gototrack')
+@TermsAccess('current_required')
 export class GototrackController {
   constructor(private readonly gototrackService: GototrackService) {}
 
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
   @Get('merchants')
   getMerchants() {
-    return this.gototrackService.listMerchants();
+    return this.gototrackService.listPublicMerchants();
   }
 
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
   @Get('merchants/search')
   searchMerchants(@Query('q') query?: string) {
-    return this.gototrackService.searchMerchants(query);
+    return this.gototrackService.searchPublicMerchants(query);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  // Authentication runs first so unauthenticated traffic never consumes the
+  // detect write budget (knowledge/identity/guard-ordering.md). The 5-minute
+  // per-package cooldown that bounds this endpoint in practice lives in the
+  // client and cannot be trusted — see DETECT_RATE_LIMIT for the sizing.
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit(DETECT_RATE_LIMIT)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: DetectionRequestDto })
@@ -58,7 +75,10 @@ export class GototrackController {
     );
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  // Authentication must run first so unauthenticated traffic never consumes
+  // mint-handler capacity or reaches the external affiliate provider.
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit(ACTIVATE_RATE_LIMIT)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: ActivationRequestDto })
@@ -74,7 +94,7 @@ export class GototrackController {
     );
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Get('timeline')
@@ -82,7 +102,7 @@ export class GototrackController {
     return this.gototrackService.getTimeline(getRequestUserId(req));
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('screenshot')
@@ -90,7 +110,7 @@ export class GototrackController {
     return this.gototrackService.createScreenshotJob(getRequestUserId(req));
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Get('screenshot/:id')
@@ -98,7 +118,7 @@ export class GototrackController {
     return this.gototrackService.getScreenshotJob(getRequestUserId(req), id);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Get('settings')
@@ -106,7 +126,7 @@ export class GototrackController {
     return this.gototrackService.getSettings(getRequestUserId(req));
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @ApiBody({ type: GototrackSettingsDto })

@@ -1,123 +1,145 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, PickType } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
+  IsDate,
   IsIn,
   IsInt,
   IsMongoId,
+  IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   Max,
   MaxLength,
+  MinLength,
   Min,
   ValidateNested,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+export { UpdateQuestTasksDto } from './quest-task.dto';
 
 export class CreateQuestDto {
-  @ApiProperty({ example: '' })
+  @ApiProperty({ example: '', required: false })
+  @IsOptional()
+  @IsString()
   _id?: string;
+
+  @ApiProperty({ example: 'quest-media:8c296a30-53c0-4de6-87df-b99d984d791a' })
+  @IsString()
+  @Matches(/^[A-Za-z0-9][A-Za-z0-9:._/-]{7,255}$/)
+  request_key: string;
+
+  @ApiProperty({ example: 0 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  campaign_revision: number;
+
+  @ApiProperty({ example: 0 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  expected_config_revision: number;
+
+  @ApiProperty({
+    example: 'quest-media-qa:2026-07-17-unique-marker',
+    required: false,
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^quest-media-qa:[A-Za-z0-9._:-]{8,180}$/)
+  qa_marker?: string;
+
+  @ApiProperty({ required: false, writeOnly: true })
+  @IsOptional()
+  @IsString()
+  @MinLength(32)
+  @MaxLength(256)
+  qa_cleanup_nonce?: string;
+
   @ApiProperty({ example: '2024-01-01' })
+  @Type(() => Date)
+  @IsDate()
   start_date: Date;
+
   @ApiProperty({ example: '2024-01-31' })
+  @Type(() => Date)
+  @IsDate()
   end_date: Date;
-  @ApiProperty({ example: 'open|close|scheduled' })
-  status: string;
-
-  @ApiProperty({ example: false, required: false })
-  reward_status?: boolean;
 
   @ApiProperty({ example: '' })
+  @IsString()
   facebook_post: string;
+
   @ApiProperty({ example: '' })
+  @IsString()
   facebook_page: string;
+
   @ApiProperty({ example: '' })
+  @IsString()
   line: string;
-  @ApiProperty({ example: '' })
-  banner_en: string;
-  @ApiProperty({ example: '' })
-  banner_th: string;
-  @ApiProperty({ example: '' })
-  sub_banner_en: string;
-  @ApiProperty({ example: '' })
-  sub_banner_th: string;
+}
+
+/**
+ * Existing quest campaign edits take their identity from the URL and expose
+ * only operator-editable campaign fields. `_id` is deliberately excluded from
+ * this multipart body contract. The optional QA marker/nonce pair is accepted
+ * only so the staging-only acceptance harness can exercise this exact PATCH
+ * route; PointService rejects it unless the guarded QA mode is enabled.
+ */
+export class UpdateQuestCampaignDto extends PickType(CreateQuestDto, [
+  'request_key',
+  'campaign_revision',
+  'expected_config_revision',
+  'qa_marker',
+  'qa_cleanup_nonce',
+  'start_date',
+  'end_date',
+  'facebook_post',
+  'facebook_page',
+  'line',
+] as const) {}
+
+export class QuestMediaQaCleanupDto {
+  @ApiProperty({ example: '66a8a48f2c8de0e641e17424' })
+  @IsMongoId()
+  quest_id: string;
+
+  @ApiProperty({ example: 'quest-media:qa:2026-07-17-command' })
+  @IsString()
+  @Matches(/^quest-media:qa:[A-Za-z0-9._:-]{8,180}$/)
+  request_key: string;
+
+  @ApiProperty({ example: 'quest-media-qa:2026-07-17-unique-marker' })
+  @IsString()
+  @Matches(/^quest-media-qa:[A-Za-z0-9._:-]{8,180}$/)
+  qa_marker: string;
+
+  @ApiProperty({ writeOnly: true })
+  @IsString()
+  @MinLength(32)
+  @MaxLength(256)
+  cleanup_nonce: string;
 }
 
 export class CloseQuestDto {
-  @ApiProperty({ example: 'open|close|scheduled' })
-  status: string;
-}
-
-export class QuestTaskDto {
-  @ApiProperty({ example: '6942b79d7b9f8214ada6eed5' })
+  @ApiProperty({ example: '66a8a48f2c8de0e641e17424' })
   @IsMongoId()
-  offer: string;
+  quest_id: string;
 
-  @ApiProperty({ example: 803 })
-  @IsInt()
-  offer_id: number;
-
-  @ApiProperty({ example: 1604 })
-  @IsInt()
-  merchant_id: number;
-
-  @ApiProperty({ example: 50 })
-  @IsInt()
-  @Min(2)
-  @Max(10000)
-  extra_point: number;
-
-  @ApiProperty({ example: 0, required: false })
-  @IsOptional()
+  @ApiProperty({ example: 0 })
+  @Type(() => Number)
   @IsInt()
   @Min(0)
-  sort_order?: number;
+  expected_campaign_revision: number;
 
-  @ApiProperty({ example: true, required: false })
-  @IsOptional()
-  @IsBoolean()
-  enabled?: boolean;
-
-  @ApiProperty({
-    example: 'Make an order on Klook Travel',
-    required: false,
-  })
-  @IsOptional()
+  @ApiProperty({ example: 'close', enum: ['close'] })
   @IsString()
-  @MaxLength(140)
-  wording?: string;
-
-  @ApiProperty({
-    example: 'Make an order on Klook Travel',
-    required: false,
-  })
-  @IsOptional()
-  @IsString()
-  @MaxLength(140)
-  wording_en?: string;
-
-  @ApiProperty({
-    example: 'สั่งซื้อที่ Klook Travel',
-    required: false,
-  })
-  @IsOptional()
-  @IsString()
-  @MaxLength(140)
-  wording_th?: string;
-
-  @ApiProperty({ example: 'June Klook campaign', required: false })
-  @IsOptional()
-  @IsString()
-  notes?: string;
-}
-
-export class UpdateQuestTasksDto {
-  @ApiProperty({ type: [QuestTaskDto] })
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => QuestTaskDto)
-  tasks: QuestTaskDto[];
+  @IsNotEmpty()
+  @IsIn(['close'])
+  status: 'close';
 }
 
 export class QuestRewardDto {
@@ -141,6 +163,12 @@ export class QuestRewardDto {
 }
 
 export class UpdateQuestRewardsDto {
+  @ApiProperty({ example: 0 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  expected_config_revision: number;
+
   @ApiProperty({ type: [QuestRewardDto] })
   @IsArray()
   @ValidateNested({ each: true })
@@ -163,4 +191,74 @@ export class UpdateQuestRewardsDto {
   @Max(365)
   @Type(() => Number)
   reward_distribution_delay_days?: number;
+
+  /**
+   * Required only when the campaign is already running. `expected_config_revision`
+   * stops a lost update; this stops an unconsidered one — entrants are already
+   * competing for these amounts, and the banner artwork still shows the old ones.
+   */
+  @ApiProperty({
+    example: true,
+    required: false,
+    description:
+      'Acknowledge that changing reward tiers mid-campaign changes what entrants are competing for.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  acknowledge_live_reward_change?: boolean;
+}
+
+export class CreateQuestRevisionDto {
+  @ApiProperty({ example: 'quest-revision:2026-08-launch' })
+  @IsString()
+  @Matches(/^[A-Za-z0-9][A-Za-z0-9:._/-]{7,255}$/)
+  request_key: string;
+
+  @ApiProperty({ example: 0 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  expected_campaign_revision: number;
+
+  @ApiProperty({ example: 0 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  expected_config_revision: number;
+
+  @ApiProperty({ example: '2026-08-01T00:00:00.000+07:00' })
+  @Type(() => Date)
+  @IsDate()
+  start_date: Date;
+
+  @ApiProperty({ example: '2026-08-31T23:59:59.999+07:00' })
+  @Type(() => Date)
+  @IsDate()
+  end_date: Date;
+
+  @ApiProperty({ example: 'Prepare the next monthly campaign.' })
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MinLength(4)
+  @MaxLength(500)
+  reason: string;
+}
+
+export class PublishQuestRevisionDto {
+  @ApiProperty({ example: 'quest-publish:2026-08-launch' })
+  @IsString()
+  @Matches(/^[A-Za-z0-9][A-Za-z0-9:._/-]{7,255}$/)
+  request_key: string;
+
+  @ApiProperty({ example: 0 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  expected_campaign_revision: number;
+
+  @ApiProperty({ example: 0 })
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  expected_config_revision: number;
 }

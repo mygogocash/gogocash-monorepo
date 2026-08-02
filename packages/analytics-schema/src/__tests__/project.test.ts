@@ -1,0 +1,164 @@
+import { describe, expect, it, vi } from "vitest";
+import { projectEventPayload } from "../project";
+
+describe("projectEventPayload", () => {
+  describe("given an unknown event", () => {
+    it("throws regardless of side", () => {
+      expect(() =>
+        projectEventPayload("not_a_real_event" as never, {}, { side: "server" }),
+      ).toThrow(/no catalog metadata/);
+      expect(() =>
+        projectEventPayload("not_a_real_event" as never, {}, { side: "client" }),
+      ).toThrow(/no catalog metadata/);
+    });
+  });
+
+  describe("given a lifecycle=planned event", () => {
+    // `favorite_added` v2 fields aside, pick a genuinely uncatalogued-producer
+    // event: `subscription_started` has no known client or server emitter yet.
+    const plannedEvent = "subscription_started";
+
+    it("then throws on the server side", () => {
+      expect(() =>
+        projectEventPayload(plannedEvent as never, {}, { side: "server" }),
+      ).toThrow(/lifecycle="planned"/);
+    });
+
+    it("then no-ops with a console warning on the client side", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const result = projectEventPayload(plannedEvent as never, {}, { side: "client" });
+      expect(result).toBeNull();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('lifecycle="planned"'));
+      warn.mockRestore();
+    });
+  });
+
+  describe("given a client-side emit of a source=server event", () => {
+    // `points_granted` is lifecycle=active, source=server, with no client producer.
+    const serverOnlyEvent = "points_granted";
+
+    it("then no-ops with a console warning instead of throwing", () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const result = projectEventPayload(
+        serverOnlyEvent as never,
+        { points: 10 },
+        { side: "client" },
+      );
+      expect(result).toBeNull();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('source="server"'));
+      warn.mockRestore();
+    });
+
+    it("then the server side still projects normally", () => {
+      const result = projectEventPayload(
+        serverOnlyEvent as never,
+        { points: 10, reason: "quest" },
+        { side: "server" },
+      );
+      expect(result).toEqual({ points: 10, reason: "quest" });
+    });
+  });
+
+  describe("given a source=both event emitted client-side", () => {
+    // withdraw_requested/cashback_withdraw_success etc. are source:"both" —
+    // both an authoritative server emit and an optimistic client emit for
+    // Ads/GA conversion attribution are legitimate.
+    it("then it is projected, not rejected", () => {
+      const result = projectEventPayload(
+        "cashback_withdraw_success" as never,
+        { amount_band: "100-500", withdraw_method: "promptpay" },
+        { side: "client" },
+      );
+      expect(result).toEqual({
+        amount_band: "100-500",
+        withdraw_method: "promptpay",
+      });
+    });
+  });
+
+  describe("given an active client event with a mix of known/unknown keys", () => {
+    it("then drops keys not in the event's schema, super-prop allowlist, or PostHog specials", () => {
+      const result = projectEventPayload(
+        "shop_click" as never,
+        {
+          shop_id: "shop_1",
+          cashback: "5%",
+          not_a_real_field: "should be dropped",
+          platform: "ios",
+          session_id: "s_abc",
+          analytics_session_id: "s_abc",
+          $set: { foo: "bar" },
+          $set_once: { baz: "qux" },
+          $insert_id: "evt_123",
+        },
+        { side: "client" },
+      );
+
+      expect(result).toEqual({
+        shop_id: "shop_1",
+        cashback: "5%",
+        platform: "ios",
+        session_id: "s_abc",
+        analytics_session_id: "s_abc",
+        $set: { foo: "bar" },
+        $set_once: { baz: "qux" },
+        $insert_id: "evt_123",
+      });
+    });
+  });
+
+  describe("given forbidden PII keys", () => {
+    it("then strips email/phone/username/name/consent_id/search_term even when the event's own schema declares them", () => {
+      // consent_granted's typed schema legitimately includes consent_id —
+      // FORBIDDEN_PII_KEYS wins anyway (defense in depth).
+      const result = projectEventPayload(
+        "consent_granted" as never,
+        {
+          purposes: ["essential"],
+          method: "banner",
+          consent_id: "c_123",
+          email: "user@example.com",
+          phone: "0800000000",
+          username: "someone",
+          name: "Someone",
+          search_term: "raw query text",
+        },
+        { side: "server" },
+      );
+
+      expect(result).toEqual({ purposes: ["essential"], method: "banner" });
+      expect(result).not.toHaveProperty("consent_id");
+      expect(result).not.toHaveProperty("email");
+      expect(result).not.toHaveProperty("phone");
+      expect(result).not.toHaveProperty("username");
+      expect(result).not.toHaveProperty("name");
+      expect(result).not.toHaveProperty("search_term");
+    });
+  });
+
+  describe("given an overlong string value", () => {
+    it("then truncates it to 256 characters", () => {
+      const longValue = "x".repeat(500);
+      const result = projectEventPayload(
+        "search_submit" as never,
+        { query_length_band: longValue, source_section: "home" },
+        { side: "client" },
+      );
+
+      expect((result?.query_length_band as string).length).toBe(256);
+      expect(result?.source_section).toBe("home");
+    });
+
+    it("then truncates nested string values inside $set", () => {
+      const longValue = "y".repeat(400);
+      const result = projectEventPayload(
+        "points_granted" as never,
+        { points: 5, $set: { note: longValue } },
+        { side: "server" },
+      );
+
+      const nested = result?.$set as Record<string, unknown>;
+      expect((nested.note as string).length).toBe(256);
+    });
+  });
+});

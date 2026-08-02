@@ -1,6 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { exchangeTelegramAuth } from "@mobile/auth/telegramLogin";
+import {
+  exchangeTelegramAuth,
+  getTelegramBotId,
+  isTelegramLoginConfigured,
+} from "@mobile/auth/telegramLogin";
 import { mapLoginResponseToMobileSession } from "@mobile/auth/firebaseLogin";
 
 describe("telegram login > exchangeTelegramAuth", () => {
@@ -17,7 +21,27 @@ describe("telegram login > exchangeTelegramAuth", () => {
     user: { _id: "user-1", provider: "telegram", username: "gogo_user" },
   };
 
-  it("posts the Telegram widget payload to /auth/log-in/telegram", async () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it("uses the public bot-id override when configured", () => {
+    vi.stubEnv("EXPO_PUBLIC_TELEGRAM_BOT_ID", "8471948428");
+    vi.stubEnv("EXPO_PUBLIC_TELEGRAM_BOT_USERNAME", "DifferentBot");
+
+    expect(getTelegramBotId()).toBe("8471948428");
+    expect(isTelegramLoginConfigured()).toBe(true);
+  });
+
+  it("maps the production GoGoCash bot username to its public bot id", () => {
+    vi.stubEnv("EXPO_PUBLIC_TELEGRAM_BOT_ID", "");
+    vi.stubEnv("EXPO_PUBLIC_TELEGRAM_BOT_USERNAME", "GoGoCashAppBot");
+
+    expect(getTelegramBotId()).toBe("8471948428");
+    expect(isTelegramLoginConfigured()).toBe(true);
+  });
+
+  it("posts only the exact Telegram-signed payload to /auth/log-in/telegram", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       json: () => Promise.resolve(okResponse),
       ok: true,
@@ -29,14 +53,11 @@ describe("telegram login > exchangeTelegramAuth", () => {
       country: "TH",
       fetchImpl,
       payload: telegramPayload,
-    });
+    } as Parameters<typeof exchangeTelegramAuth>[0] & { country: string });
 
     const [url, init] = fetchImpl.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("https://api.dev.gogocash.co/auth/log-in/telegram");
-    expect(JSON.parse(String(init.body))).toMatchObject({
-      ...telegramPayload,
-      country: "TH",
-    });
+    expect(JSON.parse(String(init.body))).toEqual(telegramPayload);
   });
 
   it("maps the backend provider into the persisted session", async () => {

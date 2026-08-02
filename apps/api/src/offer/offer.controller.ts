@@ -10,6 +10,7 @@ import {
   UploadedFiles,
   UseGuards,
   UseInterceptors,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { OfferService } from './offer.service';
 import { ApiBearerAuth, ApiBody, ApiQuery, ApiSecurity } from '@nestjs/swagger';
@@ -26,13 +27,40 @@ import { RolesGuard } from 'src/admin/roles.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
 import { UpdateCouponDto } from './dto/update-offer.dto';
+
+interface AuthenticatedUser {
+  sub?: string;
+  email?: string;
+  [key: string]: unknown;
+}
+
+interface AuthenticatedRequest extends Request {
+  user?: AuthenticatedUser;
+}
+
 import {
   FileFieldsInterceptor,
   FilesInterceptor,
 } from '@nestjs/platform-express';
+import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
+import { resolveDeploymentProof } from './deployment-proof';
+import { resolveIsolationAttestation } from './isolation-attestation';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 @Controller('offer')
+@TermsAccess('current_required')
 export class OfferController {
   constructor(private readonly offerService: OfferService) {}
+
+  @Get('deployment-proof')
+  getDeploymentProof() {
+    return resolveDeploymentProof();
+  }
+
+  @Get('isolation-attestation')
+  getIsolationAttestation() {
+    return resolveIsolationAttestation();
+  }
 
   @Get('extra-point')
   getOfferExtraPoint() {
@@ -44,20 +72,41 @@ export class OfferController {
     return this.offerService.getBannerHome();
   }
 
+  @Get('banner-all-brand-page')
+  getAllBrandBanner() {
+    return this.offerService.getAllBrandBanner();
+  }
+
+  @Get('banner-specific-page/:target')
+  getSpecificPageBanner(@Param('target') target: string) {
+    return this.offerService.getSpecificPageBanner(target);
+  }
+
   @Get('top-brands')
   getTopBrands() {
     // Public home "top brands" — admin-curated via PUT /admin/top-brands.
     return this.offerService.getDisplayTopBrands();
   }
 
+  @Get('landing-rails')
+  getLandingRails() {
+    // Public home curated rails — admin-managed via PUT /admin/landing-rails.
+    return this.offerService.getDisplayLandingRails();
+  }
+
   @UseInterceptors(
-    FileFieldsInterceptor([
-      { name: 'logo_desktop', maxCount: 1 },
-      { name: 'logo_mobile', maxCount: 1 },
-      { name: 'banner', maxCount: 1 },
-      { name: 'logo_circle', maxCount: 1 },
-      { name: 'banner_mobile', maxCount: 1 },
-    ]),
+    // prod-readiness F11: cap multipart body size at the multer layer (Multer
+    // buffers each field into memory before validation runs).
+    FileFieldsInterceptor(
+      [
+        { name: 'logo_desktop', maxCount: 1 },
+        { name: 'logo_mobile', maxCount: 1 },
+        { name: 'banner', maxCount: 1 },
+        { name: 'logo_circle', maxCount: 1 },
+        { name: 'banner_mobile', maxCount: 1 },
+      ],
+      { limits: { fileSize: resolveMaxUploadBytes() } },
+    ),
   )
   @UseGuards(AuthAdminGuard, RolesGuard)
   @Roles('approver')
@@ -115,6 +164,26 @@ export class OfferController {
     return this.offerService.updateCoupon(body);
   }
 
+  @UseGuards(AuthAdminGuard, RolesGuard)
+  @Roles('approver')
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Delete('coupons/:id')
+  async archiveCoupon(@Req() request: Request, @Param('id') id: string) {
+    const user = request['user'] as
+      { email?: string; sub?: string } | undefined;
+    if (!user?.sub) {
+      throw new UnauthorizedException(
+        'Authenticated admin identity is required to delete a coupon.',
+      );
+    }
+
+    return this.offerService.archiveCoupon(id, {
+      adminEmail: user.email,
+      adminId: user.sub,
+    });
+  }
+
   @Get()
   @ApiQuery({
     name: 'page',
@@ -168,6 +237,33 @@ export class OfferController {
   @Get('search/featured')
   getFeaturedSearchTerms() {
     return this.offerService.getFeaturedSearchTerms();
+  }
+
+  /**
+   * #1093 — brand options for the Missing Conversions claim form: EVERY brand,
+   * live or not, because a claim is filed against a past purchase and the brand
+   * may have gone offline since. Public browse (`GET /offer`) must keep hiding
+   * non-live offers, so this is its own route with a name-only projection.
+   *
+   * Declared above `@Get(':id')`: Nest matches routes in declaration order, and
+   * the id route would otherwise swallow this path.
+   */
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Get('claim-brands')
+  @ApiQuery({
+    name: 'country',
+    required: false,
+    type: String,
+    description: 'Country filter, same semantics as the browse list',
+  })
+  listClaimBrandOptions(@Req() request: Request) {
+    const country = request.query.country
+      ? request.query.country.toString()
+      : '';
+    return this.offerService.listClaimBrandOptions(country);
   }
 
   @UseGuards(AuthAdminGuard)
@@ -282,17 +378,16 @@ export class OfferController {
     type: Number,
     description: 'Number of items per page',
   })
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('my-offers')
-  myOffers(@Req() request: any, @Body() body: GetMyOfferDto) {
-    const user = request.user as any;
-    const id = user.sub;
+  myOffers(@Req() request: AuthenticatedRequest, @Body() body: GetMyOfferDto) {
+    const id = request.user?.sub ?? '';
     return this.offerService.findMyOffer(id, body);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('write-json')
@@ -301,54 +396,58 @@ export class OfferController {
     return this.offerService.writeJJsonToFile(allOffers.data);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('favorite/:offerId')
-  async favoriteOffer(@Req() request: any, @Param('offerId') offerId: string) {
-    const user = request.user as any;
-    const id = user.sub;
+  async favoriteOffer(
+    @Req() request: AuthenticatedRequest,
+    @Param('offerId') offerId: string,
+  ) {
+    const id = request.user?.sub ?? '';
     return this.offerService.favoriteOfferByUser(id, offerId);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('favorite/:page/:limit')
   async getFavoriteOffer(
-    @Req() request: any,
+    @Req() request: AuthenticatedRequest,
     @Param('page') page: number,
     @Param('limit') limit: number,
   ) {
-    const user = request.user as any;
-    const id = user.sub;
+    const id = request.user?.sub ?? '';
     return this.offerService.getFavoriteOfferByUser(id, page, limit);
   }
 
   @UseInterceptors(FilesInterceptor('documents', 10))
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('essential')
   @RateLimit({ windowMs: 60_000, max: 10 })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('saveMissingOrder')
   async saveMissingOrder(
-    @Req() request: any,
+    @Req() request: AuthenticatedRequest,
     @Body() body: SaveMissingOrderDto,
     @UploadedFiles() files: Express.Multer.File[],
   ) {
-    const user = request.user as any;
-    const id = user.sub;
+    const id = request.user?.sub ?? '';
     return this.offerService.saveMissingOrder(id, body, files);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('missing-order')
   @ApiBody({ type: GetMissingOrderDto })
-  async getMissingOrder(@Req() request: any, @Body() body: GetMissingOrderDto) {
-    const user = request.user as any;
-    const id = user.sub;
+  async getMissingOrder(
+    @Req() request: AuthenticatedRequest,
+    @Body() body: GetMissingOrderDto,
+  ) {
+    const id = request.user?.sub ?? '';
     const { page, limit, search } = body;
     return this.offerService.getMissingOrder(page, limit, search, id);
   }

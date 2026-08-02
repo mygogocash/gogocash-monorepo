@@ -1,15 +1,20 @@
 # Inert — GitHub Actions live at repo root
 
-GitHub **only** runs workflows under [`.github/workflows/`](../../.github/workflows/) at the monorepo root.
+> ⚠️ **Historical as of 2026-07-25.** Every workflow below was deleted when GitHub
+> Actions was retired for cost. Recover any of them with
+> `git show e80ee652:.github/workflows/<name>`. Current gates: `.githooks/`.
+> See [`GITHUB-ACTIONS-RETIREMENT.md`](../../../docs/GITHUB-ACTIONS-RETIREMENT.md).
+
+GitHub **only** runs workflows under `.github/workflows/` at the monorepo root.
 
 The YAML files in this directory are **legacy copies** and are **not executed**. Use:
 
 | Purpose | Workflow |
 |---------|----------|
-| CI (lint, test, build) | [`ci.yml`](../../.github/workflows/ci.yml) |
-| Staging push CI gate | [`ci-staging.yml`](../../.github/workflows/ci-staging.yml) |
-| GCP image build (rollback) | [`build-staging.yml`](../../.github/workflows/build-staging.yml) |
-| GCP Cloud Run release | [`release-staging.yml`](../../.github/workflows/release-staging.yml) |
+| CI (lint, test, build) | `ci.yml` |
+| Staging push CI gate | `ci-staging.yml` |
+| GCP image build (rollback) | `build-staging.yml` |
+| GCP Cloud Run release | `release-staging.yml` |
 | Railway staging deploy | **Railway GitHub integration** on branch `staging` (not GHA) |
 
-See [`.github/workflows/README.md`](../../.github/workflows/README.md) for the full map.
+See `.github/workflows/README.md` for the full map.

@@ -18,7 +18,8 @@ const selfChromeRoutes = [
   "/login",
   "/register",
   "/account-setup",
-  "/privacy-policy",
+  "/privacy-notice",
+  "/terms-of-service",
   "/link-mycashback",
   "/link-mycashback/my-cashback-sign-in",
 ];
@@ -26,7 +27,8 @@ const selfChromeRoutes = [
 const selfChromeScreens = [
   "src/screens/CustomerAuthScreen.tsx",
   "src/screens/CustomerAccountSetupScreen.tsx",
-  "src/screens/CustomerPrivacyPolicyScreen.tsx",
+  "src/screens/CustomerPrivacyNoticeScreen.tsx",
+  "src/screens/CustomerTermsOfServiceScreen.tsx",
   "src/screens/CustomerLinkCashbackScreen.tsx",
   "src/screens/CustomerMyCashbackSignInScreen.tsx",
   "src/screens/CustomerHomeScreen.tsx",
@@ -150,6 +152,15 @@ describe("desktop route shell parity", () => {
     );
   });
 
+  it("auth desktop footer > given a viewport wider than the content cap > then it breaks out by the page gutter only", () => {
+    const authScreen = readMobileFile("src/screens/CustomerAuthScreen.tsx");
+
+    expect(authScreen).toContain(
+      "horizontalPadding={authDesktopPageHorizontalPadding}"
+    );
+    expect(authScreen).not.toContain("getDesktopFooterHorizontalPadding");
+  });
+
   // Regression guard: every directory sub-screen inside CustomerDiscoveryScreen
   // must render the mobile bottom nav at mobile width, matching the sibling
   // CategoryDetail/ShopDetail routes. Previously /brand, /discover, /shops
@@ -185,7 +196,7 @@ describe("desktop route shell parity", () => {
   it("desktop footer trailing gap > given footer inside page scroll > then must not force minHeight fill or extra bottom clearance", () => {
     const shell = readMobileFile("src/components/AccountPageShell.tsx");
     const parity = readMobileFile("src/design/webDesignParity.ts");
-    const privacy = readMobileFile("src/screens/CustomerPrivacyPolicyScreen.tsx");
+    const privacy = readMobileFile("src/screens/CustomerPrivacyNoticeScreen.tsx");
 
     expect(shell).toContain("pageMinFill");
     expect(shell).toContain("isDesktop ? null : styles.pageMinFill");
@@ -253,10 +264,11 @@ describe("desktop route shell parity", () => {
     expect(search).toContain("preventDefault");
     expect(search).toContain("trackSearchOpen");
     expect(search).toContain('"keyboard_shortcut"');
-    expect(search).toContain("trackSearchSubmit");
-    expect(search).toContain('"desktop_header"');
     expect(search).toContain("recordSearchQuery");
-    expect(search).toContain("useAnalytics");
+    expect(search).not.toContain("useAnalytics");
+    expect(search).toMatch(/trackSearchOpen\(\s*null/);
+    // search_submit moves to results-resolved in HomeSearchPopularPopover.
+    expect(search).not.toContain("trackSearchSubmit");
   });
 
   it("desktop header search > given shellFocused dark mode > then focus shadow uses pickThemed", () => {
@@ -280,11 +292,39 @@ describe("desktop route shell parity", () => {
     expect(home).toContain("onSelectRecent={(term) => setSearchQuery(term)}");
   });
 
+  it("home search popover > emits search_submit after results resolve (bounded metadata)", () => {
+    const popover = readMobileFile("src/screens/home/HomeSearchPopularPopover.tsx");
+    expect(popover).toContain("trackSearchSubmit");
+    expect(popover).toMatch(/trackSearchSubmit\(\s*null/);
+    expect(popover).toContain('source: "desktop_header"');
+    expect(popover).toContain("queryLength:");
+    expect(popover).not.toContain("search_term");
+  });
+
   it("desktop home header search > given the home desktop shell > then it opens the popular search popover", () => {
     const home = readMobileFile("src/screens/CustomerHomeScreen.tsx");
 
     expect(home).toContain("onSearchFocus={openSearchPopover}");
     expect(home).toContain("searchQuery={searchQuery}");
+  });
+
+  it("desktop header search > given every desktop route > then the global header search is never hidden (seam kept; always shown per founder request 2026-07-22, overriding #436/#463/#495)", () => {
+    const chrome = readMobileFile("src/components/CustomerDesktopRouteChrome.tsx");
+    const header = readMobileFile("src/components/CustomerDesktopHeader.tsx");
+
+    // Wiring seam preserved so per-route hiding can be reintroduced if ever needed.
+    expect(chrome).toContain("shouldHideDesktopHeaderSearch");
+    expect(chrome).toContain("hideSearch={shouldHideDesktopHeaderSearch(pathname)}");
+    expect(header).toContain("hideSearch");
+    expect(header).toContain("hideSearch ? null : (");
+    // ...but the function no longer hides ANY route. The former directory-route
+    // allowlist is gone; the always-false behavior is pinned in
+    // desktop-header-search-scope.render.test.tsx.
+    expect(chrome).not.toContain("pageScopedSearchPathnames");
+    expect(chrome).not.toContain('"/brand"');
+    expect(chrome).not.toContain('"/category"');
+    expect(chrome).not.toContain('"/shops"');
+    expect(chrome).not.toContain('"/discover"');
   });
 
   it("desktop brand logo > given navbar and footer brand links > then both use the shared navbar logo treatment", () => {

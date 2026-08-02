@@ -1,0 +1,24 @@
+# Repository language classification for analysis tools.
+#
+# GitHub Linguist and most repo scanners derive "what kind of codebase is this"
+# from these attributes. gogocash-monorepo is a TypeScript monorepo (apps/api
+# NestJS, apps/admin Next.js, apps/app Expo), but the large agent-skill and
+# documentation trees are overwhelmingly Markdown. Left unclassified they
+# dominate the language stats (~94% Markdown) and cause scanners to analyze the
+# wrong subtree — e.g. reporting "0 test files" while apps/** holds 700+ specs.
+#
+# These hints keep source code as the measured surface. Adjust paths, don't
+# cargo-cult.
+
+# Agent / editor tooling and their skill docs — not application source.
+.agents/**   linguist-vendored
+.claude/**   linguist-vendored
+.cursor/**   linguist-vendored
+
+# Prose documentation must not count toward language statistics.
+docs/**      linguist-documentation
+*.md         linguist-documentation
+
+# Generated / machine-authored artifacts.
+package-lock.json linguist-generated
+*.snap            linguist-generated

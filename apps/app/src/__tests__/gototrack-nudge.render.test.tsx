@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeEach } from "vitest";
 
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
@@ -12,9 +12,42 @@ vi.mock("@mobile/gototrack/useGoGoTrackApi", () => ({
   useGoGoTrackApi: () => useGoGoTrackApiMock(),
 }));
 
+/**
+ * #973 — the banner now feeds the detection runner an allowlist of enabled
+ * merchant packages, and the runner uploads nothing outside it. These cases are
+ * about the activation nudge rather than catalogue plumbing, so the catalogue is
+ * stubbed here; the filter itself is covered behaviourally in
+ * gototrack-detection-runner.test.ts, and the banner-level fail-closed case is
+ * pinned at the bottom of this file.
+ *
+ * Stubbed rather than served for real because these cases call `render()`
+ * directly and therefore skip the render harness's QueryClientProvider that the
+ * real hook's `useQuery` depends on.
+ */
+const merchantPackagesMock = vi.fn<() => string[]>(() => ["com.shopee.th"]);
+
+vi.mock("@mobile/gototrack/useGoGoTrackMerchants", () => ({
+  useGoGoTrackMerchants: () => ({
+    loading: false,
+    merchant: null,
+    merchants: merchantPackagesMock().map((androidPackage) => ({
+      id: androidPackage,
+      name: androidPackage,
+      enabled: true,
+      androidPackages: [androidPackage],
+      domains: [],
+    })),
+  }),
+}));
+
+import { ApiError } from "@mobile/api/client";
 import { toastErrorMessages } from "@mobile/i18n/toastMessages";
 import type { GoGoTrackDetector } from "@mobile/gototrack/detector";
 import { GoGoTrackDetectionBanner } from "@mobile/gototrack/GoGoTrackDetectionBanner";
+import {
+  configureGoGoTrackPromptCoordinator,
+  resetGoGoTrackPromptCoordinatorForTests,
+} from "@mobile/gototrack/promptCoordinatorInstance";
 import type { GoGoTrackHookApi } from "@mobile/gototrack/useGoGoTrack";
 
 function detector(pkg: string | null): GoGoTrackDetector {
@@ -159,6 +192,99 @@ describe("GoGoTrackDetectionBanner incomplete activation matches", () => {
   });
 });
 
+describe("GoGoTrackDetectionBanner prompt coordinator subscription", () => {
+  beforeEach(() => {
+    resetGoGoTrackPromptCoordinatorForTests();
+  });
+
+  it("matched detection > given native prompt becomes active > then hides banner without repolling", async () => {
+    const api: GoGoTrackHookApi = {
+      detect: vi.fn(async () => ({
+        matched: true,
+        merchantId: "shopee",
+        merchantName: "Shopee",
+        offerId: 101,
+        networkMerchantId: 201,
+        detectionEventId: "det-1",
+        recommendedAction: "activate" as const,
+      })),
+      activate: vi.fn(),
+    };
+    const coordinator = configureGoGoTrackPromptCoordinator({ activate: vi.fn() });
+
+    await act(async () => {
+      render(
+        createElement(GoGoTrackDetectionBanner, {
+          detector: detector("com.shopee.th"),
+          api,
+          openUrl: vi.fn(),
+        }),
+      );
+    });
+
+    expect(await screen.findByText("Activate cashback")).toBeTruthy();
+
+    act(() => {
+      coordinator.showNativePrompt({
+        packageName: "com.shopee.th",
+        detectionEventId: "det-1",
+        merchantId: "shopee",
+        merchantName: "Shopee",
+        offerId: 101,
+        networkMerchantId: 201,
+      });
+    });
+
+    expect(screen.queryByText("Activate cashback")).toBeNull();
+  });
+
+  it("matched detection > given native prompt dismissed > then shows banner again", async () => {
+    const api: GoGoTrackHookApi = {
+      detect: vi.fn(async () => ({
+        matched: true,
+        merchantId: "shopee",
+        merchantName: "Shopee",
+        offerId: 101,
+        networkMerchantId: 201,
+        detectionEventId: "det-1",
+        recommendedAction: "activate" as const,
+      })),
+      activate: vi.fn(),
+    };
+    const coordinator = configureGoGoTrackPromptCoordinator({ activate: vi.fn() });
+    const payload = {
+      packageName: "com.shopee.th",
+      detectionEventId: "det-1",
+      merchantId: "shopee",
+      merchantName: "Shopee",
+      offerId: 101,
+      networkMerchantId: 201,
+    };
+
+    await act(async () => {
+      render(
+        createElement(GoGoTrackDetectionBanner, {
+          detector: detector("com.shopee.th"),
+          api,
+          openUrl: vi.fn(),
+        }),
+      );
+    });
+
+    expect(await screen.findByText("Activate cashback")).toBeTruthy();
+
+    act(() => {
+      coordinator.showNativePrompt(payload);
+    });
+    expect(screen.queryByText("Activate cashback")).toBeNull();
+
+    act(() => {
+      coordinator.dismissFromNative(payload);
+    });
+    expect(await screen.findByText("Activate cashback")).toBeTruthy();
+  });
+});
+
 describe("GoGoTrackDetectionBanner activation failures", () => {
   it("matched detection > given activation rejects > does not open a stale deeplink", async () => {
     const activate = vi
@@ -206,6 +332,42 @@ describe("GoGoTrackDetectionBanner activation failures", () => {
     expect(api.activate).toHaveBeenCalledTimes(2);
     expect(openUrl).toHaveBeenCalledWith("https://track.gogocash.co/retry");
     expect(screen.queryByText(toastErrorMessages.cashbackActivationFailed)).toBeNull();
+  });
+
+  it("matched detection > given activation rejects with an ApiError > shows the localized copy, never the raw upstream text", async () => {
+    // Regression: the catch block rendered `error.message` verbatim, so an upstream failure like
+    // "Request failed with status 500" leaked into the on-screen banner. It must show the already-
+    // localized activation-failure copy instead — never the raw status string.
+    const rawUpstream = "Request failed with status 500";
+    const activate = vi.fn().mockRejectedValue(new ApiError(rawUpstream, 500));
+    const api: GoGoTrackHookApi = {
+      detect: vi.fn(async () => ({
+        matched: true,
+        merchantId: "shopee",
+        merchantName: "Shopee",
+        offerId: 101,
+        networkMerchantId: 201,
+        recommendedAction: "activate" as const,
+      })),
+      activate,
+    };
+
+    render(
+      createElement(GoGoTrackDetectionBanner, {
+        api,
+        detector: detector("com.shopee.th"),
+        openUrl: vi.fn(),
+      })
+    );
+
+    await act(async () => {});
+    const button = await screen.findByText("Activate cashback");
+    await act(async () => {
+      fireEvent.click(button);
+    });
+
+    expect(await screen.findByText(toastErrorMessages.cashbackActivationFailed)).toBeTruthy();
+    expect(screen.queryByText(rawUpstream)).toBeNull();
   });
 
   it("activation in flight > ignores rapid duplicate taps until the request settles", async () => {
@@ -259,5 +421,39 @@ describe("GoGoTrackDetectionBanner activation failures", () => {
     });
 
     await waitFor(() => expect(openUrl).toHaveBeenCalledWith("https://track.gogocash.co/shopee"));
+  });
+});
+
+/**
+ * #973 — the banner-level proof that the guardrail fails CLOSED. If the merchant
+ * catalogue is empty, whether because it is still loading or because its fetch
+ * failed, the runner must upload nothing: detecting no merchant is a recoverable
+ * product gap, while uploading an unbounded log of which apps a member opens is
+ * not, and it would make the store privacy contract and the Play
+ * restricted-permission declaration untrue.
+ */
+describe("GoGoTrackDetectionBanner merchant allowlist (#973)", () => {
+  it("given an empty merchant catalogue > then no foreground package is uploaded", async () => {
+    merchantPackagesMock.mockReturnValueOnce([]).mockReturnValue([]);
+    const detect = vi.fn(async () => ({ matched: false }));
+    useGoGoTrackApiMock.mockReturnValue({ detect });
+
+    render(
+      createElement(GoGoTrackDetectionBanner, {
+        detector: detector("com.shopee.th"),
+        openUrl: vi.fn(),
+      }),
+    );
+
+    // Give the mount effect's start + poll a chance to run before asserting the
+    // negative, so this cannot pass merely by racing the poll.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(detect).not.toHaveBeenCalled();
+    expect(screen.queryByText("Activate cashback")).toBeNull();
+
+    merchantPackagesMock.mockReturnValue(["com.shopee.th"]);
   });
 });

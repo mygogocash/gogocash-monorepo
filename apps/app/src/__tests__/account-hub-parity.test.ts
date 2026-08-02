@@ -60,8 +60,8 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("Total Cashback Available: 3,180.24");
     expect(designFile).toContain("Last Updated: 28 Mar 2026 07:00");
     expect(designFile).toContain("webWalletCashbackSummary");
-    expect(designFile).toContain("A simple snapshot of your rewards");
-    expect(designFile).toContain("Every purchase we’re tracking for cashback");
+    expect(designFile).toContain("A clear breakdown of confirmed cashback");
+    expect(designFile).toContain("Lifetime cashback confirmed");
     expect(designFile).toContain("3,504.60");
     expect(designFile).toContain("633.60");
     expect(designFile).toContain("THB");
@@ -69,9 +69,10 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("All Transactions");
     expect(designFile).toContain("Earning Transactions");
     expect(designFile).toContain("Withdraw Transactions");
-    expect(designFile).toContain("Total Cashback");
-    expect(designFile).toContain("Pending Cashback");
-    expect(designFile).toContain("Withdrawn");
+    expect(designFile).toContain("Total Accumulated");
+    expect(designFile).toContain("Withdrawable — GoGoCash");
+    expect(designFile).toContain("Withdrawable — MyCashback");
+    expect(designFile).toContain("Already Withdrawn");
     expect(shellFile).toContain("CustomerMobileBottomNav");
     expect(shellFile).toContain("bottomInset={insets.bottom}");
     expect(walletFile).toContain('activeRouteId="wallet"');
@@ -94,13 +95,26 @@ describe("Account hub route parity", () => {
     expect(walletFile).not.toContain("Available cashback appears here after partner validation.");
   });
 
+  it("wallet hero compact overrides actually collapse the desktop min-heights", () => {
+    // User report 2026-07-10: the profile wallet hero showed a 72px dead gap
+    // under the name and 71px of empty gradient below the Withdraw button on
+    // mobile. Root cause: the compact overrides used `minHeight: undefined`,
+    // which RN style merging SKIPS — the desktop minHeight (86 header /
+    // 260 glass) silently survived. Overrides must use 0, not undefined.
+    const shellFile = readMobileFile("src/components/AccountPageShell.tsx");
+    expect(shellFile).not.toContain("minHeight: undefined");
+    expect(shellFile).toMatch(/walletHeroHeaderCompact:[\s\S]*?minHeight: 0/);
+    expect(shellFile).toMatch(/walletHeroGlassPanelCompact:[\s\S]*?minHeight: 0/);
+  });
+
   it("quest page > given migrated account screen > then it renders quest tabs, task detail, and bottom nav", () => {
     const questFile = readMobileFile("src/screens/CustomerQuestScreen.tsx");
     const shellFile = readMobileFile("src/components/AccountPageShell.tsx");
     const designFile = readMobileFile("src/design/webDesignParity.ts");
 
     expect(designFile).toContain("webQuestTabs");
-    expect(designFile).toContain("How to win!");
+    expect(designFile).toContain("How to score!");
+    expect(designFile).toContain('label: "Task"');
     expect(designFile).toContain("Leaderboard");
     expect(designFile).toContain("webQuestAssets");
     expect(designFile).toContain("quest/banner_en.png");
@@ -112,19 +126,24 @@ describe("Account hub route parity", () => {
     expect(questFile).toContain("questHowToEarnImage");
     expect(questFile).toContain("questPromoImage");
     expect(questFile).toContain("webQuestTabs");
-    expect(questFile).toContain("Explore other Shops");
-    expect(questFile).toContain("getResponsiveHomeLayoutMetrics");
-    expect(questFile).toContain("compactBrandCardsPerPage");
-    expect(questFile).toContain("getShopDirectoryGridMetrics");
-    expect(questFile).toContain("getScaledCompactBrandCardMetrics");
-    expect(questFile).toContain("chunkDirectoryGridRows");
-    expect(questFile).toContain("CompactExploreShopCard");
-    expect(questFile).toContain("brandVisualBackground");
-    expect(questFile).toContain("getTopBrandHref(card.brand)");
-    expect(questFile).toContain('resourceId: "brandCatalog"');
-    expect(questFile).toContain("resolveLiveBrandCards");
-    expect(questFile).not.toContain("exploreOtherShops.cards.slice(0, 4)");
-    expect(questFile).toContain("Let’s Got the Tasks Done!");
+    // Explore-other-Shops is the SHARED section (2026-07-11, extracted after
+    // a third clone appeared on Referral) — grid metrics, BrandCard rows, and
+    // the live-catalog upgrade are pinned once, at the section.
+    expect(questFile).toContain("<ExploreOtherShopsSection");
+    expect(questFile).not.toContain("CompactExploreShopCard");
+    const exploreSection = readMobileFile("src/screens/ExploreOtherShopsSection.tsx");
+    expect(exploreSection).toContain("Explore other Shops");
+    expect(exploreSection).toContain("getResponsiveHomeLayoutMetrics");
+    expect(exploreSection).toContain("compactBrandCardsPerPage");
+    expect(exploreSection).toContain("getShopDirectoryGridMetrics");
+    expect(exploreSection).toContain("getScaledCompactBrandCardMetrics");
+    expect(exploreSection).toContain("chunkDirectoryGridRows");
+    expect(exploreSection).toContain("<BrandCard");
+    expect(exploreSection).toContain('resourceId: "brandCatalog"');
+    expect(exploreSection).toContain("resolveLiveBrandCards");
+    expect(exploreSection).not.toContain("cards.slice(0, 4)");
+    expect(questFile).toContain("Let’s Get the Tasks Done!");
+    expect(questFile).not.toContain("Let’s Got the Tasks Done!");
     expect(questFile).not.toContain("Earn extra rewards.");
   });
 
@@ -143,7 +162,7 @@ describe("Account hub route parity", () => {
       columns: 2,
       gap: 12,
     });
-    expect(scaledCard.logoVisualHeight).toBeGreaterThan(100);
+    expect(scaledCard.logoSquare).toBeGreaterThan(100);
     expect(rows).toHaveLength(3);
     expect(rows[0]).toHaveLength(2);
   });
@@ -174,7 +193,10 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("Your Spending");
     expect(questFile).toContain('activeTab === "leaderboard"');
     expect(questFile).toContain("questPromoImage");
-    expect(questFile).toContain('GoGoQuest ${tc("History")}');
+    expect(questFile).toContain('{tc("History")}');
+    expect(questFile).toContain('textDecorationLine: "underline"');
+    expect(questFile).not.toContain('GoGoQuest ${tc("History")}');
+    expect(questFile).not.toContain("TrophyIcon");
     expect(questFile).not.toContain("USER 1");
     expect(questFile).not.toContain("1500 - index * 120");
   });
@@ -193,10 +215,14 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("Glow Theory");
     expect(designFile).toContain("+0 Points");
     expect(questFile).toContain("QuestTaskPanel");
+    // The public catalog owns definitions; authenticated progress is merged by identity.
     expect(questFile).toContain("useQuestTaskRows");
-    expect(questFile).toContain("questTasks.rows.map");
+    expect(questFile).toContain("useQuestTaskCatalog");
+    expect(questFile).toContain("mergeQuestTaskCatalogProgress");
+    expect(questFile).toContain("rows.map");
     expect(questFile).toContain("TaskPointsPill");
     expect(questFile).not.toContain("Daily check-in");
+    // No frontend-only economic task is allowed in the customer task list.
     expect(questFile).not.toContain("Shop 300 Baht+ on any shops");
     expect(questFile).not.toContain("Invite your Friends");
   });
@@ -228,7 +254,7 @@ describe("Account hub route parity", () => {
     expect(shellFile).toContain("CustomerMobileBottomNav");
     expect(shellFile).toContain("bottomInset={insets.bottom}");
     expect(shellFile).toContain("showTitle = true");
-    expect(shellFile).toContain('lastUpdated = "Last Updated: -"');
+    expect(shellFile).toContain('lastUpdated = null');
     expect(profileFile).toContain('activeRouteId="profile"');
     expect(profileFile).toContain("showTitle={false}");
     expect(profileFile).toContain("AccountPageShell");
@@ -236,7 +262,7 @@ describe("Account hub route parity", () => {
     expect(profileFile).toContain("webProfileWalletSummary");
     expect(profileFile).toContain("useMobileSessionSnapshot");
     expect(profileFile).toContain("getSessionWalletSummary");
-    expect(profileFile).toContain("session?.wallet");
+    expect(profileFile).toContain("useProfileWalletAmount");
     expect(profileFile).toContain("ProfilePanelHeader");
     expect(profileFile).toContain("InviteFriendsRow");
     expect(profileFile).toContain("copyInviteLink");
@@ -246,13 +272,13 @@ describe("Account hub route parity", () => {
     expect(profileFile).toContain("profileMenuIcons");
     expect(profileFile).toContain("ChevronUpIcon");
     expect(profileFile).toContain("profileHubSubNavItems");
-    expect(profileFile).toContain("profileHubMenuItems");
+    expect(profileFile).toContain("useLegalProfileMenuItems");
     expect(profileFile).toContain('.filter((item) => item.label !== "Profile")');
     expect(profileFile).toContain(".map((item) =>");
     expect(profileFile).toContain("Log Out");
     expect(profileFile).not.toContain("icon: string");
     expect(profileFile).not.toContain('return "G"');
-    expect(profileFile).not.toContain("profileHubMenuItems.slice(0, 10)");
+    expect(profileFile).not.toContain("profileMenuItems.slice(0, 10)");
   });
 
   it("profile invite row > given web hover > then row hover is container-level without nested hoverLift", () => {
@@ -286,8 +312,7 @@ describe("Account hub route parity", () => {
     expect(profileFile).toContain("pickThemed(colors, \"#DCEBFF\", colors.primarySoft)");
     expect(profileFile).toContain("minHeight: 52");
     expect(profileFile).toContain("borderRadius: 18");
-    expect(profileFile).toContain("minWidth: 102");
-    expect(profileFile).toContain("height: 24");
+    expect(profileFile).toContain("height: 32");
     expect(profileFile).toContain("copyButtonIcon");
     expect(profileFile).toContain("fontWeight: typography.labelWeight");
   });
@@ -338,6 +363,18 @@ describe("Account hub route parity", () => {
     expect(shellFile).toContain("DESKTOP_WALLET_AVATAR_SIZE");
     expect(shellFile).toContain("walletHeroGlassPanelCompact");
     expect(shellFile).toContain("walletHeroIdRowCompact");
+    // Redesign 2026-07-11 (founder): the masked USER ID was 58%-alpha text
+    // floating on the green band — now a labeled high-contrast chip.
+    expect(shellFile).toContain("walletHeroIdChip");
+    expect(shellFile).toMatch(/walletHeroId:[\s\S]*?color: colors\.white/);
+    expect(shellFile).toContain('label={tc("User ID")}');
+    // Round 2 (founder): quieter chip — hugs its content (no full-width
+    // stretch), no border, small 13pt value.
+    expect(shellFile).not.toMatch(/walletHeroIdChip: \{[^}]*borderWidth/);
+    expect(shellFile).toMatch(/walletHeroId:[\s\S]*?fontSize: 13/);
+    expect(shellFile).not.toMatch(/walletHeroIdRowCompact: \{[^}]*width: "100%"/);
+    const maskedRow = readMobileFile("src/components/MaskedUserIdRow.tsx");
+    expect(maskedRow).toContain("label");
     expect(shellFile).toContain("profileContentMobile");
     expect(shellFile).toContain("profileContentDesktop");
     expect(shellFile).toContain("webProfileWalletHeroSurface.headerColor");
@@ -371,10 +408,14 @@ describe("Account hub route parity", () => {
     expect(profileFile).toContain("fontSize: 14");
     expect(profileFile).toContain("paddingHorizontal: 16");
     expect(profileFile).toMatch(/<InviteIcon[\s\S]{0,120}size=\{24\}/);
+    // Redesign 2026-07-11 (founder): the 52pt cap truncated "Invite your
+    // Frie…" — the card breathes now and the title may wrap to two lines.
     expect(profileFile).toMatch(
-      /inviteRow:[\s\S]*backgroundColor: pickThemed\(colors, "#DCEBFF", colors\.primarySoft\)[\s\S]*maxHeight: 52,[\s\S]*minHeight: 52/
+      /inviteRow:[\s\S]*backgroundColor: pickThemed\(colors, "#DCEBFF", colors\.primarySoft\)[\s\S]*minHeight: 64/
     );
-    expect(profileFile).toMatch(/copyButton:[\s\S]*height: 24,[\s\S]*minWidth: 102/);
+    expect(profileFile).not.toMatch(/inviteRow: \{[^}]*maxHeight/);
+    expect(profileFile).toMatch(/<Text numberOfLines=\{2\} style=\{styles\.inviteTitle\}/);
+    expect(profileFile).toMatch(/copyButton:[\s\S]*height: 32,/);
     expect(profileFile).toContain("height: 14");
     expect(bottomNavFile).toContain("ProfileAvatarImage");
     expect(bottomNavFile).toContain("bottomNavProfileAvatar");
@@ -394,7 +435,7 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("webProfileInfoCashbackCard");
     expect(designFile).toContain("See your withdrawable total and how it splits by source.");
     expect(designFile).toContain("AVAILABLE TO WITHDRAW");
-    expect(designFile).toContain("Linked My Cashback");
+    expect(designFile).toContain("MyCashback balance");
     expect(designFile).toContain("675.00");
     expect(designFile).toContain("GoGoCash balance");
     expect(designFile).toContain("2,505.24");
@@ -420,10 +461,12 @@ describe("Account hub route parity", () => {
     expect(panelFile).toContain("Personal Information");
     expect(panelFile).toContain("AVAILABLE TO WITHDRAW");
     // The new hero replaces the generic AccountWalletHeroCard on this surface; the
-    // panel composes ProfileHeroCard, which carries the wallet-summary fallback.
+    // panel composes ProfileHeroCard. Its display name comes from the shared
+    // identity resolver (fixture fallback lives inside it, fixtures-mode only —
+    // live sessions must never render "Mock User"; field bug 2026-07-10).
     expect(panelFile).toContain("ProfileHeroCard");
     const heroFile = readMobileFile("src/components/ProfileHeroCard.tsx");
-    expect(heroFile).toContain("webProfileWalletSummary");
+    expect(heroFile).toContain("resolveProfileDisplayName");
   });
 
   it("profile desktop panel > given web responsive /profile > then CustomerProfileScreen renders ProfileInfoPanel on desktop and the hub otherwise", () => {
@@ -450,16 +493,18 @@ describe("Account hub route parity", () => {
     const designFile = readMobileFile("src/design/webDesignParity.ts");
 
     expect(designFile).toContain("webCreditScorePage");
-    expect(designFile).toContain("Your GoGoPass Score");
-    expect(designFile).toContain("40 more points to Trusted");
-    expect(designFile).toContain("⭐ Starter — 💜 Trusted");
-    expect(designFile).toContain("40 / 80 pts");
+    expect(designFile).toContain("Your Rating Score");
+    expect(designFile).toContain("41 more points to Silver");
+    expect(designFile).toContain("Bronze → Silver → Gold → Platinum");
+    expect(designFile).toContain("160 / 1000 pts");
     expect(designFile).toContain("Earn more points");
     expect(designFile).toContain("Email verified");
     expect(designFile).toContain("Phone verified");
     expect(designFile).toContain("Monthly spend ≥ ฿3,000");
     expect(designFile).toContain("What you get");
-    expect(designFile).toContain("Free GoGoPass — 12 Months");
+    expect(designFile).toContain("Exclusive offers");
+    expect(designFile).toContain("comingBenefits: []");
+    expect(designFile).not.toMatch(/label:\s*"Micro-credit/);
     expect(routeFile).toContain("CustomerCreditScoreScreen");
     expect(scoreFile).toContain("CreditScoreSubPage");
     expect(scoreFile).toContain("CreditScoreTopBar");
@@ -548,8 +593,13 @@ describe("Account hub route parity", () => {
     expect(settingsFile).toContain("<Image");
     expect(settingsFile).not.toContain("communityBrandStyles");
     expect(settingsFile).not.toContain("communityGlyph");
-    expect(settingsFile).toContain("isEmailEnabled");
-    expect(settingsFile).toContain("isLineEnabled");
+    // Updated with the email-notifications feature: the local `isEmailEnabled` /
+    // `isLineEnabled` useState placeholders are gone. Email state now comes from
+    // GET /notifications/preferences (server truth), and LINE renders as a
+    // permanently-off coming-soon row driven by the design model's per-row flag.
+    expect(settingsFile).toContain("createNotificationsApi");
+    expect(settingsFile).toContain("notificationPreferencesFallback");
+    expect(designFile).toContain("comingSoon: true");
     expect(settingsFile).toMatch(/accountSettingsSurfaceBleed:[\s\S]*marginTop: 8/);
     expect(settingsFile).toMatch(/content:[\s\S]*paddingHorizontal: 12,[\s\S]*paddingTop: 16/);
     expect(settingsFile).toMatch(/notificationStack:[\s\S]*gap: 8/);
@@ -638,23 +688,23 @@ describe("Account hub route parity", () => {
     expect(referralFile).not.toContain("Completed referrals");
   });
 
-  it("privacy policy page > given staging legal document > then Expo carries the dated legal contract and renderer pieces", () => {
-    const routeFile = readMobileFile("app/privacy-policy.tsx");
+  it("privacy notice page > given Thai alignment legal document > then Expo carries the dated legal contract and shared renderer", () => {
+    const routeFile = readMobileFile("app/privacy-notice.tsx");
     const designFile = readMobileFile("src/design/webDesignParity.ts");
-    const privacyFile = readMobileFile("src/screens/CustomerPrivacyPolicyScreen.tsx");
+    const privacyFile = readMobileFile("src/screens/CustomerPrivacyNoticeScreen.tsx");
 
-    expect(routeFile).toContain("CustomerPrivacyPolicyScreen");
-    expect(designFile).toContain("webPrivacyPolicyPage");
-    expect(designFile).toContain("Effective Date: 1 April 2026");
-    expect(designFile).toContain("Last Updated: 1 April 2026");
-    expect(designFile).toContain("GOGO HOLDING (THAILAND) Company Limited");
-    expect(designFile).toContain("This Privacy Policy is intended to help you understand:");
-    expect(designFile).toContain("1. Who We Are");
-    expect(privacyFile).toContain("PrivacyPolicyArticle");
-    expect(privacyFile).toContain("LegalMarkdownBlock");
-    expect(privacyFile).toContain("renderLegalInline");
+    expect(routeFile).toContain("CustomerPrivacyNoticeScreen");
+    expect(designFile).toContain("webPrivacyNoticePage");
+    expect(designFile).toContain("Effective Date: 2 August 2026");
+    expect(designFile).toContain("Last Updated: 2 August 2026");
+    expect(designFile).toContain("GOGO HOLDING Thailand Limited Partnership");
+    expect(designFile).toContain("This Privacy Notice");
+    expect(designFile).toContain("1. Introduction");
+    expect(privacyFile).toContain("PrivacyNoticeArticle");
+    expect(privacyFile).toContain("LegalMarkdownBlockView");
+    expect(privacyFile).toContain("parseLegalMarkdown");
+    expect(privacyFile).toContain("currentPrivacyNoticeMarkdown");
     expect(privacyFile).toContain("legalArticleMaxWidth");
-    expect(privacyFile).toContain("legalListItem");
     expect(privacyFile).toContain("CustomerDesktopHeader");
     expect(privacyFile).toContain("CustomerMobileBottomNav");
     expect(privacyFile).toContain("CustomerCookieConsentBanner");
@@ -714,10 +764,12 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("Get the full GoGoCash experience");
     expect(designFile).toContain("Accept all optional consents");
     expect(designFile).toContain("Optional data uses");
-    expect(designFile).toContain("Marketing communications");
+    expect(designFile).toContain("Marketing analytics");
     expect(designFile).toContain("Analytics");
+    expect(designFile).toContain("Session replay");
     expect(designFile).toContain("B2B aggregated insights");
-    expect(designFile).toContain("AI credit scoring");
+    expect(designFile).not.toMatch(/title:\s*"AI credit scoring"/);
+    expect(designFile).toContain("unavailablePurposes");
     expect(designFile).toContain("Cashback tracking (required for service)");
     expect(routeFile).toContain("CustomerPrivacyCenterScreen");
     expect(routeFile).not.toContain("CustomerProfileDetailScreen");
@@ -728,6 +780,7 @@ describe("Account hub route parity", () => {
     expect(privacyCenterFile).toContain("PrivacyCenterTopBar");
     expect(privacyCenterFile).toContain("ConsentHeroCard");
     expect(privacyCenterFile).toContain("OptionalConsentCard");
+    expect(privacyCenterFile).toContain("UnavailableConsentCard");
     expect(privacyCenterFile).toContain("RequiredConsentCard");
     expect(privacyCenterFile).not.toContain("CheckCircle2");
     expect(privacyCenterFile).not.toContain("CheckIcon");
@@ -768,26 +821,37 @@ describe("Account hub route parity", () => {
 
     expect(favoriteFile).toContain("FavoriteBrandsSubPage");
     expect(favoriteFile).toContain("FavoriteBrandsTopBar");
-    expect(favoriteFile).toContain("FavoriteBrandsHero");
     expect(favoriteFile).toContain("RecentlyVisitedBrandsGrid");
-    expect(favoriteFile).toContain("FavoriteBrandCard");
-    expect(favoriteFile).toContain("favoriteHeroLogoImage");
-    expect(favoriteFile).toContain("favoriteHeroBagImage");
+    // Final-form alignment 2026-07-11: the grid renders the shared BrandCard
+    // (category chip + heart are BrandCard options), no local clone.
+    expect(favoriteFile).toContain("<BrandCard");
+    expect(favoriteFile).not.toContain("FavoriteBrandCard");
+    // Hero redesign 2026-07-11: the hero lives in its own component (the old
+    // inline hero + illustration filled a whole phone screen before any
+    // brands appeared), and the 32pt page title renders on DESKTOP only —
+    // mobile already shows the title in the top bar.
+    expect(favoriteFile).toContain('from "@mobile/components/FavoriteBrandsHero"');
+    expect(favoriteFile).toMatch(/\{isDesktop \? \(\s*<Text style=\{styles\.pageTitle\}/);
     expect(favoriteFile).toMatch(/pageTitle:[\s\S]*fontSize: 32,[\s\S]*lineHeight: 40/);
-    expect(favoriteFile).toMatch(/heroLogo:[\s\S]*height: 60,[\s\S]*width: 60/);
-    expect(favoriteFile).toMatch(/heroTitle:[\s\S]*fontSize: 24,[\s\S]*lineHeight: 31/);
-    expect(favoriteFile).toMatch(/heroDescription:[\s\S]*fontSize: 15,[\s\S]*lineHeight: 24/);
-    expect(favoriteFile).toMatch(/heroButton:[\s\S]*minHeight: 48/);
-    expect(favoriteFile).toMatch(/heroBag:[\s\S]*height: 200/);
     expect(favoriteFile).toContain("favoriteBrandsSurfaceBleed");
-    // Web parity: mint/white hero on a white surface (not the old blue placeholder) + desktop row layout.
     expect(favoriteFile).toContain("favoriteShell");
-    expect(favoriteFile).toContain("heroCardDesktop");
+
+    const heroFile = readMobileFile("src/components/FavoriteBrandsHero.tsx");
+    // Compact mobile banner: text + small illustration in ONE ROW (~ a third
+    // of the old height); desktop keeps the generous web-parity hero.
+    expect(heroFile).toContain("favoriteHeroLogoImage");
+    expect(heroFile).toContain("favoriteHeroBagImage");
+    expect(heroFile).toContain("heroCardDesktop");
+    expect(heroFile).toMatch(/heroCard: \{[\s\S]*?flexDirection: "row"/);
+    expect(heroFile).toMatch(/heroBag:[\s\S]*height: 96/);
+    expect(heroFile).toMatch(/heroBagDesktop:[\s\S]*height: 200/);
+    // The GO logo is desktop-only chrome; mobile spends the space on content.
+    expect(heroFile).toMatch(/\{isDesktop \? \(\s*<Image[\s\S]*?favoriteHeroLogoImage/);
     expect(favoriteFile).not.toContain('"#DCEEFF"');
     expect(favoriteFile).not.toContain("favoriteBlueShell");
     expect(favoriteFile).toContain('activeRouteId="profile"');
     expect(favoriteFile).toContain('href="/profile"');
-    expect(favoriteFile).toContain('href="/shops"');
+    expect(heroFile).toContain('href="/shops"');
     expect(favoriteFile).not.toContain("No favorite brands yet");
     expect(favoriteFile).not.toContain("Browse partners");
   });

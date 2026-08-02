@@ -1,0 +1,113 @@
+name: PostHog Control Plane
+
+# Declarative PostHog state is operator-driven only. `plan` uses a read-only
+# personal key. `apply` runs only from main, requires a protected environment
+# approval plus two explicit confirmations, and re-plans after mutation.
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Read-only plan or protected apply
+        required: true
+        default: plan
+        type: choice
+        options: [plan, apply]
+      target:
+        description: PostHog environment
+        required: true
+        type: choice
+        options: [preview, production]
+      confirm_project_id:
+        description: Exact target PostHog project id
+        required: true
+        type: string
+      confirm_apply:
+        description: Type APPLY for mutation; ignored by plan
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: posthog-control-plane-${{ inputs.target }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    if: inputs.operation == 'plan' && github.ref == 'refs/heads/main'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 10
+    environment: posthog-${{ inputs.target }}-plan
+    env:
+      POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PLAN_PERSONAL_API_KEY }}
+      POSTHOG_PROJECT_ID: ${{ vars.POSTHOG_PROJECT_ID }}
+      # GoGoCash is hosted in PostHog US. Keep the privileged key's destination
+      # immutable in workflow source; the client independently allowlists it.
+      POSTHOG_HOST: https://us.posthog.com
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - uses: ./.depot/actions/setup-node-monorepo
+      - name: Guard target identity
+        env:
+          CONFIRM_PROJECT_ID: ${{ inputs.confirm_project_id }}
+        run: |
+          set -euo pipefail
+          [ "$CONFIRM_PROJECT_ID" = "$POSTHOG_PROJECT_ID" ] || {
+            echo "::error::Project confirmation does not match the protected environment."
+            exit 1
+          }
+      - name: Read-only manifest plan
+        run: npm run analytics:posthog:plan
+      - name: Evidence key
+        run: |
+          {
+            echo "## PostHog plan"
+            echo "- Evidence key: ${{ inputs.target }}:${{ github.sha }}"
+            echo "- Mode: read-only"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  apply:
+    if: inputs.operation == 'apply' && github.ref == 'refs/heads/main'
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 15
+    environment: posthog-${{ inputs.target }}-apply
+    env:
+      POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_APPLY_PERSONAL_API_KEY }}
+      POSTHOG_PROJECT_ID: ${{ vars.POSTHOG_PROJECT_ID }}
+      POSTHOG_HOST: https://us.posthog.com
+      CONFIRM_POSTHOG_APPLY: "1"
+      CONFIRM_POSTHOG_PROJECT_ID: ${{ inputs.confirm_project_id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+      - uses: ./.depot/actions/setup-node-monorepo
+      - name: Guard trusted apply intent
+        env:
+          CONFIRM_APPLY: ${{ inputs.confirm_apply }}
+        run: |
+          set -euo pipefail
+          [ "$CONFIRM_APPLY" = "APPLY" ] || {
+            echo "::error::Apply requires confirm_apply=APPLY."
+            exit 1
+          }
+          [ "$CONFIRM_POSTHOG_PROJECT_ID" = "$POSTHOG_PROJECT_ID" ] || {
+            echo "::error::Project confirmation does not match the protected environment."
+            exit 1
+          }
+      - name: Review plan immediately before apply
+        run: npm run analytics:posthog:plan
+      - name: Apply declarative manifest
+        run: npm run analytics:posthog:apply
+      - name: Verify post-apply drift
+        run: npm run analytics:posthog:plan
+      - name: Evidence key
+        run: |
+          {
+            echo "## PostHog apply"
+            echo "- Evidence key: ${{ inputs.target }}:${{ github.sha }}"
+            echo "- Mode: protected manual apply"
+          } >> "$GITHUB_STEP_SUMMARY"

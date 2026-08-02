@@ -24,7 +24,27 @@ describe("mapBackendTopBrands", () => {
     expect(mapBackendTopBrands(null)).toEqual([]);
   });
 
-  it("given admin logo_desktop without resolved logo field > then maps logoUri from desktop upload", () => {
+  it("#378 > given divergent device lists > then picks the list for the active device", () => {
+    const payload: TopBrandsPayload = {
+      data: [{ offer_id: 1, brand: "DesktopOnly", cashback: "1%", _id: "d1" }],
+      dataDesktop: [
+        { offer_id: 1, brand: "DesktopOnly", cashback: "1%", _id: "d1" },
+      ],
+      dataMobile: [
+        { offer_id: 2, brand: "MobileOnly", cashback: "2%", _id: "m1" },
+      ],
+    };
+    expect(
+      mapBackendTopBrands(payload, "TH", undefined, "mobile").map((b) => b.brand),
+    ).toEqual(["MobileOnly"]);
+    expect(
+      mapBackendTopBrands(payload, "TH", undefined, "desktop").map(
+        (b) => b.brand,
+      ),
+    ).toEqual(["DesktopOnly"]);
+  });
+
+  it("given admin logo_desktop without resolved logo field > then maps logoUri to the raw media URL", () => {
     const payload: TopBrandsPayload = {
       data: [
         {
@@ -40,7 +60,29 @@ describe("mapBackendTopBrands", () => {
     expect(mapBackendTopBrands(payload)).toEqual([
       expect.objectContaining({
         brand: "Shopee",
+        // CF Image Resizing is opt-in; default serves the raw R2 WebP/PNG.
         logoUri: "https://media-staging.gogocash.co/brands/1783241514085-logo.png",
+      }),
+    ]);
+  });
+
+  it("given Up to cashback label > then compacts for card layout", () => {
+    expect(
+      mapBackendTopBrands({
+        data: [
+          {
+            _id: "lazada-id",
+            offer_id: 1,
+            brand: "Lazada",
+            logo: "https://cdn/lazada.png",
+            cashback: "Up to 2.02%",
+          },
+        ],
+      }),
+    ).toEqual([
+      expect.objectContaining({
+        brand: "Lazada",
+        cashback: "2.02%",
       }),
     ]);
   });
@@ -121,6 +163,17 @@ describe("mapBackendTopBrands", () => {
         },
       ],
     };
+
+    expect(mapBackendTopBrands(payload).map((brand) => brand.brand)).toEqual(["Alpha"]);
+  });
+
+  it("given a backend card without a canonical brand name > then drops it before render", () => {
+    const payload = {
+      data: [
+        { _id: "valid", offer_id: 1, brand: "Alpha", cashback: "12.5%" },
+        { _id: "invalid", offer_id: 2, cashback: "9%", logo: "" },
+      ],
+    } as unknown as TopBrandsPayload;
 
     expect(mapBackendTopBrands(payload).map((brand) => brand.brand)).toEqual(["Alpha"]);
   });

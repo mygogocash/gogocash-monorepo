@@ -1,5 +1,12 @@
 export const MEDIA_FOLDER = {
+  BANNER_ALL_BRAND: 'banner-all-brand',
   BANNER_HOME: 'banner-home',
+  BANNER_SPECIFIC_PAGE: 'banner-specific-page',
+  /** Artwork for the app-open modal popup (desktop + mobile variants). */
+  APP_OPEN_POPUPS: 'app-open-popups',
+  /** Wide hero art for the brand/shop detail page. Separate from BRANDS so the
+   *  square logo cap does not downsample it — see #493. */
+  BRAND_BANNERS: 'brand-banners',
   BRANDS: 'brands',
   CATEGORIES: 'categories',
   QUESTS: 'quests',
@@ -10,8 +17,29 @@ export const MEDIA_FOLDER = {
 
 export type MediaFolder = (typeof MEDIA_FOLDER)[keyof typeof MEDIA_FOLDER];
 
+/**
+ * Folders the durable media writer (`PolicyMediaWriteService`) plans writes
+ * into. This MUST list every `MEDIA_FOLDER` that `admin.service` passes to
+ * `policyMediaWrite.execute` — the `PolicyMediaWritePlan.folder` enum derives
+ * from it, so a newly-added folder cannot be silently rejected by Mongoose
+ * validation before the R2 upload (#493 added `brand-banners` but forgot the
+ * enum → #706). Add the folder here the moment the writer emits it.
+ */
+export const POLICY_MEDIA_WRITE_FOLDERS = [
+  MEDIA_FOLDER.BRANDS,
+  MEDIA_FOLDER.BRAND_BANNERS,
+  MEDIA_FOLDER.CATEGORIES,
+] as const satisfies readonly MediaFolder[];
+
+export type PolicyMediaWriteFolder =
+  (typeof POLICY_MEDIA_WRITE_FOLDERS)[number];
+
 const DEFAULT_FOLDER_BY_ENV: Record<string, MediaFolder> = {
+  GCS_MEDIA_PREFIX_BANNER_ALL_BRAND: MEDIA_FOLDER.BANNER_ALL_BRAND,
   GCS_MEDIA_PREFIX_BANNER_HOME: MEDIA_FOLDER.BANNER_HOME,
+  GCS_MEDIA_PREFIX_BANNER_SPECIFIC_PAGE: MEDIA_FOLDER.BANNER_SPECIFIC_PAGE,
+  GCS_MEDIA_PREFIX_APP_OPEN_POPUPS: MEDIA_FOLDER.APP_OPEN_POPUPS,
+  GCS_MEDIA_PREFIX_BRAND_BANNERS: MEDIA_FOLDER.BRAND_BANNERS,
   GCS_MEDIA_PREFIX_BRANDS: MEDIA_FOLDER.BRANDS,
   GCS_MEDIA_PREFIX_CATEGORIES: MEDIA_FOLDER.CATEGORIES,
   GCS_MEDIA_PREFIX_QUESTS: MEDIA_FOLDER.QUESTS,

@@ -5,14 +5,20 @@
     "dockerfilePath": "apps/admin/Dockerfile",
     "watchPatterns": [
       "apps/admin/**",
+      "packages/**",
+      "scripts/setup-git-hooks.mjs",
       "package.json",
       "package-lock.json",
+      ".npmrc",
       "apps/admin/railway.json"
     ]
   },
   "deploy": {
+    "numReplicas": 1,
+    "sleepApplication": false,
     "startCommand": "node /app/apps/admin/server.js",
     "healthcheckPath": "/signin",
+    "healthcheckTimeout": 120,
     "restartPolicyType": "ON_FAILURE",
     "restartPolicyMaxRetries": 3
   }

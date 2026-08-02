@@ -6,6 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { EmailService } from 'src/email/email.service';
+import { BrandedEmailRenderer } from 'src/email/branded-email.renderer';
 import { InjectModel } from '@nestjs/mongoose';
 import { UserOtp } from 'src/user/schemas/user-otp.schema';
 import { Model } from 'mongoose';
@@ -48,6 +49,7 @@ export class OtpService {
     @InjectModel(UserOtp.name) private userOtpModel: Model<UserOtp>,
     @InjectModel(EmailOtpVerification.name)
     private otpModel: Model<EmailOtpVerificationDocument>,
+    private readonly branded: BrandedEmailRenderer,
   ) {}
 
   async sendOtpToEmail(email: string) {
@@ -58,25 +60,14 @@ export class OtpService {
     const userOtp = await this.userOtpModel.findOneAndUpdate(
       { email },
       { email, otp: hashOtp(otp), failed_attempts: 0, locked_until: null },
-      { upsert: true, new: true },
+      { upsert: true, returnDocument: 'after' },
     );
     if (userOtp) {
+      const html = await this.branded.renderLoginOtp(otp);
       await this.emailService.sendEmail({
         to: email,
         subject: 'Gogocash รหัสยืนยันการเข้าสู่ระบบ (OTP)',
-        html: `
-          <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-            <h2 style="color: #333;">Gogocash</h2>
-            <p>รหัสยืนยันการเข้าสู่ระบบ (OTP) ของคุณคือ:</p>
-            <div style="background-color: #f0f0f0; padding: 20px; text-align: center; font-size: 32px; font-weight: bold; letter-spacing: 5px; margin: 20px 0; border-radius: 8px;">
-              ${otp}
-            </div>
-            <p>รหัสนี้จะหมดอายุใน <strong>5 นาที</strong></p>
-            <p style="color: #666;">หากคุณไม่ได้ร้องขอรหัสนี้ กรุณาเพิกเฉยต่ออีเมลฉบับนี้</p>
-            <hr style="margin-top: 30px; border: none; border-top: 1px solid #ddd;">
-            <p style="color: #888; font-size: 12px;">GOGOCASH</p>
-          </div>
-        `,
+        html,
         text: `รหัส OTP ของคุณคือ: ${otp}`,
       });
     }
@@ -164,7 +155,7 @@ export class OtpService {
           },
           {
             upsert: true, // Create if doesn't exist
-            new: true, // Return updated document
+            returnDocument: 'after', // Return updated document
             setDefaultsOnInsert: true,
           },
         )

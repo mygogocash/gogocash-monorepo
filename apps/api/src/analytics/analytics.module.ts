@@ -1,10 +1,45 @@
 import { Global, Module } from '@nestjs/common';
+import { MongooseModule } from '@nestjs/mongoose';
+import { PdpaModule } from 'src/pdpa/pdpa.module';
+import {
+  Conversion,
+  ConversionSchema,
+} from 'src/withdraw/schemas/conversion.schema';
 import { AnalyticsService } from './analytics.service';
-import { FeatureFlagsService } from './feature-flags.service';
+import { PersonProfileSyncService } from './person-profile-sync.service';
+import { PosthogPersonDeletionService } from './posthog-person-deletion.service';
+import {
+  PosthogPersonDeletion,
+  PosthogPersonDeletionSchema,
+} from './schemas/posthog-person-deletion.schema';
+import { AnalyticsOutboxService } from './analytics-outbox.service';
+import { AnalyticsOutboxConsumerService } from './analytics-outbox-consumer.service';
+import {
+  AnalyticsOutbox,
+  AnalyticsOutboxSchema,
+} from './schemas/analytics-outbox.schema';
 
 @Global()
 @Module({
-  providers: [AnalyticsService, FeatureFlagsService],
-  exports: [AnalyticsService, FeatureFlagsService],
+  imports: [
+    PdpaModule,
+    MongooseModule.forFeature([
+      { name: Conversion.name, schema: ConversionSchema },
+      { name: PosthogPersonDeletion.name, schema: PosthogPersonDeletionSchema },
+      { name: AnalyticsOutbox.name, schema: AnalyticsOutboxSchema },
+    ]),
+  ],
+  providers: [
+    AnalyticsService,
+    PersonProfileSyncService,
+    PosthogPersonDeletionService,
+    AnalyticsOutboxService,
+    AnalyticsOutboxConsumerService,
+  ],
+  exports: [
+    AnalyticsService,
+    PosthogPersonDeletionService,
+    AnalyticsOutboxService,
+  ],
 })
 export class AnalyticsModule {}

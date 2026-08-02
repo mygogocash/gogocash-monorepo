@@ -1,0 +1,52 @@
+{
+  "buildId": "bb0b7147-365a-44f7-82b6-c5ce67bad4ac",
+  "appBuildVersion": "61",
+  "buildDurationMin": 8.27,
+  "totalWallFromPhases": 8.26,
+  "phasesMinutes": {
+    "RUN_GRADLEW": 6.73,
+    "INSTALL_DEPENDENCIES": 0.7,
+    "EAGER_BUNDLE": 0.24,
+    "INSTALL_CUSTOM_TOOLS": 0.12,
+    "SAVE_CACHE": 0.11,
+    "PREBUILD": 0.1,
+    "RESTORE_CACHE": 0.08,
+    "RUN_EXPO_DOCTOR": 0.08,
+    "UPLOAD_APPLICATION_ARCHIVE": 0.04,
+    "PREPARE_PROJECT": 0.03,
+    "READ_APP_CONFIG": 0.01,
+    "CALCULATE_EXPO_UPDATES_RUNTIME_VERSION": 0,
+    "CACHE_STATS": 0,
+    "GRADLE_BUILD_PROFILE": 0,
+    "CONFIGURE_EXPO_UPDATES": 0,
+    "SPIN_UP_BUILDER": 0,
+    "PREPARE_CREDENTIALS": 0,
+    "CONFIGURE_ANDROID_VERSION": 0,
+    "READ_EAS_JSON": 0,
+    "READ_PACKAGE_JSON": 0,
+    "PRE_INSTALL_HOOK": 0,
+    "PRE_UPLOAD_ARTIFACTS_HOOK": 0,
+    "ON_BUILD_SUCCESS_HOOK": 0,
+    "ON_BUILD_COMPLETE_HOOK": 0,
+    "UPLOAD_BUILD_ARTIFACTS": 0,
+    "POST_INSTALL_HOOK": 0
+  },
+  "actionable": {
+    "total": 1052,
+    "executed": 922,
+    "fromCache": 130
+  },
+  "fromCacheMentions": 130,
+  "cmakeAbisAll": [
+    "arm64-v8a",
+    "armeabi-v7a",
+    "x86",
+    "x86_64"
+  ],
+  "cmakeAbisApp": [
+    "arm64-v8a",
+    "armeabi-v7a"
+  ],
+  "worker": "AMD 8 vCPU / 31.35 GB (measured)",
+  "artifact": "https://expo.dev/artifacts/eas/s7e3WlAE9tCiPQXod8CtKfTFUatTsFQLeHVbsCMcxfw.aab"
+}

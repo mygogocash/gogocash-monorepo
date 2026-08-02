@@ -1,7 +1,7 @@
-# Composite: setup Node 22 + npm ci (monorepo root lockfile).
+# Composite: setup Node 26 + workspace deps (monorepo root lockfile).
 # Callers MUST run actions/checkout before this action (local actions need files on disk).
 name: Setup Node monorepo
-description: Checkout, setup Node 22 with npm cache, npm ci at repo root
+description: Checkout, setup Node 26, restore node_modules (or npm ci), restore turbo cache
 
 inputs:
   node-options:
@@ -12,13 +12,69 @@ inputs:
 runs:
   using: composite
   steps:
-    - uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6
+    - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
       with:
-        node-version: "22"
+        node-version: "26.5.1"
+        # Restores the npm download store (~/.npm) — only used on the
+        # node_modules cache MISS path below to speed the fresh `npm ci`.
         cache: npm
 
+    # Cache the fully-installed + postinstall-patched workspace node_modules.
+    # `cache: npm` above only restores the tarball store; the extract + symlink +
+    # native rebuild (bcrypt/sharp) AND the admin postinstall patches
+    # (patch-apexcharts / patch-firebase-tools — both write INTO node_modules)
+    # still cost ~1-2 min in every job. Caching node_modules itself skips all of
+    # that on an exact-lockfile hit. Key includes the Node major because native
+    # addons are ABI-locked to the runtime.
+    - name: Restore node_modules
+      id: nm-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          node_modules
+          apps/*/node_modules
+          packages/*/node_modules
+        # Key on the lockfile AND the admin postinstall patch scripts + manifest:
+        # those patches write INTO node_modules, so a patch change without a lockfile
+        # change must invalidate the cache or CI tests a stale, differently-patched tree.
+        key: nm-${{ runner.os }}-node26-npm12.0.1-${{ hashFiles('package-lock.json', 'apps/admin/scripts/patch-*.mjs', 'apps/admin/package.json') }}
+
+    # Node 26.5.1 may arrive with a bootstrap npm older than the repository pin.
+    # The root devEngines range admits it because setup-node itself invokes npm before
+    # this step. Repository commands still use the exact packageManager version.
+    - name: Use repository npm version
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: npm install --global npm@12.0.1
+
+    - name: Verify repository npm version
+      shell: bash
+      run: |
+        set -euo pipefail
+        expected="12.0.1"
+        actual="$(npm --version)"
+        if [ "$actual" != "$expected" ]; then
+          echo "::error::Expected npm $expected after bootstrap, got $actual"
+          exit 1
+        fi
+
     - name: Install (root, workspace-aware)
+      if: steps.nm-cache.outputs.cache-hit != 'true'
       shell: bash
       env:
         NODE_OPTIONS: ${{ inputs.node-options }}
-      run: npm ci
+        # Force devDependencies even if a runner/image injects NODE_ENV=production
+        # (same class of bug as Railway Docker builds omitting typescript).
+      run: npm ci --include=dev
+
+    # Persist turbo's local cache (turbo.json cacheDir=.turbo/cache) across runs
+    # and runners so unchanged build/typecheck/test tasks are cache hits. Turbo
+    # self-validates by input hash, so a broad restore-key is safe; the
+    # sha-scoped key forces a fresh save each commit.
+    - name: Turbo cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: .turbo
+        key: turbo-${{ runner.os }}-${{ github.sha }}
+        restore-keys: |
+          turbo-${{ runner.os }}-

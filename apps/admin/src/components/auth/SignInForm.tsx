@@ -8,8 +8,12 @@ import Image from "next/image";
 import React, { useState } from "react";
 import { signIn } from "next-auth/react";
 import { useSearchParams } from "next/navigation";
-import { DEFAULT_POST_LOGIN_PATH, safeAppPathFromCallback } from "@/lib/safeCallbackUrl";
+import {
+  DEFAULT_POST_LOGIN_PATH,
+  safeAppPathFromCallback,
+} from "@/lib/safeCallbackUrl";
 import { devError } from "@/lib/devConsole";
+import { isAdminApiConfigured } from "@/lib/adminApiMode";
 
 export default function SignInForm() {
   const emailInputId = "admin-signin-email";
@@ -22,7 +26,9 @@ export default function SignInForm() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const searchParams = useSearchParams();
-  const showMockQuickAccess = !process.env.NEXT_PUBLIC_API_URL;
+  const showMockQuickAccess = !isAdminApiConfigured(
+    process.env.NEXT_PUBLIC_API_URL,
+  );
 
   const redirectAfterSignIn = () => {
     const safe = safeAppPathFromCallback(searchParams.get("callbackUrl"));
@@ -38,6 +44,8 @@ export default function SignInForm() {
       const result = await signIn("credentials", {
         email,
         password,
+        // "Keep me logged in" → 30-day token/session (else 7-day).
+        rememberMe: String(isChecked),
         redirect: false,
       });
 
@@ -48,7 +56,7 @@ export default function SignInForm() {
         return;
       }
     } catch (err) {
-      setError("An error occurred during sign in");
+      setError("Something went wrong during sign in. Please try again.");
       devError("Sign in error:", err);
     } finally {
       setIsLoading(false);
@@ -66,13 +74,13 @@ export default function SignInForm() {
       });
       if (result?.error) {
         setError(
-          "Mock sign-in is unavailable. Use email/password or enable ALLOW_MOCK_ADMIN_PASSWORD / run in development.",
+          "Demo sign-in isn't available here. Please sign in with your email and password.",
         );
       } else if (result?.ok) {
         redirectAfterSignIn();
       }
     } catch (err) {
-      setError("An error occurred during sign in");
+      setError("Something went wrong during sign in. Please try again.");
       devError("Mock sign in error:", err);
     } finally {
       setIsLoading(false);
@@ -83,13 +91,16 @@ export default function SignInForm() {
       <div className="mx-auto flex w-full max-w-md flex-1 flex-col items-center justify-center pt-6 sm:pt-8">
         <div className="w-full text-center">
           <div className="mb-6 flex justify-center sm:mb-8">
+            {/* The source is a 1024x1024 square. Height comes from the utility
+                classes and `w-auto` keeps the aspect ratio, which is what
+                next/image asks for — an inline `height: auto` here would beat
+                the classes on specificity and render the logo full-size. */}
             <Image
               src="/images/logo/gogocash-logo.png"
               alt="GoGoCash"
-              width={180}
-              height={56}
-              className="h-12 w-auto sm:h-14"
-              style={{ width: "auto", height: "auto" }}
+              width={128}
+              height={128}
+              className="h-12 w-auto rounded-[22%] [corner-shape:squircle] sm:h-14"
               priority
             />
           </div>
@@ -106,7 +117,7 @@ export default function SignInForm() {
             <>
               {/* Quick access for internal use */}
               <div className="mb-6 rounded-xl border border-amber-200 bg-amber-50/80 p-4 dark:border-amber-700 dark:bg-amber-900/20">
-                <p className="mb-3 text-center text-xs font-medium uppercase tracking-wide text-amber-700 dark:text-amber-400">
+                <p className="mb-3 text-center text-xs font-medium tracking-wide text-amber-700 uppercase dark:text-amber-400">
                   Quick access (internal use)
                 </p>
                 <button
@@ -123,7 +134,7 @@ export default function SignInForm() {
               </div>
 
               <div className="border-t border-gray-200 pt-6 dark:border-gray-700">
-                <p className="mb-4 text-center text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+                <p className="mb-4 text-center text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
                   Or sign in with credentials
                 </p>
               </div>
@@ -140,7 +151,7 @@ export default function SignInForm() {
               <div className="space-y-6">
                 <div>
                   <Label htmlFor={emailInputId}>
-                    Email / Username{" "}
+                    Email{" "}
                     <span className="text-error-500">*</span>{" "}
                   </Label>
                   <Input
@@ -159,14 +170,14 @@ export default function SignInForm() {
                     Password <span className="text-error-500">*</span>{" "}
                   </Label>
                   <div className="relative">
-	                    <Input
-	                      id={passwordInputId}
-	                      name="password"
-	                      type={showPassword ? "text" : "password"}
-	                      placeholder={
-	                        showMockQuickAccess ? "Mock: 1234" : "Enter password"
-	                      }
-	                      value={password}
+                    <Input
+                      id={passwordInputId}
+                      name="password"
+                      type={showPassword ? "text" : "password"}
+                      placeholder={
+                        showMockQuickAccess ? "Mock: 1234" : "Enter password"
+                      }
+                      value={password}
                       autoComplete="current-password"
                       required
                       onChange={(e) => setPassword(e.target.value)}

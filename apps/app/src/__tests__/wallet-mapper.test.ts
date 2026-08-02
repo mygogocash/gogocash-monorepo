@@ -1,11 +1,39 @@
 import { describe, expect, it } from "vitest";
 import { isCheckWithdrawResponse } from "../api/walletTypes";
-import { mapCheckWithdrawToWalletMetrics } from "../api/walletMapper";
+import {
+  mapCheckWithdrawToWalletMetrics,
+  resolveWalletListCheckMetricExtras,
+} from "../api/walletMapper";
 
 const fixtureMetrics = [
-  { amount: "3,504.60", currency: "THB", hint: "tracking", label: "Total Cashback", primary: true },
-  { amount: "633.60", currency: "THB", hint: "confirming", label: "Pending Cashback", primary: false },
-  { amount: "1.00", currency: "THB", hint: "sent", label: "Withdrawn", primary: false },
+  {
+    amount: "3,504.60",
+    currency: "THB",
+    hint: "tracking",
+    label: "Total Accumulated",
+    primary: true,
+  },
+  {
+    amount: "633.60",
+    currency: "THB",
+    hint: "gogocash",
+    label: "Withdrawable — GoGoCash",
+    primary: false,
+  },
+  {
+    amount: "1.00",
+    currency: "THB",
+    hint: "mcb",
+    label: "Withdrawable — MyCashback",
+    primary: false,
+  },
+  {
+    amount: "1.00",
+    currency: "THB",
+    hint: "sent",
+    label: "Already Withdrawn",
+    primary: false,
+  },
 ] as const;
 
 // Shape from WithdrawService.checkWithdraw (post a329c65 fresh-user fix).
@@ -35,21 +63,125 @@ describe("isCheckWithdrawResponse", () => {
   });
 });
 
-describe("mapCheckWithdrawToWalletMetrics", () => {
-  it("given a fresh user (all zeros) > then every metric reads 0.00 — fixture amounts never leak", () => {
-    const metrics = mapCheckWithdrawToWalletMetrics(freshUserResponse, fixtureMetrics);
+describe("resolveWalletListCheckMetricExtras", () => {
+  it("sums pending conversion totalTHB (local currency) across pending-like statuses", () => {
+    const extras = resolveWalletListCheckMetricExtras({
+      allConversions: [],
+      withdrawList: [],
+      totalsByStatusAndCurrency: [
+        { status: "pending", totalTHB: 1.31 },
+        { status: "Pending", totalTHB: 0.03 },
+        { status: "approved", totalTHB: 99 },
+        { status: "rejected", totalTHB: 5 },
+      ],
+      withdrawSumThbApproved: { netAmount: 12.5, count: 1 },
+    });
 
-    expect(metrics.map((m) => m.amount)).toEqual(["0.00", "0.00", "0.00"]);
-    // Labels/hints/currency keep the fixture's design copy.
-    expect(metrics[0]).toMatchObject({ currency: "THB", label: "Total Cashback", primary: true });
+    expect(extras.pendingAmountTHB).toBeCloseTo(1.34, 5);
+    expect(extras.withdrawnAmountTHB).toBe(12.5);
+    expect(extras.approvedAmountTHB).toBe(99);
   });
 
-  it("given a live balance > then the headline metric formats with thousands separators", () => {
+  it("returns empty extras for non list-check payloads", () => {
+    expect(resolveWalletListCheckMetricExtras(null)).toEqual({});
+    expect(resolveWalletListCheckMetricExtras({ netAmountTHB: 1 })).toEqual({});
+  });
+
+  it("resolveWalletListCheckMetricExtras > given list-check with empty status totals > then still publishes approvedAmountTHB 0", () => {
+    // Empty totals must not omit approvedAmountTHB — omission used to trigger
+    // the Total → netAmountTHB fallback and flicker after navigation.
+    const extras = resolveWalletListCheckMetricExtras({
+      allConversions: [],
+      withdrawList: [],
+      totalsByStatusAndCurrency: [],
+      withdrawSumThbApproved: { netAmount: 0, count: 0 },
+    });
+
+    expect(extras).toEqual({
+      approvedAmountTHB: 0,
+      pendingAmountTHB: 0,
+      withdrawnAmountTHB: 0,
+    });
+  });
+});
+
+describe("mapCheckWithdrawToWalletMetrics", () => {
+  it("given a fresh user (all zeros) > then every metric reads 0.00 — fixture amounts never leak", () => {
     const metrics = mapCheckWithdrawToWalletMetrics(
-      { ...freshUserResponse, netAmountTHB: 3504.6 },
-      fixtureMetrics
+      freshUserResponse,
+      fixtureMetrics,
     );
 
-    expect(metrics[0]?.amount).toBe("3,504.60");
+    expect(metrics.map((m) => m.amount)).toEqual([
+      "0.00",
+      "0.00",
+      "0.00",
+      "0.00",
+    ]);
+    expect(metrics[0]).toMatchObject({
+      currency: "THB",
+      label: "Total Accumulated",
+      primary: true,
+    });
+  });
+
+  it("mapCheckWithdrawToWalletMetrics > given live net without list-check approved > then Total stays 0.00 (no netAmountTHB fallback)", () => {
+    // #1196 — falling Total Accumulated back to withdrawable net painted the
+    // wrong concept until list-check arrived, then flipped on remount/refetch.
+    const metrics = mapCheckWithdrawToWalletMetrics(
+      { ...freshUserResponse, netAmountTHB: 3504.6 },
+      fixtureMetrics,
+    );
+
+    expect(metrics[0]?.amount).toBe("0.00");
+    expect(metrics[1]?.amount).toBe("3,504.60");
+  });
+
+  it("mapCheckWithdrawToWalletMetrics > given #1158 extras > then maps accumulated / GGC / MCB / withdrawn", () => {
+    const metrics = mapCheckWithdrawToWalletMetrics(
+      { ...freshUserResponse, netAmountTHB: 80 },
+      fixtureMetrics,
+      {
+        approvedAmountTHB: 4296.5723,
+        withdrawnAmountTHB: 4007.571,
+        myCashbackWithdrawableTHB: 50,
+      },
+    );
+
+    expect(metrics.map((m) => m.amount)).toEqual([
+      "4,296.57",
+      "80.00",
+      "50.00",
+      "4,007.57",
+    ]);
+  });
+
+  it("mapCheckWithdrawToWalletMetrics > given non-finite myCashbackWithdrawableTHB > then shows 0.00", () => {
+    const metrics = mapCheckWithdrawToWalletMetrics(
+      { ...freshUserResponse, netAmountTHB: 80 },
+      fixtureMetrics,
+      {
+        approvedAmountTHB: 100,
+        withdrawnAmountTHB: 20,
+        myCashbackWithdrawableTHB: Number.NaN,
+      },
+    );
+
+    expect(metrics[2]?.amount).toBe("0.00");
+  });
+  // #1226 — the Withdraw CTA decides on this number. `amount` is locale
+  // formatted (grouping separators, and Thai digits under a Thai locale), so a
+  // string compare against "0.00" is not a balance test.
+  it("mapCheckWithdrawToWalletMetrics > given live figures > then each metric carries the unformatted amountTHB", () => {
+    const metrics = mapCheckWithdrawToWalletMetrics(
+      { ...freshUserResponse, netAmountTHB: 4007.57 },
+      fixtureMetrics,
+      { approvedAmountTHB: 100, withdrawnAmountTHB: 20 },
+    );
+
+    expect(metrics[1]?.amount).toBe("4,007.57");
+    expect(metrics[1]?.amountTHB).toBe(4007.57);
+    // Zero stays a real zero, so the CTA can be withheld without parsing copy.
+    expect(metrics[2]?.amountTHB).toBe(0);
   });
 });

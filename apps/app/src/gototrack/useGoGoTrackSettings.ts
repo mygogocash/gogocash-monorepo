@@ -1,7 +1,23 @@
-import { useCallback, useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo, useSyncExternalStore } from "react";
+
+import { ApiError } from "@mobile/api/client";
+import {
+  resolveMobileSessionIdentity,
+  type MobileSessionIdentity,
+} from "@mobile/auth/session";
+import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { getMobileEnv } from "@mobile/config/env";
 
 import type { GoGoTrackSettingsUpdate } from "./api";
+import {
+  resolveGoGoTrackSettingsOverrideQueryKey,
+  resolveGoGoTrackSettingsQueryKey,
+  resolveGoGoTrackSettingsSessionScope,
+} from "./gototrackSettingsQueryKey";
 import { writeBackgroundPromptsEnabled } from "./promptSettingsStorage";
+import { trackGoGoTrackDisabled } from "./telemetry";
 import { useGoGoTrackApi } from "./useGoGoTrackApi";
 
 export type GoGoTrackSettingsState = {
@@ -27,7 +43,36 @@ const DEFAULTS: GoGoTrackSettingsState = {
   backgroundPromptsEnabled: false,
 };
 
-// Backend persists snake_case; the update DTO is camelCase (mapped server-side).
+export const OFFLINE_GOTOTRACK_SETTINGS_QUERY_KEY = ["gototrack-settings", "offline"] as const;
+
+let offlineSettingsSnapshot: GoGoTrackSettingsState = { ...DEFAULTS };
+const offlineSettingsListeners = new Set<() => void>();
+
+function subscribeOfflineSettings(onStoreChange: () => void) {
+  offlineSettingsListeners.add(onStoreChange);
+  return () => {
+    offlineSettingsListeners.delete(onStoreChange);
+  };
+}
+
+function getOfflineSettingsSnapshot() {
+  return offlineSettingsSnapshot;
+}
+
+function publishOfflineSettings(next: GoGoTrackSettingsState) {
+  offlineSettingsSnapshot = next;
+  for (const listener of offlineSettingsListeners) {
+    listener();
+  }
+}
+
+export function resetOfflineGoGoTrackSettingsForTests(): void {
+  offlineSettingsSnapshot = { ...DEFAULTS };
+  for (const listener of offlineSettingsListeners) {
+    listener();
+  }
+}
+
 function normalize(data: unknown): GoGoTrackSettingsState {
   const d = (data ?? {}) as Record<string, unknown>;
   return {
@@ -42,66 +87,259 @@ function normalize(data: unknown): GoGoTrackSettingsState {
   };
 }
 
+async function defaultSyncMonitor(
+  enabled: boolean,
+  expectedSessionIdentity: MobileSessionIdentity,
+  onOwnedConfigApplied?: () => Promise<void>,
+): Promise<void> {
+  const [{ gototrackDetector }, { syncBackgroundPromptMonitorConfig }] =
+    await Promise.all([
+      import("./detectorInstance"),
+      import("./syncBackgroundPromptMonitorConfig"),
+    ]);
+  await syncBackgroundPromptMonitorConfig(
+    gototrackDetector,
+    enabled,
+    [],
+    expectedSessionIdentity,
+    onOwnedConfigApplied,
+  );
+}
+
+let backgroundPromptPreferenceMutationTail: Promise<void> = Promise.resolve();
+
+function persistLiveBackgroundPromptPreference(
+  enabled: boolean,
+  expectedSessionIdentity: MobileSessionIdentity,
+): Promise<void> {
+  const run = async () => {
+    try {
+      // The sync helper validates the owner immediately before/after both the
+      // native config and this storage write. Keeping them inside one guarded
+      // operation removes the A-native/B-preference gap between two awaits.
+      await defaultSyncMonitor(enabled, expectedSessionIdentity, () =>
+        writeBackgroundPromptsEnabled(enabled),
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "SESSION_CHANGED") {
+        // Global preference is fail-closed on account replacement. The queue
+        // makes a legitimate B update (if waiting) the final writer.
+        await writeBackgroundPromptsEnabled(false);
+      }
+      throw error;
+    }
+  };
+
+  const result = backgroundPromptPreferenceMutationTail.then(run, run);
+  backgroundPromptPreferenceMutationTail = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
 /**
- * Loads + persists the GoGoTrack privacy settings. Toggling is optimistic (local
- * state flips immediately, the update is fire-and-forget). Off-device the api is
- * null, so the screen shows defaults and toggles are no-ops. `apiOverride` is the
- * test seam.
+ * Loads + persists GoGoTrack privacy settings via a shared React Query cache so
+ * stacked hub/permissions/settings screens stay in sync. Toggling is optimistic.
  */
 export function useGoGoTrackSettings(
   apiOverride?: SettingsApi | null,
-  options?: { onPersistError?: (field: GoGoTrackSettingsField) => void },
+  options?: {
+    onPersistError?: (field: GoGoTrackSettingsField) => void;
+    syncMonitor?: (enabled: boolean) => void;
+  },
 ) {
+  const env = useMemo(() => getMobileEnv(), []);
+  const session = useMobileSessionSnapshot();
+  const accessToken =
+    typeof session?.access_token === "string" ? session.access_token : null;
+  const accountId = typeof session?._id === "string" ? session._id : null;
+  const requestIdentity = useMemo(
+    () => resolveMobileSessionIdentity(session),
+    [accessToken, accountId],
+  );
   const liveApi = useGoGoTrackApi();
-  const api = apiOverride ?? liveApi;
-  const [settings, setSettings] = useState<GoGoTrackSettingsState>(DEFAULTS);
+  const api = apiOverride === undefined ? liveApi : apiOverride;
+  const queryClient = useQueryClient();
   const onPersistError = options?.onPersistError;
+  const overrideSyncMonitor = options?.syncMonitor;
+  const offlineSettings = useSyncExternalStore(
+    subscribeOfflineSettings,
+    getOfflineSettingsSnapshot,
+    getOfflineSettingsSnapshot,
+  );
 
-  useEffect(() => {
+  const queryKey = useMemo(() => {
     if (!api) {
-      return;
+      return OFFLINE_GOTOTRACK_SETTINGS_QUERY_KEY;
     }
-    let active = true;
-    void api
-      .getSettings()
-      .then((data) => {
-        if (active) {
-          setSettings(normalize(data));
-        }
-      })
-      .catch(() => {
-        // Keep defaults on load failure.
-      });
-    return () => {
-      active = false;
-    };
-  }, [api]);
+    if (apiOverride !== undefined) {
+      return resolveGoGoTrackSettingsOverrideQueryKey(api);
+    }
+    return resolveGoGoTrackSettingsQueryKey(
+      env.apiUrl ?? "",
+      resolveGoGoTrackSettingsSessionScope(session),
+    );
+  }, [api, apiOverride, env.apiUrl, session]);
 
-  const setField = useCallback(
-    (field: GoGoTrackSettingsField, value: boolean) => {
-      const previous = settings;
-      setSettings((prev) => ({ ...prev, [field]: value }));
-      if (field === "backgroundPromptsEnabled") {
-        void writeBackgroundPromptsEnabled(value);
-      }
-      const payload: GoGoTrackSettingsUpdate = { [field]: value };
+  // PH-0.2 — live path requires a usable backend JWT so the root
+  // GoGoTrackBackgroundPromptBridge cannot storm /gototrack/settings.
+  // Explicit apiOverride (unit/render tests) keeps Boolean(api) enablement.
+  const canFetchSettings =
+    apiOverride !== undefined
+      ? Boolean(api)
+      : Boolean(api) &&
+        env.accountDataSource === "backend" &&
+        hasUsableMobileSessionToken(session, "backend");
+
+  const query = useQuery({
+    queryKey,
+    enabled: canFetchSettings,
+    queryFn: () => api!.getSettings().then(normalize),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    retry: (failureCount, error) => {
       if (
-        value &&
-        (field === "backgroundPromptsEnabled" || field === "usageStatsEnabled")
+        error instanceof ApiError &&
+        (error.status === 401 || error.status === 403)
+      ) {
+        return false;
+      }
+      return failureCount < 2;
+    },
+  });
+
+  const settings = canFetchSettings
+    ? (query.data ?? DEFAULTS)
+    : api
+      ? DEFAULTS
+      : offlineSettings;
+  const isSettingsReady = canFetchSettings
+    ? query.isFetched && !query.isLoading
+    : false;
+
+  const setFields = useCallback(
+    (partial: Partial<GoGoTrackSettingsState>) => {
+      // F1 — batch write. The pre-fix "Enable all" and "usage-access on"
+      // paths called setField three times in parallel. Each optimistic
+      // update read `queryClient.getQueryData` at the same instant, so
+      // only the LAST of the three actually stuck, and the server saw
+      // three racing POSTs whose ordering could quietly re-derive
+      // `enabled` back to false. One intent, one write.
+      const keys = Object.keys(partial) as GoGoTrackSettingsField[];
+      const touched = keys.filter((field) => partial[field] !== undefined);
+      if (touched.length === 0) {
+        return;
+      }
+
+      const previous = api
+        ? queryClient.getQueryData<GoGoTrackSettingsState>(queryKey) ?? DEFAULTS
+        : offlineSettingsSnapshot;
+
+      const optimistic: GoGoTrackSettingsState = { ...previous };
+      for (const field of touched) {
+        optimistic[field] = partial[field] as boolean;
+      }
+
+      if (api) {
+        queryClient.setQueryData(queryKey, optimistic);
+      } else {
+        publishOfflineSettings(optimistic);
+        queryClient.setQueryData(OFFLINE_GOTOTRACK_SETTINGS_QUERY_KEY, optimistic);
+      }
+
+      const backgroundPromptsTouched =
+        partial.backgroundPromptsEnabled !== undefined;
+      const nextBackgroundPrompts = optimistic.backgroundPromptsEnabled;
+      const deferLiveBackgroundSideEffects =
+        backgroundPromptsTouched &&
+        apiOverride === undefined &&
+        Boolean(api) &&
+        requestIdentity !== null;
+
+      if (backgroundPromptsTouched && !deferLiveBackgroundSideEffects) {
+        void writeBackgroundPromptsEnabled(nextBackgroundPrompts);
+        overrideSyncMonitor?.(nextBackgroundPrompts);
+      }
+
+      // Phase B telemetry — the true→false transition on `enabled` is the
+      // one place we emit gototrack_disabled from settings. Emitting on
+      // every sub-toggle would double-count (e.g. flipping usage-stats off
+      // may cascade `enabled` off server-side, but locally we only see the
+      // sub-field change). The `previous` vs `optimistic` diff is what
+      // guards against re-emits on unrelated writes.
+      if (previous.enabled && !optimistic.enabled) {
+        trackGoGoTrackDisabled({ disableReason: "settings_toggle" });
+      }
+
+      if (!api) {
+        return;
+      }
+
+      const payload: GoGoTrackSettingsUpdate = {};
+      for (const field of touched) {
+        (payload as Record<string, boolean>)[field] = partial[field] as boolean;
+      }
+      // Server also derives this, but sending it explicitly keeps the
+      // client + server intent aligned and closes the "usage-access on
+      // implies gototrack enabled" edge case for older API deploys.
+      if (
+        (partial.backgroundPromptsEnabled === true ||
+          partial.usageStatsEnabled === true) &&
+        partial.enabled !== false
       ) {
         payload.enabled = true;
       }
 
-      void api?.updateSettings(payload).catch(() => {
-        setSettings(previous);
-        if (field === "backgroundPromptsEnabled") {
-          void writeBackgroundPromptsEnabled(previous.backgroundPromptsEnabled);
-        }
-        onPersistError?.(field);
-      });
+      void api
+        .updateSettings(payload)
+        .then(() => {
+          if (
+            deferLiveBackgroundSideEffects &&
+            backgroundPromptsTouched &&
+            requestIdentity
+          ) {
+            void persistLiveBackgroundPromptPreference(
+              nextBackgroundPrompts,
+              requestIdentity,
+            ).catch(() => {
+              // The pinned server write succeeded, but a later account switch
+              // owns local/native state now. The preference helper fails closed.
+            });
+          }
+        })
+        .catch(() => {
+          queryClient.setQueryData(queryKey, previous);
+          if (backgroundPromptsTouched && !deferLiveBackgroundSideEffects) {
+            void writeBackgroundPromptsEnabled(
+              previous.backgroundPromptsEnabled,
+            );
+            overrideSyncMonitor?.(previous.backgroundPromptsEnabled);
+          }
+          // Fire one persist-error per touched field so consumers keep
+          // their per-field UI (e.g. red-toast on the exact toggle).
+          for (const field of touched) {
+            onPersistError?.(field);
+          }
+        });
     },
-    [api, onPersistError, settings],
+    [
+      api,
+      apiOverride,
+      onPersistError,
+      overrideSyncMonitor,
+      queryClient,
+      queryKey,
+      requestIdentity,
+    ],
   );
 
-  return { settings, setField };
+  const setField = useCallback(
+    (field: GoGoTrackSettingsField, value: boolean) => {
+      setFields({ [field]: value });
+    },
+    [setFields],
+  );
+
+  return { isSettingsReady, settings, setField, setFields };
 }

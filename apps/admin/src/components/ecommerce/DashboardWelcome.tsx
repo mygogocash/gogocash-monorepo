@@ -3,7 +3,9 @@
 import React from "react";
 import { useSession } from "next-auth/react";
 
-function displayName(session: { user?: { name?: string | null; email?: string | null } } | null): string {
+function displayName(
+  session: { user?: { name?: string | null; email?: string | null } } | null,
+): string {
   const raw = session?.user?.name?.trim();
   if (raw) {
     return raw.charAt(0).toUpperCase() + raw.slice(1);
@@ -31,7 +33,7 @@ export function DashboardWelcome() {
   if (status === "loading") {
     return (
       <div
-        className="rounded-2xl border border-gray-200 bg-white px-5 py-5 dark:border-gray-800 dark:bg-white/[0.03] sm:px-6 sm:py-6"
+        className="rounded-2xl border border-gray-200 bg-white px-5 py-5 sm:px-6 sm:py-6 dark:border-gray-800 dark:bg-white/[0.03]"
         aria-hidden
       >
         <div className="h-7 w-56 max-w-full animate-pulse rounded-md bg-gray-200 dark:bg-gray-700" />
@@ -50,16 +52,16 @@ export function DashboardWelcome() {
   });
 
   return (
-    <div className="rounded-2xl border border-gray-200 bg-white px-5 py-5 transition-shadow duration-300 ease-out dark:border-gray-800 dark:bg-white/[0.03] sm:px-6 sm:py-6">
-      <p className="text-xs font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400">
+    <div className="rounded-2xl border border-gray-200 bg-white px-5 py-5 transition-shadow duration-300 ease-out sm:px-6 sm:py-6 dark:border-gray-800 dark:bg-white/[0.03]">
+      <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
         {todayLabel}
       </p>
-      <h1 className="mt-2 text-xl font-semibold tracking-tight text-gray-900 dark:text-white sm:text-2xl">
+      <h1 className="mt-2 text-xl font-semibold tracking-tight text-gray-900 sm:text-2xl dark:text-white">
         {timeGreeting()}, {name}
       </h1>
-      <p className="mt-3 max-w-3xl text-theme-sm leading-relaxed text-gray-600 dark:text-gray-400">
-        Today&apos;s overview: start with the KPIs below, then check Performance for trends, Withdrawals for
-        payouts, and Recent activity for the latest events.
+      <p className="text-theme-sm mt-3 max-w-3xl leading-relaxed text-gray-600 dark:text-gray-400">
+        Start with the decision KPIs, review the Action center, then drill into
+        growth, commercial performance, customer intent, and operational health.
       </p>
     </div>
   );

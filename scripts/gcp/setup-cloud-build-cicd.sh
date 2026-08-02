@@ -122,17 +122,11 @@ main() {
     github_source_args=(--repo-owner "$REPO_OWNER" --repo-name "$REPO_NAME")
   fi
 
-  ensure_trigger gogocash-ci-pr \
-    gcloud builds triggers create github \
-      --project "$PROJECT_ID" \
-      --region "$BUILD_REGION" \
-      --name gogocash-ci-pr \
-      "${github_source_args[@]}" \
-      --pull-request-pattern '^main$' \
-      --comment-control COMMENTS_DISABLED \
-      --build-config cloudbuild/ci.yaml \
-      --service-account "$CB_SA_RESOURCE" \
-      --include-logs-with-status
+  # gogocash-ci-pr removed: it duplicated the GitHub Actions CI (lint/test/build
+  # for api/admin/app) on every PR-to-main with no caching (~11 min) and gated
+  # nothing. GitHub Actions `ci.yml` is the comprehensive, cached, path-filtered
+  # gate (adds boot smoke, e2e, knip). If the live trigger still exists, delete
+  # it: `gcloud builds triggers delete gogocash-ci-pr --project "$PROJECT_ID" --region "$BUILD_REGION"`.
 
   ensure_trigger gogocash-build-staging-main \
     gcloud builds triggers create github \

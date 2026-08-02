@@ -1,0 +1,92 @@
+---
+type: Environment
+title: EAS build profiles
+description: Which profile targets which API, Android perf knobs, and the iOS credentials blocker.
+tags: [audience:internal, delivery, mobile]
+timestamp: 2026-07-28T00:00:00Z
+---
+
+# EAS build profiles
+
+Native iOS and Android ship through **EAS Build** (cloud by default). Optional
+Android compute on Depot uses `eas build --local` — see
+[docs/depot.md](../../docs/depot.md) and
+[deploy-lanes](./deploy-lanes.md).
+
+| Profile             | Targets                                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------------------- |
+| `development`       | `api.dev.gogocash.co` (4 ABIs, internal)                                                        |
+| `preview`           | staging — the profile whose APK must carry `GototrackMonitorService` (4 ABIs)                   |
+| `closedtest`        | staging store AAB — **2 ABIs** (`arm64-v8a,armeabi-v7a`)                                        |
+| `beta`              | legacy isolated beta-channel AAB; never promote or relabel it as production                     |
+| `production`        | canonical `api.gogocash.co` / `app.gogocash.co` store AAB — **2 ABIs** + `resourceClass: large` |
+| `production-closed` | inherits production config, isolated OTA channel, Play closed track `GoGoCash Alpha`            |
+
+The `beta` profile exists only for rollback/reproduction of the former lane.
+New closed-track and store submissions use `production-closed` or `production`;
+production output must never contain a `*-beta` hostname.
+
+## Android build perf (#1131)
+
+Every profile sets:
+
+- `EAS_USE_CACHE=1` — ccache for native C/C++ (helps Android **and** iOS)
+- `EAS_GRADLE_CACHE=1` — EAS remote Gradle cache (~50% claim; prefer before Depot Cache)
+- `ORG_GRADLE_PROJECT_org.gradle.jvmargs` with `-Xmx8g`
+- `ORG_GRADLE_PROJECT_org.gradle.configuration-cache=true`
+
+**Measured Gate 1 (2026-07-28, gogocash Starter plan):**
+
+| Run      | Build      | Wall         | `RUN_GRADLEW` | Executed / cache | Worker        |
+| -------- | ---------- | ------------ | ------------- | ---------------- | ------------- |
+| Baseline | `41ea3807` | 17.17 min    | 15.49 min     | 1064 / 0         | medium 4 vCPU |
+| Cold     | `bb0b7147` | **8.26 min** | **6.73 min**  | 922 / 130        | large 8 vCPU  |
+| Warm     | `addadb41` | **4.46 min** | **2.93 min**  | 635 / 417        | large 8 vCPU  |
+
+Gate 1 **PASS** (warm `RUN_GRADLEW` ≤ 8). Phase 2 Depot Cache challenger **SKIPPED** (EAS Gradle cache already won). Artifacts + JSON: `apps/app/docs/native-build/`.
+
+EAS workers may ship npm 10.x; root `eas-build-pre-install` upgrades to
+`npm@12.0.1` before `npm ci`, and every profile pins `node: "26.5.1"`.
+
+Depot Gradle Cache (`withDepotBuildCache`) remains available for the local
+Depot lane. Token is `DEPOT_TOKEN` (never `EXPO_PUBLIC_*`). On Depot CI runners
+the name is reserved/auto-injected; for cloud EAS it is an EAS secret env.
+
+## Observability (#1124)
+
+- **Sentry:** unused. No `EXPO_PUBLIC_SENTRY_DSN` in `eas.json` (shaped fake DSNs
+  removed). See `docs/sentry-native-eas.md`.
+- **PostHog:** keys come from the EAS **environment** (`production` / `preview`),
+  never hardcoded. Runbook: `docs/eas-native-firebase-posthog.md`.
+- Store profiles bind `"environment"` so dashboard secrets actually inject.
+- Agent-only public preflight (Play asset dimensions, legal URLs, env **names**):
+  `npm run store-release:agent-preflight` / `:live` — see
+  `docs/store-release-checklist.md`. Does not replace Firebase file secrets.
+- L0-01 local Firebase file helper (rejects staging, fingerprints, prints
+  `eas env:create`): `npm run store-release:l0-01-firebase-files` — see
+  `docs/eas-native-firebase-posthog.md`.
+- iOS ASC paste kit: `apps/app/store/ios/`. AASA fail-closed at
+  `public/.well-known/apple-app-site-association` until a real Team ID exists.
+
+## SDK pin
+
+The **`dev` branch is on Expo SDK 57.** Rebuild the dev client after any SDK or
+native plugin bump — a stale dev client against a bumped SDK fails in ways that
+look like application bugs.
+
+Native phone OTP uses `@react-native-firebase/*` when Google services files are
+present. The old `expo-firebase-core` Gradle patch/`postinstall` was removed
+(#1131) — that package is no longer in the lockfile.
+
+## ⚠️ iOS credentials still require an interactive step
+
+**iOS distribution needs `eas credentials` run interactively** before any iOS
+build can succeed. `submit.production.ios.ascAppId` is pinned to the real
+numeric App Store Connect identifier so submission can run non-interactively
+after credentials exist. Credential setup itself cannot be automated away — a
+human has to sit through it once.
+
+## Inlined at build time
+
+`EXPO_PUBLIC_*` values are baked into the binary by EAS. Changing an API URL
+means a **rebuild**, not a republish. See [ota-vs-native](./ota-vs-native.md).

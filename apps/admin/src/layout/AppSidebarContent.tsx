@@ -27,6 +27,7 @@ import {
 } from "../icons/index";
 import { usePermissions } from "@/hooks/usePermissions";
 import type { Permission } from "@/lib/rbac";
+import { filterHiddenAdminItems } from "@/config/featureFlags";
 
 export type NavItem = {
   name: string;
@@ -47,6 +48,24 @@ export const navItems: NavItem[] = [
     name: "Platform Dashboard",
     path: "/dashboard",
     permission: "dashboard:view",
+  },
+  {
+    icon: <ListIcon />,
+    name: "Platform Activity",
+    path: "/activity",
+    permission: "activity:view",
+  },
+  {
+    icon: <LockIcon />,
+    name: "Legal",
+    path: "/legal",
+    permission: "legal:view",
+  },
+  {
+    icon: <LockIcon />,
+    name: "Partner Program",
+    path: "/partners",
+    permission: "partner:view",
   },
   {
     icon: <GroupIcon />,
@@ -78,7 +97,8 @@ export const navItems: NavItem[] = [
       { name: "Policy Management", path: "/brands?tab=policy", pro: false, permission: "brands:view" },
       { name: "User tracking link", path: "/brands?tab=deeplink", pro: false, permission: "brands:view" },
       { name: "Top brands", path: "/brands?tab=top-brands", pro: false, permission: "brands:view" },
-      { name: "Missing orders", path: "/missing-orders", pro: false, permission: "brands:view" },
+      { name: "Landing rails", path: "/brands?tab=landing-rails", pro: false, permission: "brands:view" },
+      { name: "Missing conversions", path: "/missing-orders", pro: false, permission: "brands:view" },
       { name: "Search Management", path: "/search-config", pro: false, permission: "brands:view" },
     ],
   },
@@ -107,9 +127,9 @@ export const navItems: NavItem[] = [
     name: "Banner Management",
     subItems: [
       { name: "Home Page Banner", path: "/banner", pro: false, permission: "banner:view" },
-      { name: "All Brand Page banner", path: "/banner/all-brand-page", pro: false, permission: "banner:view" },
+      { name: "Page Banners", path: "/banner/all-brand-page", pro: false, permission: "banner:view" },
       { name: "Modal popups", path: "/banner/modal-popups", pro: false, permission: "banner:view" },
-      { name: "Popup history", path: "/banner/popup-history", pro: false, permission: "banner:view" },
+      { name: "Popup status", path: "/banner/popup-history", pro: false, permission: "banner:view" },
     ],
   },
   {
@@ -129,8 +149,18 @@ export const navItems: NavItem[] = [
     icon: <ListIcon />,
     name: "Coupon Management",
     subItems: [
-      { name: "Coupon", path: "/coupon", pro: false, permission: "coupon:view" },
-      { name: "Coupon History", path: "/coupon/history", pro: false, permission: "coupon:view" },
+      {
+        name: "Coupon History",
+        path: "/coupon",
+        pro: false,
+        permission: "coupon:view",
+      },
+      {
+        name: "Withdraw Fee Coupons",
+        path: "/coupon/withdraw-fee",
+        pro: false,
+        permission: "coupon:view",
+      },
     ],
   },
   {
@@ -154,12 +184,18 @@ function filterNav(
   check: (permission: Permission) => boolean,
 ): NavItem[] {
   return items
-    .map((item) => ({
-      ...item,
-      subItems: item.subItems?.filter(
+    .map((item) => {
+      const permitted = item.subItems?.filter(
         (si) => !si.permission || check(si.permission),
-      ),
-    }))
+      );
+      // Drop pre-launch sub-items (Membership/Subscription/Credit score) whose
+      // NEXT_PUBLIC_ENABLE_* flag is "0"; default-on so nothing changes unless a
+      // flag is explicitly set. See @/config/featureFlags.
+      return {
+        ...item,
+        subItems: permitted ? filterHiddenAdminItems(permitted) : undefined,
+      };
+    })
     .filter((item) => {
       if (item.subItems) return item.subItems.length > 0;
       return !item.permission || check(item.permission);
@@ -379,7 +415,7 @@ export default function AppSidebarContent({ isSubItemActive }: Props) {
 
   return (
     <aside
-      className={`fixed top-0 left-0 z-50 mt-16 flex h-screen flex-col border-r border-gray-200 bg-white px-5 text-gray-900 transition-all duration-300 ease-in-out lg:mt-0 dark:border-gray-800 dark:bg-gray-900 ${
+      className={`fixed top-0 left-0 z-50 mt-16 flex h-screen flex-col border-r border-gray-200 bg-white px-5 text-gray-900 transition-all duration-300 ease-in-out lg:mt-0 dark:border-gray-800 dark:bg-gray-900 dark:text-white ${
         isExpanded || isMobileOpen
           ? "w-[290px]"
           : isHovered

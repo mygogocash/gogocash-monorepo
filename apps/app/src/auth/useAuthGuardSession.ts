@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 import {
+  clearMobileAppSession,
   createAvailableSessionStore,
   mobileSessionStorageKey,
   subscribeMobileSessionChange,
@@ -8,6 +9,7 @@ import {
 } from "@mobile/auth/session";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
 import { getMobileEnv } from "@mobile/config/env";
+import { captureHandledException } from "@mobile/observability/client";
 
 type AuthGuardSession = {
   isAuthed: boolean;
@@ -44,8 +46,10 @@ export function useAuthGuardSession(): AuthGuardSession {
 
   useEffect(() => {
     let cancelled = false;
+    let readGeneration = 0;
 
     async function readSession() {
+      const generation = ++readGeneration;
       const sessionStore = await createAvailableSessionStore();
       let session: MobileSession | null | undefined = null;
 
@@ -55,9 +59,12 @@ export function useAuthGuardSession(): AuthGuardSession {
         session = null;
       }
 
-      if (!cancelled) {
+      if (!cancelled && generation === readGeneration) {
         const env = getMobileEnv();
-        const usable = hasUsableMobileSessionToken(session ?? null, env.accountDataSource);
+        const usable = hasUsableMobileSessionToken(
+          session ?? null,
+          env.accountDataSource,
+        );
 
         if (
           !usable &&
@@ -65,10 +72,23 @@ export function useAuthGuardSession(): AuthGuardSession {
           typeof session?.access_token === "string" &&
           session.access_token.length > 0
         ) {
-          await sessionStore?.clearSession();
+          try {
+            await clearMobileAppSession({
+              expectedAccessToken: session.access_token,
+            });
+          } catch (error) {
+            captureHandledException(error, {
+              feature: "auth-session",
+              step: "stale-session-teardown",
+            });
+          }
         }
 
-        setState({ isAuthed: usable, ready: true });
+        // Session mutations notify this hook and start a newer read. Never let
+        // an older async read overwrite that newer account's auth state.
+        if (!cancelled && generation === readGeneration) {
+          setState({ isAuthed: usable, ready: true });
+        }
       }
     }
 
@@ -79,6 +99,7 @@ export function useAuthGuardSession(): AuthGuardSession {
 
     return () => {
       cancelled = true;
+      readGeneration += 1;
       unsubscribe();
     };
   }, []);

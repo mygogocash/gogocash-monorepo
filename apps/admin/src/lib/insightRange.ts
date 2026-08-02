@@ -96,3 +96,61 @@ export function presetRangeDates(
   const days = PRESET_DAYS[range as "7d" | "30d" | "90d"] ?? 30;
   return { from: toIsoLocal(daysBefore(now, days)), to };
 }
+
+/**
+ * Calendar-month windows, encoded as ordinary custom tokens so the API needs no
+ * new range vocabulary (it already understands `custom:<from>:<to>`).
+ *
+ * These answer a different question from the rolling `7d`/`30d` presets: "this
+ * month" is month-to-date (1st → today), not the last 30 days, so month-boundary
+ * reporting lines up with how finance reads the numbers.
+ *
+ * `now` is injected rather than read from the clock so both the caller and the
+ * tests are deterministic. All dates are built via local-noon anchoring, matching
+ * parseIsoDateLocal, to avoid the UTC-midnight off-by-one west of UTC.
+ */
+export function thisMonthRange(now: Date): CustomRangeParts {
+  const first = new Date(now.getFullYear(), now.getMonth(), 1, 12, 0, 0, 0);
+  return { from: toIsoLocal(first), to: toIsoLocal(now) };
+}
+
+/** Full previous calendar month: its 1st through its last day. */
+export function lastMonthRange(now: Date): CustomRangeParts {
+  const first = new Date(now.getFullYear(), now.getMonth() - 1, 1, 12, 0, 0, 0);
+  // Day 0 of the current month is the last day of the previous one — this also
+  // gives the correct 28/29/30/31 without any month-length table.
+  const last = new Date(now.getFullYear(), now.getMonth(), 0, 12, 0, 0, 0);
+  return { from: toIsoLocal(first), to: toIsoLocal(last) };
+}
+
+export type CalendarMonthRangeId = "this-month" | "last-month";
+
+/** Token for a calendar-month window, for the range control's buttons. */
+export function calendarMonthRangeToken(
+  id: CalendarMonthRangeId,
+  now: Date,
+): string {
+  const parts = id === "this-month" ? thisMonthRange(now) : lastMonthRange(now);
+  return customRangeToken(parts.from, parts.to);
+}
+
+/**
+ * Which calendar-month window (if any) a range token represents, so the control
+ * can show the button as active and the label can read "This month" instead of a
+ * raw date span. Returns null for presets and for unrelated custom ranges.
+ */
+export function matchCalendarMonthRange(
+  range: DashboardInsightRangeValue,
+  now: Date,
+): CalendarMonthRangeId | null {
+  const custom = parseCustomRange(range);
+  if (!custom) return null;
+  const candidates: [CalendarMonthRangeId, CustomRangeParts][] = [
+    ["this-month", thisMonthRange(now)],
+    ["last-month", lastMonthRange(now)],
+  ];
+  for (const [id, parts] of candidates) {
+    if (parts.from === custom.from && parts.to === custom.to) return id;
+  }
+  return null;
+}

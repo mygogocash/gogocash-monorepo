@@ -8,6 +8,54 @@ test.describe("customer auth guard", () => {
   });
 });
 
+test.describe("public auth legal consent", () => {
+  test("GGC-232 accepts Privacy Notice and Terms of Service with one checkbox", async ({
+    page,
+  }) => {
+    const response = await page.goto("/login", {
+      waitUntil: "domcontentloaded",
+    });
+    expect(response?.ok()).toBeTruthy();
+
+    const form = page.locator('[aria-label="Sign in form"]');
+    const legalConsent = form.getByRole("checkbox", {
+      name: "I have read and understand Privacy Notice and Terms of Service",
+    });
+    const privacyNotice = form.getByRole("link", { name: "Privacy Notice" });
+    const termsOfService = form.getByRole("link", { name: "Terms of Service" });
+
+    await expect(legalConsent).toBeVisible();
+    await expect(legalConsent).not.toBeChecked();
+    await expect(privacyNotice).toHaveAttribute("href", "/privacy-notice");
+    await expect(termsOfService).toHaveAttribute("href", "/terms-of-service");
+
+    await form.getByRole("textbox", { name: "Phone Number" }).fill("0812345678");
+    await form
+      .getByRole("checkbox", {
+        name: /I confirm I am at least 20 years of age/,
+      })
+      .click();
+
+    const signIn = form.getByRole("button", { name: "Sign in", exact: true });
+    await expect(signIn).toBeDisabled();
+
+    for (const legalLink of [privacyNotice, termsOfService]) {
+      await legalLink.evaluate((element) => {
+        element.addEventListener("click", (event) => event.preventDefault(), {
+          once: true,
+        });
+      });
+      await legalLink.click();
+      await expect(legalConsent).not.toBeChecked();
+      await expect(signIn).toBeDisabled();
+    }
+
+    await legalConsent.click();
+    await expect(legalConsent).toBeChecked();
+    await expect(signIn).toBeEnabled();
+  });
+});
+
 test.describe("customer JWT routes", () => {
   test.beforeEach(async ({ page }) => {
     const seed = loadCustomerSeed();

@@ -49,7 +49,7 @@ describe("profile section nav", () => {
       "/golink",
       "/shops",
       "/shop/123",
-      "/privacy-policy",
+      "/privacy-notice",
       "/login",
       "/register",
     ])("excludes %s", (pathname) => {
@@ -81,9 +81,16 @@ describe("profile section nav", () => {
     });
 
     it("does NOT activate Personal Information on /method, /language, or /credit-score", () => {
+      expect(isProfileSubNavItemActive("/profile/mycashback", "/profile/info")).toBe(false);
       expect(isProfileSubNavItemActive("/method", "/profile/info")).toBe(false);
       expect(isProfileSubNavItemActive("/language", "/profile/info")).toBe(false);
       expect(isProfileSubNavItemActive("/credit-score", "/profile/info")).toBe(false);
+    });
+
+    it("activates MyCashBack Setup only on /profile/mycashback", () => {
+      expect(isProfileSubNavItemActive("/profile/mycashback", "/profile/mycashback")).toBe(true);
+      expect(isProfileSubNavItemActive("/profile/info", "/profile/mycashback")).toBe(false);
+      expect(isProfileSubNavItemActive("/profile", "/profile/mycashback")).toBe(false);
     });
 
     it("activates My Rating Score on /credit-score", () => {

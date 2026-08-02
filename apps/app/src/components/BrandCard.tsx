@@ -1,5 +1,4 @@
-import { Image } from "expo-image";
-import { memo, useState } from "react";
+import { memo } from "react";
 import { useFavoriteBrands } from "@mobile/account/FavoriteBrandsProvider";
 import { resolveFavoriteOfferId } from "@mobile/account/resolveFavoriteOfferId";
 import { Link } from "expo-router";
@@ -16,8 +15,13 @@ import lazadaLogo from "../../assets/partner-lazada.png";
 import sheinLogo from "../../assets/partner-shein.png";
 import shopeeLogo from "../../assets/partner-shopee.png";
 import type { TopBrandCard } from "@mobile/account/topBrandResource";
+import { BrandLogoTile, brandInitials } from "@mobile/components/BrandLogoTile";
+import {
+  getScaledCompactBrandCardMetrics,
+  getScaledLargeBrandCardMetrics,
+} from "@mobile/components/brandCardMetrics";
 import { MotionPressable } from "@mobile/components/MotionPressable";
-import { getTopBrandHref, mobileShellLayout } from "@mobile/design/webDesignParity";
+import { getTopBrandHref } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Heart as HeartIcon } from "@mobile/theme/icons";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
@@ -42,53 +46,50 @@ export type CompactBrandCardContent = {
 };
 
 export type BrandCardProps =
-  | (TopBrandCard & {
+  // Coupon label + logo are optional: promo-section cards carry neither, and
+  // the L branch already renders a tinted fallback tile / hides the chip.
+  | (Omit<TopBrandCard, "label" | "logoUri" | "showGrabCoupon"> & {
       readonly size: "L";
       readonly cardHeight: number;
       readonly cardWidth: number;
+      readonly label?: string;
+      readonly logoUri?: string;
+      readonly showGrabCoupon?: boolean;
+      readonly expireInDays?: number | null;
       readonly accessibilityLabel?: string;
       readonly onPress?: () => void;
       readonly testID?: string;
+      /** Analytics source_section for favorite_added / favorite_removed. */
+      readonly sourceSection?: string;
     })
   | (CompactBrandCardContent & {
       readonly size: "S";
       readonly cardHeight: number;
       readonly cardWidth: number;
-      readonly logoVisualHeight: number;
+      /** Optional surface-specific caption; shared compact cards retain the legacy default. */
+      readonly cashbackCaption?: string;
       readonly accessibilityLabel?: string;
+      /** Stable offer id for the favorite heart (falls back to href/brand). */
+      readonly id?: string;
       readonly onPress?: () => void;
+      /** Render the same favorite heart the L card carries. */
+      readonly showFavoriteHeart?: boolean;
+      /** #496 — the offer/tag chip the L card carries, pinned to the image top-left. */
+      readonly label?: string;
+      readonly showGrabCoupon?: boolean;
+      readonly expireInDays?: number | null;
       readonly testID?: string;
+      /** Analytics source_section for favorite_added / favorite_removed. */
+      readonly sourceSection?: string;
     });
 
 function brandHref(brand: string) {
   return getTopBrandHref(brand);
 }
 
-function brandInitials(brand: string): string {
-  const parts = brand
-    .replace(/&/g, " ")
-    .split(/[^A-Za-z0-9]+/)
-    .map((part) => part.trim())
-    .filter(Boolean);
-
-  if (parts.length === 0) {
-    return "GO";
-  }
-
-  return parts
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("");
-}
-
 function resolveCompactLogoSource(
-  props: Extract<BrandCardProps, { size: "S" }>,
-  logoFailed: boolean
+  props: Extract<BrandCardProps, { size: "S" }>
 ): ImageSourcePropType | null {
-  if (logoFailed) {
-    return null;
-  }
-
   if (props.logoUri) {
     return { uri: props.logoUri };
   }
@@ -107,38 +108,78 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
   const { brand, cashback, href, tint } = props;
   const wide = props.size === "L" && props.cardWidth >= 200;
   const { isFavorite: isBrandFavorite, toggleFavorite } = useFavoriteBrands();
-  const favoriteOfferId =
+  const wantsFavoriteHeart =
+    props.size === "L" || (props.size === "S" && props.showFavoriteHeart === true);
+  const favoriteOfferId = wantsFavoriteHeart
+    ? resolveFavoriteOfferId({
+        id: props.id,
+        href: href ?? brandHref(brand),
+        brand,
+      })
+    : "";
+  const isFavorite = wantsFavoriteHeart ? isBrandFavorite(favoriteOfferId) : false;
+  const logoSourceKey =
     props.size === "L"
-      ? resolveFavoriteOfferId({
-          id: props.id,
-          href: href ?? brandHref(brand),
-          brand,
-        })
-      : "";
-  const isFavorite = props.size === "L" ? isBrandFavorite(favoriteOfferId) : false;
-  const [logoFailed, setLogoFailed] = useState(false);
+      ? props.logoUri
+      : props.logoUri ?? props.logoAsset ?? props.logoFallbackText;
   const onToggleFavorite = (event: GestureResponderEvent) => {
     event.stopPropagation?.();
     event.preventDefault?.();
-    if (props.size === "L") {
-      toggleFavorite(favoriteOfferId);
+    if (wantsFavoriteHeart) {
+      toggleFavorite(favoriteOfferId, { sourceSection: props.sourceSection });
     }
   };
-  const onLogoError = () => {
-    setLogoFailed(true);
-  };
   const compactLogoSource =
-    props.size === "S" ? resolveCompactLogoSource(props, logoFailed) : null;
-  const hasCompactLogoSource =
-    props.size === "S" && Boolean(props.logoUri || props.logoAsset) && !logoFailed;
-  const brandVisualBackground =
-    props.size === "L"
-      ? props.logoUri && !logoFailed
-        ? colors.card
-        : tint
-      : hasCompactLogoSource
-        ? colors.card
-        : tint;
+    props.size === "S" ? resolveCompactLogoSource(props) : null;
+  const cashbackCaption =
+    // #1090 — one wording everywhere ("Cashback up to", per the reference design).
+    // Search already passed this string explicitly while every other surface said
+    // "Cashback upto", so the same grid showed two spellings depending on route.
+    props.size === "S" ? props.cashbackCaption ?? "Cashback up to" : "Cashback up to";
+
+  const largeMetrics =
+    props.size === "L" ? getScaledLargeBrandCardMetrics(props.cardWidth) : null;
+  const compactMetrics =
+    props.size === "S" ? getScaledCompactBrandCardMetrics(props.cardWidth) : null;
+  const chrome = largeMetrics ?? compactMetrics;
+  if (!chrome) {
+    throw new Error("BrandCard chrome metrics missing");
+  }
+
+  // #496 — one chip definition for both sizes: the L and S branches rendered the same
+  // markup, and only L had it. Both cards pin it to the image top-left.
+  const expireDays =
+    typeof props.expireInDays === "number" && props.expireInDays > 0
+      ? props.expireInDays
+      : null;
+  const couponChipStyle = [
+    styles.couponChip,
+    {
+      gap: chrome.couponGap,
+      height: chrome.couponChipHeight,
+      left: chrome.couponInset,
+      paddingHorizontal: chrome.couponPaddingHorizontal,
+      top: chrome.couponInset,
+    },
+  ];
+  const couponChip =
+    props.showGrabCoupon && props.label ? (
+      <View style={couponChipStyle}>
+        <Text style={[styles.couponIcon, { fontSize: chrome.couponIconSize, lineHeight: chrome.couponIconSize + 2 }]}>🧧</Text>
+        <Text numberOfLines={1} style={[styles.couponText, { fontSize: chrome.couponFontSize }]}>
+          {tc(props.label)}
+        </Text>
+      </View>
+    ) : expireDays != null ? (
+      // Grab-coupon takes the single chip slot; the expiry pill shows only when
+      // no coupon chip is present (#724-adjacent expire_in_days wiring).
+      <View style={couponChipStyle}>
+        <Text style={[styles.couponIcon, { fontSize: chrome.couponIconSize, lineHeight: chrome.couponIconSize + 2 }]}>⏳</Text>
+        <Text numberOfLines={1} style={[styles.couponText, { fontSize: chrome.couponFontSize }]}>
+          {`${tc("Expire in")} ${expireDays} ${tc("days")}`}
+        </Text>
+      </View>
+    ) : null;
 
   const card = (
     <MotionPressable
@@ -147,25 +188,24 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
       onPress={props.onPress}
       style={StyleSheet.flatten([
         props.size === "L" ? styles.brandCard : styles.compactBrandCard,
-        { height: props.cardHeight, width: props.cardWidth },
+        {
+          height: props.cardHeight,
+          width: props.cardWidth,
+          padding: chrome.padding,
+          gap: props.size === "S" ? compactMetrics!.metaGap : undefined,
+        },
       ])}
       testID={props.testID}
     >
         {props.size === "L" ? (
-          <View
-            style={[
-              styles.brandVisual,
-              { backgroundColor: brandVisualBackground },
-            ]}
+          <BrandLogoTile
+            brand={brand}
+            containerStyle={styles.brandVisual}
+            source={props.logoUri ? { uri: props.logoUri } : null}
+            sourceKey={logoSourceKey}
+            tint={tint}
           >
-            {props.showGrabCoupon ? (
-              <View style={styles.couponChip}>
-                <Text style={styles.couponIcon}>🧧</Text>
-                <Text numberOfLines={1} style={styles.couponText}>
-                  {props.label}
-                </Text>
-              </View>
-            ) : null}
+            {couponChip}
             <Pressable
               accessibilityLabel={
                 isFavorite
@@ -174,84 +214,141 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
               }
               accessibilityRole="button"
               accessibilityState={{ selected: isFavorite }}
-              hitSlop={8}
+              hitSlop={largeMetrics!.heartHitSlop}
               onPress={onToggleFavorite}
-              style={styles.heartCircle}
+              style={[
+                styles.heartCircle,
+                {
+                  bottom: largeMetrics!.heartInset,
+                  height: largeMetrics!.heartSize,
+                  right: largeMetrics!.heartInset,
+                  width: largeMetrics!.heartSize,
+                },
+              ]}
             >
               <HeartIcon
                 color={isFavorite ? colors.primary : colors.primaryDark}
                 fill={isFavorite ? colors.primary : undefined}
-                size={21}
+                size={largeMetrics!.heartIconSize}
                 strokeWidth={isFavorite ? 0 : 2}
               />
             </Pressable>
-            {props.logoUri && !logoFailed ? (
-              <Image
-                accessibilityLabel={`${brand} logo`}
-                cachePolicy="memory-disk"
-                contentFit="cover"
-                onError={onLogoError}
-                recyclingKey={props.logoUri ?? `${brand}-logo`}
-                source={{ uri: props.logoUri }}
-                style={styles.brandLogoFill}
-              />
-            ) : (
-              <Text numberOfLines={2} style={styles.compactBrandLogoFallback}>
-                {brandInitials(brand)}
-              </Text>
-            )}
-          </View>
+          </BrandLogoTile>
         ) : (
-          <View
-            style={[
-              styles.compactBrandVisual,
-              {
-                backgroundColor: brandVisualBackground,
-                height: props.logoVisualHeight,
-              },
-            ]}
+          <BrandLogoTile
+            brand={brand}
+            containerStyle={styles.brandVisual}
+            fallbackText={props.logoFallbackText ?? brandInitials(brand)}
+            fallbackTextStyle={styles.compactBrandLogoFallback}
+            source={props.logoFallbackText ? null : compactLogoSource}
+            sourceKey={logoSourceKey}
+            tint={tint}
           >
-            {props.logoFallbackText ? (
-              <Text numberOfLines={2} style={styles.compactBrandLogoFallback}>
-                {props.logoFallbackText}
-              </Text>
-            ) : compactLogoSource ? (
-              <Image
-                accessibilityLabel={`${brand} logo`}
-                cachePolicy="memory-disk"
-                contentFit="cover"
-                onError={onLogoError}
-                recyclingKey={
-                  props.logoUri ?? props.logoAsset ?? props.logoFallbackText ?? `${brand}-logo`
+            {couponChip}
+            {props.showFavoriteHeart ? (
+              <Pressable
+                accessibilityLabel={
+                  isFavorite
+                    ? `${tc("Remove from saved brands")}: ${brand}`
+                    : `${tc("Save brand")}: ${brand}`
                 }
-                source={compactLogoSource}
-                style={styles.compactBrandLogoFill}
-              />
-            ) : (
-              <Text numberOfLines={2} style={styles.compactBrandLogoFallback}>
-                {brandInitials(brand)}
-              </Text>
-            )}
-          </View>
+                accessibilityRole="button"
+                accessibilityState={{ selected: isFavorite }}
+                hitSlop={compactMetrics!.heartHitSlop}
+                onPress={onToggleFavorite}
+                style={[
+                  styles.heartCircle,
+                  {
+                    bottom: compactMetrics!.heartInset,
+                    height: compactMetrics!.heartSize,
+                    right: compactMetrics!.heartInset,
+                    width: compactMetrics!.heartSize,
+                  },
+                ]}
+              >
+                <HeartIcon
+                  color={isFavorite ? colors.primary : colors.primaryDark}
+                  fill={isFavorite ? colors.primary : undefined}
+                  size={compactMetrics!.heartIconSize}
+                  strokeWidth={isFavorite ? 0 : 2}
+                />
+              </Pressable>
+            ) : null}
+          </BrandLogoTile>
         )}
         <Text
           numberOfLines={1}
-          style={props.size === "L" ? styles.lShopCardTitle : styles.compactBrandName}
+          style={
+            props.size === "L"
+              ? [
+                  styles.lShopCardTitle,
+                  {
+                    fontSize: largeMetrics!.titleFontSize,
+                    lineHeight: largeMetrics!.titleLineHeight,
+                    marginTop: largeMetrics!.metaSpacing,
+                  },
+                ]
+              : [
+                  styles.compactBrandName,
+                  {
+                    fontSize: compactMetrics!.titleFontSize,
+                    lineHeight: compactMetrics!.titleLineHeight,
+                  },
+                ]
+          }
         >
           {brand}
         </Text>
-        <View style={props.size === "L" ? styles.brandCashbackRow : styles.compactCashbackRow}>
+        <View
+          style={
+            props.size === "L"
+              ? [
+                  styles.brandCashbackRow,
+                  {
+                    gap: largeMetrics!.cashbackRowGap,
+                    marginTop: largeMetrics!.metaSpacing,
+                  },
+                ]
+              : styles.compactCashbackRow
+          }
+        >
           <Text
             numberOfLines={1}
-            style={props.size === "L" ? styles.brandCashbackCaption : styles.compactCashbackCaption}
+            style={
+              props.size === "L"
+                ? [
+                    styles.brandCashbackCaption,
+                    { fontSize: largeMetrics!.cashbackCaptionFontSize },
+                  ]
+                : [
+                    styles.compactCashbackCaption,
+                    {
+                      fontSize: compactMetrics!.cashbackCaptionFontSize,
+                      lineHeight: compactMetrics!.cashbackCaptionFontSize,
+                    },
+                  ]
+            }
           >
-            {tc("Cashback upto")}
+            {tc(cashbackCaption)}
           </Text>
           <Text
             style={
               props.size === "L"
-                ? [styles.brandCashback, wide ? styles.brandCashbackLarge : null]
-                : styles.compactCashbackValue
+                ? [
+                    styles.brandCashback,
+                    {
+                      fontSize: largeMetrics!.cashbackValueFontSize,
+                      lineHeight: largeMetrics!.cashbackValueLineHeight,
+                    },
+                    wide ? styles.brandCashbackLarge : null,
+                  ]
+                : [
+                    styles.compactCashbackValue,
+                    {
+                      fontSize: compactMetrics!.cashbackValueFontSize,
+                      lineHeight: compactMetrics!.cashbackValueLineHeight,
+                    },
+                  ]
             }
           >
             {cashback}
@@ -279,16 +376,14 @@ function createBrandCardStyles(colors: ThemeColors) {
       borderRadius: radii.md,
       borderWidth: 1,
       overflow: "hidden",
-      padding: 8,
       boxShadow: shadows.cardCss,
     },
+    // #1091 — one logo stage for both sizes: 1:1 against the card's inner
+    // content width. aspectRatio (not a computed height) keeps the stage square
+    // against the width the layout actually resolves, so a rounding difference
+    // between the grid's card width and our metrics cannot un-square the logo.
     brandVisual: {
-      alignItems: "center",
       aspectRatio: 1,
-      borderRadius: radii.sm,
-      justifyContent: "center",
-      overflow: "hidden",
-      position: "relative",
     },
     couponChip: {
       alignItems: "center",
@@ -328,9 +423,6 @@ function createBrandCardStyles(colors: ThemeColors) {
       width: 28,
       zIndex: 2,
     },
-    brandLogoFill: {
-      ...StyleSheet.absoluteFill,
-    },
     lShopCardTitle: {
       color: colors.ink,
       fontFamily: typography.family,
@@ -355,6 +447,7 @@ function createBrandCardStyles(colors: ThemeColors) {
     },
     brandCashback: {
       color: colors.primaryDark,
+      flexShrink: 0,
       fontFamily: typography.family,
       fontSize: 18,
       fontWeight: "700",
@@ -369,21 +462,8 @@ function createBrandCardStyles(colors: ThemeColors) {
       borderColor: colors.border,
       borderRadius: radii.md,
       borderWidth: 1,
-      gap: 4,
       overflow: "hidden",
-      padding: 8,
       boxShadow: shadows.cardCss,
-    },
-    compactBrandVisual: {
-      alignItems: "center",
-      borderRadius: radii.sm,
-      height: mobileShellLayout.compactBrandLogoVisualHeight,
-      justifyContent: "center",
-      overflow: "hidden",
-      width: "100%",
-    },
-    compactBrandLogoFill: {
-      ...StyleSheet.absoluteFill,
     },
     compactBrandLogoFallback: {
       color: colors.accent,
@@ -400,7 +480,6 @@ function createBrandCardStyles(colors: ThemeColors) {
       fontSize: 14,
       fontWeight: typography.labelWeight,
       lineHeight: 17.5,
-      marginTop: 2,
     },
     compactCashbackRow: {
       alignItems: "baseline",
@@ -411,6 +490,7 @@ function createBrandCardStyles(colors: ThemeColors) {
     },
     compactCashbackCaption: {
       color: colors.muted,
+      flex: 1,
       fontFamily: typography.family,
       fontSize: 10,
       fontWeight: typography.bodyWeight,
@@ -418,6 +498,7 @@ function createBrandCardStyles(colors: ThemeColors) {
     },
     compactCashbackValue: {
       color: colors.primaryDark,
+      flexShrink: 0,
       fontFamily: typography.family,
       fontSize: 16,
       fontWeight: "700",

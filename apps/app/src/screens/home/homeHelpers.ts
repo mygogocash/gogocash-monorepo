@@ -1,8 +1,16 @@
 import { type ImageSourcePropType, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 
 import { type HomeHeroBanner } from "@mobile/account/homeBannerResource";
+import {
+  fitBrandCardColumns,
+  getBrandCardLargeHeight,
+} from "@mobile/components/brandCardMetrics";
 import { resolveHeroBannerRemoteImageSource } from "@mobile/lib/heroBannerImage";
-import { getCarouselActiveIndex, getTopBrandHref } from "@mobile/design/webDesignParity";
+import {
+  getCarouselActiveIndex,
+  getTopBrandHref,
+  mobileShellLayout,
+} from "@mobile/design/webDesignParity";
 
 import { heroBannerAssets } from "./homeAssets";
 import { type CompactBrandLogoOfferCardProps, type HomeLayoutMetrics, type TopBrandCardProps } from "./homeTypes";
@@ -21,14 +29,31 @@ export function brandHref(brand: string) {
   return getTopBrandHref(brand);
 }
 
-export function chunkTopBrandCards(cards: readonly TopBrandCardProps[], pageSize: number) {
-  const topBrandPages: TopBrandCardProps[][] = [];
+/**
+ * Arrange the saved admin sequence into the visual columns of a multi-row rail
+ * without transposing its reading order. The renderer uses one vertical View
+ * per column, so a direct chunk of two cards makes positions 1 and 2 share the
+ * first column. This adapter makes positions 1..N appear left-to-right on the
+ * first row, then continues with the next row.
+ */
+export function arrangeTopBrandCardsRowMajor(
+  cards: readonly TopBrandCardProps[],
+  rowCount: number,
+) {
+  const rows = Math.max(1, Math.floor(rowCount));
+  const columnCount = Math.ceil(cards.length / rows);
+  const columns: TopBrandCardProps[][] = [];
 
-  for (let index = 0; index < cards.length; index += pageSize) {
-    topBrandPages.push(cards.slice(index, index + pageSize));
+  for (let columnIndex = 0; columnIndex < columnCount; columnIndex += 1) {
+    const column: TopBrandCardProps[] = [];
+    for (let rowIndex = 0; rowIndex < rows; rowIndex += 1) {
+      const card = cards[rowIndex * columnCount + columnIndex];
+      if (card) column.push(card);
+    }
+    columns.push(column);
   }
 
-  return topBrandPages;
+  return columns;
 }
 
 export function chunkCompactBrandCards(
@@ -47,19 +72,163 @@ export function chunkCompactBrandCards(
 const ONE_ROW_PROMO_SECTION_IDS = new Set(["travel", "makeup"]);
 const ONE_ROW_PROMO_MAX_CARDS = 16;
 
+// Founder request 2026-07-23: the Trending rail served ~20 backend cards across a
+// multi-page pager / long horizontal rail. Cap it to exactly two rows per breakpoint —
+// columns-per-row (6 desktop / 4 tablet / 2 mobile) x topBrandRowsPerPage — so it fills a
+// single on-screen page; the overflow stays reachable via the section's "View all" link.
+// Capping here (not at the render) means layoutMode, page size, columns and the grid all
+// read the same trimmed list.
+const TWO_ROW_PROMO_SECTION_ID = "trending";
+
 export function getPromoSectionCards(
   sectionId: string,
-  cards: readonly CompactBrandLogoOfferCardProps[]
+  cards: readonly CompactBrandLogoOfferCardProps[],
+  homeLayout: HomeLayoutMetrics
 ) {
-  return ONE_ROW_PROMO_SECTION_IDS.has(sectionId)
-    ? cards.slice(0, ONE_ROW_PROMO_MAX_CARDS)
-    : cards;
+  if (ONE_ROW_PROMO_SECTION_IDS.has(sectionId)) {
+    return cards.slice(0, ONE_ROW_PROMO_MAX_CARDS);
+  }
+  if (sectionId === TWO_ROW_PROMO_SECTION_ID) {
+    return cards.slice(
+      0,
+      homeLayout.topBrandDesignColumns * homeLayout.topBrandRowsPerPage
+    );
+  }
+  return cards;
 }
 
-export function getPromoSectionPageSize(homeLayout: HomeLayoutMetrics) {
-  // Every promo rail is a fixed 8-column x 2-row group (compactBrandCardsPerPage), matching
-  // Top Brands; the group slides as one unit and overflows narrow screens with a peek card.
-  return homeLayout.compactBrandCardsPerPage;
+export type HomeCarouselLayoutMode = "pager" | "scroll" | "grid";
+
+// Founder feedback 2026-07-11: mobile rails snapped by a whole 8-column group
+// (~4 screens wide) and a 4-card section hid half its cards behind a swipe.
+// Mobile sections whose cards all fit render a static 2-column grid; longer
+// rails free-scroll with natural momentum. Desktop keeps the web-parity pager.
+const PROMO_GRID_MAX_CARDS = 4;
+
+export function getPromoSectionLayoutMode(
+  isDesktop: boolean,
+  cardCount: number,
+): HomeCarouselLayoutMode {
+  if (isDesktop) {
+    return "pager";
+  }
+  return cardCount <= PROMO_GRID_MAX_CARDS ? "grid" : "scroll";
+}
+
+/**
+ * Top Brands is the one home rail that expands fully down the phone page.
+ * Tablet keeps the adaptive grid/rail behavior and desktop keeps the pager.
+ */
+export function getTopBrandSectionLayoutMode(
+  homeLayout: Pick<HomeLayoutMetrics, "designVersion" | "isDesktop">,
+  cardCount: number,
+): HomeCarouselLayoutMode {
+  if (homeLayout.designVersion === "mobile") {
+    return "grid";
+  }
+
+  return getPromoSectionLayoutMode(homeLayout.isDesktop, cardCount);
+}
+
+/**
+ * Phone Top Brands uses the full home content frame rather than the peek-rail frame.
+ * This keeps two large cards above their measured legibility floor on normal phones;
+ * a very narrow phone falls back to one centered large card without reintroducing
+ * horizontal scrolling.
+ */
+export function getTopBrandGridMetrics(
+  homeLayout: Pick<
+    HomeLayoutMetrics,
+    | "brandSectionFrameWidth"
+    | "contentWidth"
+    | "designVersion"
+    | "topBrandCardHeight"
+    | "topBrandCardWidth"
+    | "topBrandGap"
+  >,
+) {
+  if (homeLayout.designVersion !== "mobile") {
+    return {
+      cardHeight: homeLayout.topBrandCardHeight,
+      cardWidth: getPromoGridCardWidth(
+        homeLayout.brandSectionFrameWidth,
+        homeLayout.topBrandGap,
+      ),
+      columns: 2,
+      frameWidth: undefined,
+    };
+  }
+
+  // The mobile home sheet uses 24px page padding, while `contentWidth` is
+  // calculated from the shared 16px shell inset. Remove that 16px difference so
+  // these metrics match the grid's real rendered width.
+  const gridFrameWidth = Math.max(
+    0,
+    homeLayout.contentWidth - mobileShellLayout.contentHorizontalPadding,
+  );
+  const fitted = fitBrandCardColumns({
+    contentWidth: gridFrameWidth,
+    gap: homeLayout.topBrandGap,
+    maxColumns: 2,
+    minColumns: 1,
+    size: "L",
+  });
+  const cardWidth =
+    fitted.columns === 1
+      ? Math.min(homeLayout.topBrandCardWidth, fitted.cardWidth)
+      : fitted.cardWidth;
+
+  return {
+    cardHeight:
+      cardWidth === homeLayout.topBrandCardWidth
+        ? homeLayout.topBrandCardHeight
+        : getBrandCardLargeHeight(cardWidth),
+    cardWidth,
+    columns: fitted.columns,
+    frameWidth: gridFrameWidth,
+  };
+}
+
+/** Fit-all grid: two columns filling the section frame exactly. */
+export function getPromoGridCardWidth(frameWidth: number, gap: number): number {
+  return Math.floor((frameWidth - gap) / 2);
+}
+
+/**
+ * #499 — row count is a SECTION property, not a viewport one. topBrandRowsPerPage is a
+ * global metric that TopBrandSection also reads, so specialising it there would resize Top
+ * Brands too. Travel and Makeup are one-row rails; everything else keeps the shared rhythm.
+ */
+export function getPromoSectionRowsPerPage(
+  sectionId: string,
+  homeLayout: HomeLayoutMetrics,
+): number {
+  return ONE_ROW_PROMO_SECTION_IDS.has(sectionId)
+    ? 1
+    : homeLayout.topBrandRowsPerPage;
+}
+
+/**
+ * Height for a section's rail. A one-row section is exactly one card tall with no gap
+ * term — reserving the second row plus its gap is the empty space #499 reports.
+ */
+export function getPromoSectionGridHeight(
+  sectionId: string,
+  homeLayout: HomeLayoutMetrics,
+): number {
+  const rows = getPromoSectionRowsPerPage(sectionId, homeLayout);
+  return rows * homeLayout.topBrandCardHeight + (rows - 1) * homeLayout.topBrandGap;
+}
+
+export function getPromoSectionPageSize(
+  sectionId: string,
+  homeLayout: HomeLayoutMetrics,
+) {
+  // Issue #253: promo rails match Top Brands page size (topBrandCardsPerPage).
+  // #499: a one-row section pages by a single row of columns instead.
+  return (
+    homeLayout.topBrandColumns * getPromoSectionRowsPerPage(sectionId, homeLayout)
+  );
 }
 
 export function getPagedScrollIndex(

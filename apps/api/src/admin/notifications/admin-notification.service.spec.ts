@@ -1,0 +1,417 @@
+import { getModelToken } from '@nestjs/mongoose';
+import { Test, TestingModule } from '@nestjs/testing';
+import { Types } from 'mongoose';
+
+import { Offer } from 'src/offer/schemas/offer.schema';
+import { User } from 'src/user/schemas/user.schema';
+import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { AdminNotificationService } from './admin-notification.service';
+import { AdminNotificationRead } from './schemas/admin-notification-read.schema';
+
+const ADMIN_ID = 'admin-1';
+
+function chain(rows: unknown[]) {
+  return {
+    select: jest.fn().mockReturnThis(),
+    sort: jest.fn().mockReturnThis(),
+    limit: jest.fn().mockReturnThis(),
+    lean: jest.fn().mockResolvedValue(rows),
+  };
+}
+
+interface Harness {
+  service: AdminNotificationService;
+  withdrawModel: { find: jest.Mock };
+  offerModel: { find: jest.Mock };
+  userModel: { find: jest.Mock };
+  readModel: { find: jest.Mock; bulkWrite: jest.Mock };
+  withdrawChain: ReturnType<typeof chain>;
+  offerChain: ReturnType<typeof chain>;
+}
+
+async function buildHarness(opts?: {
+  withdrawals?: unknown[];
+  offers?: unknown[];
+  users?: unknown[];
+  readKeys?: string[];
+}): Promise<Harness> {
+  const withdrawChain = chain(opts?.withdrawals ?? []);
+  const offerChain = chain(opts?.offers ?? []);
+  const withdrawModel = { find: jest.fn().mockReturnValue(withdrawChain) };
+  const offerModel = { find: jest.fn().mockReturnValue(offerChain) };
+  const userModel = {
+    find: jest.fn().mockReturnValue({
+      select: jest.fn().mockReturnThis(),
+      lean: jest.fn().mockResolvedValue(opts?.users ?? []),
+    }),
+  };
+  const readModel = {
+    find: jest.fn().mockReturnValue({
+      select: jest.fn().mockReturnThis(),
+      lean: jest
+        .fn()
+        .mockResolvedValue(
+          (opts?.readKeys ?? []).map((k) => ({ item_key: k })),
+        ),
+    }),
+    bulkWrite: jest.fn().mockResolvedValue({ upsertedCount: 0 }),
+  };
+
+  const moduleRef: TestingModule = await Test.createTestingModule({
+    providers: [
+      AdminNotificationService,
+      { provide: getModelToken(Withdraw.name), useValue: withdrawModel },
+      { provide: getModelToken(Offer.name), useValue: offerModel },
+      { provide: getModelToken(User.name), useValue: userModel },
+      {
+        provide: getModelToken(AdminNotificationRead.name),
+        useValue: readModel,
+      },
+    ],
+  }).compile();
+
+  return {
+    service: moduleRef.get(AdminNotificationService),
+    withdrawModel,
+    offerModel,
+    userModel,
+    readModel,
+    withdrawChain,
+    offerChain,
+  };
+}
+
+const userId = new Types.ObjectId();
+
+function withdrawal(overrides?: Record<string, unknown>) {
+  return {
+    _id: new Types.ObjectId(),
+    user_id: userId,
+    amount_net: 1500,
+    currency: 'THB',
+    method: 'bank_transfer',
+    createdAt: new Date('2026-07-29T10:00:00.000Z'),
+    ...overrides,
+  };
+}
+
+function offer(overrides?: Record<string, unknown>) {
+  return {
+    _id: new Types.ObjectId(),
+    offer_name: 'Banana IT',
+    source: 'optimise',
+    createdAt: new Date('2026-07-29T09:00:00.000Z'),
+    ...overrides,
+  };
+}
+
+describe('AdminNotificationService', () => {
+  describe('derivation', () => {
+    it('reads pending withdrawals and pending-review offers only', async () => {
+      const { service, withdrawModel, offerModel } = await buildHarness();
+
+      await service.list({});
+
+      expect(withdrawModel.find).toHaveBeenCalledWith({ status: 'pending' });
+      expect(offerModel.find).toHaveBeenCalledWith({
+        status: 'pending_review',
+      });
+    });
+
+    it('merges both buckets newest-first', async () => {
+      const older = withdrawal({
+        createdAt: new Date('2026-07-01T00:00:00.000Z'),
+      });
+      const newer = offer({ createdAt: new Date('2026-07-28T00:00:00.000Z') });
+      const { service } = await buildHarness({
+        withdrawals: [older],
+        offers: [newer],
+      });
+
+      const { items } = await service.list({ filter: 'all' });
+
+      expect(items.map((i) => i.kind)).toEqual([
+        'offer_pending_review',
+        'withdrawal_pending',
+      ]);
+    });
+
+    it('builds a withdrawal item with a resolved member name and formatted amount', async () => {
+      const row = withdrawal();
+      const { service } = await buildHarness({
+        withdrawals: [row],
+        users: [{ _id: userId, username: 'alice' }],
+      });
+
+      const { items } = await service.list({ filter: 'all' });
+
+      expect(items[0]).toEqual({
+        key: `w:${String(row._id)}`,
+        kind: 'withdrawal_pending',
+        entityId: String(row._id),
+        title: 'New withdrawal request',
+        primary: 'alice',
+        secondary: '1,500 THB',
+        occurredAt: '2026-07-29T10:00:00.000Z',
+        href: '/withdraw',
+        read: false,
+      });
+    });
+
+    it('builds an offer item with a server-owned href', async () => {
+      const row = offer({ offer_name_display: 'Banana IT TH' });
+      const { service } = await buildHarness({ offers: [row] });
+
+      const { items } = await service.list({ filter: 'all' });
+
+      expect(items[0]).toMatchObject({
+        key: `o:${String(row._id)}`,
+        kind: 'offer_pending_review',
+        // Display name wins over the raw name.
+        primary: 'Banana IT TH',
+        secondary: 'optimise',
+        // Server-owned so a route change needs no matching frontend edit.
+        href: `/brands/pending/${String(row._id)}`,
+      });
+    });
+
+    it('fetches member names in ONE query, never one per row', async () => {
+      const shared = new Types.ObjectId();
+      const { service, userModel } = await buildHarness({
+        withdrawals: [
+          withdrawal({ user_id: shared }),
+          withdrawal({ user_id: shared }),
+          withdrawal({ user_id: new Types.ObjectId() }),
+        ],
+        users: [{ _id: shared, username: 'alice' }],
+      });
+
+      await service.list({ filter: 'all' });
+
+      expect(userModel.find).toHaveBeenCalledTimes(1);
+      // Deduplicated: the repeated member id is looked up once.
+      const ids = userModel.find.mock.calls[0][0]._id.$in;
+      expect(ids).toHaveLength(2);
+    });
+
+    it('skips the user query entirely when there are no withdrawals', async () => {
+      const { service, userModel } = await buildHarness({ offers: [offer()] });
+
+      await service.list({ filter: 'all' });
+
+      expect(userModel.find).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a missing member', {}, 'Unknown member'],
+      ['a blank username', { username: '   ' }, 'Unknown member'],
+    ])('labels %s honestly rather than blank', async (_l, user, expected) => {
+      const { service } = await buildHarness({
+        withdrawals: [withdrawal()],
+        users: 'username' in user ? [{ _id: userId, ...user }] : [],
+      });
+
+      const { items } = await service.list({ filter: 'all' });
+
+      expect(items[0].primary).toBe(expected);
+    });
+
+    it('says so when the amount is unusable instead of printing NaN', async () => {
+      const { service } = await buildHarness({
+        withdrawals: [withdrawal({ amount_net: undefined })],
+      });
+
+      const { items } = await service.list({ filter: 'all' });
+
+      expect(items[0].secondary).toBe('Amount unavailable');
+    });
+
+    it('falls back to a stable timestamp on legacy rows with no createdAt', async () => {
+      const { service } = await buildHarness({
+        withdrawals: [withdrawal({ createdAt: undefined })],
+      });
+
+      const { items } = await service.list({ filter: 'all' });
+
+      // Epoch, not '' — sorting must stay total.
+      expect(items[0].occurredAt).toBe('1970-01-01T00:00:00.000Z');
+    });
+  });
+
+  describe('read state', () => {
+    it('marks derived items read from the shared collection', async () => {
+      const row = withdrawal();
+      const { service } = await buildHarness({
+        withdrawals: [row],
+        readKeys: [`w:${String(row._id)}`],
+      });
+
+      const { items, unreadCount } = await service.list({ filter: 'all' });
+
+      expect(items[0].read).toBe(true);
+      expect(unreadCount).toBe(0);
+    });
+
+    it('hides read items under the unread filter but keeps them under all', async () => {
+      const readRow = withdrawal();
+      const unreadRow = offer();
+      const harness = await buildHarness({
+        withdrawals: [readRow],
+        offers: [unreadRow],
+        readKeys: [`w:${String(readRow._id)}`],
+      });
+
+      const unread = await harness.service.list({ filter: 'unread' });
+      expect(unread.items.map((i) => i.kind)).toEqual(['offer_pending_review']);
+
+      const all = await harness.service.list({ filter: 'all' });
+      expect(all.items).toHaveLength(2);
+      // The count is of unread items regardless of which filter is applied.
+      expect(all.unreadCount).toBe(1);
+    });
+
+    it('upserts with $setOnInsert only, so the first reader keeps attribution', async () => {
+      const { service, readModel } = await buildHarness();
+      readModel.bulkWrite.mockResolvedValue({ upsertedCount: 1 });
+
+      const result = await service.markRead(
+        ['w:507f1f77bcf86cd799439011'],
+        ADMIN_ID,
+      );
+
+      expect(result).toEqual({ marked: 1 });
+      const op = readModel.bulkWrite.mock.calls[0][0][0].updateOne;
+      expect(op.upsert).toBe(true);
+      expect(op.update).toEqual({
+        $setOnInsert: {
+          item_key: 'w:507f1f77bcf86cd799439011',
+          read_by_admin_id: ADMIN_ID,
+          read_at: expect.any(Date),
+        },
+      });
+      // Unordered: one admin's duplicate must not abort the rest of the batch.
+      expect(readModel.bulkWrite.mock.calls[0][1]).toEqual({ ordered: false });
+    });
+
+    it('counts only genuine inserts, so re-marking reports 0 rather than overstating', async () => {
+      const { service, readModel } = await buildHarness();
+      readModel.bulkWrite.mockResolvedValue({ upsertedCount: 0 });
+
+      await expect(
+        service.markRead(['w:507f1f77bcf86cd799439011'], ADMIN_ID),
+      ).resolves.toEqual({ marked: 0 });
+    });
+
+    it('deduplicates keys within one request', async () => {
+      const { service, readModel } = await buildHarness();
+      const key = 'w:507f1f77bcf86cd799439011';
+
+      await service.markRead([key, key, key], ADMIN_ID);
+
+      expect(readModel.bulkWrite.mock.calls[0][0]).toHaveLength(1);
+    });
+
+    it('drops unparsable keys instead of writing rows that match no item', async () => {
+      const { service, readModel } = await buildHarness();
+
+      const result = await service.markRead(
+        ['not-a-key', 'x:507f1f77bcf86cd799439011', ''],
+        ADMIN_ID,
+      );
+
+      expect(result).toEqual({ marked: 0 });
+      expect(readModel.bulkWrite).not.toHaveBeenCalled();
+    });
+
+    it('read-all marks exactly the currently-unread derived keys', async () => {
+      const w = withdrawal();
+      const o = offer();
+      const { service, readModel } = await buildHarness({
+        withdrawals: [w],
+        offers: [o],
+      });
+      readModel.bulkWrite.mockResolvedValue({ upsertedCount: 2 });
+
+      const result = await service.markAllRead(ADMIN_ID);
+
+      expect(result).toEqual({ marked: 2 });
+      const marked = readModel.bulkWrite.mock.calls[0][0].map(
+        (op: { updateOne: { filter: { item_key: string } } }) =>
+          op.updateOne.filter.item_key,
+      );
+      expect(marked.sort()).toEqual(
+        [`w:${String(w._id)}`, `o:${String(o._id)}`].sort(),
+      );
+    });
+
+    it('read-all is a no-op when nothing is unread', async () => {
+      const w = withdrawal();
+      const { service, readModel } = await buildHarness({
+        withdrawals: [w],
+        readKeys: [`w:${String(w._id)}`],
+      });
+
+      await expect(service.markAllRead(ADMIN_ID)).resolves.toEqual({
+        marked: 0,
+      });
+      expect(readModel.bulkWrite).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('windowing', () => {
+    it('caps each bucket at 50 so the bell cannot scan the whole collection', async () => {
+      const { service, withdrawChain, offerChain } = await buildHarness();
+
+      await service.list({});
+
+      expect(withdrawChain.limit).toHaveBeenCalledWith(50);
+      expect(offerChain.limit).toHaveBeenCalledWith(50);
+    });
+
+    it('reports hasMore when a bucket saturates, so the badge is not a false exact number', async () => {
+      const { service } = await buildHarness({
+        withdrawals: Array.from({ length: 50 }, () => withdrawal()),
+      });
+
+      const result = await service.list({ filter: 'all', limit: 100 });
+
+      expect(result.hasMore).toBe(true);
+      expect(result.unreadCount).toBe(50);
+    });
+
+    it('reports hasMore when the merged set exceeds the requested limit', async () => {
+      const { service } = await buildHarness({
+        withdrawals: [withdrawal(), withdrawal()],
+      });
+
+      const result = await service.list({ filter: 'all', limit: 1 });
+
+      expect(result.items).toHaveLength(1);
+      expect(result.hasMore).toBe(true);
+      // The count covers the whole window, not just the returned page.
+      expect(result.unreadCount).toBe(2);
+    });
+
+    it('is empty and honest when there is no pending work', async () => {
+      const { service } = await buildHarness();
+
+      await expect(service.list({})).resolves.toEqual({
+        items: [],
+        unreadCount: 0,
+        hasMore: false,
+      });
+    });
+
+    it('unread-count returns counts without item payloads', async () => {
+      const { service } = await buildHarness({
+        withdrawals: [withdrawal()],
+        offers: [offer()],
+      });
+
+      await expect(service.unreadCount()).resolves.toEqual({
+        unreadCount: 2,
+        hasMore: false,
+      });
+    });
+  });
+});

@@ -9,6 +9,15 @@ export type CheckWithdrawResponse = {
   netAmountTHB: number;
   totalPayoutTHB: number;
   totalPayoutUSD: number;
+  /** Flat THB withdraw fee from FeeRate (when present). */
+  feeAmountTHB?: number;
+  fee?: {
+    minimum_withdraw_thb?: number;
+    fee_withdraw_thb?: number;
+    global_withdraw_fee?: number;
+    global_minimum_withdraw?: number;
+    global_withdraw_currency?: string;
+  };
 };
 
 function readWalletAmount(value: unknown): number | null {
@@ -43,17 +52,99 @@ export function normalizeCheckWithdrawResponse(payload: unknown): CheckWithdrawR
     return null;
   }
 
+  const feeAmountTHB = readWalletAmount(candidate.feeAmountTHB);
+  const feeRaw =
+    typeof candidate.fee === "object" && candidate.fee !== null
+      ? (candidate.fee as Record<string, unknown>)
+      : null;
+
   return {
     netAmount: readWalletAmount(candidate.netAmount) ?? netAmountTHB,
     netAmountTHB,
     totalPayoutTHB,
     totalPayoutUSD: readWalletAmount(candidate.totalPayoutUSD) ?? totalPayoutTHB,
+    ...(feeAmountTHB !== null ? { feeAmountTHB } : {}),
+    ...(feeRaw
+      ? {
+          fee: {
+            minimum_withdraw_thb:
+              readWalletAmount(feeRaw.minimum_withdraw_thb) ?? undefined,
+            fee_withdraw_thb:
+              readWalletAmount(feeRaw.fee_withdraw_thb) ?? undefined,
+            global_withdraw_fee:
+              readWalletAmount(feeRaw.global_withdraw_fee) ?? undefined,
+            global_minimum_withdraw:
+              readWalletAmount(feeRaw.global_minimum_withdraw) ?? undefined,
+            global_withdraw_currency:
+              typeof feeRaw.global_withdraw_currency === "string"
+                ? feeRaw.global_withdraw_currency
+                : undefined,
+          },
+        }
+      : {}),
   };
 }
 
 /** Narrow an unknown backend payload to the withdraw-check totals. */
 export function isCheckWithdrawResponse(payload: unknown): payload is CheckWithdrawResponse {
   return normalizeCheckWithdrawResponse(payload) !== null;
+}
+
+/**
+ * Backend DTO for POST /withdraw/check-my-cashback (FirebaseAuthGuard).
+ *
+ * `availableTHB` is `totalMyCashbackTHB - totalWithdrawnTHB`, so it is NOT a
+ * balance — it is what remains payable, and it can be zero or negative.
+ * withdraw.service documents why negative is reachable: a contested pre-#810
+ * withdrawal row is deducted in full from every linked user ("under-pays rather
+ * than over-pays"). Callers must handle that, not assume a non-negative number.
+ *
+ * `myCashbackAccountUnlinked` appears ONLY when the subject is a MyCashback
+ * account no user holds — deliberately absent otherwise, so it can never be read
+ * as "the balance is zero".
+ */
+export type CheckMyCashbackResponse = {
+  totalMyCashbackTHB: number;
+  totalMyCashbackUSD: number;
+  availableUSD: number;
+  availableTHB: number;
+  myCashbackAccountUnlinked?: true;
+};
+
+/** Normalize POST /withdraw/check-my-cashback before resource + UI guards run. */
+export function normalizeCheckMyCashbackResponse(
+  payload: unknown,
+): CheckMyCashbackResponse | null {
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    return null;
+  }
+
+  const candidate = payload as Record<string, unknown>;
+  const availableTHB = readWalletAmount(candidate.availableTHB);
+  const totalMyCashbackTHB = readWalletAmount(candidate.totalMyCashbackTHB);
+
+  // Both required: a payload missing either is not this endpoint's response (a
+  // 200-wrapped error envelope, or schema drift), and must not become a balance.
+  if (availableTHB === null || totalMyCashbackTHB === null) {
+    return null;
+  }
+
+  return {
+    totalMyCashbackTHB,
+    totalMyCashbackUSD: readWalletAmount(candidate.totalMyCashbackUSD) ?? 0,
+    availableUSD: readWalletAmount(candidate.availableUSD) ?? 0,
+    availableTHB,
+    ...(candidate.myCashbackAccountUnlinked === true
+      ? { myCashbackAccountUnlinked: true as const }
+      : {}),
+  };
+}
+
+/** Narrow an unknown backend payload to the MyCashback withdraw totals. */
+export function isCheckMyCashbackResponse(
+  payload: unknown,
+): payload is CheckMyCashbackResponse {
+  return normalizeCheckMyCashbackResponse(payload) !== null;
 }
 
 export function isWalletResourceBlocking(

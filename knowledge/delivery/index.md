@@ -1,0 +1,34 @@
+---
+type: Index
+title: Delivery
+description: Environments, hosts, deploy lanes, and what can ship over the air.
+tags: [audience:internal, delivery]
+timestamp: 2026-07-27T00:00:00Z
+---
+
+# Delivery
+
+Where code runs and how it gets there. This is the highest-traffic source of
+wrong answers in this repo — check here before assuming any host, branch, or
+deploy mechanism.
+
+**CI is back — cost-lean and advisory.** GitHub Actions was retired for cost on
+2026-07-25 and reintroduced in a lean form on 2026-07-26 (PR #946): a fast
+PR→`main` gate plus the offsite Mongo backups. It is advisory on the Free plan, so
+the `.githooks/` git hooks stay load-bearing — no longer the only gate. See
+[deploy-lanes](./deploy-lanes.md) and [ci-workflows](./ci-workflows.md).
+
+## Concepts
+
+- [production-cutover-status](./production-cutover-status.md) — Canonical production is Railway. DNS cutover is done; cron ownership and Cloud Run scale-to-zero still need founder close-out.
+- [kill-switches](./kill-switches.md) — ⚠️ emergency brakes and the never-two-schedulers rule
+- [environments](./environments.md) — Canonical hostnames for dev, staging, and production. Hyphens, not dots.
+- [media-buckets](./media-buckets.md) — ⚠️ the staging R2 bucket is load-bearing for production
+- [deploy-lanes](./deploy-lanes.md) — what actually deploys what
+- [ota-vs-native](./ota-vs-native.md) — when OTA works and when a rebuild is mandatory
+- [legacy-gcp](./legacy-gcp.md) — Retained for rollback only. Do not decommission without an explicit signal.
+- [integration-scope](./integration-scope.md) — what is excluded in backend mode, what must keep working
+- [eas-profiles](./eas-profiles.md) — build profiles, the SDK pin, the iOS credentials blocker
+- [ci-workflows](./ci-workflows.md) — the reintroduced lean CI + backups, and what the retired lanes did
+- [release-evidence](./release-evidence.md) — one correlation contract across GitHub, Depot, Railway, PostHog, Slack, and AI operators
+- [cursor-cloud](./cursor-cloud.md) — Cursor Cloud VM startup/run caveats: Node 24, local Mongo replica set, the three dev servers

@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { Request, Response } from 'express';
+import { sanitiseLogUrl } from './sanitise-log-url';
 
 /**
  * Global exception filter that returns a stable, sanitised error envelope
@@ -17,7 +18,84 @@ import { Request, Response } from 'express';
  * library versions, query shapes, and sometimes internal IDs to attackers
  * probing endpoints. Clients now see a curated `{ statusCode, message }`
  * with a request id for support correlation.
+ *
+ * Structured passthrough: a small allowlist of APP-AUTHORED error codes may
+ * additionally surface a curated `code` plus a numbers-only `reference_counts`
+ * object, so deliberate domain errors (e.g. "category is referenced by N
+ * offers") can drive UI without reopening the generic leak surface. Every
+ * new code must be added here explicitly, and only numeric detail values pass.
  */
+
+/**
+ * Codes that mean "429, try again later" and may carry `retry_after_seconds`.
+ *
+ * Both reach the client as a bare 429, and the bare status cannot tell them
+ * apart — yet the remedy is opposite: `RATE_LIMITED` is our own per-member
+ * RateLimitGuard budget (widen it), `PROVIDER_RATE_LIMITED` is Involve's cap
+ * surfaced by the mint (page about the provider). The customer app splits its
+ * error-tracking fingerprint on exactly this code (#1243), so both must
+ * survive the sanitiser or the two causes collapse into one untriageable issue.
+ */
+const RATE_LIMIT_ERROR_CODES = new Set<string>([
+  'RATE_LIMITED',
+  'PROVIDER_RATE_LIMITED',
+]);
+
+/** App-authored error codes whose `code` may reach the client. */
+const ALLOWED_ERROR_CODES = new Set<string>([
+  'POLICY_CATEGORY_REFERENCED',
+  'WITHDRAW_METHOD_DUPLICATE',
+  ...RATE_LIMIT_ERROR_CODES,
+]);
+
+/** Only a flat object whose values are all finite numbers is surfaced. */
+function safeReferenceCounts(
+  value: unknown,
+): Record<string, number> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    return undefined;
+  const entries = Object.entries(value as Record<string, unknown>);
+  if (entries.length === 0) return undefined;
+  const out: Record<string, number> = {};
+  for (const [key, raw] of entries) {
+    if (typeof raw !== 'number' || !Number.isFinite(raw)) return undefined;
+    out[key] = raw;
+  }
+  return out;
+}
+
+/** A rate-limit retry hint is integer seconds, bounded by the guard's 1h max. */
+function safeRetryAfterSeconds(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return undefined;
+  }
+  return Math.min(Math.ceil(value), 60 * 60);
+}
+
+/**
+ * Which limiter dimension refused a 429 (#1284), e.g. `principal`,
+ * `client`, `client-fallback:edge-unverified`.
+ *
+ * RateLimitGuard emits this and `ApiError`/`SAFE_RATE_LIMIT_BUCKET_PATTERN` in
+ * the customer app already parse it, but this filter rebuilds the envelope from
+ * an allowlist — so until it passed through here the value was destroyed in
+ * transit and `ApiError.bucket` was unreachable in production. That made
+ * `affiliate_mint_fallback:rate_limited:self` undecidable: a per-member cap and
+ * a shared-budget defect have opposite remedies and looked identical.
+ *
+ * Kept to the same closed shape the client re-validates: lowercase label, one
+ * optional `:suffix`, bounded length. The guard's labels are server-authored, so
+ * this is a shape gate against a future caller putting something unbounded or
+ * identifying (a key, a hash, an IP) behind the same field name.
+ */
+const SAFE_RATE_LIMIT_BUCKET = /^[a-z][a-z-]{0,31}(:[a-z][a-z-]{0,31})?$/;
+
+function safeRateLimitBucket(value: unknown): string | undefined {
+  return typeof value === 'string' && SAFE_RATE_LIMIT_BUCKET.test(value)
+    ? value
+    : undefined;
+}
+
 @Catch()
 export class SanitisedExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(SanitisedExceptionFilter.name);
@@ -26,6 +104,7 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
+    const safeUrl = sanitiseLogUrl(request.url);
 
     const status =
       exception instanceof HttpException
@@ -49,8 +128,39 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
       return 'Internal server error';
     })();
 
+    // Curated structured passthrough for app-authored domain errors only.
+    const structured = (() => {
+      if (!(exception instanceof HttpException)) return {};
+      const body = exception.getResponse();
+      if (typeof body !== 'object' || body === null) return {};
+      const code = (body as { code?: unknown }).code;
+      if (typeof code !== 'string' || !ALLOWED_ERROR_CODES.has(code)) return {};
+      const referenceCounts =
+        code === 'POLICY_CATEGORY_REFERENCED'
+          ? safeReferenceCounts(
+              (body as { reference_counts?: unknown }).reference_counts,
+            )
+          : undefined;
+      const retryAfterSeconds = RATE_LIMIT_ERROR_CODES.has(code)
+        ? safeRetryAfterSeconds(
+            (body as { retry_after_seconds?: unknown }).retry_after_seconds,
+          )
+        : undefined;
+      const bucket = RATE_LIMIT_ERROR_CODES.has(code)
+        ? safeRateLimitBucket((body as { bucket?: unknown }).bucket)
+        : undefined;
+      return {
+        code,
+        ...(referenceCounts ? { reference_counts: referenceCounts } : {}),
+        ...(retryAfterSeconds
+          ? { retry_after_seconds: retryAfterSeconds }
+          : {}),
+        ...(bucket ? { bucket } : {}),
+      };
+    })();
+
     this.logger.error(
-      `${request.method} ${request.url} → ${status}: ${
+      `${request.method} ${safeUrl} → ${status}: ${
         exception instanceof Error ? exception.message : String(exception)
       }`,
       exception instanceof Error ? exception.stack : undefined,
@@ -59,8 +169,9 @@ export class SanitisedExceptionFilter implements ExceptionFilter {
     response.status(status).json({
       statusCode: status,
       message: safeMessage,
+      ...structured,
       timestamp: new Date().toISOString(),
-      path: request.url,
+      path: safeUrl,
     });
   }
 }

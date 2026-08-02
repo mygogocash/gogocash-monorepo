@@ -4,14 +4,18 @@ import { Cookie as CookieIcon } from "@mobile/theme/icons";
 import { Platform, StyleSheet, Text, View } from "react-native";
 
 import { webCookieConsentBanner } from "@mobile/design/webDesignParity";
+import { useCopy } from "@mobile/i18n/useCopy";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
   readCookieConsentDismissed,
   readCookieConsentDismissedSync,
+  recordConsentDecision,
+  writeAnalyticsConsent,
   writeCookieConsentDismissed,
+  writeGranularConsent,
 } from "@mobile/pdpa/cookieConsentStorage";
 import { motion } from "@mobile/theme/motion";
-import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { darkColors, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, typography } from "@mobile/theme/tokens";
 
@@ -36,6 +40,7 @@ function dispatchCookieDismissedEvent() {
 
 export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean }) {
   const styles = useThemedStyles(createCookieConsentBannerStyles);
+  const tc = useCopy();
   const router = useRouter();
   const [visible, setVisible] = useState(resolveInitialVisible);
   const [hydrated, setHydrated] = useState(Platform.OS === "web");
@@ -66,9 +71,16 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
   }, []);
 
   const acceptCookieBanner = useCallback(() => {
-    try {
-      void fetch("/api/pdpa/consent", {
-        body: JSON.stringify({
+    // prod-readiness F13: persist consent to the real API and only mark the
+    // banner dismissed once the server confirms it — previously this POSTed to a
+    // non-existent web-relative `/api/pdpa/consent`, swallowed the 404, and
+    // dismissed regardless, so consent was never recorded.
+    // "Accept all cookies" grants product + marketing analytics (GA/Ads). Session
+    // replay stays opt-in via Privacy Center (more invasive surface).
+    void (async () => {
+      let recorded = false;
+      try {
+        recorded = await recordConsentDecision({
           method: "IN_APP_ONBOARDING",
           purposes: [
             {
@@ -81,25 +93,69 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
               granted: true,
               purposeCode: "ANALYTICS_TRACKING",
             },
+            {
+              consentText: "Marketing analytics — banner accept",
+              granted: true,
+              purposeCode: "marketing_analytics",
+            },
           ],
-        }),
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        method: "POST",
-      }).catch(() => undefined);
-    } catch {
-      // Ignore unavailable fetch in native previews.
-    }
-    dismissCookieBanner();
+        });
+      } catch {
+        recorded = false;
+      }
+      if (recorded) {
+        // PDPA: persist grants so PostHog + GA may initialize on the next load.
+        // skipRemote: the audit row was just written above.
+        await writeGranularConsent(
+          { product_analytics: true, marketing_analytics: true },
+          { skipRemote: true },
+        );
+        dismissCookieBanner();
+      }
+    })();
   }, [dismissCookieBanner]);
 
   const openCookieSettings = useCallback(() => {
-    dismissCookieBanner();
+    // Granular settings live on /privacy-center — do not silently decline.
     router.push("/privacy-center");
-  }, [dismissCookieBanner, router]);
+  }, [router]);
 
-  const openPrivacyPolicy = useCallback(() => {
-    router.push("/privacy-policy");
+  const rejectNonEssential = useCallback(() => {
+    void (async () => {
+      let recorded = false;
+      try {
+        recorded = await recordConsentDecision({
+          method: "IN_APP_ONBOARDING",
+          purposes: [
+            {
+              consentText: "Essential cashback & contract — reject non-essential",
+              granted: true,
+              purposeCode: "CASHBACK_TRACKING",
+            },
+            {
+              consentText: "Product analytics — reject non-essential",
+              granted: false,
+              purposeCode: "ANALYTICS_TRACKING",
+            },
+            {
+              consentText: "Marketing analytics — banner decline",
+              granted: false,
+              purposeCode: "marketing_analytics",
+            },
+          ],
+        });
+      } catch {
+        recorded = false;
+      }
+      if (recorded) {
+        await writeAnalyticsConsent(false, { skipRemote: true });
+        dismissCookieBanner();
+      }
+    })();
+  }, [dismissCookieBanner]);
+
+  const openPrivacyNotice = useCallback(() => {
+    router.push("/privacy-notice");
   }, [router]);
 
   if (!hydrated || !visible) {
@@ -108,7 +164,7 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
 
   return (
     <View
-      accessibilityLabel={webCookieConsentBanner.title}
+      accessibilityLabel={tc(webCookieConsentBanner.title)}
       accessibilityRole="alert"
       style={styles.cookieBanner}
     >
@@ -129,14 +185,14 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
           </View>
           <View style={styles.cookieCopy}>
             <Text style={[styles.cookieTitle, isDesktop ? null : styles.cookieTitleMobile]}>
-              {webCookieConsentBanner.title}
+              {tc(webCookieConsentBanner.title)}
             </Text>
             <Text style={[styles.cookieBody, isDesktop ? null : styles.cookieBodyMobile]}>
-              {webCookieConsentBanner.bodyPart1}
-              <Text onPress={openPrivacyPolicy} style={styles.cookiePrivacyLink}>
-                {webCookieConsentBanner.privacyPolicyLabel}
+              {tc(webCookieConsentBanner.bodyPart1)}
+              <Text onPress={openPrivacyNotice} style={styles.cookiePrivacyLink}>
+                {tc(webCookieConsentBanner.privacyNoticeLabel)}
               </Text>
-              {webCookieConsentBanner.bodyPart2}
+              {tc(webCookieConsentBanner.bodyPart2)}
             </Text>
           </View>
         </View>
@@ -145,17 +201,36 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
             accessibilityRole="button"
             onPress={openCookieSettings}
             pressScale={motion.scale.subtlePress}
-            style={styles.cookieSettingsButton}
+            style={[
+              styles.cookieSettingsButton,
+              isDesktop ? null : styles.cookieSettingsButtonMobile,
+            ]}
           >
-            <Text style={styles.cookieSettingsText}>{webCookieConsentBanner.decline}</Text>
+            <Text style={styles.cookieSettingsText}>{tc(webCookieConsentBanner.decline)}</Text>
+          </MotionPressable>
+          <MotionPressable
+            accessibilityRole="button"
+            onPress={rejectNonEssential}
+            pressScale={motion.scale.subtlePress}
+            style={[
+              styles.cookieSettingsButton,
+              isDesktop ? null : styles.cookieSettingsButtonMobile,
+            ]}
+          >
+            <Text style={styles.cookieSettingsText}>
+              {tc(webCookieConsentBanner.rejectNonEssential)}
+            </Text>
           </MotionPressable>
           <MotionPressable
             accessibilityRole="button"
             onPress={acceptCookieBanner}
             pressScale={motion.scale.subtlePress}
-            style={styles.cookieAcceptButton}
+            style={[
+              styles.cookieAcceptButton,
+              isDesktop ? null : styles.cookieAcceptButtonMobile,
+            ]}
           >
-            <Text style={styles.cookieAcceptText}>{webCookieConsentBanner.allow}</Text>
+            <Text style={styles.cookieAcceptText}>{tc(webCookieConsentBanner.allow)}</Text>
           </MotionPressable>
         </View>
       </View>
@@ -166,8 +241,9 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
 function createCookieConsentBannerStyles(colors: ThemeColors) {
   return StyleSheet.create({
   cookieBanner: {
-    backgroundColor: "#1D1929",
-    borderColor: "rgba(255,255,255,0.06)",
+    // Intentional legal overlay: always the dark palette card, not the active theme.
+    backgroundColor: darkColors.card,
+    borderColor: darkColors.border,
     borderTopWidth: 1,
     bottom: 0,
     left: 0,
@@ -229,7 +305,7 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     minWidth: 0,
   },
   cookieTitle: {
-    color: colors.white,
+    color: darkColors.ink,
     fontFamily: typography.family,
     fontSize: 16,
     fontWeight: "700",
@@ -242,7 +318,7 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     marginBottom: 4,
   },
   cookieBody: {
-    color: "#D1D1D4",
+    color: darkColors.muted,
     fontFamily: typography.family,
     fontSize: 16,
     fontWeight: typography.bodyWeight,
@@ -253,7 +329,7 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     lineHeight: 19,
   },
   cookiePrivacyLink: {
-    color: "#F3F3F5",
+    color: darkColors.ink,
     fontFamily: typography.family,
     fontWeight: "700",
     textDecorationLine: "underline",
@@ -265,7 +341,9 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     justifyContent: "flex-end",
   },
   cookieActionsMobile: {
-    justifyContent: "space-between",
+    alignItems: "stretch",
+    flexDirection: "column",
+    gap: 8,
     width: "100%",
   },
   cookieSettingsButton: {
@@ -277,6 +355,10 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     justifyContent: "center",
     minHeight: 48,
     paddingHorizontal: 18,
+  },
+  cookieSettingsButtonMobile: {
+    paddingHorizontal: 12,
+    width: "100%",
   },
   cookieSettingsText: {
     color: "rgba(255,255,255,0.92)",
@@ -294,6 +376,11 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     minWidth: 168,
     paddingHorizontal: 26,
     boxShadow: "0 4px 18px rgba(0, 204, 153, 0.45)",
+  },
+  cookieAcceptButtonMobile: {
+    minWidth: 0,
+    paddingHorizontal: 16,
+    width: "100%",
   },
   cookieAcceptText: {
     color: colors.white,

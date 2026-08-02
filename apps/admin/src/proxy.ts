@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { getToken } from "next-auth/jwt";
+import {
+  LEGACY_PRODUCTION_ORIGINS,
+  PRODUCTION_ORIGINS,
+} from "@gogocash/contracts";
 import { can, isRole, permissionForRoute } from "@/lib/rbac";
 
 const PUBLIC_PREFIXES = [
@@ -19,7 +23,13 @@ export function isPublicPath(pathname: string): boolean {
   if (
     pathname === "/favicon.ico" ||
     pathname === "/site.webmanifest" ||
-    pathname === "/robots.txt"
+    pathname === "/robots.txt" ||
+    // Cross-environment build-reuse manifest (#646). Written into public/ by
+    // scripts/write-env-manifest.mjs and read by scripts/railway-acceptance.sh
+    // from CI, which has no admin session — behind auth it 307s to /signin and
+    // the release guard can never see it. Contents are non-secret: the API host
+    // is already inlined in the public JS bundle.
+    pathname === "/env-manifest.json"
   ) {
     return true;
   }
@@ -34,7 +44,55 @@ export function isPublicPath(pathname: string): boolean {
   return false;
 }
 
+function normaliseHostname(value: string | null): string | undefined {
+  const candidate = value?.split(",")[0]?.trim();
+  if (!candidate) {
+    return undefined;
+  }
+
+  try {
+    const parsed = new URL(`https://${candidate}`);
+    if (
+      parsed.username ||
+      parsed.password ||
+      parsed.pathname !== "/" ||
+      parsed.search ||
+      parsed.hash
+    ) {
+      return undefined;
+    }
+    return parsed.hostname.toLowerCase().replace(/\.$/, "");
+  } catch {
+    return undefined;
+  }
+}
+
+function requestHostnames(req: NextRequest): Set<string> {
+  const hostnames = new Set<string>();
+  for (const candidate of [
+    req.headers.get("x-forwarded-host"),
+    req.headers.get("host"),
+    req.nextUrl.hostname,
+  ]) {
+    const hostname = normaliseHostname(candidate);
+    if (hostname) {
+      hostnames.add(hostname);
+    }
+  }
+  return hostnames;
+}
+
 export async function proxy(req: NextRequest) {
+  const legacyAdminHostname = new URL(LEGACY_PRODUCTION_ORIGINS.admin).hostname;
+  if (requestHostnames(req).has(legacyAdminHostname)) {
+    const canonicalUrl = req.nextUrl.clone();
+    const canonicalOrigin = new URL(PRODUCTION_ORIGINS.admin);
+    canonicalUrl.protocol = canonicalOrigin.protocol;
+    canonicalUrl.hostname = canonicalOrigin.hostname;
+    canonicalUrl.port = "";
+    return NextResponse.redirect(canonicalUrl, 308);
+  }
+
   const { pathname } = req.nextUrl;
 
   if (isPublicPath(pathname)) {

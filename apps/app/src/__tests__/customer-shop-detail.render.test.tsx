@@ -4,8 +4,23 @@ import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Linking } from "react-native";
+
+const couponRedirectMocks = vi.hoisted(() => ({
+  auth: { isAuthed: true, ready: true },
+  activateManualTrackingLink: vi.fn(),
+  mintUserTrackingLink: vi.fn(),
+  registerXtraClick: vi.fn(),
+  routerPush: vi.fn(),
+  session: {
+    current: { access_token: "backend-jwt" } as {
+      access_token: string;
+      _id?: string;
+    } | null,
+  },
+}));
 
 // CustomerShopDetailScreen reaches i18n/LocaleProvider (via useCopy/AccountPageShell-free
 // path it still uses tc()), which touches expo-localization (-> expo-modules-core) and the
@@ -15,7 +30,153 @@ vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
 
+vi.mock("expo-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("expo-router")>();
+  const router = {
+    ...actual.router,
+    push: couponRedirectMocks.routerPush,
+  };
+  return {
+    ...actual,
+    router,
+    useRouter: () => router,
+  };
+});
+
+// Keep the real (pure) appendUserAffSub so the #711 test asserts the actual
+// aff_sub URL; mock only the network-bound mint.
+vi.mock("@mobile/api/affiliateDeeplink", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/api/affiliateDeeplink")>();
+  return {
+    ...actual,
+    activateManualTrackingLink: couponRedirectMocks.activateManualTrackingLink,
+    mintUserTrackingLink: couponRedirectMocks.mintUserTrackingLink,
+    registerXtraClick: couponRedirectMocks.registerXtraClick,
+  };
+});
+
+// Fail-closed mint failures must reach error tracking (restored after 3707904).
+// Spy on the seam while keeping every other observability export real so
+// AppProviders' initObservability etc. still resolve.
+const captureHandledException = vi.hoisted(() => vi.fn());
+vi.mock("@mobile/observability/client", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@mobile/observability/client")>();
+  return {
+    ...actual,
+    captureHandledException,
+  };
+});
+
+vi.mock("@mobile/auth/useAuthGuardSession", () => ({
+  useAuthGuardSession: () => couponRedirectMocks.auth,
+}));
+
+vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
+  useMobileSessionSnapshot: () => couponRedirectMocks.session.current,
+}));
+
+vi.mock("@mobile/auth/sharedSessionStore", () => ({
+  getSharedSessionStore: async () => ({
+    getSession: async () => couponRedirectMocks.session.current,
+  }),
+}));
+
+const merchantResourceState = vi.hoisted(() => ({
+  data: null as unknown,
+  status: "ready" as "ready" | "loading" | "empty" | "error" | "offline",
+  source: "fixtures" as "fixtures" | "backend",
+}));
+
+const couponResourceState = vi.hoisted(() => ({
+  data: null as unknown,
+  status: "empty" as "ready" | "loading" | "empty" | "error" | "offline",
+  source: "fixtures" as "fixtures" | "backend",
+}));
+
+vi.mock("@mobile/account/customerAccountResource", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@mobile/account/customerAccountResource")
+    >();
+  return {
+    ...actual,
+    useCustomerAccountResource: (options: {
+      resourceId: string;
+      fixtureData: unknown;
+    }) => {
+      if (options.resourceId === "merchant") {
+        return {
+          data: merchantResourceState.data ?? options.fixtureData,
+          endpoint: "/offer/test",
+          error: null,
+          retry: vi.fn(),
+          source: merchantResourceState.source,
+          status: merchantResourceState.status,
+        };
+      }
+      if (options.resourceId === "policyCategory") {
+        return {
+          data: options.fixtureData,
+          endpoint: "/policy/test",
+          error: null,
+          retry: vi.fn(),
+          source: merchantResourceState.source,
+          status: "ready" as const,
+        };
+      }
+      if (options.resourceId === "merchantCoupons") {
+        return {
+          data: couponResourceState.data,
+          endpoint: "/offer/get-coupon-id/test",
+          error:
+            couponResourceState.status === "error"
+              ? new Error("coupon request failed")
+              : null,
+          retry: vi.fn(),
+          source: couponResourceState.source,
+          status: couponResourceState.status,
+        };
+      }
+      if (options.resourceId === "brandCatalog") {
+        return {
+          data: options.fixtureData,
+          endpoint: "/offer/catalog",
+          error: null,
+          retry: vi.fn(),
+          source: merchantResourceState.source,
+          status: "ready" as const,
+        };
+      }
+      return {
+        data: options.fixtureData,
+        endpoint: "/fixture",
+        error: null,
+        retry: vi.fn(),
+        source: merchantResourceState.source,
+        status: "ready" as const,
+      };
+    },
+  };
+});
+
+import {
+  _resetAnalyticsAmbientForTesting,
+  registerAnalyticsAdapter,
+  unregisterAnalyticsAdapter,
+} from "@mobile/analytics/bus";
 import { ToastProvider } from "@mobile/components/Toast";
+import { ShopCouponDeals } from "@mobile/components/shop/ShopCouponDeals";
+import {
+  peekPendingShopNowIntent,
+  resetPendingShopNowIntentForTests,
+} from "@mobile/auth/shopNowIntent";
+import { getMobileEnv } from "@mobile/config/env";
+import {
+  writeGranularConsent,
+  _resetConsentCacheForTesting,
+} from "@mobile/pdpa/cookieConsentStorage";
 import { CustomerShopDetailScreen } from "@mobile/screens/CustomerShopDetailScreen";
 
 // Wave B (B4 — discovery cluster) per-screen UX adoption for the merchant/SHOP DETAIL
@@ -37,26 +198,61 @@ import { CustomerShopDetailScreen } from "@mobile/screens/CustomerShopDetailScre
 // and numberOfLines Thai-truncation guards on overflow-prone titles.
 // KeyboardAwareScreen is skipped: the screen has no text inputs.
 const shopSource = readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerShopDetailScreen.tsx"),
-  "utf8"
+  resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../screens/CustomerShopDetailScreen.tsx",
+  ),
+  "utf8",
 );
 
 // Mount inside QueryClientProvider (useCustomerAccountResource calls useQuery
 // unconditionally; default account data source is "fixtures" so the resource resolves to
 // "ready" and the screen renders its content) AND ToastProvider (the referral Share action
 // consumes useToast(), which throws without a provider — same as the offers render test).
-function renderScreen() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderScreen(props: { isXtra?: boolean } = {}) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     createElement(
       QueryClientProvider,
       { client: queryClient },
-      createElement(ToastProvider, {}, createElement(CustomerShopDetailScreen, {}))
-    )
+      createElement(
+        ToastProvider,
+        {},
+        createElement(CustomerShopDetailScreen, props),
+      ),
+    ),
   );
 }
 
 describe("CustomerShopDetailScreen (render)", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    couponRedirectMocks.auth.isAuthed = true;
+    couponRedirectMocks.auth.ready = true;
+    couponRedirectMocks.session.current = { access_token: "backend-jwt" };
+    captureHandledException.mockReset();
+    couponRedirectMocks.activateManualTrackingLink.mockReset();
+    couponRedirectMocks.activateManualTrackingLink.mockResolvedValue(
+      "https://invl.me/manual?aff_sub=user_id%3Aabc",
+    );
+    couponRedirectMocks.mintUserTrackingLink.mockReset();
+    couponRedirectMocks.registerXtraClick.mockReset();
+    couponRedirectMocks.registerXtraClick.mockResolvedValue(true);
+    couponRedirectMocks.mintUserTrackingLink.mockResolvedValue(
+      "https://attributed.example/user-coupon-link",
+    );
+    couponRedirectMocks.routerPush.mockReset();
+    resetPendingShopNowIntentForTests();
+    merchantResourceState.data = null;
+    merchantResourceState.status = "ready";
+    merchantResourceState.source = "fixtures";
+    couponResourceState.data = null;
+    couponResourceState.status = "empty";
+    couponResourceState.source = "fixtures";
+  });
+
   it("mounts the shop detail page without throwing inside the providers", () => {
     expect(() => renderScreen()).not.toThrow();
   });
@@ -68,6 +264,944 @@ describe("CustomerShopDetailScreen (render)", () => {
     // A few stable section strings prove the body mounted.
     expect(screen.getByText("Cashback Tracking Period")).toBeTruthy();
     expect(screen.getByText("10% Cashback Bonus")).toBeTruthy();
+  });
+
+  it("#465 > keeps the per-type breakdown for a multi-type offer (fixture)", () => {
+    // The Grocery Galaxy fixture carries per-type rows (Groceries / Lifestyle) and
+    // is not "all product types", so the summary + rate rows render as before.
+    renderScreen();
+    expect(screen.getByText("Groceries")).toBeTruthy();
+    expect(screen.getByText("Lifestyle")).toBeTruthy();
+  });
+
+  it("#465 > hides the per-type rate breakdown for an 'all product types' offer", () => {
+    merchantResourceState.data = {
+      _id: "6a49f3e6ce2e0da81d6dc999",
+      offer_name: "Shopee Affiliate Program",
+      offer_name_display: "Shopee",
+      categories: "Marketplace",
+      commissions: [{ Commission: "0.29%" }],
+      all_product_types: true,
+      product_type: [
+        { name: "Phones", pay_in: "cashback", commission_info: "0.29" },
+      ],
+      tracking_link: "https://tracking.example/shopee",
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+
+    // The rail still mounts (headline brand shows)…
+    expect(screen.getAllByText("Shopee").length).toBeGreaterThan(0);
+    // …but the redundant "Cashback starting from … up to …" summary is gone.
+    expect(
+      screen.queryByText((content) =>
+        content.startsWith("Cashback starting from"),
+      ),
+    ).toBeNull();
+  });
+
+  it("renders live-mapped brand name in the hero summary card", () => {
+    merchantResourceState.data = {
+      _id: "6a49f3e6ce2e0da81d6dc375",
+      offer_name: "Shopee Affiliate Program",
+      offer_name_display: "Shopee",
+      categories: "Marketplace",
+      commissions: [{ Commission: "2.02%" }],
+      logo: "https://media-staging.gogocash.co/brands/shopee-logo.png",
+      tracking_link: "https://tracking.example/shopee",
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+
+    expect(screen.getAllByText("Shopee").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("2.02%").length).toBeGreaterThan(0);
+    expect(screen.getByTestId("shop-detail-brand-name")).toBeTruthy();
+    // The logo circle is desktop-only since 2026-07-10 — on the mobile layout
+    // this test renders, the banner above the pill carries the brand instead.
+    expect(screen.queryByTestId("shop-detail-brand-logo")).toBeNull();
+    expect(screen.queryByTestId("shop-detail-brand-logo-fallback")).toBeNull();
+    expect(screen.queryByText("Grocery Galaxy")).toBeNull();
+  });
+
+  it("renders the active GoDaddy code-less coupon without a fake code or copy action", () => {
+    merchantResourceState.data = {
+      _id: "6a5647ed535424c5c9370c0a",
+      offer_name: "GoDaddy - CPS",
+      offer_name_display: "GoDaddy",
+      categories: "Digital Services",
+      commissions: [{ Commission: "5%" }],
+      tracking_link: "https://tracking.example/godaddy",
+    };
+    merchantResourceState.source = "backend";
+    couponResourceState.data = [
+      {
+        _id: "6a564de4535424c5c9370c0e",
+        name: "Love U",
+        description: "10% off eligible orders",
+        code: "",
+        discount: 10,
+        discount_type: "cash",
+        discount_currency: "THB",
+        code_enabled: false,
+        destination_url: "https://tracking.example/godaddy?coupon=love-u",
+        eligibility: "members",
+        min_spend: "100",
+        min_spend_currency: "THB",
+        max_cap: 500,
+        max_cap_enabled: true,
+        max_cap_currency: "THB",
+        one_time_use_enabled: false,
+        usage_per_user: 3,
+        remaining_quantity: 4,
+        terms_and_conditions: "Valid for members only.",
+        start_date: "2026-07-10",
+        start_time: "09:30",
+        end_date: "2026-07-22",
+        end_time: "22:15",
+      },
+    ];
+    couponResourceState.status = "ready";
+    couponResourceState.source = "backend";
+
+    renderScreen();
+
+    expect(screen.getByText("Love U")).toBeTruthy();
+    expect(screen.getByText("THB 10 off")).toBeTruthy();
+    expect(screen.getByText("Minimum spend THB 100")).toBeTruthy();
+    expect(screen.getByText("Valid from 2026-07-10 09:30")).toBeTruthy();
+    expect(screen.getByText("Valid until 2026-07-22 22:15")).toBeTruthy();
+    expect(screen.queryByText("Copy code")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Use coupon Love U" }),
+    ).toBeTruthy();
+    const termsButton = screen.getByRole("button", {
+      name: "Read terms & conditions for Love U",
+    });
+    expect(termsButton).toBeTruthy();
+    expect(screen.queryByText("Valid for members only.")).toBeNull();
+    fireEvent.click(termsButton);
+    expect(screen.getByText("Valid for members only.")).toBeTruthy();
+    expect(screen.getByText("Eligibility members")).toBeTruthy();
+    expect(screen.getByText("Maximum discount THB 500")).toBeTruthy();
+    expect(screen.getByText("3 uses per user")).toBeTruthy();
+    expect(screen.getByText("4 remaining")).toBeTruthy();
+    expect(screen.queryByText("No deals available right now")).toBeNull();
+  });
+
+  it("mints a user-attributed link from the exact verified no-code coupon destination", async () => {
+    merchantResourceState.data = {
+      _id: "merchant-link-only",
+      merchant_id: 7339,
+      offer_name: "Link Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general",
+    };
+    merchantResourceState.source = "backend";
+    couponResourceState.data = [
+      {
+        _id: "coupon-link-only",
+        name: "Link-only deal",
+        code_enabled: false,
+        destination_url: "https://tracking.example/exact?coupon=1",
+        start_date: "2026-07-01",
+        end_date: "2026-07-31",
+      },
+    ];
+    couponResourceState.status = "ready";
+    couponResourceState.source = "backend";
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use coupon Link-only deal" }),
+    );
+
+    expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        apiUrl: getMobileEnv().apiUrl,
+        deeplink: "https://tracking.example/exact?coupon=1",
+        merchantId: 7339,
+        offerId: 339,
+      }),
+    );
+    expect(
+      couponRedirectMocks.mintUserTrackingLink.mock.calls[0]?.[0],
+    ).not.toHaveProperty("accessToken");
+    expect(
+      screen.getByRole("alert", { name: "Moving to Link Merchant" }),
+    ).toBeTruthy();
+
+    // New flow: the redirect fires automatically the moment the mint resolves —
+    // no "Tap here" needed — and opens the attributed (minted) link.
+    await waitFor(() => {
+      expect(openUrl).toHaveBeenCalledWith(
+        "https://attributed.example/user-coupon-link",
+      );
+    });
+    expect(openUrl).toHaveBeenCalledTimes(1);
+    expect(openUrl).not.toHaveBeenCalledWith(
+      "https://tracking.example/exact?coupon=1",
+    );
+    expect(openUrl).not.toHaveBeenCalledWith(
+      "https://merchant.example/general",
+    );
+  });
+
+  it("manual offer Shop Now uses the pre-minted activation path and never sends synthetic ids to Involve mint", async () => {
+    merchantResourceState.data = {
+      _id: "manual-lazada",
+      merchant_id: 116955730846111,
+      offer_name: "Lazada - CPS",
+      offer_id: 116955730846111,
+      source: "manual",
+      tracking_link: "https://invl.me/manual-lazada",
+    };
+    merchantResourceState.source = "backend";
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Lazada - CPS" }),
+    );
+
+    expect(couponRedirectMocks.activateManualTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        apiUrl: getMobileEnv().apiUrl,
+        offerId: 116955730846111,
+      }),
+    );
+    expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
+    await waitFor(() => {
+      expect(openUrl).toHaveBeenCalledWith(
+        "https://invl.me/manual?aff_sub=user_id%3Aabc",
+      );
+    });
+  });
+
+  it("manual offer without a public tracking link still never enters the provider mint path", () => {
+    merchantResourceState.data = {
+      _id: "manual-missing-link",
+      merchant_id: 116955730846111,
+      offer_name: "Manual Merchant",
+      offer_id: 116955730846111,
+      source: "manual",
+    };
+    merchantResourceState.source = "backend";
+    couponRedirectMocks.activateManualTrackingLink.mockResolvedValueOnce(null);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Manual Merchant" }),
+    );
+
+    expect(couponRedirectMocks.activateManualTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({ offerId: 116955730846111 }),
+    );
+    expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
+  });
+
+  it("manual offer ignores a spoofed Xtra route marker and still uses manual activation", () => {
+    merchantResourceState.data = {
+      _id: "manual-spoofed-xtra",
+      merchant_id: 116955730846111,
+      offer_name: "Manual Merchant",
+      offer_id: 116955730846111,
+      source: "manual",
+      tracking_link: "https://invl.me/manual-link",
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen({ isXtra: true });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Manual Merchant" }),
+    );
+
+    expect(couponRedirectMocks.activateManualTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({ offerId: 116955730846111 }),
+    );
+    expect(couponRedirectMocks.registerXtraClick).not.toHaveBeenCalled();
+    expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when Shop Now minting fails, then discloses an explicit unattributed continue", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockResolvedValue(null);
+    merchantResourceState.data = {
+      _id: "merchant-shop-now-fallback",
+      merchant_id: 7339,
+      offer_name: "Fallback Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Fallback Merchant" }),
+    );
+
+    expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        apiUrl: getMobileEnv().apiUrl,
+        deeplink: "",
+        merchantId: 7339,
+        offerId: 339,
+      }),
+    );
+    expect(
+      couponRedirectMocks.mintUserTrackingLink.mock.calls[0]?.[0],
+    ).not.toHaveProperty("accessToken");
+    await screen.findByText("Continue without cashback");
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(
+        "Cashback tracking could not be activated. If you continue, this purchase will not earn GoGoCash cashback.",
+      ),
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByText("Continue without cashback"));
+
+    await waitFor(() => {
+      expect(openUrl).toHaveBeenCalledWith(
+        "https://merchant.example/general-tracked",
+      );
+    });
+    expect(openUrl).toHaveBeenCalledTimes(1);
+    expect(openUrl).not.toHaveBeenCalledWith(
+      "https://www.google.com/search?q=Fallback%20Merchant",
+    );
+  });
+
+  it("Shop Now > mint fail with no merchant URL > labels continue as Search on Google", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockResolvedValue(null);
+    merchantResourceState.data = {
+      _id: "merchant-search-only",
+      merchant_id: 7339,
+      offer_name: "Search Only Merchant",
+      offer_id: 339,
+      // No tracking_link — continue must not hide Google behind "without cashback".
+    };
+    merchantResourceState.source = "backend";
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Search Only Merchant" }),
+    );
+
+    await screen.findByText("Search on Google");
+    expect(screen.queryByText("Continue without cashback")).toBeNull();
+    expect(openUrl).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByText("Search on Google"));
+    await waitFor(() => {
+      expect(openUrl).toHaveBeenCalledWith(
+        "https://www.google.com/search?q=Search%20Only%20Merchant",
+      );
+    });
+  });
+
+  it("Xtra 'Shop Now' opens the pre-minted trackingLink + aff_sub, never minting (#711 REQ-ATTR-1/2)", async () => {
+    couponRedirectMocks.session.current = {
+      access_token: "backend-jwt",
+      _id: "6a49f3e6ce2e0da81d6dc375",
+    };
+    merchantResourceState.data = {
+      _id: "6a49f3e6ce2e0da81d6dc375-offer",
+      merchant_id: 7339,
+      offer_name: "Shopee Xtra Store",
+      offer_id: 339,
+      tracking_link: "https://invl.me/aff_m/shopee-xtra",
+    };
+    merchantResourceState.source = "backend";
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen({ isXtra: true });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Shopee Xtra Store" }),
+    );
+
+    // REQ-ATTR-1 AC: the Xtra path reuses the pre-minted link — NO create-affiliate
+    // / /deeplink/generate mint, so the 1,000-unique/30-day cap is untouched.
+    expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
+
+    // REQ-ATTR-2 AC: the outbound URL is the pre-minted trackingLink with the
+    // per-user aff_sub appended.
+    await waitFor(() => {
+      expect(openUrl).toHaveBeenCalledWith(
+        "https://invl.me/aff_m/shopee-xtra?aff_sub=user_id%3A6a49f3e6ce2e0da81d6dc375",
+      );
+    });
+    expect(openUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it("Xtra 'Shop Now' registers the click so the conversion is attributable, without blocking the redirect", async () => {
+    // The no-mint design leaves the API with no record of this click, and its
+    // postback attribution gate quarantines conversions it cannot tie to one —
+    // the member silently loses the cashback. This registration is the only
+    // thing that makes an Xtra purchase payable.
+    couponRedirectMocks.session.current = {
+      access_token: "backend-jwt",
+      _id: "6a49f3e6ce2e0da81d6dc375",
+    };
+    merchantResourceState.data = {
+      _id: "6a49f3e6ce2e0da81d6dc375-offer",
+      merchant_id: 7339,
+      offer_name: "Shopee Xtra Store",
+      offer_id: 339,
+      tracking_link: "https://invl.me/aff_m/shopee-xtra",
+    };
+    merchantResourceState.source = "backend";
+    // Never resolves: proves the redirect does not await the registration. A
+    // member must not wait on bookkeeping to reach the merchant.
+    couponRedirectMocks.registerXtraClick.mockReturnValue(
+      new Promise(() => {}),
+    );
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen({ isXtra: true });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Shopee Xtra Store" }),
+    );
+
+    expect(couponRedirectMocks.registerXtraClick).toHaveBeenCalledWith(
+      expect.objectContaining({
+        offerId: 339,
+      }),
+    );
+    // Still opens even though the registration is hanging.
+    await waitFor(() => {
+      expect(openUrl).toHaveBeenCalledWith(
+        "https://invl.me/aff_m/shopee-xtra?aff_sub=user_id%3A6a49f3e6ce2e0da81d6dc375",
+      );
+    });
+  });
+
+  it("shows the GoGoCash -> brand-partner logos on the redirect interstitial", () => {
+    // Never-resolving mint keeps the overlay up so we can assert its content
+    // (the real client caps this at 2.5s via AbortController).
+    couponRedirectMocks.mintUserTrackingLink.mockReturnValue(
+      new Promise<string | null>(() => {}),
+    );
+    merchantResourceState.data = {
+      _id: "merchant-logo",
+      merchant_id: 7339,
+      offer_name: "Lazada",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general",
+      logo: "https://media.example/lazada-logo.png",
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+    fireEvent.click(screen.getByRole("button", { name: "Shop now at Lazada" }));
+
+    expect(
+      screen.getByRole("alert", { name: "Moving to Lazada" }),
+    ).toBeTruthy();
+    expect(screen.getByTestId("shop-redirect-gogocash-logo")).toBeTruthy();
+    expect(screen.getByTestId("shop-redirect-partner-logo")).toBeTruthy();
+  });
+
+  it("single-flights repeated Shop Now taps and never exposes an unattributed bypass while minting", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockReturnValue(
+      new Promise<string | null>(() => {}),
+    );
+    merchantResourceState.data = {
+      _id: "merchant-tap",
+      merchant_id: 7339,
+      offer_name: "Slow Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/raw-tracked",
+    };
+    merchantResourceState.source = "backend";
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Slow Merchant" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Slow Merchant" }),
+    );
+
+    expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Continue without cashback")).toBeNull();
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it("preserves only the coupon id through login and re-resolves the current backend destination", async () => {
+    couponRedirectMocks.auth.isAuthed = false;
+    couponRedirectMocks.session.current = null;
+    merchantResourceState.data = {
+      _id: "merchant-link-only",
+      merchant_id: 7339,
+      offer_name: "Link Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general",
+    };
+    merchantResourceState.source = "backend";
+    couponResourceState.data = [
+      {
+        _id: "coupon-link-only",
+        name: "Link-only deal",
+        code_enabled: false,
+        destination_url: "https://tracking.example/exact?coupon=1",
+        start_date: "2026-07-01",
+        end_date: "2026-07-31",
+      },
+    ];
+    couponResourceState.status = "ready";
+    couponResourceState.source = "backend";
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    const loggedOutRender = renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use coupon Link-only deal" }),
+    );
+
+    expect(couponRedirectMocks.routerPush).toHaveBeenCalledWith(
+      "/login?callbackUrl=%2Fshop%2Fmerchant-link-only",
+    );
+    expect(peekPendingShopNowIntent("merchant-link-only")).toEqual({
+      couponId: "coupon-link-only",
+    });
+    expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+
+    loggedOutRender.unmount();
+    couponRedirectMocks.auth.isAuthed = true;
+    couponRedirectMocks.session.current = { access_token: "backend-jwt" };
+    couponResourceState.data = [
+      {
+        _id: "coupon-link-only",
+        name: "Link-only deal",
+        code_enabled: false,
+        destination_url:
+          "https://tracking.example/current-after-login?coupon=1",
+        start_date: "2026-07-01",
+        end_date: "2026-07-31",
+      },
+    ];
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledWith(
+        expect.objectContaining({
+          deeplink: "https://tracking.example/current-after-login?coupon=1",
+        }),
+      );
+    });
+    expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(1);
+    expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        deeplink: "https://tracking.example/exact?coupon=1",
+      }),
+    );
+  });
+
+  it("continues only to the exact coupon destination after disclosed mint failure consent", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockResolvedValue(null);
+    merchantResourceState.data = {
+      _id: "merchant-link-only",
+      merchant_id: 7339,
+      offer_name: "Link Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general",
+    };
+    merchantResourceState.source = "backend";
+    couponResourceState.data = [
+      {
+        _id: "coupon-link-only",
+        name: "Link-only deal",
+        code_enabled: false,
+        destination_url: "https://tracking.example/exact?coupon=1",
+        start_date: "2026-07-01",
+        end_date: "2026-07-31",
+      },
+    ];
+    couponResourceState.status = "ready";
+    couponResourceState.source = "backend";
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use coupon Link-only deal" }),
+    );
+    await screen.findByText("Continue without cashback");
+    expect(openUrl).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Continue without cashback"));
+
+    await waitFor(() => {
+      expect(openUrl).toHaveBeenCalledWith(
+        "https://tracking.example/exact?coupon=1",
+      );
+    });
+    expect(openUrl).toHaveBeenCalledTimes(1);
+    expect(openUrl).not.toHaveBeenCalledWith(
+      "https://merchant.example/general",
+    );
+    expect(openUrl).not.toHaveBeenCalledWith(
+      "https://www.google.com/search?q=Link%20Merchant",
+    );
+  });
+
+  it("renders a safe unavailable state when a no-code coupon has no destination", () => {
+    couponResourceState.data = [
+      {
+        _id: "coupon-no-destination",
+        name: "Unavailable link deal",
+        code_enabled: false,
+        start_date: "2026-07-01",
+        end_date: "2026-07-31",
+      },
+    ];
+    couponResourceState.status = "ready";
+    couponResourceState.source = "backend";
+
+    renderScreen();
+
+    expect(screen.getByText("Coupon link unavailable")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", {
+        name: "Use coupon Unavailable link deal",
+      }),
+    ).toBeNull();
+  });
+  it("invokes the no-code coupon callback with the selected coupon", () => {
+    const onUseCoupon = vi.fn();
+    const coupon = {
+      code: null,
+      codeEnabled: false,
+      description: null,
+      destinationUrl: "https://tracking.example/no-code",
+      discount: 10,
+      discountCurrency: "THB",
+      discountType: "percent" as const,
+      endDate: "2026-07-22",
+      endTime: "22:15",
+      eligibility: null,
+      id: "coupon-no-code",
+      link: null,
+      maxCap: null,
+      maxCapCurrency: null,
+      minimumSpend: null,
+      minimumSpendCurrency: null,
+      name: "No-code deal",
+      oneTimeUse: true,
+      remainingQuantity: null,
+      startDate: "2026-07-10",
+      startTime: "09:30",
+      termsAndConditions: null,
+      usagePerUser: 1,
+    };
+
+    render(
+      createElement(
+        ToastProvider,
+        {},
+        createElement(ShopCouponDeals, {
+          brandId: "shop-1",
+          coupons: [coupon],
+          emptySubtitle: "No coupons",
+          emptyTitle: "No coupons",
+          onRetry: vi.fn(),
+          onUseCoupon,
+          status: "ready",
+          title: "Deals",
+        }),
+      ),
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use coupon No-code deal" }),
+    );
+    expect(onUseCoupon).toHaveBeenCalledTimes(1);
+    expect(onUseCoupon).toHaveBeenCalledWith(coupon);
+  });
+
+  it("never reclassifies an enabled coupon with a missing code as link-only", () => {
+    const coupon = {
+      code: null,
+      codeEnabled: true,
+      description: null,
+      destinationUrl: "https://tracking.example/must-not-open",
+      discount: null,
+      discountCurrency: null,
+      discountType: null,
+      endDate: null,
+      endTime: null,
+      eligibility: null,
+      id: "malformed-code-coupon",
+      link: null,
+      maxCap: null,
+      maxCapCurrency: null,
+      minimumSpend: null,
+      minimumSpendCurrency: null,
+      name: "Malformed code deal",
+      oneTimeUse: null,
+      remainingQuantity: null,
+      startDate: null,
+      startTime: null,
+      termsAndConditions: "Legacy terms.",
+      usagePerUser: null,
+    };
+
+    render(
+      createElement(
+        ToastProvider,
+        {},
+        createElement(ShopCouponDeals, {
+          brandId: "shop-1",
+          coupons: [coupon],
+          emptySubtitle: "No coupons",
+          emptyTitle: "No coupons",
+          onRetry: vi.fn(),
+          onUseCoupon: vi.fn(),
+          status: "ready",
+          title: "Deals",
+        }),
+      ),
+    );
+
+    expect(screen.getByText("Coupon code unavailable")).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Use coupon Malformed code deal" }),
+    ).toBeNull();
+    expect(screen.queryByText("Copy code")).toBeNull();
+  });
+  it("renders a code coupon with copy and terms actions but no use CTA", () => {
+    couponResourceState.data = [
+      {
+        _id: "coupon-code",
+        name: "Save 20",
+        code: "SAVE20",
+        code_enabled: true,
+        terms_and_conditions: "One use per customer.",
+        start_date: "2026-07-10",
+        end_date: "2026-07-22",
+      },
+    ];
+    couponResourceState.status = "ready";
+    couponResourceState.source = "backend";
+
+    renderScreen();
+
+    expect(screen.getByText("SAVE20")).toBeTruthy();
+    expect(screen.getByText("Copy code")).toBeTruthy();
+    expect(
+      screen.getByRole("button", {
+        name: "Read terms & conditions for Save 20",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Use coupon Save 20" }),
+    ).toBeNull();
+  });
+
+  it("renders the deals empty state only when the coupon resource is empty", () => {
+    couponResourceState.status = "empty";
+
+    renderScreen();
+
+    expect(screen.getByText("No deals available right now")).toBeTruthy();
+  });
+
+  it("renders a load failure instead of claiming that no deals exist", () => {
+    couponResourceState.status = "error";
+
+    renderScreen();
+
+    expect(screen.getByText("We could not load deals right now.")).toBeTruthy();
+    expect(screen.queryByText("No deals available right now")).toBeNull();
+  });
+
+  it("renders API-derived tracking windows when the live offer carries tracking_period", () => {
+    merchantResourceState.data = {
+      _id: "6a49f3e6ce2e0da81d6dc375",
+      offer_name: "Shopee Affiliate Program",
+      offer_name_display: "Shopee",
+      commissions: [{ Commission: "2.02%" }],
+      tracking_link: "https://tracking.example/shopee",
+      tracking_period: { tracking_days: 7, confirm_days: 45 },
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+
+    expect(screen.getByText("within 7 day")).toBeTruthy();
+    expect(screen.getByText("within 45 day")).toBeTruthy();
+    expect(screen.queryByText("within 30 day")).toBeNull();
+  });
+
+  it("renders subtitle lines beneath the tracking steps when the API provides them", () => {
+    merchantResourceState.data = {
+      _id: "6a49f3e6ce2e0da81d6dc375",
+      offer_name: "Shopee Affiliate Program",
+      offer_name_display: "Shopee",
+      commissions: [{ Commission: "2.02%" }],
+      tracking_link: "https://tracking.example/shopee",
+      tracking_period: {
+        tracking_days: 7,
+        confirm_days: 45,
+        flow_type: "three_step",
+        tracking_subtitle: "from the following month",
+        confirm_subtitle: "after validation",
+      },
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+
+    expect(screen.getByText("from the following month")).toBeTruthy();
+    expect(screen.getByText("after validation")).toBeTruthy();
+  });
+
+  it("renders the combined two-step cell (Purchase + Tracking and confirm) when the live offer is two_step", () => {
+    merchantResourceState.data = {
+      _id: "6a49f3e6ce2e0da81d6dc375",
+      offer_name: "Shopee Affiliate Program",
+      offer_name_display: "Shopee",
+      commissions: [{ Commission: "2.02%" }],
+      tracking_link: "https://tracking.example/shopee",
+      tracking_period: {
+        tracking_days: 7,
+        confirm_days: 45,
+        flow_type: "two_step",
+        tracking_subtitle: "from the following month",
+        confirm_subtitle: "after validation",
+      },
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+
+    expect(screen.getByText("Tracking and confirm")).toBeTruthy();
+    expect(screen.getByText("within 45 day")).toBeTruthy();
+    expect(screen.getByText("after validation")).toBeTruthy();
+    // The tracking window collapses into the combined step.
+    expect(screen.queryByText("within 7 day")).toBeNull();
+  });
+
+  // #564 — the product-type cashback list collapses to the first 5 rows with a
+  // "View more" toggle; brands with <=5 rows show all rows and no control.
+  it("collapses a >5 product-rate list to 5 rows and expands on View more", () => {
+    merchantResourceState.data = {
+      _id: "merchant-many-rates",
+      offer_name: "Marketplace Mega",
+      offer_name_display: "Marketplace Mega",
+      commissions: [{ Commission: "2%" }],
+      tracking_link: "https://tracking.example/mega",
+      all_product_types: false,
+      product_type: [
+        { name: "Rate Cat A", pay_in: "cashback", commission_info: "1" },
+        { name: "Rate Cat B", pay_in: "cashback", commission_info: "2" },
+        { name: "Rate Cat C", pay_in: "cashback", commission_info: "3" },
+        { name: "Rate Cat D", pay_in: "cashback", commission_info: "4" },
+        { name: "Rate Cat E", pay_in: "cashback", commission_info: "5" },
+        { name: "Rate Cat F", pay_in: "cashback", commission_info: "6" },
+      ],
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+
+    // Only the first 5 rows render; the 6th is hidden behind the toggle.
+    expect(screen.getByText("Rate Cat A")).toBeTruthy();
+    expect(screen.getByText("Rate Cat E")).toBeTruthy();
+    expect(screen.queryByText("Rate Cat F")).toBeNull();
+
+    const toggle = screen.getByTestId("shop-detail-product-rate-toggle");
+    // Label advertises how many rows are hidden.
+    expect(screen.getByText("View more (1)")).toBeTruthy();
+
+    fireEvent.click(toggle);
+
+    // All rows now visible; control flips to collapse.
+    expect(screen.getByText("Rate Cat F")).toBeTruthy();
+    expect(screen.getByText("View less")).toBeTruthy();
+    expect(screen.queryByText("View more (1)")).toBeNull();
+  });
+
+  it("renders every product rate and no toggle when there are <=5 rows", () => {
+    merchantResourceState.data = {
+      _id: "merchant-few-rates",
+      offer_name: "Boutique Five",
+      offer_name_display: "Boutique Five",
+      commissions: [{ Commission: "2%" }],
+      tracking_link: "https://tracking.example/boutique",
+      all_product_types: false,
+      product_type: [
+        { name: "Small Cat A", pay_in: "cashback", commission_info: "1" },
+        { name: "Small Cat B", pay_in: "cashback", commission_info: "2" },
+        { name: "Small Cat C", pay_in: "cashback", commission_info: "3" },
+        { name: "Small Cat D", pay_in: "cashback", commission_info: "4" },
+      ],
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+
+    expect(screen.getByText("Small Cat A")).toBeTruthy();
+    expect(screen.getByText("Small Cat D")).toBeTruthy();
+    expect(screen.queryByTestId("shop-detail-product-rate-toggle")).toBeNull();
+  });
+
+  // #955 — Max cap from admin/API above the product-type rate list.
+  it("#955 > shows Max cap above product rates for a live offer with max_cap", () => {
+    merchantResourceState.data = {
+      _id: "merchant-max-cap",
+      offer_name: "Cap Brand",
+      offer_name_display: "Cap Brand",
+      commissions: [{ Commission: "2%" }],
+      tracking_link: "https://tracking.example/cap",
+      max_cap: 500,
+      currency: "THB",
+      all_product_types: false,
+      product_type: [
+        { name: "Cat A", pay_in: "cashback", commission_info: "1" },
+        { name: "Cat B", pay_in: "cashback", commission_info: "2" },
+      ],
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+
+    const maxCap = screen.getByTestId("shop-detail-max-cap");
+    expect(maxCap).toBeTruthy();
+    expect(maxCap.textContent).toContain("Max cap");
+    expect(maxCap.textContent).toContain("500");
+    expect(maxCap.textContent).toContain("THB");
+    // Fixture Grocery Galaxy prose must not appear on live-mapped shops.
+    expect(
+      screen.queryByText("Cashback maximum up to 50 THB per transaction."),
+    ).toBeNull();
+  });
+
+  it("#955 > hides Max cap when max_cap is unset", () => {
+    merchantResourceState.data = {
+      _id: "merchant-no-max-cap",
+      offer_name: "No Cap Brand",
+      offer_name_display: "No Cap Brand",
+      commissions: [{ Commission: "2%" }],
+      tracking_link: "https://tracking.example/nocap",
+      all_product_types: false,
+      product_type: [
+        { name: "Plain Cat", pay_in: "cashback", commission_info: "2" },
+      ],
+    };
+    merchantResourceState.source = "backend";
+
+    renderScreen();
+
+    expect(screen.queryByTestId("shop-detail-max-cap")).toBeNull();
+    expect(
+      screen.queryByText("Cashback maximum up to 50 THB per transaction."),
+    ).toBeNull();
   });
 });
 
@@ -119,15 +1253,544 @@ describe("CustomerShopDetailScreen — Wave B foundations adopted (source signal
     // under Thai, so it (and the section titles) get a numberOfLines guard. Assert the
     // referral title specifically is now line-clamped.
     expect(shopSource).toContain("styles.referralTitle");
-    expect(shopSource).toMatch(/numberOfLines=\{\d+\}\s*\n?\s*style=\{styles\.referralTitle\}/);
+    expect(shopSource).toMatch(
+      /numberOfLines=\{\d+\}\s*\n?\s*style=\{styles\.referralTitle\}/,
+    );
   });
 
   it("encodes dynamic category links so backend categories with spaces and ampersands route correctly", () => {
     expect(shopSource).toContain("encodeURIComponent(shop.category)");
   });
 
-  it("related store captions > given dark mode > then secondary cashback copy uses muted ink", () => {
-    expect(shopSource).toMatch(/relatedCashbackCaption:[\s\S]*?color: colors\.muted/);
-    expect(shopSource).not.toMatch(/relatedCashbackCaption:[\s\S]*?color: colors\.textSoft/);
+  it("related store cards > given the shared BrandCard > then no bespoke caption styles remain", () => {
+    // Caption/ink treatment now comes from the shared compact BrandCard.
+    expect(shopSource).toContain("<BrandCard");
+    expect(shopSource).not.toContain("relatedCashbackCaption");
+  });
+});
+
+describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
+  const capture = vi.fn();
+
+  beforeEach(async () => {
+    vi.restoreAllMocks();
+    capture.mockReset();
+    _resetConsentCacheForTesting();
+    _resetAnalyticsAmbientForTesting();
+    unregisterAnalyticsAdapter("PH");
+    registerAnalyticsAdapter({
+      name: "PH",
+      track: (event, props) => {
+        capture(event, props);
+      },
+    });
+    vi.mocked(globalThis.fetch).mockResolvedValue(
+      new Response(JSON.stringify({ recorded: true }), { status: 200 }),
+    );
+    await writeGranularConsent({ product_analytics: true });
+
+    couponRedirectMocks.auth.isAuthed = true;
+    couponRedirectMocks.auth.ready = true;
+    couponRedirectMocks.session.current = { access_token: "backend-jwt" };
+    captureHandledException.mockReset();
+    couponRedirectMocks.activateManualTrackingLink.mockReset();
+    couponRedirectMocks.activateManualTrackingLink.mockResolvedValue(
+      "https://invl.me/manual?aff_sub=user_id%3Aabc",
+    );
+    couponRedirectMocks.mintUserTrackingLink.mockReset();
+    couponRedirectMocks.registerXtraClick.mockReset();
+    couponRedirectMocks.registerXtraClick.mockResolvedValue(true);
+    couponRedirectMocks.mintUserTrackingLink.mockResolvedValue(
+      "https://attributed.example/user-shop-link",
+    );
+    couponRedirectMocks.routerPush.mockReset();
+    resetPendingShopNowIntentForTests();
+    merchantResourceState.data = null;
+    merchantResourceState.status = "ready";
+    merchantResourceState.source = "fixtures";
+    couponResourceState.data = null;
+    couponResourceState.status = "empty";
+    couponResourceState.source = "fixtures";
+  });
+
+  afterEach(() => {
+    unregisterAnalyticsAdapter("PH");
+  });
+
+  it("Shop Now > authed mint success > started + opened (server owns deeplink_generated, PH-1.2)", async () => {
+    merchantResourceState.data = {
+      _id: "merchant-analytics-ok",
+      merchant_id: 7339,
+      offer_name: "Analytics Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Analytics Merchant" }),
+    );
+
+    await waitFor(() => {
+      expect(
+        capture.mock.calls.some(
+          (call) => call[0] === "cashback_activation_started",
+        ),
+      ).toBe(true);
+      expect(
+        capture.mock.calls.some((call) => call[0] === "affiliate_link_opened"),
+      ).toBe(true);
+    });
+
+    const started = capture.mock.calls.find(
+      (call) => call[0] === "cashback_activation_started",
+    );
+    expect(started?.[1]).toMatchObject({
+      brand_id: "merchant-analytics-ok",
+      offer_id: "339",
+      source_section: "shop_detail",
+    });
+    // `affiliate_deeplink_generated` is source="server" in the schema catalog
+    // (backend owns the mint) — the runtime projector (PH-1.2) rejects a
+    // client-side emit, and no client call site exists for it anyway.
+    expect(
+      capture.mock.calls.some(
+        (call) => call[0] === "affiliate_deeplink_generated",
+      ),
+    ).toBe(false);
+  });
+
+  it("Shop Now > guest login detour > started + abandoned, no open", async () => {
+    couponRedirectMocks.auth.isAuthed = false;
+    couponRedirectMocks.session.current = null;
+    merchantResourceState.data = {
+      _id: "merchant-analytics-guest",
+      merchant_id: 7339,
+      offer_name: "Guest Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Guest Merchant" }),
+    );
+
+    expect(
+      capture.mock.calls.some(
+        (call) => call[0] === "cashback_activation_started",
+      ),
+    ).toBe(true);
+    expect(
+      capture.mock.calls.some(
+        (call) =>
+          call[0] === "cashback_activation_abandoned" &&
+          call[1].last_stage === "login_required",
+      ),
+    ).toBe(true);
+    expect(couponRedirectMocks.routerPush).toHaveBeenCalled();
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(
+      capture.mock.calls.some((call) => call[0] === "affiliate_link_opened"),
+    ).toBe(false);
+  });
+
+  it("Shop Now > mint fallback > affiliate_link_failed with mint stage", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      async ({ onFallback }: { onFallback?: (reason: string) => void }) => {
+        onFallback?.("timeout");
+        return null;
+      },
+    );
+    merchantResourceState.data = {
+      _id: "merchant-analytics-fail",
+      merchant_id: 7339,
+      offer_name: "Fallback Analytics",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Fallback Analytics" }),
+    );
+
+    await waitFor(() => {
+      expect(
+        capture.mock.calls.some(
+          (call) =>
+            call[0] === "affiliate_link_failed" &&
+            call[1].failure_stage === "mint" &&
+            call[1].failure_reason === "timeout",
+        ),
+      ).toBe(true);
+    });
+  });
+
+  it("Shop Now > repeated taps during an HTTP mint failure > emits one typed failure and keeps the disclosed fallback", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      ({ onFallback }: { onFallback?: (reason: string) => void }) => {
+        onFallback?.("http_error");
+        return Promise.resolve(null);
+      },
+    );
+    merchantResourceState.data = {
+      _id: "merchant-analytics-single-flight",
+      merchant_id: 7339,
+      offer_name: "Single Flight Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    const shopNow = screen.getByRole("button", {
+      name: "Shop now at Single Flight Merchant",
+    });
+    fireEvent.click(shopNow);
+    fireEvent.click(shopNow);
+
+    await screen.findByText("Continue without cashback");
+
+    expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(1);
+    expect(
+      capture.mock.calls.filter(
+        (call) =>
+          call[0] === "affiliate_link_failed" &&
+          call[1].failure_stage === "mint" &&
+          call[1].failure_reason === "http_error",
+      ),
+    ).toHaveLength(1);
+    // A fail-closed mint blocks the click-out, so it must reach error tracking
+    // (restored after 3707904). Single-flight guard => exactly one signal.
+    expect(captureHandledException).toHaveBeenCalledTimes(1);
+    expect(captureHandledException).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: "affiliate_mint_fallback:http_error",
+      }),
+      expect.objectContaining({
+        merchantId: 7339,
+        offerId: 339,
+        // Stable per-reason grouping key so a 429/500/network blip never
+        // reopens a resolved provider-outage issue (#1236).
+        $exception_fingerprint: "affiliate_mint_fallback:http_error",
+      }),
+    );
+    expect(capture.mock.calls.some((call) => call[0] === "$exception")).toBe(
+      false,
+    );
+    expect(openUrl).not.toHaveBeenCalled();
+    expect(
+      screen.getByText(
+        "Cashback tracking could not be activated. If you continue, this purchase will not earn GoGoCash cashback.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("Shop Now > server-error mint > handled exception records the HTTP status (#1215)", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (reason: string, detail?: { status?: number }) => void;
+      }) => {
+        // What production returns on /involve/create-affiliate: a 503 from the
+        // upstream provider, bucketed as server_error with the status attached.
+        onFallback?.("server_error", { status: 503 });
+        return null;
+      },
+    );
+    merchantResourceState.data = {
+      _id: "merchant-analytics-503",
+      merchant_id: 7339,
+      offer_name: "Server Error Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Server Error Merchant" }),
+    );
+
+    await waitFor(() => {
+      // #1262: server_error spans three unrelated causes with opposite
+      // remedies — a mis-rendered provider failure (500), a provider rejection
+      // (502), and the provider_started reservation fence (503, which needs
+      // scripts/reconcile-affiliate-mint-reservations.cjs). Collapsing them
+      // into one issue made the filed alert unactionable. The status was
+      // already attached as context; fold it into the fingerprint so each
+      // cause resolves independently.
+      expect(captureHandledException).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "affiliate_mint_fallback:server_error:503",
+        }),
+        expect.objectContaining({
+          merchantId: 7339,
+          offerId: 339,
+          status: 503,
+          $exception_fingerprint: "affiliate_mint_fallback:server_error:503",
+        }),
+      );
+    });
+  });
+
+  it.each([
+    ["RATE_LIMITED", "self"],
+    ["PROVIDER_RATE_LIMITED", "provider"],
+  ])(
+    "Shop Now > 429 mint with code %s > fingerprint splits into :rate_limited:%s (#1236 follow-up)",
+    async (code, origin) => {
+      couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+        async ({
+          onFallback,
+        }: {
+          onFallback?: (
+            reason: string,
+            detail?: { status?: number; code?: string },
+          ) => void;
+        }) => {
+          // Both layers return 429 on /involve/create-affiliate: our own
+          // RateLimitGuard (RATE_LIMITED) vs Involve's provider cap
+          // (PROVIDER_RATE_LIMITED). The code is what tells them apart.
+          onFallback?.("rate_limited", { status: 429, code });
+          return null;
+        },
+      );
+      merchantResourceState.data = {
+        _id: `merchant-analytics-429-${origin}`,
+        merchant_id: 7339,
+        offer_name: "Rate Limited Merchant",
+        offer_id: 339,
+        tracking_link: "https://merchant.example/general-tracked",
+      };
+      merchantResourceState.source = "backend";
+      vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+      renderScreen();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: "Shop now at Rate Limited Merchant",
+        }),
+      );
+
+      await waitFor(() => {
+        expect(captureHandledException).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: `affiliate_mint_fallback:rate_limited:${origin}`,
+          }),
+          expect.objectContaining({
+            merchantId: 7339,
+            offerId: 339,
+            status: 429,
+            code,
+            $exception_fingerprint: `affiliate_mint_fallback:rate_limited:${origin}`,
+          }),
+        );
+      });
+    },
+  );
+
+  // #1243: the guard now reports WHICH bucket rejected + the retry window. The
+  // screen forwards both as error-tracking context so the next self-inflicted
+  // 429 is decidable per occurrence (per-member `principal` cap vs shared
+  // `client-fallback` defect) without fragmenting the `:self` fingerprint.
+  it("Shop Now > 429 mint carrying bucket + retry-after > forwards them as context on the :self issue", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (
+          reason: string,
+          detail?: {
+            status?: number;
+            code?: string;
+            bucket?: string;
+            retryAfterSeconds?: number;
+          },
+        ) => void;
+      }) => {
+        onFallback?.("rate_limited", {
+          status: 429,
+          code: "RATE_LIMITED",
+          bucket: "client-fallback:edge-unverified",
+          retryAfterSeconds: 42,
+        });
+        return null;
+      },
+    );
+    merchantResourceState.data = {
+      _id: "merchant-analytics-429-bucket",
+      merchant_id: 7339,
+      offer_name: "Rate Limited Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Shop now at Rate Limited Merchant",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(captureHandledException).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "affiliate_mint_fallback:rate_limited:self",
+        }),
+        expect.objectContaining({
+          status: 429,
+          code: "RATE_LIMITED",
+          rate_limit_bucket: "client-fallback:edge-unverified",
+          retry_after_seconds: 42,
+          $exception_fingerprint: "affiliate_mint_fallback:rate_limited:self",
+        }),
+      );
+    });
+  });
+
+  // #1243: a 429 can also arrive with NO usable code — from an edge/WAF or
+  // proxy that answers before the API, whose non-JSON body yields no `code`.
+  // Left bare, that event is byte-identical to what every pre-#1244 build
+  // emitted, so a genuinely new "our 429 isn't even reaching Nest" incident
+  // reopens a resolved issue and reads as a stale build. Naming it `:unknown`
+  // keeps every 429 in a self-describing bucket. Deliberately scoped to
+  // rate_limited so no other reason's existing fingerprint is re-grouped.
+  it("Shop Now > 429 mint with no recognizable code > fingerprint is :rate_limited:unknown, never bare (#1243)", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (
+          reason: string,
+          detail?: { status?: number; code?: string },
+        ) => void;
+      }) => {
+        onFallback?.("rate_limited", { status: 429 });
+        return null;
+      },
+    );
+    merchantResourceState.data = {
+      _id: "merchant-analytics-429-unknown",
+      merchant_id: 7339,
+      offer_name: "Rate Limited Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "Shop now at Rate Limited Merchant",
+      }),
+    );
+
+    await waitFor(() => {
+      expect(captureHandledException).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "affiliate_mint_fallback:rate_limited:unknown",
+        }),
+        expect.objectContaining({
+          status: 429,
+          $exception_fingerprint:
+            "affiliate_mint_fallback:rate_limited:unknown",
+        }),
+      );
+    });
+  });
+
+  // #1251: the client caps the mint at DEFAULT_MINT_TIMEOUT_MS (2500ms) but the
+  // API's own budget is PROVIDER_TIMEOUT_MS 10s + a 15s reservation wait, so a
+  // first-time mint routinely outlives the client. The abandoned mint still
+  // completes and persists server-side (createAffiliateForUser checks the
+  // destination cache BEFORE any provider call, and coalesces in-flight mints),
+  // so a retry is a cache read that costs no /deeplink/generate unique against
+  // the 1,000/30-day cap. Without a retry the member sees a permanent-looking
+  // wall for a transient, already-resolved condition — reported as #1215.
+  it("Shop Now > transient mint timeout > offers Try again, and the retry opens the now-cached link (#1251)", async () => {
+    couponRedirectMocks.mintUserTrackingLink
+      .mockImplementationOnce(
+        async ({
+          onFallback,
+        }: {
+          onFallback?: (reason: string, detail?: unknown) => void;
+        }) => {
+          onFallback?.("timeout");
+          return null;
+        },
+      )
+      .mockImplementationOnce(async () => "https://track.example/cached-mint");
+    merchantResourceState.data = {
+      _id: "merchant-timeout-retry",
+      merchant_id: 7339,
+      offer_name: "Slow Mint Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    const openURL = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Slow Mint Merchant" }),
+    );
+
+    const retry = await screen.findByRole("button", { name: "Try again" });
+    expect(openURL).not.toHaveBeenCalled();
+
+    fireEvent.click(retry);
+
+    await waitFor(() => {
+      expect(openURL).toHaveBeenCalledWith("https://track.example/cached-mint");
+    });
+    expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(2);
+  });
+
+  // The retry is offered only where retrying can actually help. A deterministic
+  // failure (the API answered with a link we refuse to open) would fail
+  // identically forever, so offering "Try again" there is a lie that costs the
+  // member taps and buries the honest continue path.
+  it("Shop Now > deterministic mint failure > does NOT offer Try again (#1251)", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (reason: string, detail?: unknown) => void;
+      }) => {
+        onFallback?.("invalid_url");
+        return null;
+      },
+    );
+    merchantResourceState.data = {
+      _id: "merchant-invalid-url",
+      merchant_id: 7339,
+      offer_name: "Bad Link Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Bad Link Merchant" }),
+    );
+
+    await screen.findByText("Cashback tracking unavailable");
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 });

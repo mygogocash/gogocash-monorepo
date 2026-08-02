@@ -9,6 +9,7 @@ import { InvolveController } from './involve.controller';
 import { InvolveService } from './involve.service';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { InvolvePostbackTokenGuard } from './involve-postback-token.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
 describe('GET /involve/postback (integration)', () => {
   let app: INestApplication;
@@ -27,7 +28,7 @@ describe('GET /involve/postback (integration)', () => {
   const conversionIngestService = {
     upsertFromPostback: jest.fn().mockResolvedValue('skipped'),
   };
-  const analytics = { capture: jest.fn() };
+  const analytics = { capture: jest.fn().mockResolvedValue(undefined) };
   const allow = { canActivate: () => true };
 
   beforeEach(async () => {
@@ -46,6 +47,8 @@ describe('GET /involve/postback (integration)', () => {
       .overrideGuard(FirebaseAuthGuard)
       .useValue(allow)
       .overrideGuard(ApiKeyGuard)
+      .useValue(allow)
+      .overrideGuard(TermsAcceptanceGuard)
       .useValue(allow)
       .compile();
 
@@ -68,7 +71,9 @@ describe('GET /involve/postback (integration)', () => {
     );
 
     expect(res.status).toBe(401);
-    expect(res.body.message).toMatch(/not configured/i);
+    // Client must get generic, leak-free copy (the real cause is logged server-side).
+    expect(res.body.message).toMatch(/temporarily unavailable/i);
+    expect(res.body.message).not.toMatch(/postback secret|not configured/i);
     expect(conversionIngestService.upsertFromPostback).not.toHaveBeenCalled();
   });
 

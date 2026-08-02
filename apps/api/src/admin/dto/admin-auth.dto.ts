@@ -1,11 +1,18 @@
 import { ApiProperty } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsBoolean,
   IsEmail,
   IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUrl,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 
 /** Minimum admin password length. */
@@ -69,6 +76,63 @@ export class AdminForgotPasswordDto {
   @IsEmail()
   @IsNotEmpty()
   email: string;
+}
+
+/** One closed-beta tester row for GH #1157 batch send. */
+export class ClosedBetaInviteRecipientDto {
+  @ApiProperty()
+  @IsEmail()
+  @IsNotEmpty()
+  email: string;
+
+  @ApiProperty({ required: false, enum: ['en', 'th'] })
+  @IsOptional()
+  @IsIn(['en', 'th'])
+  locale?: 'en' | 'th';
+
+  @ApiProperty({
+    required: false,
+    description:
+      'Optional User ID chip override. When omitted we look up User by email.',
+  })
+  @IsOptional()
+  @IsString()
+  userId?: string;
+}
+
+/**
+ * Superadmin batch send for the Google Play closed-testing invite email.
+ * Template lives in EmailService.sendBetaInvite; this is the operator seam.
+ */
+export class ClosedBetaInviteDto {
+  @ApiProperty({
+    description: 'Google Play closed-testing opt-in / join URL (https)',
+    example: 'https://play.google.com/apps/testing/co.gogocash.app',
+  })
+  @IsUrl({ protocols: ['https'], require_protocol: true })
+  @IsNotEmpty()
+  url: string;
+
+  @ApiProperty({ example: '0.3.1' })
+  @IsString()
+  @IsNotEmpty()
+  appVersion: string;
+
+  @ApiProperty({ type: [ClosedBetaInviteRecipientDto] })
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(50)
+  @ValidateNested({ each: true })
+  @Type(() => ClosedBetaInviteRecipientDto)
+  recipients: ClosedBetaInviteRecipientDto[];
+
+  @ApiProperty({
+    required: false,
+    description: 'Resolve chips only — do not call Resend',
+  })
+  @IsOptional()
+  @IsBoolean()
+  dryRun?: boolean;
 }
 
 export class AdminResetPasswordDto {

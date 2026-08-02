@@ -5,6 +5,7 @@ import { formatDate, formatDateTime } from "@/lib/dateFormat";
 import StackedDateTime from "@/components/common/StackedDateTime";
 import { planCycle, CYCLE_LABEL, CYCLE_BADGE } from "@/lib/subscriptionCycle";
 import { tierFromScore, CREDIT_TIER_BADGE } from "@/lib/creditTier";
+import { isCreditScoreEnabled, isGoGoPassEnabled } from "@/config/featureFlags";
 import type { UserMembership } from "@/types/adminModules";
 import type { GridColDef } from "@mui/x-data-grid";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -41,10 +42,9 @@ import {
   deleteWithdrawUserData,
   updateWithdrawUserProfile,
 } from "@/lib/api/withdrawUserContactApi";
-import WithdrawUserContactEditor, {
-  withdrawUserContactsReady,
-} from "@/components/withdraw/WithdrawUserContactEditor";
+import WithdrawUserContactEditor from "@/components/withdraw/WithdrawUserContactEditor";
 import {
+  buildWithdrawUserContactSavePlan,
   createContactRow,
   ensureUserContactRows,
   emptyWithdrawUserEditDraft,
@@ -57,7 +57,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { WithdrawRequestForm } from "./WithdrawTable";
+import type { WithdrawRequestForm } from "./types";
 import { DataWithdrawsList } from "@/types/api";
 import CopyButton from "@/components/ui/CopyButton";
 import SecondaryButton from "@/components/ui/button/SecondaryButton";
@@ -78,12 +78,7 @@ const WithdrawDetailDataGrid = dynamic(
 );
 
 type DetailTab =
-  | "user"
-  | "subscription"
-  | "conversion"
-  | "withdraw"
-  | "login"
-  | "deleteData";
+  "user" | "subscription" | "conversion" | "withdraw" | "login" | "deleteData";
 
 const DELETE_USER_DATA_CONFIRM_PHRASE = "DELETE";
 
@@ -141,8 +136,6 @@ type UserEditSnapshot = {
   fullName: string;
   gender: string;
   birthdate: string;
-  wallet: string;
-  gogopassActive: boolean;
 };
 
 const buildUserEditSnapshot = (
@@ -157,8 +150,6 @@ const buildUserEditSnapshot = (
   fullName: draft.fullName,
   gender: draft.gender,
   birthdate: draft.birthdate,
-  wallet: draft.wallet,
-  gogopassActive: draft.gogopassActive,
 });
 
 /** One-time migration for drafts persisted before contact rows gained clientId. */
@@ -194,8 +185,19 @@ const WithdrawDetail = () => {
   // Allow deep-linking to a tab via ?tab= (e.g. from the membership /
   // subscription admin "View" buttons → Benefits & Scoring).
   const tabParam = searchParams.get("tab");
+  // Pre-launch gating: the "Benefits & Scoring" tab hosts BOTH the credit-score
+  // and GoGoPass surfaces, so it stays visible while EITHER flag is on and is
+  // dropped only when BOTH are hidden. Deriving visibleTabs here (not just at
+  // the tab bar) also feeds the activeTab initializer below, so a
+  // ?tab=subscription deep-link can never strand activeTab on a removed tab.
+  const subscriptionTabEnabled = isCreditScoreEnabled() || isGoGoPassEnabled();
+  const visibleTabs = subscriptionTabEnabled
+    ? TABS
+    : TABS.filter((t) => t.id !== "subscription");
   const [activeTab, setActiveTab] = useState<DetailTab>(
-    TABS.some((t) => t.id === tabParam) ? (tabParam as DetailTab) : "user",
+    visibleTabs.some((t) => t.id === tabParam)
+      ? (tabParam as DetailTab)
+      : "user",
   );
   const [openModal, setOpenModal] = useState<DataWithdrawsList | boolean>(
     false,
@@ -286,10 +288,44 @@ const WithdrawDetail = () => {
   });
 
   const myCashbackUser = useMemo(() => {
-    if (!Array.isArray(myCashbackRows) || myCashbackRows.length === 0)
-      return null;
-    return myCashbackRows[0] as MyCashbackResponse;
+    // API/mock contract is an array; tolerate a single object from older builds.
+    if (!myCashbackRows) return null;
+    if (Array.isArray(myCashbackRows)) {
+      return (myCashbackRows[0] as MyCashbackResponse | undefined) ?? null;
+    }
+    return myCashbackRows as MyCashbackResponse;
   }, [myCashbackRows]);
+
+  /**
+   * MyCashback-only accounts (opened from the MyCashback users tab) have NO row in
+   * the GoGoCash `users` collection, so `withdrawDetail.user` comes back empty and
+   * the General information summary rendered "—" for everything, as if the Atlas
+   * read had failed.
+   *
+   * Buyer ID, Publisher ID and both timestamps DO exist on the MyCashback document
+   * (same field names), so fall back to it. Credit score / tier / membership /
+   * subscription are GoGoCash-only concepts — credit score is COMPUTED from the
+   * users collection plus conversions and config, and the MyCashback schema has no
+   * score, tier, membership or subscription field — so they are labelled
+   * not-applicable rather than shown as missing data.
+   */
+  const isMyCashbackContext = searchParams.get("from") === "mycashback";
+
+  const myCashbackSummaryFallback = useMemo(() => {
+    // Mongo `.lean()` timestamps arrive as Date on this payload; fmtIso takes a
+    // string, so normalise rather than widening the formatter.
+    const asIso = (value: string | Date | undefined): string | undefined => {
+      if (!value) return undefined;
+      return value instanceof Date ? value.toISOString() : value;
+    };
+    const publisherId = myCashbackUser?.publisherId;
+    return {
+      buyerId: myCashbackUser?.buyerId?.trim() || null,
+      createdAt: asIso(myCashbackUser?.createdAt),
+      publisherId: typeof publisherId === "string" ? publisherId.trim() : null,
+      updatedAt: asIso(myCashbackUser?.updatedAt),
+    };
+  }, [myCashbackUser]);
 
   const column = useMemo<GridColDef[]>(
     () => [
@@ -637,8 +673,6 @@ const WithdrawDetail = () => {
       fullName: u.fullName ?? "",
       gender: u.gender ?? "",
       birthdate: birthIso,
-      wallet: u.wallet ?? "",
-      gogopassActive: u.gogopassActive === true,
     };
     setUserDraft(loadedDraft);
     setUserEditSnapshot(buildUserEditSnapshot(loadedDraft));
@@ -663,63 +697,56 @@ const WithdrawDetail = () => {
     setUserSaveError(null);
   };
 
+  const userContactSavePlan = buildWithdrawUserContactSavePlan(
+    userDraft,
+    editInitialEmails,
+    editInitialMobiles,
+  );
+  const currentUserEditSnapshot = buildUserEditSnapshot(userDraft);
+  const saveableUserEditSnapshot = userEditSnapshot
+    ? {
+        ...currentUserEditSnapshot,
+        emails: userContactSavePlan.emails ?? userEditSnapshot.emails,
+        mobiles: userContactSavePlan.mobiles ?? userEditSnapshot.mobiles,
+      }
+    : currentUserEditSnapshot;
+  const userEditDirty = userEditSnapshot
+    ? isDirty(saveableUserEditSnapshot, userEditSnapshot)
+    : false;
+  const deferredContactLabel = userContactSavePlan.deferredChannels
+    .map((channel) => (channel === "mobile" ? "phone" : channel))
+    .join(" and ");
+
   const saveUserEdit = async () => {
     if (!withdrawUserId) return;
     setUserSaveError(null);
-    const emailRows = ensureUserContactRows(userDraft.emailRows);
-    const mobileRows = ensureUserContactRows(userDraft.mobileRows);
-    if (
-      !withdrawUserContactsReady(
-        userDraft,
-        editInitialEmails,
-        editInitialMobiles,
-      )
-    ) {
-      setUserSaveError(
-        "Send OTP and verify every new email and phone number before saving.",
-      );
-      return;
-    }
     setSavingUser(true);
     try {
-      const emailsPayload = emailRows
-        .map((r) => r.value.trim())
-        .filter(Boolean);
-      const mobilesPayload = mobileRows
-        .map((r) => r.value.trim())
-        .filter(Boolean);
       await updateWithdrawUserProfile({
         userId: withdrawUserId,
-        emails: emailsPayload,
-        mobiles: mobilesPayload,
+        ...(userContactSavePlan.emails !== undefined
+          ? { emails: userContactSavePlan.emails }
+          : {}),
+        ...(userContactSavePlan.mobiles !== undefined
+          ? { mobiles: userContactSavePlan.mobiles }
+          : {}),
         fullName: userDraft.fullName,
         gender: userDraft.gender,
         birthdate: userDraft.birthdate,
-        wallet: userDraft.wallet,
-        gogopassActive: userDraft.gogopassActive,
       });
       await fetchWithdrawDetail();
       setEditingUser(false);
-      toast.success("Changes saved.");
+      toast.success(
+        deferredContactLabel
+          ? `Changes saved. Unverified ${deferredContactLabel} changes were not saved.`
+          : "Changes saved.",
+      );
     } catch (e: unknown) {
       setUserSaveError(getApiErrorMessage(e, "Failed to save changes"));
     } finally {
       setSavingUser(false);
     }
   };
-
-  const userContactsReadyForSave = withdrawUserContactsReady(
-    userDraft,
-    editInitialEmails,
-    editInitialMobiles,
-  );
-
-  // Unsaved-changes guard: enabled only once a saveable field differs from the
-  // snapshot captured when the edit session opened. Falls back to not-dirty
-  // when no snapshot exists yet (edit form not opened).
-  const userEditDirty = userEditSnapshot
-    ? isDirty(buildUserEditSnapshot(userDraft), userEditSnapshot)
-    : false;
 
   const isUserDataDeleted =
     withdrawDetail?.user?.fullName === "User data deleted";
@@ -756,7 +783,7 @@ const WithdrawDetail = () => {
             className="-mb-px flex flex-wrap gap-1 overflow-x-auto sm:gap-2"
             aria-label="Tabs"
           >
-            {TABS.map((tab) => {
+            {visibleTabs.map((tab) => {
               const isActive = activeTab === tab.id;
               const danger = tab.id === "deleteData";
               return (
@@ -811,10 +838,7 @@ const WithdrawDetail = () => {
                         type="button"
                         onClick={() => void saveUserEdit()}
                         disabled={
-                          savingUser ||
-                          !withdrawUserId ||
-                          !userContactsReadyForSave ||
-                          !userEditDirty
+                          savingUser || !withdrawUserId || !userEditDirty
                         }
                         className="border-brand-600 bg-brand-600 hover:bg-brand-700 dark:border-brand-500 dark:bg-brand-600 dark:hover:bg-brand-500 rounded-lg border px-3 py-1.5 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
                       >
@@ -827,6 +851,13 @@ const WithdrawDetail = () => {
                 {userSaveError && (
                   <p className="mb-3 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
                     {userSaveError}
+                  </p>
+                )}
+                {editingUser && deferredContactLabel && (
+                  <p className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-200">
+                    Unverified {deferredContactLabel} changes will not be saved.
+                    You can still save other profile fields and verified contact
+                    changes.
                   </p>
                 )}
 
@@ -1011,37 +1042,6 @@ const WithdrawDetail = () => {
                         className="h-11"
                       />
                     </div>
-                    <div>
-                      <Label htmlFor="wd-user-wallet">Wallet</Label>
-                      <Input
-                        id="wd-user-wallet"
-                        value={userDraft.wallet}
-                        onChange={(e) =>
-                          setUserDraft((d) => ({
-                            ...d,
-                            wallet: e.target.value,
-                          }))
-                        }
-                        className="h-11 font-mono text-sm"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="wd-user-gogopass">GoGoPass status</Label>
-                      <select
-                        id="wd-user-gogopass"
-                        value={userDraft.gogopassActive ? "active" : "inactive"}
-                        onChange={(e) =>
-                          setUserDraft((d) => ({
-                            ...d,
-                            gogopassActive: e.target.value === "active",
-                          }))
-                        }
-                        className="focus:border-brand-500 focus:ring-brand-500/20 dark:focus:border-brand-400 dark:focus:ring-brand-400/25 h-11 w-full rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-900 focus:ring-2 focus:outline-none dark:border-gray-600 dark:bg-gray-900 dark:text-white"
-                      >
-                        <option value="active">Active</option>
-                        <option value="inactive">Not Active</option>
-                      </select>
-                    </div>
                   </div>
                 )}
               </div>
@@ -1053,9 +1053,21 @@ const WithdrawDetail = () => {
                     if (!wu) return null;
                     const fmtIso = (s?: string) =>
                       s ? formatDateTime(s, { fallback: s }) : "—";
-                    const fullName = [wu.firstName, wu.lastName]
-                      .filter(Boolean)
-                      .join(" ");
+                    const fullName =
+                      wu.fullName?.trim() ||
+                      [wu.firstName, wu.lastName].filter(Boolean).join(" ");
+                    // Fall back to the MyCashback document for identifiers the
+                    // GoGoCash user record does not carry (see
+                    // myCashbackSummaryFallback).
+                    const summaryBuyerId =
+                      wu.buyerId ?? myCashbackSummaryFallback.buyerId;
+                    const summaryPublisherId =
+                      wu.publisherId ?? myCashbackSummaryFallback.publisherId;
+                    // GoGoCash-only standing metrics do not exist for a
+                    // MyCashback-only account — say so instead of "—".
+                    const standingNotApplicable = isMyCashbackContext
+                      ? "Not applicable (MyCashback account)"
+                      : "—";
                     return (
                       <div>
                         <h3 className="mb-3 text-sm font-semibold tracking-wider text-gray-500 uppercase dark:text-gray-400">
@@ -1084,7 +1096,7 @@ const WithdrawDetail = () => {
                               {fullName ? (
                                 <CopyButton
                                   value={fullName}
-                                  title="Copy first and last name"
+                                  title="Copy full name"
                                 />
                               ) : null}
                             </p>
@@ -1121,61 +1133,89 @@ const WithdrawDetail = () => {
                             </p>
                           </div>
 
-                          <hr className="my-4 border-gray-200 dark:border-gray-700" />
+                          {/* Part 2 — Standing (pre-launch gated). The whole
+                           * section is dropped when BOTH flags are off so no
+                           * empty grid / doubled divider is left behind; each
+                           * row is additionally gated by its own flag so a
+                           * single-flag rollout shows only the live rows. */}
+                          {subscriptionTabEnabled && (
+                            <>
+                              <hr className="my-4 border-gray-200 dark:border-gray-700" />
 
-                          {/* Part 2 — Standing */}
-                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                            <p className="text-sm text-gray-800 dark:text-gray-200">
-                              <span className="font-medium">Credit Score:</span>{" "}
-                              {wu.creditScore != null ? wu.creditScore : "—"}
-                            </p>
-                            <p className="flex items-center gap-1 text-sm text-gray-800 dark:text-gray-200">
-                              <span className="font-medium">Membership:</span>{" "}
-                              {userMembership ? (
-                                <span
-                                  className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${
-                                    userMembership.tierName === "GoGoPass Plus"
-                                      ? "bg-pink-100 text-pink-800 dark:bg-pink-900 dark:text-pink-200"
-                                      : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
-                                  }`}
-                                >
-                                  {userMembership.tierName}
-                                </span>
-                              ) : (
-                                "—"
-                              )}
-                            </p>
-                            <p className="flex items-center gap-1 text-sm text-gray-800 dark:text-gray-200">
-                              <span className="font-medium">Credit Tier:</span>{" "}
-                              {wu.creditScore != null ? (
-                                <span
-                                  className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold capitalize ${CREDIT_TIER_BADGE[tierFromScore(wu.creditScore)]}`}
-                                >
-                                  {tierFromScore(wu.creditScore)}
-                                </span>
-                              ) : (
-                                "—"
-                              )}
-                            </p>
-                            <p className="flex items-center gap-1 text-sm text-gray-800 dark:text-gray-200">
-                              <span className="font-medium">Subscription:</span>{" "}
-                              {withdrawDetail?.user?.subscriptionPlan ? (
-                                <span
-                                  className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${CYCLE_BADGE[planCycle(withdrawDetail.user.subscriptionPlan)]}`}
-                                >
-                                  {
-                                    CYCLE_LABEL[
-                                      planCycle(
-                                        withdrawDetail.user.subscriptionPlan,
-                                      )
-                                    ]
-                                  }
-                                </span>
-                              ) : (
-                                "—"
-                              )}
-                            </p>
-                          </div>
+                              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                                {isCreditScoreEnabled() && (
+                                  <p className="text-sm text-gray-800 dark:text-gray-200">
+                                    <span className="font-medium">
+                                      Credit Score:
+                                    </span>{" "}
+                                    {wu.creditScore != null
+                                      ? wu.creditScore
+                                      : standingNotApplicable}
+                                  </p>
+                                )}
+                                {isGoGoPassEnabled() && (
+                                  <p className="flex items-center gap-1 text-sm text-gray-800 dark:text-gray-200">
+                                    <span className="font-medium">
+                                      Membership:
+                                    </span>{" "}
+                                    {userMembership ? (
+                                      <span
+                                        className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${
+                                          userMembership.tierName ===
+                                          "GoGoPass Plus"
+                                            ? "bg-pink-100 text-pink-800 dark:bg-pink-900 dark:text-pink-200"
+                                            : "bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300"
+                                        }`}
+                                      >
+                                        {userMembership.tierName}
+                                      </span>
+                                    ) : (
+                                      standingNotApplicable
+                                    )}
+                                  </p>
+                                )}
+                                {isCreditScoreEnabled() && (
+                                  <p className="flex items-center gap-1 text-sm text-gray-800 dark:text-gray-200">
+                                    <span className="font-medium">
+                                      Credit Tier:
+                                    </span>{" "}
+                                    {wu.creditScore != null ? (
+                                      <span
+                                        className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold capitalize ${CREDIT_TIER_BADGE[tierFromScore(wu.creditScore)]}`}
+                                      >
+                                        {tierFromScore(wu.creditScore)}
+                                      </span>
+                                    ) : (
+                                      standingNotApplicable
+                                    )}
+                                  </p>
+                                )}
+                                {isGoGoPassEnabled() && (
+                                  <p className="flex items-center gap-1 text-sm text-gray-800 dark:text-gray-200">
+                                    <span className="font-medium">
+                                      Subscription:
+                                    </span>{" "}
+                                    {withdrawDetail?.user?.subscriptionPlan ? (
+                                      <span
+                                        className={`inline-flex rounded-full px-2 py-1 text-xs font-semibold ${CYCLE_BADGE[planCycle(withdrawDetail.user.subscriptionPlan)]}`}
+                                      >
+                                        {
+                                          CYCLE_LABEL[
+                                            planCycle(
+                                              withdrawDetail.user
+                                                .subscriptionPlan,
+                                            )
+                                          ]
+                                        }
+                                      </span>
+                                    ) : (
+                                      standingNotApplicable
+                                    )}
+                                  </p>
+                                )}
+                              </div>
+                            </>
+                          )}
 
                           <hr className="my-4 border-gray-200 dark:border-gray-700" />
 
@@ -1185,24 +1225,30 @@ const WithdrawDetail = () => {
                               <span className="font-medium">
                                 Account created:
                               </span>{" "}
-                              {fmtIso(wu.createdAt)}
+                              {fmtIso(
+                                wu.createdAt ??
+                                  myCashbackSummaryFallback.createdAt,
+                              )}
                             </p>
                             <p className="flex flex-wrap items-center gap-1 text-sm text-gray-800 dark:text-gray-200">
                               <span className="font-medium">Last updated:</span>{" "}
-                              {fmtIso(wu.updatedAt)}
+                              {fmtIso(
+                                wu.updatedAt ??
+                                  myCashbackSummaryFallback.updatedAt,
+                              )}
                             </p>
                             <p className="flex flex-wrap items-center gap-1 text-sm text-gray-800 dark:text-gray-200">
                               <span className="font-medium">Buyer ID:</span>{" "}
-                              {wu.buyerId ?? "—"}
-                              {wu.buyerId ? (
-                                <CopyButton value={wu.buyerId} />
+                              {summaryBuyerId ?? "—"}
+                              {summaryBuyerId ? (
+                                <CopyButton value={summaryBuyerId} />
                               ) : null}
                             </p>
                             <p className="flex flex-wrap items-center gap-1 text-sm text-gray-800 dark:text-gray-200">
                               <span className="font-medium">Publisher ID:</span>{" "}
-                              {wu.publisherId ?? "—"}
-                              {wu.publisherId ? (
-                                <CopyButton value={wu.publisherId} />
+                              {summaryPublisherId ?? "—"}
+                              {summaryPublisherId ? (
+                                <CopyButton value={summaryPublisherId} />
                               ) : null}
                             </p>
                           </div>
@@ -1221,7 +1267,7 @@ const WithdrawDetail = () => {
             </div>
           )}
 
-          {activeTab === "subscription" && (
+          {activeTab === "subscription" && subscriptionTabEnabled && (
             <UserActiveBenefits
               withdrawUserId={withdrawUserId}
               username={withdrawDetail?.user?.username ?? ""}
@@ -1302,7 +1348,9 @@ const WithdrawDetail = () => {
                     MyCashback Wallet
                   </div>
                   <p className="mt-1 text-base font-semibold text-blue-800 dark:text-blue-300">
-                    {MCBDetail?.availableTHB?.toFixed(2) ?? "0"} THB
+                    {MCBDetail?.myCashbackAccountUnlinked
+                      ? "Unclaimed"
+                      : `${MCBDetail?.availableTHB?.toFixed(2) ?? "0"} THB`}
                   </p>
                 </button>
               </div>
@@ -1599,23 +1647,23 @@ const WithdrawDetail = () => {
                 <h2 className="mb-3 text-lg font-semibold text-gray-900 dark:text-white">
                   Withdrawal Methods
                 </h2>
-                {withdrawDetail?.withdrawList &&
-                withdrawDetail.withdrawList.length > 0 ? (
+                {withdrawDetail?.withdrawMethods &&
+                withdrawDetail.withdrawMethods.length > 0 ? (
                   <div className="rounded-lg border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900/50">
-                    {withdrawDetail.withdrawList.map((bank, idx) => (
+                    {withdrawDetail.withdrawMethods.map((bank, idx) => (
                       <div
                         key={bank._id}
                         className="border-b border-gray-100 p-4 last:border-b-0 dark:border-gray-800"
                       >
                         <div className="mb-2 flex items-center justify-between gap-2">
-                          {withdrawDetail.withdrawList.length > 1 ? (
+                          {(withdrawDetail.withdrawMethods?.length ?? 0) > 1 ? (
                             <p className="text-xs font-medium text-gray-500 dark:text-gray-400">
                               Account {idx + 1}
                             </p>
                           ) : (
                             <span />
                           )}
-                          {idx === 0 && (
+                          {bank.is_default && (
                             <span
                               title="Default withdrawal method"
                               className="bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-400 inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium"
@@ -1651,9 +1699,15 @@ const WithdrawDetail = () => {
                             <span className="min-w-[120px] font-medium">
                               Account Number:
                             </span>{" "}
-                            {bank.account_number || "N/A"}
+                            {bank.account_no == null || bank.account_no === ""
+                              ? "N/A"
+                              : String(bank.account_no)}
                             <CopyButton
-                              value={bank.account_number?.trim() || "N/A"}
+                              value={
+                                bank.account_no == null
+                                  ? "N/A"
+                                  : String(bank.account_no).trim() || "N/A"
+                              }
                             />
                           </p>
                           <p className="flex flex-wrap items-center gap-1 text-sm text-gray-800 dark:text-gray-200">
@@ -1830,12 +1884,28 @@ const WithdrawDetail = () => {
         <h2 className="mb-2 text-lg font-semibold text-gray-900 dark:text-white">
           MCB Detail
         </h2>
-        <p className="text-sm text-gray-700 dark:text-gray-300">
-          Total {MCBDetail?.totalMyCashbackTHB?.toFixed(2) ?? "0"} THB
-        </p>
-        <p className="text-sm text-gray-700 dark:text-gray-300">
-          Available {MCBDetail?.availableTHB?.toFixed(2) ?? "0"} THB
-        </p>
+        {/*
+          #810 — an account no user is linked to has no withdrawable balance,
+          because nobody is authorised to withdraw it. Say "unclaimed" rather
+          than print the account's own balance: this figure is what an operator
+          reads before adjudicating contested ownership and releasing a payout.
+        */}
+        {MCBDetail?.myCashbackAccountUnlinked ? (
+          <p className="text-sm text-gray-700 dark:text-gray-300">
+            This MyCashback account is not linked to any GoGoCash user, so it
+            has no withdrawable balance. Link it to a user before releasing a
+            payout.
+          </p>
+        ) : (
+          <>
+            <p className="text-sm text-gray-700 dark:text-gray-300">
+              Total {MCBDetail?.totalMyCashbackTHB?.toFixed(2) ?? "0"} THB
+            </p>
+            <p className="text-sm text-gray-700 dark:text-gray-300">
+              Available {MCBDetail?.availableTHB?.toFixed(2) ?? "0"} THB
+            </p>
+          </>
+        )}
       </Modal>
     </>
   );

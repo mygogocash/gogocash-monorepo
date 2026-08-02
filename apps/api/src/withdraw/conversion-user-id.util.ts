@@ -17,6 +17,28 @@ export function parseUserIdFromAffSub1(
   return match ? match[1] : null;
 }
 
+/**
+ * Runtime copy of `GUEST_AFF_SUB_ID` from @gogocash/contracts. Duplicated on
+ * purpose: the API's SWC build cannot load that source-consumed package (same
+ * reason `CATEGORY_ICON_KEYS` lives twice). `guest-aff-sub.contract-parity.spec.ts`
+ * turns drift between the two into a red build.
+ */
+const GUEST_AFF_SUB = 'user_id:guest';
+
+/**
+ * True for the sentinel the app writes when a logged-out user clicks out
+ * (`appendUserAffSub`, #711 REQ-OPEN-3).
+ *
+ * Distinct from "aff_sub did not parse": both are unattributable, but a guest
+ * click is EXPECTED anonymous traffic, while an unparsable aff_sub means either
+ * a hand-pasted partner link or a malformed/forged claim. They get different
+ * quarantine reasons so ops isn't chasing brand config for ordinary logged-out
+ * volume, which is the higher-cardinality of the two.
+ */
+export function isGuestAffSub(affSub: string | null | undefined): boolean {
+  return typeof affSub === 'string' && affSub.trim() === GUEST_AFF_SUB;
+}
+
 function toUserObjectId(userId: string | Types.ObjectId): Types.ObjectId {
   return typeof userId === 'string' ? new Types.ObjectId(userId) : userId;
 }
@@ -69,4 +91,25 @@ export function resolveBackfillUserObjectId(
 ): Types.ObjectId | null {
   const parsed = parseUserIdFromAffSub1(affSub1);
   return parsed ? new Types.ObjectId(parsed) : null;
+}
+
+/**
+ * Shared by the legacy purchase writer and its reversal: resolves which user
+ * a money movement belongs to, from either the indexed `user_id` or the
+ * legacy `aff_sub1` encoding. Kept in one place so a future edit to the
+ * conflict rule cannot make the payout and its reversal resolve different
+ * users for the same conversion.
+ */
+export function resolveConversionUserId(conversion: {
+  user_id?: { toString(): string } | string;
+  aff_sub1?: string;
+}): string {
+  const direct = conversion.user_id?.toString().trim() ?? '';
+  const affiliate = parseUserIdFromAffSub1(conversion.aff_sub1) ?? '';
+  if (direct && affiliate && direct !== affiliate) {
+    throw new Error('Purchase conversion user identity conflicts');
+  }
+  const userId = direct || affiliate;
+  if (!userId) throw new Error('Purchase conversion user identity is missing');
+  return userId;
 }

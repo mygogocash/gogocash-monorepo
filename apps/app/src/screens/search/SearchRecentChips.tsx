@@ -48,13 +48,15 @@ export function SearchRecentChips({ items, onClear, onRemove, onSelect }: Search
         <View style={styles.recentRow}>
           {items.map((item, index) => (
             <View key={`${item}-${index}`} style={styles.recentChip}>
-              <ClockIcon color={colors.muted} size={14} strokeWidth={2} />
+              <View style={styles.recentChipLeading} accessibilityElementsHidden>
+                <ClockIcon color={colors.muted} size={14} strokeWidth={2} />
+              </View>
               <MotionPressable
                 accessibilityLabel={item}
                 accessibilityRole="button"
                 onPress={() => onSelect(item)}
                 pressScale={motion.scale.subtlePress}
-                style={{ flex: 1, minWidth: 0 }}
+                style={styles.recentChipSelect}
               >
                 <Text numberOfLines={1} style={styles.recentChipText}>
                   {item}

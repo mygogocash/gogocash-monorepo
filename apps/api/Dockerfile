@@ -6,28 +6,46 @@
 # whole workspace, then build only the gogocash-api workspace.
 
 # ── Stage 1: build ───────────────────────────────────────────────────────────
-FROM node:22-alpine AS build
+FROM node:26.5.1-alpine@sha256:233761595746769ebfdb6090f44fc7cdf818ae0ce62d2b37e0367723b9823e36 AS build
 WORKDIR /app
 
-# nest build (tsc) exceeds Node's default container heap
+# Build is `swc src -d dist` (native, ~100ms) since the TS 7 upgrade — the old
+# nest-build heap ceiling no longer applies, but keep headroom for npm ci.
 ENV NODE_OPTIONS="--max-old-space-size=4096"
+
+# Bootstrap the required npm before package.json is present; otherwise the
+# devEngines gate correctly rejects the older npm bundled in the base image.
+RUN npm install --global npm@12.0.1
 
 # Install deps from the root lockfile. .npmrc carries legacy-peer-deps=true
 # (NestJS v10/v11 peer mix), so npm ci resolves without a manual flag — but we
 # pass it explicitly too as a guard against an unread .npmrc. Ignore lifecycle
 # scripts because the root postinstall patches admin assets that are not copied
 # into this API-only image.
+# --include=dev: Railway/Cloud Run may inject NODE_ENV=production into the
+# build stage; without this, npm omits build tools (typescript/@swc/cli).
 COPY package.json package-lock.json .npmrc ./
 COPY apps/api/package.json ./apps/api/package.json
-RUN npm ci --legacy-peer-deps --ignore-scripts
+# Shared workspace packages (#19): npm ci must see every workspace dir that the
+# api declares (@gogocash/contracts, @gogocash/tsconfig) or it fails to link.
+# contracts is types-only for the api — nothing from packages/ is loaded at
+# runtime, so the runtime stage deliberately does not copy it.
+COPY packages ./packages
+RUN npm ci --legacy-peer-deps --ignore-scripts --include=dev
 
-# Copy the api source and build only its workspace (@nestjs/cli is a devDep,
-# already installed above).
+# Copy the api source and build only its workspace (@swc/cli + .swcrc drive the
+# build; type-checking is a separate native `tsc --noEmit` gate in CI).
 COPY apps/api ./apps/api
-RUN npm run build -w gogocash-api
+# The spec prune happens HERE, in the build stage, so the runtime stage can copy
+# an already-pruned tree. It cannot be done in the runtime stage — see the long
+# note above `COPY --from=build /app/apps/api/src` below. Runs AFTER the build so
+# `dist` is untouched: swc still compiles all 735 files, specs included, exactly
+# as before.
+RUN npm run build -w gogocash-api \
+ && find /app/apps/api/src -name '*.spec.ts' -delete
 
 # ── Stage 2: production runtime ──────────────────────────────────────────────
-FROM node:22-alpine
+FROM node:26.5.1-alpine@sha256:233761595746769ebfdb6090f44fc7cdf818ae0ce62d2b37e0367723b9823e36
 WORKDIR /app
 
 # Carry over the build stage's fully-resolved workspace node_modules (hoisted
@@ -39,14 +57,92 @@ COPY package.json ./
 COPY apps/api/package.json ./apps/api/package.json
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/apps/api/node_modules ./apps/api/node_modules
+# @react-email/render is hoisted to /app/node_modules and resolves `react` from
+# THERE — not from apps/api/node_modules. npm workspaces often nest react under
+# the api package only; without a root copy, boot dies with MODULE_NOT_FOUND
+# before /health can bind (seen after #1005 lockfile reshuffle).
+RUN if [ ! -e /app/node_modules/react ] && [ -e /app/apps/api/node_modules/react ]; then \
+      ln -s ../apps/api/node_modules/react /app/node_modules/react; \
+    fi \
+ && if [ ! -e /app/node_modules/react-dom ] && [ -e /app/apps/api/node_modules/react-dom ]; then \
+      ln -s ../apps/api/node_modules/react-dom /app/node_modules/react-dom; \
+    fi
+
+# npm links workspace dependencies from node_modules/@gogocash/* into packages/.
+# Analytics imports EVENT_ROUTING_POLICY at runtime, so the target directory must
+# exist in the production image or Nest fails before it can bind a port.
+COPY --from=build /app/packages ./packages
 
 # Compiled output and the runtime uploads target directory.
 COPY --from=build /app/apps/api/dist ./apps/api/dist
-COPY apps/api/uploads ./apps/api/uploads
+COPY --chown=node:node apps/api/uploads ./apps/api/uploads
+
+# Operational scripts (migrations, audits). The runtime image previously shipped
+# only `dist`, so a migration could not be run where the database actually is:
+# MONGO_URI points at `*.railway.internal`, which resolves ONLY inside Railway's
+# private network. Checking #620B's `uniq_user_id_telegram` for pre-existing
+# duplicates therefore had to be done by hand-pasting a node one-liner over
+# `railway ssh`, because `npm run migrate:telegram-id-index` did not exist in the
+# container. These are ~364K of text and change nothing about how the app boots
+# (CMD is still `node dist/main`); they just make the documented commands real
+# wherever the data is. The .ts entrypoints work because the build stage installs
+# with --include=dev, so @swc (via scripts/register-swc-runtime.cjs) and dotenv
+# are already present in the node_modules copied above.
+COPY apps/api/scripts ./apps/api/scripts
+
+# The scripts' own dependencies. Shipping `scripts` alone was not enough: 25 of
+# them import application modules by source path (`../src/offer/schemas/
+# offer.schema` and friends, 0 of them via the `src/*` tsconfig alias), so in an
+# image carrying only `dist` the very first import died with
+#   Error: Cannot find module '../src/offer/schemas/offer.schema'
+# `dist` holds the same modules under the same relative subpath, but under a
+# different directory name, so it cannot satisfy those specifiers — and pointing
+# the scripts at `../dist/...` instead would break them everywhere else, where
+# `dist` is absent or stale. Ship the TypeScript the require hook above is built
+# to execute. Specs are pruned: they are ~3MB of the 6.4MB, nothing runs them
+# here, and test files are the ones most likely to carry dummy credentials that
+# have no business in a runtime image.
+#
+# Copy from the BUILD STAGE, not the context, and never prune here.
+#
+# This was `COPY apps/api/src` + `RUN find ./apps/api/src -name '*.spec.ts'
+# -delete`. It worked locally and in CI and did nothing on Railway: staging and
+# production both shipped all 298 spec files. Railway's build->deploy pipeline
+# loses overlay WHITEOUT entries. A deletion in the final stage produces a layer
+# that is whiteouts-only — the prune layer measured 67 directory entries + 298
+# whiteouts + 0 regular files — and the deployed image received the directory
+# entries while every whiteout vanished. The tell was in the container: all 108
+# directories under src split into exactly 64 (containing specs) at the RUN's
+# timestamp and 44 (containing none) at context-unpack time, zero exceptions.
+# Only `find -name '*.spec.ts'` knows that partition, so the unlink really ran;
+# only its whiteouts were dropped.
+#
+# Do NOT re-express this as a runtime-stage deletion with a build-time assertion
+# guarding it. The assertion would pass: the files really are gone inside the
+# build sandbox. `COPY --from=build` sidesteps the whole class by making the
+# layer purely additive — an absent file needs no whiteout to hide it.
+#
+# Verification is post-deploy only, on STAGING (a promote's production build is a
+# pure cache replay of the staging one, down to an identical image digest):
+#   railway ssh --service gogocash-api --environment staging \
+#     'find /app/apps/api/src -name "*.spec.ts" | wc -l; du -sh /app/apps/api/src'
+#   expect: 0 and ~3.8M
+COPY --from=build /app/apps/api/src ./apps/api/src
+
+# The API only needs writable upload and E2E-receipt directories at runtime.
+# Keep application code and dependencies root-owned/read-only, then drop
+# privileges permanently. Other operator scripts that write evidence require an
+# explicit /tmp output path instead of modifying the shipped source tree.
+RUN mkdir -p /app/apps/api/.e2e \
+ && chown -R node:node /app/apps/api/uploads /app/apps/api/.e2e
+USER node
 
 # App binds process.env.PORT ?? 8080; Cloud Run injects PORT at runtime.
 EXPOSE 8080
 
-# Run the compiled entrypoint (equivalent to start:prod = `node dist/main`).
+# Run the compiled entrypoint (equivalent to start:prod).
+# Preload PostHog OTLP tracing bootstrap before Nest so HTTP auto-instrumentation
+# patches correctly. Fail-closed unless POSTHOG_TRACING_ENABLED=true.
 WORKDIR /app/apps/api
-CMD ["node", "dist/main"]
+USER node
+CMD ["node", "-r", "./dist/analytics/tracing.bootstrap.js", "dist/main"]

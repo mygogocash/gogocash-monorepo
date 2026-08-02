@@ -29,6 +29,54 @@ This contract covers only the GoGoTrack native detector and store privacy answer
 - No broad installed-app inventory upload.
 - No notification content, keyboard input, screenshots, or screen recording.
 
+## What Is Actually Transmitted And Retained (#973)
+
+Written from the code, not the other way round. Every claim below is enforced by a
+behavioural test rather than by asserting that this file contains a sentence — the
+earlier guardrail only checked the prose, which is how the contract and the code
+drifted apart.
+
+**Only enabled-merchant packages leave the device.** Both detection upload paths
+filter the foreground package against the enabled merchant catalogue before
+calling the API, so opening a banking, health or messaging app produces no
+request at all. The allowlist **fails closed**: while the catalogue is loading,
+or if its fetch failed (or the native SharedPreferences allowlist is empty),
+nothing is uploaded.
+
+- `apps/app/src/gototrack/detectionRunner.ts` — foreground JS runner filter
+- `apps/app/modules/gototrack-detector/android/.../GototrackMonitorService.kt` —
+  background native monitor filter (synced via `syncBackgroundPromptConfig`)
+- `apps/app/src/__tests__/gototrack-detection-runner.test.ts` — non-merchant
+  package ⇒ `api.detect` never called
+- `apps/app/src/__tests__/gototrack-nudge.render.test.tsx` — empty catalogue ⇒
+  nothing uploaded
+
+**An unmatched observation keeps no identifying fields.** When the server does not
+match a merchant it stores no `package_name`, no `url` and no
+`notification_text`. Nothing reads them on such a row: the collection's only
+reader is the activation-evidence lookup, which filters `matched: true`.
+
+- `apps/api/src/gototrack/gototrack.service.ts` — the write path
+- `apps/api/src/gototrack/gototrack.service.spec.ts` — unmatched ⇒ none of the
+  three persisted; matched ⇒ package name still persisted
+
+**Detection events expire after 90 days.** A Mongo TTL index deletes each row 90
+days after the observation it records: the tracking window the customer shop page
+discloses ("within 30 day") plus the confirm window ("within 30 day"), plus 30
+days of slack for a Missing Order dispute raised at the end of it.
+
+- `apps/api/src/gototrack/schemas/gototrack-detection-event.schema.ts`
+- `apps/api/src/gototrack/schemas/gototrack-detection-event.schema.spec.ts`
+
+**Detection data is not forwarded to analytics.** The only analytics event on this
+path, `gototrack_merchant_detected`, carries `merchant_id`, `detection_method` and
+`confidence` — never a package name, URL or notification text — and it is emitted
+only when a merchant matched. That is what makes the Data safety answer below
+("not shared for advertising or analytics") accurate rather than aspirational.
+
+**A merchant is live only when someone says so.** `enabled` defaults to `false`,
+so a merchant added without an explicit decision is not detected and not shown.
+
 ## Google Play Data Safety
 
 Google defines collection as user data transmitted off the device. GoGoTrack should therefore be declared from the data that the app actually transmits, not from local-only UsageStats reads.

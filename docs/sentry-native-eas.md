@@ -1,28 +1,17 @@
 # Sentry on EAS native builds
 
-`@sentry/react-native` is in dependencies. Native crash reporting requires:
+**Founder policy (2026-07-28): Sentry is not used for the v1 store launch.**
 
-1. `EXPO_PUBLIC_SENTRY_DSN` in EAS build env (see `eas.json` profiles + EAS secrets).
-2. Optional: `@sentry/react-native/expo` config plugin in `app.config.ts` after Sentry org/project are provisioned.
+- Keep `EXPO_PUBLIC_SENTRY_DSN` unset in EAS and Railway.
+- Keep `SENTRY_DISABLE_AUTO_UPLOAD=true` in every EAS profile.
+- Do not configure Sentry auth tokens or source-map upload credentials.
+- Production build preflight rejects a DSN or enabled upload.
 
-## Source maps (EAS Build)
+The dependency remains dormant because `initObservability()` only calls
+`Sentry.init()` when a non-empty DSN is present. Product analytics and handled
+error correlation continue through consent-gated PostHog; see
+`docs/posthog-native-verification.md`.
 
-When the Sentry Expo plugin is enabled, configure in `eas.json`:
-
-```json
-"production": {
-  "env": {
-    "SENTRY_AUTH_TOKEN": "set-via-eas-secret"
-  }
-}
-```
-
-See Sentry docs for `sentry.properties` and EAS build hooks.
-
-## Web
-
-Expo web export can use the same DSN via `EXPO_PUBLIC_SENTRY_DSN` in Railway `app-web` build args.
-
-## Related
-
-- [store-release-checklist.md](./store-release-checklist.md)
+Changing this policy requires a reviewed follow-up that updates runtime
+configuration, privacy declarations, payload-redaction tests, source-map
+handling, and installed-artifact acceptance together.

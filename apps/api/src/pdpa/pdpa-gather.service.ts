@@ -1,0 +1,324 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, Types } from 'mongoose';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { AffiliateMintReservation } from 'src/involve/schemas/affiliate-mint-reservation.schema';
+import { FavoriteOffer } from 'src/offer/schemas/favorite-offer.schema';
+import { MissionOrder } from 'src/offer/schemas/missing-order.schema';
+import { Point } from 'src/point/schemas/point.schema';
+import { SocialReward } from 'src/point/schemas/social-reward.schema';
+import { GototrackUserSettings } from 'src/gototrack/schemas/gototrack-user-settings.schema';
+import {
+  GototrackActivationEvent,
+  MANUAL_OFFER_ACTIVATION_SOURCE,
+} from 'src/gototrack/schemas/gototrack-activation-event.schema';
+import { User } from 'src/user/schemas/user.schema';
+import {
+  MyCashbackLinkableUser,
+  resolveLinkedMyCashbackIds,
+} from 'src/user/mycashback-link';
+import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
+import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
+
+/** Explicit allowlist — never dump the full User document (lock seq, etc.). */
+const PROFILE_EXPORT_FIELDS = [
+  'email',
+  'username',
+  'mobile',
+  'address',
+  'birthdate',
+  'gender',
+  'country',
+  'id_card',
+  'passport',
+  'legal_address',
+  'state',
+  'city',
+  'zip',
+  'email_mcb',
+  'avatar_url',
+  'id_firebase',
+  'id_twitter',
+  'id_telegram',
+  'id_line',
+  'id_crossmint',
+  'consent',
+  'wallet_frozen',
+  'wallet_frozen_at',
+  'credit_score',
+  'credit_tier',
+  'privilege',
+  'referral_code',
+  'referred_by',
+  'provider',
+  'email_verified',
+  'createdAt',
+  'updatedAt',
+] as const;
+
+/** Explicit reservation allowlist: never export hashes, lease fences, or tokens. */
+const AFFILIATE_MINT_RESERVATION_EXPORT_FIELDS = [
+  'source',
+  'offer_id',
+  'merchant_id',
+  'destination_url',
+  'status',
+  'tracked_deeplink',
+  'provider_started_at',
+  'provider_rejected_at',
+  'provider_status_code',
+  'provider_succeeded_at',
+  'committed_at',
+  'pre_mint_failed_at',
+  'created_at',
+  'updated_at',
+] as const;
+
+/** Manual activation allowlist: excludes provider-internal identity fields. */
+const MANUAL_ACTIVATION_EXPORT_FIELDS = [
+  'offer_id',
+  'merchant_id',
+  'source',
+  'deeplink',
+  'expires_at',
+  'createdAt',
+  'updatedAt',
+] as const;
+
+export type PdpaDataBundle = {
+  profile: Record<string, unknown>;
+  myCashbacks: Record<string, unknown>[];
+  withdrawMethods: Record<string, unknown>[];
+  withdrawals: Record<string, unknown>[];
+  favoriteOffers: Record<string, unknown>[];
+  missionOrders: Record<string, unknown>[];
+  points: Record<string, unknown>[];
+  socialRewards: Record<string, unknown>[];
+  deeplinks: Record<string, unknown>[];
+  affiliateMintReservations: Record<string, unknown>[];
+  manualOfferActivations: Record<string, unknown>[];
+  gototrackSettings: Record<string, unknown> | null;
+};
+
+@Injectable()
+export class PdpaGatherService {
+  constructor(
+    @InjectModel(User.name) private readonly userModel: Model<User>,
+    @InjectModel(UserMyCashback.name)
+    private readonly myCashbackModel: Model<UserMyCashback>,
+    @InjectModel(WithdrawMethod.name)
+    private readonly withdrawMethodModel: Model<WithdrawMethod>,
+    @InjectModel(Withdraw.name) private readonly withdrawModel: Model<Withdraw>,
+    @InjectModel(FavoriteOffer.name)
+    private readonly favoriteOfferModel: Model<FavoriteOffer>,
+    @InjectModel(MissionOrder.name)
+    private readonly missionOrderModel: Model<MissionOrder>,
+    @InjectModel(Point.name) private readonly pointModel: Model<Point>,
+    @InjectModel(SocialReward.name)
+    private readonly socialRewardModel: Model<SocialReward>,
+    @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
+    @InjectModel(AffiliateMintReservation.name)
+    private readonly affiliateMintReservationModel: Model<AffiliateMintReservation>,
+    @InjectModel(GototrackActivationEvent.name)
+    private readonly gototrackActivationEventModel: Model<GototrackActivationEvent>,
+    @InjectModel(GototrackUserSettings.name)
+    private readonly gototrackSettingsModel: Model<GototrackUserSettings>,
+  ) {}
+
+  async gatherForUser(userId: string): Promise<PdpaDataBundle> {
+    // Read the WHOLE user document on purpose. `pickProfile` narrows what is
+    // exported, but `findMyCashbacks` authorises the MyCashback section from
+    // `mycashback_linked_ids` (#832), so that field must be present here. Do not
+    // add a projection: an omitted `mycashback_linked_ids` resolves to zero
+    // linked accounts and would silently strip a linked user's own MyCashback
+    // rows out of their PDPA export. If a projection ever becomes necessary,
+    // `mycashback_linked_ids` has to be listed in it explicitly.
+    const user = await this.userModel
+      .findOne({ _id: new Types.ObjectId(userId) })
+      .lean();
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    const oid = new Types.ObjectId(userId);
+    const profile = this.pickProfile(
+      user as unknown as Record<string, unknown>,
+    );
+
+    const [
+      myCashbacks,
+      withdrawMethods,
+      withdrawals,
+      favoriteOffers,
+      missionOrders,
+      points,
+      socialRewards,
+      deeplinks,
+      affiliateMintReservations,
+      manualOfferActivations,
+      gototrackSettings,
+    ] = await Promise.all([
+      this.findMyCashbacks(user as unknown as MyCashbackLinkableUser),
+      this.withdrawMethodModel.find({ user_id: oid }).lean(),
+      this.withdrawModel.find({ user_id: oid }).lean(),
+      this.favoriteOfferModel.find({ user_id: oid }).lean(),
+      this.missionOrderModel.find({ user_id: oid }).lean(),
+      this.pointModel.find({ user_id: oid }).lean(),
+      this.socialRewardModel.find({ user_id: oid }).lean(),
+      this.deeplinkModel.find({ user_id: oid }).lean(),
+      this.affiliateMintReservationModel.find({ user_id: oid }).lean(),
+      this.gototrackActivationEventModel
+        .find({
+          user_id: userId,
+          source: MANUAL_OFFER_ACTIVATION_SOURCE,
+        })
+        .lean(),
+      this.gototrackSettingsModel.findOne({ user_id: userId }).lean(),
+    ]);
+
+    return {
+      profile,
+      myCashbacks: myCashbacks.map((row) => this.stripMyCashbackSecrets(row)),
+      withdrawMethods: withdrawMethods as unknown as Record<string, unknown>[],
+      withdrawals: withdrawals as unknown as Record<string, unknown>[],
+      favoriteOffers: favoriteOffers as unknown as Record<string, unknown>[],
+      missionOrders: missionOrders.map((row) =>
+        this.pickMissionOrder(row as unknown as Record<string, unknown>),
+      ),
+      points: points as unknown as Record<string, unknown>[],
+      socialRewards: socialRewards as unknown as Record<string, unknown>[],
+      deeplinks: deeplinks as unknown as Record<string, unknown>[],
+      affiliateMintReservations: affiliateMintReservations.map((row) =>
+        this.pickAffiliateMintReservation(
+          row as unknown as Record<string, unknown>,
+        ),
+      ),
+      manualOfferActivations: manualOfferActivations.map((row) =>
+        this.pickManualOfferActivation(
+          row as unknown as Record<string, unknown>,
+        ),
+      ),
+      gototrackSettings:
+        (gototrackSettings as unknown as Record<string, unknown>) ?? null,
+    };
+  }
+
+  private pickProfile(user: Record<string, unknown>): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const key of PROFILE_EXPORT_FIELDS) {
+      if (user[key] !== undefined) {
+        out[key] = user[key];
+      }
+    }
+    return out;
+  }
+
+  private pickAffiliateMintReservation(
+    reservation: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const out: Record<string, unknown> = {};
+    for (const key of AFFILIATE_MINT_RESERVATION_EXPORT_FIELDS) {
+      if (reservation[key] !== undefined) out[key] = reservation[key];
+    }
+    return out;
+  }
+
+  private pickManualOfferActivation(
+    activation: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const out: Record<string, unknown> = {
+      id: String(activation._id ?? ''),
+    };
+    for (const key of MANUAL_ACTIVATION_EXPORT_FIELDS) {
+      if (activation[key] !== undefined) out[key] = activation[key];
+    }
+    return out;
+  }
+
+  private pickMissionOrder(
+    order: Record<string, any>,
+  ): Record<string, unknown> {
+    const offer = order.offer_snapshot ?? {};
+    const notes = Array.isArray(order.notes) ? order.notes : [];
+    const asIso = (value: unknown): string | null => {
+      if (!value) return null;
+      const date = value instanceof Date ? value : new Date(String(value));
+      return Number.isNaN(date.getTime()) ? null : date.toISOString();
+    };
+
+    return {
+      id: String(order._id ?? ''),
+      offerId: String(order.offer_id ?? ''),
+      merchantName: String(offer.name ?? ''),
+      offerSource: String(offer.source ?? ''),
+      providerOfferId: Number.isFinite(Number(offer.provider_offer_id))
+        ? Number(offer.provider_offer_id)
+        : null,
+      orderId: String(order.order_id ?? order.orderId ?? ''),
+      orderAmount: Number(order.order_amount ?? order.amount ?? 0),
+      currency: String(order.currency ?? 'THB'),
+      purchaseDate: asIso(order.purchase_date ?? order.purchaseDate),
+      remarks: String(order.remarks ?? order.note ?? ''),
+      evidenceRefs: Array.isArray(order.evidence_refs ?? order.attachments)
+        ? (order.evidence_refs ?? order.attachments).map(String)
+        : [],
+      status: order.status === 'investigating' ? 'under_review' : order.status,
+      submittedDate: asIso(order.createdAt ?? order.created_at),
+      resolvedAt: asIso(order.resolved_at),
+      resolutionNote: order.resolution_note
+        ? String(order.resolution_note)
+        : null,
+      rejectionReason: order.rejection_reason
+        ? String(order.rejection_reason)
+        : null,
+      notes: notes.map((note: Record<string, unknown>) => ({
+        adminName: String(note.admin_name ?? ''),
+        note: String(note.text ?? ''),
+        timestamp: asIso(note.created_at ?? note.createdAt),
+      })),
+      schemaVersion: Number(order.schema_version ?? 1),
+    };
+  }
+
+  /**
+   * The MyCashback accounts whose rows belong in THIS user's export (#832).
+   *
+   * Resolved exclusively from the explicit persisted link
+   * (`User.mycashback_linked_ids`), never from a contact-detail match. The
+   * previous implementation `$or`-ed the user's `email`, their `email_mcb` and
+   * both Thai formats of their `mobile` against `usermycashbacks`. `email_mcb`
+   * is a SELF-EDITABLE profile field, so any customer could `PUT /user/profile`
+   * with a stranger's address and have their next PDPA export return that
+   * stranger's MyCashback rows — a disclosure surface spanning all 1,410,613
+   * production MyCashback accounts, requiring nothing but one profile write.
+   * `mobile` was no safer as a join key: Thai numbers are recycled, which is the
+   * whole reason money stopped settling against matches in #810 (see
+   * `src/user/mycashback-link.ts` for the production numbers).
+   *
+   * Fails CLOSED, exactly like the balance and withdraw paths: a user with no
+   * link exports ZERO MyCashback rows rather than somebody else's. That is the
+   * correct PDPA answer too — an unlinked user has no MyCashback personal data
+   * of their own in this system, so there is none to disclose to them.
+   *
+   * Do not reintroduce a matcher here.
+   */
+  private async findMyCashbacks(
+    user: MyCashbackLinkableUser,
+  ): Promise<Record<string, unknown>[]> {
+    const linkedIds = resolveLinkedMyCashbackIds(user);
+    if (linkedIds.length === 0) {
+      return [];
+    }
+    return (await this.myCashbackModel
+      .find({ _id: { $in: linkedIds } })
+      .lean()) as unknown as Record<string, unknown>[];
+  }
+
+  private stripMyCashbackSecrets(
+    row: Record<string, unknown>,
+  ): Record<string, unknown> {
+    const { buyerToken: _t, withdrawalPassword: _p, ...rest } = row;
+    return rest;
+  }
+}

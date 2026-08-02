@@ -11,6 +11,12 @@ import {
 import { useState } from "react";
 import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
+import {
+  resolveProfileDisplayName,
+  resolveProfileLastUpdated,
+  resolveProfileMaskedId,
+} from "@mobile/account/profileIdentity";
+import { useProfileWalletAmount } from "@mobile/account/useProfileWalletAmount";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { AccountPageShell, AccountWalletHeroCard } from "@mobile/components/AccountPageShell";
@@ -22,12 +28,12 @@ import { useMobileLogout } from "@mobile/auth/useMobileLogout";
 import { mapUserProfileToWalletSummary } from "@mobile/api/profileMapper";
 import { isProfileResourceBlocking, isUserProfileResponse } from "@mobile/api/profileTypes";
 import { readMembershipTier } from "@mobile/lib/membershipTier";
+import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import {
   mobileShellLayout,
   profileInviteUrl,
-  profileHubMenuItems,
   profileHubSubNavItems,
   webProfileWalletSummary,
 } from "@mobile/design/webDesignParity";
@@ -39,15 +45,21 @@ import { radii, spacing, typography } from "@mobile/theme/tokens";
 import { LogoutConfirmCard } from "@mobile/components/LogoutConfirmCard";
 import { getProfileMenuIcon, type ProfileMenuIcon } from "@mobile/components/profileMenuIcons";
 import { useSyncProfileSessionFields } from "@mobile/hooks/useSyncProfileSessionFields";
+import { useLegalProfileMenuItems } from "@mobile/legal/legalNavigation";
 
 export function CustomerProfileScreen() {
   const styles = useThemedStyles(createProfileScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+  const profileMenuItems = useLegalProfileMenuItems();
   const session = useMobileSessionSnapshot();
+  const { amount: profileWalletAmount } = useProfileWalletAmount();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  const sessionWalletSummary = getSessionWalletSummary(session);
+  const sessionWalletSummary = {
+    ...getSessionWalletSummary(session),
+    amount: profileWalletAmount,
+  };
   const [profileSubNavOpen, setProfileSubNavOpen] = useState(true);
   const [logoutConfirmOpen, setLogoutConfirmOpen] = useState(false);
   const { logout: handleLogout, pending: logoutPending } = useMobileLogout();
@@ -61,7 +73,10 @@ export function CustomerProfileScreen() {
   const walletSummary = isUserProfileResponse(profileResource.data)
     ? mapUserProfileToWalletSummary(profileResource.data, sessionWalletSummary)
     : sessionWalletSummary;
-  useSyncProfileSessionFields(profileResource.data);
+  useSyncProfileSessionFields(
+    profileResource.data,
+    profileResource.requestIdentity,
+  );
 
   const avatarUrl =
     typeof session?.avatar_url === "string" && session.avatar_url.trim()
@@ -86,7 +101,24 @@ export function CustomerProfileScreen() {
   }
 
   return (
-    <AccountPageShell activeRouteId="profile" showProfileRail showTitle={false} title={tc("Profile")}>
+    <AccountPageShell
+      activeRouteId="profile"
+      // Sibling of the ScrollView, not scroll content: RNW's ScrollView sets
+      // transform: translateZ(0), which would anchor the dialog's position:fixed
+      // overlay to the scroll content box (invisible until the user scrolls up).
+      overlay={
+        logoutConfirmOpen ? (
+          <LogoutConfirmCard
+            onCancel={() => setLogoutConfirmOpen(false)}
+            onConfirm={handleLogout}
+            pending={logoutPending}
+          />
+        ) : null
+      }
+      showProfileRail
+      showTitle={false}
+      title={tc("Profile")}
+    >
       {isDesktop ? (
         <ProfileInfoPanel session={session ?? {}} />
       ) : (
@@ -108,7 +140,7 @@ export function CustomerProfileScreen() {
           />
           {profileSubNavOpen ? (
             <View style={styles.profileSubNavGroup}>
-              {profileHubSubNavItems.map((item) => (
+              {filterHiddenProfileMenuItems(profileHubSubNavItems).map((item) => (
                 <Link asChild href={item.href as never} key={item.href}>
                   <MotionPressable pressScale={0.98} style={styles.profileSubNavRow}>
                     <Text style={styles.profileSubNavText}>{tc(item.label)}</Text>
@@ -118,7 +150,7 @@ export function CustomerProfileScreen() {
             </View>
           ) : null}
           <View style={styles.profileNavGroup}>
-            {profileHubMenuItems
+            {filterHiddenProfileMenuItems(profileMenuItems)
               .filter((item) => item.label !== "Profile")
               .map((item) =>
                 item.label === "Invite your Friends" ? (
@@ -147,13 +179,6 @@ export function CustomerProfileScreen() {
               />
               <Text style={styles.profileRowText}>{tc("Log Out")}</Text>
             </MotionPressable>
-            {logoutConfirmOpen ? (
-              <LogoutConfirmCard
-                onCancel={() => setLogoutConfirmOpen(false)}
-                onConfirm={handleLogout}
-                pending={logoutPending}
-              />
-            ) : null}
           </View>
         </View>
       </View>
@@ -223,7 +248,7 @@ function InviteFriendsRow({ href }: { href: string }) {
       >
         <InviteIcon color={colors.primaryDark} size={24} strokeWidth={typography.iconStrokeWidth} />
         <View style={styles.inviteCopy}>
-          <Text numberOfLines={1} style={styles.inviteTitle}>
+          <Text numberOfLines={2} style={styles.inviteTitle}>
             {tc("Invite your Friends")}
           </Text>
           <Text style={styles.inviteSubtitle}>{tc("Invited : 2")}</Text>
@@ -295,26 +320,16 @@ function getSessionWalletSummary(session: ReturnType<typeof useMobileSessionSnap
 
   return {
     ...webProfileWalletSummary,
-    amount: typeof session?.wallet === "string" && session.wallet ? session.wallet : webProfileWalletSummary.amount,
-    maskedId: sessionId ? maskSessionId(sessionId) ?? webProfileWalletSummary.maskedId : webProfileWalletSummary.maskedId,
+    // Live sessions must never leak fixture identity strings — the resolvers
+    // fall back to masked session data in backend mode (fixtures keep parity).
+    lastUpdated: resolveProfileLastUpdated(),
+    maskedId: resolveProfileMaskedId(session ?? null),
     userId: sessionId ?? webProfileWalletSummary.userId,
-    username:
-      typeof session?.username === "string" && session.username
-        ? session.username
-        : webProfileWalletSummary.username,
+    username: resolveProfileDisplayName(session ?? null),
     tier: readMembershipTier(session?.membership_tier) ?? "",
   };
 }
 
-function maskSessionId(value: string | boolean | null | undefined): string | null {
-  if (typeof value !== "string" || !value) {
-    return null;
-  }
-
-  const suffix = value.slice(-4).padStart(4, "*");
-
-  return `***${suffix}`;
-}
 
 function createProfileScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
@@ -395,10 +410,10 @@ function createProfileScreenStyles(colors: ThemeColors) {
     borderRadius: 18,
     flexDirection: "row",
     gap: spacing.md,
-    maxHeight: 52,
-    minHeight: 52,
+    minHeight: 64,
     overflow: "hidden",
     paddingHorizontal: 16,
+    paddingVertical: 10,
     width: "100%",
   },
   inviteRowHovered: {
@@ -420,10 +435,9 @@ function createProfileScreenStyles(colors: ThemeColors) {
   },
   inviteTitle: {
     color: colors.ink,
-    flex: 1,
     fontFamily: typography.family,
     fontSize: 16,
-    fontWeight: typography.bodyWeight,
+    fontWeight: typography.labelWeight,
     lineHeight: 20,
   },
   inviteSubtitle: {
@@ -437,11 +451,11 @@ function createProfileScreenStyles(colors: ThemeColors) {
     backgroundColor: colors.primary,
     borderRadius: radii.chip,
     flexDirection: "row",
-    gap: spacing.sm,
-    height: 24,
+    flexShrink: 0,
+    gap: spacing.xs,
+    height: 32,
     justifyContent: "center",
-    minWidth: 102,
-    paddingHorizontal: 12,
+    paddingHorizontal: 14,
   },
   copyButtonText: {
     color: colors.white,

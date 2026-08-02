@@ -1,5 +1,5 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
-import { HydratedDocument } from 'mongoose';
+import { HydratedDocument, Types } from 'mongoose';
 
 export type UserDocument = HydratedDocument<User>;
 
@@ -24,6 +24,12 @@ export class User {
   // re-checks the balance) — closing the balance-read/insert TOCTOU.
   @Prop({ type: Number, required: false, default: 0 })
   withdraw_lock_seq: number;
+
+  // Serializes quest award-cap checks for one beneficiary. The counter has no
+  // business meaning; incrementing it inside the award transaction turns
+  // concurrent count-and-award attempts into a MongoDB write conflict/retry.
+  @Prop({ type: Number, required: false, default: 0 })
+  quest_task_award_lock_seq: number;
 
   @Prop({ required: false, unique: false, default: '' })
   address: string;
@@ -62,6 +68,10 @@ export class User {
 
   @Prop()
   mobile: string;
+
+  /** Canonical E.164 identity claimed only after Firebase phone verification. */
+  @Prop({ type: String, required: false })
+  verified_phone_e164?: string;
 
   @Prop()
   birthdate: string;
@@ -106,6 +116,20 @@ export class User {
   @Prop()
   id_line: string;
 
+  // ── Social identities linked from Profile ──
+  //
+  // Google and Facebook both authenticate through Firebase, and `id_firebase`
+  // holds exactly one uid (it is `unique: true`), so a member who registered
+  // with LINE/Telegram/phone has nowhere to put a SECOND Firebase identity.
+  // These fields are that place: `signInFirebase` resolves an incoming
+  // google.com / facebook.com token against them, which is what makes a link
+  // made in Profile actually work as a sign-in method later.
+  @Prop({ type: String, required: false })
+  id_google?: string;
+
+  @Prop({ type: String, required: false })
+  id_facebook?: string;
+
   @Prop({ default: false })
   email_verified: boolean;
 
@@ -130,12 +154,153 @@ export class User {
   @Prop({ default: '' })
   email_mcb: string;
 
+  /**
+   * MyCashback accounts this user is EXPLICITLY linked to (#810).
+   *
+   * The only thing money may settle against. Previously the withdraw path
+   * re-derived this every request by matching `phoneNumber`/`email`, so a
+   * recycled Thai mobile could silently re-target whose balance was debited.
+   * Read exclusively through `resolveLinkedMyCashbackIds()` — never infer.
+   * Empty means "no withdrawable MyCashback balance", never "go and match".
+   *
+   * Released (emptied) by the anonymizing purge — see
+   * `mycashback_link_released_at`.
+   */
+  @Prop({ type: [Types.ObjectId], ref: 'UserMyCashback', default: [] })
+  mycashback_linked_ids?: Types.ObjectId[];
+
+  /**
+   * When the link set was GRANTED (audit trail for #810). Survives the release
+   * below on purpose: the grant authorised real money to move, so the record of
+   * when it was made outlives the grant itself.
+   */
+  @Prop({ type: Date, required: false })
+  mycashback_linked_at?: Date;
+
+  /**
+   * Provenance of the link, e.g. `backfill:unambiguous-phone`, `admin:<id>`.
+   * Kept so a bad link set can be traced to the operation that created it.
+   * Like `mycashback_linked_at`, survives the release: it names an operation,
+   * not the data subject.
+   */
+  @Prop({ type: String, required: false })
+  mycashback_linked_by?: string;
+
+  /**
+   * When the link set was RELEASED, i.e. the authorisation revoked (#810).
+   *
+   * Set only when a link actually existed, so its presence distinguishes
+   * "granted, then released" from "never linked" without having to infer that
+   * from `anonymized_at`. Reading the three fields together: granted at
+   * `mycashback_linked_at` by `mycashback_linked_by`, released at
+   * `mycashback_link_released_at`, currently authorising nothing.
+   */
+  @Prop({ type: Date, required: false })
+  mycashback_link_released_at?: Date;
+
   /** Public URL or `local-media:` ref for the member profile photo. */
   @Prop({ default: '' })
   avatar_url: string;
 
   @Prop()
   consent?: ConsentData;
+
+  /**
+   * When the member attested Thai majority (age ≥ 20) at registration
+   * (Terms §3.1). Optional / additive — legacy accounts omit it.
+   */
+  @Prop({ type: Date, required: false })
+  age_attested_at?: Date;
+
+  /**
+   * Terms of Use version accepted alongside the age attestation
+   * (e.g. "2.1"). Optional / additive — no destructive migration.
+   */
+  @Prop({ type: String, required: false })
+  terms_version_accepted?: string;
+
+  /** Exact immutable Terms bytes accepted; absent on grandfathered 2.2 rows. */
+  @Prop({ type: String, required: false, match: /^[a-f0-9]{64}$/ })
+  terms_content_sha256_accepted?: string;
+
+  @Prop({ type: Date, required: false })
+  terms_accepted_at?: Date;
+
+  // ── Account deletion (Google Play policy, 2026-07-11) ──
+  // 30-day soft delete: request schedules an anonymizing purge, cancellable
+  // during the grace window. Financial records survive anonymization — that
+  // means settled withdraw HISTORY, not standing authorisations: the purge
+  // releases `mycashback_linked_ids` (#810), because a global unique index plus
+  // no unlink flow would otherwise let a dead account squat a live MyCashback
+  // account forever.
+  @Prop({ type: Date, required: false, default: null })
+  deletion_requested_at: Date | null;
+
+  @Prop({ type: Date, required: false, default: null })
+  deletion_scheduled_for: Date | null;
+
+  @Prop({ type: Date, required: false, default: null })
+  anonymized_at: Date | null;
 }
 
 export const UserSchema = SchemaFactory.createForClass(User);
+UserSchema.index(
+  { verified_phone_e164: 1 },
+  {
+    name: 'uniq_user_verified_phone_e164',
+    sparse: true,
+    unique: true,
+  },
+);
+// One MyCashback account may be linked to AT MOST ONE user (#810). Without this,
+// two users can both hold the same id and each withdraw the same balance — a
+// double-spend of real money, since the link is the only thing authorising a
+// deduction. The partial filter is load-bearing, NOT an optimisation: this is a
+// multikey unique index, and MongoDB indexes an empty array as a single
+// `undefined` key, so a plain `unique: true` would let the first user with the
+// `default: []` link set in and reject every one after it. Indexing only
+// documents that actually have an element leaves unlinked users unconstrained.
+UserSchema.index(
+  { mycashback_linked_ids: 1 },
+  {
+    name: 'uniq_user_mycashback_linked_id',
+    partialFilterExpression: { 'mycashback_linked_ids.0': { $exists: true } },
+    unique: true,
+  },
+);
+// One Telegram identity may be bound to AT MOST ONE user (#620B). Telegram
+// login resolves the account by `id_telegram` alone, so two users holding the
+// same value make it arbitrary which account a verified Telegram callback signs
+// into — an account takeover that needs no forged signature at all. The partial
+// filter is load-bearing: most accounts arrive from other providers with
+// `id_telegram` absent or set to the empty string, and a plain `unique: true`
+// would admit the first of those and reject every one after it. `$type` pins the
+// field to a string so a legacy non-string value cannot slip in above `''` in
+// BSON sort order.
+UserSchema.index(
+  { id_telegram: 1 },
+  {
+    name: 'uniq_user_id_telegram',
+    partialFilterExpression: { id_telegram: { $type: 'string', $gt: '' } },
+    unique: true,
+  },
+);
+// Same argument for every other linked social identity: each is resolved by its
+// own field on a sign-in path, so two accounts holding one identity makes which
+// account a verified credential lands in a coin flip. The database — not a
+// check-then-write in the service — has to arbitrate, because concurrent link
+// requests can hit different API replicas.
+//
+// `id_line` predates this index. If a duplicate pair exists in an environment,
+// the build fails there and must be reconciled before it can be created; see the
+// same operator step `uniq_user_id_telegram` needed.
+for (const field of ['id_line', 'id_google', 'id_facebook'] as const) {
+  UserSchema.index(
+    { [field]: 1 },
+    {
+      name: `uniq_user_${field}`,
+      partialFilterExpression: { [field]: { $type: 'string', $gt: '' } },
+      unique: true,
+    },
+  );
+}

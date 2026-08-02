@@ -40,7 +40,7 @@ Concise context for coding agents working in this repository. For full setup, ar
 Several sections use a **shared top tab row** under the breadcrumb, mirroring sidebar entries:
 
 - **Conversion:** `src/components/conversion/ConversionSubNav.tsx` — lists use `/conversion` and `/conversion?tab=created`; add flow at `/conversion/add`. `ConversionPageClient` reads `tab` from the query string.
-- **Banner:** `src/components/banner/BannerSubNav.tsx` on `/banner`, `/banner/all-brand-page`, `/banner/modal-popups`, `/banner/popup-history`.
+- **Banner:** `src/components/banner/BannerSubNav.tsx` on `/banner`, `/banner/all-brand-page`, `/banner/modal-popups`, `/banner/popup-history` (labeled Popup status).
 - **Coupon:** `src/components/coupon/CouponSubNav.tsx` on `/coupon`, `/coupon/history`.
 - **Quest:** `src/components/quest/QuestSubNav.tsx` on `/quest`, `/reward`.
 - **Brands:** `src/components/offer/OffersManagementPageContent.tsx` — tabs include Create brand (`/brands/create-brand`), `/brands`, `commission`, `policy`, user tracking link (`?tab=deeplink`), `top-brands`.
@@ -87,6 +87,8 @@ Backend and mobile app contracts may live in sibling repos (see README **Related
 - Surface **real API error messages** in admin forms/toasts via `getApiErrorMessage()` — avoid generic “Save failed” when the API returns a specific reason.
 - Stay on **MongoDB Atlas** for database infrastructure — do not plan GCP Cloud SQL/Firestore migration unless explicitly requested.
 - Involve Asia postback URL in the affiliate portal must be a **plain HTTPS URL** with `{macros}` — never paste a `curl` command or shell syntax into the postback field.
+- **Maximize Depot** (subscribed) — prefer Depot runners, Depot CI, and Depot container bake/cache over GitHub-hosted Actions; Railway→Depot image cutover still needs an explicit yes.
+- **Maximize the PostHog startup grant** on product surfaces (flags, experiments, surveys, controlled replay soak, declarative dashboards) — not scaffolding alone.
 
 ## Learned Workspace Facts
 

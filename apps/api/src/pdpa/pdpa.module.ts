@@ -1,0 +1,94 @@
+import { Module } from '@nestjs/common';
+import { JwtModule } from '@nestjs/jwt';
+import { MongooseModule } from '@nestjs/mongoose';
+import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { OptionalFirebaseAuthGuard } from 'src/auth/optional-firebase-auth.guard';
+import { EmailModule } from 'src/email/email.module';
+import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
+import { MediaModule } from 'src/media/media.module';
+import {
+  FavoriteOffer,
+  FavoriteOfferSchema,
+} from 'src/offer/schemas/favorite-offer.schema';
+import {
+  MissionOrder,
+  MissionOrderSchema,
+} from 'src/offer/schemas/missing-order.schema';
+import { Point, PointSchema } from 'src/point/schemas/point.schema';
+import {
+  SocialReward,
+  SocialRewardSchema,
+} from 'src/point/schemas/social-reward.schema';
+import {
+  GototrackActivationEvent,
+  GototrackActivationEventSchema,
+} from 'src/gototrack/schemas/gototrack-activation-event.schema';
+import {
+  GototrackUserSettings,
+  GototrackUserSettingsSchema,
+} from 'src/gototrack/schemas/gototrack-user-settings.schema';
+import { User, UserSchema } from 'src/user/schemas/user.schema';
+import {
+  UserMyCashback,
+  UserMyCashbackSchema,
+} from 'src/user/schemas/user-my-cashback.schema';
+import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
+import {
+  WithdrawMethod,
+  WithdrawMethodSchema,
+} from 'src/withdraw/schemas/withdrawMethod.schema';
+import { ConsentDecisionCacheService } from './consent-decision-cache.service';
+import { PdpaController } from './pdpa.controller';
+import { PdpaExportService } from './pdpa-export.service';
+import { PdpaGatherService } from './pdpa-gather.service';
+import { PdpaConsentService } from './pdpa-consent.service';
+import {
+  DataExportRequest,
+  DataExportRequestSchema,
+} from './schemas/data-export-request.schema';
+import { PdpaConsent, PdpaConsentSchema } from './schemas/pdpa-consent.schema';
+import {
+  AffiliateMintReservation,
+  AffiliateMintReservationSchema,
+} from 'src/involve/schemas/affiliate-mint-reservation.schema';
+
+@Module({
+  imports: [
+    EmailModule,
+    MediaModule,
+    JwtModule.register({ secret: process.env.JWT_SECRET }),
+    MongooseModule.forFeature([
+      { name: DataExportRequest.name, schema: DataExportRequestSchema },
+      { name: PdpaConsent.name, schema: PdpaConsentSchema },
+      { name: User.name, schema: UserSchema },
+      { name: UserMyCashback.name, schema: UserMyCashbackSchema },
+      { name: WithdrawMethod.name, schema: WithdrawMethodSchema },
+      { name: Withdraw.name, schema: WithdrawSchema },
+      { name: FavoriteOffer.name, schema: FavoriteOfferSchema },
+      { name: MissionOrder.name, schema: MissionOrderSchema },
+      { name: Point.name, schema: PointSchema },
+      { name: SocialReward.name, schema: SocialRewardSchema },
+      { name: Deeplink.name, schema: DeeplinkSchema },
+      {
+        name: AffiliateMintReservation.name,
+        schema: AffiliateMintReservationSchema,
+      },
+      {
+        name: GototrackActivationEvent.name,
+        schema: GototrackActivationEventSchema,
+      },
+      { name: GototrackUserSettings.name, schema: GototrackUserSettingsSchema },
+    ]),
+  ],
+  controllers: [PdpaController],
+  providers: [
+    PdpaGatherService,
+    PdpaExportService,
+    ConsentDecisionCacheService,
+    PdpaConsentService,
+    FirebaseAuthGuard,
+    OptionalFirebaseAuthGuard,
+  ],
+  exports: [PdpaConsentService],
+})
+export class PdpaModule {}

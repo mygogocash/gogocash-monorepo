@@ -6,6 +6,10 @@ import { describe, expect, it } from "vitest";
 
 describe("GoGoTrack merchant catalog", () => {
   it("maps backend merchant rows into app-facing catalog entries", () => {
+    // offer_id / network_merchant_id are deliberately absent here: the
+    // server's PublicMerchant projection stopped sending them (see
+    // apps/api/src/gototrack/public-merchant.ts), so the mapper no longer
+    // parses them and GoGoTrackMerchant no longer carries the fields.
     const merchants = mapGoGoTrackMerchants([
       {
         affiliate_network: "involve",
@@ -14,8 +18,6 @@ describe("GoGoTrack merchant catalog", () => {
         enabled: true,
         merchant_id: "shopee",
         merchant_name: "Shopee",
-        network_merchant_id: "101",
-        offer_id: 202,
       },
     ]);
 
@@ -27,8 +29,6 @@ describe("GoGoTrack merchant catalog", () => {
         enabled: true,
         id: "shopee",
         name: "Shopee",
-        networkMerchantId: 101,
-        offerId: 202,
       },
     ]);
   });

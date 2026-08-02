@@ -15,14 +15,16 @@ function readMobileFile(relativePath: string) {
 
 // Quest History parity: /quest/history renders <CustomerQuestScreen history />. The dedicated
 // history view mirrors the web GogoquestHistory.tsx — hero + plan card, "this round" campaign card
-// (populated with mock-mode data), monthly bars, rewards list, leaderboard + month-over-month
-// insight. Copy is the EXACT web next-intl gogoquestHistory* English values.
+// (live window + my-rank), monthly bars from get-my-point-sum-all-month, honest empty rewards,
+// leaderboard + period picker. Copy is the EXACT web next-intl gogoquestHistory* English values.
 describe("Quest History parity", () => {
   it("quest history fixture > given the web gogoquestHistory copy > then the mobile fixture matches it verbatim", () => {
     expect(webQuestHistory).toMatchObject({
       heroKicker: "GoGoQuest",
-      heroTitle: "See your points, rewards, and how you rank—then plan your next shop.",
-      pageIntro: "Earn quest points when you shop through GoGoCash during an active round. Here you can check your score, look back month by month, see bonuses you unlocked, and peek at the leaderboard. Use it to decide when to shop next and which tasks or stores to hit.",
+      heroTitle:
+        "See your points, rewards, and how you rank—then plan your next shop.",
+      pageIntro:
+        "Earn quest points when you shop through GoGoCash during an active round. Here you can check your score, look back month by month, see bonuses you unlocked, and peek at the leaderboard. Use it to decide when to shop next and which tasks or stores to hit.",
       planTitle: "Plan your next round",
       planSteps: [
         "Open Quest to see time-limited tasks and stores that give extra points.",
@@ -32,19 +34,25 @@ describe("Quest History parity", () => {
       viewQuestHubShort: "Quest",
       planCtaBrowseShort: "Stores",
       currentCampaign: "This quest round",
-      roundShopHint: "These are the dates when eligible shopping and tasks can add to your quest score.",
+      roundShopHint:
+        "These are the dates when eligible shopping and tasks can add to your quest score.",
       periodLabel: "Shop & earn during",
-      periodPending: "The next quest round is not open yet. We will show the dates here when it starts.",
+      periodPending:
+        "The next quest round is not open yet. We will show the dates here when it starts.",
       yourScoreLabel: "Your quest points",
       signInHint: "Sign in to see your quest points and history.",
       scoreFootnote: "From this round only. Older months are listed below.",
       monthlySection: "Your points by month",
-      monthlySectionHint: "Taller bars mean a stronger month—use it to spot when you shopped most.",
-      emptyMonthly: "Once you earn quest points, you will see each month here with a simple bar so you can compare at a glance.",
+      monthlySectionHint:
+        "Taller bars mean a stronger month—use it to spot when you shopped most.",
+      emptyMonthly:
+        "Once you earn quest points, you will see each month here with a simple bar so you can compare at a glance.",
       pointsSuffix: "pts",
       rewardsSection: "Bonuses you earned",
-      rewardsSectionHint: "Extra points or perks unlocked from quests—great to review before the next round.",
-      emptyRewards: "No bonuses yet—complete quest tasks during a round to unlock extra points and perks.",
+      rewardsSectionHint:
+        "Extra points or perks unlocked from quests—great to review before the next round.",
+      emptyRewards:
+        "No bonuses yet—complete quest tasks during a round to unlock extra points and perks.",
     });
   });
 
@@ -67,18 +75,17 @@ describe("Quest History parity", () => {
     expect(questScreen).toContain("webQuestHistory.rewardsSection");
   });
 
-  it("quest history > given the desktop sub-page > then it adds the leaderboard + month-over-month insight sections", () => {
+  it("quest history > given the desktop sub-page > then it adds the leaderboard section without fabricated insight", () => {
     const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
-    // Month-over-month insight (web parity: GogoquestHistoryInsightSection)
-    expect(questScreen).toContain("QuestHistoryInsight");
-    expect(questScreen).toContain("A quick read on your months");
+    // Fabricated month-over-month % insight is deleted — no mock percentage card.
+    expect(questScreen).not.toContain("QuestHistoryInsight");
+    expect(questScreen).not.toContain("A quick read on your months");
+    expect(questScreen).not.toContain("<QuestHistoryInsight />");
     // "How shoppers rank" leaderboard with the period picker + reusable ranking table
     expect(questScreen).toContain("QuestHistoryLeaderboard");
     expect(questScreen).toContain("How shoppers rank");
     expect(questScreen).toContain("Which period do you want to see?");
     expect(questScreen).toContain("QuestRankRows");
-    // Both new sections are rendered inside the history view
-    expect(questScreen).toContain("<QuestHistoryInsight />");
     expect(questScreen).toContain("<QuestHistoryLeaderboard />");
     // Per-rank trophy icons use the web rank PNGs (rank1..5 + rank6_10), not a tinted flat icon.
     expect(questScreen).toContain("quest-rank/rank1.png");
@@ -86,34 +93,61 @@ describe("Quest History parity", () => {
     expect(questScreen).not.toContain("rankTrophyTints");
   });
 
-  it("quest history > given mock mode > then this-round/monthly/rewards show populated mock data", () => {
+  it("quest history > given live data wiring > then campaign/monthly/rewards never use QUEST_HISTORY_MOCK", () => {
     const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
-    expect(questScreen).toContain("QUEST_HISTORY_MOCK");
-    // This-round shows the campaign date range + days-left + score, not the pending/sign-in states.
-    expect(questScreen).toContain("March 1 – March 31, 2026");
-    expect(questScreen).toContain("historyScoreValue");
-    expect(questScreen).not.toContain("webQuestHistory.periodPending");
-    expect(questScreen).not.toContain("webQuestHistory.signInHint");
-    // Monthly bars + reward rows replace the empty states.
+    expect(questScreen).not.toContain("QUEST_HISTORY_MOCK");
+    expect(questScreen).not.toContain("March 1 – March 31, 2026");
+    expect(questScreen).not.toContain("March top-10 bonus");
+    // Campaign period/score come from the live window + my-rank hooks.
+    expect(questScreen).toContain("useQuestWindow()");
+    expect(questScreen).toContain("useMyQuestRank(questWindow, {");
+    expect(questScreen).toContain("formatQuestPeriodRange");
+    expect(questScreen).toContain("formatQuestDaysLeft");
+    expect(questScreen).toContain("webQuestHistory.periodPending");
+    expect(questScreen).toContain("webQuestHistory.signInHint");
+    // Monthly bars from get-my-point-sum-all-month; empty when there is nothing real.
+    expect(questScreen).toContain("useMyQuestPointSumMonths");
+    expect(questScreen).toContain("webQuestHistory.emptyMonthly");
     expect(questScreen).toContain("historyMonthlyBarFill");
-    expect(questScreen).toContain("March top-10 bonus");
-    expect(questScreen).not.toContain("webQuestHistory.emptyMonthly");
-    expect(questScreen).not.toContain("webQuestHistory.emptyRewards");
+    // No closed-quest rewards API yet — honest empty, never fabricated THB/points rows.
+    expect(questScreen).toContain("webQuestHistory.emptyRewards");
+    expect(questScreen).not.toContain("QUEST_HISTORY_LEADERBOARD");
+    expect(questScreen).not.toContain("QUEST_HISTORY_MY_RANK");
+    expect(questScreen).not.toContain("Demo Shopper");
   });
 
-  it("quest history > leaderboard shows the full mock ranking + per-row View player dialog", () => {
+  it("quest history > leaderboard shows live period rows + per-row View player dialog", () => {
     const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
-    expect(questScreen).toContain("QUEST_HISTORY_LEADERBOARD");
-    expect(questScreen).toContain("Demo Shopper");
-    // My Rank reflects the web mock (4th / 940).
-    expect(questScreen).toContain("QUEST_HISTORY_MY_RANK");
-    expect(questScreen).toContain('rankValue: "4th"');
     // Per-row "View" opens the player summary dialog.
     expect(questScreen).toContain("QuestPlayerSummaryDialog");
     expect(questScreen).toContain("Player quest summary");
     expect(questScreen).toContain("truncateQuestName");
     // Only the top 10 ranks are listed, and the point coin matches the web (bath.svg port).
-    expect(questScreen).toContain("QUEST_HISTORY_LEADERBOARD.slice(0, 10)");
+    expect(questScreen).toContain("QUEST_HISTORY_RANK_ROW_LIMIT = 10");
+    expect(questScreen).toContain("leaderboard.rows.slice(");
+    expect(questScreen).toContain("QUEST_HISTORY_RANK_ROW_LIMIT");
     expect(questScreen).toContain("QuestCoinIcon");
+  });
+
+  it("quest history > given the period picker > then the selected period drives the API window, not just the label", () => {
+    const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+    // Regression guard for the reported bug: picking "March 2026"/"February 2026" left the rank,
+    // points, and rows unchanged because the chips were hardcoded strings and the ranking came
+    // from a static constant. The picker must derive real windows and feed them to the hooks.
+    expect(questScreen).toContain("questHistoryPeriodOptions(");
+    expect(questScreen).toContain(
+      "useQuestLeaderboard(selectedPeriod.window, {",
+    );
+    expect(questScreen).toContain("useMyQuestRank(selectedPeriod.window, {");
+    expect(questScreen).not.toContain(
+      "active: liveRefreshActive && selectedIsCurrentRound",
+    );
+    // No hardcoded month chips and no hardcoded "This round" date range in the picker.
+    expect(questScreen).not.toContain("QUEST_HISTORY_LEADERBOARD_PERIODS");
+    expect(questScreen).not.toContain(
+      'period: selectedPeriod === "This round"',
+    );
+    // An empty period states that it is empty rather than falling through to other rows.
+    expect(questScreen).toContain("No ranking recorded for this period.");
   });
 });

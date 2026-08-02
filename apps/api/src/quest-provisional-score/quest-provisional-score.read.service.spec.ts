@@ -1,0 +1,202 @@
+import { Types } from 'mongoose';
+
+import { canonicalQuestScoreProjectionEvidence } from './quest-provisional-score.evidence';
+import { QuestProvisionalScoreReadService } from './quest-provisional-score.read.service';
+
+const questId = '6a43f952106c296bf96389be';
+const scoring = {
+  policy: 'tracked_pending_v1' as const,
+  state: 'live' as const,
+  projection_version: 1,
+  window_start_at: new Date('2026-06-30T17:00:00.000Z'),
+  window_end_exclusive_at: new Date('2026-07-31T17:00:00.000Z'),
+  arrival_grace_end_at: new Date('2026-08-07T17:00:00.000Z'),
+  frozen_at: null,
+};
+
+describe('QuestProvisionalScoreReadService', () => {
+  const originalEnv = process.env;
+
+  beforeEach(() => {
+    process.env = {
+      ...originalEnv,
+      QUEST_PROVISIONAL_SCORE_MODE: 'live',
+      QUEST_PROVISIONAL_SCORE_QUEST_IDS: questId,
+    };
+  });
+
+  afterAll(() => {
+    process.env = originalEnv;
+  });
+
+  it('exposes only the exact optional public scoring contract', () => {
+    const service = new QuestProvisionalScoreReadService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    expect(
+      service.publicMetadata({
+        _id: new Types.ObjectId(questId),
+        provisional_scoring: scoring,
+      }),
+    ).toEqual({
+      policy: 'tracked_pending_v1',
+      state: 'live',
+      projection_version: 1,
+      window_start_at: '2026-06-30T17:00:00.000Z',
+      window_end_exclusive_at: '2026-07-31T17:00:00.000Z',
+      arrival_grace_end_at: '2026-08-07T17:00:00.000Z',
+      frozen_at: null,
+    });
+  });
+
+  it('fails closed for an absent allowlist, shadow pointer, or master-mode mismatch', () => {
+    const service = new QuestProvisionalScoreReadService(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const quest = {
+      _id: new Types.ObjectId(questId),
+      provisional_scoring: scoring,
+    };
+    expect(service.shouldServeProjection(quest)).toBe(true);
+    expect(
+      service.shouldServeProjection({
+        ...quest,
+        provisional_scoring: { ...scoring, state: 'shadow' },
+      }),
+    ).toBe(false);
+    process.env.QUEST_PROVISIONAL_SCORE_MODE = 'off';
+    expect(service.shouldServeProjection(quest)).toBe(false);
+    expect(service.publicMetadata(quest)).toBeUndefined();
+    process.env.QUEST_PROVISIONAL_SCORE_MODE = 'shadow';
+    expect(service.publicMetadata(quest)).toBeUndefined();
+    expect(
+      service.publicMetadata({
+        ...quest,
+        provisional_scoring: { ...scoring, state: 'shadow' },
+      }),
+    ).toMatchObject({ state: 'shadow' });
+    process.env.QUEST_PROVISIONAL_SCORE_MODE = 'live';
+    delete process.env.QUEST_PROVISIONAL_SCORE_QUEST_IDS;
+    expect(service.publicMetadata(quest)).toBeUndefined();
+  });
+
+  it('builds deterministic score-desc and user-id-asc ranking', async () => {
+    let pipeline: unknown[] = [];
+    const projectionModel = {
+      aggregate: jest.fn((value) => {
+        pipeline = value;
+        return Promise.resolve([]);
+      }),
+    };
+    const service = new QuestProvisionalScoreReadService(
+      {} as never,
+      projectionModel as never,
+      {} as never,
+      {} as never,
+    );
+    await service.leaderboard({
+      _id: new Types.ObjectId(questId),
+      provisional_scoring: scoring,
+    });
+    expect(pipeline).toContainEqual({
+      $match: expect.objectContaining({ score: { $gt: 0 } }),
+    });
+    expect(pipeline).toContainEqual({ $sort: { score: -1, user_id: 1 } });
+    expect(projectionModel.aggregate).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the same ranked projection evidence for protected admin status', async () => {
+    const rows = [
+      {
+        user_id: new Types.ObjectId('000000000000000000000002'),
+        conversion_points: 90,
+        merchant_bonus_points: 10,
+        threshold_bonus_points: 0,
+        referral_points: 0,
+        social_points: 0,
+        score: 100,
+        source_high_water: 'event-2',
+        projected_at: new Date('2026-07-02T00:00:00.000Z'),
+      },
+      {
+        user_id: new Types.ObjectId('000000000000000000000001'),
+        conversion_points: 80,
+        merchant_bonus_points: 20,
+        threshold_bonus_points: 0,
+        referral_points: 0,
+        social_points: 0,
+        score: 100,
+        source_high_water: 'event-1',
+        projected_at: new Date('2026-07-01T00:00:00.000Z'),
+      },
+    ];
+    let projectionPipeline: unknown[] = [];
+    const projectionModel = {
+      aggregate: jest.fn((pipeline) => {
+        projectionPipeline = pipeline;
+        return Promise.resolve(rows);
+      }),
+    };
+    const questModel = {
+      findById: jest.fn(() => ({
+        lean: jest.fn().mockResolvedValue({
+          _id: new Types.ObjectId(questId),
+          provisional_scoring: scoring,
+        }),
+      })),
+    };
+    const jobModel = {
+      aggregate: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn((filter: { status?: unknown }) => ({
+        sort: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        lean: jest
+          .fn()
+          .mockResolvedValue(
+            filter.status === 'completed'
+              ? { completed_at: new Date('2026-07-02T00:01:00.000Z') }
+              : null,
+          ),
+      })),
+    };
+    const leaseModel = {
+      findOne: jest.fn(() => ({
+        select: jest.fn().mockReturnThis(),
+        lean: jest.fn().mockResolvedValue(null),
+      })),
+    };
+    const service = new QuestProvisionalScoreReadService(
+      questModel as never,
+      projectionModel as never,
+      jobModel as never,
+      leaseModel as never,
+    );
+
+    const status = await service.adminStatus(questId);
+    const evidence = canonicalQuestScoreProjectionEvidence(rows);
+
+    expect(status).toMatchObject({
+      projection_rows: 2,
+      projection_hash: evidence.projectionHash,
+      ranked_leaderboard_hash: evidence.rankedLeaderboardHash,
+      tie_cohorts_hash: evidence.tieCohortsHash,
+      tie_cohorts: 1,
+      high_water_mark: '2026-07-02T00:00:00.000Z',
+    });
+    expect(projectionPipeline).toContainEqual({
+      $match: expect.objectContaining({ score: { $gt: 0 } }),
+    });
+    expect(projectionPipeline).toContainEqual({
+      $match: { '_admin_user.0': { $exists: true } },
+    });
+    expect(projectionPipeline).toContainEqual({
+      $sort: { score: -1, user_id: 1 },
+    });
+  });
+});

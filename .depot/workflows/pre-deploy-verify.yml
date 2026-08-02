@@ -1,0 +1,437 @@
+name: Pre-deploy verify
+
+# Post-push verification for the promote chain (knowledge/delivery/deploy-lanes.md).
+# GitHub-sourced services deploy on lane-branch push. The preview app is
+# deliberately different: Depot publishes a scanned, source-map-injected image,
+# an operator repins Railway to that exact digest, then manually dispatches this
+# workflow to bind the live deployment to both digest and release SHA.
+#
+#   push -> preview     : wait until staging's /offer/deployment-proof reports THIS
+#                         commit, then smoke the *-staging hosts. Green = safe to
+#                         promote preview -> production.
+#   push -> production  : deployment-proof is non-production-only by design
+#                         (apps/api/src/offer/deployment-proof.ts returns 503 for
+#                         production), so the prod lane first verifies Railway's
+#                         deployment id/status/commit metadata, then smokes the
+#                         canonical hosts (api/app/admin.gogocash.co).
+#   manual -> preview   : require the exact authorized app-web digest at SUCCESS,
+#                         then prove env-manifest.json identifies the release SHA.
+#
+# The only secret is an environment-scoped Railway read token used for deployment
+# provenance. HTTP acceptance remains unauthenticated and read-only.
+
+on:
+  push:
+    branches:
+      - preview
+      - production
+  workflow_dispatch:
+    inputs:
+      expected_sha:
+        description: "Exact 40-character preview release SHA"
+        required: true
+        type: string
+      app_image_ref:
+        description: "Authorized app-web GHCR reference with exact sha256 digest"
+        required: true
+        type: string
+
+concurrency:
+  group: pre-deploy-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify deploy is healthy
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+      - name: Install pinned Railway CLI
+        run: npm install --global @railway/cli@5.28.1
+
+      - name: Detect services this push redeploys
+        id: filter
+        uses: dorny/paths-filter@7b450fff21473bca461d4b92ce414b9d0420d706 # v4.0.2
+        with:
+          # preview/production are long-lived promotion branches. Without an
+          # explicit base, paths-filter compares them to the default branch;
+          # after a fast-forward promotion both refs are identical and every
+          # service incorrectly looks unchanged. On push, compare the lane to
+          # its own pre-push commit. Manual exact-image verification has no
+          # source diff, so HEAD intentionally yields an empty change set.
+          base: ${{ github.event_name == 'push' && github.ref || 'HEAD' }}
+          # Mirror each railway.json watchPatterns contract. The exact-deployment
+          # step below only waits for services that Railway should rebuild.
+          filters: |
+            api:
+              - 'apps/api/**'
+              - 'packages/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - '.npmrc'
+            admin:
+              - 'apps/admin/**'
+              - 'packages/**'
+              - 'scripts/setup-git-hooks.mjs'
+              - 'package.json'
+              - 'package-lock.json'
+              - '.npmrc'
+            app:
+              - 'apps/app/**'
+              - 'packages/**'
+              - 'package.json'
+              - 'package-lock.json'
+              - '.npmrc'
+            backup:
+              - 'scripts/backup/**'
+
+      - name: Resolve target environment
+        id: env
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          EVENT_SHA: ${{ github.sha }}
+          INPUT_EXPECTED_SHA: ${{ inputs.expected_sha }}
+          INPUT_APP_IMAGE_REF: ${{ inputs.app_image_ref }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            [ "$REF_NAME" = "main" ] || {
+              echo "::error::Manual exact-image verification must execute workflow code from main."
+              exit 1
+            }
+            [[ "$INPUT_EXPECTED_SHA" =~ ^[0-9a-f]{40}$ ]] || {
+              echo "::error::expected_sha must be an exact 40-character lowercase commit SHA."
+              exit 1
+            }
+            [[ "$INPUT_APP_IMAGE_REF" =~ ^ghcr\.io/mygogocash/gogocash-app-web@sha256:[0-9a-f]{64}$ ]] || {
+              echo "::error::app_image_ref must be the exact app-web GHCR digest reference."
+              exit 1
+            }
+            target_lane=preview
+            expected_sha="$INPUT_EXPECTED_SHA"
+            app_image_ref="$INPUT_APP_IMAGE_REF"
+            manual_image=1
+          else
+            target_lane="$REF_NAME"
+            expected_sha="$EVENT_SHA"
+            app_image_ref=
+            manual_image=0
+          fi
+
+          if [ "$target_lane" = "preview" ]; then
+            {
+              echo "lane=preview"
+              # Railway preview env pairs *-preview hosts (webExportEnvGuard).
+              # *-staging are Cloudflare aliases on the same services.
+              echo "api_url=https://api-preview.gogocash.co"
+              echo "admin_url=https://admin-preview.gogocash.co"
+              echo "app_web_url=https://preview.gogocash.co"
+              echo "legacy_app_url="
+              echo "legacy_admin_url="
+              echo "legacy_api_url="
+              # Canonical prod API (builds inline this). api-beta is only an alias.
+              echo "foreign_api_hosts=api.gogocash.co"
+              echo "proof=1"
+            } >> "$GITHUB_OUTPUT"
+          elif [ "$target_lane" = "production" ]; then
+            {
+              echo "lane=production"
+              echo "api_url=https://api.gogocash.co"
+              echo "admin_url=https://admin.gogocash.co"
+              echo "app_web_url=https://app.gogocash.co"
+              echo "legacy_app_url=https://beta.gogocash.co"
+              echo "legacy_admin_url=https://admin-beta.gogocash.co"
+              echo "legacy_api_url=https://api-beta.gogocash.co"
+              echo "foreign_api_hosts=api-staging.gogocash.co"
+              echo "proof=0"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Unsupported deployment lane: $target_lane"
+            exit 1
+          fi
+          {
+            echo "expected_sha=$expected_sha"
+            echo "app_image_ref=$app_image_ref"
+            echo "manual_image=$manual_image"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Wait for exact Railway deployment identity
+        id: deployments
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          ENVIRONMENT: ${{ steps.env.outputs.lane }}
+          EXPECTED_SHA: ${{ steps.env.outputs.expected_sha }}
+          EXPECTED_APP_IMAGE_REF: ${{ steps.env.outputs.app_image_ref }}
+          API_CHANGED: ${{ steps.filter.outputs.api }}
+          ADMIN_CHANGED: ${{ steps.filter.outputs.admin }}
+          APP_CHANGED: ${{ steps.filter.outputs.app }}
+          BACKUP_CHANGED: ${{ steps.filter.outputs.backup }}
+          RAILWAY_PROJECT_ID: ${{ vars.RAILWAY_PROJECT_ID }}
+          RAILWAY_TOKEN: ${{ steps.env.outputs.lane == 'production' && secrets.RAILWAY_PRODUCTION_READ_TOKEN || secrets.RAILWAY_PREVIEW_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            API_CHANGED=false
+            ADMIN_CHANGED=false
+            APP_CHANGED=true
+            BACKUP_CHANGED=false
+          fi
+
+          contracts=()
+          # Preview uses dedicated Railway services (issue #1087). Shared
+          # service IDs across environments cannot do exact-SHA isolation —
+          # see docs/railway-preview-service-split.md.
+          if [ "$ENVIRONMENT" = "preview" ]; then
+            [ "$API_CHANGED" = "true" ] && contracts+=("gogocash-api|gogocash-api-preview|github")
+            [ "$ADMIN_CHANGED" = "true" ] && contracts+=("gogocash-admin|gogocash-admin-preview|github")
+            if [ "$APP_CHANGED" = "true" ]; then
+              [ "$EVENT_NAME" = "workflow_dispatch" ] || {
+                echo "::error::Preview app delivery is deferred until Images publishes a scanned digest, Railway is repinned, and this workflow is manually dispatched."
+                exit 1
+              }
+              contracts+=("gogocash-app|gogocash-app-preview|image")
+            fi
+          else
+            [ "$API_CHANGED" = "true" ] && contracts+=("gogocash-api|gogocash-api|github")
+            [ "$ADMIN_CHANGED" = "true" ] && contracts+=("gogocash-admin|gogocash-admin|github")
+            [ "$APP_CHANGED" = "true" ] && contracts+=("gogocash-app|@gogocash/mobile|github")
+            if [ "$BACKUP_CHANGED" = "true" ]; then
+              contracts+=("mongo-backup|mongo-backup|github")
+            fi
+          fi
+
+          mkdir -p release-evidence
+          evidence="release-evidence/railway-deployments.tsv"
+          : > "$evidence"
+          if [ "${#contracts[@]}" -eq 0 ]; then
+            echo "No Railway service watch pattern matched this push."
+            echo "any=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          test -n "${RAILWAY_PROJECT_ID:-}" || {
+            echo "::error::Missing RAILWAY_PROJECT_ID"; exit 1;
+          }
+          test -n "${RAILWAY_TOKEN:-}" || {
+            echo "::error::Missing environment-scoped Railway read token"; exit 1;
+          }
+
+          status_file="$(mktemp)"
+          chmod 600 "$status_file"
+          trap 'shred -u "$status_file" 2>/dev/null || rm -f "$status_file"' EXIT
+
+          for attempt in $(seq 1 60); do
+            railway status \
+              --project "$RAILWAY_PROJECT_ID" \
+              --environment "$ENVIRONMENT" \
+              --json > "$status_file"
+            : > "$evidence"
+            ready=true
+
+            for contract in "${contracts[@]}"; do
+              IFS='|' read -r evidence_service railway_service identity_kind <<< "$contract"
+              row="$(jq -c \
+                --arg environment "$ENVIRONMENT" \
+                --arg service "$railway_service" '
+                  .environments.edges[]
+                  | select(.node.name == $environment)
+                  | .node.serviceInstances.edges[]
+                  | select(.node.serviceName == $service)
+                  | {
+                      deploymentId: .node.latestDeployment.id,
+                      status: .node.latestDeployment.status,
+                      commitSha: .node.latestDeployment.meta.commitHash,
+                      configuredImage: .node.source.image,
+                      deployedImage: .node.latestDeployment.meta.image
+                    }
+                ' "$status_file")"
+              if [ "$identity_kind" = "image" ]; then
+                expected_identity="$EXPECTED_APP_IMAGE_REF"
+              else
+                expected_identity="$EXPECTED_SHA"
+              fi
+              if [ -z "$row" ] ||
+                 ! validation_error="$(
+                   RAILWAY_DEPLOYMENT_JSON="$row" \
+                   RAILWAY_DEPLOYMENT_KIND="$identity_kind" \
+                   RAILWAY_EXPECTED_DEPLOYMENT_IDENTITY="$expected_identity" \
+                     node scripts/railway-deployment-identity.mjs 2>&1
+                 )"; then
+                ready=false
+                echo "try ${attempt}/60 ${railway_service}: ${validation_error:-deployment not found}"
+                continue
+              fi
+              deployment_id="$(printf '%s' "$row" | jq -r '.deploymentId')"
+              printf '%s\t%s\tsuccess\n' \
+                "$evidence_service" "$deployment_id" >> "$evidence"
+            done
+
+            if [ "$ready" = "true" ] &&
+               [ "$(wc -l < "$evidence" | tr -d ' ')" -eq "${#contracts[@]}" ]; then
+              echo "All changed Railway services match the authorized identity for $EXPECTED_SHA."
+              echo "any=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            sleep 15
+          done
+          echo "::error::Railway never reported every changed service at the authorized SUCCESS identity for $EXPECTED_SHA"
+          exit 1
+
+      - name: Verify preview app runtime release marker
+        if: steps.env.outputs.manual_image == '1'
+        env:
+          APP_WEB_URL: ${{ steps.env.outputs.app_web_url }}
+          EXPECTED_SHA: ${{ steps.env.outputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          expected_commit="${EXPECTED_SHA:0:12}"
+          for attempt in $(seq 1 40); do
+            body="$(curl -fsS --max-time 15 "$APP_WEB_URL/env-manifest.json" 2>/dev/null || true)"
+            live_commit="$(printf '%s' "$body" | jq -r '.commit // empty' 2>/dev/null || true)"
+            if [ "$live_commit" = "$expected_commit" ]; then
+              echo "Preview app runtime manifest matches release $expected_commit."
+              exit 0
+            fi
+            echo "try ${attempt}/40: runtime release=${live_commit:-none}"
+            sleep 15
+          done
+          echo "::error::Preview app runtime manifest never matched release $expected_commit."
+          exit 1
+
+      - name: Wait for the deployed build to match this commit (staging, API redeployed)
+        if: steps.env.outputs.proof == '1' && steps.filter.outputs.api == 'true'
+        env:
+          API_URL: ${{ steps.env.outputs.api_url }}
+          EXPECTED_SHA: ${{ steps.env.outputs.expected_sha }}
+        run: |
+          set -euo pipefail
+          echo "Waiting for $API_URL/offer/deployment-proof to report $EXPECTED_SHA ..."
+          for i in $(seq 1 60); do
+            body="$(curl -fsS --max-time 15 "$API_URL/offer/deployment-proof" 2>/dev/null || true)"
+            revision="$(printf '%s' "$body" | grep -oE '[0-9a-f]{40}' | head -1 || true)"
+            if [ "$revision" = "$EXPECTED_SHA" ]; then
+              echo "deployment-proof matches $EXPECTED_SHA after ${i} tries."
+              exit 0
+            fi
+            echo "  try ${i}/60: live revision='${revision:-none}' — sleeping 15s"
+            sleep 15
+          done
+          echo "::error::Staging never reported commit ${EXPECTED_SHA} within ~15m"
+          exit 1
+
+      - name: Wait for staging /health (staging, API not in this push)
+        if: steps.env.outputs.proof == '1' && steps.filter.outputs.api != 'true'
+        env:
+          API_URL: ${{ steps.env.outputs.api_url }}
+        run: |
+          set -euo pipefail
+          # This push doesn't touch apps/api or root deps, so Railway won't redeploy the
+          # API and deployment-proof stays at the previous SHA. Don't wait ~15m for a
+          # match that will never come — just confirm staging is healthy, then let the
+          # acceptance smoke validate the frontend that actually deployed.
+          echo "API not in this push; confirming $API_URL/health instead of a SHA match."
+          for i in $(seq 1 40); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$API_URL/health" || echo 000)"
+            if [ "$code" = "200" ]; then echo "health 200 after ${i} tries."; exit 0; fi
+            echo "  try ${i}/40: /health=${code} — sleeping 15s"
+            sleep 15
+          done
+          echo "::error::$API_URL/health never returned 200 within ~10m"
+          exit 1
+
+      - name: Wait for /health (production lane)
+        if: steps.env.outputs.proof == '0'
+        env:
+          API_URL: ${{ steps.env.outputs.api_url }}
+        run: |
+          set -euo pipefail
+          # Exact deployment id/status/SHA was already proven from Railway. This
+          # HTTP probe now verifies reachability after the successful swap.
+          echo "Waiting for $API_URL/health = 200 ..."
+          for i in $(seq 1 60); do
+            code="$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$API_URL/health" || echo 000)"
+            if [ "$code" = "200" ]; then
+              echo "health 200 after ${i} tries; settle 30s."
+              sleep 30
+              exit 0
+            fi
+            echo "  try ${i}/60: /health=${code} — sleeping 15s"
+            sleep 15
+          done
+          echo "::error::$API_URL/health never returned 200 within ~15m"
+          exit 1
+
+      - name: Acceptance smoke (read-only)
+        id: acceptance
+        if: steps.deployments.outputs.any == 'true'
+        env:
+          API_URL: ${{ steps.env.outputs.api_url }}
+          ADMIN_URL: ${{ steps.env.outputs.admin_url }}
+          APP_WEB_URL: ${{ steps.env.outputs.app_web_url }}
+          LEGACY_APP_URL: ${{ steps.env.outputs.legacy_app_url }}
+          LEGACY_ADMIN_URL: ${{ steps.env.outputs.legacy_admin_url }}
+          LEGACY_API_URL: ${{ steps.env.outputs.legacy_api_url }}
+          # Per railway-acceptance.sh: the API host that belongs to the OTHER
+          # environment, so the cross-env build-reuse guard (#646) can fail closed.
+          FOREIGN_API_HOSTS: ${{ steps.env.outputs.foreign_api_hosts }}
+        run: bash scripts/railway-acceptance.sh
+
+      - name: Hard-gate public source maps (production)
+        if: ${{ steps.env.outputs.lane == 'production' && steps.acceptance.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-evidence
+          node scripts/probe-public-sourcemaps.mjs --receipt release-evidence/public-sourcemaps.md
+
+      - name: Emit acceptance evidence
+        if: ${{ always() }}
+        env:
+          RELEASE_ENVIRONMENT: ${{ steps.env.outputs.lane }}
+          RELEASE_COMMIT_SHA: ${{ steps.env.outputs.expected_sha }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RELEASE_URL: https://github.com/${{ github.repository }}/commit/${{ steps.env.outputs.expected_sha }}
+          RELEASE_ENVELOPE_PATH: release-evidence/acceptance.json
+          ACCEPTANCE_OUTCOME: ${{ steps.acceptance.outcome }}
+          DEPLOYMENTS_FOUND: ${{ steps.deployments.outputs.any }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-evidence
+          if [ "$DEPLOYMENTS_FOUND" != "true" ]; then
+            acceptance_status=skipped
+          elif [ "$ACCEPTANCE_OUTCOME" = "success" ]; then
+            acceptance_status=passed
+          else
+            acceptance_status=failed
+          fi
+          if [ "$acceptance_status" = "passed" ]; then
+            while IFS=$'\t' read -r service deployment_id deployment_status; do
+              RELEASE_PHASE=acceptance \
+              RELEASE_SERVICE="$service" \
+              RAILWAY_DEPLOYMENT_ID="$deployment_id" \
+              RAILWAY_DEPLOYMENT_STATUS="$deployment_status" \
+              ACCEPTANCE_STATUS=passed \
+              RELEASE_ENVELOPE_PATH="release-evidence/acceptance-${service}.json" \
+                node scripts/deployment/release-envelope.mjs
+            done < release-evidence/railway-deployments.tsv
+          else
+            RELEASE_PHASE=acceptance \
+            RELEASE_SERVICE=platform \
+            ACCEPTANCE_STATUS="$acceptance_status" \
+              node scripts/deployment/release-envelope.mjs
+          fi
+
+      - name: Upload acceptance evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: acceptance-evidence-${{ steps.env.outputs.lane }}-${{ steps.env.outputs.expected_sha }}
+          path: release-evidence/
+          if-no-files-found: warn
+          retention-days: 30

@@ -7,24 +7,81 @@ export type PdpaDataExportRequest = {
   locale?: "en" | "th";
 };
 
+/** Sync-send contract from POST /pdpa/data-export. */
 export type PdpaDataExportResponse = {
   requestId: string;
-  status: "pending" | "ready" | "failed";
-  downloadUrl?: string;
+  status: "sent" | "failed";
+  delivery: "attachment" | "link";
 };
 
 export type PdpaBaseClient = {
   get<TResponse = unknown>(path: string): Promise<TResponse>;
-  post<TResponse = unknown>(path: string, body?: unknown): Promise<TResponse>;
+  post<TResponse = unknown>(
+    path: string,
+    body?: unknown,
+    headers?: Record<string, string>,
+    requestOptions?: MobileApiRequestOptions,
+  ): Promise<TResponse>;
 };
 
-export function createPdpaApi(client: PdpaBaseClient) {
+export function createPdpaApi(
+  client: PdpaBaseClient,
+  expectedSessionIdentity?: MobileSessionIdentity,
+) {
   return {
     requestDataExport(request: PdpaDataExportRequest = {}) {
-      return client.post<PdpaDataExportResponse>("/pdpa/data-export", request);
-    },
-    getDataExportStatus() {
-      return client.get<PdpaDataExportResponse>("/pdpa/data-export/status");
+      return expectedSessionIdentity
+        ? client.post<PdpaDataExportResponse>(
+            "/pdpa/data-export",
+            request,
+            undefined,
+            { expectedSessionIdentity },
+          )
+        : client.post<PdpaDataExportResponse>("/pdpa/data-export", request);
     },
   };
 }
+
+export type CookieConsentPurpose = {
+  purposeCode: string;
+  granted: boolean;
+  consentText?: string;
+};
+
+export type RecordCookieConsentInput = {
+  consentId: string;
+  method: string;
+  purposes: CookieConsentPurpose[];
+  locale?: "en" | "th";
+};
+
+// prod-readiness F13: cookie/tracking consent is captured for anonymous
+// (pre-login) visitors, so it is a plain session-less POST to the real API
+// base — NOT the session-bound createPdpaApi client. Returns true ONLY when the
+// server actually persisted the consent, so the caller can avoid marking the
+// banner dismissed (and silently losing consent) on a failed write. Previously
+// the banner POSTed to a non-existent web-relative `/api/pdpa/consent`, swallowed
+// the 404, and dismissed anyway.
+export async function recordCookieConsent(
+  baseUrl: string,
+  payload: RecordCookieConsentInput,
+): Promise<boolean> {
+  if (!baseUrl) {
+    return false;
+  }
+  try {
+    const response = await fetch(
+      `${baseUrl.replace(/\/+$/, "")}/pdpa/consent`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      },
+    );
+    return response.ok;
+  } catch {
+    return false;
+  }
+}
+import type { MobileApiRequestOptions } from "@mobile/api/client";
+import type { MobileSessionIdentity } from "@mobile/auth/session";

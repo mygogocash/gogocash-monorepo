@@ -7,68 +7,154 @@
     "packages/*"
   ],
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
-  "packageManager": "npm@10.9.0",
+  "packageManager": "npm@12.0.1",
+  "devEngines": {
+    "packageManager": {
+      "name": "npm",
+      "version": ">=11.17.0 <13",
+      "onFail": "error"
+    }
+  },
+  "allowScripts": {
+    "@firebase/util": false,
+    "@scarf/scarf": false,
+    "@sentry/cli@2.58.4": true,
+    "@swc/core@1.15.46": true,
+    "bcrypt@6.0.0": true,
+    "core-js": false,
+    "fsevents@2.3.2 || 2.3.3": true,
+    "protobufjs": false,
+    "re2@1.26.0": true,
+    "unrs-resolver@1.12.2": true
+  },
   "scripts": {
+    "eas-build-pre-install": "node scripts/eas-build-pre-install.mjs",
     "build": "turbo run build",
     "lint": "turbo run lint",
     "postinstall": "npm run postinstall -w apps/admin",
+    "prepare": "node scripts/setup-git-hooks.mjs",
+    "hooks:install": "node scripts/setup-git-hooks.mjs",
+    "secret-scan": "gitleaks dir . --config .gitleaks.toml --redact --no-banner",
+    "security:probe:cloudflare-image-sources": "node scripts/probe-cloudflare-image-sources.mjs",
     "typecheck": "turbo run typecheck",
+    "check": "npm run typecheck && npm run lint:ci -w gogocash-api && npm run lint:ci -w gogocash-admin",
     "test": "turbo run test",
+    "knowledge:validate": "node scripts/knowledge/validate.mjs",
+    "test:knowledge": "node --test scripts/knowledge/*.test.mjs",
     "knip": "knip --no-progress",
+    "validate:eas-workflows": "cd apps/app && npm exec --yes --package=eas-cli@21.2.0 -- eas workflow:validate .eas/workflows/build-preview-android.yml --non-interactive",
+    "mobile:production-preflight": "node scripts/validate-production-mobile-build-env.mjs",
+    "test:mobile-production-preflight": "node --test scripts/validate-production-mobile-build-env.test.mjs",
+    "mobile:production-ota-preflight": "node scripts/validate-production-mobile-ota-env.mjs",
+    "test:mobile-production-ota-preflight": "node --test scripts/validate-production-mobile-ota-env.test.mjs",
+    "mobile:ota:production": "bash scripts/ota-update-production.sh",
+    "store-release:agent-preflight": "node scripts/store-release-agent-preflight.mjs",
+    "store-release:agent-preflight:live": "node scripts/store-release-agent-preflight.mjs --live",
+    "test:store-release-agent-preflight": "node --test scripts/store-release-agent-preflight.test.mjs",
+    "store-release:eas-capability": "node scripts/eas-agent-capability.mjs",
+    "test:eas-agent-capability": "node --test scripts/eas-agent-capability.test.mjs",
+    "store-release:l0-01-firebase-files": "node scripts/store-release-l0-01-firebase-files.mjs",
+    "verify:android-signing": "node scripts/verify-android-signing-fingerprint.mjs",
+    "test:store-release-l0-01-firebase-files": "node --test scripts/store-release-l0-01-firebase-files.test.mjs",
     "firebase:staging:auth-setup": "node scripts/firebase-staging-auth-setup.mjs",
     "figma:brand-logos": "node scripts/figma-brand-logos/download-brand-logos.mjs",
     "figma:brand-logos:dry-run": "node scripts/figma-brand-logos/download-brand-logos.mjs --dry-run",
     "figma:brand-logos:sync-offers": "node scripts/figma-brand-logos/sync-offer-media-from-manifest.mjs --dry-run",
     "figma:brand-logos:sync-offers:apply": "node scripts/figma-brand-logos/sync-offer-media-from-manifest.mjs --apply",
-    "test:figma-brand-logos": "node --test scripts/figma-brand-logos/offer-media-field-map.test.mjs",
+    "brand-media:sync": "node scripts/figma-brand-logos/sync-live-brand-media.mjs",
+    "test:figma-brand-logos": "node --test scripts/figma-brand-logos/offer-media-field-map.test.mjs scripts/figma-brand-logos/parse-metadata-xml.test.mjs scripts/figma-brand-logos/sync-offer-media-from-manifest.test.mjs scripts/figma-brand-logos/sync-live-brand-media.test.mjs",
     "e2e:up": "docker compose -f docker-compose.e2e.yml up -d && bash scripts/e2e-init-mongo-rs.sh",
     "e2e:seed": "mkdir -p .e2e && MONGO_URI=mongodb://localhost:27017/gogocash-e2e?replicaSet=rs0 JWT_SECRET=e2e-local-jwt-secret-change-me JWT_ADMIN_SECRET=e2e-local-admin-jwt-secret-change-me E2E_SEED_OUT=$PWD/.e2e/seed.json npm run seed:e2e -w gogocash-api",
     "e2e:stack": "bash scripts/e2e-stack.sh",
     "e2e:stack:stop": "bash scripts/e2e-stack.sh stop",
-    "e2e": "npm run e2e:up && npm run e2e:seed && npm run e2e:stack && bash scripts/e2e-wait-api.sh && bash scripts/e2e-run-tests.sh"
+    "e2e": "npm run e2e:up && npm run e2e:seed && npm run e2e:stack && bash scripts/e2e-wait-api.sh && bash scripts/e2e-wait-web.sh && bash scripts/e2e-run-tests.sh",
+    "test:dependency-hygiene": "node --test scripts/dependency-hygiene.test.mjs",
+    "test:mongo-compare": "node --test scripts/mongo-compare.test.mjs",
+    "test:mongo-r2-backup": "node --test scripts/backup/mongo-r2-backup.test.mjs",
+    "backup:restore-proof:local": "bash scripts/backup/local-restore-proof.sh",
+    "knowledge:generate": "node scripts/knowledge/generate.mjs",
+    "knowledge:check": "node scripts/knowledge/generate.mjs --check",
+    "check:links": "node scripts/check-markdown-links.mjs",
+    "promote:preview": "bash scripts/promote.sh preview",
+    "promote:production": "bash scripts/promote.sh production",
+    "promote:check": "bash scripts/promote.sh all --dry-run",
+    "verify:oauth-redirects": "node scripts/verify-firebase-oauth-redirects.mjs",
+    "verify:oauth-redirects:production": "node scripts/verify-firebase-oauth-redirects.mjs --gate=production",
+    "railway:lane-check": "node scripts/railway-lane-check.mjs production",
+    "railway:lane-check:preview": "node scripts/railway-lane-check.mjs preview",
+    "railway:lane-check:all": "node scripts/railway-lane-check.mjs all",
+    "security:probe:customer-csp-matrix": "node scripts/probe-customer-csp-matrix.mjs",
+    "test:delivery-scripts": "node --test scripts/verify-android-signing-fingerprint.test.mjs scripts/promote.test.mjs scripts/release-readiness.test.mjs scripts/deployment/release-envelope.test.mjs scripts/deployment/public-build-config.test.mjs scripts/railway-config-drift.test.mjs scripts/railway-apply-secrets.test.mjs scripts/api-react-email-hoist.test.mjs scripts/railway-acceptance.test.mjs scripts/railway-deployment-identity.test.mjs scripts/railway-lane-check.test.mjs scripts/posthog-web-sourcemaps.test.mjs scripts/probe-cloudflare-image-sources.test.mjs scripts/probe-customer-csp-matrix.test.mjs scripts/probe-public-sourcemaps.test.mjs scripts/store-release-agent-preflight.test.mjs scripts/store-release-l0-01-firebase-files.test.mjs scripts/eas-agent-capability.test.mjs scripts/validate-production-mobile-ota-env.test.mjs scripts/verify-firebase-oauth-redirects.test.mjs",
+    "test:ci-workflows": "node --test scripts/ci-workflows.test.mjs",
+    "test:security": "node --test scripts/gitleaks-baseline.test.mjs scripts/security-issue-1058.test.mjs",
+    "analytics:posthog:plan": "npm run analytics:posthog:plan -w @gogocash/analytics-schema",
+    "analytics:posthog:apply": "npm run analytics:posthog:apply -w @gogocash/analytics-schema",
+    "depot:bake": "depot bake -f docker-bake.hcl --project 8jr212srbj --save cache-warm",
+    "depot:build:api": "depot build -f apps/api/Dockerfile --project 8jr212srbj --save --save-tag gogocash-api-local .",
+    "depot:build:admin": "depot build -f apps/admin/Dockerfile --project 8jr212srbj --save --save-tag gogocash-admin-local .",
+    "depot:build:app-web": "depot build -f apps/app/Dockerfile.web.depot --project 8jr212srbj --save --save-tag gogocash-app-web-local .",
+    "depot:build:backup": "depot build -f scripts/backup/Dockerfile --project 8jr212srbj --save --save-tag gogocash-mongo-backup-local scripts/backup"
+  },
+  "dependencies": {
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
   },
   "devDependencies": {
-    "@mui/material": "^9.1.2",
-    "@mui/system": "^9.1.1",
-    "@nestjs/common": "11.1.27",
-    "@nestjs/core": "11.1.27",
-    "@nestjs/platform-express": "11.1.27",
-    "@playwright/test": "^1.55.0",
+    "@mui/material": "^9.2.0",
+    "@mui/system": "^9.2.0",
+    "@nestjs/common": "11.1.28",
+    "@nestjs/core": "11.1.28",
+    "@nestjs/platform-express": "11.1.28",
+    "@playwright/test": "^1.62.0",
+    "@swc/core": "^1.15.43",
+    "@typescript/native": "npm:typescript@7.0.2",
     "cache-manager": "^7.2.9",
-    "eslint": "^10.6.0",
-    "expo": "^57.0.0",
-    "mongoose": "9.7.3",
-    "react": "19.2.7",
-    "react-dom": "19.2.7",
-    "react-test-renderer": "19.2.7",
+    "happy-dom": "^20.11.1",
+    "knip": "^6.29.0",
+    "mongoose": "9.8.0",
+    "react-native-screens": "4.26.2",
+    "react-test-renderer": "19.2.8",
     "reflect-metadata": "0.2.2",
+    "repomix": "^1.17.0",
     "rxjs": "7.8.2",
-    "turbo": "^2.10.2"
+    "turbo": "^2.10.7",
+    "typescript": "npm:@typescript/typescript6@6.0.2"
   },
   "overrides": {
+    "@hono/node-server": "2.0.11",
+    "brace-expansion@<2": "1.1.17",
+    "brace-expansion@>=2 <3": "2.1.3",
+    "brace-expansion@>=5 <6": "5.0.8",
     "undici": "^6.27.0",
+    "sharp": "^0.35.3",
     "@google-cloud/pubsub@5.3.1": {
       "@opentelemetry/core": "2.8.0"
     },
-    "firebase-tools@15.22.4": {
-      "@google-cloud/pubsub": {
-        "@opentelemetry/core": "2.8.0"
-      },
-      "js-yaml": "4.2.0"
-    },
     "@istanbuljs/load-nyc-config@1.1.0": {
-      "js-yaml": "4.2.0"
+      "js-yaml": "4.3.0"
     },
     "@nestjs/platform-express@11.1.27": {
       "multer": "2.2.0"
     },
     "@nestjs/swagger@11.4.5": {
-      "js-yaml": "4.2.0"
+      "js-yaml": "4.3.0"
+    },
+    "gaxios@6.7.1": {
+      "uuid": "11.1.1"
+    },
+    "teeny-request@9.0.0": {
+      "uuid": "11.1.1"
+    },
+    "xcode@3.0.1": {
+      "uuid": "11.1.1"
     },
     "viem@2.33.1": {
       "ws": "8.21.0"
+    },
+    "next": {
+      "postcss": "8.5.19"
     }
   }
 }

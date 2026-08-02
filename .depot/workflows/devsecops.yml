@@ -1,0 +1,187 @@
+# Native Depot CI — DevSecOps lane (kept out of ci.yml so the PR gate stays lean).
+# CodeQL stays dormant (needs GHAS); Semgrep covers JS/TS SAST without it.
+name: DevSecOps
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, preview, production]
+  schedule:
+    # Weekly full-history secret scan + Semgrep (UTC Monday 04:00).
+    - cron: "0 4 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: devsecops-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  gitleaks:
+    name: gitleaks · HEAD history
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # PR defaults resolve to a synthetic merge commit whose fresh SHA
+          # rewrites Gitleaks fingerprints. Scan the immutable contributor HEAD;
+          # direct pushes and scheduled runs continue to resolve to github.sha.
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          VERSION=8.30.1
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/gitleaks_${VERSION}_linux_x64.tar.gz" -o /tmp/gitleaks.tgz
+          printf '%s  %s\n' '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' /tmp/gitleaks.tgz | sha256sum -c -
+          tar -xzf /tmp/gitleaks.tgz -C /tmp gitleaks
+          sudo mv /tmp/gitleaks /usr/local/bin/gitleaks
+          gitleaks version
+      - name: Validate redacted baseline + rotation contract
+        # node directly, not `npm run test:security`: this runner has no
+        # setup-node step and npm would also enforce the repo's devEngines pin
+        # against whatever npm the image happens to ship.
+        run: node --test scripts/gitleaks-baseline.test.mjs scripts/security-issue-1058.test.mjs
+      - name: Secret scan (commits reachable from HEAD)
+        run: |
+          gitleaks git \
+            --redact=100 \
+            --verbose \
+            --config .gitleaks.toml \
+            --log-opts=HEAD
+      - name: Scheduled public source-map exposure probe
+        if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        run: |
+          set -euo pipefail
+          mkdir -p release-evidence
+          node scripts/probe-public-sourcemaps.mjs --receipt release-evidence/public-sourcemaps.md
+      - name: Upload scheduled source-map evidence
+        if: ${{ always() && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: public-sourcemaps-${{ github.sha }}
+          path: release-evidence/public-sourcemaps.md
+          if-no-files-found: warn
+          retention-days: 30
+
+  semgrep:
+    name: semgrep · JS/TS
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Run Semgrep (owasp + typescript)
+        run: |
+          set -euo pipefail
+          pipx run --spec semgrep==1.171.0 semgrep scan \
+            --config=p/typescript \
+            --config=p/javascript \
+            --config=p/nodejs \
+            --config=p/owasp-top-ten \
+            --error \
+            --timeout=0 \
+            --metrics=off \
+            apps packages
+
+  trivy-fs:
+    name: trivy · filesystem
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 20
+    env:
+      # Pinned so the warm step and the scan step provably share one cache
+      # instead of relying on $HOME resolving identically across steps.
+      TRIVY_CACHE_DIR: /tmp/trivy-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Trivy
+        run: |
+          set -euo pipefail
+          VERSION=0.72.0
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/trivy_${VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
+          printf '%s  %s\n' 'bbb64b9695866ce4a7a8f5c9592002c5961cab378577fa3f8a040df362b9b2ea' /tmp/trivy.tgz | sha256sum -c -
+          tar -xzf /tmp/trivy.tgz -C /tmp trivy
+          sudo mv /tmp/trivy /usr/local/bin/trivy
+      - name: Warm Trivy vulnerability database
+        run: |
+          set -euo pipefail
+          # trivy-db is served from mirror.gcr.io, whose artifact cache
+          # intermittently 404s a *layer* mid-download. Trivy's built-in
+          # repository fallback does not cover that error class — it aborts on
+          # the first repository — so retry explicitly here.
+          #
+          # Fetching the DB in its own step is the point: it keeps a registry
+          # outage from being reported as a HIGH/CRITICAL security finding.
+          for attempt in 1 2 3 4; do
+            if trivy image --download-db-only \
+              --cache-dir "$TRIVY_CACHE_DIR" \
+              --db-repository mirror.gcr.io/aquasec/trivy-db:2 \
+              --db-repository ghcr.io/aquasecurity/trivy-db:2; then
+              echo "trivy-db ready (attempt ${attempt})"
+              exit 0
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              break
+            fi
+            delay=$((attempt * attempt * 5))
+            echo "trivy-db fetch failed; retrying in ${delay}s"
+            sleep "$delay"
+          done
+          echo "::error::Trivy vulnerability database could not be downloaded after 4 attempts. This is a registry/CDN failure, not a scan finding — re-run this job."
+          exit 1
+      - name: Trivy filesystem scan
+        run: |
+          set -euo pipefail
+          # Block every HIGH/CRITICAL finding except the one exact, expiring
+          # package/version/CVE acceptance shared with immutable image scans.
+          #
+          # --skip-db-update pins this to the DB warmed above, so a non-zero
+          # exit is a finding and can never be a download failure.
+          #
+          # --skip-check-update removes the gate's last mirror.gcr.io dependency.
+          # The misconfig scanner otherwise auto-pulls a rego bundle from
+          # mirror.gcr.io/aquasec/trivy-checks:1 — the same host whose artifact
+          # cache 404s. Trivy ships its built-in checks inside the binary, so
+          # this keeps the FULL ruleset while making results reproducible and
+          # tied to the pinned VERSION above rather than to a mutable tag.
+          #
+          # Verified against Trivy 0.72.0: a cold cache with --skip-check-update
+          # reports "Tests: 20 (SUCCESSES: 18, FAILURES: 2)" on a root-user
+          # Dockerfile — byte-identical to a warm bundle. Skipping the update
+          # does NOT scan with an empty ruleset.
+          trivy fs --scanners vuln,misconfig --severity CRITICAL,HIGH --exit-code 1 \
+            --format table --no-progress \
+            --cache-dir "$TRIVY_CACHE_DIR" \
+            --skip-db-update \
+            --skip-check-update \
+            --ignorefile .trivyignore.yaml \
+            --skip-dirs node_modules --skip-dirs .git --skip-dirs coverage \
+            --skip-dirs dist --skip-dirs .turbo \
+            .
+
+  devsecops-gate:
+    name: Release readiness · DevSecOps
+    if: always()
+    needs: [gitleaks, semgrep, trivy-fs]
+    runs-on: depot-ubuntu-24.04
+    steps:
+      - name: Require every security scanner to pass
+        run: |
+          set -euo pipefail
+          results=(
+            "${{ needs.gitleaks.result }}"
+            "${{ needs.semgrep.result }}"
+            "${{ needs.trivy-fs.result }}"
+          )
+          echo "security job results: ${results[*]}"
+          for result in "${results[@]}"; do
+            case "$result" in
+              success) : ;;
+              *) echo "::error::A required security job did not succeed (saw: $result)"; exit 1 ;;
+            esac
+          done
+          echo "All required security jobs passed."

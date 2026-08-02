@@ -1,4 +1,7 @@
-import type { MobileSession } from "@mobile/auth/session";
+import {
+  resolveMobileSessionAccountScope,
+  type MobileSession,
+} from "@mobile/auth/session";
 import type { RegionCode } from "@mobile/i18n/regionTypes";
 
 import type { CustomerAccountResourceId } from "./customerAccountResourceIds";
@@ -10,6 +13,12 @@ export const AUTH_SCOPED_CUSTOMER_ACCOUNT_RESOURCE_IDS = [
   "profile",
   "referral",
   "wallet",
+  // Per-user money. Omitting this collapses the cache key to the shared "public"
+  // scope, which serves one member's withdrawable MyCashback total to the next
+  // session on the device — a real balance shown to the wrong person, beside a
+  // Withdraw button. Pinned by session-account-resource-cache.test.ts.
+  "walletMyCashback",
+  "walletTransactions",
 ] as const satisfies readonly CustomerAccountResourceId[];
 
 export function resolveCustomerAccountResourceSessionScope(
@@ -20,15 +29,7 @@ export function resolveCustomerAccountResourceSessionScope(
     return "public";
   }
 
-  if (typeof session?._id === "string" && session._id.length > 0) {
-    return session._id;
-  }
-
-  if (typeof session?.access_token === "string" && session.access_token.length > 0) {
-    return `token:${session.access_token}`;
-  }
-
-  return "anon";
+  return resolveMobileSessionAccountScope(session) ?? "anon";
 }
 
 export function resolveCustomerAccountResourceQueryKey({

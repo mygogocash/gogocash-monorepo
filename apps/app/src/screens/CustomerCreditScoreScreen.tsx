@@ -1,11 +1,12 @@
-import { Link } from "expo-router";
+import { Link, Redirect } from "expo-router";
 import { ChevronLeft as ChevronLeftIcon } from "@mobile/theme/icons";
 import type { ReactNode } from "react";
-import { Fragment } from "react";
+import { createContext, Fragment, useContext } from "react";
 import type { DimensionValue, ViewStyle } from "react-native";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import { isCreditScoreEnabled } from "@mobile/config/featureFlags";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
 import { mobileShellLayout, webCreditScorePage } from "@mobile/design/webDesignParity";
@@ -13,27 +14,50 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { useUserRating } from "@mobile/rating/useUserRating";
+import type { RatingViewModel } from "@mobile/rating/mapRatingToViewModel";
+
+
+const RatingViewContext = createContext<RatingViewModel | null>(null);
+
+function useRatingView(): RatingViewModel {
+  const value = useContext(RatingViewContext);
+  if (!value) {
+    throw new Error("useRatingView requires RatingViewContext");
+  }
+  return value;
+}
 
 export function CustomerCreditScoreScreen() {
   const styles = useThemedStyles(createCreditScoreScreenStyles);
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
+  const { viewModel } = useUserRating();
+
+  // Hidden pre-launch: block direct-URL access when the flag is off (mirrors
+  // CustomerGoGoTrackScreen / CustomerMembershipScreen). Route stays registered
+  // so re-enabling is a pure flag flip.
+  if (!isCreditScoreEnabled()) {
+    return <Redirect href="/profile" />;
+  }
 
   return (
-    <CreditScoreSubPage>
-      {/* Mobile-only back link — on desktop the persistent sidebar handles navigation
-          (web parity: the SubPage topbar is md:hidden). */}
-      {isDesktop ? null : <CreditScoreTopBar />}
-      {/* Web parity: the page is a centered column capped at max-w-2xl (672px) on desktop. */}
-      <View style={[styles.content, isDesktop ? styles.contentDesktop : null]}>
-        <CreditScoreHero />
-        <CreditScoreProgressCard />
-        <CreditScoreBreakdown />
-        <CreditScoreBenefits />
-        <CreditScoreStreakCard />
-        <CreditScoreBoostCard />
-      </View>
-    </CreditScoreSubPage>
+    <RatingViewContext.Provider value={viewModel}>
+      <CreditScoreSubPage>
+        {/* Mobile-only back link — on desktop the persistent sidebar handles navigation
+            (web parity: the SubPage topbar is md:hidden). */}
+        {isDesktop ? null : <CreditScoreTopBar />}
+        {/* Web parity: the page is a centered column capped at max-w-2xl (672px) on desktop. */}
+        <View style={[styles.content, isDesktop ? styles.contentDesktop : null]}>
+          <CreditScoreHero />
+          <CreditScoreProgressCard />
+          <CreditScoreBreakdown />
+          <CreditScoreBenefits />
+          <CreditScoreStreakCard />
+          <CreditScoreBoostCard />
+        </View>
+      </CreditScoreSubPage>
+    </RatingViewContext.Provider>
   );
 }
 
@@ -64,7 +88,8 @@ function CreditScoreTopBar() {
 function CreditScoreHero() {
   const styles = useThemedStyles(createCreditScoreScreenStyles);
   const tc = useCopy();
-  const heroProgress = `${webCreditScorePage.score}%` as DimensionValue;
+  const rating = useRatingView();
+  const heroProgress = `${rating.heroProgressPercent}%` as DimensionValue;
 
   return (
     <View style={styles.heroCard}>
@@ -72,14 +97,14 @@ function CreditScoreHero() {
       <Text style={styles.heroLabel}>{tc(webCreditScorePage.heroLabel)}</Text>
       <View style={styles.scoreStack}>
         <Text style={styles.scoreEmoji}>{webCreditScorePage.scoreEmoji}</Text>
-        <Text style={styles.scoreValue}>{webCreditScorePage.score}</Text>
+        <Text style={styles.scoreValue}>{rating.score}</Text>
       </View>
       <ProgressTrack progress={heroProgress} slim />
       <Text numberOfLines={1} style={styles.tierLabel}>
-        {tc(webCreditScorePage.tier)}
+        {tc(rating.tier)}
       </Text>
       <Text numberOfLines={2} style={styles.mutedCenter}>
-        {tc(webCreditScorePage.pointsToTrusted)}
+        {tc(rating.pointsToNextTier)}
       </Text>
     </View>
   );
@@ -88,13 +113,15 @@ function CreditScoreHero() {
 function CreditScoreProgressCard() {
   const styles = useThemedStyles(createCreditScoreScreenStyles);
   const tc = useCopy();
+  const rating = useRatingView();
+  const bar = `${rating.heroProgressPercent}%` as DimensionValue;
   return (
     <View style={styles.progressCard}>
-      <Text style={styles.progressTitle}>{tc(webCreditScorePage.progressTitle)}</Text>
-      <ProgressTrack progress="50%" />
-      <Text style={styles.progressLabel}>{webCreditScorePage.progressLabel}</Text>
+      <Text style={styles.progressTitle}>{tc(rating.progressTitle)}</Text>
+      <ProgressTrack progress={bar} />
+      <Text style={styles.progressLabel}>{rating.progressLabel}</Text>
       <Text numberOfLines={2} style={styles.mutedCenter}>
-        {tc(webCreditScorePage.pointsToTrusted)}
+        {tc(rating.pointsToNextTier)}
       </Text>
     </View>
   );
@@ -112,28 +139,39 @@ function ProgressTrack({ progress, slim = false }: { progress: DimensionValue; s
 function CreditScoreBreakdown() {
   const styles = useThemedStyles(createCreditScoreScreenStyles);
   const tc = useCopy();
+  const rating = useRatingView();
   return (
     <View style={styles.breakdownSection}>
       <Text style={styles.breakdownTitle}>{tc(webCreditScorePage.breakdownTitle)}</Text>
-      <Text style={styles.sectionLabel}>{tc(webCreditScorePage.completeSectionLabel)}</Text>
-      <View style={styles.rowStack}>
-        {webCreditScorePage.completeRows.map((row) => (
-          <ScoreRow complete key={row.label} label={row.label} points={row.points} />
-        ))}
-      </View>
+      {rating.completeRows.length > 0 ? (
+        <>
+          <Text style={styles.sectionLabel}>{tc(webCreditScorePage.completeSectionLabel)}</Text>
+          <View style={styles.rowStack}>
+            {rating.completeRows.map((row) => (
+              <ScoreRow complete key={row.label} label={row.label} points={row.points} />
+            ))}
+          </View>
+        </>
+      ) : null}
 
-      <Text style={[styles.sectionLabel, styles.todoLabel]}>{tc(webCreditScorePage.todoSectionLabel)}</Text>
-      <View style={styles.rowStack}>
-        {webCreditScorePage.todoRows.map((row) => (
-          <ScoreRow
-            cta={row.cta}
-            key={row.label}
-            label={row.label}
-            points={row.points}
-            subLabel={"subLabel" in row ? row.subLabel : undefined}
-          />
-        ))}
-      </View>
+      {rating.todoRows.length > 0 ? (
+        <>
+          <Text style={[styles.sectionLabel, styles.todoLabel]}>
+            {tc(webCreditScorePage.todoSectionLabel)}
+          </Text>
+          <View style={styles.rowStack}>
+            {rating.todoRows.map((row) => (
+              <ScoreRow
+                cta={row.cta}
+                key={row.label}
+                label={row.label}
+                points={row.points}
+                subLabel={row.subLabel}
+              />
+            ))}
+          </View>
+        </>
+      ) : null}
     </View>
   );
 }
@@ -183,6 +221,7 @@ function ScoreRow({
 function CreditScoreBenefits() {
   const styles = useThemedStyles(createCreditScoreScreenStyles);
   const tc = useCopy();
+  const rating = useRatingView();
   return (
     <View style={styles.benefitsSection}>
       <Text style={styles.benefitsTitle}>{tc(webCreditScorePage.benefitsTitle)}</Text>
@@ -191,16 +230,18 @@ function CreditScoreBenefits() {
           <BenefitCard active item={item} key={item.label} />
         ))}
       </BenefitGroup>
-      <BenefitGroup label={webCreditScorePage.lockedBenefitsLabel}>
+      <BenefitGroup label={rating.lockedBenefitsLabel}>
         {webCreditScorePage.lockedBenefits.map((item) => (
           <BenefitCard item={item} key={item.label} locked />
         ))}
       </BenefitGroup>
-      <BenefitGroup label={webCreditScorePage.comingSoonLabel}>
-        {webCreditScorePage.comingBenefits.map((item) => (
-          <BenefitCard item={item} key={item.label} />
-        ))}
-      </BenefitGroup>
+      {webCreditScorePage.comingBenefits.length > 0 ? (
+        <BenefitGroup label={webCreditScorePage.comingSoonLabel}>
+          {webCreditScorePage.comingBenefits.map((item) => (
+            <BenefitCard item={item} key={item.label} />
+          ))}
+        </BenefitGroup>
+      ) : null}
     </View>
   );
 }
@@ -255,10 +296,11 @@ function BenefitCard({
 function CreditScoreStreakCard() {
   const styles = useThemedStyles(createCreditScoreScreenStyles);
   const tc = useCopy();
+  const rating = useRatingView();
   return (
     <View style={styles.streakCard}>
       <Text style={styles.streakTitle}>{tc(webCreditScorePage.streakTitle)}</Text>
-      <Text style={styles.streakSubtitle}>{tc(webCreditScorePage.streakSubtitle)}</Text>
+      <Text style={styles.streakSubtitle}>{tc(rating.streakSubtitle)}</Text>
       <View style={styles.monthTrack}>
         {[1, 2, 3].map((month) => (
           <Fragment key={month}>
@@ -306,9 +348,10 @@ function CreditScoreStreakCard() {
 function CreditScoreBoostCard() {
   const styles = useThemedStyles(createCreditScoreScreenStyles);
   const tc = useCopy();
+  const rating = useRatingView();
   return (
     <View style={styles.boostCard}>
-      <Text style={styles.boostTitle}>{tc(webCreditScorePage.boostTitle)}</Text>
+      <Text style={styles.boostTitle}>{tc(rating.boostTitle)}</Text>
       <Text numberOfLines={3} style={styles.boostBody}>
         {tc(webCreditScorePage.boostBody)}
       </Text>

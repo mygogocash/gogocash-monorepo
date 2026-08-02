@@ -18,7 +18,14 @@ export const deepLinkRoutes = {
 } as const;
 
 export const envDefaults = {
-  accountDataSource: "fixtures",
+  // FAIL SAFE, not fail convenient. This used to default to "fixtures", so a
+  // deploy that simply forgot EXPO_PUBLIC_ACCOUNT_DATA_SOURCE served hardcoded
+  // mock money — and because appEnv also defaults to "staging" below, the
+  // production guard in config/env.ts never armed to catch it. Defaulting to the
+  // real backend means a missing variable degrades to real data (or a visible
+  // failure), never to silent fiction. Fixtures remain available by setting the
+  // variable explicitly.
+  accountDataSource: "backend",
   apiUrl: "https://api-staging.gogocash.co",
   appEnv: "staging",
   frontendUrl: "https://app-staging.gogocash.co",
@@ -29,6 +36,7 @@ export const mobileSessionFields = [
   "email",
   "username",
   "access_token",
+  "refresh_token",
   "wallet",
   "region",
   "mobile",

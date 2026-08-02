@@ -1,18 +1,21 @@
 import type { CreditTier } from "@/types/adminModules";
 
 /**
- * Map a numeric credit score to its tier. Single source of truth shared by the
- * Credit Score module, the mock credit-score generator, and the Users table's
- * Tier column so a user's tier is identical everywhere.
+ * Map a numeric rating score to its tier.
+ *
+ * Single source of thresholds shared with the API default CreditScoreConfig
+ * (#959): Bronze 0–200 / Silver 201–500 / Gold 501–800 / Platinum 801–1000.
+ * Used by the Credit Score admin module, mock generator, and Users table Tier
+ * column so a user's tier is identical everywhere.
  */
 export function tierFromScore(score: number): CreditTier {
-  if (score >= 800) return "platinum";
-  if (score >= 600) return "gold";
-  if (score >= 300) return "silver";
+  if (score >= 801) return "platinum";
+  if (score >= 501) return "gold";
+  if (score >= 201) return "silver";
   return "bronze";
 }
 
-/** Metal-themed badge colors per credit tier. */
+/** Metal-themed badge colors per rating tier. */
 export const CREDIT_TIER_BADGE: Record<CreditTier, string> = {
   bronze:
     "bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-200",

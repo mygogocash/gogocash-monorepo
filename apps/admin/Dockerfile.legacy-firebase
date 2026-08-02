@@ -1,5 +1,5 @@
 # Use the official Node.js runtime as the base image
-FROM node:22-alpine AS base
+FROM node:26.5.1-alpine@sha256:233761595746769ebfdb6090f44fc7cdf818ae0ce62d2b37e0367723b9823e36 AS base
 
 # Install dependencies only when needed
 FROM base AS deps
@@ -48,4 +48,5 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 COPY --from=builder /app/.next ./.next
 
+USER nextjs
 CMD ["node", "server.js"]

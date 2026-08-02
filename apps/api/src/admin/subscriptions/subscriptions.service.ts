@@ -92,7 +92,7 @@ export class SubscriptionsService {
     if (data.is_active !== undefined) patch.is_active = data.is_active;
 
     const plan = await this.subscriptionPlanModel
-      .findByIdAndUpdate(planId, { $set: patch }, { new: true })
+      .findByIdAndUpdate(planId, { $set: patch }, { returnDocument: 'after' })
       .lean()
       .exec();
 
@@ -254,8 +254,12 @@ export class SubscriptionsService {
         break;
       }
       default: {
+        // Exhaustiveness guard: unreachable for valid, typed actions.
         const _exhaustive: never = normalizedAction;
-        throw new BadRequestException(`Unknown action: ${_exhaustive}`);
+        void _exhaustive;
+        throw new BadRequestException(
+          "This action isn't supported. Please refresh and try again.",
+        );
       }
     }
 

@@ -1,0 +1,141 @@
+---
+type: Policy
+title: MiniPay SIWE UX
+description: Where the MiniPay SIWE flow lives on the client, and how partner deeplinks stay opaque.
+tags: [audience:internal, identity, partner-program]
+timestamp: 2026-07-28T00:00:00Z
+---
+
+# MiniPay SIWE UX
+
+The MiniPay wallet integration is **web-only**: `apps/app/src/auth/minipaySiwe.ts`
+returns immediately on native, and the customer web app is the only surface
+that offers **Connect Wallet**. Native mobile stays Firebase/social only.
+See [auth-providers](./auth-providers.md) for the full provider matrix.
+
+## Where the client-side flow lives
+
+Single client module: **`apps/app/src/auth/minipaySiwe.ts`**.
+
+| Step | Function |
+| --- | --- |
+| Detect the MiniPay-injected `window.ethereum` | `isMiniPayRuntime` / `readMiniPayEthereumProvider` |
+| Request wallet address | `requestMiniPayAccounts` (private) |
+| `GET /auth/siwe-nonce?address=…` | `fetchSiweNonce` (private) |
+| Build the EIP-4361 message with live host/origin | `buildMiniPaySiweMessage` |
+| `personal_sign` via the injected provider | `personalSign` (private) |
+| `POST /auth/minipay-siwe` and persist the session | `exchangeMiniPaySiweAuth` |
+| Interactive sign-in for the auth screen button | `signInWithMiniPaySiwe` |
+| Fire-and-forget auto-login from `app/_layout.tsx` | `startMiniPaySiweAutoLogin` |
+
+**Do not fork the SIWE message shape.** The API pins domain, chain, nonce, and
+issued-at fields (`SIWE_EXPECTED_DOMAIN`); another client module producing a
+different message would fail server verification.
+
+## Return URLs stay ours
+
+`readSiweDomainAndUri` uses the live `window.location.host` and `origin`, so
+each customer surface signs with **its own** origin — never a hardcoded one.
+For production that resolves to `app.gogocash.co`; preview resolves to
+`preview.gogocash.co`. The former `beta.gogocash.co` entrance redirects before
+the client signs, while the API temporarily accepts its domain only for
+in-flight compatibility. Never generate a new SIWE message on the beta host,
+and never write a bare `gogocash.app` domain into any SIWE URI — that domain is
+not ours and would fail domain binding.
+
+## Partner deeplinks are opaque
+
+The quest-task catalog does **not** carry partner URLs. Both the catalog and
+partner registry emit `deeplink_key` / `partner_key` slugs, and the customer
+app resolves them locally through the fail-closed whitelist in
+`apps/app/src/partner/partnerDeeplinkMap.ts`. An unknown key resolves to
+`null`; the caller MUST refuse to navigate.
+
+The reason lives here rather than in a comment: if a registry row is ever
+compromised, an opaque key gives the attacker nothing — they cannot inject
+an arbitrary URL into the client. This is the same fail-closed posture as
+`apps/app/src/api/safeHttpUrl.ts` (rejects Android intent scheme, credentials,
+non-http[s]) and part of pillar 1 in
+[security-baseline](../practice/security-baseline.md).
+
+## Click ≠ mint
+
+A customer clicking a `partner_action` quest task **does not** complete the
+task. Only a matching `POST /partner/v1/events` from the partner S2S seam mints
+points against that task. The admin quest editor
+(`apps/admin/src/components/quest/QuestTaskPartnerActionFields.tsx`) surfaces
+this rule at edit time so a business admin cannot enable a partner task
+without knowing that the partner has to emit the event.
+
+Click telemetry (`fireQuestTaskClicked`) still fires for measurement — routed
+to `POST /point/quest-tasks/events` with `task_type = "partner_action"` — but
+this endpoint records views/clicks only and never touches the money path. See
+`apps/app/src/api/questTaskAnalytics.ts`.
+
+## Link and unlink (SIWE-bound)
+
+An authenticated member can attach a MiniPay wallet to an existing account
+without going through the sign-in flow, and can later detach it. Both routes
+live on `AuthController` and are guarded by `FirebaseAuthGuard` +
+`RateLimitGuard`:
+
+| Route | Purpose |
+| --- | --- |
+| `POST /auth/identities/minipay/link` | Verify a fresh SIWE proof (same message shape as sign-in), then insert a row in `user_identities` and mirror `User.address`. |
+| `DELETE /auth/identities/minipay` | Release the `user_identities` row and clear `User.address`. |
+
+The link route accepts the same `MiniPaySiweDto` fields as sign-in **minus**
+`age_attested` and `referral_id` (see `MiniPaySiweLinkDto`) — those only make
+sense during account creation. It refuses with `PARTNER_IDENTITY_TAKEN` when
+the wallet is already the active identity for a different member, and is
+idempotent when the caller already owns the wallet.
+
+The unlink route runs `evaluateMiniPayUnlink` from `social-link-policy.ts`
+before touching state. Two refusal codes matter:
+
+- `PARTNER_UNLINK_NOT_LINKED` — no wallet on the profile.
+- `PARTNER_UNLINK_LAST_METHOD` — the account signs in as
+ `id_firebase = "minipay:<addr>"` and no other credential (real Firebase,
+ verified phone, linked google/facebook/line/telegram) survives the unlink.
+ Clearing the wallet would leave the account with no way back in, and this
+ is a money account.
+
+Partner providers (`minipay`, and any future partner-linked identity) are
+deliberately **not** in `LINKABLE_SOCIAL_PROVIDERS` — that constant is the
+`can_sign_in` list for social identities. Partner linking uses its own
+SIWE-verified path so the same generic `POST /auth/link-social` machinery
+cannot be repurposed to bind a wallet without SIWE.
+
+## user_identities read canary
+
+`user_identities` starts as a passive mirror written by every MiniPay sign-in
+and link, with the `User.id_firebase` / `User.address` columns still
+authoritative for reads. The switchover is gated by an exact-string env flag:
+
+```
+USER_IDENTITIES_READ_PRIMARY=true # only 'true' is ON; anything else is OFF
+```
+
+When ON, `signInMiniPaySiwe` resolves the current owner of a wallet via
+`UserIdentityService.findByProviderExternal('minipay', address)` FIRST, and
+only falls back to the synthetic `id_firebase = "minipay:<addr>"` lookup if
+the registry row is missing. Writes stay dual either way — `User.address`
+and `User.id_firebase` are still populated by the sign-in and link paths, so
+the fallback works throughout the rollout.
+
+**Fast revert:** unset the variable (or set it to anything other than
+`'true'`) and restart the API service. Because writes stayed dual, the
+columns are still coherent and no reconciliation is required. This is the
+same fail-closed shape as `assertMiniPayEnabled` — a canary that quietly
+treats an empty string as "on" would let a misconfigured Railway service
+silently flip the primary read path.
+
+The canary lives in `apps/api/src/common/identity-read-flip.ts`
+(`isUserIdentitiesReadPrimary`).
+
+## Related
+
+[auth-providers](./auth-providers.md),
+[token-precedence](./token-precedence.md),
+[guard-ordering](./guard-ordering.md),
+[security-baseline](../practice/security-baseline.md)

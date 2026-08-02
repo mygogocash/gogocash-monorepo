@@ -44,6 +44,8 @@ const Switch: React.FC<SwitchProps> = ({
           background: isChecked
             ? "bg-brand-500 "
             : "bg-gray-200 dark:bg-white/10", // Blue version
+          // dark-ok: the knob is a white pip on a coloured track, so it stays
+          // white in both themes — a dark twin would make it vanish.
           knob: isChecked
             ? "translate-x-full bg-white"
             : "translate-x-0 bg-white",
@@ -52,6 +54,7 @@ const Switch: React.FC<SwitchProps> = ({
           background: isChecked
             ? "bg-gray-800 dark:bg-white/10"
             : "bg-gray-200 dark:bg-white/10", // Gray version
+          // dark-ok: same white pip on a coloured track as the blue variant.
           knob: isChecked
             ? "translate-x-full bg-white"
             : "translate-x-0 bg-white",
@@ -59,7 +62,7 @@ const Switch: React.FC<SwitchProps> = ({
 
   return (
     <label
-      className={`flex cursor-pointer select-none items-center gap-3 text-sm font-medium ${
+      className={`flex cursor-pointer items-center gap-3 text-sm font-medium select-none ${
         disabled
           ? "text-gray-400"
           : isChecked && activeLabelClassName
@@ -77,14 +80,14 @@ const Switch: React.FC<SwitchProps> = ({
         className="relative shrink-0 border-0 bg-transparent p-0"
       >
         <div
-          className={`block transition duration-150 ease-linear h-6 w-11 rounded-full ${
+          className={`block h-6 w-11 rounded-full transition duration-150 ease-linear ${
             disabled
-              ? "bg-gray-100 pointer-events-none dark:bg-gray-800"
+              ? "pointer-events-none bg-gray-100 dark:bg-gray-800"
               : switchColors.background
           }`}
         ></div>
         <div
-          className={`pointer-events-none absolute left-0.5 top-0.5 h-5 w-5 rounded-full shadow-theme-sm duration-150 ease-linear transform ${switchColors.knob}`}
+          className={`shadow-theme-sm pointer-events-none absolute top-0.5 left-0.5 h-5 w-5 transform rounded-full duration-150 ease-linear ${switchColors.knob}`}
         ></div>
       </button>
       {label ? <span onClick={handleToggle}>{label}</span> : null}

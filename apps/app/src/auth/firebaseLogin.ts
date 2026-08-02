@@ -7,6 +7,7 @@ import type { MobileSession } from "@mobile/auth/session";
 export type BackendLoginResponse = {
   message?: string;
   token?: string;
+  refresh_token?: string;
   is_new_user?: boolean;
   auth_flow?: "login" | "register";
   user?: {
@@ -26,6 +27,85 @@ export type BackendLoginResponse = {
   };
 };
 
+export type FirebaseLoginExchangeErrorKind =
+  | "account-disabled"
+  | "age-attestation"
+  | "identity-verification"
+  | "phone-link-required"
+  | "service-unavailable"
+  | "unknown";
+
+const firebaseLoginExchangeMessages: Record<
+  FirebaseLoginExchangeErrorKind,
+  string
+> = {
+  "account-disabled": "This account is disabled. Contact support.",
+  "age-attestation":
+    "Confirm you are at least 20 years of age, then try Google sign-in again.",
+  "identity-verification":
+    "We couldn't verify this sign-in. Please sign in again.",
+  "phone-link-required":
+    "This verified phone number must be linked to an existing account.",
+  "service-unavailable":
+    "Sign-in is temporarily unavailable. Please try again.",
+  unknown: "We couldn't finish signing you in. Please try again.",
+};
+
+export class FirebaseLoginExchangeError extends Error {
+  constructor(
+    public readonly kind: FirebaseLoginExchangeErrorKind,
+    public readonly status: number,
+  ) {
+    super(firebaseLoginExchangeMessages[kind]);
+    this.name = "FirebaseLoginExchangeError";
+  }
+}
+
+export function getFirebaseLoginExchangeErrorKind(
+  error: unknown,
+): FirebaseLoginExchangeErrorKind | null {
+  return error instanceof FirebaseLoginExchangeError ? error.kind : null;
+}
+
+export function isPhoneLinkRequiredError(error: unknown): boolean {
+  return getFirebaseLoginExchangeErrorKind(error) === "phone-link-required";
+}
+
+function toFirebaseLoginExchangeError(
+  status: number,
+  payload: { code?: unknown; message?: unknown } | undefined,
+): FirebaseLoginExchangeError {
+  const code = typeof payload?.code === "string" ? payload.code : "";
+  const message =
+    typeof payload?.message === "string" ? payload.message.toLowerCase() : "";
+  const phoneLinkRequired =
+    code === "PHONE_LINK_REQUIRED" ||
+    (status === 401 &&
+      (message.includes("not linked") ||
+        message.includes("original method") ||
+        (message.includes("link") && message.includes("profile"))));
+
+  if (phoneLinkRequired) {
+    return new FirebaseLoginExchangeError("phone-link-required", status);
+  }
+  if (
+    code === "AGE_ATTESTATION_REQUIRED" ||
+    (status === 400 && message.includes("age"))
+  ) {
+    return new FirebaseLoginExchangeError("age-attestation", status);
+  }
+  if (status === 403) {
+    return new FirebaseLoginExchangeError("account-disabled", status);
+  }
+  if (status === 401) {
+    return new FirebaseLoginExchangeError("identity-verification", status);
+  }
+  if (status === 429 || status >= 500) {
+    return new FirebaseLoginExchangeError("service-unavailable", status);
+  }
+  return new FirebaseLoginExchangeError("unknown", status);
+}
+
 // Maps the backend envelope into the persisted mobile session.
 export function mapLoginResponseToMobileSession(response: BackendLoginResponse): MobileSession {
   const token = response.token?.trim();
@@ -38,6 +118,9 @@ export function mapLoginResponseToMobileSession(response: BackendLoginResponse):
     access_token: token,
     provider: typeof user.provider === "string" && user.provider.trim() ? user.provider : "firebase",
   };
+
+  const refreshToken = response.refresh_token?.trim();
+  if (refreshToken) session.refresh_token = refreshToken;
 
   if (user._id) session._id = user._id;
   if (user.email) session.email = user.email;
@@ -61,19 +144,32 @@ export function mapLoginResponseToMobileSession(response: BackendLoginResponse):
 // src/lib/services/auth.ts sends the token as a Bearer header AND in the body — the
 // backend accepts either; the token never appears in a URL).
 export async function exchangeFirebaseIdToken({
+  ageAttested,
   apiUrl,
   country,
   fetchImpl = fetch,
   idToken,
+  intent = "login",
+  termsEvidence,
 }: {
+  /** Thai majority attestation — required by the API for new registrations. */
+  ageAttested?: boolean;
   apiUrl: string;
   country?: string;
   fetchImpl?: typeof fetch;
   idToken: string;
+  intent?: "login" | "register";
+  termsEvidence?: import("@mobile/legal/registrationTermsEvidence").RegistrationTermsEvidence;
 }): Promise<MobileSession> {
   const baseUrl = apiUrl.replace(/\/+$/, "");
-  const response = await fetchImpl(`${baseUrl}/auth/log-in`, {
-    body: JSON.stringify({ token: idToken, ...(country ? { country } : {}) }),
+  const endpoint = intent === "register" ? "register" : "log-in";
+  const response = await fetchImpl(`${baseUrl}/auth/${endpoint}`, {
+    body: JSON.stringify({
+      token: idToken,
+      ...(country ? { country } : {}),
+      ...(ageAttested === true ? { age_attested: true } : {}),
+      ...(ageAttested === true && termsEvidence ? termsEvidence : {}),
+    }),
     headers: {
       Accept: "application/json",
       Authorization: `Bearer ${idToken}`,
@@ -83,10 +179,11 @@ export async function exchangeFirebaseIdToken({
   });
 
   const payload = (await response.json().catch(() => ({}))) as BackendLoginResponse & {
+    code?: string;
     message?: string;
   };
   if (!response.ok) {
-    throw new Error(payload?.message || `Login failed with status ${response.status}.`);
+    throw toFirebaseLoginExchangeError(response.status, payload);
   }
 
   return mapLoginResponseToMobileSession(payload);

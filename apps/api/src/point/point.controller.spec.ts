@@ -1,10 +1,19 @@
 import { Test, TestingModule } from '@nestjs/testing';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { Request } from 'express';
 import { PointController } from './point.controller';
 import { PointService } from './point.service';
 import { TasksService } from './tasksService';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { Types } from 'mongoose';
+import { QuestMediaQaService } from './quest-media-qa.service';
+import { QuestTaskCatalogService } from './quest-task-catalog.service';
+import { QuestRevisionService } from './quest-revision.service';
+import { ROLES_KEY } from 'src/admin/roles.decorator';
+import { RolesGuard } from 'src/admin/roles.guard';
+import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
 /**
  * PointController is a thin HTTP delegator: it forwards each route to the right
@@ -18,6 +27,9 @@ describe('PointController', () => {
   let controller: PointController;
   let pointService: jest.Mocked<PointService>;
   let tasksService: jest.Mocked<TasksService>;
+  let questMediaQa: jest.Mocked<QuestMediaQaService>;
+  let questTaskCatalog: jest.Mocked<QuestTaskCatalogService>;
+  let questRevision: jest.Mocked<QuestRevisionService>;
 
   // A sentinel each delegating method returns so we can assert the controller
   // returns the service result verbatim (no transformation).
@@ -30,10 +42,14 @@ describe('PointController', () => {
     getListReferral: jest.fn().mockReturnValue(RESULT),
     getQuestRankList: jest.fn().mockReturnValue(RESULT),
     getMyQuestRankListOfPoint: jest.fn().mockReturnValue(RESULT),
+    getQuestLiveRankBundle: jest.fn().mockReturnValue(RESULT),
     getQuestRankListOfPoint: jest.fn().mockReturnValue(RESULT),
+    getPublicQuestLeaderboard: jest.fn().mockReturnValue(RESULT),
     createQuest: jest.fn().mockReturnValue(RESULT),
+    updateQuestCampaign: jest.fn().mockReturnValue(RESULT),
     closeQuest: jest.fn().mockReturnValue(RESULT),
     getQuestAdmin: jest.fn().mockReturnValue(RESULT),
+    getQuestManagementCapabilities: jest.fn().mockReturnValue(RESULT),
     getQuestOpen: jest.fn().mockReturnValue(RESULT),
     getQuestSocial: jest.fn().mockReturnValue(RESULT),
     getQuestAll: jest.fn().mockReturnValue(RESULT),
@@ -47,11 +63,24 @@ describe('PointController', () => {
   const tasksServiceMock = {
     handleCron: jest.fn().mockReturnValue(RESULT),
   };
+  const questMediaQaMock = {
+    readiness: jest.fn().mockReturnValue(RESULT),
+    status: jest.fn().mockReturnValue(RESULT),
+    cleanupAcceptance: jest.fn().mockReturnValue(RESULT),
+  };
+  const questTaskCatalogMock = {
+    getPublicCatalog: jest.fn().mockReturnValue(RESULT),
+    getAdminCatalog: jest.fn().mockReturnValue(RESULT),
+  };
+  const questRevisionMock = {
+    createRevision: jest.fn().mockReturnValue(RESULT),
+    publishRevision: jest.fn().mockReturnValue(RESULT),
+  };
 
   // Build a fake Express request carrying the auth-resolved user, mirroring what
   // FirebaseAuthGuard/AuthAdminGuard set on request['user'].
-  const reqWithUser = (sub: unknown): Request =>
-    ({ user: { sub } }) as unknown as Request;
+  const reqWithUser = (sub: string): Request & { user: { sub: string } } =>
+    ({ user: { sub } }) as Request & { user: { sub: string } };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -61,6 +90,9 @@ describe('PointController', () => {
       providers: [
         { provide: PointService, useValue: pointServiceMock },
         { provide: TasksService, useValue: tasksServiceMock },
+        { provide: QuestMediaQaService, useValue: questMediaQaMock },
+        { provide: QuestTaskCatalogService, useValue: questTaskCatalogMock },
+        { provide: QuestRevisionService, useValue: questRevisionMock },
       ],
     })
       // The guards have their own DB/JWT deps; the controller's behavior does not
@@ -69,15 +101,104 @@ describe('PointController', () => {
       .useValue({ canActivate: () => true })
       .overrideGuard(AuthAdminGuard)
       .useValue({ canActivate: () => true })
+      .overrideGuard(TermsAcceptanceGuard)
+      .useValue({ canActivate: () => true })
       .compile();
 
     controller = module.get<PointController>(PointController);
     pointService = module.get(PointService);
     tasksService = module.get(TasksService);
+    questMediaQa = module.get(QuestMediaQaService);
+    questTaskCatalog = module.get(QuestTaskCatalogService);
+    questRevision = module.get(QuestRevisionService);
   });
 
   it('should be defined', () => {
     expect(controller).toBeDefined();
+  });
+
+  it('getQuestTaskCatalog delegates the public read to QuestTaskCatalogService', () => {
+    expect(controller.getQuestTaskCatalog()).toBe(RESULT);
+    expect(questTaskCatalog.getPublicCatalog).toHaveBeenCalledTimes(1);
+  });
+
+  it('getQuestManagementCapabilities delegates the protected admin capability read', () => {
+    expect(controller.getQuestManagementCapabilities()).toBe(RESULT);
+    expect(pointService.getQuestManagementCapabilities).toHaveBeenCalledTimes(
+      1,
+    );
+  });
+
+  it('rate-limits the public task catalog to sixty reads per minute per edge IP', () => {
+    expect(
+      Reflect.getMetadata(
+        RATE_LIMIT_KEY,
+        PointController.prototype.getQuestTaskCatalog,
+      ),
+    ).toEqual({ windowMs: 60_000, max: 60 });
+  });
+
+  it('getQuestAdminEffectiveTasks delegates the protected quest read by id', () => {
+    expect(controller.getQuestAdminEffectiveTasks('quest-1')).toBe(RESULT);
+    expect(questTaskCatalog.getAdminCatalog).toHaveBeenCalledWith('quest-1');
+  });
+
+  it('keeps effective task previews read-only for every authenticated admin', () => {
+    const method = PointController.prototype.getQuestAdminEffectiveTasks;
+
+    expect(Reflect.getMetadata(GUARDS_METADATA, method)).toEqual([
+      AuthAdminGuard,
+    ]);
+    expect(Reflect.getMetadata(ROLES_KEY, method)).toBeUndefined();
+  });
+
+  // prod-readiness F2: quest-list returns every user's email + per-conversion
+  // sale amounts and has no first-party customer consumer, so it must be
+  // admin-only (previously unguarded => unauthenticated mass-PII leak).
+  it('keeps the cross-user quest-list analytics route admin-only', () => {
+    const method = PointController.prototype.getQuestRankList;
+
+    expect(Reflect.getMetadata(GUARDS_METADATA, method)).toEqual([
+      AuthAdminGuard,
+    ]);
+  });
+
+  it.each([
+    'createQuestRevision',
+    'publishQuestRevision',
+    'updateQuestCampaign',
+  ] as const)('keeps %s superadmin-only', (methodName) => {
+    const method = PointController.prototype[methodName];
+
+    expect(Reflect.getMetadata(GUARDS_METADATA, method)).toEqual([
+      AuthAdminGuard,
+      RolesGuard,
+    ]);
+    expect(Reflect.getMetadata(ROLES_KEY, method)).toEqual(['superadmin']);
+  });
+
+  it('createQuestRevision delegates with the authenticated admin actor', () => {
+    const input = { request_key: 'quest-revision:test' } as never;
+    expect(
+      controller.createQuestRevision(reqWithUser('admin-1'), 'quest-1', input),
+    ).toBe(RESULT);
+    expect(questRevision.createRevision).toHaveBeenCalledWith(
+      'quest-1',
+      input,
+      'admin-1',
+    );
+  });
+
+  it('publishQuestRevision delegates with the authenticated admin actor', () => {
+    const input = { request_key: 'quest-publish:test' } as never;
+    expect(
+      controller.publishQuestRevision(reqWithUser('admin-1'), 'quest-1', input),
+    ).toBe(RESULT);
+    expect(questRevision.publishRevision).toHaveBeenCalledWith(
+      'quest-1',
+      input,
+      'admin-1',
+    );
   });
 
   describe('create', () => {
@@ -156,19 +277,74 @@ describe('PointController', () => {
     });
   });
 
+  describe('getQuestLiveRank', () => {
+    it('uses the authenticated user id and exact Quest window for the combined live read', () => {
+      const result = controller.getQuestLiveRank(
+        reqWithUser('me-99'),
+        '2024-02-01',
+        '2024-02-29',
+      );
+
+      expect(pointService.getQuestLiveRankBundle).toHaveBeenCalledWith(
+        'me-99',
+        '2024-02-01',
+        '2024-02-29',
+      );
+      expect(result).toBe(RESULT);
+    });
+
+    it('is protected by the customer Firebase auth guard', () => {
+      const guards = Reflect.getMetadata(
+        GUARDS_METADATA,
+        PointController.prototype.getQuestLiveRank,
+      );
+      expect(guards).toContain(FirebaseAuthGuard);
+      expect(guards).toContain(RateLimitGuard);
+      expect(
+        Reflect.getMetadata(
+          RATE_LIMIT_KEY,
+          PointController.prototype.getQuestLiveRank,
+        ),
+      ).toEqual({
+        windowMs: 60_000,
+        max: 30,
+        key: 'quest-live-rank-authenticated',
+        authenticatedPrincipal: { maxPerClient: 600 },
+      });
+    });
+  });
+
   describe('addPoint (check-points route)', () => {
     // NOTE: despite the handler name "addPoint", it does NOT add points; it
-    // delegates to the read-only getQuestRankListOfPoint. Pinning the actual
-    // current behavior so a refactor can't silently turn this into a write.
-    it('addPoint > given a date range > then it delegates to getQuestRankListOfPoint (read-only, not a points mutation)', () => {
+    // delegates to the read-only, PII-stripped public leaderboard projection
+    // (prod-readiness F1). Pinning the actual current behavior so a refactor
+    // can't silently turn this into a write or re-expose PII.
+    it('addPoint > given a date range > then it delegates to the PII-stripped getPublicQuestLeaderboard (read-only, not a points mutation)', () => {
       const result = controller.addPoint('2024-03-01', '2024-03-31');
 
-      expect(pointService.getQuestRankListOfPoint).toHaveBeenCalledWith(
+      expect(pointService.getPublicQuestLeaderboard).toHaveBeenCalledWith(
         '2024-03-01',
         '2024-03-31',
       );
+      // must NOT call the full-shape method directly on the public route.
+      expect(pointService.getQuestRankListOfPoint).not.toHaveBeenCalled();
       expect(tasksService.handleCron).not.toHaveBeenCalled();
       expect(result).toBe(RESULT);
+    });
+
+    // Unauthenticated public leaderboard — conservative 120/min because when
+    // CF_EDGE_SECRET is unset the rate-limit key falls back to client IP /
+    // unknown (spoofable). Explicit key so this route shares one bucket.
+    it('addPoint > rate-limits the public check-points leaderboard', () => {
+      const method = PointController.prototype.addPoint;
+      expect(Reflect.getMetadata(GUARDS_METADATA, method)).toEqual([
+        RateLimitGuard,
+      ]);
+      expect(Reflect.getMetadata(RATE_LIMIT_KEY, method)).toEqual({
+        windowMs: 60_000,
+        max: 120,
+        key: 'quest-leaderboard-public',
+      });
     });
   });
 
@@ -202,9 +378,65 @@ describe('PointController', () => {
     });
   });
 
+  describe('updateQuestCampaign', () => {
+    it('forwards the route id, campaign dto, and partial banner uploads to PointService (#636)', () => {
+      const dto = {
+        request_key: 'quest-media:update-request',
+        campaign_revision: 3,
+        expected_config_revision: 7,
+        start_date: new Date('2024-01-01'),
+        end_date: new Date('2024-01-31'),
+        facebook_post: '',
+        facebook_page: '',
+        line: '',
+      };
+      const files = {
+        banner_en: [{ originalname: 'replacement-en.png' }],
+      } as never;
+
+      const result = controller.updateQuestCampaign('quest-636', dto, files);
+
+      expect(pointService.updateQuestCampaign).toHaveBeenCalledWith(
+        'quest-636',
+        dto,
+        files,
+      );
+      expect(result).toBe(RESULT);
+    });
+  });
+
+  describe('quest media acceptance routes', () => {
+    it('returns the read-only readiness contract', () => {
+      expect(controller.getQuestMediaReadiness()).toBe(RESULT);
+      expect(questMediaQa.readiness).toHaveBeenCalledTimes(1);
+    });
+
+    it('reads nonce-scoped QA status by request key', () => {
+      expect(controller.getQuestMediaQaStatus('quest-media:qa:test')).toBe(
+        RESULT,
+      );
+      expect(questMediaQa.status).toHaveBeenCalledWith('quest-media:qa:test');
+    });
+
+    it('delegates guarded acceptance cleanup without changing its body', () => {
+      const input = {
+        quest_id: new Types.ObjectId().toHexString(),
+        request_key: 'quest-media:qa:test-command',
+        qa_marker: 'quest-media-qa:test-marker',
+        cleanup_nonce: 'n'.repeat(32),
+      };
+      expect(controller.cleanupQuestMediaAcceptance(input)).toBe(RESULT);
+      expect(questMediaQa.cleanupAcceptance).toHaveBeenCalledWith(input);
+    });
+  });
+
   describe('closeQuest', () => {
     it('closeQuest > given a CloseQuestDto > then it forwards it to PointService.closeQuest', () => {
-      const dto = { status: 'close' } as never;
+      const dto = {
+        quest_id: new Types.ObjectId().toHexString(),
+        expected_campaign_revision: 2,
+        status: 'close',
+      } as never;
 
       controller.closeQuest(dto);
 
@@ -270,6 +502,20 @@ describe('PointController', () => {
         'follow',
       );
     });
+
+    it('questSocial > authenticates before charging the claim rate budget', () => {
+      const method = PointController.prototype.questSocial;
+      expect(Reflect.getMetadata(GUARDS_METADATA, method)).toEqual([
+        FirebaseAuthGuard,
+        TermsAcceptanceGuard,
+        RateLimitGuard,
+      ]);
+      expect(Reflect.getMetadata(RATE_LIMIT_KEY, method)).toEqual({
+        windowMs: 60_000,
+        max: 20,
+        key: 'quest-social-claim',
+      });
+    });
   });
 
   describe('updateQuestSocial', () => {
@@ -282,6 +528,20 @@ describe('PointController', () => {
         'actor-1',
         'quest-42',
       );
+    });
+
+    it('updateQuestSocial > shares the quest-social-claim rate budget after auth', () => {
+      const method = PointController.prototype.updateQuestSocial;
+      expect(Reflect.getMetadata(GUARDS_METADATA, method)).toEqual([
+        FirebaseAuthGuard,
+        TermsAcceptanceGuard,
+        RateLimitGuard,
+      ]);
+      expect(Reflect.getMetadata(RATE_LIMIT_KEY, method)).toEqual({
+        windowMs: 60_000,
+        max: 20,
+        key: 'quest-social-claim',
+      });
     });
   });
 

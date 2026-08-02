@@ -1,0 +1,325 @@
+# Native Depot CI — immutable candidate → scan → exact-digest lane tag.
+# Railway still builds from Dockerfiles until the founder flips each Source to
+# GHCR (docs/depot-railway-image-cutover.md). This workflow never writes Railway.
+name: Images (Depot → GHCR)
+
+on:
+  push:
+    branches: [preview, production]
+    paths:
+      - "apps/api/**"
+      - "apps/admin/**"
+      - "apps/app/**"
+      - "packages/**"
+      - "scripts/backup/**"
+      - "scripts/setup-git-hooks.mjs"
+      - "scripts/deployment/common.mjs"
+      - "scripts/deployment/public-build-config.mjs"
+      - "scripts/deployment/release-envelope.mjs"
+      - "docker-bake.hcl"
+      - "package.json"
+      - "package-lock.json"
+      - ".npmrc"
+      - ".depot/workflows/images.yml"
+  workflow_dispatch:
+    inputs:
+      lane:
+        description: "Candidate lane to publish (preview or production)"
+        required: true
+        default: preview
+        type: choice
+        options: [preview, production]
+
+concurrency:
+  group: images-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  id-token: write
+  packages: write
+
+jobs:
+  publish:
+    name: Candidate · scan · promote digest
+    runs-on: depot-ubuntu-24.04-4
+    timeout-minutes: 60
+    env:
+      COMMIT_SHA: ${{ github.sha }}
+      GHCR_PREFIX: ghcr.io/mygogocash
+      # Pinned so the DB warm step and the candidate scans share one cache.
+      TRIVY_CACHE_DIR: /tmp/trivy-cache
+      # BuildKit secret contents do not invalidate cache. This non-secret nonce
+      # forces the source-map credential state to be checked on every attempt.
+      POSTHOG_SOURCEMAP_CACHE_BUST: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Resolve bake group
+        id: lane
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          REF: ${{ github.ref }}
+          INPUT_LANE: ${{ inputs.lane }}
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            lane="$INPUT_LANE"
+          else
+            lane="$REF_NAME"
+          fi
+          case "$lane" in preview|production) ;; *) exit 2 ;; esac
+          if [ "$REF" != "refs/heads/$lane" ]; then
+            echo "::error::Lane $lane must run from refs/heads/$lane, not $REF."
+            exit 1
+          fi
+          case "$lane" in
+            preview) source_branch=main ;;
+            production) source_branch=preview ;;
+          esac
+          git fetch --no-tags origin "$source_branch"
+          source_sha="$(git rev-parse "origin/$source_branch")"
+          if [ "$COMMIT_SHA" != "$source_sha" ]; then
+            echo "::error::$lane SHA must exactly match origin/$source_branch."
+            exit 1
+          fi
+          echo "group=$lane" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: "26.5.1"
+
+      - name: Validate environment-scoped public web build config
+        env:
+          RELEASE_ENVIRONMENT: ${{ steps.lane.outputs.group }}
+          # One JSON object per lane, stored in Depot CI secrets. It contains
+          # public browser config only; the validator rejects unknown/private
+          # fields, host drift, blank auth config, and newline injection.
+          PUBLIC_BUILD_CONFIG_JSON: ${{ steps.lane.outputs.group == 'production' && secrets.PRODUCTION_PUBLIC_BUILD_CONFIG_JSON || secrets.PREVIEW_PUBLIC_BUILD_CONFIG_JSON }}
+          PUBLIC_BUILD_CONFIG_RECEIPT_PATH: release-evidence/public-build-config.json
+        run: |
+          set -euo pipefail
+          mkdir -p release-evidence
+          node scripts/deployment/public-build-config.mjs
+
+      - name: Require scoped PostHog source-map credentials
+        env:
+          RELEASE_ENVIRONMENT: ${{ steps.lane.outputs.group }}
+          POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+          POSTHOG_CLI_PROJECT_ID: ${{ secrets.POSTHOG_CLI_PROJECT_ID }}
+          POSTHOG_CLI_HOST: ${{ secrets.POSTHOG_CLI_HOST }}
+        run: |
+          set -euo pipefail
+          configured=0
+          for name in \
+            POSTHOG_CLI_API_KEY \
+            POSTHOG_CLI_PROJECT_ID \
+            POSTHOG_CLI_HOST; do
+            if [ -n "${!name:-}" ]; then
+              configured=$((configured + 1))
+            fi
+          done
+          if [ "$configured" -ne 3 ]; then
+            echo "::error::The ${RELEASE_ENVIRONMENT} image lane requires all three scoped POSTHOG_CLI_* secrets."
+            exit 1
+          fi
+          case "$POSTHOG_CLI_PROJECT_ID" in
+            ""|*[!0-9]*)
+              echo "::error::POSTHOG_CLI_PROJECT_ID must be a numeric project id."
+              exit 1
+              ;;
+          esac
+          if [ "$POSTHOG_CLI_HOST" != "https://us.posthog.com" ]; then
+            echo "::error::POSTHOG_CLI_HOST must use the pinned PostHog US API host."
+            exit 1
+          fi
+          echo "PostHog source-map credential set is present for ${RELEASE_ENVIRONMENT}; values omitted."
+
+      - uses: depot/setup-action@15c09a5f77a0840ad4bce955686522a257853461 # v1.7.1
+
+      # Depot CI cannot authenticate to ghcr.io with GITHUB_TOKEN — Packages
+      # rejects GitHub App tokens. A classic/fine-grained PAT with write:packages
+      # must live in the Depot CI secret GHCR_TOKEN (see docs/depot.md).
+      - name: Require GHCR_TOKEN for Depot CI
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GHCR_TOKEN:-}" ]; then
+            echo "::error::GHCR_TOKEN is required for Depot CI → GHCR publish. GITHUB_TOKEN cannot authenticate to ghcr.io (https://depot.dev/docs/ci/compatibility). Create a PAT with write:packages and set it via: depot ci secrets set GHCR_TOKEN"
+            exit 1
+          fi
+          echo "GHCR_TOKEN is present; value omitted."
+
+      - name: Login to GHCR
+        uses: docker/login-action@abd2ef45e78c5afb21d64d4ca52ee8550d9572c7 # v4.5.1
+        with:
+          registry: ghcr.io
+          # PAT owner username (not the org slug). Override with GHCR_USERNAME
+          # when the token belongs to a bot/machine user.
+          username: ${{ secrets.GHCR_USERNAME != '' && secrets.GHCR_USERNAME || github.actor }}
+          password: ${{ secrets.GHCR_TOKEN }}
+
+      - name: Bake immutable candidates
+        uses: depot/bake-action@1d58c2668346981089b088b7ef36755b206b20e9 # v1.13.0
+        env:
+          # Depot CI resolves branch-scoped secret variants. Preview must point
+          # at its distinct PostHog project; production uses the production
+          # project. BuildKit mounts them only into the app-web deploy target.
+          POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+          POSTHOG_CLI_PROJECT_ID: ${{ secrets.POSTHOG_CLI_PROJECT_ID }}
+          POSTHOG_CLI_HOST: ${{ secrets.POSTHOG_CLI_HOST }}
+        with:
+          project: 8jr212srbj
+          files: docker-bake.hcl
+          targets: ${{ steps.lane.outputs.group }}
+          save: true
+          push: true
+          lint: true
+
+      - name: Install Trivy
+        run: |
+          set -euo pipefail
+          VERSION=0.72.0
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${VERSION}/trivy_${VERSION}_Linux-64bit.tar.gz" -o /tmp/trivy.tgz
+          printf '%s  %s\n' 'bbb64b9695866ce4a7a8f5c9592002c5961cab378577fa3f8a040df362b9b2ea' /tmp/trivy.tgz | sha256sum -c -
+          tar -xzf /tmp/trivy.tgz -C /tmp trivy
+          sudo mv /tmp/trivy /usr/local/bin/trivy
+
+      - name: Warm Trivy vulnerability database
+        run: |
+          set -euo pipefail
+          # Same failure mode as the DevSecOps filesystem lane: mirror.gcr.io's
+          # artifact cache intermittently 404s a layer mid-download, and Trivy's
+          # repository fallback does not cover that error class. Retrying here —
+          # before any candidate is scanned — keeps a registry outage from
+          # blocking lane-tag promotion as if it were a CRITICAL image finding.
+          for attempt in 1 2 3 4; do
+            if trivy image --download-db-only \
+              --cache-dir "$TRIVY_CACHE_DIR" \
+              --db-repository mirror.gcr.io/aquasec/trivy-db:2 \
+              --db-repository ghcr.io/aquasecurity/trivy-db:2; then
+              echo "trivy-db ready (attempt ${attempt})"
+              exit 0
+            fi
+            if [ "$attempt" -eq 4 ]; then
+              break
+            fi
+            delay=$((attempt * attempt * 5))
+            echo "trivy-db fetch failed; retrying in ${delay}s"
+            sleep "$delay"
+          done
+          echo "::error::Trivy vulnerability database could not be downloaded after 4 attempts. This is a registry/CDN failure, not an image finding — re-run this job."
+          exit 1
+
+      - name: Resolve and scan immutable candidate digests
+        env:
+          LANE: ${{ steps.lane.outputs.group }}
+        run: |
+          set -euo pipefail
+          inspect_digest() {
+            docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' \
+              | node -e '
+                  let raw = "";
+                  process.stdin.on("data", chunk => raw += chunk);
+                  process.stdin.on("end", () => {
+                    const digest = JSON.parse(raw).digest;
+                    if (!/^sha256:[0-9a-f]{64}$/.test(digest ?? "")) process.exit(1);
+                    process.stdout.write(digest);
+                  });
+                '
+          }
+          : > release-evidence/candidate-digests.tsv
+          # Issue #1112 cuts over app-web only. The bake may warm/build other
+          # candidates, but they must not enter exact-image evidence or lane
+          # tags until their own runtime-image findings and acceptance plans
+          # are closed. A built candidate is not release evidence.
+          images=(gogocash-app-web)
+          for image in "${images[@]}"; do
+            case "$image" in
+              gogocash-api|gogocash-mongo-backup)
+                candidate="${GHCR_PREFIX}/${image}:candidate-${COMMIT_SHA}"
+                ;;
+              *)
+                candidate="${GHCR_PREFIX}/${image}:candidate-${LANE}-${COMMIT_SHA}"
+                ;;
+            esac
+            digest="$(inspect_digest "$candidate")"
+            exact="${candidate}@${digest}"
+            printf '%s\t%s\t%s\n' "$image" "$candidate" "$digest" \
+              >> release-evidence/candidate-digests.tsv
+            echo "::group::trivy ${exact}"
+            # Every HIGH/CRITICAL finding blocks except the one exact,
+            # hash-pinned, expiring package/CVE risk acceptance shared with
+            # filesystem scanning.
+            # --skip-db-update pins this to the DB warmed above, so a non-zero
+            # exit is a finding and can never be a download failure.
+            trivy image --severity CRITICAL,HIGH --exit-code 1 \
+              --cache-dir "$TRIVY_CACHE_DIR" \
+              --skip-db-update \
+              --ignorefile .trivyignore.yaml "$exact"
+            echo "::endgroup::"
+          done
+
+      - name: Promote exact scanned digests to lane tags
+        env:
+          LANE: ${{ steps.lane.outputs.group }}
+          DEPOT_RUN_ID: ${{ github.run_id }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_RELEASE_URL: https://github.com/${{ github.repository }}/commit/${{ github.sha }}
+        run: |
+          set -euo pipefail
+          inspect_digest() {
+            docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' 2>/dev/null \
+              | node -e '
+                  let raw = "";
+                  process.stdin.on("data", chunk => raw += chunk);
+                  process.stdin.on("end", () => {
+                    const digest = JSON.parse(raw).digest;
+                    if (!/^sha256:[0-9a-f]{64}$/.test(digest ?? "")) process.exit(1);
+                    process.stdout.write(digest);
+                  });
+                '
+          }
+          : > "release-evidence/${LANE}-exact-image-refs.tsv"
+          while IFS=$'\t' read -r image candidate digest; do
+            lane_ref="${GHCR_PREFIX}/${image}:${LANE}"
+            rollback="$(inspect_digest "$lane_ref" || true)"
+            docker buildx imagetools create \
+              --tag "$lane_ref" \
+              "${candidate}@${digest}"
+            promoted="$(inspect_digest "$lane_ref")"
+            if [ "$promoted" != "$digest" ]; then
+              echo "::error::Digest changed during promotion: $digest -> $promoted"
+              exit 1
+            fi
+            printf '%s\t%s@%s\t%s\n' \
+              "$image" "${GHCR_PREFIX}/${image}" "$digest" "$rollback" \
+              >> "release-evidence/${LANE}-exact-image-refs.tsv"
+
+            RELEASE_PHASE=build \
+            RELEASE_ENVIRONMENT="$LANE" \
+            RELEASE_SERVICE="$image" \
+            RELEASE_COMMIT_SHA="$COMMIT_SHA" \
+            IMAGE_DIGEST="$digest" \
+            ROLLBACK_TARGET="$rollback" \
+            RELEASE_ENVELOPE_PATH="release-evidence/${LANE}-${image}-${COMMIT_SHA}.json" \
+              node scripts/deployment/release-envelope.mjs
+          done < release-evidence/candidate-digests.tsv
+
+      - name: Upload release evidence
+        if: ${{ always() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: image-evidence-${{ steps.lane.outputs.group }}-${{ github.sha }}
+          path: release-evidence/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Logout from GHCR
+        if: ${{ always() }}
+        run: docker logout ghcr.io || true

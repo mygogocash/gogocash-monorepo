@@ -82,17 +82,16 @@ describe("Expo motion interaction parity", () => {
   it("home interactions > given staged carousels > then Expo tracks active dots from scroll", () => {
     const homeFile = readHomeFile();
 
+    // #498 — Top Brands tracks a continuous scroll offset through CarouselRail rather than
+    // a settled page index, so its dot bookkeeping is gone. The promo rail still pages.
     expect(homeFile).toContain("getPagedScrollIndex");
-    expect(homeFile).toContain("getCarouselDotCount");
-    expect(homeFile).toContain("topBrandDotCount");
-    expect(homeFile).toContain("activeTopBrandPage");
-    expect(homeFile).toContain("activeTopBrandDot");
     expect(homeFile).toContain("activePromoPage");
     expect(homeFile).toContain("activePromoDot");
     expect(homeFile).toContain("onScroll={Animated.event(");
     expect(homeFile).toContain("onMomentumScrollEnd");
-    expect(homeFile).toContain("activeIndex={activeTopBrandDot}");
     expect(homeFile).toContain("activeIndex={activePromoDot}");
+    // The rail is driven by the same shared scrollX the dots used.
+    expect(homeFile).toContain("scrollX={topBrandScrollX}");
   });
 
   it("home interactions > given tappable home cards and bottom nav > then Expo uses shared press feedback", () => {
@@ -120,9 +119,9 @@ describe("Expo motion interaction parity", () => {
     expect(homeFile).toContain("onExited");
     expect(homeFile).toContain("searchPopoverBackdrop");
     expect(homeFile).toContain('pointerEvents: visible ? "box-none" : "none"');
-    expect(homeFile).toContain("Animated.timing");
-    expect(homeFile).toContain("motion.easing.in");
-    expect(homeFile).toContain("toValue: 0");
+    // Exit path lives in HomeSearchPopularPopover via shared fade/slide helpers.
+    expect(homeFile).toContain("runFadeSlideTiming");
+    expect(homeFile).toContain("visible: false");
   });
 
   it("golink interactions > given mobile sheet contract > then Expo has backdrop and sheet entrance animation hooks", () => {

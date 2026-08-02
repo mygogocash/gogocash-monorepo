@@ -4,8 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // CustomerQuestScreen renders inside AccountPageShell, which reaches i18n/LocaleProvider
 // (-> CustomerLocaleRegionControl -> expo-localization -> expo-modules-core, which touches
@@ -15,6 +15,216 @@ import { describe, expect, it, vi } from "vitest";
 // this screen does not import Sentry — verified in source.)
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
+}));
+
+// bus.ts reads expo-constants for super-properties when quest telemetry mounts.
+vi.mock("expo-constants", () => ({
+  default: {
+    expoConfig: {
+      version: "1.0.0",
+      ios: { buildNumber: "1" },
+      android: { versionCode: 1 },
+    },
+  },
+}));
+
+vi.mock("@mobile/api/questTaskAnalytics", () => ({
+  recordQuestTaskActivity: vi.fn().mockResolvedValue(true),
+}));
+
+// Quest definitions come from the public catalog; authenticated progress is merged into those
+// definitions by quest_id + task_key rather than rendered as a second list.
+type QuestRowLike = Record<string, unknown> & { key: string };
+type HookResultLike = {
+  error: null;
+  retry: () => void;
+  rows: QuestRowLike[];
+  status: "error" | "loading" | "ready";
+};
+
+type CatalogHookResultLike = HookResultLike & {
+  catalogSource: "canonical";
+  configRevision: number;
+  questId: string | null;
+};
+
+const PERSONAL_ROWS: QuestRowLike[] = [
+  {
+    current: 1,
+    href: "/shop/offer-1",
+    icon: "go",
+    key: "quest:brand",
+    questId: "quest",
+    points: "+50 Points",
+    progressLabel: "1 / 1 purchase",
+    state: "completed",
+    stateLabel: "Completed",
+    target: 1,
+    taskKey: "brand",
+    taskType: "brand_purchase",
+    title: "Brand purchase task",
+    unit: "purchase",
+  },
+  {
+    capLabel: "Reward limit reached",
+    capReached: true,
+    capReason: "max_referrals_per_user",
+    current: 2,
+    icon: "glow",
+    key: "quest:referral",
+    questId: "quest",
+    points: "+75 Points",
+    progressLabel: "2 / 2 referrals",
+    state: "in_progress",
+    stateLabel: "In progress",
+    target: 2,
+    taskKey: "referral",
+    taskType: "friend_referral",
+    title: "Friend referral task",
+    unit: "referral",
+  },
+  {
+    current: 125000,
+    icon: "orbit",
+    key: "quest:spend",
+    questId: "quest",
+    points: "+100 Points",
+    progressLabel: "THB 1,250 / THB 1,500",
+    state: "compensated",
+    stateLabel: "Reversed",
+    target: 150000,
+    taskKey: "spend",
+    taskType: "spend_target",
+    title: "Spend target task",
+    unit: "thb_minor",
+  },
+  {
+    current: 0,
+    href: "/shop/offer-2",
+    icon: "go",
+    key: "quest:not-started",
+    questId: "quest",
+    points: "+25 Points",
+    progressLabel: "0 / 1 purchase",
+    state: "not_started",
+    stateLabel: "Not started",
+    target: 1,
+    taskKey: "not-started",
+    taskType: "brand_purchase",
+    title: "Not started task",
+    unit: "purchase",
+  },
+];
+
+const CATALOG_ROWS: QuestRowLike[] = [
+  {
+    current: 0,
+    href: "/shop/offer-1",
+    icon: "go",
+    key: "quest:brand",
+    points: "+50 Points",
+    progressLabel: "",
+    questId: "quest",
+    state: "not_started",
+    stateLabel: "",
+    target: 1,
+    taskKey: "brand",
+    taskType: "brand_purchase",
+    title: "Brand purchase task",
+    unit: "purchase",
+  },
+  {
+    current: 0,
+    icon: "glow",
+    key: "quest:referral",
+    points: "+75 Points",
+    progressLabel: "",
+    questId: "quest",
+    state: "not_started",
+    stateLabel: "",
+    target: 3,
+    taskKey: "referral",
+    taskType: "friend_referral",
+    title: "Friend referral task",
+    unit: "referral",
+  },
+  {
+    current: 0,
+    icon: "orbit",
+    key: "quest:spend",
+    points: "+100 Points",
+    progressLabel: "",
+    questId: "quest",
+    state: "not_started",
+    stateLabel: "",
+    target: 150000,
+    taskKey: "spend",
+    taskType: "spend_target",
+    title: "Spend target task",
+    unit: "thb_minor",
+  },
+  {
+    current: 0,
+    href: "/shop/offer-2",
+    icon: "go",
+    key: "quest:not-started",
+    points: "+25 Points",
+    progressLabel: "",
+    questId: "quest",
+    state: "not_started",
+    stateLabel: "",
+    target: 1,
+    taskKey: "not-started",
+    taskType: "brand_purchase",
+    title: "Not started task",
+    unit: "purchase",
+  },
+];
+
+const ready = (rows: QuestRowLike[]): HookResultLike => ({
+  error: null,
+  retry: vi.fn(),
+  rows,
+  status: "ready",
+});
+
+const readyCatalog = (rows: QuestRowLike[]): CatalogHookResultLike => ({
+  ...ready(rows),
+  catalogSource: "canonical",
+  configRevision: 0,
+  questId:
+    typeof rows[0]?.questId === "string" ? String(rows[0].questId) : "quest",
+});
+
+let progressState: HookResultLike;
+let catalogState: CatalogHookResultLike;
+
+vi.mock("@mobile/quest/questTaskResource", () => ({
+  mergeQuestTaskCatalogProgress: (
+    catalogRows: QuestRowLike[],
+    progressRows: QuestRowLike[],
+  ) =>
+    catalogRows.map((definition) => {
+      const progress = progressRows.find(
+        (row) =>
+          row.questId === definition.questId &&
+          row.taskKey === definition.taskKey,
+      );
+      return progress
+        ? {
+            ...definition,
+            ...(progress.capLabel ? { capLabel: progress.capLabel } : {}),
+            ...(progress.capReached ? { capReached: progress.capReached } : {}),
+            ...(progress.capReason ? { capReason: progress.capReason } : {}),
+            current: progress.current,
+            progressLabel: progress.progressLabel,
+            state: progress.state,
+            stateLabel: progress.stateLabel,
+          }
+        : definition;
+    }),
+  useQuestTaskCatalog: () => catalogState,
+  useQuestTaskRows: () => progressState,
 }));
 
 import { CustomerQuestScreen } from "@mobile/screens/CustomerQuestScreen";
@@ -27,80 +237,146 @@ import { CustomerQuestScreen } from "@mobile/screens/CustomerQuestScreen";
 //
 // useCopy is stubbed to a passthrough in the render harness (vitest.render.config.ts), so
 // tc("...") returns the English literal verbatim — getByText asserts against English copy.
-//
-// Applied here:
-//  - haptics.impact() on the quest CTAs: the tab-strip selection (How-to-win / Tasks /
-//    Leaderboard) and the "View Points" rank-breakdown expander. Wired onto the EXISTING
-//    onPress handlers (a selection/confirm cue), not a duplicated path. There is no claim/
-//    start handler on this screen — it is a static leaderboard + task display, not an
-//    interactive claim flow — so impact() is the meaningful feedback hook.
-//  - Thai-truncation: numberOfLines added to the task titles, the task-panel heading, the
-//    my-rank labels, the View Points label, and the GoGoQuest History link — copy that grows
-//    in Thai and can overflow its row. (rankName / shopName already carry numberOfLines.)
-//  - hitSlop: the icon-led "View Points" chevron button and the "GoGoQuest History" trophy
-//    button have no minHeight (just margins / flex-end), so their tap target can fall under
-//    44px — give each a hitSlop. (Tab buttons minHeight:48, points pills 48, CTAs 44 already
-//    clear the target.)
-//
-// Intentionally NOT adopted (NOTE for reviewer):
-//  - Skeleton + Pull-to-refresh (RefreshControl): the entire screen renders from SYNCHRONOUS
-//    design-parity data (webQuestTabs / webQuestTaskRows / webQuestLeaderboardRows /
-//    webQuestMyRank / webQuestHistory — all `as const`). It owns NO async resource, does NOT
-//    use useCustomerAccountResource, and has no refetch — there is nothing to refresh or to
-//    render a skeleton into. Same conclusion as the sibling B4 directories. Skipped by design.
-//  - useReducedMotion gate: the screen has NO screen-local Animated. All motion is via
-//    MotionPressable, which already consumes useReducedMotion internally (Wave A1). Adding the
-//    hook here would be dead code. Skipped.
-//  - KeyboardAwareScreen: no inputs on this screen. Skipped.
 const questSource = readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerQuestScreen.tsx"),
-  "utf8"
+  resolve(
+    dirname(fileURLToPath(import.meta.url)),
+    "../screens/CustomerQuestScreen.tsx",
+  ),
+  "utf8",
 );
 
 function renderQuest(props?: { history?: boolean }) {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
   return render(
     createElement(
       QueryClientProvider,
       { client: queryClient },
-      createElement(CustomerQuestScreen, props)
-    )
+      createElement(CustomerQuestScreen, props),
+    ),
   );
 }
+
+beforeEach(() => {
+  catalogState = readyCatalog(CATALOG_ROWS);
+  progressState = ready(PERSONAL_ROWS);
+});
 
 describe("CustomerQuestScreen (render)", () => {
   it("mounts the quest hub without throwing", () => {
     expect(() => renderQuest()).not.toThrow();
   });
 
-  it("renders the default How-to-win hub with its three tabs", () => {
+  it("renders the default How-to-score hub with its three tabs", () => {
     renderQuest();
-    // Tab labels come straight from webQuestTabs; the leaderboard tab is prefixed "🏆 ".
-    expect(screen.getByText("How to win!")).toBeTruthy();
-    expect(screen.getByText("Tasks")).toBeTruthy();
+    // Tab labels come straight from webQuestTabs (mobile mock: How to score! | Task | Leaderboard).
+    expect(screen.getByText("How to score!")).toBeTruthy();
+    expect(screen.getByText("Task")).toBeTruthy();
     expect(screen.getByText(/Leaderboard/)).toBeTruthy();
     // "Explore other Shops" footer section renders below the grid.
     expect(screen.getByText("Explore other Shops")).toBeTruthy();
+  });
+
+  it("keeps the How-to-score tab to the sub banner only (tasks live on the Task tab)", () => {
+    renderQuest();
+    expect(screen.queryByText("Brand purchase task")).toBeNull();
+    expect(screen.queryByText("Let’s Get the Tasks Done!")).toBeNull();
+  });
+
+  it("renders every canonical personal task type with progress, points, and completion state", () => {
+    renderQuest();
+    fireEvent.click(screen.getByText("Task"));
+
+    expect(screen.getByText("Brand purchase task")).toBeTruthy();
+    expect(screen.getByText("Friend referral task")).toBeTruthy();
+    expect(screen.getByText("Spend target task")).toBeTruthy();
+    expect(screen.getByText("1 / 1 purchase")).toBeTruthy();
+    expect(screen.getByText("2 / 2 referrals")).toBeTruthy();
+    expect(screen.getByText("THB 1,250 / THB 1,500")).toBeTruthy();
+    expect(screen.getByText("Completed")).toBeTruthy();
+    expect(screen.getByText("In progress")).toBeTruthy();
+    expect(screen.getByText("Reward limit reached")).toBeTruthy();
+    expect(screen.getByText("Reversed")).toBeTruthy();
+    expect(screen.getByText("Not started")).toBeTruthy();
+  });
+
+  it("signed-in: merges progress into catalog definitions without duplicate rows", () => {
+    renderQuest();
+    fireEvent.click(screen.getByText("Task"));
+
+    expect(screen.getAllByText("Brand purchase task")).toHaveLength(1);
+    expect(screen.getByText("1 / 1 purchase")).toBeTruthy();
+    expect(screen.queryByText("Quest progress")).toBeNull();
+  });
+
+  it("signed-out: shows catalog definitions without requiring progress", () => {
+    progressState = ready([]);
+    renderQuest();
+    fireEvent.click(screen.getByText("Task"));
+
+    expect(screen.getByText("Brand purchase task")).toBeTruthy();
+    expect(screen.getByText("Spend target task")).toBeTruthy();
+    expect(screen.queryByText("Quest progress")).toBeNull();
+    expect(screen.queryByText("No active quest tasks right now.")).toBeNull();
+  });
+
+  it("shows an explicit empty state when the catalog has no active tasks", () => {
+    catalogState = readyCatalog([]);
+    catalogState.questId = null;
+    progressState = ready([]);
+    renderQuest();
+    fireEvent.click(screen.getByText("Task"));
+
+    expect(screen.getByText("No active quest tasks right now.")).toBeTruthy();
   });
 
   it("mounts the quest history view without throwing", () => {
     expect(() => renderQuest({ history: true })).not.toThrow();
   });
 
-  it("renders the quest history leaderboard + month-over-month insight sections", () => {
+  it("renders the quest history leaderboard + honest empty rewards (no fabricated insight)", () => {
     renderQuest({ history: true });
     expect(screen.getByText("How shoppers rank")).toBeTruthy();
-    expect(screen.getByText("A quick read on your months")).toBeTruthy();
+    expect(screen.queryByText("A quick read on your months")).toBeNull();
     expect(screen.getByText("Which period do you want to see?")).toBeTruthy();
-    // Populated mock data (web parity mock mode): a reward row renders.
-    expect(screen.getByText("March top-10 bonus")).toBeTruthy();
-    // Leaderboard mock: the current user row + per-row View buttons render.
-    expect(screen.getByText("Demo S...hopper")).toBeTruthy();
-    expect(screen.getAllByText("View").length).toBeGreaterThan(0);
+    // Closed-quest rewards API is not wired — show the real empty-rewards copy.
+    expect(
+      screen.getByText(
+        "No bonuses yet—complete quest tasks during a round to unlock extra points and perks.",
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText("March top-10 bonus")).toBeNull();
   });
 });
 
 describe("CustomerQuestScreen — Wave B (B5) foundations adopted (source signals)", () => {
+  it("tab labels read normal weight — the active underline carries the emphasis", () => {
+    // Design feedback 2026-07-10: วิธีชนะ!/ภารกิจ/ตารางอันดับ carried a 600
+    // weight on every tab; the mint underline + color already mark the active
+    // one.
+    expect(questSource).toMatch(/tabText:[\s\S]*?fontWeight: "400"/);
+  });
+
+  // #1227 — the task pill trailed a dollar-circle icon (imported under the alias
+  // `CoinIcon`, which is how a `$` mark survived review on a THB product) while
+  // the leaderboard beside it used the ฿ QuestCoinIcon. One unit, two currencies.
+  it("given the task points pill > then it renders no dollar glyph", () => {
+    // Assert against code with comments stripped: a bare grep would also match
+    // the note explaining the removal, which is prose, not a receipt.
+    const code = questSource
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/(^|[^:])\/\/.*$/gm, "$1");
+    expect(code).not.toMatch(/CircleDollarSign/);
+    expect(code).not.toMatch(/<CoinIcon/);
+  });
+
+  it("given the leaderboard > then the ฿ QuestCoinIcon still renders", () => {
+    // The fix removes the wrong mark, not the right one.
+    expect(questSource).toContain("QuestCoinIcon");
+    expect(questSource).toMatch(/<QuestCoinIcon size=\{18\} \/>/);
+  });
+
   it("imports haptics and fires impact() on the quest CTAs", () => {
     // Wired onto the EXISTING tab-select + View Points handlers (selection/confirm cue),
     // not a new path.
@@ -111,27 +387,59 @@ describe("CustomerQuestScreen — Wave B (B5) foundations adopted (source signal
   it("fires the impact() haptic from the tab-strip selection handler", () => {
     // The tab MotionPressable onPress must both switch the tab and fire the haptic.
     expect(questSource).toMatch(/setActiveTab\(tab\.id\)/);
-    expect(questSource).toMatch(/onPress=\{\(\) => \{[\s\S]*?haptics\.impact\(\)[\s\S]*?\}\}/);
+    expect(questSource).toMatch(
+      /onPress=\{\(\) => \{[\s\S]*?haptics\.impact\(\)[\s\S]*?\}\}/,
+    );
   });
 
   it("caps the task titles with numberOfLines so they don't overflow in Thai", () => {
     // task titles (e.g. "Grocery Galaxy") grow in Thai; cap the <Text style={styles.taskName}>.
     // Format-agnostic (\s+) so a Prettier one-line/multi-line reflow doesn't break the assertion.
-    expect(questSource).toMatch(/numberOfLines=\{1\}\s+style=\{styles\.taskName\}/);
+    expect(questSource).toMatch(
+      /numberOfLines=\{2\}\s+style=\{styles\.taskName\}/,
+    );
   });
 
   it("caps the my-rank labels and View Points label with numberOfLines", () => {
     // "My Total Points" / "View Points" grow in Thai inside fixed-size rank chrome.
     // Format-agnostic: assert numberOfLines={1} co-occurs with each style on the same <Text>
     // (Prettier may keep both props on one line or wrap them).
-    expect(questSource).toMatch(/numberOfLines=\{1\}\s+style=\{styles\.myRankLabel\}/);
-    expect(questSource).toMatch(/numberOfLines=\{1\}\s+style=\{styles\.viewPointsText\}/);
+    expect(questSource).toMatch(
+      /numberOfLines=\{1\}\s+style=\{styles\.myRankLabel\}/,
+    );
+    expect(questSource).toMatch(
+      /numberOfLines=\{1\}\s+style=\{styles\.viewPointsText\}/,
+    );
   });
 
   it("gives the icon-led View Points and History buttons a hitSlop to reach a 44px tap target", () => {
     // Neither button declares a minHeight, so add hitSlop on each MotionPressable.
     expect(questSource).toContain("hitSlop=");
-    expect(questSource).toMatch(/hitSlop=[\s\S]*?style=\{styles\.viewPointsButton\}/);
-    expect(questSource).toMatch(/hitSlop=[\s\S]*?style=\{styles\.historyButton\}/);
+    expect(questSource).toMatch(
+      /hitSlop=[\s\S]*?style=\{styles\.viewPointsButton\}/,
+    );
+    expect(questSource).toMatch(
+      /hitSlop=[\s\S]*?style=\{styles\.historyButton\}/,
+    );
+  });
+
+  it("wires the leaderboard + my-rank + window to the real /point API, not the static fixture", () => {
+    // Regression guard: the Quest leaderboard panel must consume the real resource hooks
+    // (which fall back to the designed fixtures only in non-backend/design builds), NOT map
+    // the static webQuestLeaderboardRows directly. On beta (accountDataSource==="backend")
+    // this is what surfaces the real GoGoQuest ranking.
+    expect(questSource).toContain('from "@mobile/quest/questRankResource"');
+    expect(questSource).toContain("useQuestWindow()");
+    expect(questSource).toContain("useQuestLeaderboard(questWindow,");
+    expect(questSource).toContain("useMyQuestRank(questWindow,");
+    expect(questSource).toContain("leaderboard.rows");
+    expect(questSource).not.toContain("webQuestLeaderboardRows.map(");
+  });
+
+  it("wires the server-owned catalog and merges authenticated progress by identity", () => {
+    expect(questSource).toContain("useQuestTaskCatalog()");
+    expect(questSource).toContain("mergeQuestTaskCatalogProgress(");
+    expect(questSource).not.toContain("useQuestBrandTasks");
+    expect(questSource).not.toContain("/offer/extra-point");
   });
 });

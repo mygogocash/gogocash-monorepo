@@ -14,10 +14,30 @@ import {
   ConversionSchema,
 } from 'src/withdraw/schemas/conversion.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import {
+  AffiliateMintReservation,
+  AffiliateMintReservationSchema,
+} from './schemas/affiliate-mint-reservation.schema';
+import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
+import { NotificationModule } from 'src/notification/notification.module';
+import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
+import {
+  GototrackActivationEvent,
+  GototrackActivationEventSchema,
+} from 'src/gototrack/schemas/gototrack-activation-event.schema';
+import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-provisional-score.module';
 
 @Module({
   imports: [
     CacheModule.register(),
+    CategoryIntegrityModule,
+    // ConversionIngestService injects NotificationService @Optional() for the
+    // cashback.tracked postback email. Optional means a missing import fails
+    // SILENTLY (no emails, no error), so involve.module.spec asserts it is here.
+    NotificationModule,
+    QuestTaskEngineModule,
+    QuestProvisionalScoreModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
       { name: Deeplink.name, schema: DeeplinkSchema },
@@ -25,13 +45,30 @@ import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
       { name: Category.name, schema: CategorySchema },
       { name: Conversion.name, schema: ConversionSchema },
       { name: FeeRate.name, schema: FeeRateSchema },
+      {
+        name: AffiliateMintReservation.name,
+        schema: AffiliateMintReservationSchema,
+      },
+      // Phase D — conversion ingest resolves aff_sub2 back to the GoGoTrack
+      // activation event that minted the click, so ConversionIngestService
+      // needs the model available. Only imports the SCHEMA (no runtime deps
+      // on GototrackModule), so this cannot introduce a module cycle.
+      {
+        name: GototrackActivationEvent.name,
+        schema: GototrackActivationEventSchema,
+      },
     ]),
   ],
   controllers: [InvolveController],
   // AnalyticsService resolves via the @Global AnalyticsModule (app.module);
   // a local provider would spawn a second PostHog client. exports required —
   // admin/gototrack/offer/point/withdraw inject InvolveService.
-  providers: [InvolveService, ConversionIngestService, JwtService],
+  providers: [
+    InvolveService,
+    ConversionIngestService,
+    JwtService,
+    RateLimitGuard,
+  ],
   exports: [InvolveService, ConversionIngestService],
 })
 export class InvolveModule {}

@@ -1,6 +1,13 @@
-import { useRouter } from "expo-router";
-import { type ComponentType, useState } from "react";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { useLocalSearchParams, usePathname, useRouter } from "expo-router";
+import { type ComponentType, useEffect, useRef, useState } from "react";
+import {
+  Modal,
+  Platform,
+  StyleSheet,
+  Text,
+  View,
+  type ViewStyle,
+} from "react-native";
 import {
   CircleUserRound as ProfileIcon,
   Home as HomeIcon,
@@ -10,19 +17,35 @@ import {
 } from "@mobile/theme/icons";
 
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
-import { buildProtectedLoginRedirect } from "@mobile/auth/routeGuard";
+import { MotionPressable } from "@mobile/components/MotionPressable";
+import { WalletRevealOverlay } from "@mobile/components/WalletRevealOverlay";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
+import { queueProtectedBottomNavWhileSessionHydrates } from "@mobile/auth/protectedBottomNavPress";
 import { mobileShellLayout, webMobileBottomNavItems } from "@mobile/design/webDesignParity";
+import { filterHiddenBottomNavItems } from "@mobile/config/featureFlags";
+import {
+  GOLINK_COMING_SOON_OPACITY,
+  GoLinkSoonBadge,
+  isGoLinkComingSoonTab,
+} from "@mobile/components/goLinkNavTab";
+import { useWalletReveal } from "@mobile/hooks/useWalletReveal";
+import { haptics } from "@mobile/lib/haptics";
+import { measureWalletFabOrigin } from "@mobile/lib/measureWalletFabOrigin";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useCopy } from "@mobile/i18n/useCopy";
+import {
+  bottomNavRouteIdFromHref,
+  resolveBottomNavActiveRouteId,
+  type BottomNavRouteId,
+} from "@mobile/navigation/bottomNavActiveRoute";
 import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { motion } from "@mobile/theme/motion";
 import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 
-type BottomNavRouteId = "home" | "golink" | "wallet" | "quest" | "profile";
 type BottomNavIconComponent = ComponentType<{
   color?: string;
   size?: number;
@@ -37,32 +60,54 @@ const bottomNavIcons: Record<string, BottomNavIconComponent> = {
   wallet: WalletIcon,
 };
 
-const protectedBottomNavHrefs = new Set(["/profile", "/wallet"]);
-
 export function CustomerMobileBottomNav({
-  activeRouteId,
+  activeRouteId: activeRouteIdOverride,
   bottomInset,
   onGoLinkPress,
+  webScrollContainerChild = false,
 }: {
   activeRouteId?: BottomNavRouteId;
   bottomInset: number;
   /** When set, GoGoLink opens as a sheet overlay instead of navigating to `/golink`. */
   onGoLinkPress?: () => void;
+  /**
+   * Mobile web only: render this nav inside the page ScrollView and keep it
+   * visually fixed. Wheel/touch gestures then bubble to the actual scroller
+   * instead of being trapped by a sibling overlay.
+   */
+  webScrollContainerChild?: boolean;
 }) {
   const tc = useCopy();
   const router = useRouter();
+  const pathname = usePathname();
+  const { callbackUrl } = useLocalSearchParams<{ callbackUrl?: string | string[] }>();
   const session = useMobileSessionSnapshot();
   const { isAuthed, ready } = useAuthGuardSession();
   const [goLinkSheetOpen, setGoLinkSheetOpen] = useState(false);
   const { colors, resolved } = useTheme();
   const surfaces = getThemeSurfaces(colors, resolved);
   const styles = useThemedStyles(createBottomNavStyles);
+  const walletReveal = useWalletReveal();
+  const walletFabRef = useRef<View | null>(null);
+  // Cancels an in-flight FAB measurement (see measureWalletFabOrigin). Must
+  // be invoked on unmount: otherwise a measureInWindow callback that
+  // resolves after teardown can still start a reveal — and its navigate
+  // timer — that nothing is left to own or cancel.
+  const walletMeasureCancelRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    return () => {
+      walletMeasureCancelRef.current?.();
+    };
+  }, []);
+
+  const activeRouteId = resolveBottomNavActiveRouteId({
+    activeRouteId: activeRouteIdOverride,
+    callbackUrl,
+    pathname,
+  });
 
   function handleBottomNavPress(href: string) {
-    if (!ready) {
-      return;
-    }
-
     if (href === "/golink") {
       if (onGoLinkPress) {
         onGoLinkPress();
@@ -72,8 +117,44 @@ export function CustomerMobileBottomNav({
       return;
     }
 
-    if (!isAuthed && protectedBottomNavHrefs.has(href)) {
-      router.push((buildProtectedLoginRedirect(href) ?? "/login") as never);
+    if (href === "/wallet") {
+      // The reveal must never bypass the auth guard: an unauthed tap has to
+      // land wherever the guard actually sends it (login), not on a wallet
+      // reveal it's about to be redirected away from. A not-ready (hydrating)
+      // session resolves to "/wallet" here too (queued), so it falls through
+      // to the reveal below exactly like the authed case.
+      const protectedTarget = queueProtectedBottomNavWhileSessionHydrates(href, {
+        isAuthed,
+        ready,
+      });
+      if (protectedTarget && protectedTarget !== "/wallet") {
+        router.push(protectedTarget as never);
+        return;
+      }
+
+      // Fire-and-forget: haptics never throws (src/lib/haptics.ts) and must not
+      // delay navigation.
+      void haptics.impact();
+
+      // Cancel any measurement still in flight from a previous tap before
+      // starting a new one, so a stale callback can't fire the wrong reveal.
+      walletMeasureCancelRef.current?.();
+      walletMeasureCancelRef.current = measureWalletFabOrigin(
+        walletFabRef.current,
+        (origin) => {
+          walletMeasureCancelRef.current = null;
+          walletReveal.start(origin, () => router.push("/wallet" as never));
+        },
+      );
+      return;
+    }
+
+    const protectedTarget = queueProtectedBottomNavWhileSessionHydrates(href, {
+      isAuthed,
+      ready,
+    });
+    if (protectedTarget) {
+      router.push(protectedTarget as never);
       return;
     }
 
@@ -82,67 +163,96 @@ export function CustomerMobileBottomNav({
 
   return (
     <>
-    <View
-      style={[
-        styles.bottomNavWrap,
-        {
-          paddingBottom: Math.max(10, bottomInset + 8),
-        },
-      ]}
-    >
       <View
         style={[
-          styles.bottomNav,
+          styles.bottomNavWrap,
           {
-            backgroundColor: surfaces.bottomNavBackground,
-            borderColor: surfaces.bottomNavBorder,
+            paddingBottom: Math.max(10, bottomInset + 8),
           },
+          webScrollContainerChild ? webFixedBottomNavStyle : null,
         ]}
       >
-        {webMobileBottomNavItems.map((item) => {
-          const active = getBottomNavRouteId(item.href) === activeRouteId;
-          const emphasized = "emphasized" in item && item.emphasized;
+        <View
+          style={[
+            styles.bottomNav,
+            {
+              backgroundColor: surfaces.bottomNavBackground,
+              borderColor: surfaces.bottomNavBorder,
+            },
+          ]}
+        >
+          {filterHiddenBottomNavItems(webMobileBottomNavItems).map((item) => {
+            const routeId = bottomNavRouteIdFromHref(item.href);
+            const active = routeId === activeRouteId;
+            const emphasized = "emphasized" in item && item.emphasized;
+            const comingSoon = isGoLinkComingSoonTab(item.href);
+            // Soft rect wash is for flat tabs only — Wallet FAB uses a circular ring (#992).
+            const showActivePill = active && !emphasized;
+            const label = tc(item.label);
+            const webSelectedProps =
+              Platform.OS === "web" ? ({ "aria-selected": active } as const) : null;
 
-          return (
-            <Pressable
-              accessibilityRole="button"
-              key={item.label}
-              onPress={() => handleBottomNavPress(item.href)}
-              style={StyleSheet.flatten([
-                styles.bottomNavItem,
-                emphasized ? styles.bottomNavItemEmphasized : null,
-                active ? styles.bottomNavItemActive : null,
-              ])}
-            >
+            return (
+              <MotionPressable
+                accessibilityLabel={label}
+                accessibilityRole="button"
+                accessibilityState={{
+                  disabled: comingSoon || undefined,
+                  selected: active,
+                }}
+                {...webSelectedProps}
+                disabled={comingSoon}
+                key={item.label}
+                onPress={
+                  comingSoon
+                    ? undefined
+                    : () => handleBottomNavPress(item.href)
+                }
+                pressScale={motion.scale.subtlePress}
+                style={StyleSheet.flatten([
+                  styles.bottomNavItem,
+                  emphasized ? styles.bottomNavItemEmphasized : null,
+                  showActivePill ? styles.bottomNavItemActive : null,
+                  comingSoon ? { opacity: GOLINK_COMING_SOON_OPACITY } : null,
+                ])}
+              >
                 <View
-                  style={[styles.bottomNavIcon, emphasized ? styles.bottomNavIconEmphasized : null]}
+                  ref={emphasized ? walletFabRef : undefined}
+                  style={[
+                    styles.bottomNavIcon,
+                    emphasized ? styles.bottomNavIconEmphasized : null,
+                    emphasized && active
+                      ? styles.bottomNavIconEmphasizedActive
+                      : null,
+                  ]}
                 >
                   <BottomNavIcon
                     active={active}
                     avatarUrl={
-                      typeof session?.avatar_url === "string" && session.avatar_url.trim()
+                      typeof session?.avatar_url === "string" &&
+                      session.avatar_url.trim()
                         ? session.avatar_url.trim()
                         : null
                     }
                     emphasized={emphasized}
                     name={item.icon}
                   />
+                  {comingSoon ? <GoLinkSoonBadge /> : null}
                 </View>
                 <Text
-                  numberOfLines={1}
+                  numberOfLines={2}
                   style={[
                     styles.bottomNavLabel,
-                    emphasized ? styles.bottomNavLabelEmphasized : null,
                     active ? styles.bottomNavTextActive : null,
                   ]}
                 >
-                  {tc(item.label)}
+                  {label}
                 </Text>
-              </Pressable>
-          );
-        })}
+              </MotionPressable>
+            );
+          })}
+        </View>
       </View>
-    </View>
       {goLinkSheetOpen ? (
         <Modal animationType="none" statusBarTranslucent transparent visible>
           <CustomerGoLinkScreen
@@ -151,9 +261,19 @@ export function CustomerMobileBottomNav({
           />
         </Modal>
       ) : null}
+      <WalletRevealOverlay
+        origin={walletReveal.origin}
+        progress={walletReveal.progress}
+        active={walletReveal.active}
+      />
     </>
   );
 }
+
+const webFixedBottomNavStyle = {
+  position: "fixed",
+  zIndex: 20,
+} as unknown as ViewStyle;
 
 function BottomNavIcon({
   active,
@@ -169,7 +289,11 @@ function BottomNavIcon({
   const { colors } = useTheme();
   const styles = useThemedStyles(createBottomNavStyles);
   const Icon = bottomNavIcons[name] ?? HomeIcon;
-  const color = emphasized ? colors.white : active ? colors.primaryDark : colors.muted;
+  const color = emphasized
+    ? colors.white
+    : active
+      ? colors.primaryDark
+      : colors.muted;
 
   if (name === "profile" && active) {
     return (
@@ -183,16 +307,12 @@ function BottomNavIcon({
   }
 
   return (
-    <Icon color={color} size={emphasized ? 28 : 24} strokeWidth={typography.iconStrokeWidth} />
+    <Icon
+      color={color}
+      size={emphasized ? 28 : 24}
+      strokeWidth={typography.iconStrokeWidth}
+    />
   );
-}
-
-function getBottomNavRouteId(href: string): BottomNavRouteId {
-  if (href === "/") {
-    return "home";
-  }
-
-  return href.replace("/", "") as BottomNavRouteId;
 }
 
 function createBottomNavStyles(colors: ThemeColors) {
@@ -220,9 +340,10 @@ function createBottomNavStyles(colors: ThemeColors) {
       alignItems: "center",
       borderRadius: radii.lg,
       flex: 1,
-      gap: spacing.xs,
+      gap: 2,
       justifyContent: "center",
       minHeight: 62,
+      paddingHorizontal: 2,
     },
     bottomNavItemActive: {
       backgroundColor: colors.primarySoft,
@@ -236,16 +357,24 @@ function createBottomNavStyles(colors: ThemeColors) {
       justifyContent: "center",
       minWidth: 28,
     },
+    // Emphasize ≠ selected: neutral ring while inactive so the FAB never looks "on".
     bottomNavIconEmphasized: {
       backgroundColor: colors.primary,
-      borderColor: colors.primarySoft,
+      borderColor: colors.white,
       borderRadius: radii.chip,
-      borderWidth: 8,
+      borderWidth: 6,
       height: 64,
       width: 64,
     },
+    // Selected Wallet: circular soft ring matching the FAB geometry (#992).
+    bottomNavIconEmphasizedActive: {
+      borderColor: colors.primarySoft,
+      borderWidth: 8,
+      height: 68,
+      width: 68,
+    },
     bottomNavProfileAvatar: {
-      borderRadius: radii.chip,
+      // Circular crop is owned by ProfileAvatarImage — no borderRadius here.
       height: 28,
       width: 28,
     },
@@ -254,13 +383,14 @@ function createBottomNavStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: typography.caption,
       fontWeight: typography.navLabelWeight,
-      maxWidth: 74,
-    },
-    bottomNavLabelEmphasized: {
-      color: colors.accent,
+      // Thai labels (e.g. กระเป๋าเงิน) wrap to two lines instead of clipping (#1148).
+      lineHeight: typography.caption + 2,
+      textAlign: "center",
+      width: "100%",
     },
     bottomNavTextActive: {
       color: colors.primaryDark,
+      fontWeight: "600",
     },
   });
 }

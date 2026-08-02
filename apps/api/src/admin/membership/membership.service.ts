@@ -73,7 +73,7 @@ export class MembershipService {
     if (data.sort_order !== undefined) patch.sort_order = data.sort_order;
 
     const tier = await this.membershipTierModel
-      .findByIdAndUpdate(tierId, { $set: patch }, { new: true })
+      .findByIdAndUpdate(tierId, { $set: patch }, { returnDocument: 'after' })
       .lean()
       .exec();
 
@@ -181,8 +181,21 @@ export class MembershipService {
     const membership = await this.membershipModel
       .findOneAndUpdate(
         { user_id: userObjectId },
-        { $set: { tier_id: tierObjectId } },
-        { new: true },
+        [
+          {
+            $set: {
+              tier_id: tierObjectId,
+              tier_assignment_started_at: {
+                $cond: [
+                  { $eq: ['$tier_id', tierObjectId] },
+                  '$tier_assignment_started_at',
+                  '$$NOW',
+                ],
+              },
+            },
+          },
+        ],
+        { returnDocument: 'after', updatePipeline: true },
       )
       .populate('tier_id', 'name price currency')
       .lean()
@@ -208,7 +221,7 @@ export class MembershipService {
             cancellation_reason: reason,
           },
         },
-        { new: true },
+        { returnDocument: 'after' },
       )
       .lean()
       .exec();

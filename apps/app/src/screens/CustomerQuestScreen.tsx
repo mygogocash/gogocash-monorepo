@@ -1,17 +1,24 @@
 import { Link } from "expo-router";
 import {
-  CircleDollarSign as CoinIcon,
+  ChevronUp as ChevronUpIcon,
   DeviceMobile as DeviceMobileIcon,
   MousePointerClick as MousePointerClickIcon,
   Plane as PlaneIcon,
   Sparkles as SparklesIcon,
   Storefront as StorefrontIcon,
-  Trophy as TrophyIcon,
 } from "@mobile/theme/icons";
-import { ChevronUp as ChevronUpIcon } from "@mobile/theme/icons";
 import type { IconComponent } from "@mobile/theme/icons";
-import { useState } from "react";
-import { Image, Modal, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { useMemo, useState } from "react";
+import {
+  Image,
+  type ImageSourcePropType,
+  Modal,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 
 import profileAvatarImage from "../../assets/profile-avatar.png";
 import questBannerImage from "../../assets/quest-banner-en.png";
@@ -22,175 +29,408 @@ import questRank2 from "../../assets/quest-rank/rank2.png";
 import questRank3 from "../../assets/quest-rank/rank3.png";
 import questRank4 from "../../assets/quest-rank/rank4.png";
 import questRank5 from "../../assets/quest-rank/rank5.png";
-import questRank6to10 from "../../assets/quest-rank/rank6_10.png";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
-import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
-import { resolveLiveBrandCards } from "@mobile/account/brandCatalogResource";
+import { BrandLogoTile } from "@mobile/components/BrandLogoTile";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { QuestCoinIcon } from "@mobile/components/QuestCoinIcon";
-import { useCopy } from "@mobile/i18n/useCopy";
-import { useLocale } from "@mobile/i18n/LocaleProvider";
-import { haptics } from "@mobile/lib/haptics";
-import type { QuestTaskRow } from "@mobile/quest/questTaskResource";
-import { useQuestTaskRows } from "@mobile/quest/questTaskResource";
+import { Skeleton } from "@mobile/components/Skeleton";
+import { ExploreOtherShopsSection } from "@mobile/screens/ExploreOtherShopsSection";
+import { useLoginState } from "@mobile/analytics/useLoginState";
+import type { MobileSessionIdentity } from "@mobile/auth/session";
+import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
+import { getMobileEnv } from "@mobile/config/env";
 import {
-  getResponsiveHomeLayoutMetrics,
-  getScaledCompactBrandCardMetrics,
-  getShopDirectoryGridMetrics,
-  getTopBrandHref,
+  getAccountShellFrameMetrics,
   mobileShellLayout,
-  webAccountPageSurface,
-  webHomePromoSections,
   webQuestHistory,
-  webQuestLeaderboardRows,
   webQuestMyRank,
   webQuestTabs,
 } from "@mobile/design/webDesignParity";
-import { chunkDirectoryGridRows } from "@mobile/screens/discovery/directoryVirtualizedGrid";
+import { useLocale } from "@mobile/i18n/LocaleProvider";
+import { useCopy } from "@mobile/i18n/useCopy";
+import { haptics } from "@mobile/lib/haptics";
+import {
+  QUEST_HISTORY_ROUND_PERIOD_ID,
+  formatQuestDaysLeft,
+  formatQuestPeriodRange,
+  questHistoryPeriodOptions,
+} from "@mobile/quest/questHistoryPeriods";
+import { resolveQuestMediaSources } from "@mobile/quest/questMedia";
+import {
+  useMyQuestPointSumMonths,
+  useMyQuestRank,
+  useQuestLeaderboard,
+  useQuestWindow,
+} from "@mobile/quest/questRankResource";
+import type {
+  QuestResourceStatus,
+  QuestScoring,
+  QuestWindow,
+} from "@mobile/quest/questRankResource";
+import { useQuestRouteRefreshActive } from "@mobile/quest/useQuestRouteRefreshActive";
+import type {
+  QuestTaskResourceStatus,
+  QuestTaskRow,
+} from "@mobile/quest/questTaskResource";
+import { questMediaAspectRatio } from "@gogocash/contracts";
+import {
+  mergeQuestTaskCatalogProgress,
+  useQuestTaskCatalog,
+  useQuestTaskRows,
+} from "@mobile/quest/questTaskResource";
+import {
+  fireQuestTaskClicked,
+  useLeaderboardViewedOnce,
+  useQuestStartedOnce,
+  useQuestTaskImpressions,
+  type QuestTaskClickSurface,
+} from "@mobile/quest/questTaskTelemetry";
+import { HOME_TOP_BRANDS_HREF } from "@mobile/screens/home/homeSectionFocus";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
-import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { radii, spacing, typography } from "@mobile/theme/tokens";
 
 type QuestTabId = (typeof webQuestTabs)[number]["id"];
 
-const exploreOtherShops = webHomePromoSections.find((section) => section.id === "travel");
-type HomeLayoutMetrics = ReturnType<typeof getResponsiveHomeLayoutMetrics>;
-type QuestExploreShopCard = {
-  readonly brand: string;
-  readonly cashback: string;
-  readonly href?: string;
-  readonly logoFallbackText?: string;
-  readonly logoUri?: string;
-  readonly tint: string;
-};
+// Desktop quest: equal-width columns (sub+tasks | tips+leaderboard) with a 96px gap.
+const QUEST_DESKTOP_PRIMARY_FLEX = 1;
+const QUEST_DESKTOP_RAIL_FLEX = 1;
+const QUEST_DESKTOP_COLUMN_GAP = 96;
+// Scroll viewport shows ~10 rank rows; the list itself targets ~20 participants.
+const QUEST_LEADERBOARD_SCROLL_VISIBLE_ROWS = 10;
+const QUEST_LEADERBOARD_ROW_MIN_HEIGHT = 72;
 
-export function CustomerQuestScreen({ history = false }: { history?: boolean }) {
-  const styles = useThemedStyles(createQuestScreenStyles);
-  const tc = useCopy();
-  const [activeTab, setActiveTab] = useState<QuestTabId>(history ? "leaderboard" : "how-to-win");
-  const { width } = useWindowDimensions();
-  const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  const shellWidth = Math.min(
-    width,
-    isDesktop ? webAccountPageSurface.desktopContentMaxWidth : mobileShellLayout.contentMaxWidth
+function sameQuestWindow(
+  left: QuestWindow | null,
+  right: QuestWindow | null,
+): boolean {
+  return Boolean(
+    left &&
+    right &&
+    left.startPath === right.startPath &&
+    left.endPath === right.endPath,
   );
-  const contentWidth =
-    shellWidth -
-    (isDesktop
-      ? mobileShellLayout.desktopContentHorizontalPadding * 2
-      : mobileShellLayout.contentHorizontalPadding * 2);
-  const heroHeight = contentWidth / (1200 / 675);
-  const mediaColumnWidth = isDesktop ? (contentWidth - spacing.lg) / 2 : contentWidth;
-  const exploreLayout = getQuestExploreLayout(width, contentWidth);
+}
 
+export function CustomerQuestScreen({
+  history = false,
+}: {
+  history?: boolean;
+}) {
+  const liveRefreshActive = useQuestRouteRefreshActive();
   if (history) {
-    return (
-      <AccountPageShell activeRouteId="quest" tabletContentMode="fluid" title={tc("Quest History")}>
-        <QuestHistoryView />
-      </AccountPageShell>
-    );
+    return <CustomerQuestHistoryScreen />;
   }
+  return <CustomerQuestMainScreen liveRefreshActive={liveRefreshActive} />;
+}
+
+function CustomerQuestHistoryScreen() {
+  const tc = useCopy();
 
   return (
-    <AccountPageShell activeRouteId="quest" tabletContentMode="fluid" title={history ? tc("Quest History") : tc("Quest")}>
-      <Image
-        alt={tc("GoGoQuest bonus banner")}
-        resizeMode="cover"
-        source={questBannerImage}
-        style={[styles.heroBanner, { height: heroHeight }]}
-      />
-      <View style={styles.tabStrip}>
-        {webQuestTabs.map((tab) => {
-          const active = activeTab === tab.id;
-          return (
-            <MotionPressable
-              hoverLift={false}
-              key={tab.id}
-              onPress={() => {
-                haptics.impact();
-                setActiveTab(tab.id);
-              }}
-              pressScale={0.98}
-              style={[styles.tabButton, active ? styles.tabButtonActive : null]}
-            >
-              <Text style={[styles.tabText, active ? styles.tabTextActive : null]}>
-                {"icon" in tab ? "🏆 " : ""}
-                {tc(tab.label)}
-              </Text>
-            </MotionPressable>
-          );
-        })}
-      </View>
-      <View
-        style={[
-          styles.questGrid,
-          isDesktop && activeTab !== "leaderboard" ? styles.questGridDesktop : null,
-        ]}
-      >
-        {activeTab === "how-to-win" ? (
-          <View style={styles.questColumn}>
-            <Image
-              alt={tc("GoGoQuest how to earn illustration")}
-              resizeMode="cover"
-              source={questHowToEarnImage}
-              style={[styles.howToEarnImage, { height: mediaColumnWidth / (1216 / 930) }]}
-            />
-          </View>
-        ) : null}
-        {activeTab === "tasks" ? (
-          <View style={styles.questColumn}>
-            <QuestTaskPanel />
-          </View>
-        ) : null}
-        {activeTab === "leaderboard" ? (
-          <QuestLeaderboardPanel mediaColumnWidth={contentWidth} />
-        ) : null}
-        {isDesktop && activeTab !== "leaderboard" ? (
-          <View style={styles.questColumn}>
-            <QuestLeaderboardPanel mediaColumnWidth={mediaColumnWidth} />
-          </View>
-        ) : null}
-      </View>
-      <ExploreOtherShops layout={exploreLayout} />
+    <AccountPageShell
+      activeRouteId="quest"
+      tabletContentMode="fluid"
+      title={tc("Quest History")}
+    >
+      <QuestHistoryView />
     </AccountPageShell>
   );
 }
 
-function getQuestExploreLayout(viewportWidth: number, contentWidth: number): HomeLayoutMetrics {
-  const homeLayout = getResponsiveHomeLayoutMetrics(viewportWidth);
-  // Brand cards are a fixed size on every display — keep homeLayout's fixed compact-card
-  // dimensions; only the quest content width is screen-specific.
-  return {
-    ...homeLayout,
-    contentWidth,
-  };
+function CustomerQuestMainScreen({
+  liveRefreshActive,
+}: {
+  liveRefreshActive: boolean;
+}) {
+  const styles = useThemedStyles(createQuestScreenStyles);
+  const tc = useCopy();
+  const { locale } = useLocale();
+  const [activeTab, setActiveTab] = useState<QuestTabId>("how-to-win");
+  const { width } = useWindowDimensions();
+  const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
+  // Same content frame as homepage / navbar (1440 cap + responsive side gutters).
+  const frameMetrics = getAccountShellFrameMetrics(width, {
+    alignToNavbarShell: isDesktop,
+    tabletFluid: true,
+  });
+  const contentWidth = Math.max(
+    0,
+    Math.min(width, frameMetrics.maxWidth) - frameMetrics.paddingHorizontal * 2,
+  );
+  const heroHeight = contentWidth / questMediaAspectRatio("hero");
+  // Equal columns with a fixed 96px gutter (prod reference layout).
+  const desktopSplitInner = Math.max(
+    contentWidth - QUEST_DESKTOP_COLUMN_GAP,
+    0,
+  );
+  const columnWidth = isDesktop
+    ? (desktopSplitInner * QUEST_DESKTOP_RAIL_FLEX) /
+      (QUEST_DESKTOP_PRIMARY_FLEX + QUEST_DESKTOP_RAIL_FLEX)
+    : contentWidth;
+  const howToEarnHeight = columnWidth / questMediaAspectRatio("howToEarn");
+  // Live quest window carries admin Banner / Sub banner URLs; fixtures stay as
+  // fallbacks when the window is missing or a role has no upload yet.
+  const { window: questWindow } = useQuestWindow({
+    active: liveRefreshActive,
+  });
+  const apiUrl = useMemo(() => getMobileEnv().apiUrl, []);
+  const questMedia = useMemo(
+    () =>
+      resolveQuestMediaSources(
+        questWindow,
+        locale,
+        {
+          hero: questBannerImage,
+          howToEarn: questHowToEarnImage,
+          promo: questPromoImage,
+        },
+        apiUrl,
+      ),
+    [apiUrl, locale, questWindow],
+  );
+
+  return (
+    <AccountPageShell
+      activeRouteId="quest"
+      tabletContentMode="fluid"
+      title={tc("Quest")}
+    >
+      {/* 1. Quest banner — fills the page content width (homepage gutters). */}
+      <Image
+        alt={tc("GoGoQuest bonus banner")}
+        resizeMode="cover"
+        source={questMedia.hero}
+        style={[styles.heroBanner, { height: heroHeight }]}
+      />
+      {/* Desktop already shows Tasks + Leaderboard in one two-column layout, so
+          the mobile tab strip is redundant and hidden there. */}
+      {isDesktop ? null : (
+        <View style={styles.tabStrip}>
+          {webQuestTabs.map((tab) => {
+            const active = activeTab === tab.id;
+            return (
+              <MotionPressable
+                hoverLift={false}
+                key={tab.id}
+                onPress={() => {
+                  haptics.impact();
+                  setActiveTab(tab.id);
+                }}
+                pressScale={0.98}
+                style={[
+                  styles.tabButton,
+                  active ? styles.tabButtonActive : null,
+                ]}
+              >
+                <Text
+                  style={[styles.tabText, active ? styles.tabTextActive : null]}
+                >
+                  {tc(tab.label)}
+                </Text>
+              </MotionPressable>
+            );
+          })}
+        </View>
+      )}
+      {isDesktop ? (
+        // 2. Equal columns @ 96px gap: sub banner + tasks | tips + leaderboard.
+        <View style={[styles.questGrid, styles.questGridDesktop]}>
+          <View style={[styles.questColumn, styles.questColumnPrimary]}>
+            <Image
+              alt={tc("GoGoQuest how to earn illustration")}
+              resizeMode="cover"
+              source={questMedia.howToEarn}
+              style={[styles.howToEarnImage, { height: howToEarnHeight }]}
+            />
+            <QuestTaskPanel />
+          </View>
+          <View style={[styles.questColumn, styles.questColumnRail]}>
+            <QuestLeaderboardPanel
+              liveRefreshActive={liveRefreshActive}
+              mediaColumnWidth={columnWidth}
+              promoSource={questMedia.promo}
+              scrollable
+            />
+          </View>
+        </View>
+      ) : (
+        // Mobile: single-column tabs — How to score (sub) | Task | Leaderboard
+        // (tips + My Rank + player list). Mirrors the desktop column split.
+        <View style={styles.questGrid}>
+          {activeTab === "how-to-win" ? (
+            <View style={styles.questColumn}>
+              <Image
+                alt={tc("GoGoQuest how to earn illustration")}
+                resizeMode="cover"
+                source={questMedia.howToEarn}
+                style={[styles.howToEarnImage, { height: howToEarnHeight }]}
+              />
+            </View>
+          ) : null}
+          {activeTab === "tasks" ? (
+            <View style={styles.questColumn}>
+              <QuestTaskPanel />
+            </View>
+          ) : null}
+          {activeTab === "leaderboard" ? (
+            <QuestLeaderboardPanel
+              liveRefreshActive={liveRefreshActive}
+              mediaColumnWidth={contentWidth}
+              promoSource={questMedia.promo}
+              scrollable
+            />
+          ) : null}
+        </View>
+      )}
+      <ExploreOtherShopsSection contentWidth={contentWidth} />
+    </AccountPageShell>
+  );
 }
 
+// The public catalog owns task identity and presentation. Authenticated progress is merged onto
+// those definitions by quest_id + task_key, so a signed-in shopper sees the same rows with live
+// progress instead of a second, potentially duplicated task list.
 function QuestTaskPanel() {
   const styles = useThemedStyles(createQuestScreenStyles);
   const tc = useCopy();
-  const questTasks = useQuestTaskRows();
+  const { width } = useWindowDimensions();
+  const catalog = useQuestTaskCatalog();
+  const progress = useQuestTaskRows();
+  const rows = mergeQuestTaskCatalogProgress(catalog.rows, progress.rows);
+  const catalogReady = catalog.status === "ready";
+  const surface: QuestTaskClickSurface =
+    width >= mobileShellLayout.desktopBreakpoint
+      ? "quest_tasks_desktop"
+      : "quest_tasks";
+
+  const requestIdentity = useQuestTaskImpressions(rows, catalogReady);
+  useQuestStartedOnce(catalog.questId, "quest_tasks");
+
   return (
     <View style={styles.taskPanel}>
-      <Text style={styles.taskTitle}>{tc("Let’s Got the Tasks Done!")}</Text>
-      {questTasks.rows.map((task) => (
-        <QuestTaskListRow key={task.key} task={task} />
+      <Text style={styles.taskTitle}>{tc("Let’s Get the Tasks Done!")}</Text>
+
+      <QuestTaskResourceState
+        kind="catalog"
+        onRetry={catalog.retry}
+        status={catalog.status}
+      />
+      {rows.map((task, index) => (
+        <QuestTaskListRow
+          key={task.key}
+          index={index}
+          requestIdentity={requestIdentity}
+          surface={surface}
+          task={task}
+        />
       ))}
+      {catalogReady && rows.length === 0 ? (
+        <Text style={styles.taskResourceMessage}>
+          {tc("No active quest tasks right now.")}
+        </Text>
+      ) : null}
+      {catalogReady && rows.length > 0 ? (
+        <QuestTaskResourceState
+          kind="progress"
+          onRetry={progress.retry}
+          status={progress.status}
+        />
+      ) : null}
     </View>
   );
 }
 
-function QuestTaskListRow({ task }: { task: QuestTaskRow }) {
+function QuestTaskResourceState({
+  kind,
+  status,
+  onRetry,
+}: {
+  kind: "catalog" | "progress";
+  status: QuestTaskResourceStatus;
+  onRetry: () => void;
+}) {
   const styles = useThemedStyles(createQuestScreenStyles);
   const tc = useCopy();
+  if (status === "loading") {
+    return (
+      <Text style={styles.taskResourceMessage}>
+        {tc(
+          kind === "catalog"
+            ? "Loading quest tasks…"
+            : "Loading quest progress…",
+        )}
+      </Text>
+    );
+  }
+  if (status === "error") {
+    return (
+      <View style={styles.taskResourceState}>
+        <Text style={styles.taskResourceMessage}>
+          {tc(
+            kind === "catalog"
+              ? "We couldn’t load quest tasks."
+              : "We couldn’t load your quest progress.",
+          )}
+        </Text>
+        <MotionPressable
+          accessibilityRole="button"
+          onPress={onRetry}
+          pressScale={0.98}
+          style={styles.taskRetryButton}
+        >
+          <Text style={styles.taskRetryText}>{tc("Try again")}</Text>
+        </MotionPressable>
+      </View>
+    );
+  }
+  return null;
+}
+
+function QuestTaskListRow({
+  task,
+  index,
+  requestIdentity,
+  surface,
+}: {
+  task: QuestTaskRow;
+  index: number;
+  requestIdentity: MobileSessionIdentity | null;
+  surface: QuestTaskClickSurface;
+}) {
+  const styles = useThemedStyles(createQuestScreenStyles);
+  const tc = useCopy();
+  const loginState = useLoginState();
   const content = (
     <>
       <TaskLogo task={task} />
       <View style={styles.taskCopy}>
-        <Text numberOfLines={1} style={styles.taskName}>
+        <Text numberOfLines={2} style={styles.taskName}>
           {tc(task.title)}
         </Text>
+        {task.progressLabel ? (
+          <Text numberOfLines={1} style={styles.taskProgress}>
+            {task.progressLabel}
+          </Text>
+        ) : null}
+        {task.stateLabel ? (
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.taskState,
+              task.state === "completed" ? styles.taskStateCompleted : null,
+              task.state === "compensated" ? styles.taskStateCompensated : null,
+            ]}
+          >
+            {task.stateLabel}
+          </Text>
+        ) : null}
+        {task.capReached && task.capLabel ? (
+          <Text numberOfLines={1} style={styles.taskCapState}>
+            {task.capLabel}
+          </Text>
+        ) : null}
       </View>
       <TaskPointsPill points={task.points} />
     </>
@@ -198,8 +438,25 @@ function QuestTaskListRow({ task }: { task: QuestTaskRow }) {
 
   if (task.href) {
     return (
-      <Link asChild href={task.href as never}>
-        <MotionPressable accessibilityRole="link" pressScale={0.98} style={styles.taskRow}>
+      <Link
+        asChild
+        href={task.href as never}
+        onPress={() => {
+          // Fire-and-forget: never await before navigation; never throw.
+          void fireQuestTaskClicked(
+            task,
+            index,
+            surface,
+            loginState,
+            requestIdentity,
+          );
+        }}
+      >
+        <MotionPressable
+          accessibilityRole="link"
+          pressScale={0.98}
+          style={styles.taskRow}
+        >
           {content}
         </MotionPressable>
       </Link>
@@ -224,35 +481,41 @@ function TaskLogo({ task }: { task: QuestTaskRow }) {
   const styles = useThemedStyles(createQuestScreenStyles);
   const { colors } = useTheme();
   const Glyph = taskGlyphByIcon[task.icon] ?? StorefrontIcon;
+  const fallbackTint = pickThemed(colors, "#E8FBF5", colors.primarySoft);
   if (task.logoUri) {
     return (
-      <View style={styles.taskLogo}>
-        <Image
-          alt={`${task.title} logo`}
-          resizeMode="cover"
-          source={{ uri: task.logoUri }}
-          style={styles.taskLogoImage}
-        />
-      </View>
+      <BrandLogoTile
+        brand={task.title}
+        containerStyle={styles.taskLogo}
+        source={{ uri: task.logoUri }}
+        sourceKey={task.logoUri}
+        tint={fallbackTint}
+      />
     );
   }
 
   return (
-    <View style={styles.taskLogo}>
-      <Glyph color={colors.primaryDark} size={26} strokeWidth={typography.iconStrokeWidth} />
+    <View style={[styles.taskLogo, { backgroundColor: fallbackTint }]}>
+      <Glyph
+        color={colors.primaryDark}
+        size={22}
+        strokeWidth={typography.iconStrokeWidth}
+      />
     </View>
   );
 }
 
 function TaskPointsPill({ points }: { points: string }) {
   const styles = useThemedStyles(createQuestScreenStyles);
-  const { colors } = useTheme();
+  // "+N Points" carries the unit on its own. #1227 — the pill used to trail a
+  // CircleDollarSign, which put a `$` mark on a THB product and disagreed with
+  // the ฿ QuestCoinIcon on the leaderboard directly beside it.
+  const label = points.trim();
   return (
-    <View style={styles.taskPointsPill}>
+    <View accessibilityLabel={points} style={styles.taskPointsPill}>
       <Text numberOfLines={1} style={styles.taskPointsText}>
-        {points}
+        {label}
       </Text>
-      <CoinIcon color={colors.white} size={18} strokeWidth={typography.iconStrokeWidth} />
     </View>
   );
 }
@@ -269,11 +532,19 @@ type QuestMyRankData = {
   specialTasksValue: string;
 };
 
-function QuestMyRankCard({ data = webQuestMyRank }: { data?: QuestMyRankData }) {
+function QuestMyRankCard({
+  data = webQuestMyRank,
+  status = "fixtures",
+}: {
+  data?: QuestMyRankData;
+  status?: QuestResourceStatus;
+}) {
   const styles = useThemedStyles(createQuestScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
   const [expanded, setExpanded] = useState(false);
+  const waitingForRank = status === "loading" || status === "error";
+  const signedOut = status === "signed-out";
   return (
     <View>
       <View style={styles.myRankCard}>
@@ -282,7 +553,13 @@ function QuestMyRankCard({ data = webQuestMyRank }: { data?: QuestMyRankData }) 
             {tc(data.rankLabel)}
           </Text>
           <View style={styles.myRankValueWrap}>
-            <Text style={styles.myRankValue}>{data.rankValue}</Text>
+            {waitingForRank ? (
+              <Skeleton height={40} testID="quest-my-rank-loading" width={72} />
+            ) : (
+              <Text accessibilityLiveRegion="polite" style={styles.myRankValue}>
+                {signedOut ? "—" : data.rankValue}
+              </Text>
+            )}
           </View>
         </View>
         <View style={styles.myRankColumn}>
@@ -290,11 +567,27 @@ function QuestMyRankCard({ data = webQuestMyRank }: { data?: QuestMyRankData }) 
             {tc(data.pointsLabel)}
           </Text>
           <View style={styles.myRankValueWrap}>
-            <Text style={styles.myRankValue}>{data.pointsValue}</Text>
+            {waitingForRank ? (
+              <Skeleton
+                height={40}
+                testID="quest-my-points-loading"
+                width={96}
+              />
+            ) : (
+              <Text accessibilityLiveRegion="polite" style={styles.myRankValue}>
+                {signedOut ? "—" : data.pointsValue}
+              </Text>
+            )}
           </View>
         </View>
       </View>
+      {signedOut ? (
+        <Text style={styles.questResourceMessage}>
+          {tc("Sign in to see your Quest points and rank.")}
+        </Text>
+      ) : null}
       <MotionPressable
+        accessibilityState={{ disabled: waitingForRank || signedOut }}
         hitSlop={8}
         hoverLift={false}
         onPress={() => {
@@ -303,6 +596,7 @@ function QuestMyRankCard({ data = webQuestMyRank }: { data?: QuestMyRankData }) 
         }}
         pressScale={0.98}
         style={styles.viewPointsButton}
+        disabled={waitingForRank || signedOut}
       >
         <Text numberOfLines={1} style={styles.viewPointsText}>
           {tc(data.viewPointsLabel)}
@@ -317,13 +611,21 @@ function QuestMyRankCard({ data = webQuestMyRank }: { data?: QuestMyRankData }) 
       {expanded ? (
         <View style={styles.myRankBreakdown}>
           <View style={styles.myRankBreakdownColumn}>
-            <Text style={styles.myRankBreakdownLabel}>{tc(data.spendingLabel)}</Text>
-            <Text style={styles.myRankBreakdownValue}>{data.spendingValue}</Text>
+            <Text style={styles.myRankBreakdownLabel}>
+              {tc(data.spendingLabel)}
+            </Text>
+            <Text style={styles.myRankBreakdownValue}>
+              {data.spendingValue}
+            </Text>
           </View>
           <Text style={styles.myRankBreakdownPlus}>+</Text>
           <View style={styles.myRankBreakdownColumn}>
-            <Text style={styles.myRankBreakdownLabel}>{tc(data.specialTasksLabel)}</Text>
-            <Text style={styles.myRankBreakdownValue}>{data.specialTasksValue}</Text>
+            <Text style={styles.myRankBreakdownLabel}>
+              {tc(data.specialTasksLabel)}
+            </Text>
+            <Text style={styles.myRankBreakdownValue}>
+              {data.specialTasksValue}
+            </Text>
           </View>
         </View>
       ) : null}
@@ -331,19 +633,181 @@ function QuestMyRankCard({ data = webQuestMyRank }: { data?: QuestMyRankData }) 
   );
 }
 
-function QuestLeaderboardPanel({ mediaColumnWidth }: { mediaColumnWidth: number }) {
+function QuestScoringNotice({
+  scoring,
+}: {
+  scoring: QuestScoring | null | undefined;
+}) {
   const styles = useThemedStyles(createQuestScreenStyles);
-  const { colors } = useTheme();
+  const tc = useCopy();
+  if (scoring?.policy !== "tracked_pending_v1") return null;
+  if (scoring.state !== "live" && scoring.state !== "frozen") return null;
+
+  const live = scoring.state === "live";
+  return (
+    <View style={styles.questScoringNotice}>
+      <Text style={styles.questScoringTitle}>
+        {tc(live ? "Provisional Quest points" : "Recorded Quest points")}
+      </Text>
+      <Text style={styles.questScoringBody}>
+        {tc(
+          live
+            ? "Includes tracked purchases while pending. Rejected, reversed, or corrected purchases may change your points. Withdrawable cashback still requires approval."
+            : "This Quest score is frozen and no longer changes.",
+        )}
+      </Text>
+    </View>
+  );
+}
+
+function QuestLeaderboardLoading() {
+  const styles = useThemedStyles(createQuestScreenStyles);
   const tc = useCopy();
   return (
+    <View
+      accessibilityLabel={tc("Loading live Quest ranking")}
+      accessibilityRole="progressbar"
+      style={styles.questLeaderboardLoading}
+    >
+      {Array.from({ length: 3 }, (_, index) => (
+        <View key={index} style={styles.questLeaderboardLoadingRow}>
+          <Skeleton height={46} radius={23} width={46} />
+          <Skeleton height={18} width="45%" />
+          <Skeleton height={18} width={72} />
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function QuestLeaderboardFeedback({
+  emptyMessage = "No points recorded in this Quest yet.",
+  hasRows,
+  onRetry,
+  refreshing,
+  status,
+  updateDelayed,
+}: {
+  emptyMessage?: string;
+  hasRows: boolean;
+  onRetry: () => void;
+  refreshing: boolean;
+  status: QuestResourceStatus;
+  updateDelayed: boolean;
+}) {
+  const styles = useThemedStyles(createQuestScreenStyles);
+  const tc = useCopy();
+
+  if (status === "loading" && !hasRows) {
+    return <QuestLeaderboardLoading />;
+  }
+
+  const message =
+    status === "error"
+      ? "We couldn’t load the live Quest ranking."
+      : updateDelayed
+        ? "Live score update is delayed. Your last confirmed view is still shown."
+        : refreshing
+          ? "Updating live Quest points…"
+          : status === "ready" && !hasRows
+            ? emptyMessage
+            : null;
+
+  if (!message) return null;
+
+  const retryable = status === "error" || updateDelayed;
+  return (
+    <View style={styles.questResourceState}>
+      <Text
+        accessibilityLiveRegion="polite"
+        style={styles.questResourceMessage}
+      >
+        {tc(message)}
+      </Text>
+      {retryable ? (
+        <MotionPressable
+          accessibilityLabel={tc("Try again")}
+          accessibilityRole="button"
+          onPress={onRetry}
+          pressScale={0.98}
+          style={styles.questRetryButton}
+        >
+          <Text style={styles.questRetryText}>{tc("Try again")}</Text>
+        </MotionPressable>
+      ) : null}
+    </View>
+  );
+}
+
+function QuestLeaderboardPanel({
+  liveRefreshActive,
+  mediaColumnWidth,
+  // Admin Sub banner (or fixture fallback) resolved by the parent screen.
+  promoSource = questPromoImage,
+  // Keep the header sticky and scroll the rank list (~20 participants, ~10 visible).
+  scrollable = false,
+}: {
+  liveRefreshActive: boolean;
+  mediaColumnWidth: number;
+  promoSource?: ImageSourcePropType;
+  scrollable?: boolean;
+}) {
+  const styles = useThemedStyles(createQuestScreenStyles);
+  const tc = useCopy();
+  // Real quest data from the shared /point/* API. In non-backend (design/preview) builds
+  // these fall back to the designed fixtures; on a backend error the leaderboard shows an
+  // honest empty state and My Rank shows zeros rather than fabricated numbers.
+  const { window: questWindow } = useQuestWindow();
+  const myRank = useMyQuestRank(questWindow, {
+    active: liveRefreshActive,
+    scoring: questWindow?.scoring,
+  });
+  const scoring = questWindow?.scoring ?? myRank.scoring;
+  const leaderboard = useQuestLeaderboard(questWindow, {
+    active: liveRefreshActive,
+    scoring,
+  });
+  const leaderboardPeriod =
+    questWindow != null
+      ? `${questWindow.startPath}/${questWindow.endPath}`
+      : null;
+  // Wait until My Rank has settled so user_rank_band is not stuck on the loading "-".
+  const rankSettled =
+    myRank.status === "ready" ||
+    myRank.status === "signed-out" ||
+    myRank.status === "fixtures" ||
+    myRank.status === "error";
+  useLeaderboardViewedOnce(
+    rankSettled ? leaderboardPeriod : null,
+    myRank.data.rankValue ?? "-",
+  );
+  const rows = leaderboard.rows;
+  const rankList = rows.length > 0 ? <QuestRankRows rows={rows} /> : null;
+  const promoHeight = mediaColumnWidth / questMediaAspectRatio("promo");
+  const retryLiveScore = () => {
+    void Promise.all([leaderboard.retry(), myRank.retry()]);
+  };
+  return (
     <View style={styles.leaderboardPanel}>
-      <Image
-        alt={tc("GoGoQuest leaderboard tips illustration")}
-        resizeMode="cover"
-        source={questPromoImage}
-        style={[styles.promoImage, { height: mediaColumnWidth / (484 / 320) }]}
+      <Link asChild href={HOME_TOP_BRANDS_HREF as never}>
+        <MotionPressable
+          accessibilityLabel={tc("Shop Top Brands")}
+          accessibilityRole="link"
+          pressScale={0.98}
+        >
+          <Image
+            alt={tc("GoGoQuest leaderboard tips illustration")}
+            resizeMode="cover"
+            source={promoSource}
+            style={[styles.promoImage, { height: promoHeight }]}
+          />
+        </MotionPressable>
+      </Link>
+      <QuestScoringNotice scoring={scoring} />
+      <QuestMyRankCard
+        data={{ ...webQuestMyRank, ...myRank.data }}
+        status={myRank.status}
       />
-      <QuestMyRankCard />
       <View style={styles.leaderboardCard}>
         <View style={styles.leaderboardHeader}>
           <View style={styles.leaderboardTitleRow}>
@@ -351,35 +815,61 @@ function QuestLeaderboardPanel({ mediaColumnWidth }: { mediaColumnWidth: number 
             <Text style={styles.leaderboardTitle}>GoGoQuest</Text>
           </View>
           <Link asChild href="/quest/history">
-            <MotionPressable hitSlop={8} pressScale={0.98} style={styles.historyButton}>
-              <TrophyIcon
-                color={colors.primaryDark}
-                size={20}
-                strokeWidth={typography.iconStrokeWidth}
-              />
-              <Text numberOfLines={1} style={styles.historyLink}>{`GoGoQuest ${tc("History")}`}</Text>
+            <MotionPressable
+              hitSlop={8}
+              pressScale={0.98}
+              style={styles.historyButton}
+            >
+              <Text numberOfLines={1} style={styles.historyLink}>
+                {tc("History")}
+              </Text>
             </MotionPressable>
           </Link>
         </View>
-        <QuestRankRows
-          rows={webQuestLeaderboardRows.map((row) => ({
-            key: row.name,
-            name: row.name,
-            points: row.points,
-          }))}
+        <QuestLeaderboardFeedback
+          hasRows={rows.length > 0}
+          onRetry={retryLiveScore}
+          refreshing={leaderboard.refreshing || myRank.refreshing}
+          status={leaderboard.status}
+          updateDelayed={leaderboard.updateDelayed || myRank.updateDelayed}
         />
+        {rankList && scrollable ? (
+          <ScrollView
+            nestedScrollEnabled
+            showsVerticalScrollIndicator
+            style={styles.rankListScroll}
+          >
+            {rankList}
+          </ScrollView>
+        ) : rankList ? (
+          rankList
+        ) : null}
       </View>
     </View>
   );
 }
 
-// Web parity: rendered trophy PNGs per place (public/quest/rank{1..5}.png + rank6_10.png),
-// not a tinted flat icon. Index 0-4 map to rank1-5; rank 6+ shares rank6_10.
-const rankTrophyImages = [questRank1, questRank2, questRank3, questRank4, questRank5] as const;
+// Web parity: rendered trophy PNGs for places 1–5 only (public/quest/rank{1..5}.png).
+// Ranks 6+ keep a same-size spacer so points stay aligned, but show no trophy reward.
+const rankTrophyImages = [
+  questRank1,
+  questRank2,
+  questRank3,
+  questRank4,
+  questRank5,
+] as const;
+const QUEST_TROPHY_REWARD_TOP_N = rankTrophyImages.length;
 
 function RankTrophy({ index }: { index: number }) {
   const styles = useThemedStyles(createQuestScreenStyles);
-  const source = rankTrophyImages[index] ?? questRank6to10;
+  // Only places 1–QUEST_TROPHY_REWARD_TOP_N get trophy art; later ranks keep a spacer.
+  if (index >= QUEST_TROPHY_REWARD_TOP_N) {
+    return <View style={styles.rankTrophySpacer} />;
+  }
+  const source = rankTrophyImages[index];
+  if (!source) {
+    return <View style={styles.rankTrophySpacer} />;
+  }
   return (
     <View style={styles.rankTrophy}>
       <Image
@@ -392,222 +882,15 @@ function RankTrophy({ index }: { index: number }) {
   );
 }
 
-function ExploreOtherShops({ layout }: { layout: HomeLayoutMetrics }) {
-  const styles = useThemedStyles(createQuestScreenStyles);
-  const tc = useCopy();
-  const { region } = useLocale();
-  const { width: viewportWidth } = useWindowDimensions();
-  const fallbackCards = exploreOtherShops?.cards ?? [];
-  const brandCatalogResource = useCustomerAccountResource({
-    fixtureData: fallbackCards,
-    resourceId: "brandCatalog",
-  });
-  const cards = resolveLiveBrandCards(
-    brandCatalogResource.source,
-    brandCatalogResource.data,
-    fallbackCards,
-    region,
-  );
+// Web parity: the history leaderboard table lists only the top 10 ranks.
+const QUEST_HISTORY_RANK_ROW_LIMIT = 10;
 
-  if (!exploreOtherShops) {
-    return null;
-  }
-
-  const gridMetrics = getShopDirectoryGridMetrics({
-    contentWidth: layout.contentWidth,
-    viewportWidth,
-  });
-  const scaledCard = getScaledCompactBrandCardMetrics(gridMetrics.cardWidth);
-  const visibleCards = cards.slice(0, layout.compactBrandCardsPerPage);
-  const shopRows = chunkDirectoryGridRows(visibleCards, gridMetrics.columns);
-
-  return (
-    <View style={styles.exploreSection}>
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>{tc("Explore other Shops")}</Text>
-        <Link asChild href={exploreOtherShops.link as never}>
-          <MotionPressable pressScale={0.98}>
-            <Text style={styles.viewAll}>{`${tc("View all")} →`}</Text>
-          </MotionPressable>
-        </Link>
-      </View>
-      <View style={[styles.shopGrid, { gap: gridMetrics.gap }]}>
-        {shopRows.map((row, rowIndex) => (
-          <View key={`quest-shop-row-${rowIndex}`} style={[styles.shopGridRow, { gap: gridMetrics.gap }]}>
-            {row.map((card) => (
-              <CompactExploreShopCard
-                card={card}
-                cardHeight={scaledCard.cardHeight}
-                cardWidth={gridMetrics.cardWidth}
-                key={card.brand}
-                logoVisualHeight={scaledCard.logoVisualHeight}
-              />
-            ))}
-          </View>
-        ))}
-      </View>
-    </View>
-  );
-}
-
-function CompactExploreShopCard({
-  card,
-  cardHeight,
-  cardWidth,
-  logoVisualHeight,
-}: {
-  card: QuestExploreShopCard;
-  cardHeight: number;
-  cardWidth: number;
-  logoVisualHeight: number;
-}) {
-  const styles = useThemedStyles(createQuestScreenStyles);
-  const { colors } = useTheme();
-  const tc = useCopy();
-  const [logoFailed, setLogoFailed] = useState(false);
-  const logoSource = "logoUri" in card && card.logoUri ? { uri: card.logoUri } : null;
-  const logoFallback =
-    "logoFallbackText" in card &&
-    typeof card.logoFallbackText === "string" &&
-    card.logoFallbackText
-      ? card.logoFallbackText
-      : card.brand.slice(0, 2).toUpperCase();
-  const brandVisualBackground = logoSource && !logoFailed ? colors.card : card.tint;
-
-  return (
-    <Link asChild href={(card.href ?? getTopBrandHref(card.brand)) as never}>
-      <MotionPressable
-        pressScale={0.98}
-        style={StyleSheet.flatten([
-          styles.shopCard,
-          {
-            height: cardHeight,
-            width: cardWidth,
-          },
-        ])}
-      >
-        <View
-          style={[
-            styles.shopLogo,
-            { backgroundColor: brandVisualBackground, height: logoVisualHeight },
-          ]}
-        >
-          {logoSource && !logoFailed ? (
-            <Image
-              accessibilityLabel={`${card.brand} ${tc("logo")}`}
-              alt={`${card.brand} ${tc("logo")}`}
-              onError={() => setLogoFailed(true)}
-              resizeMode="cover"
-              source={logoSource}
-              style={styles.shopLogoImageFill}
-            />
-          ) : (
-            <Text numberOfLines={2} style={styles.shopLogoFallback}>
-              {logoFallback}
-            </Text>
-          )}
-        </View>
-        <Text numberOfLines={1} style={styles.shopName}>
-          {card.brand}
-        </Text>
-        <View style={styles.shopCashbackRow}>
-          <Text numberOfLines={1} style={styles.shopCashbackLabel}>
-            {tc("Cashback upto")}
-          </Text>
-          <Text style={styles.shopCashback}>{card.cashback}</Text>
-        </View>
-      </MotionPressable>
-    </Link>
-  );
-}
-
-const QUEST_HISTORY_LEADERBOARD_PERIODS = [
-  "This round",
-  "March 2026",
-  "February 2026",
-  "January 2026",
-] as const;
-
-// Static mock quest-history data (web parity: src/mocks/homeApi.ts mock-mode fixtures). No live data here.
-const QUEST_HISTORY_MOCK = {
-  periodRange: "March 1 – March 31, 2026",
-  daysLeft: "4 days left in this round",
-  score: "940",
-  monthly: [
-    { month: "March 2026", points: 520 },
-    { month: "February 2026", points: 380 },
-    { month: "January 2026", points: 210 },
-  ],
-  rewards: [
-    {
-      id: "reward-1",
-      title: "March top-10 bonus",
-      description: "Campaign leaderboard reward",
-      date: "Mar 20, 2026",
-      points: 80,
-      isNew: true,
-    },
-    {
-      id: "reward-2",
-      title: "Social share milestone",
-      description: "",
-      date: "Mar 12, 2026",
-      points: 25,
-      isNew: false,
-    },
-    {
-      id: "reward-3",
-      title: "Spend bonus over 300",
-      description: "",
-      date: "Feb 28, 2026",
-      points: 30,
-      isNew: false,
-    },
-  ],
-} as const;
-const QUEST_HISTORY_MONTHLY_MAX = Math.max(...QUEST_HISTORY_MOCK.monthly.map((row) => row.points));
-
-// Full mock leaderboard (web parity: src/mocks/homeApi.ts getMockQuestLeaderboard). The active user
-// "Demo Shopper" sits at rank 4 with 940 pts. Usernames are stored in full and truncated at render.
-const QUEST_HISTORY_LEADERBOARD = [
-  { id: "rank-1", name: "StarHunter", points: 2100, rank: 1 },
-  { id: "rank-2", name: "LunaMint", points: 1840, rank: 2 },
-  { id: "rank-3", name: "QuestKid", points: 1590, rank: 3 },
-  { id: "rank-4", name: "Demo Shopper", points: 940, rank: 4 },
-  { id: "rank-5", name: "NeoShop", points: 720, rank: 5 },
-  { id: "rank-6", name: "PixelPilot", points: 695, rank: 6 },
-  { id: "rank-7", name: "CashFlowCat", points: 672, rank: 7 },
-  { id: "rank-8", name: "TurboSaver", points: 648, rank: 8 },
-  { id: "rank-9", name: "MintMarathon", points: 625, rank: 9 },
-  { id: "rank-10", name: "ShopHunter88", points: 601, rank: 10 },
-  { id: "rank-11", name: "BonusBuilder", points: 578, rank: 11 },
-  { id: "rank-12", name: "QuestNova", points: 554, rank: 12 },
-  { id: "rank-13", name: "DealDrifter", points: 531, rank: 13 },
-  { id: "rank-14", name: "RewardRider", points: 508, rank: 14 },
-  { id: "rank-15", name: "TierTrader", points: 484, rank: 15 },
-  { id: "rank-16", name: "CashbackAce", points: 461, rank: 16 },
-  { id: "rank-17", name: "OfferOptIn", points: 438, rank: 17 },
-  { id: "rank-18", name: "StackStar", points: 414, rank: 18 },
-  { id: "rank-19", name: "PointsPanda", points: 391, rank: 19 },
-  { id: "rank-20", name: "SwiftShopper", points: 368, rank: 20 },
-] as const;
-
-type QuestHistoryPlayer = (typeof QUEST_HISTORY_LEADERBOARD)[number];
-
-// Active user's My Rank (web mock: rank 4, 940 pts = 725 spending + 215 special tasks). Labels reuse
-// the shared webQuestMyRank fixture; only the values are overridden for the history view.
-const QUEST_HISTORY_MY_RANK = {
-  ...webQuestMyRank,
-  rankValue: "4th",
-  pointsValue: "940",
-  spendingValue: "725",
-  specialTasksValue: "215",
+// What the "View" dialog shows: the already-rendered row values plus its rank.
+type QuestHistoryPlayerSummary = {
+  name: string;
+  points: string;
+  rank: number;
 };
-
-// Thousands separator (e.g. 2100 -> "2,100").
-function formatPoints(value: number): string {
-  return value.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
 
 // Privacy-shortened username (web parity: <=11 chars -> first3...last3, else first6...last6).
 function truncateQuestName(username: string): string {
@@ -674,52 +957,50 @@ function QuestRankRows({
   );
 }
 
-// Month-over-month insight (web parity: GogoquestHistoryInsightSection). Static example values
-// since this build has no live monthly data.
-function QuestHistoryInsight() {
-  const styles = useThemedStyles(createQuestScreenStyles);
-  const tc = useCopy();
-  // Derive the insight from the mock monthly data so it stays consistent (recent vs previous month).
-  const [recentMonth, olderMonth] = QUEST_HISTORY_MOCK.monthly;
-  const percent = Math.round(((recentMonth.points - olderMonth.points) / olderMonth.points) * 100);
-  const activeMonths = QUEST_HISTORY_MOCK.monthly.filter((row) => row.points > 0).length;
-  return (
-    <View style={styles.historyInsightCard}>
-      <Text style={styles.historyInsightTitle}>{tc("A quick read on your months")}</Text>
-      <Text style={styles.historyInsightBody}>
-        {fillTemplate(
-          tc("You earned about {percent}% more points in {recentMonth} than in {olderMonth}."),
-          {
-            percent: String(percent),
-            recentMonth: recentMonth.month,
-            olderMonth: olderMonth.month,
-          },
-        )}
-      </Text>
-      <Text style={styles.historyInsightStrip}>
-        {fillTemplate(tc("You picked up quest points in {active} of the last {total} months."), {
-          active: String(activeMonths),
-          total: String(QUEST_HISTORY_MOCK.monthly.length),
-        })}
-      </Text>
-    </View>
-  );
-}
-
-// "How shoppers rank" leaderboard: section + period picker + ranking table + my-rank (web parity,
-// static data). The per-player "View" drill-down dialog is intentionally not ported in this pass.
+// "How shoppers rank" leaderboard: section + period picker + ranking table + my-rank.
+//
+// The SELECTED PERIOD IS AUTHORITATIVE. Each option carries the concrete window that
+// /point/check-points and /point/my-quest-list are queried with. A period with no rows
+// renders an explicit empty state — never another period's data, never fabricated ranks.
 function QuestHistoryLeaderboard() {
   const styles = useThemedStyles(createQuestScreenStyles);
   const tc = useCopy();
-  const [selectedPeriod, setSelectedPeriod] = useState<string>(QUEST_HISTORY_LEADERBOARD_PERIODS[0]);
-  const periodLabel = (period: string) => (period === "This round" ? tc("This round") : period);
-  const [viewPlayer, setViewPlayer] = useState<QuestHistoryPlayer | null>(null);
-  // Web parity: the leaderboard table lists only the top 10 ranks.
-  const rankRows = QUEST_HISTORY_LEADERBOARD.slice(0, 10).map((row) => ({
-    key: row.id,
-    name: truncateQuestName(row.name),
-    points: formatPoints(row.points),
-  }));
+  const { window: roundWindow } = useQuestWindow();
+  const periods = useMemo(
+    () => questHistoryPeriodOptions(roundWindow, new Date()),
+    [roundWindow],
+  );
+  const [selectedPeriodId, setSelectedPeriodId] = useState<string>(
+    QUEST_HISTORY_ROUND_PERIOD_ID,
+  );
+  // Fall back to the round option if the id no longer resolves (the month list is rebuilt when the
+  // live round window arrives), so the picker can never end up pointing at nothing.
+  const selectedPeriod =
+    periods.find((period) => period.id === selectedPeriodId) ?? periods[0];
+  const selectedIsCurrentRound = sameQuestWindow(
+    selectedPeriod.window,
+    roundWindow,
+  );
+  const currentScoring = selectedIsCurrentRound ? roundWindow?.scoring : null;
+  const myRank = useMyQuestRank(selectedPeriod.window, {
+    scoring: currentScoring,
+  });
+  const scoring = currentScoring ?? myRank.scoring;
+  const leaderboard = useQuestLeaderboard(selectedPeriod.window, {
+    scoring,
+  });
+  const [viewPlayer, setViewPlayer] =
+    useState<QuestHistoryPlayerSummary | null>(null);
+
+  // Mapper already privacy-shortens usernames; do not invent alternate ranks here.
+  const rankRows: QuestRankDisplayRow[] = leaderboard.rows.slice(
+    0,
+    QUEST_HISTORY_RANK_ROW_LIMIT,
+  );
+  const myRankData = { ...webQuestMyRank, ...myRank.data };
+  const retryLiveScore = () => {
+    void Promise.all([leaderboard.retry(), myRank.retry()]);
+  };
 
   return (
     <View style={styles.historySection}>
@@ -730,19 +1011,29 @@ function QuestHistoryLeaderboard() {
         )}
       </Text>
       <View style={styles.historyPickerCard}>
-        <Text style={styles.historyPickerLabel}>{tc("Which period do you want to see?")}</Text>
+        <Text style={styles.historyPickerLabel}>
+          {tc("Which period do you want to see?")}
+        </Text>
         <View style={styles.historyPickerChips}>
-          {QUEST_HISTORY_LEADERBOARD_PERIODS.map((period) => {
-            const active = period === selectedPeriod;
+          {periods.map((period) => {
+            const active = period.id === selectedPeriod.id;
             return (
               <MotionPressable
-                key={period}
-                onPress={() => setSelectedPeriod(period)}
+                key={period.id}
+                onPress={() => setSelectedPeriodId(period.id)}
                 pressScale={0.98}
-                style={[styles.historyChip, active ? styles.historyChipActive : null]}
+                style={[
+                  styles.historyChip,
+                  active ? styles.historyChipActive : null,
+                ]}
               >
-                <Text style={[styles.historyChipText, active ? styles.historyChipTextActive : null]}>
-                  {periodLabel(period)}
+                <Text
+                  style={[
+                    styles.historyChipText,
+                    active ? styles.historyChipTextActive : null,
+                  ]}
+                >
+                  {tc(period.label)}
                 </Text>
               </MotionPressable>
             );
@@ -750,19 +1041,41 @@ function QuestHistoryLeaderboard() {
         </View>
         <Text style={styles.historyPickerSelected}>
           {fillTemplate(tc("You are viewing: {period}"), {
-            period: selectedPeriod === "This round" ? QUEST_HISTORY_MOCK.periodRange : selectedPeriod,
+            // Dates only when we actually know them; otherwise name the period, never a
+            // hardcoded range that would not match what was fetched.
+            period: selectedPeriod.rangeLabel || tc(selectedPeriod.label),
           })}
         </Text>
       </View>
-      <QuestMyRankCard data={QUEST_HISTORY_MY_RANK} />
+      {selectedIsCurrentRound ? <QuestScoringNotice scoring={scoring} /> : null}
+      <QuestMyRankCard data={myRankData} status={myRank.status} />
       <View style={styles.leaderboardCard}>
-        <QuestRankRows
-          onView={(index) => setViewPlayer(QUEST_HISTORY_LEADERBOARD[index])}
-          rows={rankRows}
-          viewLabel={tc("View")}
+        <QuestLeaderboardFeedback
+          emptyMessage="No ranking recorded for this period."
+          hasRows={rankRows.length > 0}
+          onRetry={retryLiveScore}
+          refreshing={leaderboard.refreshing || myRank.refreshing}
+          status={leaderboard.status}
+          updateDelayed={leaderboard.updateDelayed || myRank.updateDelayed}
         />
+        {rankRows.length > 0 ? (
+          <QuestRankRows
+            onView={(index) =>
+              setViewPlayer({
+                name: truncateQuestName(rankRows[index].name),
+                points: rankRows[index].points,
+                rank: index + 1,
+              })
+            }
+            rows={rankRows}
+            viewLabel={tc("View")}
+          />
+        ) : null}
       </View>
-      <QuestPlayerSummaryDialog onClose={() => setViewPlayer(null)} player={viewPlayer} />
+      <QuestPlayerSummaryDialog
+        onClose={() => setViewPlayer(null)}
+        player={viewPlayer}
+      />
     </View>
   );
 }
@@ -773,7 +1086,7 @@ function QuestPlayerSummaryDialog({
   player,
   onClose,
 }: {
-  player: QuestHistoryPlayer | null;
+  player: QuestHistoryPlayerSummary | null;
   onClose: () => void;
 }) {
   const styles = useThemedStyles(createQuestScreenStyles);
@@ -801,7 +1114,9 @@ function QuestPlayerSummaryDialog({
               <Text style={styles.dialogClose}>{tc("Close")}</Text>
             </MotionPressable>
           </View>
-          <Text style={styles.dialogPlayerName}>{truncateQuestName(player.name)}</Text>
+          {/* name/points arrive already privacy-shortened + formatted from the rendered row, so a
+              live row is never re-truncated on top of the mapper's own shortening. */}
+          <Text style={styles.dialogPlayerName}>{player.name}</Text>
           <View style={styles.dialogStatsRow}>
             <View style={styles.dialogStat}>
               <Text style={styles.dialogStatLabel}>{tc("Rank")}</Text>
@@ -809,11 +1124,15 @@ function QuestPlayerSummaryDialog({
             </View>
             <View style={styles.dialogStat}>
               <Text style={styles.dialogStatLabel}>{tc("Points")}</Text>
-              <Text style={styles.dialogStatValue}>{formatPoints(player.points)}</Text>
+              <Text style={styles.dialogStatValue}>{player.points}</Text>
             </View>
           </View>
-          <Text style={styles.dialogRewardsTitle}>{tc("Rewards this period")}</Text>
-          <Text style={styles.dialogNoRewards}>{tc("No rewards recorded for this period.")}</Text>
+          <Text style={styles.dialogRewardsTitle}>
+            {tc("Rewards this period")}
+          </Text>
+          <Text style={styles.dialogNoRewards}>
+            {tc("No rewards recorded for this period.")}
+          </Text>
         </View>
       </MotionPressable>
     </Modal>
@@ -823,15 +1142,54 @@ function QuestPlayerSummaryDialog({
 function QuestHistoryView() {
   const styles = useThemedStyles(createQuestScreenStyles);
   const tc = useCopy();
+  const auth = useAuthGuardSession();
+  const { window: questWindow } = useQuestWindow();
+  const myRank = useMyQuestRank(questWindow, {
+    scoring: questWindow?.scoring,
+  });
+  const scoring = questWindow?.scoring ?? myRank.scoring;
+  const monthly = useMyQuestPointSumMonths();
+
+  const periodRange = questWindow ? formatQuestPeriodRange(questWindow) : "";
+  const daysLeft = questWindow
+    ? formatQuestDaysLeft(questWindow.endPath, new Date())
+    : null;
+  const scoreValue =
+    myRank.status === "ready"
+      ? myRank.data.pointsValue
+      : myRank.status === "loading"
+        ? "—"
+        : null;
+  const monthlyRows = monthly.rows;
+  const monthlyMax = Math.max(0, ...monthlyRows.map((row) => row.points));
+  const showMonthlyBars =
+    monthly.status === "ready" &&
+    monthlyRows.some((row) => row.points > 0) &&
+    monthlyMax > 0;
+  const monthlyEmptyCopy =
+    monthly.status === "loading"
+      ? "Loading your monthly points…"
+      : monthly.status === "error"
+        ? "We could not load your monthly points."
+        : monthly.status === "signed-out"
+          ? webQuestHistory.signInHint
+          : webQuestHistory.emptyMonthly;
+
   return (
     <View style={styles.historyView}>
       {/* Hero + plan card */}
       <View style={styles.historyHero}>
-        <Text style={styles.historyKicker}>{tc(webQuestHistory.heroKicker)}</Text>
-        <Text style={styles.historyHeroTitle}>{tc(webQuestHistory.heroTitle)}</Text>
+        <Text style={styles.historyKicker}>
+          {tc(webQuestHistory.heroKicker)}
+        </Text>
+        <Text style={styles.historyHeroTitle}>
+          {tc(webQuestHistory.heroTitle)}
+        </Text>
         <Text style={styles.historyIntro}>{tc(webQuestHistory.pageIntro)}</Text>
         <View style={styles.historyPlanCard}>
-          <Text style={styles.historyPlanTitle}>{tc(webQuestHistory.planTitle)}</Text>
+          <Text style={styles.historyPlanTitle}>
+            {tc(webQuestHistory.planTitle)}
+          </Text>
           {webQuestHistory.planSteps.map((step, index) => (
             <View key={step} style={styles.historyPlanStepRow}>
               <Text style={styles.historyPlanStepNumber}>{index + 1}.</Text>
@@ -840,104 +1198,133 @@ function QuestHistoryView() {
           ))}
           <View style={styles.historyPlanCtaRow}>
             <Link asChild href="/quest">
-              <MotionPressable pressScale={0.98} style={styles.historyPlanCtaSecondary}>
+              <MotionPressable
+                pressScale={0.98}
+                style={styles.historyPlanCtaSecondary}
+              >
                 <Text style={styles.historyPlanCtaSecondaryText}>
                   {tc(webQuestHistory.viewQuestHubShort)}
                 </Text>
               </MotionPressable>
             </Link>
             <Link asChild href="/brand">
-              <MotionPressable pressScale={0.98} style={styles.historyPlanCtaPrimary}>
-                <Text style={styles.historyPlanCtaPrimaryText}>{tc("Brands")}</Text>
+              <MotionPressable
+                pressScale={0.98}
+                style={styles.historyPlanCtaPrimary}
+              >
+                <Text style={styles.historyPlanCtaPrimaryText}>
+                  {tc("Brands")}
+                </Text>
               </MotionPressable>
             </Link>
           </View>
         </View>
       </View>
 
-      {/* This round — campaign card */}
+      {/* This round — campaign card from live window + my-rank */}
       <View style={styles.historySection}>
-        <Text style={styles.historySectionTitle}>{tc(webQuestHistory.currentCampaign)}</Text>
-        <Text style={styles.historySectionHint}>{tc(webQuestHistory.roundShopHint)}</Text>
+        <Text style={styles.historySectionTitle}>
+          {tc(webQuestHistory.currentCampaign)}
+        </Text>
+        <Text style={styles.historySectionHint}>
+          {tc(webQuestHistory.roundShopHint)}
+        </Text>
         <View style={styles.historyCampaignCard}>
           <View style={styles.historyCampaignColumn}>
-            <Text style={styles.historyCampaignLabel}>{tc(webQuestHistory.periodLabel)}</Text>
-            <Text style={styles.historyCampaignPeriod}>{QUEST_HISTORY_MOCK.periodRange}</Text>
-            <View style={styles.historyDaysLeftBadge}>
-              <Text style={styles.historyDaysLeftText}>{QUEST_HISTORY_MOCK.daysLeft}</Text>
-            </View>
+            <Text style={styles.historyCampaignLabel}>
+              {tc(webQuestHistory.periodLabel)}
+            </Text>
+            <Text style={styles.historyCampaignPeriod}>
+              {periodRange || tc(webQuestHistory.periodPending)}
+            </Text>
+            {daysLeft ? (
+              <View style={styles.historyDaysLeftBadge}>
+                <Text style={styles.historyDaysLeftText}>{tc(daysLeft)}</Text>
+              </View>
+            ) : null}
           </View>
           <View style={styles.historyScoreCard}>
-            <Text style={styles.historyCampaignLabel}>{tc(webQuestHistory.yourScoreLabel)}</Text>
-            <Text style={styles.historyScoreValue}>{QUEST_HISTORY_MOCK.score}</Text>
-            <Text style={styles.historyScoreFootnote}>{tc(webQuestHistory.scoreFootnote)}</Text>
+            <Text style={styles.historyCampaignLabel}>
+              {tc(
+                scoring?.state === "live"
+                  ? "Provisional Quest points"
+                  : scoring?.state === "frozen"
+                    ? "Recorded Quest points"
+                    : webQuestHistory.yourScoreLabel,
+              )}
+            </Text>
+            {!auth.isAuthed ? (
+              <Text style={styles.historyScoreFootnote}>
+                {tc(webQuestHistory.signInHint)}
+              </Text>
+            ) : (
+              <>
+                <Text style={styles.historyScoreValue}>
+                  {scoreValue ?? "—"}
+                </Text>
+                <Text style={styles.historyScoreFootnote}>
+                  {tc(webQuestHistory.scoreFootnote)}
+                </Text>
+              </>
+            )}
           </View>
         </View>
       </View>
 
-      {/* A quick read on your months (web parity: GogoquestHistoryInsightSection) */}
-      <QuestHistoryInsight />
-
-      {/* Your points by month — mock data with proportional bars (web parity) */}
+      {/* Your points by month — GET /point/get-my-point-sum-all-month */}
       <View style={styles.historySection}>
-        <Text style={styles.historySectionTitle}>{tc(webQuestHistory.monthlySection)}</Text>
-        <Text style={styles.historySectionHint}>{tc(webQuestHistory.monthlySectionHint)}</Text>
+        <Text style={styles.historySectionTitle}>
+          {tc(webQuestHistory.monthlySection)}
+        </Text>
+        <Text style={styles.historySectionHint}>
+          {tc(webQuestHistory.monthlySectionHint)}
+        </Text>
         <View style={styles.historyMonthlyCard}>
-          {QUEST_HISTORY_MOCK.monthly.map((row) => (
-            <View key={row.month} style={styles.historyMonthlyRow}>
-              <Text numberOfLines={1} style={styles.historyMonthlyLabel}>
-                {row.month}
-              </Text>
-              <View style={styles.historyMonthlyBarTrack}>
-                <View
-                  style={[
-                    styles.historyMonthlyBarFill,
-                    { width: `${Math.round((row.points / QUEST_HISTORY_MONTHLY_MAX) * 100)}%` },
-                  ]}
-                />
-              </View>
-              <Text style={styles.historyMonthlyPoints}>
-                {`${row.points} ${tc(webQuestHistory.pointsSuffix)}`}
-              </Text>
-            </View>
-          ))}
-        </View>
-      </View>
-
-      {/* Bonuses you earned — mock data (web parity) */}
-      <View style={styles.historySection}>
-        <Text style={styles.historySectionTitle}>{tc(webQuestHistory.rewardsSection)}</Text>
-        <Text style={styles.historySectionHint}>{tc(webQuestHistory.rewardsSectionHint)}</Text>
-        <View style={styles.historyRewardsCard}>
-          {QUEST_HISTORY_MOCK.rewards.map((reward) => (
-            <View key={reward.id} style={styles.historyRewardRow}>
-              <View style={styles.historyRewardInfo}>
-                <View style={styles.historyRewardTitleRow}>
-                  <Text numberOfLines={1} style={styles.historyRewardTitle}>
-                    {reward.title}
-                  </Text>
-                  {reward.isNew ? (
-                    <View style={styles.historyRewardNewBadge}>
-                      <Text style={styles.historyRewardNewText}>{tc("New")}</Text>
-                    </View>
-                  ) : null}
+          {showMonthlyBars ? (
+            monthlyRows.map((row) => (
+              <View key={row.key} style={styles.historyMonthlyRow}>
+                <Text numberOfLines={1} style={styles.historyMonthlyLabel}>
+                  {row.label}
+                </Text>
+                <View style={styles.historyMonthlyBarTrack}>
+                  <View
+                    style={[
+                      styles.historyMonthlyBarFill,
+                      {
+                        width: `${Math.round((row.points / monthlyMax) * 100)}%`,
+                      },
+                    ]}
+                  />
                 </View>
-                {reward.description ? (
-                  <Text style={styles.historyRewardDesc}>{reward.description}</Text>
-                ) : null}
-                <Text style={styles.historyRewardDate}>{reward.date}</Text>
-              </View>
-              <View style={styles.historyRewardPointsPill}>
-                <Text style={styles.historyRewardPoints}>
-                  {`+${reward.points} ${tc(webQuestHistory.pointsSuffix)}`}
+                <Text style={styles.historyMonthlyPoints}>
+                  {`${row.points} ${tc(webQuestHistory.pointsSuffix)}`}
                 </Text>
               </View>
-            </View>
-          ))}
+            ))
+          ) : (
+            <Text style={styles.historyLeaderboardEmpty}>
+              {tc(monthlyEmptyCopy)}
+            </Text>
+          )}
         </View>
       </View>
 
-      {/* How shoppers rank — leaderboard + period picker (web parity: GogoquestHistory leaderboard) */}
+      {/* Bonuses — no closed-quest rewards endpoint yet; stay honest. */}
+      <View style={styles.historySection}>
+        <Text style={styles.historySectionTitle}>
+          {tc(webQuestHistory.rewardsSection)}
+        </Text>
+        <Text style={styles.historySectionHint}>
+          {tc(webQuestHistory.rewardsSectionHint)}
+        </Text>
+        <View style={styles.historyRewardsCard}>
+          <Text style={styles.historyLeaderboardEmpty}>
+            {tc(webQuestHistory.emptyRewards)}
+          </Text>
+        </View>
+      </View>
+
+      {/* How shoppers rank — leaderboard + period picker */}
       <QuestHistoryLeaderboard />
     </View>
   );
@@ -945,813 +1332,887 @@ function QuestHistoryView() {
 
 function createQuestScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
-  historyView: {
-    gap: spacing.xl,
-  },
-  historyHero: {
-    backgroundColor: colors.primarySoft,
-    borderColor: colors.border,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    gap: spacing.md,
-    padding: spacing.lg,
-  },
-  historyKicker: {
-    color: colors.primaryDark,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-    fontWeight: "600",
-    letterSpacing: 1,
-    textTransform: "uppercase",
-  },
-  historyHeroTitle: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: typography.title,
-    fontWeight: "700",
-    lineHeight: 28,
-  },
-  historyIntro: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    lineHeight: 22,
-  },
-  historyPlanCard: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    gap: spacing.sm,
-    padding: spacing.md,
-  },
-  historyPlanTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    fontWeight: "600",
-  },
-  historyPlanStepRow: {
-    flexDirection: "row",
-    gap: spacing.xs,
-  },
-  historyPlanStepNumber: {
-    color: colors.primaryDark,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    fontWeight: "700",
-  },
-  historyPlanStepText: {
-    color: colors.muted,
-    flex: 1,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    lineHeight: 21,
-  },
-  historyPlanCtaRow: {
-    flexDirection: "row",
-    gap: spacing.sm,
-    marginTop: spacing.xs,
-  },
-  historyPlanCtaSecondary: {
-    alignItems: "center",
-    backgroundColor: colors.card,
-    borderColor: colors.primaryDark,
-    borderRadius: radii.chip,
-    borderWidth: 1,
-    flex: 1,
-    justifyContent: "center",
-    minHeight: 44,
-    paddingHorizontal: spacing.md,
-  },
-  historyPlanCtaSecondaryText: {
-    color: colors.primaryDark,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    fontWeight: "600",
-  },
-  historyPlanCtaPrimary: {
-    alignItems: "center",
-    backgroundColor: colors.primaryDark,
-    borderRadius: radii.chip,
-    flex: 1,
-    justifyContent: "center",
-    minHeight: 44,
-    paddingHorizontal: spacing.md,
-  },
-  historyPlanCtaPrimaryText: {
-    color: colors.white,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    fontWeight: "600",
-  },
-  historySection: {
-    gap: spacing.sm,
-  },
-  historySectionTitle: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: typography.title,
-    fontWeight: "700",
-  },
-  historySectionHint: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-    lineHeight: 18,
-  },
-  historyCampaignCard: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    gap: spacing.md,
-    marginTop: spacing.xs,
-    padding: spacing.lg,
-  },
-  historyCampaignColumn: {
-    gap: spacing.xs,
-  },
-  historyCampaignLabel: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-    fontWeight: "500",
-  },
-  historyCampaignPeriod: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    fontWeight: "600",
-  },
-  historyScoreCard: {
-    backgroundColor: colors.background,
-    borderRadius: radii.md,
-    gap: spacing.xs,
-    padding: spacing.md,
-  },
-  historySignInHint: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-  },
-  historyScoreFootnote: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-    lineHeight: 16,
-  },
-  historyDaysLeftBadge: {
-    alignSelf: "flex-start",
-    backgroundColor: pickThemed(colors, "#E6FAF5", colors.primarySoft),
-    borderRadius: radii.chip,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 4,
-  },
-  historyDaysLeftText: {
-    color: "#007D5E",
-    fontFamily: typography.family,
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  historyScoreValue: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: 32,
-    fontWeight: "700",
-  },
-  historyMonthlyCard: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    gap: spacing.md,
-    marginTop: spacing.xs,
-    padding: spacing.lg,
-  },
-  historyMonthlyRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
-  historyMonthlyLabel: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 13,
-    width: 96,
-  },
-  historyMonthlyBarTrack: {
-    backgroundColor: colors.background,
-    borderRadius: radii.chip,
-    flex: 1,
-    height: 10,
-    overflow: "hidden",
-  },
-  historyMonthlyBarFill: {
-    backgroundColor: colors.primary,
-    borderRadius: radii.chip,
-    height: "100%",
-  },
-  historyMonthlyPoints: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 13,
-    fontWeight: "600",
-    textAlign: "right",
-    width: 64,
-  },
-  historyRewardsCard: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    gap: spacing.md,
-    marginTop: spacing.xs,
-    padding: spacing.lg,
-  },
-  historyRewardRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.md,
-    justifyContent: "space-between",
-  },
-  historyRewardInfo: {
-    flex: 1,
-    gap: 2,
-    minWidth: 0,
-  },
-  historyRewardTitleRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
-  historyRewardTitle: {
-    color: colors.ink,
-    flexShrink: 1,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  historyRewardNewBadge: {
-    backgroundColor: colors.primary,
-    borderRadius: radii.chip,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: 2,
-  },
-  historyRewardNewText: {
-    color: colors.white,
-    fontFamily: typography.family,
-    fontSize: 11,
-    fontWeight: "700",
-  },
-  historyRewardDesc: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 12,
-  },
-  historyRewardDate: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 12,
-  },
-  historyRewardPointsPill: {
-    backgroundColor: pickThemed(colors, "#E8FBF5", colors.primarySoft),
-    borderRadius: radii.chip,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-  },
-  historyRewardPoints: {
-    color: colors.primaryDark,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "700",
-  },
-  historyInsightCard: {
-    backgroundColor: pickThemed(colors, "#F6FDFB", colors.card),
-    borderColor: pickThemed(colors, "#D8F8EF", colors.border),
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    gap: spacing.xs,
-    marginTop: spacing.xs,
-    padding: spacing.lg,
-  },
-  historyInsightTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    fontWeight: "600",
-  },
-  historyInsightBody: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  historyInsightStrip: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  historyPickerCard: {
-    backgroundColor: colors.background,
-    borderColor: colors.border,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    gap: spacing.sm,
-    marginTop: spacing.xs,
-    padding: spacing.md,
-  },
-  historyPickerLabel: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "500",
-  },
-  historyPickerChips: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.sm,
-  },
-  historyChip: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: radii.chip,
-    borderWidth: 1,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 8,
-  },
-  historyChipActive: {
-    backgroundColor: colors.primaryDark,
-    borderColor: colors.primaryDark,
-  },
-  historyChipText: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  historyChipTextActive: {
-    color: colors.white,
-  },
-  historyPickerSelected: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 13,
-  },
-  heroBanner: {
-    borderRadius: radii.lg,
-    width: "100%",
-  },
-  tabStrip: {
-    borderBottomColor: colors.border,
-    borderBottomWidth: 1,
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
-  tabButton: {
-    alignItems: "center",
-    backgroundColor: colors.fieldMuted,
-    borderTopLeftRadius: radii.md,
-    borderTopRightRadius: radii.md,
-    flex: 1,
-    justifyContent: "center",
-    minHeight: 48,
-    paddingHorizontal: spacing.sm,
-  },
-  tabButtonActive: {
-    backgroundColor: colors.card,
-    borderBottomColor: colors.primary,
-    borderBottomWidth: 2,
-  },
-  tabText: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-    fontWeight: "600",
-    textAlign: "center",
-  },
-  tabTextActive: {
-    color: colors.primaryDark,
-  },
-  questGrid: {
-    gap: spacing.lg,
-  },
-  questGridDesktop: {
-    flexDirection: "row",
-  },
-  questColumn: {
-    flex: 1,
-    gap: spacing.md,
-    minWidth: 0,
-  },
-  howToEarnImage: {
-    borderRadius: radii.md,
-    width: "100%",
-  },
-  promoImage: {
-    borderRadius: radii.md,
-    width: "100%",
-  },
-  leaderboardPanel: {
-    gap: spacing.lg,
-    width: "100%",
-  },
-  taskPanel: {
-    gap: 0,
-    paddingTop: spacing.lg,
-  },
-  taskTitle: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: 24,
-    fontWeight: "600",
-    lineHeight: 32,
-    marginBottom: spacing.md,
-  },
-  taskRow: {
-    alignItems: "center",
-    borderBottomColor: colors.border,
-    borderBottomWidth: 1,
-    flexDirection: "row",
-    gap: spacing.md,
-    minHeight: 72,
-    paddingVertical: spacing.md,
-  },
-  taskLogo: {
-    alignItems: "center",
-    backgroundColor: pickThemed(colors, "#E8FBF5", colors.primarySoft),
-    borderRadius: radii.chip,
-    height: 52,
-    justifyContent: "center",
-    overflow: "hidden",
-    width: 52,
-  },
-  taskLogoImage: {
-    height: "100%",
-    width: "100%",
-  },
-  taskCopy: {
-    flex: 1,
-    gap: 3,
-    minWidth: 0,
-  },
-  taskName: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 18,
-    fontWeight: typography.bodyWeight,
-    lineHeight: 24,
-  },
-  taskPointsPill: {
-    alignItems: "center",
-    backgroundColor: colors.primary,
-    borderRadius: radii.chip,
-    flexDirection: "row",
-    gap: spacing.xs,
-    justifyContent: "center",
-    minHeight: 44,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-  },
-  taskPointsText: {
-    color: colors.white,
-    fontFamily: typography.family,
-    fontSize: 18,
-    fontWeight: "500",
-  },
-  leaderboardCard: {
-    gap: spacing.sm,
-  },
-  myRankCard: {
-    backgroundColor: pickThemed(colors, "#F1FFFC", colors.primarySoft),
-    borderColor: colors.primary,
-    borderRadius: radii.xl,
-    borderWidth: 1,
-    flexDirection: "row",
-    justifyContent: "space-around",
-    marginTop: spacing.lg,
-    padding: spacing.md,
-  },
-  myRankColumn: {
-    alignItems: "center",
-    gap: spacing.sm,
-  },
-  myRankLabel: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-    textAlign: "center",
-  },
-  myRankValueWrap: {
-    alignItems: "center",
-    height: 65,
-    justifyContent: "center",
-  },
-  myRankValue: {
-    color: colors.accentSoft,
-    fontFamily: typography.family,
-    fontSize: 40,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-  viewPointsButton: {
-    alignItems: "center",
-    alignSelf: "flex-end",
-    flexDirection: "row",
-    gap: spacing.xs,
-    marginVertical: spacing.sm,
-  },
-  viewPointsText: {
-    color: colors.primary,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    fontWeight: "500",
-  },
-  viewPointsIconCollapsed: {
-    transform: [{ rotate: "90deg" }],
-  },
-  myRankBreakdown: {
-    alignItems: "center",
-    borderColor: colors.border,
-    borderRadius: radii.sm,
-    borderWidth: 1,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    padding: spacing.md,
-  },
-  myRankBreakdownColumn: {
-    gap: spacing.xs,
-  },
-  myRankBreakdownLabel: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-  },
-  myRankBreakdownValue: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 24,
-    fontWeight: "500",
-  },
-  myRankBreakdownPlus: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 24,
-    marginHorizontal: spacing.md,
-  },
-  leaderboardHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    gap: spacing.sm,
-    marginBottom: spacing.sm,
-  },
-  leaderboardTitleRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    flex: 1,
-    gap: spacing.sm,
-    minWidth: 0,
-  },
-  leaderboardEmoji: {
-    fontSize: 28,
-    lineHeight: 32,
-  },
-  leaderboardTitle: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: 28,
-    fontWeight: "600",
-  },
-  historyButton: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.xs,
-    justifyContent: "flex-end",
-  },
-  historyLink: {
-    color: colors.primaryDark,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-    fontWeight: typography.bodyWeight,
-  },
-  rankRow: {
-    alignItems: "center",
-    borderBottomColor: colors.border,
-    borderBottomWidth: 1,
-    flexDirection: "row",
-    gap: spacing.md,
-    minHeight: 72,
-    paddingVertical: spacing.md,
-  },
-  rankAvatarImage: {
-    borderRadius: radii.chip,
-    height: 46,
-    width: 46,
-  },
-  rankName: {
-    color: colors.ink,
-    flex: 1,
-    fontFamily: typography.family,
-    fontSize: 18,
-    minWidth: 0,
-  },
-  rankTrophy: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  rankTrophyImage: {
-    height: 48,
-    width: 44,
-  },
-  rankViewButton: {
-    borderColor: "rgba(0, 170, 128, 0.4)",
-    borderRadius: radii.md,
-    borderWidth: 1,
-    minHeight: 36,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-  },
-  rankViewText: {
-    color: "#00AA80",
-    fontFamily: typography.family,
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  dialogOverlay: {
-    alignItems: "center",
-    backgroundColor: "rgba(0, 0, 0, 0.45)",
-    flex: 1,
-    justifyContent: "center",
-    padding: spacing.lg,
-  },
-  dialogCard: {
-    backgroundColor: colors.card,
-    borderRadius: radii.lg,
-    gap: spacing.md,
-    maxWidth: 420,
-    padding: spacing.lg,
-    width: "100%",
-  },
-  dialogHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  dialogTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 16,
-    fontWeight: "700",
-  },
-  dialogClose: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  dialogPlayerName: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: 18,
-    fontWeight: "700",
-  },
-  dialogStatsRow: {
-    flexDirection: "row",
-    gap: spacing.md,
-  },
-  dialogStat: {
-    backgroundColor: colors.background,
-    borderRadius: radii.md,
-    flex: 1,
-    gap: spacing.xs,
-    padding: spacing.md,
-  },
-  dialogStatLabel: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 12,
-  },
-  dialogStatValue: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 22,
-    fontWeight: "700",
-  },
-  dialogRewardsTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  dialogNoRewards: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  rankPointRow: {
-    alignItems: "center",
-    backgroundColor: colors.background,
-    borderRadius: radii.chip,
-    flexDirection: "row",
-    gap: spacing.xs,
-    justifyContent: "center",
-    minWidth: 88,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-  },
-  rankPoint: {
-    color: colors.primary,
-    fontFamily: typography.family,
-    fontSize: 18,
-    fontWeight: "500",
-  },
-  exploreSection: {
-    borderTopColor: colors.border,
-    borderTopWidth: 1,
-    gap: spacing.md,
-    paddingTop: spacing.lg,
-  },
-  sectionHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-  },
-  sectionTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: typography.title,
-    fontWeight: "600",
-  },
-  viewAll: {
-    color: colors.primaryDark,
-    fontFamily: typography.family,
-    fontSize: typography.body,
-  },
-  shopGrid: {
-    flexDirection: "column",
-  },
-  shopGridRow: {
-    flexDirection: "row",
-  },
-  shopCard: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    boxShadow: shadows.cardCss,
-    gap: 4,
-    overflow: "hidden",
-    padding: 8,
-  },
-  shopLogo: {
-    alignItems: "center",
-    borderRadius: radii.sm,
-    justifyContent: "center",
-    overflow: "hidden",
-    width: "100%",
-  },
-  shopLogoImageFill: {
-    ...StyleSheet.absoluteFill,
-  },
-  shopLogoFallback: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: 16,
-    fontWeight: typography.bodyWeight,
-    lineHeight: 24,
-    width: "72%",
-  },
-  shopName: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-    fontWeight: typography.labelWeight,
-    lineHeight: 15,
-  },
-  shopCashbackRow: {
-    alignItems: "baseline",
-    flexDirection: "row",
-    gap: spacing.xs,
-    justifyContent: "space-between",
-  },
-  shopCashbackLabel: {
-    color: colors.muted,
-    flex: 1,
-    fontFamily: typography.family,
-    fontSize: 10,
-    fontWeight: typography.bodyWeight,
-    lineHeight: 10,
-  },
-  shopCashback: {
-    color: colors.primaryDark,
-    fontFamily: typography.family,
-    fontSize: 16,
-    fontWeight: "700",
-    lineHeight: 16,
-  },
-});
+    historyView: {
+      gap: spacing.xl,
+    },
+    historyHero: {
+      backgroundColor: colors.primarySoft,
+      borderColor: colors.border,
+      borderRadius: radii.lg,
+      borderWidth: 1,
+      gap: spacing.md,
+      padding: spacing.lg,
+    },
+    historyKicker: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "600",
+      letterSpacing: 1,
+      textTransform: "uppercase",
+    },
+    historyHeroTitle: {
+      color: colors.accent,
+      fontFamily: typography.family,
+      fontSize: typography.title,
+      fontWeight: "700",
+      lineHeight: 28,
+    },
+    historyIntro: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      lineHeight: 22,
+    },
+    historyPlanCard: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      gap: spacing.sm,
+      padding: spacing.md,
+    },
+    historyPlanTitle: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: "600",
+    },
+    historyPlanStepRow: {
+      flexDirection: "row",
+      gap: spacing.xs,
+    },
+    historyPlanStepNumber: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: "700",
+    },
+    historyPlanStepText: {
+      color: colors.muted,
+      flex: 1,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      lineHeight: 21,
+    },
+    historyPlanCtaRow: {
+      flexDirection: "row",
+      gap: spacing.sm,
+      marginTop: spacing.xs,
+    },
+    historyPlanCtaSecondary: {
+      alignItems: "center",
+      backgroundColor: colors.card,
+      borderColor: colors.primaryDark,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      flex: 1,
+      justifyContent: "center",
+      minHeight: 44,
+      paddingHorizontal: spacing.md,
+    },
+    historyPlanCtaSecondaryText: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: "600",
+    },
+    historyPlanCtaPrimary: {
+      alignItems: "center",
+      backgroundColor: colors.primaryDark,
+      borderRadius: radii.chip,
+      flex: 1,
+      justifyContent: "center",
+      minHeight: 44,
+      paddingHorizontal: spacing.md,
+    },
+    historyPlanCtaPrimaryText: {
+      color: colors.white,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: "600",
+    },
+    historySection: {
+      gap: spacing.sm,
+    },
+    historySectionTitle: {
+      color: colors.accent,
+      fontFamily: typography.family,
+      fontSize: typography.title,
+      fontWeight: "700",
+    },
+    historySectionHint: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      lineHeight: 18,
+    },
+    historyCampaignCard: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: radii.lg,
+      borderWidth: 1,
+      gap: spacing.md,
+      marginTop: spacing.xs,
+      padding: spacing.lg,
+    },
+    historyCampaignColumn: {
+      gap: spacing.xs,
+    },
+    historyCampaignLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "500",
+    },
+    historyCampaignPeriod: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: "600",
+    },
+    historyScoreCard: {
+      backgroundColor: colors.background,
+      borderRadius: radii.md,
+      gap: spacing.xs,
+      padding: spacing.md,
+    },
+    historySignInHint: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+    },
+    historyScoreFootnote: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      lineHeight: 16,
+    },
+    historyDaysLeftBadge: {
+      alignSelf: "flex-start",
+      backgroundColor: pickThemed(colors, "#E6FAF5", colors.primarySoft),
+      borderRadius: radii.chip,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 4,
+    },
+    historyDaysLeftText: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: 12,
+      fontWeight: "600",
+    },
+    historyScoreValue: {
+      color: colors.accent,
+      fontFamily: typography.family,
+      fontSize: 32,
+      fontWeight: "700",
+    },
+    historyMonthlyCard: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: radii.lg,
+      borderWidth: 1,
+      gap: spacing.md,
+      marginTop: spacing.xs,
+      padding: spacing.lg,
+    },
+    historyMonthlyRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    historyMonthlyLabel: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 13,
+      width: 96,
+    },
+    historyMonthlyBarTrack: {
+      backgroundColor: colors.background,
+      borderRadius: radii.chip,
+      flex: 1,
+      height: 10,
+      overflow: "hidden",
+    },
+    historyMonthlyBarFill: {
+      backgroundColor: colors.primary,
+      borderRadius: radii.chip,
+      height: "100%",
+    },
+    historyMonthlyPoints: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 13,
+      fontWeight: "600",
+      textAlign: "right",
+      width: 64,
+    },
+    historyRewardsCard: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: radii.lg,
+      borderWidth: 1,
+      gap: spacing.md,
+      marginTop: spacing.xs,
+      padding: spacing.lg,
+    },
+    historyRewardRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.md,
+      justifyContent: "space-between",
+    },
+    historyRewardInfo: {
+      flex: 1,
+      gap: 2,
+      minWidth: 0,
+    },
+    historyRewardTitleRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    historyRewardTitle: {
+      color: colors.ink,
+      flexShrink: 1,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "600",
+    },
+    historyRewardNewBadge: {
+      backgroundColor: colors.primary,
+      borderRadius: radii.chip,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: 2,
+    },
+    historyRewardNewText: {
+      color: colors.white,
+      fontFamily: typography.family,
+      fontSize: 11,
+      fontWeight: "700",
+    },
+    historyRewardDesc: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 12,
+    },
+    historyRewardDate: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 12,
+    },
+    historyRewardPointsPill: {
+      backgroundColor: pickThemed(colors, "#E8FBF5", colors.primarySoft),
+      borderRadius: radii.chip,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 6,
+    },
+    historyRewardPoints: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "700",
+    },
+    historyInsightCard: {
+      backgroundColor: pickThemed(colors, "#F6FDFB", colors.card),
+      borderColor: pickThemed(colors, "#D8F8EF", colors.border),
+      borderRadius: radii.lg,
+      borderWidth: 1,
+      gap: spacing.xs,
+      marginTop: spacing.xs,
+      padding: spacing.lg,
+    },
+    historyInsightTitle: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: "600",
+    },
+    historyInsightBody: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    historyInsightStrip: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    historyPickerCard: {
+      backgroundColor: colors.background,
+      borderColor: colors.border,
+      borderRadius: radii.lg,
+      borderWidth: 1,
+      gap: spacing.sm,
+      marginTop: spacing.xs,
+      padding: spacing.md,
+    },
+    historyPickerLabel: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "500",
+    },
+    historyPickerChips: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: spacing.sm,
+    },
+    historyChip: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 8,
+    },
+    historyChipActive: {
+      backgroundColor: colors.primaryDark,
+      borderColor: colors.primaryDark,
+    },
+    historyChipText: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 13,
+      fontWeight: "600",
+    },
+    historyChipTextActive: {
+      color: colors.white,
+    },
+    historyPickerSelected: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 13,
+    },
+    // Empty/loading/error line inside the leaderboard card, where the rank rows would be.
+    historyLeaderboardEmpty: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 14,
+      lineHeight: 20,
+      paddingVertical: spacing.md,
+      textAlign: "center",
+    },
+    heroBanner: {
+      borderRadius: radii.lg,
+      width: "100%",
+    },
+    tabStrip: {
+      borderBottomColor: colors.border,
+      borderBottomWidth: 1,
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    tabButton: {
+      alignItems: "center",
+      backgroundColor: colors.fieldMuted,
+      borderTopLeftRadius: radii.md,
+      borderTopRightRadius: radii.md,
+      flex: 1,
+      justifyContent: "center",
+      minHeight: 48,
+      paddingHorizontal: spacing.sm,
+    },
+    tabButtonActive: {
+      backgroundColor: colors.card,
+      borderBottomColor: colors.primary,
+      borderBottomWidth: 2,
+    },
+    // Normal weight — the mint underline + color already mark the active tab
+    // (design feedback 2026-07-10).
+    tabText: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "400",
+      textAlign: "center",
+    },
+    tabTextActive: {
+      color: colors.primaryDark,
+    },
+    questGrid: {
+      gap: spacing.lg,
+    },
+    questGridDesktop: {
+      flexDirection: "row",
+      gap: QUEST_DESKTOP_COLUMN_GAP,
+    },
+    questColumn: {
+      gap: spacing.md,
+      minWidth: 0,
+    },
+    questColumnPrimary: {
+      flexGrow: QUEST_DESKTOP_PRIMARY_FLEX,
+      flexShrink: 1,
+      flexBasis: 0,
+    },
+    questColumnRail: {
+      flexGrow: QUEST_DESKTOP_RAIL_FLEX,
+      flexShrink: 1,
+      flexBasis: 0,
+    },
+    howToEarnImage: {
+      borderRadius: radii.md,
+      width: "100%",
+    },
+    promoImage: {
+      borderRadius: radii.md,
+      width: "100%",
+    },
+    leaderboardPanel: {
+      gap: spacing.lg,
+      width: "100%",
+    },
+    questScoringNotice: {
+      backgroundColor: pickThemed(colors, "#F1FFFC", colors.primarySoft),
+      borderColor: colors.primary,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      gap: spacing.xs,
+      padding: spacing.md,
+    },
+    questScoringTitle: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: "700",
+    },
+    questScoringBody: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      lineHeight: typography.captionLineHeight,
+    },
+    questResourceState: {
+      alignItems: "center",
+      gap: spacing.sm,
+      paddingVertical: spacing.md,
+    },
+    questResourceMessage: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      lineHeight: typography.captionLineHeight,
+      textAlign: "center",
+    },
+    questRetryButton: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: radii.md,
+      justifyContent: "center",
+      minHeight: 40,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+    },
+    questRetryText: {
+      color: colors.white,
+      fontFamily: typography.family,
+      fontSize: typography.label,
+      fontWeight: "600",
+    },
+    questLeaderboardLoading: {
+      gap: spacing.sm,
+      paddingVertical: spacing.sm,
+    },
+    questLeaderboardLoadingRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.md,
+      minHeight: QUEST_LEADERBOARD_ROW_MIN_HEIGHT,
+    },
+    // Task rows share the leaderboard rank-row size pattern (avatar/name/points).
+    taskPanel: {
+      gap: 0,
+      paddingTop: spacing.md,
+    },
+    taskTitle: {
+      color: colors.accent,
+      fontFamily: typography.family,
+      fontSize: 18,
+      fontWeight: "600",
+      lineHeight: 24,
+      marginBottom: spacing.sm,
+    },
+    taskSectionLabel: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "600",
+      letterSpacing: 0.5,
+      marginTop: spacing.lg,
+      textTransform: "uppercase",
+    },
+    taskResourceState: {
+      alignItems: "flex-start",
+      gap: spacing.sm,
+      paddingVertical: spacing.sm,
+    },
+    taskResourceMessage: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.label,
+      lineHeight: typography.labelLineHeight,
+      paddingVertical: spacing.sm,
+    },
+    taskRetryButton: {
+      backgroundColor: colors.primary,
+      borderRadius: radii.md,
+      minHeight: 40,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+    },
+    taskRetryText: {
+      color: colors.white,
+      fontFamily: typography.family,
+      fontSize: typography.label,
+      fontWeight: "600",
+    },
+    taskRow: {
+      alignItems: "center",
+      borderBottomColor: colors.border,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      flexDirection: "row",
+      gap: spacing.md,
+      minHeight: 72,
+      paddingVertical: spacing.md,
+    },
+    taskLogo: {
+      alignItems: "center",
+      borderRadius: radii.chip,
+      height: 46,
+      justifyContent: "center",
+      overflow: "hidden",
+      width: 46,
+    },
+    taskCopy: {
+      flex: 1,
+      gap: 2,
+      minWidth: 0,
+    },
+    taskName: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 18,
+      fontWeight: typography.labelWeight,
+      lineHeight: 24,
+    },
+    taskProgress: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      lineHeight: typography.captionLineHeight,
+    },
+    taskState: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "500",
+      lineHeight: typography.captionLineHeight,
+    },
+    taskStateCompleted: {
+      color: colors.primaryDark,
+    },
+    taskStateCompensated: {
+      color: colors.danger,
+    },
+    taskCapState: {
+      color: colors.accentSoft,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      fontWeight: "600",
+      lineHeight: typography.captionLineHeight,
+    },
+    // Reward chip — secondary badge sized with the rank-row points scale.
+    taskPointsPill: {
+      alignItems: "center",
+      backgroundColor: pickThemed(colors, "#E8FBF5", colors.primarySoft),
+      borderColor: pickThemed(
+        colors,
+        "rgba(16, 185, 129, 0.35)",
+        colors.border,
+      ),
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      flexDirection: "row",
+      flexShrink: 0,
+      gap: spacing.xs,
+      justifyContent: "center",
+      minHeight: 32,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 6,
+    },
+    taskPointsText: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: 18,
+      fontWeight: "500",
+      letterSpacing: 0.1,
+      lineHeight: 22,
+    },
+    leaderboardCard: {
+      gap: spacing.sm,
+    },
+    // Desktop/mobile leaderboard: ~10 rows visible, scroll through ~20+.
+    rankListScroll: {
+      maxHeight:
+        QUEST_LEADERBOARD_SCROLL_VISIBLE_ROWS *
+        QUEST_LEADERBOARD_ROW_MIN_HEIGHT,
+    },
+    myRankCard: {
+      backgroundColor: pickThemed(colors, "#F1FFFC", colors.primarySoft),
+      borderColor: colors.primary,
+      borderRadius: radii.xl,
+      borderWidth: 1,
+      flexDirection: "row",
+      justifyContent: "space-around",
+      padding: spacing.md,
+    },
+    myRankColumn: {
+      alignItems: "center",
+      gap: spacing.sm,
+    },
+    myRankLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+      textAlign: "center",
+    },
+    myRankValueWrap: {
+      alignItems: "center",
+      height: 65,
+      justifyContent: "center",
+    },
+    myRankValue: {
+      color: colors.accentSoft,
+      fontFamily: typography.family,
+      fontSize: 40,
+      fontWeight: "700",
+      textAlign: "center",
+    },
+    viewPointsButton: {
+      alignItems: "center",
+      alignSelf: "flex-end",
+      flexDirection: "row",
+      gap: spacing.xs,
+      marginVertical: spacing.sm,
+    },
+    viewPointsText: {
+      color: colors.primary,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: "500",
+    },
+    viewPointsIconCollapsed: {
+      transform: [{ rotate: "90deg" }],
+    },
+    myRankBreakdown: {
+      alignItems: "center",
+      borderColor: colors.border,
+      borderRadius: radii.sm,
+      borderWidth: 1,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      padding: spacing.md,
+    },
+    myRankBreakdownColumn: {
+      gap: spacing.xs,
+    },
+    myRankBreakdownLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: typography.caption,
+    },
+    myRankBreakdownValue: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 24,
+      fontWeight: "500",
+    },
+    myRankBreakdownPlus: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 24,
+      marginHorizontal: spacing.md,
+    },
+    leaderboardHeader: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+      gap: spacing.sm,
+      marginBottom: spacing.sm,
+    },
+    leaderboardTitleRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      flex: 1,
+      gap: spacing.sm,
+      minWidth: 0,
+    },
+    leaderboardEmoji: {
+      fontSize: 28,
+      lineHeight: 32,
+    },
+    leaderboardTitle: {
+      color: colors.accent,
+      fontFamily: typography.family,
+      fontSize: 28,
+      fontWeight: "600",
+    },
+    historyButton: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.xs,
+      justifyContent: "flex-end",
+    },
+    historyLink: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: typography.body,
+      fontWeight: typography.bodyWeight,
+      textDecorationLine: "underline",
+    },
+    rankRow: {
+      alignItems: "center",
+      borderBottomColor: colors.border,
+      borderBottomWidth: 1,
+      flexDirection: "row",
+      gap: spacing.md,
+      minHeight: 72,
+      paddingVertical: spacing.md,
+    },
+    rankAvatarImage: {
+      borderRadius: radii.chip,
+      height: 46,
+      width: 46,
+    },
+    rankName: {
+      color: colors.ink,
+      flex: 1,
+      fontFamily: typography.family,
+      fontSize: 18,
+      minWidth: 0,
+    },
+    rankTrophy: {
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    rankTrophyImage: {
+      height: 48,
+      width: 44,
+    },
+    // Same footprint as the trophy image so rank 6+ points stay column-aligned.
+    rankTrophySpacer: {
+      height: 48,
+      width: 44,
+    },
+    rankViewButton: {
+      borderColor: pickThemed(
+        colors,
+        "rgba(0, 170, 128, 0.4)",
+        colors.borderStrong,
+      ),
+      borderRadius: radii.md,
+      borderWidth: 1,
+      minHeight: 36,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 6,
+    },
+    rankViewText: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: 13,
+      fontWeight: "600",
+    },
+    dialogOverlay: {
+      alignItems: "center",
+      backgroundColor: "rgba(0, 0, 0, 0.45)",
+      flex: 1,
+      justifyContent: "center",
+      padding: spacing.lg,
+    },
+    dialogCard: {
+      backgroundColor: colors.card,
+      borderRadius: radii.lg,
+      gap: spacing.md,
+      maxWidth: 420,
+      padding: spacing.lg,
+      width: "100%",
+    },
+    dialogHeader: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+    },
+    dialogTitle: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 16,
+      fontWeight: "700",
+    },
+    dialogClose: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "600",
+    },
+    dialogPlayerName: {
+      color: colors.accent,
+      fontFamily: typography.family,
+      fontSize: 18,
+      fontWeight: "700",
+    },
+    dialogStatsRow: {
+      flexDirection: "row",
+      gap: spacing.md,
+    },
+    dialogStat: {
+      backgroundColor: colors.background,
+      borderRadius: radii.md,
+      flex: 1,
+      gap: spacing.xs,
+      padding: spacing.md,
+    },
+    dialogStatLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 12,
+    },
+    dialogStatValue: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 22,
+      fontWeight: "700",
+    },
+    dialogRewardsTitle: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "600",
+    },
+    dialogNoRewards: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 13,
+      lineHeight: 18,
+    },
+    rankPointRow: {
+      alignItems: "center",
+      backgroundColor: colors.background,
+      borderRadius: radii.chip,
+      flexDirection: "row",
+      gap: spacing.xs,
+      justifyContent: "center",
+      minWidth: 88,
+      paddingHorizontal: spacing.md,
+      paddingVertical: 6,
+    },
+    rankPoint: {
+      color: colors.primary,
+      fontFamily: typography.family,
+      fontSize: 18,
+      fontWeight: "500",
+    },
+  });
 }
-

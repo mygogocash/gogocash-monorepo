@@ -20,7 +20,16 @@ import { GototrackModule } from './gototrack/gototrack.module';
 import { CustomerBillingModule } from './customer-billing/customer-billing.module';
 import { CatalogModule } from './catalog/catalog.module';
 import { InvolveModule } from './involve/involve.module';
+import { InvolveXtraModule } from './involve-xtra/involve-xtra.module';
 import { TasksModule } from './tasks/tasks.module';
+import { PdpaModule } from './pdpa/pdpa.module';
+import { GolinkModule } from './golink/golink.module';
+import { QuestTaskEngineModule } from './quest-task-engine/quest-task-engine.module';
+import { NotificationModule } from './notification/notification.module';
+import { AppOpenPopupModule } from './app-open-popup/app-open-popup.module';
+import { PartnerModule } from './partner/partner.module';
+import { LegalDocumentModule } from './legal-documents/legal-document.module';
+
 @Module({
   imports: [
     // ScheduleModule stays the in-process scheduler (staging); feature/bug-old's
@@ -32,6 +41,11 @@ import { TasksModule } from './tasks/tasks.module';
     GototrackModule,
     CustomerBillingModule,
     CatalogModule,
+    PdpaModule,
+    GolinkModule,
+    QuestTaskEngineModule,
+    NotificationModule,
+    AppOpenPopupModule,
     ConfigModule.forRoot({
       load: [envConfig],
     }),
@@ -53,7 +67,10 @@ import { TasksModule } from './tasks/tasks.module';
       ? [TelegramBotModule]
       : []),
     InvolveModule,
+    InvolveXtraModule,
     TasksModule,
+    PartnerModule,
+    LegalDocumentModule,
   ],
   controllers: [AppController],
   providers: [AppService],

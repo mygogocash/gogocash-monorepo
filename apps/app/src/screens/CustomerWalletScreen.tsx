@@ -1,10 +1,12 @@
 import { Link } from "expo-router";
 import {
+  BadgeCheck as BadgeCheckIcon,
   Banknote as BanknoteIcon,
   CalendarDays as CalendarIcon,
   Check as CheckIcon,
   ChevronDown as ChevronDownIcon,
   ChevronLeft as ChevronLeftIcon,
+  Copy as CopyIcon,
   ExternalLink as ExternalLinkIcon,
   Headphones as HeadphonesIcon,
   HelpCircle as HelpCircleIcon,
@@ -12,7 +14,7 @@ import {
   Search as SearchIcon,
   WalletCards as WalletCardsIcon,
 } from "@mobile/theme/icons";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Image,
   Modal,
@@ -27,13 +29,36 @@ import {
 
 import walletNoDataImage from "../../assets/wallet-no-data.png";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
+import { trackWalletViewed } from "@mobile/analytics/events";
 import { WalletSkeleton } from "@mobile/components/Skeleton";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
-import { mapCheckWithdrawToWalletMetrics, type WalletMetricView } from "@mobile/api/walletMapper";
+import { resolveWalletSummaryAccessibilityLabel } from "@mobile/account/myCashbackSurfaces";
+import { useLinkedMyCashbackAvailableTHB } from "@mobile/account/useProfileWalletAmount";
+import {
+  WALLET_METRIC_MIN_CARD_WIDTH,
+  walletMetricRowIsCramped,
+} from "@mobile/account/walletMetricRow";
+import { isWalletSummaryShellBlocking } from "@mobile/account/walletSummaryGate";
+import { getMobileEnv } from "@mobile/config/env";
+import {
+  mapCheckWithdrawToWalletMetrics,
+  resolveWalletListCheckMetricExtras,
+  type WalletMetricView,
+} from "@mobile/api/walletMapper";
+import {
+  formatWalletTxInfo,
+  mapListCheckToWalletTxRows,
+  type WalletTxIdentifier,
+  type WalletTxRow,
+  type WalletTxStatus,
+} from "@mobile/api/walletTransactions";
 import { isCheckWithdrawResponse, isWalletResourceBlocking } from "@mobile/api/walletTypes";
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { MotionPressable } from "@mobile/components/MotionPressable";
+import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
+import { copyToClipboard } from "@mobile/lib/clipboard";
+import { haptics } from "@mobile/lib/haptics";
 import {
   mobileShellLayout,
   webWalletAccessibleSummary,
@@ -55,44 +80,86 @@ export function CustomerWalletScreen() {
   const tc = useCopy();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
+  const accountDataSource = getMobileEnv().accountDataSource;
   const walletResource = useCustomerAccountResource({
     fixtureData: webWalletCashbackSummary,
     resourceId: "wallet",
   });
+  // Transaction feed: real earnings + withdrawals from POST /withdraw/list-check
+  // in backend mode; the WALLET_TX_ROWS fixture only in fixtures mode (the
+  // resource returns fixtureData verbatim when it doesn't fetch).
+  const txResource = useCustomerAccountResource({
+    fixtureData: WALLET_TX_ROWS,
+    resourceId: "walletTransactions",
+  });
+  const txRows: readonly WalletTxRow[] = Array.isArray(txResource.data)
+    ? (txResource.data as readonly WalletTxRow[])
+    : mapListCheckToWalletTxRows(txResource.data);
+  const linkedMyCashbackTHB = useLinkedMyCashbackAvailableTHB();
   // Money rule: live amounts are backend-derived or zero — the fixture's demo
   // balances must never render as real money. Fixtures mode rejects the guard
-  // and stays byte-identical.
+  // and stays byte-identical. #1158 — withdrawable GGC/MCB + withdrawn.
+  const metricExtras = {
+    ...resolveWalletListCheckMetricExtras(txResource.data),
+    ...(linkedMyCashbackTHB != null && linkedMyCashbackTHB > 0
+      ? { myCashbackWithdrawableTHB: linkedMyCashbackTHB }
+      : {}),
+  };
   const liveMetrics = isCheckWithdrawResponse(walletResource.data)
-    ? mapCheckWithdrawToWalletMetrics(walletResource.data, webWalletCashbackSummary.metrics)
+    ? mapCheckWithdrawToWalletMetrics(
+        walletResource.data,
+        webWalletCashbackSummary.metrics,
+        metricExtras,
+      )
     : walletResource.status === "empty"
       ? mapCheckWithdrawToWalletMetrics(
           { netAmount: 0, netAmountTHB: 0, totalPayoutTHB: 0, totalPayoutUSD: 0 },
           webWalletCashbackSummary.metrics,
+          metricExtras,
         )
       : null;
 
-  const walletShellWhileLoading = walletResource.status === "loading";
+  // #1196 — hold the summary until list-check is ready so Total Accumulated
+  // never paints withdrawable net, then flips when aggregates arrive.
+  const walletSummaryBlocking = isWalletSummaryShellBlocking({
+    accountDataSource,
+    walletStatus: walletResource.status,
+    txStatus: txResource.status,
+  });
+  const walletShellWhileLoading =
+    walletResource.status === "loading" ||
+    (accountDataSource === "backend" && txResource.status === "loading");
 
-  if (isWalletResourceBlocking(walletResource.status)) {
+  // wallet_viewed (PH-2.4): fire once per mount, only after metrics resolve —
+  // banded amounts only, never the raw THB figures over the wire as event props.
+  const walletViewedFiredRef = useRef(false);
+  useEffect(() => {
+    if (walletViewedFiredRef.current) return;
+    if (walletSummaryBlocking || !liveMetrics) return;
+    walletViewedFiredRef.current = true;
+    trackWalletViewed(null, {
+      balanceTHB: metricExtras.approvedAmountTHB ?? 0,
+      pendingTHB: metricExtras.pendingAmountTHB ?? 0,
+    });
+  }, [
+    walletSummaryBlocking,
+    liveMetrics,
+    metricExtras.approvedAmountTHB,
+    metricExtras.pendingAmountTHB,
+  ]);
+
+  if (walletSummaryBlocking) {
+    const blockingWallet = isWalletResourceBlocking(walletResource.status);
     return (
       <AccountPageShell activeRouteId="wallet" showProfileRail showTitle={false} title={tc("My Wallet")}>
         {isDesktop ? null : <WalletHeader />}
+        {walletShellWhileLoading ? <WalletSupportBanner compact={!isDesktop} /> : null}
         <CustomerAccountResourceState
           embedded
           loadingSkeleton={<WalletSkeleton />}
-          resource={walletResource}
-          resourceLabel="wallet"
+          resource={blockingWallet ? walletResource : txResource}
+          resourceLabel={blockingWallet ? "wallet" : "wallet transactions"}
         />
-      </AccountPageShell>
-    );
-  }
-
-  if (walletShellWhileLoading) {
-    return (
-      <AccountPageShell activeRouteId="wallet" showProfileRail showTitle={false} title={tc("My Wallet")}>
-        {isDesktop ? null : <WalletHeader />}
-        <WalletSupportBanner />
-        <WalletSkeleton />
       </AccountPageShell>
     );
   }
@@ -101,9 +168,15 @@ export function CustomerWalletScreen() {
     <AccountPageShell activeRouteId="wallet" showProfileRail showTitle={false} title={tc("My Wallet")}>
       {/* Mobile-only back link + title — on desktop the persistent sidebar replaces it (web parity). */}
       {isDesktop ? null : <WalletHeader />}
-      <WalletSupportBanner />
-      <WalletCashbackSummary liveMetrics={liveMetrics} />
-      <WalletTransactions onRefresh={walletResource.retry} />
+      <WalletSupportBanner compact={!isDesktop} />
+      <WalletCashbackSummary compact={!isDesktop} liveMetrics={liveMetrics} />
+      <WalletTransactions
+        rows={txRows}
+        onRefresh={() => {
+          walletResource.retry();
+          txResource.retry();
+        }}
+      />
     </AccountPageShell>
   );
 }
@@ -113,41 +186,79 @@ export function CustomerWalletScreen() {
 // refetch (walletResource.retry) — the affordance + wiring is the deliverable. The
 // RefreshControl label reuses the existing catalog string `walletTransactionsLoading`
 // ("Loading transactions…" -> Thai via reverse-lookup), so no new copy is introduced.
-// Mock transaction rows (local — the shared webWalletPage fixture ships none and is parallel-owned).
+// Fixtures-mode transaction rows (fixtures/mock builds only — in backend mode
+// the list comes from POST /withdraw/list-check via mapListCheckToWalletTxRows).
+// WalletTxKind/WalletTxStatus/WalletTxRow now live in @mobile/api/walletTransactions.
 // Covers every case: earning + withdraw × success / pending / failed, spread across dates so the
 // Date Range filter is demonstrable. Tabs 0/1/2 = All / Earning / Withdraw (webWalletTransactionTabs order).
-type WalletTxKind = "earn" | "withdraw";
-type WalletTxStatus = "success" | "pending" | "failed";
-type WalletTxRow = {
-  id: string;
-  ts: number;
-  dateLabel: string;
-  brand: string;
-  info: string;
-  kind: WalletTxKind;
-  amount: string;
-  currency: string;
-  status: WalletTxStatus;
-  statusLabel: string;
-};
 
 const WALLET_TX_DAY_MS = 86400000;
 const WALLET_TX_BASE_TS = 1774656000000; // ~Mar 28, 2026 — anchor for the Date Range presets.
 
 const WALLET_TX_ROWS: readonly WalletTxRow[] = [
-  { id: "tx-1", ts: WALLET_TX_BASE_TS, dateLabel: "Mar 28, 2026", brand: "Glow Theory", info: "Cashback confirmed", kind: "earn", amount: "+120.00", currency: "THB", status: "success", statusLabel: "Success" },
-  { id: "tx-2", ts: WALLET_TX_BASE_TS - 2 * WALLET_TX_DAY_MS, dateLabel: "Mar 26, 2026", brand: "Withdraw to SCB ***1234", info: "Bank transfer", kind: "withdraw", amount: "-500.00", currency: "THB", status: "pending", statusLabel: "Pending" },
-  { id: "tx-3", ts: WALLET_TX_BASE_TS - 4 * WALLET_TX_DAY_MS, dateLabel: "Mar 24, 2026", brand: "Grocery Galaxy", info: "Cashback confirmed", kind: "earn", amount: "+45.50", currency: "THB", status: "success", statusLabel: "Success" },
-  { id: "tx-4", ts: WALLET_TX_BASE_TS - 8 * WALLET_TX_DAY_MS, dateLabel: "Mar 20, 2026", brand: "Orbit Airways", info: "Awaiting store confirmation", kind: "earn", amount: "+88.00", currency: "THB", status: "pending", statusLabel: "Pending" },
-  { id: "tx-5", ts: WALLET_TX_BASE_TS - 14 * WALLET_TX_DAY_MS, dateLabel: "Mar 14, 2026", brand: "Withdraw to PromptPay", info: "Bank transfer", kind: "withdraw", amount: "-1,000.00", currency: "THB", status: "success", statusLabel: "Success" },
-  { id: "tx-6", ts: WALLET_TX_BASE_TS - 20 * WALLET_TX_DAY_MS, dateLabel: "Mar 8, 2026", brand: "Pocket Pantry", info: "Order cancelled", kind: "earn", amount: "+30.00", currency: "THB", status: "failed", statusLabel: "Failed" },
-  { id: "tx-7", ts: WALLET_TX_BASE_TS - 30 * WALLET_TX_DAY_MS, dateLabel: "Feb 26, 2026", brand: "Withdraw to SCB ***1234", info: "Rejected by bank", kind: "withdraw", amount: "-250.00", currency: "THB", status: "failed", statusLabel: "Failed" },
-  { id: "tx-8", ts: WALLET_TX_BASE_TS - 44 * WALLET_TX_DAY_MS, dateLabel: "Feb 12, 2026", brand: "Bloom & Beam", info: "Cashback confirmed", kind: "earn", amount: "+210.00", currency: "THB", status: "success", statusLabel: "Success" },
-  { id: "tx-9", ts: WALLET_TX_BASE_TS - 59 * WALLET_TX_DAY_MS, dateLabel: "Jan 28, 2026", brand: "Quick Cart", info: "Awaiting store confirmation", kind: "earn", amount: "+15.00", currency: "THB", status: "pending", statusLabel: "Pending" },
-] as const;
+  { id: "tx-1", ts: WALLET_TX_BASE_TS, dateLabel: "Mar 28, 2026", brand: "Glow Theory", info: "Vitamin C Serum 30ml", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "earn", amount: "+120.00", currency: "THB", status: "success", statusLabel: "Success" },
+  { id: "tx-2", ts: WALLET_TX_BASE_TS - 2 * WALLET_TX_DAY_MS, dateLabel: "Mar 26, 2026", brand: "Withdraw to SCB ***1234", info: "Bank transfer", infoIsOrderId: false, infoIsStatusFallback: true, identifiers: [], kind: "withdraw", amount: "-500.00", currency: "THB", status: "pending", statusLabel: "Pending" },
+  { id: "tx-3", ts: WALLET_TX_BASE_TS - 4 * WALLET_TX_DAY_MS, dateLabel: "Mar 24, 2026", brand: "Grocery Galaxy", info: "Organic Rice 5kg", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "earn", amount: "+45.50", currency: "THB", status: "success", statusLabel: "Success" },
+  { id: "tx-4", ts: WALLET_TX_BASE_TS - 8 * WALLET_TX_DAY_MS, dateLabel: "Mar 20, 2026", brand: "Orbit Airways", info: "Bangkok → Chiang Mai", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "earn", amount: "+88.00", currency: "THB", status: "pending", statusLabel: "Pending" },
+  { id: "tx-5", ts: WALLET_TX_BASE_TS - 14 * WALLET_TX_DAY_MS, dateLabel: "Mar 14, 2026", brand: "Withdraw to PromptPay", info: "Bank transfer", infoIsOrderId: false, infoIsStatusFallback: true, identifiers: [], kind: "withdraw", amount: "-1,000.00", currency: "THB", status: "success", statusLabel: "Success" },
+  { id: "tx-6", ts: WALLET_TX_BASE_TS - 20 * WALLET_TX_DAY_MS, dateLabel: "Mar 8, 2026", brand: "Pocket Pantry", info: "Snack Box Assorted", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "earn", amount: "+30.00", currency: "THB", status: "failed", statusLabel: "Failed" },
+  { id: "tx-7", ts: WALLET_TX_BASE_TS - 30 * WALLET_TX_DAY_MS, dateLabel: "Feb 26, 2026", brand: "Withdraw to SCB ***1234", info: "Rejected by bank", infoIsOrderId: false, infoIsStatusFallback: true, identifiers: [], kind: "withdraw", amount: "-250.00", currency: "THB", status: "failed", statusLabel: "Failed" },
+  { id: "tx-8", ts: WALLET_TX_BASE_TS - 44 * WALLET_TX_DAY_MS, dateLabel: "Feb 12, 2026", brand: "Bloom & Beam", info: "Ceramic Vase Set", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "earn", amount: "+210.00", currency: "THB", status: "success", statusLabel: "Success" },
+  { id: "tx-9", ts: WALLET_TX_BASE_TS - 59 * WALLET_TX_DAY_MS, dateLabel: "Jan 28, 2026", brand: "Quick Cart", info: "Wireless Earbuds Pro", infoIsOrderId: false, infoIsStatusFallback: false, identifiers: [], kind: "earn", amount: "+15.00", currency: "THB", status: "pending", statusLabel: "Pending" },
+];
 
-const WALLET_TX_MAX_TS = Math.max(...WALLET_TX_ROWS.map((row) => row.ts));
-function WalletTransactions({ onRefresh }: { onRefresh: () => void }) {
+function WalletTxIdentifierSlots({
+  identifiers,
+}: {
+  identifiers: readonly WalletTxIdentifier[];
+}) {
+  const styles = useThemedStyles(createWalletScreenStyles);
+  const { colors } = useTheme();
+  const tc = useCopy();
+  const toast = useToast();
+
+  if (identifiers.length === 0) return null;
+
+  return (
+    <View style={styles.txIdRow}>
+      {identifiers.map((slot, index) => (
+        <View key={`${slot.title}:${slot.value}`} style={styles.txIdSlot}>
+          {index > 0 ? <Text style={styles.txIdSep}>|</Text> : null}
+          <Text numberOfLines={1} style={styles.txInfo}>
+            {`${tc(slot.title)} : ${slot.value}`}
+          </Text>
+          <MotionPressable
+            accessibilityLabel={`${tc("Copied to clipboard")} ${tc(slot.title)}`}
+            accessibilityRole="button"
+            hitSlop={12}
+            onPress={() => {
+              void copyToClipboard(slot.value).then((copied) => {
+                if (!copied) return;
+                toast.show(tc("Copied to clipboard"));
+                void haptics.success();
+              });
+            }}
+            pressScale={0.96}
+          >
+            <CopyIcon
+              color={colors.muted}
+              size={14}
+              strokeWidth={typography.iconStrokeWidth}
+            />
+          </MotionPressable>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function WalletTransactions({
+  rows: allRows,
+  onRefresh,
+}: {
+  rows: readonly WalletTxRow[];
+  onRefresh: () => void;
+}) {
   const styles = useThemedStyles(createWalletScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
@@ -157,15 +268,20 @@ function WalletTransactions({ onRefresh }: { onRefresh: () => void }) {
   const [dateDays, setDateDays] = useState<number>(0);
   const [openFilter, setOpenFilter] = useState<"date" | "status" | null>(null);
 
+  // Date-window anchor: newest row (live data) rather than the mock's fixed base.
+  const maxTs = allRows.length ? Math.max(...allRows.map((row) => row.ts)) : Date.now();
+
   // Tab → kind, plus the Search / Status / Date Range filters (web parity: substring + status + day window).
-  const rows = WALLET_TX_ROWS.filter((row) => {
+  const rows = allRows.filter((row) => {
     if (activeTab === 1 && row.kind !== "earn") return false;
     if (activeTab === 2 && row.kind !== "withdraw") return false;
     if (statusFilter !== "all" && row.status !== statusFilter) return false;
-    if (dateDays > 0 && row.ts < WALLET_TX_MAX_TS - dateDays * WALLET_TX_DAY_MS) return false;
+    if (dateDays > 0 && row.ts < maxTs - dateDays * WALLET_TX_DAY_MS) return false;
     if (search.trim()) {
       const q = search.trim().toLowerCase();
-      const blob = `${row.brand} ${row.info} ${row.statusLabel} ${row.amount} ${row.currency}`.toLowerCase();
+      const idBlob = row.identifiers.map((id) => id.value).join(" ");
+      const blob =
+        `${row.brand} ${row.info} ${idBlob} ${row.statusLabel} ${row.amount} ${row.currency}`.toLowerCase();
       if (!blob.includes(q)) return false;
     }
     return true;
@@ -269,9 +385,10 @@ function WalletTransactions({ onRefresh }: { onRefresh: () => void }) {
                   </Text>
                   {row.info ? (
                     <Text numberOfLines={1} style={styles.txInfo}>
-                      {tc(row.info)}
+                      {formatWalletTxInfo(row, tc)}
                     </Text>
                   ) : null}
+                  <WalletTxIdentifierSlots identifiers={row.identifiers} />
                 </View>
                 <View style={styles.txRight}>
                   <Text
@@ -420,7 +537,7 @@ function WalletHeader() {
   );
 }
 
-function WalletSupportBanner() {
+function WalletSupportBanner({ compact }: { compact: boolean }) {
   const styles = useThemedStyles(createWalletScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
@@ -432,73 +549,283 @@ function WalletSupportBanner() {
         <Text style={styles.supportLine}>{tc(webWalletSupportBanner.line2)}</Text>
       </View>
       <Link asChild href="https://lin.ee/7om5sAr">
-        <MotionPressable pressScale={0.98} style={styles.supportContactCard}>
-          <View style={styles.lineBadge}>
+        <MotionPressable
+          pressScale={0.98}
+          style={StyleSheet.flatten([
+            styles.supportContactCard,
+            compact ? styles.supportContactCardCompact : null,
+          ])}
+        >
+          <View style={[styles.lineBadge, compact ? styles.lineBadgeCompact : null]}>
             <Text style={styles.lineBadgeText}>LINE</Text>
           </View>
           <View style={styles.supportContactCopy}>
-            <Text style={styles.supportContactTitle}>{tc(webWalletSupportBanner.title)}</Text>
-            <Text style={styles.supportContactSubtitle}>{tc(webWalletSupportBanner.subtitle)}</Text>
+            <Text
+              numberOfLines={compact ? 1 : undefined}
+              style={[
+                styles.supportContactTitle,
+                compact ? styles.supportContactTitleCompact : null,
+              ]}
+            >
+              {tc(webWalletSupportBanner.title)}
+            </Text>
+            <Text
+              style={[
+                styles.supportContactSubtitle,
+                compact ? styles.supportContactSubtitleCompact : null,
+              ]}
+            >
+              {tc(webWalletSupportBanner.subtitle)}
+            </Text>
           </View>
-          <ExternalLinkIcon color="#7EA3CA" size={20} strokeWidth={typography.iconStrokeWidth} />
+          <ExternalLinkIcon
+            color="#7EA3CA"
+            size={compact ? 18 : 20}
+            strokeWidth={typography.iconStrokeWidth}
+          />
         </MotionPressable>
       </Link>
     </View>
   );
 }
 
-function WalletCashbackSummary({ liveMetrics }: { liveMetrics: WalletMetricView[] | null }) {
+// #1158 — help lines match the four wallet metric rows.
+const cashbackHelpLines = [
+  "Total accumulated cashback from all confirmed transactions.",
+  "GoGoCash balance you can withdraw now.",
+  "Linked MyCashback balance you can withdraw with the toggle.",
+  "Cashback you've already withdrawn to your wallet or bank.",
+] as const;
+
+function WalletCashbackSummary({
+  compact,
+  liveMetrics,
+}: {
+  compact: boolean;
+  liveMetrics: WalletMetricView[] | null;
+}) {
   const styles = useThemedStyles(createWalletScreenStyles);
+  const { colors } = useTheme();
   const tc = useCopy();
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [metricRowWidth, setMetricRowWidth] = useState<number | null>(null);
+  const metrics = liveMetrics ?? webWalletCashbackSummary.metrics;
+  const featuredMetric = metrics.find((metric) => metric.primary) ?? metrics[0];
+  const secondaryMetrics = metrics.filter((metric) => metric !== featuredMetric);
+  // The featured lifetime total gets the full row. Mobile keeps the remaining
+  // balances compact; desktop only stacks them when three cards cannot fit.
+  const useCompact =
+    compact || walletMetricRowIsCramped(metricRowWidth, secondaryMetrics.length);
   return (
-    <View accessibilityLabel={webWalletAccessibleSummary} style={styles.cashbackSummaryCard}>
+    <View
+      // #810 — the design-parity label embeds the fixture total ("Total Cashback
+      // Available: 3,180.24"). Sighted users see the live metrics below; a
+      // screen-reader user was read the fixture instead. Live builds get a label
+      // that names the card and leaves the amounts to the card's real contents.
+      accessibilityLabel={resolveWalletSummaryAccessibilityLabel(
+        getMobileEnv().accountDataSource,
+        webWalletAccessibleSummary
+      )}
+      style={styles.cashbackSummaryCard}
+      testID="wallet-dashboard"
+    >
       <View style={styles.cashbackHeader}>
         <View style={styles.cashbackHeaderCopy}>
           <Text style={styles.cashbackTitle}>{tc(webWalletCashbackSummary.title)}</Text>
           <Text style={styles.cashbackSubtitle}>{tc(webWalletCashbackSummary.subtitle)}</Text>
         </View>
-        <HelpCircleIcon color="#7089A5" size={28} strokeWidth={2.4} />
+        <MotionPressable
+          accessibilityLabel={tc("Explain total, withdrawable, and withdrawn cashback")}
+          accessibilityRole="button"
+          hitSlop={8}
+          onPress={() => setHelpOpen((isOpen) => !isOpen)}
+          pressScale={0.96}
+          style={styles.cashbackHelpButton}
+        >
+          <HelpCircleIcon color={colors.primaryDark} size={20} strokeWidth={2} />
+        </MotionPressable>
       </View>
-      <View style={styles.walletMetricStack}>
-        {(liveMetrics ?? webWalletCashbackSummary.metrics).map((metric) => (
-          <WalletMetricCard key={metric.label} metric={metric} />
-        ))}
+      {helpOpen ? (
+        <View style={styles.cashbackHelpPanel}>
+          {cashbackHelpLines.map((line) => (
+            <Text key={line} style={styles.cashbackHelpLine}>
+              • {tc(line)}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+      <View style={styles.walletMetricLayout}>
+        {featuredMetric ? (
+          <WalletMetricCard
+            compact={false}
+            featured
+            featuredCompact={compact}
+            metric={featuredMetric}
+          />
+        ) : null}
+        <View
+          onLayout={(event) => {
+            const { width } = event.nativeEvent.layout;
+            setMetricRowWidth((current) => (current === width ? current : width));
+          }}
+          style={useCompact ? styles.walletMetricColumn : styles.walletMetricRow}
+        >
+          {secondaryMetrics.map((metric) => (
+            <WalletMetricCard compact={useCompact} key={metric.label} metric={metric} />
+          ))}
+        </View>
       </View>
     </View>
   );
 }
 
-function WalletMetricCard({ metric }: { metric: WalletMetric }) {
+function WalletMetricCard({
+  compact,
+  featured = false,
+  featuredCompact = false,
+  metric,
+}: {
+  compact: boolean;
+  featured?: boolean;
+  featuredCompact?: boolean;
+  metric: WalletMetric;
+}) {
   const styles = useThemedStyles(createWalletScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
   // Icon selection keys off the raw English label (a stable discriminant), not the translated copy.
   const Icon =
-    metric.label === "Total Cashback"
+    metric.label === "Total Accumulated" || metric.label === "Total Cashback"
       ? WalletCardsIcon
-      : metric.label === "Pending Cashback"
+      : metric.label === "Withdrawable — GoGoCash" ||
+          metric.label === "Withdrawable — MyCashback" ||
+          metric.label === "Pending Cashback"
         ? HourglassIcon
         : BanknoteIcon;
 
-  return (
-    <View style={[styles.metricCard, metric.primary ? styles.metricCardPrimary : null]}>
-      <View style={styles.metricTopRow}>
-        <View style={[styles.metricIcon, metric.primary ? styles.metricIconPrimary : null]}>
+  // #1226 — the card that says "you can withdraw now" had no way to act on it;
+  // the only Withdraw affordances were the hero panel and the account dropdown.
+  // Gate on the unformatted figure, never on `metric.amount` (locale-formatted).
+  // A zero balance gets no CTA rather than a dead-end tap. The minimum-withdraw
+  // rule stays where it is enforced with server data — /withdraw resolves it
+  // from the fee doc (`resolveWithdrawFeeAndMin`), so duplicating a threshold
+  // here would be a second, drifting copy of a money rule.
+  const showWithdrawCta =
+    metric.label === "Withdrawable — GoGoCash" &&
+    (metric.amountTHB === undefined || metric.amountTHB > 0);
+  const metricTestID =
+    metric.label === "Withdrawable — GoGoCash"
+      ? "wallet-metric-gogocash"
+      : metric.label === "Withdrawable — MyCashback"
+        ? "wallet-metric-mycashback"
+        : undefined;
+
+  const metricContent = (
+    <>
+      <View style={[styles.metricTopRow, compact ? styles.metricTopRowCompact : null]}>
+        <View
+          style={[
+            styles.metricIcon,
+            metric.primary ? styles.metricIconPrimary : null,
+            compact ? styles.metricIconCompact : null,
+            featured ? styles.metricIconFeatured : null,
+          ]}
+        >
           <Icon
             color={metric.primary ? colors.white : colors.primaryDark}
-            size={20}
+            size={featured ? 22 : compact ? 16 : 20}
             strokeWidth={typography.iconStrokeWidth}
           />
         </View>
         <View style={styles.metricCopy}>
-          <Text style={styles.metricLabel}>{tc(metric.label)}</Text>
-          <Text style={styles.metricHint}>{tc(metric.hint)}</Text>
+          <Text
+            numberOfLines={2}
+            style={[
+              styles.metricLabel,
+              compact ? styles.metricLabelCompact : null,
+              featured ? styles.metricLabelFeatured : null,
+            ]}
+          >
+            {featured ? tc("Lifetime cashback") : tc(metric.label)}
+          </Text>
+          {featured || !compact ? (
+            <Text style={[styles.metricHint, featured ? styles.metricHintFeatured : null]}>
+              {tc(metric.hint)}
+            </Text>
+          ) : null}
         </View>
       </View>
-      <View style={styles.metricAmountRow}>
-        <Text style={styles.metricAmount}>{metric.amount}</Text>
-        <Text style={styles.metricCurrency}>{metric.currency}</Text>
+      <View
+        style={
+          featured
+            ? styles.metricAmountRowFeatured
+            : compact
+              ? styles.metricAmountRowCompact
+              : styles.metricAmountRow
+        }
+      >
+        <Text
+          adjustsFontSizeToFit
+          numberOfLines={1}
+          style={[
+            styles.metricAmount,
+            compact ? styles.metricAmountCompact : null,
+            featured ? styles.metricAmountFeatured : null,
+            featuredCompact ? styles.metricAmountFeaturedCompact : null,
+          ]}
+        >
+          {metric.amount}
+        </Text>
+        <Text
+          style={[
+            styles.metricCurrency,
+            compact ? styles.metricCurrencyCompact : null,
+            featured ? styles.metricCurrencyFeatured : null,
+          ]}
+        >
+          {metric.currency}
+        </Text>
       </View>
+    </>
+  );
+
+  return (
+    <View
+      style={[
+        styles.metricCard,
+        !featured && !compact ? styles.metricCardRowItem : null,
+        metric.primary ? styles.metricCardPrimary : null,
+        compact ? styles.metricCardCompact : null,
+        featured ? styles.metricCardFeatured : null,
+      ]}
+      testID={metricTestID}
+    >
+      {compact ? <View style={styles.metricCompactContent}>{metricContent}</View> : metricContent}
+      {featured ? (
+        <View style={styles.metricTrustPill}>
+          <BadgeCheckIcon
+            color={colors.primaryDark}
+            size={16}
+            strokeWidth={typography.iconStrokeWidth}
+          />
+          <Text style={styles.metricTrustText}>{tc("Confirmed earnings")}</Text>
+        </View>
+      ) : null}
+      {showWithdrawCta ? (
+        <Link asChild href="/withdraw">
+          <MotionPressable
+            accessibilityLabel={tc("Withdraw")}
+            accessibilityRole="link"
+            pressScale={0.98}
+            style={StyleSheet.flatten([
+              styles.metricWithdrawButton,
+              compact ? styles.metricWithdrawButtonCompact : null,
+            ])}
+          >
+            <Text style={styles.metricWithdrawText}>{tc("Withdraw")}</Text>
+          </MotionPressable>
+        </Link>
+      ) : null}
     </View>
   );
 }
@@ -593,6 +920,13 @@ function createWalletScreenStyles(colors: ThemeColors) {
     minHeight: 72,
     paddingHorizontal: spacing.md,
   },
+  // Mobile: tighter badge/type/gaps so the Thai title fits on one line.
+  supportContactCardCompact: {
+    gap: spacing.sm,
+    minHeight: 60,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+  },
   lineBadge: {
     alignItems: "center",
     backgroundColor: pickThemed(colors, "#D5F4EF", colors.primarySoft),
@@ -600,6 +934,11 @@ function createWalletScreenStyles(colors: ThemeColors) {
     height: 48,
     justifyContent: "center",
     width: 48,
+  },
+  lineBadgeCompact: {
+    flexShrink: 0,
+    height: 40,
+    width: 40,
   },
   lineBadgeText: {
     color: "#06C755",
@@ -617,10 +956,18 @@ function createWalletScreenStyles(colors: ThemeColors) {
     fontSize: 18,
     fontWeight: "700",
   },
+  supportContactTitleCompact: {
+    fontSize: 15,
+    lineHeight: 20,
+  },
   supportContactSubtitle: {
     color: pickThemed(colors, "#6E88A5", colors.muted),
     fontFamily: typography.family,
     fontSize: typography.body,
+  },
+  supportContactSubtitleCompact: {
+    fontSize: 12,
+    lineHeight: 16,
   },
   cashbackSummaryCard: {
     backgroundColor: colors.card,
@@ -652,8 +999,47 @@ function createWalletScreenStyles(colors: ThemeColors) {
     fontSize: typography.body,
     lineHeight: 24,
   },
-  walletMetricStack: {
-    gap: spacing.md,
+  cashbackHelpButton: {
+    alignItems: "center",
+    backgroundColor: colors.primarySoft,
+    borderColor: pickThemed(colors, "rgba(0, 170, 128, 0.18)", colors.borderStrong),
+    borderRadius: radii.chip,
+    borderWidth: 1,
+    flexShrink: 0,
+    height: 40,
+    justifyContent: "center",
+    width: 40,
+  },
+  // Help panel mirrors the withdraw screen's helpPanel/helpLine treatment.
+  cashbackHelpPanel: {
+    backgroundColor: colors.background,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    gap: 6,
+    padding: spacing.md,
+  },
+  cashbackHelpLine: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  walletMetricLayout: {
+    gap: spacing.sm,
+  },
+  // Desktop: three secondary cards share one row below the featured lifetime total.
+  walletMetricRow: {
+    alignItems: "stretch",
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  // Compact: the four cards stack one per row — columns at phone width wrapped
+  // the Thai labels and clipped the amounts. #1226 — desktop uses this too when
+  // its pane is too narrow to seat them side by side.
+  walletMetricColumn: {
+    flexDirection: "column",
+    gap: spacing.sm,
   },
   metricCard: {
     backgroundColor: colors.fieldMuted,
@@ -661,10 +1047,109 @@ function createWalletScreenStyles(colors: ThemeColors) {
     borderRadius: radii.md,
     borderWidth: 1,
     gap: spacing.md,
+    // #1226 — flex:1 with no floor let four cards squeeze to ~115px, which broke
+    // the labels mid-word. The row switches to the stacked layout before any card
+    // is pushed under this.
+    minWidth: WALLET_METRIC_MIN_CARD_WIDTH,
     padding: spacing.md,
   },
+  // Equal-width flex belongs only to the horizontal desktop row. Applying it
+  // in the compact column makes flex control card height and lets the CTA
+  // overflow into the next balance card.
+  metricCardRowItem: {
+    flex: 1,
+  },
+  metricCardFeatured: {
+    backgroundColor: pickThemed(colors, "#F0FBF8", colors.primarySoft),
+    borderColor: pickThemed(colors, "rgba(0, 170, 128, 0.28)", colors.borderStrong),
+    boxShadow: "0 12px 28px rgba(0, 93, 70, 0.08)",
+    flexShrink: 0,
+    gap: spacing.md,
+    minWidth: 0,
+    padding: spacing.lg,
+  },
+  // Compact card is itself a row: [icon | label] … [amount currency]. Tight
+  // paddings + the original compact type scale — the amount block is fixed
+  // content, so every point saved here goes to the label column.
+  // #1226 — secondary to the hero's Withdraw CTA: same pill geometry, smaller,
+  // so the card gains an action without competing with the primary panel above.
+  metricWithdrawButton: {
+    alignItems: "center",
+    backgroundColor: colors.primary,
+    borderRadius: radii.chip,
+    justifyContent: "center",
+    minHeight: 40,
+    // Web: suppress the orange UA focus outline; the pill conveys the action.
+    outlineColor: "transparent",
+    outlineWidth: 0,
+    paddingHorizontal: spacing.md,
+    width: "100%",
+  },
+  // Compact cards are a single row, so the CTA needs its own line and no stretch.
+  metricWithdrawButtonCompact: {
+    alignSelf: "stretch",
+    minHeight: 36,
+  },
+  metricWithdrawText: {
+    color: colors.white,
+    fontFamily: typography.family,
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  metricCardCompact: {
+    gap: spacing.sm,
+    minWidth: 0,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+  },
+  metricCompactContent: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+    width: "100%",
+  },
+  metricTopRowCompact: {
+    alignItems: "center",
+    flex: 1,
+    gap: spacing.sm,
+  },
+  metricIconCompact: {
+    borderRadius: radii.sm,
+    height: 30,
+    width: 30,
+  },
+  metricIconFeatured: {
+    borderRadius: 14,
+    height: 48,
+    width: 48,
+  },
+  // Normal-weight label — in the compact row only the amount + currency carry
+  // the bold emphasis (design feedback 2026-07-10).
+  metricLabelCompact: {
+    fontSize: 13,
+    fontWeight: "400",
+    lineHeight: 17,
+  },
+  metricLabelFeatured: {
+    fontSize: 16,
+    fontWeight: "700",
+    lineHeight: 22,
+  },
+  metricAmountRowCompact: {
+    alignItems: "baseline",
+    flexDirection: "row",
+    flexShrink: 0,
+    gap: spacing.xs,
+    marginLeft: "auto",
+  },
+  metricAmountCompact: {
+    fontSize: 18,
+  },
+  metricCurrencyCompact: {
+    fontSize: 11,
+  },
   metricCardPrimary: {
-    backgroundColor: pickThemed(colors, "#E4F8F9", colors.primarySoft),
+    backgroundColor: pickThemed(colors, "#F0FBF8", colors.primarySoft),
     borderColor: "rgba(0, 204, 153, 0.25)",
   },
   metricTopRow: {
@@ -673,6 +1158,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
     gap: spacing.md,
   },
   metricIcon: {
+    flexShrink: 0,
     alignItems: "center",
     backgroundColor: pickThemed(colors, "#EEF9FA", colors.card),
     borderRadius: radii.sm,
@@ -686,6 +1172,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
   metricCopy: {
     flex: 1,
     gap: 4,
+    minWidth: 0,
   },
   metricLabel: {
     color: pickThemed(colors, "#1B3854", colors.ink),
@@ -699,7 +1186,19 @@ function createWalletScreenStyles(colors: ThemeColors) {
     fontSize: typography.body,
     lineHeight: 22,
   },
+  metricHintFeatured: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
   metricAmountRow: {
+    alignItems: "baseline",
+    flexDirection: "row",
+    gap: spacing.xs,
+    justifyContent: "flex-end",
+    marginTop: "auto",
+    width: "100%",
+  },
+  metricAmountRowFeatured: {
     alignItems: "baseline",
     flexDirection: "row",
     gap: spacing.xs,
@@ -709,11 +1208,43 @@ function createWalletScreenStyles(colors: ThemeColors) {
     fontFamily: typography.family,
     fontSize: 28,
     fontWeight: "800",
+    textAlign: "right",
+  },
+  metricAmountFeatured: {
+    fontSize: 40,
+    lineHeight: 48,
+    textAlign: "left",
+  },
+  metricAmountFeaturedCompact: {
+    fontSize: 34,
+    lineHeight: 42,
   },
   metricCurrency: {
     color: colors.primaryDark,
     fontFamily: typography.family,
     fontSize: typography.body,
+    fontWeight: "600",
+    textAlign: "right",
+  },
+  metricCurrencyFeatured: {
+    fontSize: 14,
+    paddingBottom: 5,
+    textAlign: "left",
+  },
+  metricTrustPill: {
+    alignItems: "center",
+    alignSelf: "flex-start",
+    backgroundColor: pickThemed(colors, "#DDF7EF", colors.field),
+    borderRadius: radii.chip,
+    flexDirection: "row",
+    gap: spacing.xs,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  metricTrustText: {
+    color: colors.primaryDark,
+    fontFamily: typography.family,
+    fontSize: 12,
     fontWeight: "600",
   },
   transactionArea: {
@@ -746,11 +1277,13 @@ function createWalletScreenStyles(colors: ThemeColors) {
     backgroundColor: colors.card,
     borderBottomColor: colors.primary,
   },
+  // Normal weight — the mint underline + color already mark the active tab
+  // (design feedback 2026-07-10, same treatment as the quest tab strip).
   tabButtonText: {
     color: colors.muted,
     fontFamily: typography.family,
     fontSize: typography.caption,
-    fontWeight: "600",
+    fontWeight: "400",
     textAlign: "center",
   },
   tabButtonTextActive: {
@@ -885,6 +1418,27 @@ function createWalletScreenStyles(colors: ThemeColors) {
     color: colors.muted,
     fontFamily: typography.family,
     fontSize: typography.caption,
+    flexShrink: 1,
+  },
+  txIdRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 4,
+    maxWidth: "100%",
+  },
+  txIdSlot: {
+    alignItems: "center",
+    flexDirection: "row",
+    flexShrink: 1,
+    gap: 4,
+    minWidth: 0,
+  },
+  txIdSep: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: typography.caption,
+    marginHorizontal: 2,
   },
   txRight: {
     alignItems: "flex-end",
@@ -906,10 +1460,12 @@ function createWalletScreenStyles(colors: ThemeColors) {
     paddingHorizontal: 10,
     paddingVertical: 3,
   },
+  // Normal weight — the pill's tinted background already carries the emphasis
+  // (design feedback 2026-07-10).
   txStatusText: {
     fontFamily: typography.family,
     fontSize: 12,
-    fontWeight: "600",
+    fontWeight: "400",
   },
   txStatusPillSuccess: {
     backgroundColor: pickThemed(colors, "#E6F7ED", colors.primarySoft),

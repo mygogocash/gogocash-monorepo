@@ -58,7 +58,16 @@ describe("CustomerAuthScreen (render)", () => {
     fireEvent.change(screen.getByPlaceholderText("Phone Number"), {
       target: { value: "0812346789" },
     });
-    fireEvent.click(screen.getByRole("checkbox", { name: "I have read and understand" }));
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "I have read and understand Privacy Notice and Terms of Service",
+      }),
+    );
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.",
+      }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
 
     expect(screen.getByText("00:59")).toBeTruthy();

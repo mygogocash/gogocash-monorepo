@@ -1,12 +1,12 @@
 import { type ViewStyle } from "react-native";
 
-import {
-  webCategoryDirectory,
-  webShopDirectory,
-} from "@mobile/design/webDesignParity";
+import { webCategoryDirectory } from "@mobile/design/webDesignParity";
 import { type MobileRouteId } from "@mobile/navigation/routes";
 
-export type DiscoveryVariant = Extract<MobileRouteId, "brand" | "category" | "discover" | "shops">;
+export type DiscoveryVariant = Extract<
+  MobileRouteId,
+  "brand" | "category" | "discover" | "shops"
+>;
 
 type FixtureCategoryDirectoryItem = (typeof webCategoryDirectory.cards)[number];
 /** Widened so live category cards from the API share the same shape as fixtures. */
@@ -32,12 +32,28 @@ export type BrandDirectoryStore = {
   popularity: number;
   position: number;
   showGrabCoupon: boolean;
+  // #724-adjacent — "Expire in {n} days" tag; absent/null on stores without it.
+  expireInDays?: number | null;
   shopType: string;
   tint: string;
+  // #586 — true for an Involve Commission Xtra shop; drives the "Xtra" boosted-
+  // cashback badge. Absent/false on ordinary offer-backed stores.
+  isXtra?: boolean;
 };
 
 export type ShopDirectoryStore = BrandDirectoryStore;
-export type DirectoryPromo = typeof webShopDirectory.promo;
+export type DirectoryPromo = {
+  aspectRatio: number;
+  title: string;
+  slides: readonly {
+    accessibilityLabel: string;
+    href?: string;
+    id: string;
+    imageAsset?: string;
+    imageUri?: string;
+    slot?: number;
+  }[];
+};
 export type WebViewStyle = ViewStyle & {
   transitionDuration?: string;
   transitionProperty?: string;

@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
+import { createMobileApiClient } from "@mobile/api/client";
+import type { MobileSession, MobileSessionStore } from "@mobile/auth/session";
 import { createGoGoTrackApi } from "@mobile/gototrack/api";
 import type { GoGoTrackBaseClient } from "@mobile/gototrack/api";
 
@@ -18,6 +20,70 @@ function createBaseClient() {
 }
 
 describe("GoGoTrack mobile API wrapper", () => {
+  it("live api > pins reads and mutations to the initiating mobile session identity", async () => {
+    const baseClient = createBaseClient();
+    const requestIdentity = {
+      accessToken: "token-account-a",
+      accountId: "account-a",
+    };
+    const requestOptions = {
+      expectedSessionIdentity: requestIdentity,
+    };
+    const api = createGoGoTrackApi(baseClient, requestIdentity);
+
+    await api.getTimeline();
+    await api.updateSettings({ backgroundPromptsEnabled: true });
+
+    expect(baseClient.get).toHaveBeenCalledWith(
+      "/gototrack/timeline",
+      requestOptions,
+    );
+    expect(baseClient.post).toHaveBeenCalledWith(
+      "/gototrack/settings",
+      { backgroundPromptsEnabled: true },
+      undefined,
+      requestOptions,
+    );
+  });
+
+  it("live api > A wrapper cannot write settings after the shared store switches to B", async () => {
+    let storedSession: MobileSession | null = {
+      access_token: "token-a",
+      _id: "account-a",
+    };
+    const sessionStore: MobileSessionStore = {
+      getSession: async () => storedSession,
+      setSession: async (session) => {
+        storedSession = session;
+      },
+      clearSession: async () => {
+        storedSession = null;
+      },
+    };
+    const fetchImpl = vi.fn(async () =>
+      new Response(JSON.stringify({ ok: true }), {
+        headers: { "Content-Type": "application/json" },
+        status: 200,
+      }),
+    ) as unknown as typeof fetch;
+    const client = createMobileApiClient({
+      baseUrl: "https://api.test",
+      fetchImpl,
+      sessionStore,
+    });
+    const apiForAccountA = createGoGoTrackApi(client, {
+      accessToken: "token-a",
+      accountId: "account-a",
+    });
+
+    storedSession = { access_token: "token-b", _id: "account-b" };
+
+    await expect(
+      apiForAccountA.updateSettings({ backgroundPromptsEnabled: true }),
+    ).rejects.toMatchObject({ code: "SESSION_CHANGED" });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it("detection api > given package detection > then posts detection body to backend", async () => {
     const baseClient = createBaseClient();
     const api = createGoGoTrackApi(baseClient);

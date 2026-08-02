@@ -3,30 +3,128 @@ import type { ApplicationVerifier, ConfirmationResult } from "firebase/auth";
 import { Platform } from "react-native";
 
 import { FIREBASE_NOT_CONFIGURED_CODE } from "@mobile/auth/authSendErrorKind";
-import { getClientAuth, isFirebaseConfigured } from "@mobile/auth/firebaseClient";
+import { runAuthProviderLifecycle } from "@mobile/auth/authProviderLifecycle";
+import {
+  getClientAuth,
+  isFirebaseConfigured,
+} from "@mobile/auth/firebaseClient";
 
 export const FIREBASE_NATIVE_RECAPTCHA_REQUIRED_MESSAGE =
   "Firebase phone sign-in on native requires a reCAPTCHA application verifier.";
 
-// Phone OTP via Firebase — the only sign-in provider enabled on gogocash-staging.
-// Web uses the invisible DOM RecaptchaVerifier (parity with the Next.js client).
-// Native uses expo-firebase-recaptcha's ApplicationVerifier from the auth screen.
+export const PHONE_OTP_NO_CREDENTIAL_MESSAGE =
+  "Phone sign-in did not return a credential.";
+
+/**
+ * Minimal structural contract shared by BOTH phone-auth SDKs: firebase/auth's
+ * ConfirmationResult (web) and @react-native-firebase/auth's ConfirmationResult
+ * (native, whose confirm() may resolve null). The auth screen and confirmPhoneOtp
+ * depend on this shape, not on either SDK's concrete type.
+ */
+export type PhoneOtpConfirmation = {
+  confirm(
+    code: string,
+  ): Promise<{ user: { getIdToken(): Promise<string> } } | null>;
+  /**
+   * Present on @react-native-firebase/auth confirmations. When set, confirm
+   * must use PhoneAuthProvider.credential + signInWithCredential — RNFB iOS
+   * `confirmationResultConfirm` reads NSUserDefaults `authVerificationID` and
+   * can hard-crash when that key is missing even though JS still has this id.
+   */
+  verificationId?: string | null;
+};
+
+// Phone OTP via Firebase. Web uses the SDK's invisible verifier so normal,
+// low-risk users are not forced through an always-visible checkbox. Firebase
+// still evaluates every fresh SMS request and may escalate verification when
+// risk requires it; native uses its platform ApplicationVerifier.
 const RECAPTCHA_CONTAINER_ID = "gogocash-recaptcha-container";
+const RECAPTCHA_PLACEMENT_STYLE_ID = "gogocash-phone-recaptcha-placement";
 
-let cachedVerifier: RecaptchaVerifier | null = null;
+export type PhoneOtpRecaptchaOwner = object;
 
-function getInvisibleRecaptcha(): RecaptchaVerifier {
-  if (cachedVerifier) {
-    return cachedVerifier;
+type WebRecaptchaHandle = {
+  owner: PhoneOtpRecaptchaOwner;
+  verifier: RecaptchaVerifier;
+  container: HTMLElement;
+};
+
+const defaultRecaptchaOwner: PhoneOtpRecaptchaOwner = {};
+const activeRecaptchaHandles = new Set<WebRecaptchaHandle>();
+let recaptchaContainerSequence = 0;
+
+function ensureRecaptchaPlacementStyle(): void {
+  if (document.getElementById(RECAPTCHA_PLACEMENT_STYLE_ID)) return;
+
+  const style = document.createElement("style");
+  style.id = RECAPTCHA_PLACEMENT_STYLE_ID;
+  // Firebase's internal Enterprise verifier has no caller-owned container or
+  // badge-position option. Keep its standard badge visible and interactive,
+  // but move it above the app's <1024px bottom navigation.
+  style.textContent = `
+    [data-gogocash-recaptcha="phone-otp"] {
+      bottom: 14px;
+      position: fixed;
+      right: 0;
+      z-index: 2147483646;
+    }
+
+    @media (max-width: 1023px) {
+      [data-gogocash-recaptcha="phone-otp"],
+      .grecaptcha-badge[data-style="bottomright"] {
+        bottom: calc(104px + env(safe-area-inset-bottom, 0px)) !important;
+      }
+    }
+  `;
+  document.head.appendChild(style);
+}
+
+function clearWebRecaptchaHandle(handle: WebRecaptchaHandle): void {
+  if (!activeRecaptchaHandles.delete(handle)) return;
+
+  try {
+    handle.verifier.clear();
+  } catch {
+    // Cleanup must not turn a successful OTP send into a sign-in failure when
+    // the SDK has already destroyed its widget.
+  } finally {
+    // `badge: "inline"` keeps the visible badge inside this owned container,
+    // so removing it cannot disturb another Firebase security challenge.
+    handle.container.remove();
   }
-  let container = document.getElementById(RECAPTCHA_CONTAINER_ID);
-  if (!container) {
-    container = document.createElement("div");
-    container.id = RECAPTCHA_CONTAINER_ID;
-    document.body.appendChild(container);
+}
+
+/** Removes the web-only verifier and its injected badge from the document. */
+export function clearPhoneOtpRecaptcha(owner?: PhoneOtpRecaptchaOwner): void {
+  for (const handle of [...activeRecaptchaHandles]) {
+    if (!owner || handle.owner === owner) {
+      clearWebRecaptchaHandle(handle);
+    }
   }
-  cachedVerifier = new RecaptchaVerifier(getClientAuth(), container, { size: "invisible" });
-  return cachedVerifier;
+}
+
+function createInvisibleRecaptcha(
+  owner: PhoneOtpRecaptchaOwner,
+): WebRecaptchaHandle {
+  ensureRecaptchaPlacementStyle();
+  const container = document.createElement("div");
+  recaptchaContainerSequence += 1;
+  container.id = `${RECAPTCHA_CONTAINER_ID}-${recaptchaContainerSequence}`;
+  container.dataset.gogocashRecaptcha = "phone-otp";
+  document.body.appendChild(container);
+
+  try {
+    const verifier = new RecaptchaVerifier(getClientAuth(), container, {
+      badge: "inline",
+      size: "invisible",
+    });
+    const handle = { owner, verifier, container };
+    activeRecaptchaHandles.add(handle);
+    return handle;
+  } catch (error) {
+    container.remove();
+    throw error;
+  }
 }
 
 function isWebPhoneAuthEnvironment(): boolean {
@@ -34,11 +132,8 @@ function isWebPhoneAuthEnvironment(): boolean {
 }
 
 function resolveApplicationVerifier(
-  applicationVerifier?: ApplicationVerifier
+  applicationVerifier?: ApplicationVerifier,
 ): ApplicationVerifier {
-  if (isWebPhoneAuthEnvironment()) {
-    return getInvisibleRecaptcha();
-  }
   if (!applicationVerifier) {
     throw new Error(FIREBASE_NATIVE_RECAPTCHA_REQUIRED_MESSAGE);
   }
@@ -48,7 +143,18 @@ function resolveApplicationVerifier(
 /** Sends the OTP SMS. Returns the confirmation handle `confirmPhoneOtp` consumes. */
 export async function sendPhoneOtp(
   phoneE164: string,
-  applicationVerifier?: ApplicationVerifier
+  applicationVerifier?: ApplicationVerifier,
+  recaptchaOwner: PhoneOtpRecaptchaOwner = defaultRecaptchaOwner,
+): Promise<ConfirmationResult> {
+  return runAuthProviderLifecycle(() =>
+    sendPhoneOtpOnce(phoneE164, applicationVerifier, recaptchaOwner),
+  );
+}
+
+async function sendPhoneOtpOnce(
+  phoneE164: string,
+  applicationVerifier?: ApplicationVerifier,
+  recaptchaOwner: PhoneOtpRecaptchaOwner = defaultRecaptchaOwner,
 ): Promise<ConfirmationResult> {
   if (!isFirebaseConfigured()) {
     throw Object.assign(new Error("Firebase is not configured"), {
@@ -56,26 +162,53 @@ export async function sendPhoneOtp(
     });
   }
 
-  const verifier = resolveApplicationVerifier(applicationVerifier);
+  const webRecaptcha = isWebPhoneAuthEnvironment()
+    ? createInvisibleRecaptcha(recaptchaOwner)
+    : null;
+  const verifier =
+    webRecaptcha?.verifier ?? resolveApplicationVerifier(applicationVerifier);
 
   try {
     return await signInWithPhoneNumber(getClientAuth(), phoneE164, verifier);
-  } catch (error) {
-    // A consumed/expired verifier cannot be reused — drop it so the next try recreates it.
-    if (isWebPhoneAuthEnvironment()) {
-      cachedVerifier?.clear();
-      cachedVerifier = null;
-    }
-    throw error;
+  } finally {
+    // The confirmation handle no longer needs the application verifier once
+    // Firebase has accepted or rejected the SMS request. Recreate on resend.
+    if (webRecaptcha) clearWebRecaptchaHandle(webRecaptcha);
   }
+}
+
+function hasNativeVerificationId(
+  confirmation: PhoneOtpConfirmation,
+): confirmation is PhoneOtpConfirmation & { verificationId: string } {
+  return (
+    typeof confirmation.verificationId === "string" &&
+    confirmation.verificationId.trim().length > 0
+  );
 }
 
 /** Confirms the user's code and returns the auto-refreshing Firebase ID token. */
 export async function confirmPhoneOtp(
-  confirmation: ConfirmationResult,
-  code: string
+  confirmation: PhoneOtpConfirmation,
+  code: string,
 ): Promise<{ idToken: string }> {
-  const credential = await confirmation.confirm(code);
-  const idToken = await credential.user.getIdToken();
-  return { idToken };
+  // Native RNFB: prefer the explicit verificationId credential path so iOS
+  // never hits confirmationResultConfirm's NSUserDefaults lookup (crash risk).
+  // Gate on platform, not the field alone: firebase/auth's Web ConfirmationResult
+  // ALSO exposes a `verificationId`, so a field-only check routed web sessions
+  // into the native @react-native-firebase/auth import — absent from the web
+  // bundle — and made every web OTP confirm throw NATIVE_PHONE_AUTH_UNAVAILABLE.
+  if (Platform.OS !== "web" && hasNativeVerificationId(confirmation)) {
+    const { confirmNativePhoneOtp } =
+      await import("@mobile/auth/nativePhoneAuth");
+    return confirmNativePhoneOtp(confirmation, code);
+  }
+
+  return runAuthProviderLifecycle(async () => {
+    const credential = await confirmation.confirm(code);
+    if (!credential?.user || typeof credential.user.getIdToken !== "function") {
+      throw new Error(PHONE_OTP_NO_CREDENTIAL_MESSAGE);
+    }
+    const idToken = await credential.user.getIdToken();
+    return { idToken };
+  });
 }

@@ -6,6 +6,15 @@ import type {
 } from "./api";
 import type { GoGoTrackDetector } from "./detector";
 import { createGoGoTrackDetectionRunner } from "./detectionRunner";
+import {
+  resolveGoGoTrackActivationKey,
+  runExclusiveGoGoTrackActivation,
+} from "./activationMutex";
+import {
+  trackGoGoTrackPermissionDenied,
+  trackGoGoTrackPermissionGranted,
+  trackGoGoTrackPermissionRequested,
+} from "./telemetry";
 
 export type GoGoTrackMatch = {
   packageName: string;
@@ -44,6 +53,13 @@ export type GoGoTrackStartResult =
 export type GoGoTrackSessionOptions = {
   api: SessionApi;
   detector: GoGoTrackDetector;
+  /**
+   * #973 — passed straight through to the detection runner, where it decides
+   * whether a foreground package may be uploaded at all. Required here for the
+   * same reason it is required there: broad upload must not be reachable by
+   * forgetting a field.
+   */
+  isMerchantPackage: (packageName: string) => boolean;
   appVersion?: string;
   cooldownMs?: number;
   now?: () => Date;
@@ -69,6 +85,7 @@ export function createGoGoTrackSession(options: GoGoTrackSessionOptions) {
     appVersion: options.appVersion,
     cooldownMs: options.cooldownMs,
     detector: options.detector,
+    isMerchantPackage: options.isMerchantPackage,
     now: options.now,
     onDetection: (event) => {
       if (event.response.matched) {
@@ -90,12 +107,28 @@ export function createGoGoTrackSession(options: GoGoTrackSessionOptions) {
     },
 
     async refreshPermission(): Promise<boolean> {
+      // Phase B telemetry — record the transition, not the poll. If the OS
+      // says "still granted" or "still denied" between refreshes we stay
+      // quiet; only the flip from unknown/denied → granted (or the reverse)
+      // is a real user-visible event worth counting.
+      const previousGranted = permissionGranted;
       permissionGranted = await options.detector.hasUsageAccessPermission();
+      if (permissionGranted !== previousGranted) {
+        if (permissionGranted) {
+          trackGoGoTrackPermissionGranted({ permissionType: "usage_access" });
+        } else {
+          trackGoGoTrackPermissionDenied({ permissionType: "usage_access" });
+        }
+      }
       emitChange();
       return permissionGranted;
     },
 
     async requestPermission(): Promise<void> {
+      // Phase B telemetry — record the ask BEFORE the OS-settings hand-off
+      // fires. If the intent silently fails or the user backgrounds the
+      // app, we still know they tapped 'ask'.
+      trackGoGoTrackPermissionRequested({ permissionType: "usage_access" });
       await options.detector.openUsageAccessSettings();
     },
 
@@ -169,14 +202,30 @@ export function createGoGoTrackSession(options: GoGoTrackSessionOptions) {
       ) {
         return null;
       }
-      const result = await options.api.activate({
-        detectionEventId: match.detectionEventId,
-        merchantId: match.merchantId,
-        offerId: match.offerId,
-        networkMerchantId: match.networkMerchantId,
-        source: "gototrack",
-      });
-      return { deeplink: result.deeplink };
+
+      const merchantId = match.merchantId;
+      const offerId = match.offerId;
+      const networkMerchantId = match.networkMerchantId;
+
+      const result = await runExclusiveGoGoTrackActivation(
+        resolveGoGoTrackActivationKey({
+          detectionEventId: match.detectionEventId,
+          merchantId,
+          offerId,
+          networkMerchantId,
+        }),
+        async () => {
+          const activation = await options.api.activate!({
+            detectionEventId: match.detectionEventId,
+            merchantId,
+            offerId,
+            networkMerchantId,
+            source: "gototrack",
+          });
+          return { deeplink: activation.deeplink };
+        },
+      );
+      return result;
     },
   };
 }

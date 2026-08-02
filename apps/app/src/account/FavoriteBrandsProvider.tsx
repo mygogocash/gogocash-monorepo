@@ -4,11 +4,22 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type PropsWithChildren,
 } from "react";
 
 import { fetchFavoriteOfferIds, toggleFavoriteOffer } from "@mobile/account/favoriteResource";
+import {
+  trackFavoriteAdded,
+  trackFavoriteRemoved,
+} from "@mobile/analytics/events";
+import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
+import {
+  mobileSessionMatchesIdentity,
+  resolveMobileSessionIdentity,
+} from "@mobile/auth/session";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
 
 export const INITIAL_FAVORITE_OFFER_IDS = [
@@ -19,30 +30,111 @@ export const INITIAL_FAVORITE_OFFER_IDS = [
 type FavoriteBrandsContextValue = {
   readonly favoriteIds: readonly string[];
   isFavorite: (id: string) => boolean;
-  toggleFavorite: (id: string) => void;
+  toggleFavorite: (id: string, options?: { sourceSection?: string }) => void;
 };
 
 const FavoriteBrandsContext = createContext<FavoriteBrandsContextValue | null>(null);
 
+/**
+ * Apply optimistic toggles made while the initial fetch was in flight on top of the
+ * server favorites. The server list is the base (so existing favorites are preserved);
+ * each pending entry re-applies the user's intent (true = favorited, false = removed).
+ */
+function mergePendingFavoriteToggles(
+  serverIds: readonly string[],
+  pending: ReadonlyMap<string, boolean>,
+): string[] {
+  const merged = new Set(serverIds);
+  for (const [id, desiredFavorite] of pending) {
+    if (desiredFavorite) {
+      merged.add(id);
+    } else {
+      merged.delete(id);
+    }
+  }
+  return [...merged];
+}
+
 export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
   const env = getMobileEnv();
-  const [favoriteIds, setFavoriteIds] = useState<readonly string[]>(INITIAL_FAVORITE_OFFER_IDS);
+  const session = useMobileSessionSnapshot();
+  const sessionIdentity = resolveMobileSessionIdentity(session);
+  const ownerRef = useRef(sessionIdentity);
+  if (!ownerRef.current && sessionIdentity) {
+    ownerRef.current = sessionIdentity;
+  }
+  const ownerActive = Boolean(
+    ownerRef.current && mobileSessionMatchesIdentity(session, ownerRef.current),
+  );
+  const isAuthed =
+    ownerActive && hasUsableMobileSessionToken(session, env.accountDataSource);
+  const [favoriteIds, setFavoriteIds] = useState<readonly string[]>(() =>
+    env.accountDataSource === "backend" ? [] : [...INITIAL_FAVORITE_OFFER_IDS],
+  );
+  // Mirror committed favorites so toggleFavorite reads the latest set without depending
+  // on `favoriteIds` (which would re-create the callback on every favorites change).
+  const favoriteIdsRef = useRef(favoriteIds);
+  favoriteIdsRef.current = favoriteIds;
+
+  const favoritesFetchEpochRef = useRef(0);
+  // Optimistic toggles recorded while the initial backend fetch is in flight, merged
+  // onto the resolved server favorites so a toggle never erases the user's existing set.
+  const pendingTogglesRef = useRef<Map<string, boolean>>(new Map());
+  const initialFetchInFlightRef = useRef(false);
 
   useEffect(() => {
+    let cancelled = false;
+    const fetchEpoch = ++favoritesFetchEpochRef.current;
+
     if (env.accountDataSource !== "backend" || !env.apiUrl) {
-      return;
+      initialFetchInFlightRef.current = false;
+      pendingTogglesRef.current.clear();
+      return () => {
+        cancelled = true;
+      };
     }
 
-    void fetchFavoriteOfferIds({ apiUrl: env.apiUrl })
-      .then((ids) => {
-        if (ids.length > 0) {
-          setFavoriteIds(ids);
-        }
-      })
-      .catch(() => {
-        // Keep fixture defaults when the backend favorites list is unavailable.
-      });
-  }, [env.accountDataSource, env.apiUrl]);
+    if (!isAuthed) {
+      initialFetchInFlightRef.current = false;
+      pendingTogglesRef.current.clear();
+      setFavoriteIds([]);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    initialFetchInFlightRef.current = true;
+    pendingTogglesRef.current.clear();
+
+    const settle = (serverIds: readonly string[]) => {
+      // Ignore a fetch superseded by a later effect run (deps changed / logged out).
+      if (cancelled || fetchEpoch !== favoritesFetchEpochRef.current) {
+        return;
+      }
+      setFavoriteIds(mergePendingFavoriteToggles(serverIds, pendingTogglesRef.current));
+      pendingTogglesRef.current.clear();
+      initialFetchInFlightRef.current = false;
+    };
+
+    const requestIdentity = ownerRef.current;
+    if (!requestIdentity) {
+      settle([]);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    void fetchFavoriteOfferIds({
+      apiUrl: env.apiUrl,
+      requestIdentity,
+    })
+      .then((ids) => settle(ids))
+      .catch(() => settle([]));
+
+    return () => {
+      cancelled = true;
+    };
+  }, [env.accountDataSource, env.apiUrl, isAuthed]);
 
   const isFavorite = useCallback(
     (id: string) => favoriteIds.includes(id),
@@ -50,22 +142,64 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
   );
 
   const toggleFavorite = useCallback(
-    (id: string) => {
-      setFavoriteIds((previous) =>
-        previous.includes(id) ? previous.filter((entry) => entry !== id) : [...previous, id],
-      );
+    (id: string, options?: { sourceSection?: string }) => {
+      // Race-free intent: read the mirrored ref BEFORE setState so concurrent taps
+      // and the backend rollback path share one source of truth.
+      const willFavorite = !favoriteIdsRef.current.includes(id);
+      const sourceSection = options?.sourceSection;
 
-      if (env.accountDataSource === "backend" && env.apiUrl) {
-        void toggleFavoriteOffer({ apiUrl: env.apiUrl, offerId: id }).catch(() => {
+      if (willFavorite) {
+        trackFavoriteAdded(null, { brandId: id, sourceSection });
+      } else {
+        trackFavoriteRemoved(null, { brandId: id, sourceSection });
+      }
+
+      setFavoriteIds((previous) => {
+        const has = previous.includes(id);
+        if (willFavorite) {
+          return has ? previous : [...previous, id];
+        }
+        return has ? previous.filter((entry) => entry !== id) : previous;
+      });
+
+      // While the initial fetch is still resolving, record the intent so the incoming
+      // server favorites are merged with this toggle instead of dropping it (or dropping
+      // the user's existing favorites). Once the fetch has settled there is nothing to
+      // race, so no pending entry is needed.
+      if (initialFetchInFlightRef.current) {
+        pendingTogglesRef.current.set(id, willFavorite);
+      }
+
+      if (env.accountDataSource === "backend" && env.apiUrl && isAuthed) {
+        const requestIdentity = ownerRef.current;
+        if (!requestIdentity) {
+          return;
+        }
+        void toggleFavoriteOffer({
+          apiUrl: env.apiUrl,
+          offerId: id,
+          requestIdentity,
+        }).catch(() => {
+          // Roll back the optimistic change, and if the fetch is still in flight, record
+          // the reverted truth so the merge does not re-apply the failed toggle.
+          if (initialFetchInFlightRef.current) {
+            pendingTogglesRef.current.set(id, !willFavorite);
+          }
           setFavoriteIds((previous) =>
             previous.includes(id)
               ? previous.filter((entry) => entry !== id)
               : [...previous, id],
           );
+          // Correct the optimistic analytics emit — emit the opposite event.
+          if (willFavorite) {
+            trackFavoriteRemoved(null, { brandId: id, sourceSection });
+          } else {
+            trackFavoriteAdded(null, { brandId: id, sourceSection });
+          }
         });
       }
     },
-    [env.accountDataSource, env.apiUrl],
+    [env.accountDataSource, env.apiUrl, isAuthed],
   );
 
   const value = useMemo(

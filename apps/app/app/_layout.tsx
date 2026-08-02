@@ -5,10 +5,53 @@ import {
   ThemeProvider as NavThemeProvider,
 } from "expo-router";
 
+import { CanonicalWebHostRedirect } from "@mobile/auth/CanonicalWebHostRedirect";
+import { redirectWebAliasToCanonicalHost } from "@mobile/auth/canonicalWebOrigin";
+import { redirectLineAuthReturnToCallbackRoute } from "@mobile/auth/lineLogin";
+import {
+  startLineMiniAppAutoLogin,
+  startLineMiniAppSessionKeepAlive,
+} from "@mobile/auth/lineMiniApp";
+import { startMiniPaySiweAutoLogin } from "@mobile/auth/minipaySiwe";
+import { startTelegramMiniAppAutoLogin } from "@mobile/auth/telegramMiniApp";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { CustomerDesktopRouteChrome } from "@mobile/components/CustomerDesktopRouteChrome";
 import { AppProviders } from "@mobile/providers/AppProviders";
+import { startImageDownloadDeterrent } from "@mobile/security/imageDownloadDeterrent";
 import { ThemedStatusBar, useThemeColors } from "@mobile/theme/ThemeProvider";
+
+// Alias hosts share this service but not provider registration/localStorage
+// with the app host. Canonicalize before auth UI or SDK initialization.
+redirectWebAliasToCanonicalHost();
+
+// LINE often returns to the LIFF Endpoint URL (`/`) with OAuth params instead
+// of our `/auth/line-callback` handoff — capture + re-route before the shell
+// treats it as a normal home visit.
+redirectLineAuthReturnToCallbackRoute();
+
+// Telegram Mini App launches carry signed initData in the URL fragment. Trade it
+// for a GoGoCash session so opening the app from the bot lands signed in instead
+// of on the auth screen. No-op (and never throws) outside a Mini App launch; the
+// session store notifies the auth guard, so no reload is needed.
+void startTelegramMiniAppAutoLogin();
+
+// LINE Mini App launches already carry a LIFF session. Trade it for a backend
+// session so opening from LINE lands signed in — and keep doing so on refocus, so
+// the deliberately short-lived JWT never surfaces as a "session timeout". No-op
+// (and never throws) outside the LINE in-app browser.
+void startLineMiniAppAutoLogin();
+startLineMiniAppSessionKeepAlive();
+
+// MiniPay injects ethereum.isMiniPay. Trade a SIWE signature for a GoGoCash
+// session so opening the app inside MiniPay lands signed in. No-op outside
+// MiniPay; never clobbers an existing session.
+void startMiniPaySiweAutoLogin();
+
+// Image download deterrent (founder request 2026-07-22): swallow right-click
+// "Save image" + drag-to-save on every image. Moved out of an inline
+// `public/index.html` <script> so the web CSP can drop `'unsafe-inline'` from
+// script-src (#1264). No pre-hydration ordering constraint; no-op off web.
+startImageDownloadDeterrent();
 
 // Authenticated-only routes — the `requiresAuth: true` entries from
 // `mobileParityRoutes` (src/navigation/routes.ts). Listed as expo-router screen
@@ -16,6 +59,7 @@ import { ThemedStatusBar, useThemeColors } from "@mobile/theme/ThemeProvider";
 // `/profile` itself is a tab and is guarded inside `(tabs)/_layout.tsx`.
 const PROTECTED_SCREEN_NAMES = [
   "profile/info",
+  "profile/mycashback",
   "profile/cf-phone",
   "profile/verify-phone",
   "profile/my-rating",
@@ -38,7 +82,6 @@ const PROTECTED_SCREEN_NAMES = [
   "missing-orders",
   "age-verification",
   "language",
-  "privacy-center",
   "quest/history",
   "gototrack/index",
   "gototrack/onboarding",
@@ -52,6 +95,7 @@ const PROTECTED_SCREEN_NAMES = [
 export default function RootLayout() {
   return (
     <AppProviders>
+      <CanonicalWebHostRedirect />
       <ThemedStatusBar />
       <CustomerDesktopRouteChrome>
         <RootStack />

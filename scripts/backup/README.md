@@ -1,0 +1,196 @@
+# Offsite MongoDB backup — setup runbook
+
+Restores the daily offsite backup that stopped on **2026-07-25** when GitHub
+Actions was retired. Runs as a Railway **cron service**.
+
+> **Volume snapshots do not cover this.** They protect against volume loss. This
+> protects against losing the whole Railway project or an entire region. That
+> second layer has had **no cover since 2026-07-25**.
+
+---
+
+## ⚠️ Decide this first: which database?
+
+Backing up the wrong one produces a green job that protects nothing.
+
+| Database                                                  | Holds                                             | Back it up?                   |
+| --------------------------------------------------------- | ------------------------------------------------- | ----------------------------- |
+| **Railway `MongoDB`** (`mongodb.railway.internal`, `rs0`) | **Live money path.** API `MONGO_URI` points here. | ✅ **Yes — this job**         |
+| MongoDB Atlas (`gogocash`)                                | Rollback copy after the Railway cutover           | Atlas's own snapshot schedule |
+
+See [production-cutover-status](../../knowledge/delivery/production-cutover-status.md)
+and [backups](../../knowledge/platform/backups.md).
+
+**Point `MONGO_BACKUP_URI` at Railway `MongoDB`.** A Railway reference
+`${{ MongoDB.MONGO_URL }}` is fine — the script appends
+`authSource=admin&replicaSet=rs0` when those query params are absent.
+
+---
+
+## Step 1 — Create a **new, private** R2 bucket
+
+> ### 🚨 Do not reuse the existing R2 setup
+>
+> `gogocash-api` already has `R2_BUCKET`, `R2_ACCESS_KEY_ID`, and
+> `R2_SECRET_ACCESS_KEY` — but those are for **media uploads** (brand logos,
+> avatars). That bucket has an **`R2_PUBLIC_BASE_URL`**: it is **publicly
+> readable**, because browsers fetch from it.
+>
+> Writing a Mongo dump there would publish every user's PII to the internet.
+> The variable names are nearly identical to what this job needs, which is
+> exactly what makes it dangerous.
+>
+> **Backups get their own private bucket and their own token**, under the
+> namespaced `MONGO_BACKUP_R2_*` variables below.
+
+Cloudflare dashboard → R2 → **Create bucket**, e.g. `gogocash-mongo-backups`.
+
+- **No public access.** Do not attach a public r2.dev URL or custom domain.
+- Verify: the bucket's Settings → Public Access must read _disabled_.
+
+Then **Manage R2 API Tokens** → create a token scoped to **Object Read & Write**
+on **that bucket only**. Note the Access Key ID, Secret, and your Account ID.
+
+Do not reuse the media token, and do not use an account-wide token.
+
+## Step 2 — Mongo URI (built-in backup role)
+
+Use a dedicated Mongo user with the built-in **`backup`** role. That role is
+required for a complete `mongodump --oplog` of the replica set without granting
+application-write authority. A temporary `${{ MongoDB.MONGO_URL }}` reference
+has root blast radius and does not close least-privilege acceptance. The script
+appends `authSource=admin&replicaSet=rs0` when needed.
+
+Never put the URI in this repo.
+
+## Step 3 — Create the Railway service
+
+In the **GoGoCash** project, `production` environment:
+
+1. **+ New** → **GitHub Repo** → `mygogocash/gogocash-monorepo`
+2. Name it `mongo-backup`
+3. Settings → **Source** → set **Root Directory** to `/` (repo root — the
+   Dockerfile path is relative to it)
+4. Settings → **Config as code** → point at `scripts/backup/railway.json`
+
+> ❌ **Do not add the cron schedule to the MongoDB service.** Railway's cron
+> makes a service _run and exit_ on a schedule. Applied to your database, that
+> takes Mongo down. It must be its own service.
+
+## Step 4 — Variables
+
+Settings → **Variables**. Set these **by hand in the dashboard** — never in the repo:
+
+| Variable                            | Value                                                                          |
+| ----------------------------------- | ------------------------------------------------------------------------------ |
+| `MONGO_BACKUP_URI`                  | `${{ MongoDB.MONGO_URL }}` (reference) or a read-only user URI                 |
+| `MONGO_BACKUP_R2_ACCOUNT_ID`        | Cloudflare account id                                                          |
+| `MONGO_BACKUP_R2_ACCESS_KEY_ID`     | from step 1                                                                    |
+| `MONGO_BACKUP_R2_SECRET_ACCESS_KEY` | from step 1                                                                    |
+| `MONGO_BACKUP_R2_BUCKET`            | `gogocash-mongo-backups`                                                       |
+| `BACKUP_LABEL`                      | `railway` (default in the script; set explicitly for clarity)                  |
+| `BACKUP_RETENTION_DAYS`             | `30` (optional)                                                                |
+| `BACKUP_DEADMAN_URL`                | BetterStack heartbeat URL; Railway producer only (**required before closure**) |
+
+## Step 5 — Schedule
+
+`scripts/backup/railway.json` pins:
+
+```
+0 17 * * *
+```
+
+⚠️ **Railway cron is UTC.** Midnight Bangkok (UTC+7) is **17:00 UTC the previous
+day**. `0 0 * * *` would run at 07:00 Bangkok — a seven-hour miss that looks
+correct in the config.
+
+Also set the same expression on the service via the dashboard / MCP
+(`cron_schedule`) — config-as-code applies per deployment and does not write
+back to dashboard settings.
+
+Leave **Serverless** off. `restartPolicyType: NEVER` stops Railway restarting a
+job that has legitimately finished.
+
+## Step 6 — Run it once, now
+
+Create an execution for the production `mongo-backup` cron service instance.
+Do not use **Redeploy**: it only re-arms the deployment for the next scheduled
+run and produces no backup execution.
+
+The Railway API mutation is:
+
+```graphql
+mutation RunBackup($input: DeploymentInstanceExecutionCreateInput!) {
+  deploymentInstanceExecutionCreate(input: $input)
+}
+```
+
+Pass the production backup service instance id as
+`{"input":{"serviceInstanceId":"<resolved-instance-id>"}}`. Verify the new
+execution is `RUNNING`, then require terminal `EXITED`; `SUCCESS` on the
+deployment itself is not a backup receipt.
+
+Expected log tail:
+
+```
+[backup] dumping to s3://gogocash-mongo-backups/mongo/.incoming/railway-<stamp>.archive.gz
+[backup] uploaded <N> bytes
+[backup] promoted mongo/railway-<stamp>.archive.gz
+[backup] done
+```
+
+The job exits 0 and the service goes idle. That is correct, not a crash.
+
+## Step 7 — Prove a restore ⚠️
+
+**A backup that has never been restored is not a backup.** Do this once, today:
+
+```bash
+npm run backup:restore-proof:local
+```
+
+The local verifier accepts only the immutable campaign archive key, verifies
+its exact size and SHA-256, restores into a uniquely named Mongo `8.3.7`
+container with Tools `100.17.0`, asserts exact expected counts and a value-free
+Offer schema read, then targets only its own container and private temp
+directory for cleanup.
+
+That legacy archive has no oplog and proves **physical recovery only**. Close
+point-in-time recovery only after a new `mongodump --oplog` archive restores in
+the recurring Depot drill with `--oplogReplay`.
+
+For new backups, the producer calculates SHA-256 while streaming the dump, so
+no database archive is written to local disk. It promotes the `.sha256`
+sidecar before the matching archive. The recurring drill will not restore an
+archive without an exact sidecar match, and its authenticated Mongo container
+is exposed only on runner loopback.
+
+## Step 8 — Wire the dead-man's switch
+
+Create a BetterStack heartbeat with period **1 day**, grace **2 hours**, connect
+a real escalation destination, and put its ping URL in `BACKUP_DEADMAN_URL`.
+
+The script pings **only on success**. Without this, a job that silently stops
+being scheduled looks identical to one that is working — which is exactly how
+the last gap went unnoticed. **Do not mark the offsite gap closed until this
+pings.**
+
+Full closure for [#1088](https://github.com/mygogocash/gogocash-monorepo/issues/1088)
+(read-only Depot R2 token + backup **and** restore dead-mans + alert proof):
+[ISSUE-1088-CLOSURE.md](./ISSUE-1088-CLOSURE.md).
+
+---
+
+## Design notes
+
+- **Quarantine then promote.** Stream to `mongo/.incoming/`, size-check, then
+  `aws s3 mv` to the final key. Truncated dumps never become restore targets.
+- **Point-in-time archive.** `mongodump --oplog` captures writes that happen
+  during the dump; recurring restore uses `--oplogReplay`.
+- **Streamed, never staged on disk.** `mongodump | aws s3 cp -` means no PII is
+  written to a container layer.
+- **Namespaced R2 vars.** `MONGO_BACKUP_R2_*` cannot collide with the public
+  media bucket's `R2_*` names.
+- **Least-privilege database credential.** The producer uses MongoDB's built-in
+  `backup` role rather than an application or root credential.
+- **Non-root container.** It holds a DB credential and an R2 key.

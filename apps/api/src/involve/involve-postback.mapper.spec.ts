@@ -135,4 +135,84 @@ describe('mapPostbackQueryToConversion', () => {
 
     expect(mapped?.datetime_conversion).toBeInstanceOf(Date);
   });
+
+  describe('mapPostbackQueryToConversion > amount bounds', () => {
+    const base = { conversion_id: '1', offer_id: '2', status: 'paid' };
+
+    it('given a normal payout > is not flagged', () => {
+      const result = mapPostbackQueryToConversion(
+        { ...base, payout: '250.5', sale_amount: '1000' },
+        7,
+      );
+      expect(result?.payout).toBe(250.5);
+      expect(result?.flagged).toBeUndefined();
+    });
+
+    it('given a payout above the ceiling > flags the row', () => {
+      const result = mapPostbackQueryToConversion(
+        { ...base, payout: '99999999999', sale_amount: '1000' },
+        7,
+      );
+      expect(result?.flagged).toBe(true);
+      expect(result?.flag_reason).toBe('amount_out_of_range');
+    });
+
+    it('given a sale_amount above the ceiling > flags the row', () => {
+      const result = mapPostbackQueryToConversion(
+        { ...base, payout: '10', sale_amount: '99999999999' },
+        7,
+      );
+      expect(result?.flagged).toBe(true);
+    });
+
+    it('given a negative payout correction within range > stays unflagged', () => {
+      const result = mapPostbackQueryToConversion(
+        { ...base, payout: '-250.5', sale_amount: '-1000' },
+        7,
+      );
+      expect(result?.payout).toBe(-250.5);
+      expect(result?.flagged).toBeUndefined();
+    });
+
+    it('given a huge negative payout > flags the row', () => {
+      const result = mapPostbackQueryToConversion(
+        { ...base, payout: '-99999999999', sale_amount: '-10' },
+        7,
+      );
+      expect(result?.flagged).toBe(true);
+    });
+  });
+
+  describe('mapPostbackQueryToConversion > raw payload hygiene', () => {
+    const base = { conversion_id: '1', offer_id: '2', status: 'paid' };
+
+    it('given a token in the query > never persists it in raw', () => {
+      const result = mapPostbackQueryToConversion(
+        { ...base, token: 'super-secret-value' },
+        7,
+      );
+      expect(JSON.stringify(result?.raw)).not.toContain('super-secret-value');
+      expect((result?.raw as Record<string, unknown>)?.token).toBeUndefined();
+    });
+
+    it('given a token in the query > still keeps the business fields in raw', () => {
+      const result = mapPostbackQueryToConversion(
+        { ...base, token: 's3cr3t', aff_sub: 'user_id:abc' },
+        7,
+      );
+      const raw = result?.raw as Record<string, unknown>;
+      expect(raw.conversion_id).toBe('1');
+      expect(raw.aff_sub).toBe('user_id:abc');
+      expect(raw.source).toBe('involve_postback');
+    });
+
+    it('given no token > raw is unchanged in shape', () => {
+      const raw = mapPostbackQueryToConversion(base, 7)?.raw as Record<
+        string,
+        unknown
+      >;
+      expect(raw.source).toBe('involve_postback');
+      expect(raw.conversion_id).toBe('1');
+    });
+  });
 });

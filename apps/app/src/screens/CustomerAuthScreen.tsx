@@ -1,5 +1,31 @@
 import { Link, useLocalSearchParams, useRouter } from "expo-router";
-import { sendErrorCopy, toSendErrorKind, type SendErrorKind } from "@mobile/auth/authSendErrorKind";
+import {
+  FIREBASE_NOT_CONFIGURED_CODE,
+  isOtpCodeExpiredError,
+  isOtpInvalidCodeError,
+  sendErrorCopy,
+  toExpectedPhoneAuthOutcome,
+  toSendErrorKind,
+  type PhoneAuthOperationStep,
+  type SendErrorKind,
+} from "@mobile/auth/authSendErrorKind";
+import { emailAuthErrorCopy, type EmailAuthErrorKind } from "@mobile/auth/emailAuthErrorKind";
+import { completeFirebaseSocialRedirect } from "@mobile/auth/firebaseSocialAuth";
+import {
+  clearNativeReturnAutoStarted,
+  markNativeReturnAutoStarted,
+  readNativeReturnAutoStarted,
+} from "@mobile/auth/nativeReturnOAuthGuard";
+import {
+  clearPendingFirebaseSocialRedirect,
+  findPendingFirebaseSocialRedirect,
+  readPendingFirebaseSocialRedirect,
+} from "@mobile/auth/pendingFirebaseSocialRedirect";
+import {
+  trackCompleteRegistration,
+  trackLoginFailed,
+  trackSignupStarted,
+} from "@mobile/analytics/events";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Check, ChevronDown as ChevronDownIcon } from "@mobile/theme/icons";
 import { useContext, useEffect, useMemo, useRef, useState } from "react";
@@ -26,19 +52,62 @@ import { CustomerDesktopHeader } from "@mobile/components/CustomerDesktopHeader"
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { ToastContext } from "@mobile/hooks/useToast";
-import { authSendErrorMessages } from "@mobile/i18n/toastMessages";
+import {
+  authEmailNoticeMessages,
+  authSendErrorMessages,
+  toastErrorMessages,
+} from "@mobile/i18n/toastMessages";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { haptics } from "@mobile/lib/haptics";
-import { markIntroModalPending } from "@mobile/features/introModal/introModalSession";
-import { toPhoneE164 } from "@mobile/auth/phoneE164";
-import { useFirebasePhoneRecaptcha } from "@mobile/auth/useFirebasePhoneRecaptcha";
-import { buildDemoMobileSession, persistMobileSession, type MobileSession } from "@mobile/auth/session";
-import { sanitizeCallbackPath } from "@mobile/auth/routeGuard";
-import { resolveAuthSocialProviders } from "@mobile/api/backendIntegrationScope";
-import { getMobileEnv } from "@mobile/config/env";
-import type { ConfirmationResult } from "firebase/auth";
+import { toValidPhoneE164 } from "@mobile/auth/phoneE164";
 import {
-  getDesktopFooterHorizontalPadding,
+  canAttemptPhoneOtpSend,
+  nextOtpSendCooldownSeconds,
+} from "@mobile/auth/otpSendCooldown";
+import {
+  consumePendingAgeAttestation,
+  consumePendingPrivacyAcceptance,
+  peekPendingAgeAttestation,
+  peekPendingPrivacyAcceptance,
+  setPendingAgeAttestation,
+  setPendingPrivacyAcceptance,
+} from "@mobile/auth/pendingAgeAttestation";
+import {
+  AUTH_SOCIAL_TOAST_DURATION_MS,
+  consumePendingLineAuthError,
+  peekPendingLineAuthError,
+  type PendingLineAuthError,
+} from "@mobile/auth/pendingLineAuthError";
+import {
+  exchangeTelegramAuth,
+  getTelegramBotId,
+  isTelegramLoginConfigured,
+  requestTelegramLogin,
+} from "@mobile/auth/telegramLogin";
+import { useFirebasePhoneRecaptcha } from "@mobile/auth/useFirebasePhoneRecaptcha";
+import {
+  beginMobileAuthIntent,
+  buildDemoMobileSession,
+  captureMobileAuthIntent,
+  isMobileAuthIntentCurrent,
+  persistMobileSession,
+  runMobileAuthTransition,
+  type MobileSession,
+} from "@mobile/auth/session";
+import { sanitizeCallbackPath } from "@mobile/auth/routeGuard";
+import {
+  isBrowserSocialProviderId,
+} from "@mobile/auth/nativeSocialBrowserHandoff";
+import { resolveAuthSocialProviders } from "@mobile/api/backendIntegrationScope";
+import {
+  isMiniPayRuntime,
+  signInWithMiniPaySiwe,
+} from "@mobile/auth/minipaySiwe";
+import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { resolveDefaultPostLoginPath } from "@mobile/account/myCashbackSurfaces";
+import { getMobileEnv } from "@mobile/config/env";
+import type { PhoneOtpConfirmation } from "@mobile/auth/firebasePhoneAuth";
+import {
   getDesktopShellHorizontalPadding,
   getDeviceClass,
   getTabletContentFrame,
@@ -47,10 +116,17 @@ import {
   webAuthPage,
 } from "@mobile/design/webDesignParity";
 import { motion } from "@mobile/theme/motion";
+
+// Custom-scheme callbacks cannot authenticate the initiating app. Keep the
+// browser-to-native handoff dark until GoGoCash has verified Universal/App
+// Links or device-attested initiation; native providers use their SDK paths.
+const NATIVE_BROWSER_AUTH_HANDOFF_ENABLED = false;
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, typography } from "@mobile/theme/tokens";
+import { useRuntimeLegalDocument } from "@mobile/legal/useRuntimeLegalDocument";
+import { getRegistrationTermsEvidence } from "@mobile/legal/registrationTermsEvidence";
 
 // Premium polish for the consent checkbox checked state (web-only transform smoothing).
 const webConsentCheckboxMotionStyle = {
@@ -62,6 +138,10 @@ const webConsentCheckboxMotionStyle = {
 // Static elevation when checked — not CSS-transitioned (compositor-safe).
 const webConsentCheckboxGlowStyle = {
   boxShadow: "0 4px 12px rgba(0, 204, 153, 0.45)",
+} as unknown as ViewStyle;
+
+const webConsentCheckboxFocusStyle = {
+  boxShadow: "0 0 0 4px rgba(0, 204, 153, 0.28)",
 } as unknown as ViewStyle;
 
 // Premium OTP cell motion (web-only transform smoothing; native shows states instantly).
@@ -89,9 +169,49 @@ const webCountryMenuShadowStyle = {
   boxShadow: "0 16px 40px rgba(16, 24, 40, 0.18)",
 } as unknown as ViewStyle;
 
-type AuthPhase = "phone" | "otp";
+type AuthPhase = "phone" | "otp" | "email";
+type FirebaseExchangeFailureKind =
+  | "account-disabled"
+  | "identity-verification"
+  | "service-unavailable"
+  | "unknown";
+type OtpFailureKind =
+  | "code"
+  | "code-expired"
+  | "link-required"
+  | "system"
+  | FirebaseExchangeFailureKind;
 type SocialProvider = (typeof webAuthPage.socialProviders)[number];
 type AuthCountry = (typeof webAuthPage.countries)[number];
+type PhoneOtpAttemptSnapshot = {
+  countryCode: AuthCountry["code"];
+  maskedDestination: string;
+  phoneE164: string;
+};
+type PhoneOtpAttempt = PhoneOtpAttemptSnapshot & {
+  confirmation: PhoneOtpConfirmation | null;
+};
+
+function socialProviderLabel(providerId: string): string {
+  switch (providerId) {
+    case "google":
+      return "Google";
+    case "facebook":
+      return "Facebook";
+    case "apple":
+      return "Apple";
+    case "microsoft":
+      return "Microsoft";
+    case "x":
+      return "X";
+    case "line":
+      return "LINE";
+    case "telegram":
+      return "Telegram";
+    default:
+      return "this provider";
+  }
+}
 
 function formatOtpCountdown(totalSeconds: number) {
   const clampedSeconds = Math.max(0, totalSeconds);
@@ -101,13 +221,93 @@ function formatOtpCountdown(totalSeconds: number) {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
+function getOtpFailureCopy(failure: OtpFailureKind): string {
+  switch (failure) {
+    case "code":
+      return webAuthPage.otp.errorAria;
+    case "code-expired":
+      return webAuthPage.otp.expiredAria;
+    case "link-required":
+      return authSendErrorMessages.unlinkedPhone;
+    case "account-disabled":
+      return "This account is disabled. Contact support.";
+    case "identity-verification":
+      return "We couldn't verify this sign-in. Please sign in again.";
+    case "service-unavailable":
+      return "Sign-in is temporarily unavailable. Please try again.";
+    case "unknown":
+      return "We couldn't finish signing you in. Please try again.";
+    default:
+      return toastErrorMessages.signInFailed;
+  }
+}
+
+function createPhoneOtpAttemptSnapshot(
+  country: AuthCountry,
+  phoneDigits: string,
+  phoneE164: string,
+): PhoneOtpAttemptSnapshot {
+  const maskedDestination = phoneDigits.length <= 4
+    ? `${country.dialCode} ${phoneDigits}`
+    : `${country.dialCode} ${"*".repeat(
+        Math.max(2, phoneDigits.length - 4)
+      )}${phoneDigits.slice(-4)}`;
+
+  return {
+    countryCode: country.code,
+    maskedDestination: phoneDigits ? maskedDestination : country.dialCode,
+    phoneE164,
+  };
+}
+
 export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const styles = useThemedStyles(createAuthScreenStyles);
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
-  const { callbackUrl: callbackUrlParam } = useLocalSearchParams<{ callbackUrl?: string | string[] }>();
-  const postLoginPath = useMemo(() => resolvePostLoginPath(callbackUrlParam), [callbackUrlParam]);
+  const termsDocument = useRuntimeLegalDocument("terms-of-service").document;
+  const registrationTermsEvidence = getRegistrationTermsEvidence(termsDocument);
+  const signupStartedAtRef = useRef<number | null>(null);
+  const signupStartedKeyRef = useRef<string | null>(null);
+  const loginAttemptRef = useRef(0);
+  const {
+    callbackUrl: callbackUrlParam,
+    codeChallenge: codeChallengeParam,
+    nativeReturn: nativeReturnParam,
+    nativeState: nativeStateParam,
+    provider: providerParam,
+  } = useLocalSearchParams<{
+    callbackUrl?: string | string[];
+    codeChallenge?: string | string[];
+    nativeReturn?: string | string[];
+    nativeState?: string | string[];
+    provider?: string | string[];
+  }>();
+  const postLoginPathForSession = (session: MobileSession) =>
+    resolvePostLoginPath(callbackUrlParam, session.is_new_user === true);
+  const nativeState = useMemo(
+    () => normalizeSearchParam(nativeStateParam),
+    [nativeStateParam],
+  );
+  const nativeCodeChallenge = useMemo(
+    () => normalizeSearchParam(codeChallengeParam),
+    [codeChallengeParam],
+  );
+  const nativeReturnRequested = useMemo(
+    () =>
+      NATIVE_BROWSER_AUTH_HANDOFF_ENABLED &&
+      normalizeSearchParam(nativeReturnParam) === "1" &&
+      /^[0-9a-f]{32}$/i.test(nativeState) &&
+      /^[A-Za-z0-9_-]{43}$/.test(nativeCodeChallenge),
+    [nativeCodeChallenge, nativeReturnParam, nativeState],
+  );
+  const requestedSocialProviderId = useMemo(
+    () => normalizeSearchParam(providerParam),
+    [providerParam],
+  );
+  const nativeReturnAutoStartedRef = useRef(false);
+  // #990 — resume Firebase `signInWithRedirect` once on /login mount.
+  const firebaseRedirectResumeRef = useRef(false);
   const toastCtx = useContext(ToastContext);
   const { width } = useWindowDimensions();
   // A1 — when reduce-motion is on, the screen-local Animated timelines (consent
@@ -115,24 +315,115 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   // of easing. MotionPressable already handles its own press-feedback reduction.
   const reducedMotion = useReducedMotion();
   const [authPhase, setAuthPhase] = useState<AuthPhase>("phone");
-  const [otpError, setOtpError] = useState(false);
+  const [otpFailure, setOtpFailure] = useState<OtpFailureKind | null>(null);
   const [sendError, setSendError] = useState<SendErrorKind | null>(null);
+  const [sendCooldownSeconds, setSendCooldownSeconds] = useState(0);
+  const [otpSendBusy, setOtpSendBusy] = useState(false);
+  const [otpSubmitBusy, setOtpSubmitBusy] = useState(false);
+  const [emailInput, setEmailInput] = useState("");
+  const [passwordInput, setPasswordInput] = useState("");
+  const [emailMode, setEmailMode] = useState<"signin" | "signup">("signin");
+  const [emailError, setEmailError] = useState<EmailAuthErrorKind | null>(null);
+  const [emailBusy, setEmailBusy] = useState(false);
   const [otpInput, setOtpInput] = useState("");
   const [resendSecondsRemaining, setResendSecondsRemaining] =
     useState(otpResendDurationSeconds);
   const [phoneLocal, setPhoneLocal] = useState("");
   const [phoneFocused, setPhoneFocused] = useState(false);
-  const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [legalConsentFocused, setLegalConsentFocused] = useState(false);
+  const [privacyAccepted, setPrivacyAccepted] = useState(() =>
+    mode === "register" || mode === "login"
+      ? peekPendingPrivacyAcceptance()
+      : false,
+  );
+  const [ageAttested, setAgeAttested] = useState(() =>
+    mode === "register" || mode === "login"
+      ? peekPendingAgeAttestation()
+      : false,
+  );
+  // Sticky LINE/social failure from /auth/line-callback (#1053) — outlasts toast.
+  const [providerError, setProviderError] = useState<PendingLineAuthError | null>(
+    () => (mode === "login" ? peekPendingLineAuthError() : null),
+  );
+
+  // Hydrate attestation after OAuth full-page return (Firebase redirect / LINE).
+  useEffect(() => {
+    if (
+      (mode === "register" || mode === "login") &&
+      peekPendingAgeAttestation()
+    ) {
+      setAgeAttested(true);
+    }
+    if (
+      (mode === "register" || mode === "login") &&
+      peekPendingPrivacyAcceptance()
+    ) {
+      setPrivacyAccepted(true);
+    }
+  }, [mode]);
+
+  // Consume parked LINE callback failure once login has painted the banner.
+  useEffect(() => {
+    if (mode !== "login") {
+      return;
+    }
+    const parked = consumePendingLineAuthError();
+    if (parked) {
+      setProviderError(parked);
+    }
+  }, [mode]);
   const [selectedCountry, setSelectedCountry] = useState<AuthCountry>(webAuthPage.countries[0]);
   const [countryMenuOpen, setCountryMenuOpen] = useState(false);
   const [socialBusyProviderId, setSocialBusyProviderId] = useState<string | null>(null);
   const countryWrapRef = useRef<View>(null);
-  // Live (backend-mode) phone auth: the Firebase ConfirmationResult is a live,
+  // Live (backend-mode) phone auth: the SDK confirmation handle is a live,
   // non-serializable object — held in a ref between OTP send and confirm.
   const liveAuth = getMobileEnv().accountDataSource === "backend";
   const { sendPhoneOtpWithRecaptcha, recaptchaModal } = useFirebasePhoneRecaptcha();
-  const confirmationRef = useRef<ConfirmationResult | null>(null);
+  const [activePhoneOtpSnapshot, setActivePhoneOtpSnapshot] =
+    useState<PhoneOtpAttemptSnapshot | null>(null);
+  const activePhoneOtpAttemptRef = useRef<PhoneOtpAttempt | null>(null);
+  const authOperationInFlightRef = useRef(false);
+  const otpSendInFlightRef = useRef(false);
+
+  const otpSubmitInFlightRef = useRef(false);
+  // Once Firebase accepts the OTP, downstream retries must resume at the
+  // exchange/persist step instead of consuming another SMS + reCAPTCHA check.
+  // These credentials stay in memory only and are cleared for every fresh SMS.
+  const verifiedIdTokenRef = useRef<string | null>(null);
+  const pendingSessionRef = useRef<MobileSession | null>(null);
+
+  const emitSignupStarted = (authProvider: string, source: string) => {
+    const key = `${authProvider}:${source}`;
+    if (signupStartedKeyRef.current === key) {
+      return;
+    }
+    signupStartedKeyRef.current = key;
+    if (signupStartedAtRef.current === null) {
+      signupStartedAtRef.current = Date.now();
+    }
+    trackSignupStarted(null, { authProvider, source });
+  };
+
+  const emitLoginFailed = (authProvider: string, failureReason: string) => {
+    loginAttemptRef.current += 1;
+    trackLoginFailed(null, {
+      authProvider,
+      failureReason,
+      attemptNumber: loginAttemptRef.current,
+    });
+  };
+
+  // Register route entry — phone is the default start provider.
+  useEffect(() => {
+    if (mode === "register") {
+      emitSignupStarted("phone", "register");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per register mount
+  }, [mode]);
+
   const consentCheckProgress = useMemo(() => new Animated.Value(0), []);
+  const ageCheckProgress = useMemo(() => new Animated.Value(0), []);
   useEffect(() => {
     Animated.timing(consentCheckProgress, {
       duration: reducedMotion
@@ -145,10 +436,28 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       useNativeDriver: motion.useNativeDriver,
     }).start();
   }, [consentCheckProgress, privacyAccepted, reducedMotion]);
+  useEffect(() => {
+    Animated.timing(ageCheckProgress, {
+      duration: reducedMotion
+        ? 0
+        : ageAttested
+          ? motion.duration.base
+          : motion.duration.fast,
+      easing: ageAttested ? motion.easing.spring : motion.easing.in,
+      toValue: ageAttested ? 1 : 0,
+      useNativeDriver: motion.useNativeDriver,
+    }).start();
+  }, [ageAttested, ageCheckProgress, reducedMotion]);
   const consentCheckmarkMotion = {
     opacity: consentCheckProgress,
     transform: [
       { scale: consentCheckProgress.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) },
+    ],
+  };
+  const ageCheckmarkMotion = {
+    opacity: ageCheckProgress,
+    transform: [
+      { scale: ageCheckProgress.interpolate({ inputRange: [0, 1], outputRange: [0.4, 1] }) },
     ],
   };
   // Premium country dropdown: one progress value rotates the caret AND fades/slides/settles the
@@ -219,76 +528,219 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   // that falls back to the webDesignParity English when no catalog key matches the string.
   const tc = useCopy();
   const env = useMemo(() => getMobileEnv(), []);
+  const minipayRuntime = Platform.OS === "web" && isMiniPayRuntime();
   const authSocialProviders = useMemo(
-    () => resolveAuthSocialProviders(webAuthPage.socialProviders, env.accountDataSource),
-    [env.accountDataSource],
+    () =>
+      resolveAuthSocialProviders(webAuthPage.socialProviders, env.accountDataSource, {
+        minipayRuntime,
+      }),
+    [env.accountDataSource, minipayRuntime],
   );
   const title = tc(webAuthPage.titleByMode[mode]);
   const phoneDigits = phoneLocal.replace(/\D/g, "");
-  const canSubmitPhone = privacyAccepted && phoneDigits.length >= 9;
-  const dividerText = webAuthPage.socialDividerByMode[mode];
-  const primarySocialProviders = authSocialProviders.slice(0, 4);
-  const secondarySocialProviders = authSocialProviders.slice(4);
+  const phoneE164 = toValidPhoneE164(selectedCountry.code, phoneDigits);
+  const showLocalPhoneValidationError =
+    phoneDigits.length > 0 && !phoneFocused && phoneE164 === null;
+  const phoneOtpOperationBusy = otpSendBusy || otpSubmitBusy;
+  const authOperationBusy =
+    phoneOtpOperationBusy || emailBusy || socialBusyProviderId !== null;
+  // Terms §3.1 — Thai majority attestation for new accounts.
+  // /login is the create-account surface (register CTA disabled for launch):
+  // phone + social (Google/Facebook/LINE/Telegram) all mint accounts here.
+  // Linking a second method later is Profile-side — do not block signup.
+  // Email password sign-in keeps the existing-user path (age only for signup).
+  const isCreateAccountSurface = mode === "login" || mode === "register";
+  const requiresAgeAttestation =
+    mode === "register" ||
+    emailMode === "signup" ||
+    (mode === "login" && authPhase === "phone");
+  const ageGateSatisfied = !requiresAgeAttestation || ageAttested;
+  const canSubmitPhone =
+    !authOperationBusy &&
+    canAttemptPhoneOtpSend({
+      ageAttested,
+      cooldownSecondsRemaining: sendCooldownSeconds,
+      phoneIsValid: Boolean(phoneE164),
+      privacyAccepted,
+    });
+  const canResendOtp =
+    resendSecondsRemaining <= 0 &&
+    sendCooldownSeconds <= 0 &&
+    !authOperationBusy;
+  const canSubmitOtp = !authOperationBusy;
+  const dividerText = usesMobileFormLayout
+    ? webAuthPage.mobileSocialDividerByMode[mode]
+    : webAuthPage.socialDividerByMode[mode];
   const resendCountdownLabel = formatOtpCountdown(resendSecondsRemaining);
-  const maskedPhone = useMemo(() => {
-    if (!phoneDigits) {
-      return selectedCountry.dialCode;
-    }
+  const sendCooldownLabel = formatOtpCountdown(sendCooldownSeconds);
+  const maskedPhone = activePhoneOtpSnapshot?.maskedDestination ?? selectedCountry.dialCode;
 
-    if (phoneDigits.length <= 4) {
-      return `${selectedCountry.dialCode} ${phoneDigits}`;
-    }
+  const isAuthOperationInFlight = () => authOperationInFlightRef.current;
 
-    return `${selectedCountry.dialCode} ${"*".repeat(
-      Math.max(2, phoneDigits.length - 4)
-    )}${phoneDigits.slice(-4)}`;
-  }, [phoneDigits, selectedCountry.dialCode]);
+  const installPhoneOtpAttempt = (attempt: PhoneOtpAttempt) => {
+    activePhoneOtpAttemptRef.current = attempt;
+    setActivePhoneOtpSnapshot({
+      countryCode: attempt.countryCode,
+      maskedDestination: attempt.maskedDestination,
+      phoneE164: attempt.phoneE164,
+    });
+  };
+
+  const clearPhoneOtpAttempt = () => {
+    activePhoneOtpAttemptRef.current = null;
+    setActivePhoneOtpSnapshot(null);
+  };
 
   const handlePhoneChange = (nextValue: string) => {
+    if (isAuthOperationInFlight()) {
+      return;
+    }
     setSendError(null);
-    setPhoneLocal(nextValue.replace(/\D/g, "").slice(0, 10));
+    setPhoneLocal(nextValue.replace(/\D/g, "").slice(0, 15));
+  };
+
+  const handleCountryMenuToggle = () => {
+    if (isAuthOperationInFlight()) {
+      return;
+    }
+    setCountryMenuOpen((open) => !open);
+  };
+
+  const handleCountrySelect = (country: AuthCountry) => {
+    if (isAuthOperationInFlight()) {
+      return;
+    }
+    setSelectedCountry(country);
+    setCountryMenuOpen(false);
+  };
+
+  const handleOpenEmailAuth = () => {
+    if (isAuthOperationInFlight()) {
+      return;
+    }
+    setEmailError(null);
+    setAuthPhase("email");
+    if (mode === "register" || emailMode === "signup") {
+      emitSignupStarted("email", "email_phase");
+    }
+  };
+
+  const handleOpenPhoneAuth = () => {
+    if (isAuthOperationInFlight()) {
+      return;
+    }
+    setEmailError(null);
+    setAuthPhase("phone");
+  };
+
+  const handleEmailChange = (value: string) => {
+    if (isAuthOperationInFlight()) {
+      return;
+    }
+    setEmailInput(value);
+  };
+
+  const handlePasswordChange = (value: string) => {
+    if (isAuthOperationInFlight()) {
+      return;
+    }
+    setPasswordInput(value);
+  };
+
+  const handleEmailModeToggle = () => {
+    if (isAuthOperationInFlight()) {
+      return;
+    }
+    setEmailMode((current) => {
+      const next = current === "signin" ? "signup" : "signin";
+      if (next === "signup") {
+        emitSignupStarted("email", "email_toggle");
+      }
+      return next;
+    });
+    setEmailError(null);
+  };
+
+  const clearVerifiedPhoneAttempt = () => {
+    verifiedIdTokenRef.current = null;
+    pendingSessionRef.current = null;
   };
 
   const handlePhoneSubmit = () => {
-    if (!canSubmitPhone) {
+    if (!canSubmitPhone || isAuthOperationInFlight()) {
       return;
     }
+    if (!phoneE164) {
+      return;
+    }
+    const attemptSnapshot = createPhoneOtpAttemptSnapshot(
+      selectedCountry,
+      phoneDigits,
+      phoneE164,
+    );
 
     if (liveAuth) {
       // Real flow: request a Firebase SMS OTP first; only advance once it sent.
       // Dynamic import keeps the firebase package out of fixtures-mode bundles
       // and the render-test transform path.
+      authOperationInFlightRef.current = true;
+      otpSendInFlightRef.current = true;
+      setOtpSendBusy(true);
       setSendError(null);
       void (async () => {
+        const step: PhoneAuthOperationStep = "send";
         try {
-          confirmationRef.current = await sendPhoneOtpWithRecaptcha(
-            toPhoneE164(selectedCountry.dialCode, phoneDigits)
+          // Login and register both send OTP for unknown phones — /login is the
+          // create-account path (register CTA disabled for launch). Existing
+          // linked numbers still resolve to login via POST /auth/register.
+          const confirmation = await sendPhoneOtpWithRecaptcha(
+            attemptSnapshot.phoneE164
           );
+          installPhoneOtpAttempt({ ...attemptSnapshot, confirmation });
+          clearVerifiedPhoneAttempt();
           setAuthPhase("otp");
           setOtpInput("");
-          setOtpError(false);
+          setOtpFailure(null);
           setResendSecondsRemaining(otpResendDurationSeconds);
         } catch (error) {
           // Send failed (invalid number, rate limit, unsupported platform):
           // surface the error visibly and keep the user on the phone step.
           // Never include the phone number or provider internals in the notice.
-          setSendError(toSendErrorKind(error));
+          const kind = toSendErrorKind(error);
+          setSendError(kind);
+          emitLoginFailed("phone", kind);
+          setSendCooldownSeconds((current) => nextOtpSendCooldownSeconds(kind, current));
+          if (toExpectedPhoneAuthOutcome(error, step) === null) {
+            const { captureHandledException } =
+              await import("@mobile/observability/client");
+            captureHandledException(error, { feature: "phone-otp-login", step });
+          }
           haptics.error();
+        } finally {
+          authOperationInFlightRef.current = false;
+          otpSendInFlightRef.current = false;
+          setOtpSendBusy(false);
         }
       })();
       return;
     }
 
+    installPhoneOtpAttempt({ ...attemptSnapshot, confirmation: null });
     setAuthPhase("otp");
     setOtpInput("");
-    setOtpError(false);
+    setOtpFailure(null);
     setResendSecondsRemaining(otpResendDurationSeconds);
   };
 
   const handleChangePhone = () => {
+    if (isAuthOperationInFlight()) {
+      return;
+    }
+    clearPhoneOtpAttempt();
+    clearVerifiedPhoneAttempt();
     setAuthPhase("phone");
     setOtpInput("");
-    setOtpError(false);
+    setOtpFailure(null);
     setResendSecondsRemaining(otpResendDurationSeconds);
   };
 
@@ -304,7 +756,29 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     return () => clearTimeout(timeoutId);
   }, [authPhase, resendSecondsRemaining]);
 
+  useEffect(() => {
+    if (sendCooldownSeconds <= 0) {
+      return undefined;
+    }
+
+    const timeoutId = setTimeout(() => {
+      setSendCooldownSeconds((remaining) => Math.max(remaining - 1, 0));
+    }, 1000);
+
+    return () => clearTimeout(timeoutId);
+  }, [sendCooldownSeconds]);
+
+  const autoSubmitPhoneOtp = (code: string) => {
+    if (!liveAuth || code.length !== 6 || isAuthOperationInFlight()) {
+      return;
+    }
+    submitLivePhoneOtp(code);
+  };
+
   const handleOtpChange = (nextValue: string) => {
+    if (isAuthOperationInFlight()) {
+      return;
+    }
     const nextDigits = nextValue.replace(/\D/g, "").slice(0, 6);
     // In live auth only Firebase knows whether the code is right, so the
     // demo-stub instant check applies to fixtures mode alone.
@@ -319,83 +793,385 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     }
 
     setOtpInput(nextDigits);
-    setOtpError(isInvalidFullCode);
+    setOtpFailure(isInvalidFullCode ? "code" : null);
+    // SMS autofill pastes all 6 at once — submit without forcing another tap.
+    autoSubmitPhoneOtp(nextDigits);
+  };
+
+  const submitLivePhoneOtp = (code: string) => {
+    if (isAuthOperationInFlight()) {
+      return;
+    }
+    const hasVerifiedProgress =
+      verifiedIdTokenRef.current !== null || pendingSessionRef.current !== null;
+    if (!hasVerifiedProgress && code.length !== 6) {
+      setOtpFailure("code");
+      haptics.error();
+      return;
+    }
+    const attempt = activePhoneOtpAttemptRef.current;
+    if (!attempt) {
+      setOtpFailure("system");
+      haptics.error();
+      return;
+    }
+    // Issue #250: track which step fails so a backend/exchange failure is
+    // never presented as a wrong code (a correct OTP was once rejected as
+    // "incorrect" with no way to diagnose why). Once confirm succeeds, keep
+    // its ID token in-memory so a downstream retry never requires a new SMS.
+    let step: PhoneAuthOperationStep = pendingSessionRef.current
+      ? "persist"
+      : verifiedIdTokenRef.current
+        ? "exchange"
+        : "confirm";
+    authOperationInFlightRef.current = true;
+    otpSubmitInFlightRef.current = true;
+    setOtpSubmitBusy(true);
+    setOtpFailure(null);
+    const intentGeneration = beginMobileAuthIntent();
+    void (async () => {
+      try {
+        let session = pendingSessionRef.current;
+        if (!session) {
+          let idToken = verifiedIdTokenRef.current;
+          if (!idToken) {
+            const confirmation = attempt.confirmation;
+            if (!confirmation) {
+              throw new Error("Phone OTP confirmation is unavailable.");
+            }
+            const { confirmPhoneOtp } = await import("@mobile/auth/firebasePhoneAuth");
+            ({ idToken } = await confirmPhoneOtp(confirmation, code));
+            verifiedIdTokenRef.current = idToken;
+          }
+
+          step = "exchange";
+          const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
+          // Phone OTP always hits /auth/register: creates when unknown, logs
+          // in when the number is already linked. Login endpoint rejects new
+          // phones with PHONE_LINK_REQUIRED.
+          const phoneAgeAttested =
+            ageAttested || peekPendingAgeAttestation();
+          session = await exchangeFirebaseIdToken({
+            ...(phoneAgeAttested
+              ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
+              : {}),
+            apiUrl: getMobileEnv().apiUrl,
+            country: attempt.countryCode,
+            idToken,
+            intent: "register",
+          });
+          if (phoneAgeAttested) {
+            consumePendingAgeAttestation();
+          }
+          pendingSessionRef.current = session;
+        }
+
+        step = "persist";
+        await persistSessionForIntent(session, intentGeneration);
+        trackRegistrationIfNewUser(session);
+        clearVerifiedPhoneAttempt();
+        haptics.success();
+        router.replace(postLoginPathForSession(session) as never);
+      } catch (error) {
+        // No session is written, no navigation happens. Record the failing
+        // step (token/phone fields are redacted by the telemetry client) and
+        // only blame the entered code when Firebase actually rejected it.
+        // Invalid/missing/expired codes are expected user-correctable outcomes,
+        // not application exceptions; genuine confirm/exchange/persist
+        // failures must remain observable.
+        if (toExpectedPhoneAuthOutcome(error, step) === null) {
+          const { captureHandledException } =
+            await import("@mobile/observability/client");
+          captureHandledException(error, { feature: "phone-otp-login", step });
+        }
+        const { getFirebaseLoginExchangeErrorKind } =
+          await import("@mobile/auth/firebaseLogin");
+        let failure: OtpFailureKind = "system";
+        if (step === "confirm" && isOtpCodeExpiredError(error)) {
+          failure = "code-expired";
+        } else if (step === "confirm" && isOtpInvalidCodeError(error)) {
+          failure = "code";
+        } else if (step === "exchange") {
+          const exchangeFailure = getFirebaseLoginExchangeErrorKind(error);
+          if (exchangeFailure === "phone-link-required") {
+            failure = "link-required";
+          } else if (
+            exchangeFailure === "account-disabled" ||
+            exchangeFailure === "identity-verification" ||
+            exchangeFailure === "service-unavailable" ||
+            exchangeFailure === "unknown"
+          ) {
+            failure = exchangeFailure;
+          } else {
+            // age-attestation and any future kinds stay on the generic OTP path.
+            failure = "system";
+          }
+        }
+        setOtpFailure(failure);
+        emitLoginFailed("phone", failure);
+        haptics.error();
+      } finally {
+        authOperationInFlightRef.current = false;
+        otpSubmitInFlightRef.current = false;
+        setOtpSubmitBusy(false);
+      }
+    })();
   };
 
   const handleOtpSubmit = () => {
     if (liveAuth) {
-      if (otpInput.length !== 6) {
-        setOtpError(true);
-        haptics.error();
-        return;
-      }
-      void (async () => {
-        try {
-          const confirmation = confirmationRef.current;
-          if (!confirmation) {
-            // No in-flight confirmation (e.g. page reloaded on the OTP step) —
-            // the code cannot be verified; surface the error state.
-            setOtpError(true);
-            haptics.error();
-            return;
-          }
-          const { confirmPhoneOtp } = await import("@mobile/auth/firebasePhoneAuth");
-          const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
-          const { idToken } = await confirmPhoneOtp(confirmation, otpInput);
-          const session = await exchangeFirebaseIdToken({
-            apiUrl: getMobileEnv().apiUrl,
-            country: selectedCountry.code,
-            idToken,
-          });
-          haptics.success();
-          markIntroModalPending();
-          await persistMobileSession(session);
-          router.replace(postLoginPath as never);
-        } catch {
-          // Wrong/expired code or a failed backend exchange: no session is
-          // written, no navigation happens — surface the error on the OTP step.
-          setOtpError(true);
-          haptics.error();
-        }
-      })();
+      submitLivePhoneOtp(otpInput);
       return;
     }
 
     const isValid = otpInput.length === 6 && otpInput === "123456";
-    setOtpError(!isValid);
+    setOtpFailure(isValid ? null : "code");
     if (isValid) {
-      // Success haptic on a verified sign-in, then mirror the web post-login flow:
-      // queue the first-visit intro modal (shown when home mounts), persist the session
-      // so the auth guard flips to signed-in, then land on the MyCashback linking step.
+      // Success haptic on a verified sign-in, then persist the session so the
+      // auth guard flips to signed-in. Demo sessions are returning users
+      // (is_new_user: false) so they land on home, not the link/payment funnel.
       haptics.success();
-      markIntroModalPending();
-      void (async () => {
+      void runMobileAuthTransition(async (transitionLease) => {
         try {
-          await persistMobileSession(
-            buildDemoMobileSession({ mobile: `${selectedCountry.dialCode}${phoneDigits}` })
-          );
-          router.replace(postLoginPath as never);
+          const session = buildDemoMobileSession({
+            mobile: `${selectedCountry.dialCode}${phoneDigits}`,
+          });
+          await persistMobileSession(session, transitionLease);
+          router.replace(postLoginPathForSession(session) as never);
         } catch {
           // A failed session write must not silently land the user on a "signed-in"
           // destination — surface the error and keep them on the OTP step.
-          setOtpError(true);
+          setOtpFailure("system");
           haptics.error();
         }
-      })();
+      });
     } else {
       haptics.error();
     }
   };
 
-  const completeSocialSession = async (session: MobileSession) => {
+  const handleOtpResend = () => {
+    if (!canResendOtp || isAuthOperationInFlight()) {
+      return;
+    }
+
+    if (liveAuth) {
+      const currentAttempt = activePhoneOtpAttemptRef.current;
+      if (!currentAttempt) {
+        setOtpFailure("system");
+        haptics.error();
+        return;
+      }
+      authOperationInFlightRef.current = true;
+      otpSendInFlightRef.current = true;
+      setOtpSendBusy(true);
+      setSendError(null);
+      void (async () => {
+        try {
+          const confirmation = await sendPhoneOtpWithRecaptcha(
+            currentAttempt.phoneE164
+          );
+          // A fresh SMS creates a new Firebase verification attempt. Only now,
+          // after the send succeeds, discard any token/session from the prior
+          // attempt; a failed resend can still recover downstream without SMS.
+          installPhoneOtpAttempt({ ...currentAttempt, confirmation });
+          clearVerifiedPhoneAttempt();
+          setOtpInput("");
+          setOtpFailure(null);
+          setSendError(null);
+          setResendSecondsRemaining(otpResendDurationSeconds);
+        } catch (error) {
+          const step: PhoneAuthOperationStep = "send";
+          const kind = toSendErrorKind(error);
+          setSendError(kind);
+          emitLoginFailed("phone", kind);
+          setSendCooldownSeconds((current) =>
+            nextOtpSendCooldownSeconds(kind, current),
+          );
+          if (toExpectedPhoneAuthOutcome(error, step) === null) {
+            const { captureHandledException } =
+              await import("@mobile/observability/client");
+            captureHandledException(error, {
+              feature: "phone-otp-login",
+              step,
+            });
+          }
+          haptics.error();
+        } finally {
+          authOperationInFlightRef.current = false;
+          otpSendInFlightRef.current = false;
+          setOtpSendBusy(false);
+        }
+      })();
+      return;
+    }
+
+    setOtpInput("");
+    setOtpFailure(null);
+    setResendSecondsRemaining(otpResendDurationSeconds);
+  };
+
+  // Fire complete_registration only when the backend says this session created a
+  // new account (is_new_user), so ordinary sign-ins never inflate the registration
+  // conversion. Provider/flow only — never email/phone/name. Fires at the auth
+  // moment (fresh response), not from persisted state, so a cold start can't re-fire.
+  // Do NOT emit client user_login — EVENT_METADATA.user_login.source === "server".
+  const trackRegistrationIfNewUser = (session: MobileSession) => {
+    if (session.is_new_user !== true) {
+      return;
+    }
+    const startedAt = signupStartedAtRef.current;
+    trackCompleteRegistration(null, {
+      authProvider:
+        typeof session.provider === "string" ? session.provider : "unknown",
+      source:
+        typeof session.auth_flow === "string" ? session.auth_flow : undefined,
+      timeToSignupS:
+        startedAt === null
+          ? undefined
+          : Math.max(0, Math.round((Date.now() - startedAt) / 1000)),
+    });
+  };
+
+  const persistSessionForIntent = async (
+    session: MobileSession,
+    intentGeneration: number,
+  ) => {
+    await runMobileAuthTransition(async (transitionLease) => {
+      if (!isMobileAuthIntentCurrent(intentGeneration)) {
+        throw new Error("A newer authentication action superseded this attempt.");
+      }
+      await persistMobileSession(session, transitionLease);
+    });
+  };
+
+  const completeSocialSession = async (
+    session: MobileSession,
+    intentGeneration: number,
+  ) => {
+    await persistSessionForIntent(session, intentGeneration);
     haptics.success();
-    markIntroModalPending();
-    await persistMobileSession(session);
-    router.replace(postLoginPath as never);
+    consumePendingPrivacyAcceptance();
+    trackRegistrationIfNewUser(session);
+    router.replace(postLoginPathForSession(session) as never);
+  };
+
+  const canSubmitEmail =
+    emailInput.trim().length > 0 &&
+    passwordInput.length > 0 &&
+    privacyAccepted &&
+    ageGateSatisfied &&
+    !authOperationBusy;
+
+  const handleEmailSubmit = () => {
+    if (!canSubmitEmail || isAuthOperationInFlight()) {
+      return;
+    }
+    if (!liveAuth) {
+      toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
+      return;
+    }
+    authOperationInFlightRef.current = true;
+    setEmailBusy(true);
+    setEmailError(null);
+    const intentGeneration = beginMobileAuthIntent();
+    void (async () => {
+      try {
+        // Dynamic import mirrors the phone/social flows: the firebase package
+        // stays out of fixtures-mode bundles and the render-test transform path.
+        const { registerWithEmail, signInWithEmail } = await import(
+          "@mobile/auth/emailPasswordAuth"
+        );
+        const { idToken } =
+          emailMode === "signup"
+            ? await registerWithEmail(emailInput.trim(), passwordInput)
+            : await signInWithEmail(emailInput.trim(), passwordInput);
+        const emailRegisterIntent = emailMode === "signup";
+        const emailAgeAttested =
+          emailRegisterIntent &&
+          (ageAttested || peekPendingAgeAttestation());
+        const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
+        const session = await exchangeFirebaseIdToken({
+          ...(emailAgeAttested
+            ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
+            : {}),
+          apiUrl: env.apiUrl,
+          country: selectedCountry.code,
+          idToken,
+          intent: emailRegisterIntent ? "register" : "login",
+        });
+        if (emailRegisterIntent) {
+          consumePendingAgeAttestation();
+        }
+        await completeSocialSession(session, intentGeneration);
+      } catch (error) {
+        // Never include the email or provider internals in the notice.
+        const { toEmailAuthErrorKind } = await import("@mobile/auth/emailAuthErrorKind");
+        const kind = toEmailAuthErrorKind(error);
+        setEmailError(kind);
+        emitLoginFailed("email", kind);
+        haptics.error();
+      } finally {
+        authOperationInFlightRef.current = false;
+        setEmailBusy(false);
+      }
+    })();
+  };
+
+  // Recovery escape hatch for migrated users with no Firebase password
+  // credential (and anyone who forgot theirs): fire a Firebase reset email.
+  const handleForgotPassword = () => {
+    if (isAuthOperationInFlight()) {
+      return;
+    }
+    const email = emailInput.trim();
+    if (!email) {
+      toastCtx?.show(tc(authEmailNoticeMessages.missingEmail));
+      return;
+    }
+    if (!liveAuth) {
+      toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
+      return;
+    }
+    authOperationInFlightRef.current = true;
+    setEmailBusy(true);
+    setEmailError(null);
+    void (async () => {
+      try {
+        const { sendEmailPasswordReset } = await import(
+          "@mobile/auth/emailPasswordAuth"
+        );
+        await sendEmailPasswordReset(email);
+        toastCtx?.show(tc(authEmailNoticeMessages.resetEmailSent));
+        haptics.success();
+      } catch (error) {
+        const { toEmailAuthErrorKind } = await import(
+          "@mobile/auth/emailAuthErrorKind"
+        );
+        const kind = toEmailAuthErrorKind(error);
+        // A malformed address or a rate-limit is worth correcting inline;
+        // anything else (crucially unknown-email) collapses to the neutral
+        // notice so a reset request can never confirm which emails exist.
+        if (kind === "invalid-email" || kind === "rate-limit") {
+          setEmailError(kind);
+          haptics.error();
+        } else {
+          toastCtx?.show(tc(authEmailNoticeMessages.resetEmailSent));
+          haptics.success();
+        }
+      } finally {
+        authOperationInFlightRef.current = false;
+        setEmailBusy(false);
+      }
+    })();
   };
 
   const handleSocialSignIn = (provider: SocialProvider) => {
-    if (socialBusyProviderId) {
+    if (socialBusyProviderId || isAuthOperationInFlight()) {
+      return;
+    }
+
+    if (isCreateAccountSurface && (!ageAttested || !privacyAccepted)) {
       return;
     }
 
@@ -404,44 +1180,648 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       return;
     }
 
-    if (Platform.OS !== "web") {
+    if (provider.id === "line") {
+      if (Platform.OS !== "web") {
+        toastCtx?.show(tc(authSendErrorMessages.webOnly));
+        return;
+      }
+      authOperationInFlightRef.current = true;
+      setSocialBusyProviderId(provider.id);
+      setProviderError(null);
+      const intentGeneration = beginMobileAuthIntent();
+      void (async () => {
+        try {
+          const {
+            exchangeLineAuth,
+            isLineLoginConfigured,
+            requestLineLogin,
+          } = await import("@mobile/auth/lineLogin");
+          if (!isLineLoginConfigured()) {
+            toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
+            return;
+          }
+          const { LINE_DEVELOPING_CHANNEL_WARNING, shouldWarnLineDevelopingChannel } =
+            await import("@mobile/auth/lineChannelStatus");
+          if (
+            shouldWarnLineDevelopingChannel({
+              appEnv: env.appEnv,
+              apiUrl: env.apiUrl,
+              frontendUrl: env.frontendUrl,
+            })
+          ) {
+            // LINE's Developing-channel 400 is shown on access.line.me before
+            // our callback — warn Testers/non-testers before the redirect.
+            toastCtx?.show(tc(LINE_DEVELOPING_CHANNEL_WARNING));
+          }
+          if (isCreateAccountSurface && ageAttested) {
+            setPendingAgeAttestation(true);
+            setPendingPrivacyAcceptance(privacyAccepted);
+          }
+          const lineAgeAttested =
+            ageAttested || peekPendingAgeAttestation();
+          const { accessToken, profile } = await requestLineLogin();
+          const session = await exchangeLineAuth({
+            accessToken,
+            ...(lineAgeAttested
+              ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
+              : {}),
+            apiUrl: env.apiUrl,
+            country: selectedCountry.code,
+            profile,
+          });
+          if (lineAgeAttested) {
+            consumePendingAgeAttestation();
+          }
+          await completeSocialSession(session, intentGeneration);
+        } catch (error) {
+          if (
+            error instanceof Error &&
+            error.name === "LineLoginNotConfiguredError"
+          ) {
+            toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
+            return;
+          }
+          const code = (error as { code?: string })?.code;
+          if (
+            code === "auth/popup-closed-by-user" ||
+            code === "auth/cancelled-popup-request"
+          ) {
+            return;
+          }
+          const { getLineAuthUserMessage } =
+            await import("@mobile/auth/lineLogin");
+          const body =
+            getLineAuthUserMessage(error) ??
+            sendErrorCopy[toSendErrorKind(error)];
+          const kind =
+            typeof error === "object" &&
+            error !== null &&
+            "kind" in error &&
+            typeof (error as { kind?: unknown }).kind === "string"
+              ? (error as { kind: string }).kind
+              : "error";
+          setProviderError({
+            body,
+            kind,
+            title: "Could not sign in with LINE",
+          });
+          toastCtx?.show(tc(body), {
+            durationMs: AUTH_SOCIAL_TOAST_DURATION_MS,
+          });
+          emitLoginFailed("line", toSendErrorKind(error));
+          haptics.error();
+        } finally {
+          authOperationInFlightRef.current = false;
+          setSocialBusyProviderId(null);
+        }
+      })();
+      return;
+    }
+
+    if (provider.id === "telegram") {
+      // Telegram browser login is web-only (no native SDK path); mirror the LINE flow.
+      if (Platform.OS !== "web") {
+        toastCtx?.show(tc(authSendErrorMessages.webOnly));
+        return;
+      }
+      authOperationInFlightRef.current = true;
+      setSocialBusyProviderId(provider.id);
+      const intentGeneration = beginMobileAuthIntent();
+      void (async () => {
+        try {
+          if (!isTelegramLoginConfigured()) {
+            // No public Telegram bot id (or known GoGoCash bot mapping) is available.
+            toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
+            return;
+          }
+          if (isCreateAccountSurface && ageAttested) {
+            setPendingAgeAttestation(true);
+            setPendingPrivacyAcceptance(privacyAccepted);
+          }
+          const telegramAgeAttested =
+            ageAttested || peekPendingAgeAttestation();
+          const payload = await requestTelegramLogin(getTelegramBotId());
+          const session = await exchangeTelegramAuth({
+            ...(telegramAgeAttested
+              ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
+              : {}),
+            apiUrl: env.apiUrl,
+            payload,
+          });
+          if (telegramAgeAttested) {
+            consumePendingAgeAttestation();
+          }
+          await completeSocialSession(session, intentGeneration);
+        } catch (error) {
+          const code = (error as { code?: string })?.code;
+          if (
+            code === "auth/popup-closed-by-user" ||
+            code === "auth/cancelled-popup-request"
+          ) {
+            // User closed the Telegram widget — silent cancel, same as LINE.
+            return;
+          }
+          const kind = toSendErrorKind(error);
+          toastCtx?.show(tc(sendErrorCopy[kind]));
+          emitLoginFailed("telegram", kind);
+          haptics.error();
+        } finally {
+          authOperationInFlightRef.current = false;
+          setSocialBusyProviderId(null);
+        }
+      })();
+      return;
+    }
+
+
+    if (provider.id === "wallet") {
+      // MiniPay SIWE — web + MiniPay runtime only (#951).
+      if (Platform.OS !== "web" || !isMiniPayRuntime()) {
+        toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
+        return;
+      }
+      authOperationInFlightRef.current = true;
+      setSocialBusyProviderId(provider.id);
+      const intentGeneration = beginMobileAuthIntent();
+      void (async () => {
+        try {
+          const session = await signInWithMiniPaySiwe({
+            ...(isCreateAccountSurface && ageAttested
+              ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
+              : {}),
+            apiUrl: env.apiUrl,
+          });
+          await completeSocialSession(session, intentGeneration);
+        } catch (error) {
+          const kind = toSendErrorKind(error);
+          toastCtx?.show(
+            tc(
+              error instanceof Error && error.message.trim()
+                ? error.message
+                : sendErrorCopy[kind],
+            ),
+          );
+          emitLoginFailed("wallet", kind);
+          haptics.error();
+        } finally {
+          authOperationInFlightRef.current = false;
+          setSocialBusyProviderId(null);
+        }
+      })();
+      return;
+    }
+
+    const isNativeGoogle = Platform.OS !== "web" && provider.id === "google";
+    // Facebook/Apple ride Firebase's hosted OAuth via RNFB signInWithPopup —
+    // native-capable without new modules. Microsoft/X stay web-only.
+    const isNativeOAuth =
+      Platform.OS !== "web" && (provider.id === "facebook" || provider.id === "apple");
+    if (Platform.OS !== "web" && !isNativeGoogle && !isNativeOAuth) {
       toastCtx?.show(tc(authSendErrorMessages.webOnly));
       return;
     }
 
+    authOperationInFlightRef.current = true;
     setSocialBusyProviderId(provider.id);
+    // Persist before Firebase redirect can wipe React state (#1009 review).
+    if (isCreateAccountSurface && ageAttested) {
+      setPendingAgeAttestation(true);
+      setPendingPrivacyAcceptance(privacyAccepted);
+    }
+    const intentGeneration = beginMobileAuthIntent();
     void (async () => {
       try {
-        const { isFirebaseSocialProviderId, signInWithSocialProvider } = await import(
-          "@mobile/auth/firebaseSocialAuth"
-        );
-        if (!isFirebaseSocialProviderId(provider.id)) {
-          toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
-          return;
+        let idToken: string;
+
+        if (isNativeGoogle) {
+          const { GoogleSignInNotConfiguredError, signInWithNativeGoogle } = await import(
+            "@mobile/auth/nativeGoogleAuth"
+          );
+          try {
+            ({ idToken } = await signInWithNativeGoogle());
+          } catch (error) {
+            if (
+              error instanceof GoogleSignInNotConfiguredError ||
+              (error instanceof Error && error.name === "GoogleSignInNotConfiguredError")
+            ) {
+              // A production OTA missing Google client IDs must fail closed.
+              // Safari keeps an independent Firebase/IdP session that native
+              // logout cannot revoke, so it is not a safe config fallback.
+              throw Object.assign(error, {
+                code: FIREBASE_NOT_CONFIGURED_CODE,
+              });
+            }
+            throw error;
+          }
+        } else if (isNativeOAuth) {
+          const { NativeOAuthNotConfiguredError, signInWithNativeOAuth } = await import(
+            "@mobile/auth/nativeOAuthSignIn"
+          );
+          try {
+            ({ idToken } = await signInWithNativeOAuth(provider.id as "facebook" | "apple"));
+          } catch (error) {
+            if (
+              error instanceof NativeOAuthNotConfiguredError ||
+              (error instanceof Error && error.name === "NativeOAuthNotConfiguredError")
+            ) {
+              toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
+              return;
+            }
+            throw error;
+          }
+        } else {
+          const { isFirebaseSocialProviderId, signInWithSocialProvider } = await import(
+            "@mobile/auth/firebaseSocialAuth"
+          );
+          if (!isFirebaseSocialProviderId(provider.id)) {
+            toastCtx?.show(tc(webAccountSettingsPage.notifications.comingSoonLabel));
+            return;
+          }
+          if (nativeReturnRequested) {
+            // Native handoff must redirect; Android popup in Custom Tabs is flaky.
+            ({ idToken } = await signInWithSocialProvider(provider.id, {
+              forceRedirect: true,
+              redirectAttemptId: nativeState,
+            }));
+          } else {
+            ({ idToken } = await signInWithSocialProvider(provider.id));
+          }
         }
 
-        const { idToken } = await signInWithSocialProvider(provider.id);
         const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
+        // Social always hits /auth/register on the create-account surface:
+        // unknown identities mint accounts; existing ones still log in.
+        const socialAgeAttested =
+          ageAttested || peekPendingAgeAttestation();
         const session = await exchangeFirebaseIdToken({
+          ...(socialAgeAttested
+            ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
+            : {}),
           apiUrl: env.apiUrl,
           country: selectedCountry.code,
           idToken,
+          intent: "register",
         });
-        await completeSocialSession(session);
+        if (socialAgeAttested) {
+          consumePendingAgeAttestation();
+        }
+        await completeSocialSession(session, intentGeneration);
       } catch (error) {
         const code = (error as { code?: string })?.code;
-        if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
+        // Web popup cancels + RNFB hosted-flow cancels (Custom Tab dismissed)
+        // are user intent, not errors — stay silent.
+        if (
+          code === "auth/popup-closed-by-user" ||
+          code === "auth/cancelled-popup-request" ||
+          code === "auth/web-context-canceled" ||
+          code === "auth/web-context-cancelled" ||
+          code === "auth/user-cancelled" ||
+          code === "auth/redirect-pending"
+        ) {
           return;
         }
-        toastCtx?.show(sendErrorCopy[toSendErrorKind(error)]);
+        const { getFirebaseLoginExchangeErrorKind } = await import(
+          "@mobile/auth/firebaseLogin"
+        );
+        const exchangeKind = getFirebaseLoginExchangeErrorKind(error);
+        const kind = toSendErrorKind(error);
+        // Prefer mapped copy for known Firebase/config failures so raw SDK
+        // strings (e.g. referer-<empty>-are-blocked) never reach the banner.
+        // Exchange errors keep their typed message; unknown stays on Error.text.
+        const body =
+          exchangeKind !== null
+            ? error instanceof Error && error.message.trim()
+              ? error.message
+              : sendErrorCopy[kind]
+            : kind !== "generic"
+              ? sendErrorCopy[kind]
+              : error instanceof Error && error.message.trim()
+                ? error.message
+                : sendErrorCopy[kind];
+        setProviderError({
+          body,
+          kind: exchangeKind ?? kind,
+          title: `Could not sign in with ${socialProviderLabel(provider.id)}`,
+        });
+        toastCtx?.show(tc(body), {
+          durationMs: AUTH_SOCIAL_TOAST_DURATION_MS,
+        });
+        emitLoginFailed(provider.id, kind);
         haptics.error();
       } finally {
+        authOperationInFlightRef.current = false;
         setSocialBusyProviderId(null);
       }
     })();
   };
 
-  const socialSignInDisabled = socialBusyProviderId !== null;
+  const socialSignInDisabled =
+    authOperationBusy ||
+    (isCreateAccountSurface && (!ageAttested || !privacyAccepted));
+
+  // #990 + nativeReturn handoff — MUST be one ordered effect.
+  // Returning from Google to `/login?provider=google&nativeReturn=1` used to
+  // auto-start OAuth in a sibling effect while `getRedirectResult` was still
+  // pending, which discarded the token / started a second Google trip (loop).
+  // Resume first; only auto-start when there is no pending redirect result.
+  // #1118 — a null resume after we left for Google must show a sticky banner,
+  // never a silent bounce back to the login form.
+  useEffect(() => {
+    if (Platform.OS !== "web" || !liveAuth) {
+      return;
+    }
+    if (firebaseRedirectResumeRef.current) {
+      return;
+    }
+    firebaseRedirectResumeRef.current = true;
+
+    const intentGeneration = captureMobileAuthIntent();
+    void (async () => {
+      const redirectAttemptId = nativeReturnRequested ? nativeState : undefined;
+      const markedRedirectProvider = findPendingFirebaseSocialRedirect(
+        ["facebook", "google", "apple", "x", "microsoft"],
+        redirectAttemptId,
+      );
+      const busyProviderId =
+        markedRedirectProvider ??
+        (isBrowserSocialProviderId(requestedSocialProviderId)
+          ? requestedSocialProviderId
+          : "google");
+      const providerLabel = socialProviderLabel(busyProviderId);
+      try {
+        const pending = await completeFirebaseSocialRedirect({
+          clearUnboundUser: nativeReturnRequested,
+          providerId: busyProviderId,
+          redirectAttemptId,
+        });
+        if (pending?.idToken) {
+          clearPendingFirebaseSocialRedirect(busyProviderId);
+          clearNativeReturnAutoStarted(busyProviderId);
+          authOperationInFlightRef.current = true;
+          setSocialBusyProviderId(busyProviderId);
+          setProviderError(null);
+          try {
+            const { exchangeFirebaseIdToken } = await import(
+              "@mobile/auth/firebaseLogin"
+            );
+            // Redirect wiped React state — recover attestation from sessionStorage.
+            const resumeAgeAttested =
+              ageAttested || peekPendingAgeAttestation();
+            const session = await exchangeFirebaseIdToken({
+              ...(resumeAgeAttested
+                ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
+                : {}),
+              apiUrl: env.apiUrl,
+              country: selectedCountry.code,
+              idToken: pending.idToken,
+              intent: "register",
+            });
+            if (resumeAgeAttested) {
+              consumePendingAgeAttestation();
+            }
+            await completeSocialSession(session, intentGeneration);
+          } catch (error) {
+            const { getFirebaseLoginExchangeErrorKind } = await import(
+              "@mobile/auth/firebaseLogin"
+            );
+            const exchangeKind = getFirebaseLoginExchangeErrorKind(error);
+            const body =
+              error instanceof Error && error.message.trim()
+                ? error.message
+                : sendErrorCopy[toSendErrorKind(error)];
+            setProviderError({
+              body,
+              kind: exchangeKind ?? toSendErrorKind(error),
+              title: `Could not sign in with ${providerLabel}`,
+            });
+            toastCtx?.show(tc(body), {
+              durationMs: AUTH_SOCIAL_TOAST_DURATION_MS,
+            });
+            emitLoginFailed(busyProviderId, toSendErrorKind(error));
+            haptics.error();
+          } finally {
+            authOperationInFlightRef.current = false;
+            setSocialBusyProviderId(null);
+          }
+          return;
+        }
+
+        const expectedRedirectReturn =
+          readPendingFirebaseSocialRedirect(
+            busyProviderId,
+            redirectAttemptId,
+          ) ||
+          readNativeReturnAutoStarted(
+            busyProviderId,
+            redirectAttemptId,
+          );
+        if (expectedRedirectReturn) {
+          clearPendingFirebaseSocialRedirect(busyProviderId);
+          clearNativeReturnAutoStarted(busyProviderId);
+          setProviderError({
+            body: "Sign-in did not finish after you chose an account. Please try again. If it keeps happening, contact support.",
+            kind: "redirect-resume-empty",
+            title: `Could not sign in with ${providerLabel}`,
+          });
+          emitLoginFailed(busyProviderId, "generic");
+          haptics.error();
+          return;
+        }
+
+        if (!nativeReturnRequested || nativeReturnAutoStartedRef.current) {
+          return;
+        }
+        if (!isBrowserSocialProviderId(requestedSocialProviderId)) {
+          return;
+        }
+        // Prior auto-start in this tab already left for Google — do not loop.
+        if (
+          readNativeReturnAutoStarted(
+            requestedSocialProviderId,
+            nativeState,
+          )
+        ) {
+          return;
+        }
+        const provider = authSocialProviders.find(
+          (entry) => entry.id === requestedSocialProviderId,
+        );
+        if (!provider) {
+          return;
+        }
+        // Create-account surface requires age before auto-starting OAuth.
+        if (
+          isCreateAccountSurface &&
+          (!ageAttested || !privacyAccepted) &&
+          (!peekPendingAgeAttestation() ||
+            !peekPendingPrivacyAcceptance())
+        ) {
+          return;
+        }
+        nativeReturnAutoStartedRef.current = true;
+        markNativeReturnAutoStarted(requestedSocialProviderId, nativeState);
+        handleSocialSignIn(provider);
+      } catch (error) {
+        const kind = toSendErrorKind(error);
+        const body = sendErrorCopy[kind];
+        setProviderError({
+          body,
+          kind,
+          title: `Could not sign in with ${providerLabel}`,
+        });
+        toastCtx?.show(tc(body), {
+          durationMs: AUTH_SOCIAL_TOAST_DURATION_MS,
+        });
+        emitLoginFailed(busyProviderId, kind);
+        haptics.error();
+        authOperationInFlightRef.current = false;
+        setSocialBusyProviderId(null);
+      }
+    })();
+    // Once on mount for redirect resume + optional nativeReturn auto-start.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- ordered oauth resume
+  }, [liveAuth, nativeReturnRequested, requestedSocialProviderId, authSocialProviders]);
+
+  // Shared by the phone and email forms — consent is one screen-level state.
+  const legalConsentAccessibilityLabel = [
+    tc(webAuthPage.privacyLead),
+    tc(webAuthPage.privacyNoticeLabel),
+    tc(webAuthPage.legalConsentJoiner),
+    tc(webAuthPage.termsOfServiceLabel),
+  ].join(" ");
+  const privacyConsentRow = (
+                    <View
+                      style={[
+                        styles.privacyWrap,
+                        usesMobileFormLayout ? styles.privacyWrapMobile : null,
+                      ]}
+                      testID="legal-consent-row"
+                    >
+                      <MotionPressable
+                        accessibilityLabel={legalConsentAccessibilityLabel}
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: privacyAccepted }}
+                        aria-checked={privacyAccepted}
+                        hoverLift={false}
+                        onBlur={() => setLegalConsentFocused(false)}
+                        onFocus={() => setLegalConsentFocused(true)}
+                        onPress={() =>
+                          setPrivacyAccepted((accepted) => !accepted)
+                        }
+                        pressScale={motion.scale.subtlePress}
+                        style={styles.legalConsentCheckboxControl}
+                      >
+                        <View
+                          style={[
+                            styles.checkbox,
+                            webConsentCheckboxMotionStyle,
+                            privacyAccepted ? styles.checkboxChecked : null,
+                            privacyAccepted ? webConsentCheckboxGlowStyle : null,
+                            legalConsentFocused ? styles.checkboxFocused : null,
+                            legalConsentFocused ? webConsentCheckboxFocusStyle : null,
+                          ]}
+                          testID="legal-consent-checkbox-mark"
+                        >
+                          <Animated.View style={consentCheckmarkMotion}>
+                            <Check color={colors.white} size={14} weight="bold" />
+                          </Animated.View>
+                        </View>
+                      </MotionPressable>
+                      <View
+                        style={[
+                          styles.privacyCopy,
+                          usesMobileFormLayout ? styles.privacyCopyMobile : null,
+                        ]}
+                      >
+                        <Text style={styles.privacyText}>
+                          {tc(webAuthPage.privacyLead)}{" "}
+                        </Text>
+                        <Link asChild href="/privacy-notice">
+                          <Pressable accessibilityRole="link">
+                            <Text style={styles.privacyLink}>
+                              {tc(webAuthPage.privacyNoticeLabel)}
+                            </Text>
+                          </Pressable>
+                        </Link>
+                        <Text style={styles.privacyText}>
+                          {` ${tc(webAuthPage.legalConsentJoiner)} `}
+                        </Text>
+                        <Link asChild href="/terms-of-service">
+                          <Pressable accessibilityRole="link">
+                            <Text style={styles.privacyLink}>
+                              {tc(webAuthPage.termsOfServiceLabel)}
+                            </Text>
+                          </Pressable>
+                        </Link>
+                      </View>
+                    </View>
+  );
+
+  // Terms §3.1 Thai majority — required on create-account surfaces (login phone
+  // + social, register, email signup). Linking extra methods is Profile-side.
+  const ageAttestationRow = requiresAgeAttestation ? (
+                    <MotionPressable
+                      accessibilityLabel={webAuthPage.ageAttestationLabel}
+                      accessibilityRole="checkbox"
+                      accessibilityState={{ checked: ageAttested }}
+                      hoverLift={false}
+                      onPress={() => setAgeAttested((attested) => !attested)}
+                      pressScale={motion.scale.subtlePress}
+                      style={[
+                        styles.privacyWrap,
+                        usesMobileFormLayout ? styles.privacyWrapMobile : null,
+                      ]}
+                    >
+                      <View style={styles.checkboxHitArea}>
+                        <View
+                          style={[
+                            styles.checkbox,
+                            webConsentCheckboxMotionStyle,
+                            ageAttested ? styles.checkboxChecked : null,
+                            ageAttested ? webConsentCheckboxGlowStyle : null,
+                          ]}
+                        >
+                          <Animated.View style={ageCheckmarkMotion}>
+                            <Check color={colors.white} size={14} weight="bold" />
+                          </Animated.View>
+                        </View>
+                      </View>
+                      <View
+                        style={[
+                          styles.privacyCopy,
+                          usesMobileFormLayout ? styles.privacyCopyMobile : null,
+                        ]}
+                      >
+                        <Text style={styles.privacyText}>
+                          {tc(webAuthPage.ageAttestationLabel)}
+                        </Text>
+                      </View>
+                    </MotionPressable>
+  ) : null;
+
+  // Send failures can happen both before the OTP screen and during resend.
+  // Keep the same actionable notice beside the control that can recover.
+  const sendErrorNotice = sendError || sendCooldownSeconds > 0 ? (
+    <View>
+      {sendError ? (
+        <Text accessibilityRole="alert" style={styles.otpError}>
+          {tc(sendErrorCopy[sendError])}
+        </Text>
+      ) : null}
+      {sendCooldownSeconds > 0 ? (
+        <Text accessibilityRole="timer" style={styles.otpError}>
+          {sendCooldownLabel}
+        </Text>
+      ) : null}
+    </View>
+  ) : null;
+  const phoneErrorNotice = sendErrorNotice ?? (
+    showLocalPhoneValidationError ? (
+      <Text accessibilityRole="alert" style={styles.otpError}>
+        {tc(sendErrorCopy["invalid-phone"])}
+      </Text>
+    ) : null
+  );
 
   return (
     <View style={styles.viewport} testID={mode === "login" ? "login-screen" : "register-screen"}>
@@ -468,6 +1848,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
               paddingTop: isDesktopShell ? 80 : Math.max(64, insets.top + 40),
             },
           ]}
+          showsVerticalScrollIndicator={!usesMobileFormLayout}
         >
           <View
             style={[
@@ -496,6 +1877,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                 styles.card,
                 isWideDesktop ? styles.cardDesktop : null,
                 !isWideDesktop ? styles.cardStacked : null,
+                usesMobileFormLayout ? styles.cardMobile : null,
                 isTabletShell ? styles.cardStackedTablet : null,
               ]}
               testID="auth-card"
@@ -525,6 +1907,33 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                   <Text style={styles.formTitle}>{title}</Text>
                   <Text style={styles.formSubtitle}>{tc(webAuthPage.subtitle)}</Text>
                 </View>
+
+                {providerError ? (
+                  <View
+                    accessibilityRole="alert"
+                    style={styles.authProviderErrorBanner}
+                    testID="auth-provider-error-banner"
+                  >
+                    <View style={styles.authProviderErrorBannerCopy}>
+                      <Text style={styles.authProviderErrorBannerTitle}>
+                        {tc(providerError.title)}
+                      </Text>
+                      <Text style={styles.authProviderErrorBannerBody}>
+                        {tc(providerError.body)}
+                      </Text>
+                    </View>
+                    <Pressable
+                      accessibilityLabel={tc("Close")}
+                      accessibilityRole="button"
+                      onPress={() => setProviderError(null)}
+                      testID="auth-provider-error-dismiss"
+                    >
+                      <Text style={styles.authProviderErrorBannerDismiss}>
+                        {tc("Close")}
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : null}
 
                 {authPhase === "phone" ? (
                   <View
@@ -558,14 +1967,19 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         <MotionPressable
                           accessibilityLabel={webAuthPage.countryPlaceholder}
                           accessibilityRole="button"
-                          accessibilityState={{ expanded: countryMenuOpen }}
+                          accessibilityState={{
+                            disabled: authOperationBusy,
+                            expanded: countryMenuOpen,
+                          }}
+                          disabled={authOperationBusy}
                           hoverLift={false}
-                          onPress={() => setCountryMenuOpen((open) => !open)}
+                          onPress={handleCountryMenuToggle}
                           pressScale={motion.scale.subtlePress}
                           style={[
                             styles.countrySelect,
                             usesMobileFormLayout ? styles.countrySelectMobile : null,
                             countryMenuOpen ? styles.countrySelectOpen : null,
+                            authOperationBusy ? styles.phoneOtpTransitionDisabled : null,
                           ]}
                         >
                           <Text style={styles.countryFlag}>{selectedCountry.flag}</Text>
@@ -585,17 +1999,21 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                                 <MotionPressable
                                   accessibilityLabel={`${country.label} ${country.dialCode}`}
                                   accessibilityRole="menuitem"
-                                  accessibilityState={{ selected: isSelected }}
+                                  accessibilityState={{
+                                    disabled: authOperationBusy,
+                                    selected: isSelected,
+                                  }}
+                                  disabled={authOperationBusy}
                                   hoverLift={false}
                                   key={country.code}
-                                  onPress={() => {
-                                    setSelectedCountry(country);
-                                    setCountryMenuOpen(false);
-                                  }}
+                                  onPress={() => handleCountrySelect(country)}
                                   pressScale={motion.scale.subtlePress}
                                   style={[
                                     styles.countryMenuItem,
                                     isSelected ? styles.countryMenuItemSelected : null,
+                                    authOperationBusy
+                                      ? styles.phoneOtpTransitionDisabled
+                                      : null,
                                   ]}
                                 >
                                   <Text style={styles.countryMenuFlag}>{country.flag}</Text>
@@ -617,66 +2035,43 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                     <View style={styles.fieldGroup}>
                       <Text style={styles.fieldLabel}>{tc(webAuthPage.phoneLabelByMode[mode])}</Text>
                       <View style={styles.phoneRow}>
-                        <View style={styles.dialCodeBox}>
+                        <View
+                          style={[
+                            styles.dialCodeBox,
+                            usesMobileFormLayout ? styles.dialCodeBoxMobile : null,
+                          ]}
+                        >
                           <Text style={styles.dialCodeText}>
                             {selectedCountry.dialCode}
                           </Text>
                         </View>
                         <TextInput
                           accessibilityLabel={tc(webAuthPage.phonePlaceholder)}
+                          accessibilityState={{ disabled: authOperationBusy }}
                           autoComplete="tel"
+                          editable={!authOperationBusy}
                           keyboardType="phone-pad"
                           onBlur={() => setPhoneFocused(false)}
                           onChangeText={handlePhoneChange}
                           onFocus={() => setPhoneFocused(true)}
                           onSubmitEditing={handlePhoneSubmit}
                           placeholder={tc(webAuthPage.phonePlaceholder)}
-                          placeholderTextColor="#B9B9B9"
+                          placeholderTextColor={colors.muted}
                           returnKeyType="done"
-                          style={[styles.phoneInput, phoneFocused ? styles.phoneInputFocused : null]}
+                          style={[
+                            styles.phoneInput,
+                            usesMobileFormLayout ? styles.phoneInputMobile : null,
+                            phoneFocused ? styles.phoneInputFocused : null,
+                            authOperationBusy ? styles.phoneOtpTransitionDisabled : null,
+                          ]}
                           value={phoneLocal}
                         />
                       </View>
-                      {sendError ? (
-                        <Text accessibilityRole="alert" style={styles.otpError}>
-                          {tc(sendErrorCopy[sendError])}
-                        </Text>
-                      ) : null}
+                      {phoneErrorNotice}
                     </View>
 
-                    <MotionPressable
-                      accessibilityLabel={webAuthPage.privacyLead}
-                      accessibilityRole="checkbox"
-                      accessibilityState={{ checked: privacyAccepted }}
-                      hoverLift={false}
-                      onPress={() => setPrivacyAccepted((accepted) => !accepted)}
-                      pressScale={motion.scale.subtlePress}
-                      style={[
-                        styles.privacyWrap,
-                        usesMobileFormLayout ? styles.privacyWrapMobile : null,
-                      ]}
-                    >
-                      <View style={styles.checkboxHitArea}>
-                        <View
-                          style={[
-                            styles.checkbox,
-                            webConsentCheckboxMotionStyle,
-                            privacyAccepted ? styles.checkboxChecked : null,
-                            privacyAccepted ? webConsentCheckboxGlowStyle : null,
-                          ]}
-                        >
-                          <Animated.View style={consentCheckmarkMotion}>
-                            <Check color={colors.white} size={14} weight="bold" />
-                          </Animated.View>
-                        </View>
-                      </View>
-                      <Text style={styles.privacyText}>{tc(webAuthPage.privacyLead)} </Text>
-                      <Link asChild href="/privacy-policy">
-                        <Pressable onPress={(event) => event.stopPropagation()}>
-                          <Text style={styles.privacyLink}>{tc(webAuthPage.privacyPolicyLabel)}</Text>
-                        </Pressable>
-                      </Link>
-                    </MotionPressable>
+                    {privacyConsentRow}
+                    {ageAttestationRow}
 
                     <MotionPressable
                       accessibilityRole="button"
@@ -694,86 +2089,244 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                       <Text
                         style={[
                           styles.primaryActionText,
+                          usesMobileFormLayout ? styles.primaryActionTextMobile : null,
                           !canSubmitPhone ? styles.primaryActionTextDisabled : null,
                         ]}
                       >
                         {title}
                       </Text>
                     </MotionPressable>
+
+                    <MotionPressable
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: authOperationBusy }}
+                      disabled={authOperationBusy}
+                      hitSlop={8}
+                      hoverLift={false}
+                      onPress={handleOpenEmailAuth}
+                      pressScale={motion.scale.subtlePress}
+                      style={[
+                        styles.changePhoneButton,
+                        authOperationBusy ? styles.phoneOtpTransitionDisabled : null,
+                      ]}
+                    >
+                      <Text style={styles.changePhoneText}>
+                        {tc(usesMobileFormLayout ? "Use email instead" : "Sign in with email")}
+                      </Text>
+                    </MotionPressable>
+                  </View>
+                ) : authPhase === "email" ? (
+                  <View
+                    style={[
+                      styles.formStack,
+                      usesMobileFormLayout ? styles.formStackMobile : null,
+                    ]}
+                  >
+                    <View style={styles.emailStack}>
+                      <Text style={styles.fieldLabel}>
+                        {tc(emailMode === "signup" ? "Create account" : "Sign in with email")}
+                      </Text>
+                      <TextInput
+                        accessibilityLabel={tc("Email address")}
+                        accessibilityState={{ disabled: authOperationBusy }}
+                        autoCapitalize="none"
+                        autoComplete="email"
+                        editable={!authOperationBusy}
+                        inputMode="email"
+                        keyboardType="email-address"
+                        onChangeText={handleEmailChange}
+                        placeholder={tc("Email address")}
+                        placeholderTextColor={colors.muted}
+                        style={[
+                          styles.emailField,
+                          usesMobileFormLayout ? styles.emailFieldMobile : null,
+                        ]}
+                        value={emailInput}
+                      />
+                      <TextInput
+                        accessibilityLabel={tc("Password")}
+                        accessibilityState={{ disabled: authOperationBusy }}
+                        autoCapitalize="none"
+                        autoComplete={emailMode === "signup" ? "new-password" : "current-password"}
+                        editable={!authOperationBusy}
+                        onChangeText={handlePasswordChange}
+                        placeholder={tc("Password")}
+                        placeholderTextColor={colors.muted}
+                        secureTextEntry
+                        style={[
+                          styles.emailField,
+                          usesMobileFormLayout ? styles.emailFieldMobile : null,
+                        ]}
+                        value={passwordInput}
+                      />
+                      {emailError ? (
+                        <Text accessibilityRole="alert" style={styles.otpError}>
+                          {tc(emailAuthErrorCopy[emailError])}
+                        </Text>
+                      ) : null}
+                      {emailMode === "signin" ? (
+                        <MotionPressable
+                          accessibilityRole="button"
+                          accessibilityState={{ disabled: authOperationBusy }}
+                          disabled={authOperationBusy}
+                          hitSlop={8}
+                          hoverLift={false}
+                          onPress={handleForgotPassword}
+                          pressScale={motion.scale.subtlePress}
+                          style={[
+                            styles.forgotPasswordButton,
+                            authOperationBusy ? styles.phoneOtpTransitionDisabled : null,
+                          ]}
+                        >
+                          <Text style={styles.forgotPasswordText}>
+                            {tc("Forgot password?")}
+                          </Text>
+                        </MotionPressable>
+                      ) : null}
+                    </View>
+
+                    {privacyConsentRow}
+                    {ageAttestationRow}
+
+                    <MotionPressable
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: !canSubmitEmail }}
+                      disabled={!canSubmitEmail}
+                      hoverLift={false}
+                      onPress={handleEmailSubmit}
+                      pressScale={motion.scale.subtlePress}
+                      style={[
+                        styles.primaryAction,
+                        usesFullWidthPrimaryAction ? styles.primaryActionMobile : null,
+                        !canSubmitEmail ? styles.primaryActionDisabled : null,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.primaryActionText,
+                          usesMobileFormLayout ? styles.primaryActionTextMobile : null,
+                          !canSubmitEmail ? styles.primaryActionTextDisabled : null,
+                        ]}
+                      >
+                        {tc(emailMode === "signup" ? "Create account" : "Sign in")}
+                      </Text>
+                    </MotionPressable>
+
+                    <MotionPressable
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: authOperationBusy }}
+                      disabled={authOperationBusy}
+                      hitSlop={8}
+                      hoverLift={false}
+                      onPress={handleEmailModeToggle}
+                      pressScale={motion.scale.subtlePress}
+                      style={[
+                        styles.changePhoneButton,
+                        authOperationBusy ? styles.phoneOtpTransitionDisabled : null,
+                      ]}
+                    >
+                      <Text style={styles.changePhoneText}>
+                        {tc(
+                          emailMode === "signin"
+                            ? "New to GoGoCash? Create an account"
+                            : "Already have an account? Sign in"
+                        )}
+                      </Text>
+                    </MotionPressable>
+
+                    <MotionPressable
+                      accessibilityRole="button"
+                      accessibilityState={{ disabled: authOperationBusy }}
+                      disabled={authOperationBusy}
+                      hitSlop={8}
+                      hoverLift={false}
+                      onPress={handleOpenPhoneAuth}
+                      pressScale={motion.scale.subtlePress}
+                      style={[
+                        styles.changePhoneButton,
+                        authOperationBusy ? styles.phoneOtpTransitionDisabled : null,
+                      ]}
+                    >
+                      <Text style={styles.changePhoneText}>{tc("Use phone number instead")}</Text>
+                    </MotionPressable>
                   </View>
                 ) : (
                   <View style={styles.otpStack}>
                     <Text style={styles.otpIntro}>{tc(webAuthPage.otp.intro)}</Text>
                     <View style={styles.otpPhoneRow}>
-                      <Text style={styles.otpSentTo}>{webAuthPage.otp.sentTo}</Text>
+                      <Text style={styles.otpSentTo}>{tc(webAuthPage.otp.sentTo)}</Text>
                       <Text style={styles.otpPhone}>{maskedPhone}</Text>
                     </View>
                     <MotionPressable
                       accessibilityRole="button"
+                      accessibilityState={{ disabled: authOperationBusy }}
+                      disabled={authOperationBusy}
                       hitSlop={8}
                       hoverLift={false}
                       onPress={handleChangePhone}
                       pressScale={motion.scale.subtlePress}
-                      style={styles.changePhoneButton}
+                      style={[
+                        styles.changePhoneButton,
+                        authOperationBusy ? styles.phoneOtpTransitionDisabled : null,
+                      ]}
                     >
                       <Text style={styles.changePhoneText}>{tc(webAuthPage.otp.changeNumber)}</Text>
                     </MotionPressable>
                     <PhoneOtpBoxes
-                      hasError={otpError}
+                      disabled={authOperationBusy}
+                      hasError={otpFailure !== null}
                       onChangeText={handleOtpChange}
                       value={otpInput}
                     />
-                    {otpError ? (
+                    {otpFailure ? (
                       <Text accessibilityRole="alert" style={styles.otpError}>
-                        {webAuthPage.otp.errorAria}
+                        {tc(getOtpFailureCopy(otpFailure))}
                       </Text>
                     ) : null}
+                    {sendErrorNotice}
                     <View style={styles.resendRow}>
                       <MotionPressable
                         accessibilityRole="button"
+                        accessibilityState={{ disabled: !canResendOtp }}
+                        disabled={!canResendOtp}
                         hitSlop={8}
                         hoverLift={false}
-                        onPress={() => {
-                          if (liveAuth) {
-                            // A fresh Firebase OTP must actually be requested; the
-                            // replacement confirmation is what the next submit verifies.
-                            void (async () => {
-                              try {
-                                confirmationRef.current = await sendPhoneOtpWithRecaptcha(
-                                  toPhoneE164(selectedCountry.dialCode, phoneDigits)
-                                );
-                                setOtpInput("");
-                                setOtpError(false);
-                                setResendSecondsRemaining(otpResendDurationSeconds);
-                              } catch {
-                                // Resend failed — keep the current countdown/state and
-                                // surface error feedback instead of pretending it sent.
-                                haptics.error();
-                              }
-                            })();
-                            return;
-                          }
-                          setOtpInput("");
-                          setOtpError(false);
-                          setResendSecondsRemaining(otpResendDurationSeconds);
-                        }}
+                        onPress={handleOtpResend}
                         pressScale={motion.scale.subtlePress}
                       >
-                        <Text style={styles.resendText}>{tc(webAuthPage.otp.resend)}</Text>
+                        <Text
+                          style={[
+                            styles.resendText,
+                            !canResendOtp ? styles.resendTextDisabled : null,
+                          ]}
+                        >
+                          {tc(webAuthPage.otp.resend)}
+                        </Text>
                       </MotionPressable>
                       <Text style={styles.resendCountdown}>{resendCountdownLabel}</Text>
                     </View>
                     <MotionPressable
                       accessibilityRole="button"
+                      accessibilityState={{ disabled: !canSubmitOtp }}
+                      disabled={!canSubmitOtp}
                       hoverLift={false}
                       onPress={handleOtpSubmit}
                       pressScale={motion.scale.subtlePress}
                       style={[
                         styles.primaryAction,
                         usesFullWidthPrimaryAction ? styles.primaryActionMobile : null,
+                        !canSubmitOtp ? styles.primaryActionDisabled : null,
                       ]}
                     >
-                      <Text style={styles.primaryActionText}>{tc(webAuthPage.otp.next)}</Text>
+                      <Text
+                        style={[
+                          styles.primaryActionText,
+                          usesMobileFormLayout ? styles.primaryActionTextMobile : null,
+                          !canSubmitOtp ? styles.primaryActionTextDisabled : null,
+                        ]}
+                      >
+                        {tc(webAuthPage.otp.next)}
+                      </Text>
                     </MotionPressable>
                   </View>
                 )}
@@ -792,32 +2345,21 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         usesMobileFormLayout ? styles.dividerTextMobile : null,
                       ]}
                     >
-                      {usesMobileFormLayout ? dividerText.toUpperCase() : dividerText}
+                      {tc(dividerText)}
                     </Text>
                     <View style={styles.dividerLine} />
                   </View>
                   {usesDesktopSocialLayout ? (
-                    <View style={styles.socialRows}>
-                      <View style={styles.socialRow}>
-                        {primarySocialProviders.map((provider) => (
-                          <SocialProviderButton
-                            disabled={socialSignInDisabled}
-                            onPress={() => handleSocialSignIn(provider)}
-                            provider={provider}
-                            key={provider.id}
-                          />
-                        ))}
-                      </View>
-                      <View style={styles.socialRowSecondary}>
-                        {secondarySocialProviders.map((provider) => (
-                          <SocialProviderButton
-                            disabled={socialSignInDisabled}
-                            onPress={() => handleSocialSignIn(provider)}
-                            provider={provider}
-                            key={provider.id}
-                          />
-                        ))}
-                      </View>
+                    <View style={styles.socialStackDesktop}>
+                      {authSocialProviders.map((provider) => (
+                        <SocialProviderButton
+                          disabled={socialSignInDisabled}
+                          key={provider.id}
+                          onPress={() => handleSocialSignIn(provider)}
+                          provider={provider}
+                          variant="row"
+                        />
+                      ))}
                     </View>
                   ) : (
                     <View style={styles.socialGridMobile}>
@@ -825,21 +2367,23 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         <SocialProviderButton
                           disabled={socialSignInDisabled}
                           isMobile
+                          key={provider.id}
                           onPress={() => handleSocialSignIn(provider)}
                           provider={provider}
-                          key={provider.id}
+                          variant="tile"
                         />
                       ))}
                     </View>
                   )}
                 </View>
 
-                {!isDesktopShell ? (
-                  <Link asChild href={mode === "register" ? "/login" : "/register"}>
+                {/* "Create new account" is disabled for launch (founder,
+                    2026-07-12): only the register screen keeps its back-link
+                    to login. Email signup inside the email phase stays. */}
+                {!isDesktopShell && mode === "register" ? (
+                  <Link asChild href="/login">
                     <Pressable style={styles.modeLink}>
-                      <Text style={styles.modeLinkText}>
-                        {mode === "register" ? "Already have an account" : "Create new account"}
-                      </Text>
+                      <Text style={styles.modeLinkText}>{tc("Already have an account")}</Text>
                     </Pressable>
                   </Link>
                 ) : null}
@@ -849,16 +2393,16 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             {isDesktopShell ? (
               <View style={styles.desktopFooter}>
                 <CustomerDesktopFooter
-                  horizontalPadding={getDesktopFooterHorizontalPadding(
-                    width,
-                    authDesktopPageHorizontalPadding,
-                  )}
+                  horizontalPadding={authDesktopPageHorizontalPadding}
                   viewportWidth={width}
                 />
               </View>
             ) : null}
           </KeyboardAwareScreen>
         </View>
+      {/* Signed-out users land here from any bottom-nav tab (auth guard
+          redirect) — keep the bar so they can always navigate away. */}
+      {isMobileShell ? <CustomerMobileBottomNav bottomInset={insets.bottom} /> : null}
       <CustomerCookieConsentBanner isDesktop={isDesktopShell} />
       {liveAuth ? recaptchaModal : null}
     </View>
@@ -866,10 +2410,12 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 }
 
 function PhoneOtpBoxes({
+  disabled,
   hasError,
   onChangeText,
   value,
 }: {
+  disabled: boolean;
   hasError: boolean;
   onChangeText: (value: string) => void;
   value: string;
@@ -884,6 +2430,9 @@ function PhoneOtpBoxes({
       <TextInput
         accessibilityHint={hasError ? webAuthPage.otp.errorAria : undefined}
         accessibilityLabel={webAuthPage.otp.label}
+        accessibilityState={{ disabled }}
+        autoComplete="one-time-code"
+        editable={!disabled}
         keyboardType="number-pad"
         maxLength={6}
         onBlur={() => setIsFocused(false)}
@@ -891,6 +2440,7 @@ function PhoneOtpBoxes({
         onFocus={() => setIsFocused(true)}
         returnKeyType="done"
         style={styles.otpHiddenInput}
+        textContentType="oneTimeCode"
         value={value}
       />
       <View style={styles.otpBoxRow}>
@@ -923,14 +2473,18 @@ function SocialProviderButton({
   isMobile = false,
   onPress,
   provider,
+  variant = "tile",
 }: {
   disabled?: boolean;
   isMobile?: boolean;
   onPress: () => void;
   provider: SocialProvider;
+  variant?: "tile" | "row";
 }) {
   const styles = useThemedStyles(createAuthScreenStyles);
   const [hovered, setHovered] = useState(false);
+  const isRow = variant === "row";
+  const label = isRow ? `Continue with ${provider.label}` : provider.label;
 
   const handlePress = () => {
     if (disabled) {
@@ -941,7 +2495,7 @@ function SocialProviderButton({
 
   return (
     <MotionPressable
-      accessibilityLabel={provider.label}
+      accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
       disabled={disabled}
@@ -952,14 +2506,18 @@ function SocialProviderButton({
       style={[
         styles.socialButton,
         webSocialButtonRestStyle,
+        isRow ? styles.socialButtonRow : null,
         isMobile ? styles.socialButtonMobile : null,
         hovered ? styles.socialButtonHovered : null,
         disabled ? styles.socialButtonDisabled : null,
       ]}
     >
       <SocialProviderIcon provider={provider} />
-      <Text numberOfLines={1} style={styles.socialLabel}>
-        {provider.label}
+      <Text
+        numberOfLines={1}
+        style={[styles.socialLabel, isRow ? styles.socialLabelRow : null]}
+      >
+        {label}
       </Text>
     </MotionPressable>
   );
@@ -975,6 +2533,10 @@ function SocialProviderIcon({ provider }: { provider: SocialProvider }) {
 
   if (provider.id === "google") {
     return <GoogleBrandIcon />;
+  }
+
+  if (provider.id === "line") {
+    return <LineBrandIcon />;
   }
 
   if (provider.id === "telegram") {
@@ -1029,6 +2591,17 @@ function GoogleBrandIcon() {
       <Path
         d="M19.6616 2.76262L15.7741 5.94525C14.6803 5.26153 13.3872 4.86656 12.002 4.86656C8.87408 4.86656 6.21627 6.88017 5.25364 9.68175L1.34441 6.48131H1.34375C3.34091 2.63077 7.36419 0 12.002 0C14.9136 0 17.5833 1.03716 19.6616 2.76262Z"
         fill="#F14336"
+      />
+    </Svg>
+  );
+}
+
+function LineBrandIcon() {
+  return (
+    <Svg height={24} viewBox="0 0 24 24" width={24}>
+      <Path
+        d="M19.3627 9.86356C19.4475 9.86064 19.5319 9.8748 19.611 9.90521C19.6901 9.93561 19.7623 9.98163 19.8233 10.0405C19.8842 10.0994 19.9327 10.17 19.9658 10.248C19.9989 10.326 20.016 10.4099 20.016 10.4947C20.016 10.5794 19.9989 10.6633 19.9658 10.7414C19.9327 10.8194 19.8842 10.89 19.8233 10.9489C19.7623 11.0077 19.6901 11.0538 19.611 11.0842C19.5319 11.1146 19.4475 11.1287 19.3627 11.1258H17.6085V12.2508H19.3627C19.448 12.2466 19.5331 12.2598 19.6131 12.2896C19.6931 12.3193 19.7662 12.365 19.828 12.4238C19.8897 12.4827 19.9389 12.5535 19.9725 12.6319C20.0062 12.7103 20.0235 12.7947 20.0235 12.8801C20.0235 12.9654 20.0062 13.0498 19.9725 13.1282C19.9389 13.2067 19.8897 13.2774 19.828 13.3363C19.7662 13.3951 19.6931 13.4408 19.6131 13.4705C19.5331 13.5003 19.448 13.5135 19.3627 13.5093H16.98C16.8134 13.5087 16.6539 13.4422 16.5362 13.3243C16.4186 13.2063 16.3524 13.0466 16.3522 12.8801V8.11006C16.3522 7.76281 16.6335 7.47781 16.98 7.47781H19.3673C19.5292 7.48618 19.6817 7.55653 19.7932 7.67429C19.9047 7.79204 19.9666 7.94818 19.9662 8.11035C19.9657 8.27251 19.9028 8.42828 19.7906 8.54537C19.6784 8.66247 19.5255 8.73191 19.3635 8.73931H17.6092V9.86431L19.3627 9.86356ZM15.5123 12.8793C15.5109 13.0464 15.4436 13.2061 15.325 13.3238C15.2065 13.4415 15.0463 13.5076 14.8793 13.5078C14.7803 13.5088 14.6826 13.4867 14.5937 13.4434C14.5048 13.4 14.4272 13.3366 14.367 13.2581L11.9257 9.93781V12.8786C11.9257 13.0454 11.8595 13.2055 11.7414 13.3235C11.6234 13.4415 11.4634 13.5078 11.2965 13.5078C11.1296 13.5078 10.9696 13.4415 10.8516 13.3235C10.7335 13.2055 10.6672 13.0454 10.6672 12.8786V8.10856C10.6672 7.83931 10.8435 7.59781 11.097 7.51156C11.1598 7.49011 11.2257 7.47921 11.292 7.47931C11.487 7.47931 11.667 7.58506 11.7878 7.73356L14.2485 11.0613V8.10856C14.2485 7.76131 14.5297 7.47631 14.8778 7.47631C15.2257 7.47631 15.5107 7.76131 15.5107 8.10856L15.5123 12.8793ZM9.77025 12.8793C9.76946 13.0466 9.70239 13.2068 9.58375 13.3247C9.4651 13.4426 9.30454 13.5088 9.13725 13.5086C8.9712 13.5072 8.81242 13.4403 8.69543 13.3225C8.57843 13.2046 8.51269 13.0454 8.5125 12.8793V8.10931C8.5125 7.76206 8.79375 7.47706 9.14175 7.47706C9.48975 7.47706 9.771 7.76206 9.771 8.10931L9.77025 12.8793ZM7.305 13.5086H4.91775C4.75064 13.5082 4.59042 13.4419 4.4719 13.3241C4.35339 13.2062 4.28613 13.0464 4.28475 12.8793V8.10931C4.28475 7.76206 4.56975 7.47706 4.91775 7.47706C5.26575 7.47706 5.547 7.76206 5.547 8.10931V12.2501H7.305C7.47189 12.2501 7.63194 12.3164 7.74995 12.4344C7.86795 12.5524 7.93425 12.7124 7.93425 12.8793C7.93425 13.0462 7.86795 13.2063 7.74995 13.3243C7.63194 13.4423 7.47189 13.5086 7.305 13.5086ZM24 10.3121C24 4.94131 18.6128 0.570312 12 0.570312C5.38725 0.570312 0 4.94131 0 10.3121C0 15.1248 4.26975 19.1561 10.035 19.9218C10.4257 20.0036 10.9567 20.1798 11.094 20.5121C11.2148 20.8121 11.172 21.2771 11.133 21.5943L10.9688 22.6136C10.9215 22.9143 10.7265 23.7978 12.0157 23.2586C13.3088 22.7193 18.9338 19.1808 21.453 16.2813C23.1758 14.3951 24 12.4571 24 10.3121Z"
+        fill="#00C500"
       />
     </Svg>
   );
@@ -1135,7 +2708,10 @@ function createAuthScreenStyles(colors: ThemeColors) {
     paddingHorizontal: mobileShellLayout.contentHorizontalPadding,
   },
   pageAuthMobile: {
-    paddingHorizontal: 24,
+    // Floating nav + Wallet FAB (#992) covered Facebook/LINE on Seeker Chrome.
+    // Clearance + FAB overhang keeps the full social grid tappable.
+    paddingBottom: mobileShellLayout.bottomNavClearance + mobileShellLayout.authSocialFabClearance,
+    paddingHorizontal: 20,
   },
   pageAuthTablet: {
     paddingHorizontal: mobileShellLayout.tabletContentHorizontalPadding,
@@ -1181,13 +2757,27 @@ function createAuthScreenStyles(colors: ThemeColors) {
     overflow: "hidden",
   },
   cardDesktop: {
-    height: webAuthPage.desktop.cardHeight,
+    // #1228 — minHeight, not height. A fixed 690 (the hero frame's size) plus
+    // `card`'s overflow:hidden cropped the bottom of the form once it grew past
+    // the design's original length: country + phone + BOTH consents (privacy +
+    // the Thai age attestation, which wraps) + Sign in + email link + divider +
+    // two social buttons. The page ScrollView scrolls the page, not the card
+    // interior, so the clipped social buttons were unreachable — a sign-in
+    // blocker. The card now grows; `heroFrame` keeps the fixed 690 and the row's
+    // align-items:stretch leaves it alone because its height is not auto.
+    minHeight: webAuthPage.desktop.cardHeight,
     maxWidth: webAuthPage.desktop.formCardWidth,
     width: webAuthPage.desktop.formCardWidth,
   },
   cardStacked: {
     maxWidth: webAuthPage.desktop.formCardWidth,
     width: "100%",
+  },
+  cardMobile: {
+    backgroundColor: colors.background,
+    borderRadius: 0,
+    borderWidth: 0,
+    overflow: "visible",
   },
   cardStackedTablet: {
     maxWidth: "100%",
@@ -1201,8 +2791,11 @@ function createAuthScreenStyles(colors: ThemeColors) {
     paddingTop: 32,
   },
   cardInnerMobile: {
-    paddingHorizontal: 16,
-    paddingTop: 24,
+    // The mobile card is continuous with the page, so the page owns the only
+    // horizontal gutter instead of compounding 20px + 16px insets.
+    paddingBottom: 24,
+    paddingHorizontal: 0,
+    paddingTop: 0,
   },
   cardInnerTablet: {
     paddingHorizontal: 32,
@@ -1215,8 +2808,47 @@ function createAuthScreenStyles(colors: ThemeColors) {
     width: "100%",
   },
   brandBlockMobile: {
-    gap: 8,
-    paddingBottom: 32,
+    gap: 4,
+    paddingBottom: 24,
+  },
+  authProviderErrorBanner: {
+    alignItems: "flex-start",
+    backgroundColor: pickThemed(colors, "#FEF2F2", "#3F1D1D"),
+    borderColor: colors.danger,
+    borderRadius: 14,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: 12,
+    marginBottom: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    width: "100%",
+  },
+  authProviderErrorBannerCopy: {
+    flex: 1,
+    gap: 4,
+  },
+  authProviderErrorBannerTitle: {
+    color: colors.danger,
+    fontFamily: typography.family,
+    fontSize: 14,
+    fontWeight: "700",
+    lineHeight: 20,
+  },
+  authProviderErrorBannerBody: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 13,
+    fontWeight: "500",
+    lineHeight: 18,
+  },
+  authProviderErrorBannerDismiss: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: 13,
+    fontWeight: "600",
+    lineHeight: 18,
+    paddingTop: 2,
   },
   formLogo: {
     borderRadius: 14,
@@ -1224,7 +2856,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     width: 56,
   },
   formLogoMobile: {
-    marginBottom: 16,
+    marginBottom: 8,
   },
   formTitle: {
     color: "#00CC99",
@@ -1249,7 +2881,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     zIndex: 20,
   },
   formStackMobile: {
-    gap: 20,
+    gap: 16,
   },
   countryRow: {
     alignItems: "center",
@@ -1293,6 +2925,9 @@ function createAuthScreenStyles(colors: ThemeColors) {
     width: 208,
   },
   countrySelectMobile: {
+    backgroundColor: colors.field,
+    borderColor: colors.border,
+    height: 54,
     width: "100%",
   },
   countrySelectWrap: {
@@ -1391,12 +3026,40 @@ function createAuthScreenStyles(colors: ThemeColors) {
     justifyContent: "center",
     width: 100,
   },
+  dialCodeBoxMobile: {
+    backgroundColor: colors.field,
+    borderColor: colors.border,
+    height: 54,
+    width: 80,
+  },
   dialCodeText: {
-    color: "#B5B5B5",
+    color: colors.muted,
     fontFamily: typography.family,
     fontSize: 16,
     fontWeight: "400",
     lineHeight: 23,
+  },
+  emailStack: {
+    gap: 12,
+    width: "100%",
+  },
+  emailField: {
+    backgroundColor: colors.card,
+    borderColor: colors.border,
+    borderRadius: 16,
+    borderWidth: 1.5,
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 16,
+    fontWeight: "400",
+    height: 48,
+    paddingHorizontal: 16,
+    width: "100%",
+  },
+  emailFieldMobile: {
+    backgroundColor: colors.field,
+    borderColor: colors.border,
+    height: 54,
   },
   phoneInput: {
     backgroundColor: colors.card,
@@ -1417,33 +3080,69 @@ function createAuthScreenStyles(colors: ThemeColors) {
     outlineWidth: 0,
     paddingHorizontal: 16,
   },
+  phoneInputMobile: {
+    backgroundColor: colors.field,
+    borderColor: colors.border,
+    height: 54,
+  },
   phoneInputFocused: {
     borderColor: "#00CC99",
   },
   privacyWrap: {
-    alignItems: "center",
+    // flex-start on BOTH axes. `center` made the left text origin depend on content
+    // width, so the 1-line privacy row and the 3-line age row started at different x
+    // positions, and the checkbox floated against the middle of the wrapped block
+    // instead of its first line.
+    alignItems: "flex-start",
     borderColor: colors.border,
     borderRadius: 14,
     borderWidth: 1.5,
+    columnGap: 10,
     flexDirection: "row",
-    height: 48,
-    justifyContent: "center",
+    justifyContent: "flex-start",
+    minHeight: 48,
+    // Web: kill the browser's default focus ring (the OS-accent-tinted UA outline
+    // that renders orange). An amber ring on a legal-consent row reads as a
+    // validation error — same reset every other pressable in this screen uses.
+    outlineColor: "transparent",
+    outlineWidth: 0,
     paddingHorizontal: 16,
+    paddingVertical: 12,
     width: "100%",
   },
   privacyWrapMobile: {
-    height: 72,
+    alignItems: "flex-start",
+    backgroundColor: colors.field,
+    borderColor: colors.border,
+    minHeight: 64,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
   },
   checkboxHitArea: {
+    // Sized to the box itself so the checkbox tops out level with the first line of
+    // copy. The whole row is the MotionPressable, so the tap target is the row —
+    // this wrapper is purely for alignment and never needed to be 32px.
     alignItems: "center",
-    height: 32,
+    height: 22,
     justifyContent: "center",
-    width: 32,
+    width: 22,
+  },
+  legalConsentCheckboxControl: {
+    alignItems: "center",
+    height: 44,
+    justifyContent: "center",
+    marginHorizontal: -11,
+    marginVertical: -11,
+    outlineColor: "transparent",
+    outlineWidth: 0,
+    width: 44,
   },
   checkbox: {
     alignItems: "center",
     backgroundColor: colors.card,
-    borderColor: "#D0D5DD",
+    // Themed: the old hardcoded #D0D5DD is a light blue-grey that stayed light in
+    // dark mode, where it read as a bright outline.
+    borderColor: colors.borderStrong,
     borderRadius: 7,
     borderWidth: 2,
     height: 22,
@@ -1453,6 +3152,22 @@ function createAuthScreenStyles(colors: ThemeColors) {
   checkboxChecked: {
     backgroundColor: colors.primary,
     borderColor: colors.primary,
+  },
+  checkboxFocused: {
+    borderColor: colors.primary,
+  },
+  privacyCopy: {
+    alignItems: "center",
+    flexDirection: "row",
+    // RNW's View defaults to flexShrink: 0, so without this the copy refused to wrap
+    // inside the row on the tablet/desktop branch (only privacyCopyMobile set flex).
+    flex: 1,
+    flexWrap: "wrap",
+  },
+  privacyCopyMobile: {
+    flex: 1,
+    flexWrap: "wrap",
+    minHeight: 32,
   },
   privacyText: {
     color: colors.ink,
@@ -1470,13 +3185,13 @@ function createAuthScreenStyles(colors: ThemeColors) {
   },
   primaryAction: {
     alignItems: "center",
-    alignSelf: "center",
-    backgroundColor: "#55C99E",
+    alignSelf: "stretch",
+    backgroundColor: colors.primary,
     borderRadius: radii.chip,
     height: 48,
     justifyContent: "center",
     marginTop: 6,
-    width: 218,
+    width: "100%",
   },
   primaryActionMobile: {
     height: 52,
@@ -1492,6 +3207,11 @@ function createAuthScreenStyles(colors: ThemeColors) {
     fontWeight: "500",
     lineHeight: 20,
   },
+  primaryActionTextMobile: {
+    // Teal CTA — white label (founder Seeker, 2026-07-27). Ink #053B30 failed contrast.
+    color: colors.white,
+    fontWeight: "600",
+  },
   primaryActionTextDisabled: {
     color: pickThemed(colors, "#9A9A9A", colors.muted),
   },
@@ -1501,7 +3221,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     width: "100%",
   },
   otpIntro: {
-    color: "#555555",
+    color: colors.ink,
     fontFamily: typography.family,
     fontSize: 14,
     fontWeight: "400",
@@ -1513,7 +3233,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     gap: 4,
   },
   otpSentTo: {
-    color: "#777777",
+    color: colors.muted,
     fontFamily: typography.family,
     fontSize: 13,
     fontWeight: "600",
@@ -1525,14 +3245,31 @@ function createAuthScreenStyles(colors: ThemeColors) {
     fontWeight: "800",
   },
   changePhoneButton: {
-    minHeight: 28,
+    // Centered like the rest of the auth card — pinned by mobile-nav-coverage.
+    alignSelf: "center",
     justifyContent: "center",
+    minHeight: 44,
+  },
+  phoneOtpTransitionDisabled: {
+    opacity: 0.45,
   },
   changePhoneText: {
-    color: "#55C99E",
+    color: colors.primary,
     fontFamily: typography.family,
     fontSize: 13,
     fontWeight: "400",
+  },
+  // Right-aligned under the password field, like a standard reset affordance.
+  forgotPasswordButton: {
+    alignSelf: "flex-end",
+    justifyContent: "center",
+    minHeight: 32,
+  },
+  forgotPasswordText: {
+    color: colors.primary,
+    fontFamily: typography.family,
+    fontSize: 13,
+    fontWeight: "500",
   },
   otpInputWrap: {
     height: 48,
@@ -1596,13 +3333,16 @@ function createAuthScreenStyles(colors: ThemeColors) {
     justifyContent: "center",
   },
   resendText: {
-    color: "#55C99E",
+    color: colors.primary,
     fontFamily: typography.family,
     fontSize: 13,
     fontWeight: "400",
   },
+  resendTextDisabled: {
+    opacity: 0.45,
+  },
   resendCountdown: {
-    color: "#8D8D8D",
+    color: colors.textSoft,
     fontFamily: typography.family,
     fontSize: 13,
     fontVariant: ["tabular-nums"],
@@ -1614,7 +3354,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     width: "100%",
   },
   socialBlockMobile: {
-    marginTop: 24,
+    marginTop: 20,
   },
   dividerRow: {
     alignItems: "center",
@@ -1637,24 +3377,13 @@ function createAuthScreenStyles(colors: ThemeColors) {
   dividerTextMobile: {
     fontSize: 11,
     fontWeight: "600",
-    letterSpacing: 0.66,
+    letterSpacing: 0.2,
   },
-  socialRows: {
-    alignItems: "center",
-    gap: 8,
-    width: "100%",
-  },
-  socialRow: {
+  socialStackDesktop: {
     flexDirection: "row",
-    gap: 16,
-    justifyContent: "center",
+    flexWrap: "wrap",
+    gap: 10,
     width: "100%",
-  },
-  socialRowSecondary: {
-    flexDirection: "row",
-    gap: 16,
-    justifyContent: "center",
-    width: "75%",
   },
   socialGridMobile: {
     flexDirection: "row",
@@ -1676,6 +3405,20 @@ function createAuthScreenStyles(colors: ThemeColors) {
     paddingHorizontal: 10,
     width: 112,
   },
+  socialButtonRow: {
+    alignItems: "center",
+    // Two-per-row wrap (46% basis + grow): 4 providers lay out as 2 rows of 2
+    // so the "Continue with X" label has room instead of truncating to "Conti…".
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: "46%",
+    flexDirection: "row",
+    gap: 12,
+    height: 52,
+    justifyContent: "flex-start",
+    paddingHorizontal: 18,
+    width: undefined,
+  },
   socialButtonHovered: {
     borderColor: "#56D4AA",
   },
@@ -1683,17 +3426,26 @@ function createAuthScreenStyles(colors: ThemeColors) {
     opacity: 0.55,
   },
   socialButtonMobile: {
-    height: 72,
+    height: 64,
     width: "48%",
   },
   socialLabel: {
     color: colors.muted,
     fontFamily: typography.family,
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: "500",
-    lineHeight: 12.5,
+    lineHeight: 16,
     textAlign: "center",
     width: "100%",
+  },
+  socialLabelRow: {
+    color: colors.ink,
+    flex: 1,
+    fontSize: 15,
+    fontWeight: "400",
+    lineHeight: 20,
+    textAlign: "left",
+    width: undefined,
   },
   modeLink: {
     alignItems: "center",
@@ -1710,10 +3462,23 @@ function createAuthScreenStyles(colors: ThemeColors) {
 });
 }
 
-function resolvePostLoginPath(callbackUrlParam: string | string[] | undefined): string {
+function resolvePostLoginPath(
+  callbackUrlParam: string | string[] | undefined,
+  isNewUser: boolean,
+): string {
   const raw = Array.isArray(callbackUrlParam) ? callbackUrlParam[0] : callbackUrlParam;
   const sanitized = sanitizeCallbackPath(raw);
 
-  return sanitized === "/" ? "/link-mycashback" : sanitized;
+  // Returning users → home (intro modal + popup + browse). New users → funnel
+  // (#957: claim-dark builds skip the dead-end link intro).
+  return sanitized === "/"
+    ? resolveDefaultPostLoginPath(getMobileEnv().accountDataSource, isNewUser)
+    : sanitized;
 }
 
+function normalizeSearchParam(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) {
+    return value[0]?.trim() ?? "";
+  }
+  return value?.trim() ?? "";
+}
