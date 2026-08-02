@@ -2,12 +2,24 @@ import { describe, expect, it } from "vitest";
 
 import { BRAND_CARD_MIN_WIDTH } from "@mobile/components/brandCardMetrics";
 import {
+  arrangeTopBrandCardsRowMajor,
   getPromoGridCardWidth,
   getPromoSectionLayoutMode,
   getTopBrandGridMetrics,
   getTopBrandSectionLayoutMode,
 } from "@mobile/screens/home/homeHelpers";
 import { getResponsiveHomeLayoutMetrics } from "@mobile/design/webDesignParity";
+
+function createTopBrandCard(index: number) {
+  return {
+    brand: `Brand ${index}`,
+    cashback: "1%",
+    label: "Cashback up to",
+    logoUri: `https://media.example.test/brand-${index}.png`,
+    showGrabCoupon: false,
+    tint: "#10B981",
+  };
+}
 
 // Founder feedback 2026-07-11: on the phone the promo rails snapped by a whole
 // 8-column group (~4 screens wide), so a partial swipe yanked back hard, and a
@@ -51,6 +63,38 @@ describe("getTopBrandSectionLayoutMode", () => {
     expect(desktopShellWithTabletDesign.isDesktop).toBe(true);
     expect(getTopBrandSectionLayoutMode(desktopShellWithTabletDesign, 40)).toBe("pager");
     expect(getTopBrandSectionLayoutMode(wideDesktop, 40)).toBe("pager");
+  });
+});
+
+describe("arrangeTopBrandCardsRowMajor", () => {
+  it("keeps the admin sequence reading left-to-right before continuing on row two", () => {
+    const cards = Array.from({ length: 10 }, (_, index) => createTopBrandCard(index + 1));
+
+    expect(
+      arrangeTopBrandCardsRowMajor(cards, 2).map((column) =>
+        column.map((card) => card.brand),
+      ),
+    ).toEqual([
+      ["Brand 1", "Brand 6"],
+      ["Brand 2", "Brand 7"],
+      ["Brand 3", "Brand 8"],
+      ["Brand 4", "Brand 9"],
+      ["Brand 5", "Brand 10"],
+    ]);
+  });
+
+  it("keeps an incomplete final row in its matching visual column", () => {
+    const cards = Array.from({ length: 5 }, (_, index) => createTopBrandCard(index + 1));
+
+    expect(
+      arrangeTopBrandCardsRowMajor(cards, 2).map((column) =>
+        column.map((card) => card.brand),
+      ),
+    ).toEqual([
+      ["Brand 1", "Brand 4"],
+      ["Brand 2", "Brand 5"],
+      ["Brand 3"],
+    ]);
   });
 });
 

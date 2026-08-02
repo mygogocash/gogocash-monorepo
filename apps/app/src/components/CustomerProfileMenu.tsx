@@ -31,7 +31,6 @@ import { useProfileWalletAmount } from "@mobile/account/useProfileWalletAmount";
 import type { MobileSession } from "@mobile/auth/session";
 import { useMobileLogout } from "@mobile/auth/useMobileLogout";
 import { webProfileWalletHeroSurface, webProfileWalletSummary } from "@mobile/design/webDesignParity";
-import { profileHubMenuItems } from "@mobile/design/webDesignParity";
 import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { ExternalLink as ExternalLinkIcon, LogOut as LogOutIcon } from "@mobile/theme/icons";
@@ -39,6 +38,7 @@ import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { typography } from "@mobile/theme/tokens";
+import { useLegalProfileMenuItems } from "@mobile/legal/legalNavigation";
 
 function deriveSummary(session: MobileSession) {
   const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
@@ -224,6 +224,7 @@ export function CustomerProfileMenu({
   const { amount: walletAmount } = useProfileWalletAmount();
   const { logout, pending: logoutPending } = useMobileLogout();
   const summary = deriveSummary(session);
+  const profileMenuItems = useLegalProfileMenuItems();
 
   return (
     <ScrollView
@@ -243,7 +244,7 @@ export function CustomerProfileMenu({
       />
 
       <View style={styles.menuGroup}>
-        {filterHiddenProfileMenuItems(profileHubMenuItems).map((item) => (
+        {filterHiddenProfileMenuItems(profileMenuItems).map((item) => (
           <MenuRow
             external={"external" in item && item.external === true}
             href={item.href}
@@ -477,4 +478,3 @@ function createProfileMenuStyles(colors: ThemeColors) {
   },
 });
 }
-

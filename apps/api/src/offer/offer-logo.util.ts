@@ -42,18 +42,19 @@ function mediaRefIdentity(value: string): string {
 }
 
 /**
- * Admin write paths mirror the uploaded banner into `logo_circle` (offer.service
- * `bannerAsset`, admin.service `nextLogoCircle`), so a circle that equals the banner
- * is shop cover art, not a brand logo. Compare on identity rather than raw equality:
- * a row whose circle drifted from the banner by a query string (cache bust, signed
- * URL, resize param) must still be rejected, or a wide cover renders in a circle.
+ * Historical admin writes mirrored the uploaded banner into multiple logo fields.
+ * A logo that equals the banner is therefore shop cover art, not a brand logo.
+ * Compare on identity rather than raw equality: a row whose value drifted from the
+ * banner by a query string (cache bust, signed URL, resize param) must still be
+ * rejected, or a wide cover renders in a square card.
  */
-function isBannerDuplicate(
+export function isOfferCoverMediaRef(
   value: string,
-  banner: string,
-  bannerMobile: string,
+  offer: Pick<OfferLogoFields, 'banner' | 'banner_mobile'>,
 ): boolean {
   if (!value) return false;
+  const banner = trimRef(offer.banner);
+  const bannerMobile = trimRef(offer.banner_mobile);
   const identity = mediaRefIdentity(value);
   return (
     (Boolean(banner) && identity === mediaRefIdentity(banner)) ||
@@ -64,9 +65,8 @@ function isBannerDuplicate(
 /**
  * Public/customer card logo (BrandCard / Top Brands tiles). The admin "Logo"
  * upload is a square 1:1 that FormOffer labels "shown on product/brand cards
- * across the app"; it lands on `logo_desktop`/`logo_mobile`, and saving a banner
- * nulls `logo_circle`. So the square upload — not the deprecated `logo_circle` —
- * is the source of truth for the card:
+ * across the app"; it lands on `logo_desktop`/`logo_mobile` and is also projected
+ * to `logo_circle` for compatibility. The square upload is the card source of truth:
  * 1. Non-Drive `logo_desktop` / `logo_mobile` (the admin square upload).
  * 2. Distinct `logo_circle` when it is not a banner copy (legacy 1:1 tiles that
  *    predate the square upload). A bare Drive id on desktop is legacy Involve
@@ -78,18 +78,27 @@ export function resolvePublicOfferLogo(offer: OfferLogoFields): string {
   const mobile = trimRef(offer.logo_mobile);
   const circle = trimRef(offer.logo_circle);
   const legacy = trimRef(offer.logo);
-  const banner = trimRef(offer.banner);
-  const bannerMobile = trimRef(offer.banner_mobile);
+  if (
+    desktop &&
+    !isBareDriveFileId(desktop) &&
+    !isOfferCoverMediaRef(desktop, offer)
+  ) {
+    return desktop;
+  }
+  if (
+    mobile &&
+    !isBareDriveFileId(mobile) &&
+    !isOfferCoverMediaRef(mobile, offer)
+  ) {
+    return mobile;
+  }
 
-  if (desktop && !isBareDriveFileId(desktop)) return desktop;
-  if (mobile && !isBareDriveFileId(mobile)) return mobile;
-
-  if (circle && !isBannerDuplicate(circle, banner, bannerMobile)) {
+  if (circle && !isOfferCoverMediaRef(circle, offer)) {
     return circle;
   }
 
   for (const value of [desktop, mobile, circle, legacy]) {
-    if (value && !isBannerDuplicate(value, banner, bannerMobile)) {
+    if (value && !isOfferCoverMediaRef(value, offer)) {
       return value;
     }
   }

@@ -432,6 +432,7 @@ suite('CategoryIntegrityService — real Mongo rs0 races', () => {
       offerModel,
       {} as never,
       {} as never,
+      {} as never,
       categoryModel,
       {} as never,
       {} as never,
@@ -502,6 +503,7 @@ suite('CategoryIntegrityService — real Mongo rs0 races', () => {
   it('replays a zero-file createAdminOffer from its committed command and conflicts on changed payload', async () => {
     const offerService = new OfferService(
       offerModel,
+      {} as never,
       {} as never,
       {} as never,
       categoryModel,

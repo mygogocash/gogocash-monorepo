@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { isIP } from 'node:net';
 
 /** True when `url`'s protocol is plain http(s), never a credential-embedding scheme like `javascript:` or `intent:`. */
 function hasSafeTrackingProtocol(url: URL): boolean {
@@ -8,6 +9,52 @@ function hasSafeTrackingProtocol(url: URL): boolean {
 /** True when `url` carries a `user:pass@host` component. */
 function hasEmbeddedCredentials(url: URL): boolean {
   return Boolean(url.username || url.password);
+}
+
+/** Reject literal loopback/private/reserved destinations in a customer link. */
+function hasUnsafeDestinationHost(url: URL): boolean {
+  const host = url.hostname
+    .toLowerCase()
+    .replace(/^\[|\]$/g, '')
+    .replace(/\.$/, '');
+  if (
+    host === 'localhost' ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.local') ||
+    host.endsWith('.internal')
+  ) {
+    return true;
+  }
+  if (isIP(host) === 4) {
+    const [a, b] = host.split('.').map(Number);
+    return (
+      a === 0 ||
+      a === 10 ||
+      a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      a >= 224
+    );
+  }
+  if (isIP(host) === 6) {
+    return (
+      host === '::' ||
+      host === '::1' ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('fe8') ||
+      host.startsWith('fe9') ||
+      host.startsWith('fea') ||
+      host.startsWith('feb') ||
+      host.startsWith('::ffff:127.') ||
+      host.startsWith('::ffff:10.') ||
+      host.startsWith('::ffff:192.168.') ||
+      host.startsWith('::ffff:172.')
+    );
+  }
+  return false;
 }
 
 /**
@@ -24,7 +71,9 @@ export function safeTrackingUrlOrNull(value: unknown): string | null {
   if (!trimmed) return null;
   try {
     const url = new URL(trimmed);
-    return hasSafeTrackingProtocol(url) && !hasEmbeddedCredentials(url)
+    return hasSafeTrackingProtocol(url) &&
+      !hasEmbeddedCredentials(url) &&
+      !hasUnsafeDestinationHost(url)
       ? trimmed
       : null;
   } catch {
@@ -38,12 +87,11 @@ export function safeTrackingUrlOrNull(value: unknown): string | null {
  * URL with no embedded credentials may persist through them.
  *
  * NOT a single gate for the field, and do not describe it as one. Four
- * partner-feed writers bypass this entirely and account for most
- * `tracking_link` writes:
+ * partner-feed writers account for most `tracking_link` writes:
  *   - admin/commission-management/commission-management.service.ts (`$set: patch`
  *     straight from `provider.refreshOffer`)
- *   - accesstrade/accesstrade.mappers.ts
- *   - optimise/optimise.mappers.ts
+ *   - affiliate/affiliate-commercial-sync.ts (shared Optimise, Involve, and
+ *     Accesstrade synchronizer fence)
  *   - involve-xtra/involve-xtra.mappers.ts
  *
  * THE READ-SIDE GATES ARE LOAD-BEARING — DO NOT DELETE THEM AS REDUNDANT.
@@ -77,6 +125,11 @@ export function assertSafeTrackingLink(
   if (hasEmbeddedCredentials(url)) {
     throw new BadRequestException(
       `${field} must not contain embedded credentials`,
+    );
+  }
+  if (hasUnsafeDestinationHost(url)) {
+    throw new BadRequestException(
+      `${field} must not target a loopback, private, or reserved host`,
     );
   }
   return trimmed;

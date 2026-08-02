@@ -96,12 +96,12 @@ describe('API route inventory', () => {
     expect(inventory.routes.length).toBeGreaterThan(300);
     expect(inventory.counts.total).toBe(inventory.routes.length);
     expect(inventory.counts).toEqual({
-      total: 372,
-      controllers: 50,
-      paths: 320,
-      public: 57,
-      authenticated: 176,
-      role_gated: 132,
+      total: 393,
+      controllers: 52,
+      paths: 339,
+      public: 60,
+      authenticated: 179,
+      role_gated: 147,
       partner_scoped: 1,
       internal: 6,
     });
@@ -167,11 +167,46 @@ describe('API route inventory', () => {
     });
     expect(findRoute(inventory, 'POST', '/gototrack/detect')).toMatchObject({
       classification: 'authenticated',
-      guards: ['FirebaseAuthGuard', 'RateLimitGuard'],
+      guards: ['FirebaseAuthGuard', 'TermsAcceptanceGuard', 'RateLimitGuard'],
+      roles: [],
+    });
+    expect(
+      findRoute(inventory, 'POST', '/user/mycashback/claim/email/request'),
+    ).toMatchObject({
+      classification: 'authenticated',
+      guards: [
+        'FirebaseAuthGuard',
+        'TermsAcceptanceGuard',
+        'MyCashbackLinkingClosedGuard',
+      ],
       roles: [],
     });
     expect(
       findRoute(inventory, 'PATCH', '/withdraw/{id}/approve'),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['approver'],
+    });
+    expect(
+      findRoute(
+        inventory,
+        'POST',
+        '/brand/{id}/integrations/{integrationId}/sync',
+      ),
+    ).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
+    });
+    expect(findRoute(inventory, 'PUT', '/brand/{id}/routes')).toMatchObject({
+      classification: 'role-gated',
+      roles: ['superadmin'],
+    });
+    expect(
+      findRoute(
+        inventory,
+        'POST',
+        '/brand/{id}/product-imports/{importId}/review',
+      ),
     ).toMatchObject({
       classification: 'role-gated',
       roles: ['approver'],

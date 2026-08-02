@@ -48,8 +48,6 @@ describe('mapAccesstradeCampaignToOffer', () => {
       offer_id: 42,
       merchant_id: 42,
       offer_name: 'Shopee TH',
-      logo: 'https://cdn.at/shopee.png',
-      logo_desktop: 'https://cdn.at/shopee.png',
       preview_url: 'https://at.example/run_tracking.php?mcn={campaign}',
       tracking_link: 'https://at.example/run_tracking.php?mcn={campaign}',
       categories: 'Marketplace, Electronics',
@@ -58,6 +56,33 @@ describe('mapAccesstradeCampaignToOffer', () => {
       currency: 'THB',
       status: 'pending_review',
     });
+  });
+
+  it('never maps provider media or structured media assets into GoGoCash-owned fields', () => {
+    const result = mapAccesstradeCampaignToOffer({
+      ...item,
+      logo: 'https://cdn.at/provider-logo.png',
+      logo_desktop: 'https://cdn.at/provider-logo-desktop.png',
+      logo_mobile: 'https://cdn.at/provider-logo-mobile.png',
+      logo_circle: 'https://cdn.at/provider-logo-circle.png',
+      banner: 'https://cdn.at/provider-banner.png',
+      banner_mobile: 'https://cdn.at/provider-banner-mobile.png',
+      logo_asset: { url: 'https://cdn.at/provider-logo-asset.png' },
+      banner_asset: { url: 'https://cdn.at/provider-banner-asset.png' },
+    });
+
+    for (const field of [
+      'logo',
+      'logo_desktop',
+      'logo_mobile',
+      'logo_circle',
+      'banner',
+      'banner_mobile',
+      'logo_asset',
+      'banner_asset',
+    ]) {
+      expect(result).not.toHaveProperty(field);
+    }
   });
 
   it('always sets the three required fields and omits absent optionals', () => {

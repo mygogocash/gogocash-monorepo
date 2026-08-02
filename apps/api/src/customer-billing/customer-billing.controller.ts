@@ -9,18 +9,21 @@ import {
 } from '@nestjs/common';
 import { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { CustomerBillingService } from './customer-billing.service';
 import { CreateBillingPortalDto } from './dto/create-billing-portal.dto';
 import { CreateCheckoutSessionDto } from './dto/create-checkout-session.dto';
 
 @Controller('customer-billing')
+@TermsAccess('current_required')
 export class CustomerBillingController {
   constructor(
     private readonly customerBillingService: CustomerBillingService,
   ) {}
 
   @Post('checkout')
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   createCheckoutSession(
     @Req() req: Request,
     @Body() body: CreateCheckoutSessionDto,
@@ -32,7 +35,7 @@ export class CustomerBillingController {
   }
 
   @Post('portal')
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   createBillingPortalSession(
     @Req() req: Request,
     @Body() body: CreateBillingPortalDto,
@@ -44,7 +47,7 @@ export class CustomerBillingController {
   }
 
   @Get('subscription')
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   getSubscriptionStatus(@Req() req: Request) {
     return this.customerBillingService.getSubscriptionStatus(
       getAuthenticatedUserId(req),

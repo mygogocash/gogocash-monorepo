@@ -25,8 +25,6 @@ import {
   AFFILIATE_MINT_RESERVATION_TTL_INDEX,
 } from './schemas/affiliate-mint-reservation.schema';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
-import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
-import { PolicyMediaCleanupService } from 'src/policy/policy-media-cleanup.service';
 
 // axios is the involve.asia HTTP seam — never let a test hit the network.
 jest.mock('axios');
@@ -175,11 +173,6 @@ describe('InvolveService', () => {
     withInvolveCategoryAssignment: jest.Mock;
     withIntegrityMutation: jest.Mock;
   };
-  let policyMediaRegistry: { touchAttachInSession: jest.Mock };
-  let policyMediaCleanup: {
-    journalCommandOwnedAssets: jest.Mock;
-    processRequest: jest.Mock;
-  };
 
   beforeEach(async () => {
     jest.clearAllMocks();
@@ -225,15 +218,6 @@ describe('InvolveService', () => {
         writer({ id: 'integrity-session' }),
       ),
     };
-    policyMediaRegistry = {
-      touchAttachInSession: jest.fn().mockResolvedValue({ tracked: false }),
-    };
-    policyMediaCleanup = {
-      journalCommandOwnedAssets: jest
-        .fn()
-        .mockResolvedValue([{ _id: 'involve-cleanup' }]),
-      processRequest: jest.fn().mockResolvedValue({ deleted: 1, pending: 0 }),
-    };
 
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
@@ -249,11 +233,6 @@ describe('InvolveService', () => {
           provide: CategoryIntegrityService,
           useValue: categoryIntegrity,
         },
-        {
-          provide: PolicyMediaAssetRegistryService,
-          useValue: policyMediaRegistry,
-        },
-        { provide: PolicyMediaCleanupService, useValue: policyMediaCleanup },
       ],
     }).compile();
 
@@ -270,13 +249,6 @@ describe('InvolveService', () => {
       conversionModel as never,
       feeRateModel as never,
       {} as never,
-      {
-        touchAttachInSession: jest.fn().mockResolvedValue({ tracked: false }),
-      } as never,
-      {
-        journalCommandOwnedAssets: jest.fn().mockResolvedValue([]),
-        processRequest: jest.fn().mockResolvedValue({ deleted: 0, pending: 0 }),
-      } as never,
     );
 
   it('should be defined', () => {
@@ -2900,7 +2872,7 @@ describe('InvolveService', () => {
       } as never);
     }
 
-    it('findAll > before activation > preserves the standalone legacy sync before integrity fences', async () => {
+    it('findAll > writes only commercial data and private discovery metadata', async () => {
       primeFindAll();
       categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
         legacy(),
@@ -2908,63 +2880,88 @@ describe('InvolveService', () => {
       jest.spyOn(service, 'getOfferAll').mockResolvedValue({
         data: {
           data: [
-            { offer_id: 1, offer_name: 'a', categories: 'Travel' },
-            { offer_id: 2, offer_name: 'b', categories: 'Shopping' },
+            {
+              offer_id: 1,
+              merchant_id: 77,
+              offer_name: 'Partner campaign name',
+              description: 'Partner campaign copy',
+              tracking_link: 'https://partner.example/track',
+              preview_url: 'https://partner.example/store',
+              currency: 'THB',
+              commissions: [{ Commission: '5%' }],
+              logo: 'https://partner.example/logo.png',
+              banner: 'https://partner.example/banner.png',
+              categories: 'Travel',
+              status: 'approved',
+              disabled: false,
+            },
           ],
           nextPage: null,
         },
       } as never);
-      offerModel.find.mockReturnValue({
-        select: jest.fn().mockReturnValue({
-          exec: jest
-            .fn()
-            .mockResolvedValue([
-              { categories: 'Travel' },
-              { categories: 'Shopping' },
-            ]),
-        }),
+
+      await expect(service.findAll()).resolves.toHaveLength(1);
+
+      const [filter, update, options] = offerModel.updateOne.mock.calls[0];
+      expect(filter).toEqual({
+        source: { $in: ['involve', null] },
+        offer_id: 1,
       });
-
-      await expect(service.findAll()).resolves.toHaveLength(2);
-
+      expect(options).toEqual({ upsert: true });
+      expect(update.$set).toEqual(
+        expect.objectContaining({
+          source: 'involve',
+          sync_mode: 'managed',
+          tracking_link: 'https://partner.example/track',
+          preview_url: 'https://partner.example/store',
+          currency: 'THB',
+          commissions: [{ Commission: '5%' }],
+          partner_availability: 'available',
+          partner_last_sync_state: 'succeeded',
+        }),
+      );
+      expect(update.$setOnInsert).toEqual(
+        expect.objectContaining({
+          offer_id: 1,
+          merchant_id: 77,
+          provider_external_id: '1',
+          partner_display_name: 'Partner campaign name',
+          partner_description: 'Partner campaign copy',
+          status: 'pending_review',
+          disabled: true,
+        }),
+      );
+      for (const field of [
+        'offer_name',
+        'description',
+        'categories',
+        'status',
+        'disabled',
+        'logo',
+        'banner',
+        'logo_asset',
+        'banner_asset',
+      ]) {
+        expect(update.$set).not.toHaveProperty(field);
+      }
+      for (const field of [
+        'offer_name',
+        'description',
+        'categories',
+        'logo',
+        'banner',
+        'logo_asset',
+        'banner_asset',
+      ]) {
+        expect(update.$setOnInsert).not.toHaveProperty(field);
+      }
       expect(
         categoryIntegrity.withInvolveCategoryAssignment,
       ).not.toHaveBeenCalled();
-      expect(offerModel.updateOne).toHaveBeenCalledWith(
-        { source: { $in: ['involve', null] }, offer_id: 1 },
-        [
-          {
-            $set: expect.objectContaining({
-              offer_id: 1,
-              categories: 'Travel',
-              source: 'involve',
-              type: 'new',
-              disabled: {
-                $cond: [
-                  {
-                    $eq: [
-                      { $type: '$manual_policy_reserved_by_offer_id' },
-                      'number',
-                    ],
-                  },
-                  true,
-                  false,
-                ],
-              },
-            }),
-          },
-        ],
-        { upsert: true },
-      );
-      expect(categoryModel.updateOne).toHaveBeenCalledWith(
-        { name: 'Travel' },
-        { $set: { name: 'Travel' } },
-        { upsert: true },
-      );
-      expect(policyMediaRegistry.touchAttachInSession).not.toHaveBeenCalled();
+      expect(categoryModel.updateOne).not.toHaveBeenCalled();
     });
 
-    it('findAll > given synced offers > then every upsert is scoped to source {$in:[involve,null]} and stamps source:involve', async () => {
+    it('findAll > scopes every upsert to its source and never rewrites an existing admin decision', async () => {
       primeFindAll();
 
       await service.findAll();
@@ -2977,21 +2974,28 @@ describe('InvolveService', () => {
         expect(filter.source).toEqual({ $in: ['involve', null] });
         expect(filter.offer_id).toBeDefined();
         expect(update.$set.source).toBe('involve');
+        expect(update.$set).not.toHaveProperty('disabled');
+        expect(update.$set).not.toHaveProperty('status');
+        expect(update.$set).not.toHaveProperty('categories');
       }
     });
 
-    it('findAll > given a provider tuple reserved by a manual offer > keeps the provider row disabled during sync', async () => {
+    it('findAll > ignores partner logos, banners, and R2 proof fields completely', async () => {
       primeFindAll();
-      offerModel.aggregate.mockResolvedValue([
-        { provider_offer_id: 1, provider_merchant_id: 77 },
-      ]);
       jest.spyOn(service, 'getOfferAll').mockResolvedValue({
         data: {
           data: [
             {
               offer_id: 1,
               merchant_id: 77,
-              offer_name: 'Reserved provider row',
+              offer_name: 'Provider wants to replace presentation',
+              logo: 'https://img.involve.asia/logo.png',
+              logo_desktop: 'https://img.involve.asia/desktop.png',
+              logo_circle: 'https://img.involve.asia/circle.png',
+              banner: 'https://img.involve.asia/banner.png',
+              banner_mobile: 'https://img.involve.asia/banner-mobile.png',
+              logo_asset: { url: 'https://img.involve.asia/logo.png' },
+              banner_asset: { url: 'https://img.involve.asia/banner.png' },
             },
           ],
           nextPage: null,
@@ -3000,287 +3004,64 @@ describe('InvolveService', () => {
 
       await service.findAll();
 
-      const update = offerModel.updateOne.mock.calls.find(
-        (call) => call[0]?.offer_id === 1 && call[2]?.upsert === true,
-      )?.[1];
-      expect(update.$set.disabled).toBe(true);
+      const update = offerModel.updateOne.mock.calls[0]?.[1];
+      for (const field of [
+        'logo',
+        'logo_desktop',
+        'logo_mobile',
+        'logo_circle',
+        'logo_asset',
+        'banner',
+        'banner_mobile',
+        'banner_asset',
+      ]) {
+        expect(update.$set).not.toHaveProperty(field);
+        expect(update.$setOnInsert).not.toHaveProperty(field);
+      }
+      expect(offerModel.findOne).not.toHaveBeenCalled();
     });
 
-    it('findAll > given a durable provider reservation newer than the pre-loop snapshot > keeps the row disabled', async () => {
-      primeFindAll();
-      offerModel.aggregate.mockResolvedValue([]);
-      offerModel.findOne.mockReturnValue(
-        query({
-          _id: new Types.ObjectId(),
-          offer_id: 1,
-          source: 'involve',
-          manual_policy_reserved_by_offer_id: 116955730846111,
-        }),
-      );
-      jest.spyOn(service, 'getOfferAll').mockResolvedValue({
-        data: {
-          data: [{ offer_id: 1, merchant_id: 77, offer_name: 'Lazada' }],
-          nextPage: null,
-        },
-      } as never);
-
-      await service.findAll();
-
-      const update = offerModel.updateOne.mock.calls.find(
-        (call) => call[0]?.offer_id === 1 && call[2]?.upsert === true,
-      )?.[1];
-      expect(update.$set.disabled).toBe(true);
-    });
-
-    /*
-     * #1329 — the Involve sync was deleting admin-uploaded logos.
-     *
-     * `logo` is feed-owned; `logo_desktop` / `logo_mobile` / `logo_asset` are
-     * admin upload slots the feed has no opinion about. Grouping them meant the
-     * feed merely CARRYING a `logo` key condemned the admin asset: the slots
-     * were unset and the R2 object physically deleted. Banners were immune only
-     * because Involve sends no banner key at all.
-     *
-     * Confirmed in production: every offer rewritten in one 2-minute window on
-     * 2026-08-01T12:00Z, after which 0/199 offers had `logo_asset` while
-     * 130/199 kept `banner_asset`.
-     */
-    it('findAll > keeps an admin-uploaded logo when the feed supplies only its own logo', async () => {
-      primeFindAll();
-      const asset = {
-        provider: 'r2',
-        ownership: 'command-owned',
-        owner_key: 'admin-logo',
-        owner_attempt_token: 'admin-logo-attempt',
-        url: 'https://media.example/admin-square-logo.png',
-        bucket: 'media',
-        object_key: `brands/admin-logo/admin-logo-attempt/${'b'.repeat(64)}.png`,
-        sha256: 'b'.repeat(64),
-        original_name: 'admin-square-logo.png',
-        content_type: 'image/png',
-      };
-      offerModel.findOne.mockReturnValue(
-        query({
-          _id: new Types.ObjectId(),
-          offer_id: 1,
-          source: 'involve',
-          logo: asset.url,
-          logo_desktop: asset.url,
-          logo_mobile: asset.url,
-          logo_asset: asset,
-        }),
-      );
-      jest.spyOn(service, 'getOfferAll').mockResolvedValue({
-        data: {
-          data: [
-            {
-              offer_id: 1,
-              offer_name: 'feed refresh',
-              logo: 'https://img.involve.asia/ia_logo/4243.png',
-            },
-          ],
-          nextPage: null,
-        },
-      } as never);
-
-      await service.findAll();
-
-      // The admin asset must not be queued for deletion.
-      expect(
-        policyMediaCleanup.journalCommandOwnedAssets,
-      ).not.toHaveBeenCalled();
-
-      const replacement = offerModel.updateOne.mock.calls.find(
-        (call) => call[2]?.upsert === true,
-      )?.[1];
-      // The feed still owns `logo` and may refresh it...
-      expect(replacement.$set.logo).toBe(
-        'https://img.involve.asia/ia_logo/4243.png',
-      );
-      // ...but the admin slots survive, and the card resolver prefers them.
-      expect(replacement.$unset?.logo_desktop).toBeUndefined();
-      expect(replacement.$unset?.logo_mobile).toBeUndefined();
-      expect(replacement.$unset?.logo_asset).toBeUndefined();
-    });
-
-    it('findAll > replaces tracked media by journaling and clearing structured proof in the same session', async () => {
-      primeFindAll();
-      const asset = {
-        provider: 'r2',
-        ownership: 'command-owned',
-        owner_key: 'involve-displaced-logo',
-        owner_attempt_token: 'involve-displaced-attempt',
-        url: 'https://media.example/old-tracked-logo.png',
-        bucket: 'media',
-        object_key: `brands/involve-displaced-logo/involve-displaced-attempt/${'a'.repeat(64)}.png`,
-        sha256: 'a'.repeat(64),
-        original_name: 'old-tracked-logo.png',
-        content_type: 'image/png',
-      };
-      offerModel.findOne.mockReturnValue(
-        query({
-          _id: new Types.ObjectId(),
-          offer_id: 1,
-          source: 'involve',
-          logo: asset.url,
-          logo_desktop: asset.url,
-          logo_mobile: asset.url,
-          logo_circle: asset.url,
-          logo_asset: asset,
-        }),
-      );
-      jest.spyOn(service, 'getOfferAll').mockResolvedValue({
-        data: {
-          data: [
-            {
-              offer_id: 1,
-              offer_name: 'provider replacement',
-              // A provider that supplies the ADMIN slot itself legitimately
-              // displaces the upload. Its own `logo` field does not — see the
-              // preceding test.
-              logo_desktop: 'https://provider.example/new-logo.png',
-            },
-          ],
-          nextPage: null,
-        },
-      } as never);
-
-      await service.findAll();
-
-      expect(offerModel.findOne).toHaveBeenCalledWith({
-        source: { $in: ['involve', null] },
-        offer_id: 1,
-      });
-      expect(policyMediaCleanup.journalCommandOwnedAssets).toHaveBeenCalledWith(
-        expect.objectContaining({
-          owner_type: 'offer',
-          owner_id: expect.any(Types.ObjectId),
-          request_key: expect.stringMatching(/^involve-media-sync:1:/),
-          reason: 'replaced-after-commit',
-          assets: [asset],
-        }),
-        { id: 'session' },
-      );
-      const replacement = offerModel.updateOne.mock.calls.find(
-        (call) => call[2]?.upsert === true,
-      )?.[1];
-      expect(replacement).toMatchObject({
-        $set: {
-          logo_desktop: 'https://provider.example/new-logo.png',
-          source: 'involve',
-        },
-        $unset: {
-          logo_asset: 1,
-          // `logo_desktop` is NOT unset: the provider supplied a value for it,
-          // so it is overwritten rather than cleared. The other slots still
-          // held the displaced asset's url and are cleared.
-          logo_mobile: 1,
-          logo_circle: 1,
-        },
-      });
-      expect(replacement.$unset.logo_desktop).toBeUndefined();
-      expect(
-        policyMediaCleanup.journalCommandOwnedAssets.mock
-          .invocationCallOrder[0],
-      ).toBeLessThan(offerModel.updateOne.mock.invocationCallOrder[0]);
-      expect(offerModel.updateOne.mock.invocationCallOrder[0]).toBeLessThan(
-        policyMediaCleanup.processRequest.mock.invocationCallOrder[0],
-      );
-    });
-
-    it('findAll > committed provider replacement leaves cleanup pending > logs the durable request without failing the sync', async () => {
-      primeFindAll();
-      offerModel.findOne.mockReturnValue(
-        query({
-          _id: new Types.ObjectId(),
-          offer_id: 1,
-          source: 'involve',
-          logo: 'https://media.example/old-logo.png',
-        }),
-      );
-      policyMediaCleanup.processRequest.mockResolvedValue({
-        deleted: 0,
-        pending: 1,
-      });
-      const warn = jest
-        .spyOn((service as any).logger, 'warn')
-        .mockImplementation(() => undefined);
-
-      await expect(service.findAll()).resolves.toHaveLength(2);
-      expect(warn).toHaveBeenCalledWith(
-        expect.stringMatching(
-          /cleanup pending.*involve-media-sync:1:v1.*pending=1/i,
-        ),
-      );
-    });
-
-    it('findAll > cleanup worker throws after the raw offer commit > logs the durable debt and preserves sync success', async () => {
-      primeFindAll();
-      offerModel.findOne.mockReturnValue(
-        query({
-          _id: new Types.ObjectId(),
-          offer_id: 1,
-          source: 'involve',
-          logo: 'https://media.example/old-logo.png',
-        }),
-      );
-      policyMediaCleanup.processRequest.mockRejectedValue(
-        new Error('cleanup worker unavailable'),
-      );
-      const error = jest
-        .spyOn((service as any).logger, 'error')
-        .mockImplementation(() => undefined);
-
-      await expect(service.findAll()).resolves.toHaveLength(2);
-      expect(error).toHaveBeenCalledWith(
-        expect.stringMatching(
-          /cleanup pending.*involve-media-sync:1:v1.*cleanup worker unavailable/i,
-        ),
-      );
-    });
-
-    it('findAll > given synced offers > then stale offers are disabled by a single source-scoped updateMany, not per-id $ne updateOne', async () => {
+    it('findAll > marks missing campaigns unavailable without disabling or unpublishing them', async () => {
       primeFindAll();
 
       await service.findAll();
 
       expect(offerModel.updateMany).toHaveBeenCalledTimes(1);
-      expect(offerModel.updateMany).toHaveBeenCalledWith(
-        { source: { $in: ['involve', null] }, offer_id: { $nin: [1, 2] } },
-        { $set: { type: 'old', disabled: true } },
-        { session: { id: 'integrity-session' } },
+      const [filter, update, options] = offerModel.updateMany.mock.calls[0];
+      expect(filter).toEqual({
+        source: { $in: ['involve', null] },
+        offer_id: { $nin: [1, 2] },
+      });
+      expect(options).toEqual({ session: { id: 'integrity-session' } });
+      expect(update.$set).toEqual(
+        expect.objectContaining({
+          partner_availability: 'unavailable',
+          partner_last_sync_state: 'succeeded',
+          partner_last_sync_error: null,
+          partner_last_synced_at: expect.any(Date),
+        }),
       );
+      expect(update.$set).not.toHaveProperty('disabled');
+      expect(update.$set).not.toHaveProperty('status');
+      expect(update.$set).not.toHaveProperty('type');
       expect(categoryIntegrity.withIntegrityMutation).toHaveBeenCalledTimes(1);
-      // The pre-existing arbitrary-doc-disable bug used offer_id: { $ne } in a
-      // per-id updateOne — none of those must survive.
-      const neDisableCalls = offerModel.updateOne.mock.calls.filter(
-        (call) =>
-          call[0]?.offer_id &&
-          typeof call[0].offer_id === 'object' &&
-          '$ne' in call[0].offer_id,
-      );
-      expect(neDisableCalls).toHaveLength(0);
     });
 
-    // CRITICAL guard: `{ $nin: [] }` matches EVERY document, so a sync that
-    // returns zero offers (a transient upstream hiccup or a filter momentarily
-    // matching nothing) must NOT run the disable pass — otherwise it would flip
-    // the entire live catalog to disabled:true in one write. The old per-id loop
-    // was a no-op when ids was empty; this preserves that.
-    it('findAll > given the sync returns no offers > then the disable updateMany never runs (no $nin:[] catalog wipe)', async () => {
+    it('findAll > given no valid provider offers > never runs a $nin:[] availability pass', async () => {
       offerModel.updateMany = jest.fn().mockResolvedValue({});
-      offerModel.aggregate.mockResolvedValue([]);
-      offerModel.find.mockReturnValue({
-        select: jest.fn().mockReturnValue({
-          exec: jest.fn().mockResolvedValue([]),
-        }),
-      });
       jest.spyOn(service, 'getOfferAll').mockResolvedValue({
-        data: { data: [], nextPage: null },
+        data: {
+          data: [
+            { offer_id: 0, merchant_id: 1 },
+            { offer_id: 'bad', merchant_id: 1 },
+          ],
+          nextPage: null,
+        },
       } as never);
 
       await service.findAll();
 
+      expect(offerModel.updateOne).not.toHaveBeenCalled();
       expect(offerModel.updateMany).not.toHaveBeenCalled();
     });
   });

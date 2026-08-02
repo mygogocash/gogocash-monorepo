@@ -201,3 +201,17 @@ describe("MyCashback permanent live cutoff", () => {
     expect(eas.build.preview.env?.EXPO_PUBLIC_ACCOUNT_DATA_SOURCE).toBe("backend");
   });
 });
+
+describe("disabled MyCashback route fencing", () => {
+  for (const route of [
+    "app/link-mycashback/index.tsx",
+    "app/link-mycashback/my-cashback-sign-in.tsx",
+    "app/profile/mycashback.tsx",
+  ]) {
+    it(`${route} redirects before rendering the dormant linking screen`, () => {
+      const source = readMobileFile(route);
+      expect(source).toContain("isMyCashbackLinkFlowAvailable");
+      expect(source).toContain("<Redirect");
+    });
+  }
+});

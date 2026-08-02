@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { parseLegalMarkdown } from "@mobile/legal/legalMarkdown";
 import { currentPrivacyNoticeMarkdown } from "@mobile/legal/currentPrivacyNoticeMarkdown";
-import { currentTermOfUseMarkdown } from "@mobile/legal/currentTermOfUseMarkdown";
+import { currentTermsOfServiceMarkdown } from "@mobile/legal/currentTermsOfServiceMarkdown";
 
 describe("full landing-page terms markdown", () => {
   it("parses without crashing and yields a plausible block count", () => {
-    const blocks = parseLegalMarkdown(currentTermOfUseMarkdown);
+    const blocks = parseLegalMarkdown(currentTermsOfServiceMarkdown);
     // 375 lines with ~50 sections should produce well over 100 blocks
     expect(blocks.length).toBeGreaterThan(100);
     // No block is malformed
@@ -17,7 +17,7 @@ describe("full landing-page terms markdown", () => {
   });
 
   it("captures all 22 ordered-list blocks (as counted by grep)", () => {
-    const blocks = parseLegalMarkdown(currentTermOfUseMarkdown);
+    const blocks = parseLegalMarkdown(currentTermsOfServiceMarkdown);
     const orderedItems = blocks
       .filter(
         (b): b is Extract<typeof b, { kind: "orderedList" }> =>
@@ -28,36 +28,38 @@ describe("full landing-page terms markdown", () => {
   });
 
   it("publishes the 2 August 2026 MyCashBack transition without waiving statutory rights", () => {
-    expect(currentTermOfUseMarkdown).toContain(
+    expect(currentTermsOfServiceMarkdown).toContain("# Terms of Service");
+    expect(currentTermsOfServiceMarkdown).not.toContain("Terms of Use");
+    expect(currentTermsOfServiceMarkdown).toContain(
       "**Effective Date:** 2 August 2026",
     );
-    expect(currentTermOfUseMarkdown).toContain("**Version:** 2.2");
-    expect(currentTermOfUseMarkdown).toContain(
+    expect(currentTermsOfServiceMarkdown).toContain("**Version:** 2.2");
+    expect(currentTermsOfServiceMarkdown).toContain(
       "**วันที่มีผลบังคับใช้:** 2 สิงหาคม 2569",
     );
-    expect(currentTermOfUseMarkdown).toContain("**เวอร์ชัน:** 2.2");
-    expect(currentTermOfUseMarkdown).toContain("### 5.7 MyCashBack transition");
-    expect(currentTermOfUseMarkdown).toContain(
+    expect(currentTermsOfServiceMarkdown).toContain("**เวอร์ชัน:** 2.2");
+    expect(currentTermsOfServiceMarkdown).toContain("### 5.7 MyCashBack transition");
+    expect(currentTermsOfServiceMarkdown).toContain(
       "no longer accepts new MyCashBack user registrations or new MyCashBack account-linking requests",
     );
-    expect(currentTermOfUseMarkdown).toContain(
+    expect(currentTermsOfServiceMarkdown).toContain(
       "Nothing in this Section limits your statutory consumer rights",
     );
-    expect(currentTermOfUseMarkdown).toContain(
+    expect(currentTermsOfServiceMarkdown).toContain(
       "The minimum withdrawal threshold for GoGoCash Cashback is THB 50",
     );
-    expect(currentTermOfUseMarkdown).not.toContain("THB 100");
-    expect(currentTermOfUseMarkdown).not.toContain("ยอดถอนขั้นต่ำคือ 100 บาท");
-    expect(currentTermOfUseMarkdown).toContain(
+    expect(currentTermsOfServiceMarkdown).not.toContain("THB 100");
+    expect(currentTermsOfServiceMarkdown).not.toContain("ยอดถอนขั้นต่ำคือ 100 บาท");
+    expect(currentTermsOfServiceMarkdown).toContain(
       "ยอดถอนขั้นต่ำสำหรับเงินคืน GoGoCash คือ 50 บาท",
     );
-    expect(currentTermOfUseMarkdown).toContain(
+    expect(currentTermsOfServiceMarkdown).toContain(
       "### 5.7 การเปลี่ยนผ่าน MyCashBack",
     );
-    expect(currentTermOfUseMarkdown).not.toContain(
+    expect(currentTermsOfServiceMarkdown).not.toContain(
       "**Effective Date:** 1 August 2026",
     );
-    expect(currentTermOfUseMarkdown).not.toContain("**Version:** 2.1");
+    expect(currentTermsOfServiceMarkdown).not.toContain("**Version:** 2.1");
   });
 
   it("publishes the MyCashBack legacy linked-account privacy disclosures", () => {
@@ -66,6 +68,13 @@ describe("full landing-page terms markdown", () => {
     expect(currentPrivacyNoticeMarkdown).toContain(
       "**Effective Date:** 2 August 2026",
     );
+    expect(currentPrivacyNoticeMarkdown).toContain(
+      "[Terms of Service](https://gogocash.co/terms-of-service)",
+    );
+    expect(currentPrivacyNoticeMarkdown).not.toContain(
+      "https://gogocash.co/term-of-use",
+    );
+    expect(currentPrivacyNoticeMarkdown).not.toContain("Terms of Use");
     expect(currentPrivacyNoticeMarkdown).toContain(
       "**Last Updated:** 2 August 2026",
     );

@@ -52,17 +52,28 @@ export class PolicyMediaWriteCommand {
   @Prop({ required: true })
   payload_hash: string;
 
-  @Prop({ required: true, enum: ['category', 'offer'] })
-  owner_type: 'category' | 'offer';
+  @Prop({ required: true, enum: ['brand', 'category', 'offer'] })
+  owner_type: 'brand' | 'category' | 'offer';
 
   @Prop({ type: Types.ObjectId, required: true, index: true })
   owner_id: Types.ObjectId;
 
   @Prop({
     required: true,
-    enum: ['offer-create', 'offer-update', 'category-update'],
+    enum: [
+      'brand-create',
+      'brand-update',
+      'offer-create',
+      'offer-update',
+      'category-update',
+    ],
   })
-  operation: 'offer-create' | 'offer-update' | 'category-update';
+  operation:
+    | 'brand-create'
+    | 'brand-update'
+    | 'offer-create'
+    | 'offer-update'
+    | 'category-update';
 
   @Prop({
     required: true,

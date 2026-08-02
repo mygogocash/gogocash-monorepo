@@ -48,6 +48,11 @@ const RETIRED_GITHUB_SETUP = '.github/actions/setup-node-monorepo/action.yml';
 const CLOUD_BUILD = 'cloudbuild/build-staging.yaml';
 const VERIFY = '.depot/workflows/pre-deploy-verify.yml';
 const RAILWAY_DEPLOYMENT_IDENTITY = 'scripts/railway-deployment-identity.mjs';
+const SELECTIVE_BETA_SYNC = 'scripts/selective-sync-beta-db.sh';
+const MYCASHBACK_LINK_WRITERS = [
+  'apps/api/scripts/backfill-mycashback-links.ts',
+  'apps/api/scripts/resolve-mycashback-link-gaps.ts',
+];
 const BACKUP = '.depot/workflows/mongo-r2-backup.yml';
 const DRILL = '.depot/workflows/mongo-restore-drill.yml';
 const DOCKER_CACHE = '.depot/workflows/docker-cache.yml';
@@ -923,6 +928,46 @@ test('backup dead-man ownership and restore proof stay explicit', () => {
   assert.match(drill, /RESTORE_DRILL_DEADMAN_URL/);
   for (const collection of ['users', 'conversions', 'usermycashbacks', 'points', 'offers', 'withdraws']) {
     assert.match(drill, new RegExp(`${collection}:`));
+  }
+});
+
+test('legacy MyCashback data stays backed up but is never refreshed into beta', () => {
+  const sync = stripComments(read(SELECTIVE_BETA_SYNC));
+  const syncCollections = /SYNC_COLLECTIONS=\(\s*([\s\S]*?)\s*\)/.exec(
+    sync,
+  )?.[1];
+
+  assert.ok(
+    syncCollections,
+    'selective beta sync must keep an explicit collection allowlist',
+  );
+  assert.doesNotMatch(
+    syncCollections,
+    /(^|\s)usermycashbacks(\s|$)/,
+    'legacy MyCashback rows must not receive new Atlas refreshes',
+  );
+
+  const drill = stripComments(read(DRILL));
+  assert.match(
+    drill,
+    /usermycashbacks:/,
+    'historical MyCashback rows must remain covered by backup restore proof',
+  );
+});
+
+test('legacy MyCashback maintenance writers abort before connecting in apply mode', () => {
+  for (const file of MYCASHBACK_LINK_WRITERS) {
+    const source = read(file);
+    const guardIndex = source.indexOf(
+      'assertMyCashbackAccountLinkingEnabled();',
+    );
+    const connectIndex = source.indexOf('await mongoose.connect(mongoUri);');
+
+    assert.ok(guardIndex >= 0, `${file} must retain the source-owned write gate`);
+    assert.ok(
+      connectIndex > guardIndex,
+      `${file} must reject apply mode before opening a database connection`,
+    );
   }
 });
 

@@ -13,6 +13,7 @@ import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsMongoId,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -720,6 +721,12 @@ export class TopBrandConfigEntryDto {
   @IsString()
   @IsNotEmpty()
   offerId: string;
+
+  /** Server-derived from the selected Offer; client input is never trusted. */
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsMongoId()
+  brandId?: string;
 
   @ApiProperty()
   @IsString()

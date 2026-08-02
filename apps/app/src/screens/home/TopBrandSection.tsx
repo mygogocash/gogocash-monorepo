@@ -16,7 +16,7 @@ import { prefetchRemoteImages } from "@mobile/lib/prefetchRemoteImages";
 import { webTopBrandCards } from "@mobile/design/webDesignParity";
 import { motion } from "@mobile/theme/motion";
 import {
-  chunkTopBrandCards,
+  arrangeTopBrandCardsRowMajor,
   getTopBrandGridMetrics,
   getTopBrandSectionLayoutMode,
 } from "./homeHelpers";
@@ -56,7 +56,10 @@ export function TopBrandSection({
     topBrands.length,
   );
   const isPager = layoutMode === "pager";
-  const topBrandColumns = chunkTopBrandCards(topBrands, homeLayout.topBrandRowsPerPage);
+  const topBrandColumns = arrangeTopBrandCardsRowMajor(
+    topBrands,
+    homeLayout.topBrandRowsPerPage,
+  );
   const gridMetrics = getTopBrandGridMetrics(homeLayout);
   const topBrandScrollX = useMemo(() => new Animated.Value(0), []);
   // #498 — the rail is proportional, so it needs the real scroll geometry rather than a
@@ -146,11 +149,11 @@ export function TopBrandSection({
 
           style={[styles.topBrandScroll, { height: homeLayout.topBrandGridHeight }]}
         >
-          {/* #498 — one continuous group, column-major, instead of fixed-width pages.
-              The page chunking is what produced the visible boundary gap between cards;
-              this is the ordering the ticket asks for:
-                row 1: [1] [3] [5] [7] [9] [11]
-                row 2: [2] [4] [6] [8] [10]          */}
+          {/* One continuous group, laid out row-major from the saved admin order.
+              The renderer uses vertical columns, so the adapter keeps each first-row
+              position adjacent on screen instead of transposing the saved sequence:
+                row 1: [1] [2] [3] [4] [5] [6]
+                row 2: [7] [8] [9] [10] [11]          */}
           {topBrandColumns.map((columnCards, columnIndex) => (
             <View
               key={`top-brand-column-${columnIndex}`}

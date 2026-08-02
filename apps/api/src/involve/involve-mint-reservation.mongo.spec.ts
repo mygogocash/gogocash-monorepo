@@ -68,13 +68,6 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
       {} as never,
       {} as never,
       {} as never,
-      {
-        touchAttachInSession: jest.fn().mockResolvedValue({ tracked: false }),
-      } as never,
-      {
-        journalCommandOwnedAssets: jest.fn().mockResolvedValue([]),
-        processRequest: jest.fn().mockResolvedValue({ deleted: 0, pending: 0 }),
-      } as never,
     );
   }
 

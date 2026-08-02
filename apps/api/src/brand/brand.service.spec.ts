@@ -1,6 +1,11 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Types } from 'mongoose';
 import { BrandService } from './brand.service';
+import { AFFILIATE_SYNC_FORBIDDEN_FIELDS } from 'src/affiliate/affiliate-commercial-sync';
 
 function makeLeanQuery<T>(value: T) {
   return {
@@ -24,16 +29,31 @@ describe('BrandService', () => {
     findByIdAndUpdate: jest.Mock;
   };
   let offerModel: {
+    create: jest.Mock;
     find: jest.Mock;
+    distinct: jest.Mock;
+    findOne: jest.Mock;
+    findByIdAndUpdate: jest.Mock;
+    findOneAndUpdate: jest.Mock;
     updateMany: jest.Mock;
   };
+  let brandRouteModel: { find: jest.Mock; findOneAndUpdate: jest.Mock };
+  let productImportModel: Record<string, jest.Mock>;
+  let catalogProductModel: Record<string, jest.Mock>;
+  let catalogService: { createProductInSession: jest.Mock };
   let categoryIntegrity: {
     withNormalWrite: jest.Mock;
     withIntegrityMutation: jest.Mock;
   };
   let mediaRegistry: { touchAttachInSession: jest.Mock };
+  let policyMediaWrite: { execute: jest.Mock };
+  let adminActivity: { append: jest.Mock; appendRequired: jest.Mock };
+  let affiliateProviders: { providerFor: jest.Mock };
+  let priorBrandAffiliateIndexesReady: string | undefined;
 
   beforeEach(() => {
+    priorBrandAffiliateIndexesReady = process.env.BRAND_AFFILIATE_INDEXES_READY;
+    process.env.BRAND_AFFILIATE_INDEXES_READY = 'true';
     brandModel = {
       create: jest.fn(),
       find: jest.fn(),
@@ -43,9 +63,21 @@ describe('BrandService', () => {
       findByIdAndUpdate: jest.fn(),
     };
     offerModel = {
+      create: jest.fn(),
       find: jest.fn(),
+      distinct: jest.fn(),
+      findOne: jest.fn(),
+      findByIdAndUpdate: jest.fn(),
+      findOneAndUpdate: jest.fn(),
       updateMany: jest.fn(),
     };
+    brandRouteModel = {
+      find: jest.fn().mockReturnValue(makeLeanQuery([])),
+      findOneAndUpdate: jest.fn(),
+    };
+    productImportModel = { findOneAndUpdate: jest.fn() };
+    catalogProductModel = {};
+    catalogService = { createProductInSession: jest.fn() };
     categoryIntegrity = {
       withNormalWrite: jest.fn(({ enforced }) => enforced()),
       withIntegrityMutation: jest.fn((writer) => writer({ id: 'session' })),
@@ -53,12 +85,34 @@ describe('BrandService', () => {
     mediaRegistry = {
       touchAttachInSession: jest.fn().mockResolvedValue({ tracked: false }),
     };
+    policyMediaWrite = { execute: jest.fn() };
+    adminActivity = {
+      append: jest.fn().mockResolvedValue(undefined),
+      appendRequired: jest.fn().mockResolvedValue(undefined),
+    };
+    affiliateProviders = { providerFor: jest.fn() };
     service = new BrandService(
       brandModel as never,
       offerModel as never,
+      brandRouteModel as never,
+      productImportModel as never,
+      catalogProductModel as never,
+      catalogService as never,
       categoryIntegrity as never,
       mediaRegistry as never,
+      policyMediaWrite as never,
+      adminActivity as never,
+      affiliateProviders as never,
     );
+  });
+
+  afterEach(() => {
+    if (priorBrandAffiliateIndexesReady === undefined) {
+      delete process.env.BRAND_AFFILIATE_INDEXES_READY;
+    } else {
+      process.env.BRAND_AFFILIATE_INDEXES_READY =
+        priorBrandAffiliateIndexesReady;
+    }
   });
 
   describe('create', () => {
@@ -79,7 +133,7 @@ describe('BrandService', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
-    it('create > before activation > then it preserves the standalone legacy write', async () => {
+    it('create > accepts authored Brand fields without a direct media URL', async () => {
       categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
         legacy(),
       );
@@ -92,26 +146,204 @@ describe('BrandService', () => {
 
       await service.create({
         brand_name: 'Klook',
-        logo: 'https://legacy.example/logo.png',
+        description: 'GoGo-authored copy',
       } as never);
 
       expect(brandModel.create).toHaveBeenCalledWith({
         brand_name: 'Klook',
         brand_slug: 'klook',
-        logo: 'https://legacy.example/logo.png',
+        description: 'GoGo-authored copy',
       });
       expect(categoryIntegrity.withIntegrityMutation).not.toHaveBeenCalled();
       expect(mediaRegistry.touchAttachInSession).not.toHaveBeenCalled();
     });
+
+    it('create > rejects caller-supplied media URLs so R2 proofs remain durable', async () => {
+      await expect(
+        service.create({
+          brand_name: 'Klook',
+          logo: 'https://partner.example/logo.png',
+        } as never),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(brandModel.create).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('affiliate product imports', () => {
+    it('stageProductImport > keeps partner data in a private candidate and never creates a CatalogProduct', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({ _id: integrationId, brand_id: brandId }),
+      );
+      productImportModel.findOneAndUpdate = jest.fn().mockReturnValue(
+        makeLeanQuery({
+          _id: new Types.ObjectId(),
+          brand_id: brandId,
+          integration_id: integrationId,
+          external_product_id: 'partner-sku-1',
+          status: 'pending_review',
+        }),
+      );
+
+      await expect(
+        service.stageProductImport(String(brandId), {
+          integration_id: String(integrationId),
+          external_product_id: 'partner-sku-1',
+          partner_title: 'Partner product title',
+          partner_price_amount: 1234,
+          partner_currency: 'thb',
+          destination_url: 'https://partner.example/product',
+        } as never),
+      ).resolves.toEqual(expect.objectContaining({ status: 'pending_review' }));
+
+      expect(productImportModel.findOneAndUpdate).toHaveBeenCalledWith(
+        {
+          brand_id: brandId,
+          integration_id: integrationId,
+          external_product_id: 'partner-sku-1',
+        },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            partner_title: 'Partner product title',
+            partner_price_amount: 1234,
+            partner_currency: 'THB',
+          }),
+          $setOnInsert: expect.objectContaining({
+            status: 'pending_review',
+          }),
+        }),
+        expect.objectContaining({ upsert: true }),
+      );
+      expect(catalogService.createProductInSession).not.toHaveBeenCalled();
+    });
+
+    it('reviewProductImport > creates only an admin-authored draft catalog product and atomically approves the candidate', async () => {
+      const brandId = new Types.ObjectId();
+      const importId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      const catalogProductId = new Types.ObjectId();
+      productImportModel.findOne = jest.fn().mockReturnValue(
+        makeLeanQuery({
+          _id: importId,
+          brand_id: brandId,
+          integration_id: integrationId,
+          status: 'pending_review',
+          partner_price_amount: 1234,
+          partner_availability: 'available',
+        }),
+      );
+      catalogService.createProductInSession.mockResolvedValue({
+        _id: catalogProductId,
+      });
+      productImportModel.findOneAndUpdate = jest.fn().mockResolvedValue({
+        _id: importId,
+        status: 'approved',
+        approved_catalog_product_id: catalogProductId,
+      });
+
+      await expect(
+        service.reviewProductImport(
+          String(brandId),
+          String(importId),
+          {
+            action: 'approve',
+            catalog_product: {
+              title: 'GoGo product title',
+              slug: 'gogo-product-title',
+              default_sku: 'GGC-001',
+              price_amount: 999,
+              currency: 'THB',
+              inventory_quantity: 5,
+            },
+          } as never,
+          { id: 'approver-1', label: 'Approver' },
+        ),
+      ).resolves.toEqual(expect.objectContaining({ status: 'approved' }));
+
+      expect(catalogService.createProductInSession).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'GoGo product title',
+          brand_id: String(brandId),
+          offer_id: String(integrationId),
+          price_amount: 999,
+          inventory_quantity: 5,
+          status: 'draft',
+        }),
+        { userId: 'approver-1' },
+        { id: 'session' },
+      );
+      expect(productImportModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: importId, brand_id: brandId, status: 'pending_review' },
+        expect.objectContaining({
+          $set: expect.objectContaining({
+            status: 'approved',
+            approved_catalog_product_id: catalogProductId,
+          }),
+        }),
+        { returnDocument: 'after', session: { id: 'session' } },
+      );
+      expect(adminActivity.appendRequired).toHaveBeenCalled();
+    });
+
+    it('reviewProductImport > refuses a requested direct publish before creating a product', async () => {
+      const brandId = new Types.ObjectId();
+      const importId = new Types.ObjectId();
+      productImportModel.findOne = jest.fn().mockReturnValue(
+        makeLeanQuery({
+          _id: importId,
+          brand_id: brandId,
+          integration_id: new Types.ObjectId(),
+          status: 'pending_review',
+        }),
+      );
+
+      await expect(
+        service.reviewProductImport(
+          String(brandId),
+          String(importId),
+          {
+            action: 'approve',
+            catalog_product: {
+              title: 'GoGo product title',
+              slug: 'gogo-product-title',
+              default_sku: 'GGC-001',
+              price_amount: 999,
+              currency: 'THB',
+              inventory_quantity: 5,
+              publish: true,
+            },
+          } as never,
+          { id: 'approver-1', label: 'Approver' },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(catalogService.createProductInSession).not.toHaveBeenCalled();
+      expect(productImportModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
   });
 
   describe('update', () => {
+    it('update > rejects a direct media URL and requires the multipart R2 path', async () => {
+      await expect(
+        service.update(String(new Types.ObjectId()), {
+          banner: 'https://partner.example/banner.png',
+        } as never),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(brandModel.findByIdAndUpdate).not.toHaveBeenCalled();
+    });
+
     it('update > before activation > then it preserves the standalone legacy writes', async () => {
       categoryIntegrity.withNormalWrite.mockImplementation(({ legacy }) =>
         legacy(),
       );
       const brandId = new Types.ObjectId();
-      const updated = { _id: brandId, brand_name: 'Klook', is_global: true };
+      const updated = {
+        _id: brandId,
+        brand_name: 'Klook',
+        is_global: true,
+        logo: 'https://partner.example/logo.png',
+      };
       brandModel.findByIdAndUpdate.mockResolvedValue(updated);
       offerModel.updateMany.mockResolvedValue({ modifiedCount: 2 });
 
@@ -120,7 +352,14 @@ describe('BrandService', () => {
           is_global: true,
           default_country: 'TH',
         } as never),
-      ).resolves.toEqual(updated);
+      ).resolves.toEqual(
+        expect.objectContaining({
+          _id: brandId,
+          brand_name: 'Klook',
+          is_global: true,
+          logo: '',
+        }),
+      );
 
       expect(brandModel.findByIdAndUpdate).toHaveBeenCalledWith(
         brandId,
@@ -222,6 +461,7 @@ describe('BrandService', () => {
       ]);
       brandModel.find.mockReturnValue(brandQuery);
       brandModel.countDocuments.mockResolvedValue(1);
+      offerModel.distinct.mockResolvedValue([brandId]);
       offerModel.find.mockReturnValue(makeLeanQuery([]));
 
       await service.list({ country: 'TH(+', page: 1, limit: 20 } as never);
@@ -243,6 +483,7 @@ describe('BrandService', () => {
         makeLeanQuery([{ _id: brandId, brand_name: 'Klook', disabled: false }]),
       );
       brandModel.countDocuments.mockResolvedValue(1);
+      offerModel.distinct.mockResolvedValue([brandId]);
       offerModel.find.mockReturnValue(makeLeanQuery([]));
 
       await service.list({ country: 'MY', page: 1, limit: 20 } as never);
@@ -412,7 +653,521 @@ describe('BrandService', () => {
         brand_id: brandId,
         disabled: false,
         status: { $nin: ['pending_review', 'rejected'] },
+        partner_availability: { $ne: 'unavailable' },
       });
+    });
+
+    it('resolveVariant > route-priority Brand > keeps canonical R2 presentation while choosing the first available country route', async () => {
+      const brandId = new Types.ObjectId();
+      const firstIntegrationId = new Types.ObjectId();
+      const secondIntegrationId = new Types.ObjectId();
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Klook',
+          brand_slug: 'klook',
+          default_country: 'Thailand',
+          route_mode: 'route-priority',
+          logo: 'https://media.gogocash.co/brands/klook-square.png',
+          logo_asset: {
+            provider: 'r2',
+            ownership: 'command-owned',
+            url: 'https://media.gogocash.co/brands/klook-square.png',
+          },
+        }),
+      );
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: new Types.ObjectId(),
+            brand_id: brandId,
+            integration_id: firstIntegrationId,
+            country: 'Thailand',
+            priority: 0,
+            enabled: true,
+          },
+          {
+            _id: new Types.ObjectId(),
+            brand_id: brandId,
+            integration_id: secondIntegrationId,
+            country: 'Thailand',
+            priority: 10,
+            enabled: true,
+          },
+        ]),
+      );
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: firstIntegrationId,
+            brand_id: brandId,
+            status: 'approved',
+            disabled: false,
+            partner_availability: 'available',
+            tracking_link: 'https://partner.example/first',
+            logo: 'https://partner.example/logo.png',
+          },
+          {
+            _id: secondIntegrationId,
+            brand_id: brandId,
+            status: 'approved',
+            disabled: false,
+            partner_availability: 'available',
+            tracking_link: 'https://partner.example/second',
+          },
+        ]),
+      );
+
+      const resolved = await service.resolveVariant('klook', 'TH');
+
+      expect(resolved.variant._id).toEqual(firstIntegrationId);
+      expect(resolved.variant.logo).toBe(
+        'https://media.gogocash.co/brands/klook-square.png',
+      );
+      expect(resolved.variant.logo).not.toContain('partner.example');
+      expect(offerModel.find).toHaveBeenCalledWith({
+        _id: { $in: [firstIntegrationId, secondIntegrationId] },
+        brand_id: brandId,
+        disabled: false,
+        status: 'approved',
+        partner_availability: { $ne: 'unavailable' },
+      });
+    });
+
+    it('resolveVariant > route-priority Brand with no requested/default route > fails closed', async () => {
+      const brandId = new Types.ObjectId();
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Klook',
+          brand_slug: 'klook',
+          default_country: 'Thailand',
+          route_mode: 'route-priority',
+        }),
+      );
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: new Types.ObjectId(),
+            brand_id: brandId,
+            integration_id: new Types.ObjectId(),
+            country: 'Singapore',
+            priority: 0,
+            enabled: true,
+          },
+        ]),
+      );
+
+      await expect(
+        service.resolveVariant('klook', 'TH'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      expect(offerModel.find).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('attachIntegration', () => {
+    it('attachIntegration > manual URL > creates a manual Offer and route without inventing provider ids', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      categoryIntegrity.withNormalWrite.mockImplementation(({ enforced }) =>
+        enforced(),
+      );
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Klook',
+          brand_slug: 'klook',
+          is_global: false,
+        }),
+      );
+      const integration = { _id: integrationId, source: 'manual' };
+      offerModel.create.mockResolvedValue([integration]);
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: integrationId,
+            countries: 'Thailand',
+            disabled: false,
+            status: 'approved',
+          },
+          {
+            _id: new Types.ObjectId(),
+            countries: 'Singapore',
+            disabled: false,
+            status: 'approved',
+          },
+        ]),
+      );
+      brandRouteModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([{ country: 'Thailand' }]),
+      );
+      brandModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+
+      await expect(
+        service.attachIntegration(
+          String(brandId),
+          {
+            source: 'manual',
+            sync_mode: 'manual',
+            tracking_link: 'https://affiliate.example/track',
+            countries: ['Thailand'],
+          } as never,
+          { id: 'admin-1', label: 'Admin' },
+        ),
+      ).resolves.toEqual(expect.objectContaining(integration));
+
+      const document = offerModel.create.mock.calls[0][0][0];
+      expect(document).toEqual(
+        expect.objectContaining({
+          source: 'manual',
+          sync_mode: 'manual',
+          tracking_link: 'https://affiliate.example/track',
+          brand_id: brandId,
+        }),
+      );
+      expect(document).not.toHaveProperty('provider_offer_id');
+      expect(document).not.toHaveProperty('provider_merchant_id');
+      expect(brandRouteModel.findOneAndUpdate).toHaveBeenCalledWith(
+        {
+          brand_id: brandId,
+          integration_id: integrationId,
+          country: 'Thailand',
+        },
+        expect.any(Object),
+        expect.objectContaining({ upsert: true }),
+      );
+      expect(brandRouteModel.findOneAndUpdate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          brand_id: brandId,
+          country: 'Singapore',
+        }),
+        expect.objectContaining({
+          $setOnInsert: expect.objectContaining({ priority: 1000 }),
+        }),
+        expect.objectContaining({ upsert: true }),
+      );
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { countries: 'Thailand' } },
+        { returnDocument: 'after', session: { id: 'session' } },
+      );
+    });
+
+    it('attachIntegration > managed candidate > claims ownership and writes Brand-authored catalog identity', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      const updated = {
+        _id: integrationId,
+        source: 'optimise',
+        sync_mode: 'managed',
+        logo: 'https://partner.example/logo.png',
+        banner: 'https://partner.example/banner.png',
+        partner_display_name: 'Provider Acme',
+      };
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          brand_name: 'Acme',
+          brand_slug: 'acme',
+          logo: 'https://media.gogocash.co/brands/acme.png',
+          logo_asset: {
+            url: 'https://media.gogocash.co/brands/acme.png',
+          },
+          description: 'GoGo-authored description',
+          categories: ['Travel'],
+          route_mode: 'legacy',
+        }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          source: 'optimise',
+          offer_id: 42,
+          provider_external_id: 'campaign-42',
+          sync_mode: 'managed',
+          status: 'pending_review',
+          partner_availability: 'available',
+          tracking_link: 'https://partner.example/track',
+          preview_url: 'https://partner.example/store',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue(updated);
+      offerModel.find.mockReturnValue(
+        makeLeanQuery([
+          {
+            _id: integrationId,
+            countries: 'Thailand',
+            disabled: false,
+            status: 'approved',
+          },
+        ]),
+      );
+      brandRouteModel.findOneAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+      brandRouteModel.find.mockReturnValue(
+        makeLeanQuery([{ country: 'Thailand' }]),
+      );
+      brandModel.findByIdAndUpdate.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({}),
+      });
+
+      const response = await service.attachIntegration(
+        String(brandId),
+        {
+          source: 'optimise',
+          sync_mode: 'managed',
+          integration_id: String(integrationId),
+          countries: ['Thailand'],
+        } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(response).toEqual(
+        expect.objectContaining({
+          _id: integrationId,
+          source: 'optimise',
+          logo: 'https://media.gogocash.co/brands/acme.png',
+          banner: '',
+        }),
+      );
+      expect(response).not.toHaveProperty('partner_display_name');
+      expect(JSON.stringify(response)).not.toContain(
+        'partner.example/logo.png',
+      );
+      expect(JSON.stringify(response)).not.toContain(
+        'partner.example/banner.png',
+      );
+
+      const [claimFilter, claimUpdate] =
+        offerModel.findOneAndUpdate.mock.calls[0];
+      expect(claimFilter).toEqual(
+        expect.objectContaining({
+          _id: integrationId,
+          source: 'optimise',
+          partner_availability: { $ne: 'unavailable' },
+        }),
+      );
+      expect(claimFilter.$or).toEqual(
+        expect.arrayContaining([{ brand_id: brandId }]),
+      );
+      expect(claimUpdate.$set).toEqual(
+        expect.objectContaining({
+          brand_id: brandId,
+          offer_name: 'Acme',
+          offer_name_display: 'Acme',
+          description: 'GoGo-authored description',
+          categories: 'Travel',
+          lookup_value: 'acme',
+          status: 'approved',
+          disabled: false,
+        }),
+      );
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'brand.integration.attached' }),
+        { id: 'session' },
+      );
+    });
+
+    it('updateIntegration > returns canonical Brand media instead of a provider logo', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findById.mockReturnValue(
+        makeLeanQuery({
+          _id: brandId,
+          logo: 'https://media.gogocash.co/brands/acme.png',
+          logo_asset: {
+            url: 'https://media.gogocash.co/brands/acme.png',
+          },
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        brand_id: brandId,
+        source: 'optimise',
+        tracking_link: 'https://partner.example/track',
+        logo: 'https://partner.example/logo.png',
+        logo_asset: { url: 'https://partner.example/logo.png' },
+      });
+
+      const response = await service.updateIntegration(
+        String(brandId),
+        String(integrationId),
+        { commission_store: 5 } as never,
+        { id: 'admin-1', label: 'Admin' },
+      );
+
+      expect(response.logo).toBe('https://media.gogocash.co/brands/acme.png');
+      expect(response.logo_asset).toEqual({
+        url: 'https://media.gogocash.co/brands/acme.png',
+      });
+      expect(response.tracking_link).toBe('https://partner.example/track');
+      expect(JSON.stringify(response)).not.toContain(
+        'partner.example/logo.png',
+      );
+      expect(offerModel.findOneAndUpdate).toHaveBeenCalledWith(
+        { _id: integrationId, brand_id: brandId },
+        { $set: { commission_store: 5 } },
+        { returnDocument: 'after', runValidators: true },
+      );
+    });
+
+    it('attachIntegration > unavailable managed candidate > rejects before claiming or enabling it', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      brandModel.findOne.mockReturnValue(
+        makeLeanQuery({ _id: brandId, brand_name: 'Acme' }),
+      );
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          source: 'optimise',
+          sync_mode: 'managed',
+          partner_availability: 'unavailable',
+        }),
+      );
+
+      await expect(
+        service.attachIntegration(
+          String(brandId),
+          {
+            source: 'optimise',
+            sync_mode: 'managed',
+            integration_id: String(integrationId),
+            countries: ['Thailand'],
+          } as never,
+          { id: 'admin-1', label: 'Admin' },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(offerModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('syncIntegration', () => {
+    it('syncIntegration > updates only confirmed commercial fields for a managed provider integration', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      const syncedAt = new Date('2026-08-02T02:00:00.000Z');
+      const provider = {
+        isEnabled: jest.fn(() => true),
+        refreshOffer: jest.fn().mockResolvedValue({
+          tracking_link: 'https://partner.example/new-track',
+          commissions: [{ commission: '7%' }],
+          logo: 'https://partner.example/logo.png',
+          countries: 'Thailand',
+          status: 'approved',
+        }),
+      };
+      affiliateProviders.providerFor.mockReturnValue(provider);
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'optimise',
+          sync_mode: 'managed',
+          partner_availability: 'unknown',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        partner_availability: 'available',
+        partner_last_synced_at: syncedAt,
+        partner_last_sync_state: 'succeeded',
+        partner_last_sync_error: null,
+      });
+
+      await expect(
+        service.syncIntegration(String(brandId), String(integrationId), {
+          id: 'admin-1',
+          label: 'Admin',
+        }),
+      ).resolves.toEqual(
+        expect.objectContaining({
+          integration_id: String(integrationId),
+          source: 'optimise',
+          partner_last_sync_state: 'succeeded',
+          partner_last_sync_error: null,
+          commercial_fields_updated: expect.arrayContaining([
+            'tracking_link',
+            'commissions',
+          ]),
+        }),
+      );
+
+      expect(affiliateProviders.providerFor).toHaveBeenCalledWith('optimise');
+      expect(provider.refreshOffer).toHaveBeenCalledWith(
+        expect.objectContaining({ _id: integrationId }),
+      );
+      const [, update] = offerModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set).toEqual(
+        expect.objectContaining({
+          tracking_link: 'https://partner.example/new-track',
+          commissions: [{ commission: '7%' }],
+          partner_availability: 'available',
+          partner_last_sync_state: 'succeeded',
+        }),
+      );
+      for (const field of AFFILIATE_SYNC_FORBIDDEN_FIELDS) {
+        expect(update.$set).not.toHaveProperty(field);
+      }
+      expect(adminActivity.appendRequired).toHaveBeenCalledWith(
+        expect.objectContaining({ action: 'brand.integration.sync_succeeded' }),
+        { id: 'session' },
+      );
+    });
+
+    it('syncIntegration > keeps the route available when a provider is not configured', async () => {
+      const brandId = new Types.ObjectId();
+      const integrationId = new Types.ObjectId();
+      const provider = {
+        isEnabled: jest.fn(() => false),
+        refreshOffer: jest.fn(),
+      };
+      affiliateProviders.providerFor.mockReturnValue(provider);
+      offerModel.findOne.mockReturnValue(
+        makeLeanQuery({
+          _id: integrationId,
+          brand_id: brandId,
+          source: 'accesstrade',
+          sync_mode: 'managed',
+          partner_availability: 'available',
+        }),
+      );
+      offerModel.findOneAndUpdate.mockResolvedValue({
+        _id: integrationId,
+        partner_availability: 'available',
+        partner_last_sync_state: 'failed',
+        partner_last_sync_error: 'provider_not_configured',
+      });
+
+      await expect(
+        service.syncIntegration(String(brandId), String(integrationId), {
+          id: 'admin-1',
+          label: 'Admin',
+        }),
+      ).resolves.toEqual(
+        expect.objectContaining({
+          partner_availability: 'available',
+          partner_last_sync_state: 'failed',
+          partner_last_sync_error: 'provider_not_configured',
+          commercial_fields_updated: [],
+        }),
+      );
+
+      expect(provider.refreshOffer).not.toHaveBeenCalled();
+      const [, update] = offerModel.findOneAndUpdate.mock.calls[0];
+      expect(update.$set).not.toHaveProperty('partner_availability');
+      expect(update.$set).toEqual(
+        expect.objectContaining({
+          partner_last_sync_state: 'failed',
+          partner_last_sync_error: 'provider_not_configured',
+        }),
+      );
     });
   });
 });

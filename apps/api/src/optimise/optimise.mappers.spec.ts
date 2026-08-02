@@ -89,11 +89,36 @@ describe('mapOptimiseCampaignToOffer', () => {
       commissions: [{ payout: 'CPS 5%' }, { commission: '5' }],
       commission_tracking: 'percentage',
       status: 'pending_review',
-      logo: 'https://cdn.example/acme.png',
-      logo_desktop: 'https://cdn.example/acme.png',
       tracking_days: 30,
       validation_terms: 60,
     });
+  });
+
+  it('never maps provider media or structured media assets into GoGoCash-owned fields', () => {
+    const result = mapOptimiseCampaignToOffer({
+      ...campaign,
+      logo: 'https://cdn.example/provider-logo.png',
+      logo_desktop: 'https://cdn.example/provider-logo-desktop.png',
+      logo_mobile: 'https://cdn.example/provider-logo-mobile.png',
+      logo_circle: 'https://cdn.example/provider-logo-circle.png',
+      banner: 'https://cdn.example/provider-banner.png',
+      banner_mobile: 'https://cdn.example/provider-banner-mobile.png',
+      logo_asset: { url: 'https://cdn.example/provider-logo-asset.png' },
+      banner_asset: { url: 'https://cdn.example/provider-banner-asset.png' },
+    });
+
+    for (const field of [
+      'logo',
+      'logo_desktop',
+      'logo_mobile',
+      'logo_circle',
+      'banner',
+      'banner_mobile',
+      'logo_asset',
+      'banner_asset',
+    ]) {
+      expect(result).not.toHaveProperty(field);
+    }
   });
 
   it('falls back merchant_id to productId when advertiserId is not numeric', () => {

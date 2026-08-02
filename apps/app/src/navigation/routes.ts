@@ -8,8 +8,9 @@ export type MobileRouteId =
   | "shopDetail"
   | "quest"
   | "golink"
+  | "legalIndex"
+  | "legalDocument"
   | "privacyNotice"
-  | "termOfUse"
   | "termsOfService"
   | "login"
   | "register"
@@ -142,18 +143,26 @@ export const mobileParityRoutes: MobileRoute[] = [
     requiresAuth: false,
   },
   {
-    id: "privacyNotice",
-    webPath: "/privacy-notice",
-    nativePath: "/privacy-notice",
-    title: "Privacy Notice",
+    id: "legalIndex",
+    webPath: "/legal",
+    nativePath: "/legal",
+    title: "Legal documents",
     featureGroup: "legal",
     requiresAuth: false,
   },
   {
-    id: "termOfUse",
-    webPath: "/term-of-use",
-    nativePath: "/term-of-use",
-    title: "Terms of Use",
+    id: "legalDocument",
+    webPath: "/legal/[slug]",
+    nativePath: "/legal/[slug]",
+    title: "Legal document",
+    featureGroup: "legal",
+    requiresAuth: false,
+  },
+  {
+    id: "privacyNotice",
+    webPath: "/privacy-notice",
+    nativePath: "/privacy-notice",
+    title: "Privacy Notice",
     featureGroup: "legal",
     requiresAuth: false,
   },

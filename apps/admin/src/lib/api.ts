@@ -53,6 +53,50 @@ import {
 import { isStaticHostingClient } from "@/lib/isStaticHostingClient";
 import { AxiosRequestConfig } from "axios";
 
+export type CanonicalBrand = {
+  _id: string;
+  brand_name: string;
+  brand_slug: string;
+  default_country?: string;
+  is_global?: boolean;
+};
+
+export type AffiliateIntegrationCandidate = {
+  _id: string;
+  source: "involve" | "optimise" | "accesstrade";
+  offer_id: number;
+  merchant_id: number;
+  provider_external_id?: string;
+  partner_display_name?: string;
+  partner_availability?: "available" | "unavailable" | "unknown";
+  status: "pending_review" | "approved" | "rejected";
+  disabled?: boolean;
+};
+
+export type AffiliateIntegrationSyncResult = {
+  integration_id: string;
+  source: "involve" | "optimise" | "accesstrade";
+  partner_availability: "unknown" | "available" | "unavailable";
+  partner_last_synced_at: string;
+  partner_last_sync_state: "succeeded" | "failed";
+  partner_last_sync_error: string | null;
+  commercial_fields_updated: string[];
+};
+
+export type AttachAffiliateIntegrationInput = {
+  source: "involve" | "optimise" | "accesstrade" | "manual";
+  sync_mode: "manual" | "managed";
+  integration_id?: string;
+  tracking_link?: string;
+  countries: string[];
+  priority?: number;
+  route_enabled?: boolean;
+  currency?: string;
+  commission_store?: number;
+  max_cap?: number;
+  affiliate_network_id?: string;
+};
+
 type DashboardEndpoint = "stats" | "summary" | "insights";
 
 const DASHBOARD_UPGRADE_MESSAGE =
@@ -1620,6 +1664,77 @@ class ApiClient {
       }
       throw err;
     }
+  }
+
+  /**
+   * Brand-owned creation path. The multipart request is sent through the
+   * same-origin admin BFF in real deployments, keeping JWT credentials out of
+   * browser JavaScript.
+   */
+  async createCanonicalBrand(formData: FormData): Promise<CanonicalBrand> {
+    if (typeof window !== "undefined" && isStaticHostingClient()) {
+      throw {
+        message:
+          "Brand-owned creation needs a connected GoGoCash API; static demo mode cannot upload R2 media.",
+        status: 503,
+      } satisfies ApiError;
+    }
+    const axios = await import("axios");
+    try {
+      const response = await axios.default.post<CanonicalBrand>(
+        `${this.getBaseURL()}/brand`,
+        formData,
+        { headers: { Accept: "application/json" } },
+      );
+      return response.data;
+    } catch (err) {
+      if (axios.isAxiosError(err)) {
+        const data = err.response?.data as { message?: string } | undefined;
+        throw {
+          message:
+            data?.message ||
+            (err.response
+              ? friendlyStatusMessage(err.response.status)
+              : "Couldn't reach the server. Check your connection and try again."),
+          status: err.response?.status ?? 0,
+        } satisfies ApiError;
+      }
+      throw err;
+    }
+  }
+
+  async getAffiliateIntegrationCandidates(
+    source?: "involve" | "optimise" | "accesstrade",
+    search?: string,
+  ): Promise<AffiliateIntegrationCandidate[]> {
+    const params = new URLSearchParams();
+    if (source) params.set("source", source);
+    if (search?.trim()) params.set("search", search.trim());
+    const suffix = params.toString() ? `?${params.toString()}` : "";
+    return this.request<AffiliateIntegrationCandidate[]>(
+      `/brand/integration-candidates${suffix}`,
+      { method: "GET" },
+    );
+  }
+
+  async attachAffiliateIntegration(
+    brandId: string,
+    input: AttachAffiliateIntegrationInput,
+  ): Promise<Offer> {
+    return this.request<Offer>(`/brand/${brandId}/integrations`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    });
+  }
+
+  async syncAffiliateIntegration(
+    brandId: string,
+    integrationId: string,
+  ): Promise<AffiliateIntegrationSyncResult> {
+    return this.request<AffiliateIntegrationSyncResult>(
+      `/brand/${brandId}/integrations/${integrationId}/sync`,
+      { method: "POST" },
+    );
   }
 
   async updateOffer(

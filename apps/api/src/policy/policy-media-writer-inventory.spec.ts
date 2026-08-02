@@ -93,7 +93,7 @@ function productionAggregateCandidates(): string[] {
 describe('policy media writer inventory contract', () => {
   it('has unique, complete entries with live evidence and an allowed classification', () => {
     expect(inventory.version).toBe(1);
-    expect(inventory.writers.length).toBeGreaterThanOrEqual(13);
+    expect(inventory.writers.length).toBeGreaterThanOrEqual(12);
     expect(new Set(inventory.writers.map((entry) => entry.id)).size).toBe(
       inventory.writers.length,
     );
@@ -108,11 +108,23 @@ describe('policy media writer inventory contract', () => {
     }
   });
 
-  it('covers every Category, Offer, Brand, and Involve surface', () => {
+  it('covers every Category, Offer, and Brand media-owner surface', () => {
     const domains = new Set(
       inventory.writers.flatMap((entry) => entry.domains),
     );
-    expect(domains).toEqual(new Set(['Category', 'Offer', 'Brand', 'Involve']));
+    expect(domains).toEqual(new Set(['Category', 'Offer', 'Brand']));
+  });
+
+  it('does not classify commercial-only partner sync as a media writer', () => {
+    const involve = source('apps/api/src/involve/involve.service.ts');
+    expect(
+      inventory.writers.some(
+        (entry) => entry.path === 'apps/api/src/involve/involve.service.ts',
+      ),
+    ).toBe(false);
+    expect(involve).toContain('buildManagedAffiliateSyncUpdate');
+    expect(involve).not.toContain('touchAttachInSession');
+    expect(involve).not.toContain('withInvolveCategoryAssignment');
   });
 
   it('classifies every discovered production aggregate media mutator', () => {

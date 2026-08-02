@@ -3993,7 +3993,7 @@ const FormOffer = ({
           <div>
             <FieldLabel
               label="Logo"
-              description="Square (1:1) — shown on product/brand cards across the app."
+              description="Square (1:1), minimum 144 × 144 px — shown on product/brand cards across the app."
             />
             <div className="flex flex-wrap items-start gap-4">
               {editingMedia && (
@@ -4034,7 +4034,7 @@ const FormOffer = ({
           <div>
             <FieldLabel
               label="Banner"
-              description="Wide hero — shown as the banner on the brand/shop detail page."
+              description="Wide 1,200 × 410 ratio — shown as the banner on the brand/shop detail page."
             />
             <div className="flex flex-wrap items-start gap-4">
               {editingMedia && (

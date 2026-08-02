@@ -68,7 +68,9 @@ function isBannerDuplicate(
  *    stays in step 3 and a real circle wins for it.
  * 3. Remaining fallbacks, still skipping banner duplicates.
  */
-export function resolvePublicOfferLogo(offer: OfferLogoFields): string | undefined {
+export function resolvePublicOfferLogo(
+  offer: OfferLogoFields,
+): string | undefined {
   const desktop = trimRef(offer.logo_desktop);
   const mobile = trimRef(offer.logo_mobile);
   const circle = trimRef(offer.logo_circle);
@@ -76,8 +78,20 @@ export function resolvePublicOfferLogo(offer: OfferLogoFields): string | undefin
   const banner = trimRef(offer.banner);
   const bannerMobile = trimRef(offer.banner_mobile);
 
-  if (desktop && !isBareDriveFileId(desktop)) return desktop;
-  if (mobile && !isBareDriveFileId(mobile)) return mobile;
+  if (
+    desktop &&
+    !isBareDriveFileId(desktop) &&
+    !isBannerDuplicate(desktop, banner, bannerMobile)
+  ) {
+    return desktop;
+  }
+  if (
+    mobile &&
+    !isBareDriveFileId(mobile) &&
+    !isBannerDuplicate(mobile, banner, bannerMobile)
+  ) {
+    return mobile;
+  }
 
   if (circle && !isBannerDuplicate(circle, banner, bannerMobile)) {
     return circle;
@@ -91,7 +105,7 @@ export function resolvePublicOfferLogo(offer: OfferLogoFields): string | undefin
   return undefined;
 }
 
-/** Shop hero: dedicated banner first, then admin "Brand cover" (logo_circle). */
+/** Shop hero: dedicated banner first, then the historical cover alias. */
 export function resolveShopPageBannerUri(offer: {
   banner?: string;
   banner_mobile?: string;

@@ -39,7 +39,11 @@ import { radii, typography } from "@mobile/theme/tokens";
  *
  * Overlays (favorite hearts, coupon chips) render as `children` on top.
  */
-export function brandInitials(brand: string): string {
+export function brandInitials(brand: unknown): string {
+  if (typeof brand !== "string") {
+    return "GO";
+  }
+
   const parts = brand
     .replace(/&/g, " ")
     .split(/[^A-Za-z0-9]+/)

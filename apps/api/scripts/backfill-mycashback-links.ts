@@ -87,11 +87,10 @@
  * server-side aggregation reduces `withdraws` to a row per (user, account,
  * currency) that has already settled; the raw collection is never loaded either.
  *
- * SAFE BY DEFAULT: writes require an explicit `--apply`. No flags (or
- * `--dry-run`) is a zero-write preview, and `--dry-run` wins when both are
- * passed. Every write is compare-and-set on an absent/empty
- * `mycashback_linked_ids`, so a user who already has a link is never touched and
- * a re-run links nothing new.
+ * HISTORICAL AUDIT ONLY: apply mode is product-disabled. No flags (or
+ * `--dry-run`) remains a zero-write preview for investigation. The dormant
+ * compare-and-set implementation is retained as migration history, but the
+ * source-owned linking gate aborts before any database connection in apply mode.
  *
  * A MyCashback account may fund AT MOST ONE user: two users linked to the same
  * account could each withdraw the same balance, paying out the same real money
@@ -107,7 +106,7 @@
  *
  * Run:
  *   npm run backfill:mycashback-links:dry     # preview, writes nothing
- *   npm run backfill:mycashback-links:apply   # apply
+ *   npm run backfill:mycashback-links:apply   # blocked by product policy
  * Reads MONGO_URI from the environment. Take a mongodump before APPLY.
  */
 
@@ -139,6 +138,7 @@ import {
   indexSettledMyCashbackWithdraws,
 } from '../src/user/mycashback-withdraw-history';
 import type { SettledMyCashbackWithdrawRow } from '../src/user/mycashback-withdraw-history';
+import { assertMyCashbackAccountLinkingEnabled } from '../src/user/mycashback-linking-availability';
 
 /** Provenance stamped on every link this script creates (audit trail for #810). */
 const LINKED_BY = 'backfill:unambiguous-phone';
@@ -209,6 +209,9 @@ async function main() {
   // never write by accident.
   const dryRun =
     !process.argv.includes('--apply') || process.argv.includes('--dry-run');
+  if (!dryRun) {
+    assertMyCashbackAccountLinkingEnabled();
+  }
   // Optional focus filter (#963): still scans EVERY user in pass 1 so contested
   // detection stays honest; only pass-2 link/would-link + focused reports are
   // narrowed to this id.

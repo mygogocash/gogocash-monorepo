@@ -1,5 +1,6 @@
 import sharp from 'sharp';
 
+import { assertBrandMediaShape } from './brand-media-shape';
 import { MEDIA_FOLDER, resolveMediaFolder } from './media-folders.config';
 import {
   ImageOptimizerService,
@@ -94,6 +95,54 @@ describe('ImageOptimizerService', () => {
     expect(optimized.mimetype).toBe('image/webp');
   });
 
+  it('brand logo contract > rejects a wide image instead of silently storing it as a card logo', async () => {
+    const wide = asUpload(await makePng(1200, 410), 'cover.png', 'image/png');
+
+    await expect(
+      assertBrandMediaShape(wide, MEDIA_FOLDER.BRANDS),
+    ).rejects.toThrow('Brand logo must be square (1:1); received 1200x410');
+  });
+
+  it('brand logo contract > rejects a square source that is too small for a crisp card', async () => {
+    const tiny = asUpload(await makePng(96, 96), 'tiny.png', 'image/png');
+
+    await expect(
+      assertBrandMediaShape(tiny, MEDIA_FOLDER.BRANDS),
+    ).rejects.toThrow('Brand logo must be at least 144x144; received 96x96');
+  });
+
+  it('brand banner contract > accepts proportional retina artwork and rejects a 16:9 cover', async () => {
+    const retina = asUpload(await makePng(2400, 820), 'hero.png', 'image/png');
+    const widescreen = asUpload(
+      await makePng(1600, 900),
+      'widescreen.png',
+      'image/png',
+    );
+
+    await expect(
+      assertBrandMediaShape(retina, MEDIA_FOLDER.BRAND_BANNERS),
+    ).resolves.toBeUndefined();
+    await expect(
+      assertBrandMediaShape(widescreen, MEDIA_FOLDER.BRAND_BANNERS),
+    ).rejects.toThrow(
+      'Brand banner must use the 1200:410 wide aspect ratio; received 1600x900',
+    );
+  });
+
+  it('brand banner contract > rejects low-resolution artwork even at the correct ratio', async () => {
+    const small = asUpload(
+      await makePng(600, 205),
+      'small-hero.png',
+      'image/png',
+    );
+
+    await expect(
+      assertBrandMediaShape(small, MEDIA_FOLDER.BRAND_BANNERS),
+    ).rejects.toThrow(
+      'Brand banner must be at least 1200x410; received 600x205',
+    );
+  });
+
   it('optimizeUpload > given a jpeg photo > then converts to webp under the folder cap', async () => {
     const originalPng = await makePng(2000, 1000);
     const originalJpeg = await sharp(originalPng)
@@ -101,13 +150,16 @@ describe('ImageOptimizerService', () => {
       .toBuffer();
     const file = asUpload(originalJpeg, 'photo.JPG', 'image/jpeg');
 
-    const optimized = await service.optimizeUpload(file, MEDIA_FOLDER.BRANDS);
+    const optimized = await service.optimizeUpload(
+      file,
+      MEDIA_FOLDER.BANNER_HOME,
+    );
 
     expect(optimized.mimetype).toBe('image/webp');
     expect(optimized.originalname).toBe('photo.webp');
     const meta = await sharp(optimized.buffer).metadata();
     expect(meta.width).toBeLessThanOrEqual(
-      resolveMaxImageWidth(MEDIA_FOLDER.BRANDS),
+      resolveMaxImageWidth(MEDIA_FOLDER.BANNER_HOME),
     );
   });
 
@@ -117,7 +169,10 @@ describe('ImageOptimizerService', () => {
     const pdf = asUpload(Buffer.from('%PDF-1.4'), 'doc.pdf', 'application/pdf');
 
     for (const file of [svg, gif, pdf]) {
-      const result = await service.optimizeUpload(file, MEDIA_FOLDER.BRANDS);
+      const result = await service.optimizeUpload(
+        file,
+        MEDIA_FOLDER.CATEGORIES,
+      );
       expect(result).toBe(file);
     }
   });

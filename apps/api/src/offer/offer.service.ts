@@ -19,6 +19,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { Offer, OfferDocument } from 'src/offer/schemas/offer.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
+import { projectIntegrationWithBrandPresentation } from 'src/brand/brand-presentation';
 import { User } from 'src/user/schemas/user.schema';
 import { GetMyOfferDto, SaveMissingOrderDto } from './dto/create-offer.dto';
 import { join } from 'path';
@@ -95,13 +97,15 @@ import {
 const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
   status: { $nin: ['pending_review', 'rejected'] },
+  partner_availability: { $ne: 'unavailable' },
 };
+const EMPTY_BRAND_PRESENTATION = {} as Brand;
 
 // #498 — Top Brands rail always shows at least this many; short admin curation
 // is auto-filled with the highest-conversion brands.
 const MIN_TOP_BRANDS = 10;
 const TOP_BRAND_CARD_FIELDS =
-  'offer_id offer_name offer_name_display logo logo_desktop logo_mobile logo_circle banner banner_mobile commission_store commissions';
+  'brand_id offer_id offer_name offer_name_display logo logo_desktop logo_mobile logo_circle banner banner_mobile commission_store commissions';
 // Conversion-ranking window + cache for the fill (aggregation runs at most once
 // per TTL, not per homepage request).
 const TOP_BRAND_FILL_WINDOW_MS = 90 * 24 * 60 * 60 * 1000; // 90 days
@@ -117,9 +121,25 @@ type TopBrandCard = {
   cashback: string;
 };
 
+/**
+ * Public-card projection spreads selected fields. Convert a Mongoose document
+ * first so its accessor-backed fields survive that projection.
+ */
+function toPlainTopBrandOffer(offer: unknown): unknown {
+  if (
+    offer !== null &&
+    typeof offer === 'object' &&
+    'toObject' in offer &&
+    typeof (offer as { toObject?: unknown }).toObject === 'function'
+  ) {
+    return (offer as { toObject: () => unknown }).toObject();
+  }
+  return offer;
+}
+
 /** Map a selected/ranked offer document to a public Top Brands card. */
-function toTopBrandCard(offer: unknown): TopBrandCard {
-  const row = offer as {
+function toTopBrandCard(offer: unknown, canonicalBrand?: Brand): TopBrandCard {
+  const row = toPlainTopBrandOffer(offer) as {
     _id: unknown;
     offer_id: number;
     offer_name: string;
@@ -133,12 +153,20 @@ function toTopBrandCard(offer: unknown): TopBrandCard {
     commission_store?: unknown;
     commissions?: unknown[];
   };
+  const projected = projectIntegrationWithBrandPresentation(
+    canonicalBrand ?? EMPTY_BRAND_PRESENTATION,
+    row as unknown as Offer,
+  ) as unknown as typeof row;
   return {
     _id: String(row._id),
     offer_id: row.offer_id,
-    brand: row.offer_name_display?.trim() || row.offer_name,
-    logo: resolvePublicOfferLogo(row),
-    cashback: resolveOfferCashbackLabel(row),
+    brand:
+      canonicalBrand?.brand_name?.trim() ||
+      projected.offer_name_display?.trim() ||
+      projected.offer_name?.trim() ||
+      '',
+    logo: resolvePublicOfferLogo(projected),
+    cashback: resolveOfferCashbackLabel(projected),
   };
 }
 
@@ -632,6 +660,7 @@ export class OfferService implements OnApplicationBootstrap {
 
   constructor(
     @InjectModel(Offer.name) private offerModel: Model<Offer>,
+    @InjectModel(Brand.name) private readonly brandModel: Model<Brand>,
     @InjectModel(Deeplink.name) private readonly deeplinkModel: Model<Deeplink>,
     @InjectModel(User.name) private readonly userModel: Model<User>,
     @InjectModel(Category.name) private categoryModel: Model<Category>,
@@ -771,6 +800,7 @@ export class OfferService implements OnApplicationBootstrap {
       // Hide pending/rejected offers from the customer app. Legacy Involve docs
       // default to `status: 'approved'` via the Offer schema, so they remain visible.
       filter.status = { $nin: ['pending_review', 'rejected'] };
+      filter.partner_availability = { $ne: 'unavailable' };
     } else {
       if (adminFilters.status) {
         filter.status = adminFilters.status;
@@ -801,9 +831,10 @@ export class OfferService implements OnApplicationBootstrap {
       !admin && search
         ? await this.rankPublicSearchResults(search, data)
         : data;
+    const presentedData = await this.projectLinkedBrandPresentation(rankedData);
     const total = await this.offerModel.countDocuments(filter);
     const totalPages = Math.ceil(total / limit);
-    return { page, limit, total, totalPages, data: rankedData };
+    return { page, limit, total, totalPages, data: presentedData };
   }
 
   private async rankPublicSearchResults(
@@ -935,6 +966,7 @@ export class OfferService implements OnApplicationBootstrap {
     const filter: any = {};
     filter.disabled = { $ne: true };
     filter.status = { $nin: ['pending_review', 'rejected'] };
+    filter.partner_availability = { $ne: 'unavailable' };
     filter.extra_store = true;
 
     const dataExtra = await this.offerModel
@@ -943,7 +975,7 @@ export class OfferService implements OnApplicationBootstrap {
       .sort({ extra_store_sort: 1 })
       .lean();
 
-    return dataExtra;
+    return this.projectLinkedBrandPresentation(dataExtra);
   }
 
   async findOne(id: string) {
@@ -954,7 +986,10 @@ export class OfferService implements OnApplicationBootstrap {
       .findOne({ _id: id, ...ACTIVE_OFFER_FILTER } as any)
       .select(PUBLIC_OFFER_DETAIL_SELECT)
       .lean();
-    const picked = pickPublicOfferDetail(offer as Record<string, any> | null);
+    const [presentedOffer] = await this.projectLinkedBrandPresentation([offer]);
+    const picked = pickPublicOfferDetail(
+      presentedOffer as Record<string, any> | null,
+    );
     if (!picked) {
       return null;
     }
@@ -1266,7 +1301,7 @@ export class OfferService implements OnApplicationBootstrap {
           logo_mobile: logoAsset,
           banner: bannerAsset,
           banner_mobile: bannerAsset,
-          logo_circle: bannerAsset,
+          logo_circle: logoAsset,
           disabled: parseBoolean(body.disabled, false),
           commission_store: commissionStore,
           max_cap: maxCap,
@@ -1363,7 +1398,7 @@ export class OfferService implements OnApplicationBootstrap {
           logo_mobile: String(body.logo_mobile ?? body.logo ?? '').trim(),
           banner: String(body.banner ?? '').trim(),
           banner_mobile: String(body.banner_mobile ?? body.banner ?? '').trim(),
-          logo_circle: String(body.logo_circle ?? body.banner ?? '').trim(),
+          logo_circle: String(body.logo_circle ?? body.logo ?? '').trim(),
           disabled: parseBoolean(body.disabled, false),
           commission_store: commissionStore,
           max_cap: maxCap,
@@ -1406,6 +1441,7 @@ export class OfferService implements OnApplicationBootstrap {
                   logo: uploadedLogo.url,
                   logo_desktop: uploadedLogo.url,
                   logo_mobile: uploadedLogo.url,
+                  logo_circle: uploadedLogo.url,
                   logo_asset: uploadedLogo,
                 }
               : {}),
@@ -1413,7 +1449,6 @@ export class OfferService implements OnApplicationBootstrap {
               ? {
                   banner: uploadedBanner.url,
                   banner_mobile: uploadedBanner.url,
-                  logo_circle: uploadedBanner.url,
                   banner_asset: uploadedBanner,
                 }
               : {}),
@@ -1635,7 +1670,34 @@ export class OfferService implements OnApplicationBootstrap {
     const total = await this.favoriteOfferModel.countDocuments(filter);
     const totalPages = Math.ceil(total / limit);
 
-    return { page, limit, total, totalPages, data };
+    const populatedOffers = data
+      .map(
+        (favorite) => (favorite as unknown as { offer_id?: unknown }).offer_id,
+      )
+      .filter(
+        (offer): offer is Record<string, unknown> =>
+          typeof offer === 'object' && offer !== null && '_id' in offer,
+      );
+    const presentedOffers =
+      await this.projectLinkedBrandPresentation(populatedOffers);
+    const presentedById = new Map(
+      presentedOffers.map((offer) => [String(offer._id), offer]),
+    );
+    const presentedData = data.map((favorite) => {
+      const favoriteRow = favorite as unknown as Record<string, unknown>;
+      const offer = favoriteRow.offer_id;
+      const offerId =
+        typeof offer === 'object' && offer !== null && '_id' in offer
+          ? (offer as { _id: unknown })._id
+          : undefined;
+      const presented =
+        offerId === undefined ? undefined : presentedById.get(String(offerId));
+      return presented
+        ? ({ ...favoriteRow, offer_id: presented } as unknown as FavoriteOffer)
+        : (favorite as unknown as FavoriteOffer);
+    });
+
+    return { page, limit, total, totalPages, data: presentedData };
   }
 
   async getBannerHome() {
@@ -1683,16 +1745,11 @@ export class OfferService implements OnApplicationBootstrap {
           .select(TOP_BRAND_CARD_FIELDS)
           .exec()
       : [];
-    const offerById = new Map(
-      offers.map((offer) => [String(offer._id), offer]),
-    );
+    const cardsByOfferId = await this.resolveTopBrandCards(offers);
 
     const toDisplay = (entries: { offerId: string; cashback: string }[]) =>
       entries
-        .map((entry) => {
-          const offer = offerById.get(entry.offerId);
-          return offer ? toTopBrandCard(offer) : null;
-        })
+        .map((entry) => cardsByOfferId.get(entry.offerId) ?? null)
         .filter((brand): brand is TopBrandCard => brand !== null);
 
     let dataDesktop = toDisplay(desktopEntries);
@@ -1714,6 +1771,89 @@ export class OfferService implements OnApplicationBootstrap {
 
     // `data` stays desktop-shaped for legacy clients / E2E pollers.
     return { data: dataDesktop, dataDesktop, dataMobile };
+  }
+
+  /**
+   * Keep existing Offer ordering and tracking identity while projecting a
+   * linked Brand's canonical R2 media and authored name into public cards.
+   */
+  private async resolveTopBrandCards(
+    offers: readonly unknown[],
+  ): Promise<Map<string, TopBrandCard>> {
+    const brandIds = [
+      ...new Set(
+        offers
+          .map((offer) => (offer as { brand_id?: unknown }).brand_id)
+          .filter((id): id is NonNullable<typeof id> => Boolean(id))
+          .map((id) => String(id)),
+      ),
+    ];
+    const brands = brandIds.length
+      ? await this.brandModel
+          .find({ _id: { $in: brandIds }, disabled: { $ne: true } } as any)
+          .select(
+            'brand_name logo logo_asset logo_circle logo_circle_asset banner banner_asset',
+          )
+          .lean()
+      : [];
+    const brandById = new Map(
+      brands.map((brand) => [String((brand as { _id: unknown })._id), brand]),
+    );
+    return new Map(
+      offers.map((offer) => {
+        const row = offer as { _id: unknown; brand_id?: unknown };
+        const brand = row.brand_id
+          ? (brandById.get(String(row.brand_id)) as Brand | undefined)
+          : undefined;
+        return [String(row._id), toTopBrandCard(offer, brand)];
+      }),
+    );
+  }
+
+  /**
+   * Overlay Brand-owned presentation on an Offer-shaped response without
+   * changing its existing tracking, commission, or conversion identity.
+   */
+  private async projectLinkedBrandPresentation<T>(
+    offers: readonly T[],
+  ): Promise<T[]> {
+    const rows = offers
+      .filter((offer): offer is NonNullable<T> => offer != null)
+      .map((offer) => {
+        const document = offer as {
+          toObject?: () => Record<string, unknown>;
+        };
+        return document.toObject ? document.toObject() : offer;
+      }) as Array<Record<string, unknown>>;
+    const brandIds = [
+      ...new Set(
+        rows
+          .map((row) => row.brand_id)
+          .filter((id): id is NonNullable<typeof id> => Boolean(id))
+          .map((id) => String(id)),
+      ),
+    ];
+    const brands = brandIds.length
+      ? await this.brandModel
+          .find({ _id: { $in: brandIds }, disabled: { $ne: true } } as any)
+          .select(
+            'brand_name logo logo_asset logo_circle logo_circle_asset banner banner_asset',
+          )
+          .lean()
+      : [];
+    const brandById = new Map(
+      brands.map((brand) => [String((brand as { _id: unknown })._id), brand]),
+    );
+    return rows.map((row) => {
+      const brandId = row.brand_id;
+      const brand = brandId
+        ? (brandById.get(String(brandId)) as Brand | undefined)
+        : undefined;
+      return projectIntegrationWithBrandPresentation(
+        brand ?? EMPTY_BRAND_PRESENTATION,
+        row as unknown as Offer,
+      );
+    }) as T[];
   }
 
   /**
@@ -1765,6 +1905,7 @@ export class OfferService implements OnApplicationBootstrap {
     const offerByNumericId = new Map(
       offers.map((offer) => [(offer as { offer_id: number }).offer_id, offer]),
     );
+    const cardsByOfferId = await this.resolveTopBrandCards(offers);
 
     const cards: TopBrandCard[] = [];
     for (const numericId of rankedOfferIds) {
@@ -1773,7 +1914,8 @@ export class OfferService implements OnApplicationBootstrap {
       if (excludedOfferObjectIds.has(String((offer as { _id: unknown })._id))) {
         continue;
       }
-      cards.push(toTopBrandCard(offer));
+      const card = cardsByOfferId.get(String((offer as { _id: unknown })._id));
+      if (card) cards.push(card);
       if (cards.length >= MIN_TOP_BRANDS) break;
     }
     return cards;
@@ -1815,44 +1957,14 @@ export class OfferService implements OnApplicationBootstrap {
               _id: { $in: unionIds },
               ...ACTIVE_OFFER_FILTER,
             } as any)
-            .select(
-              'offer_id offer_name offer_name_display logo logo_desktop logo_mobile logo_circle banner banner_mobile commission_store commissions',
-            )
+            .select(TOP_BRAND_CARD_FIELDS)
             .exec();
-    const offerById = new Map(
-      offers.map((offer) => [String(offer._id), offer]),
-    );
+    const cardsByOfferId = await this.resolveTopBrandCards(offers);
 
     const toDisplay = (entries: { offerId: string; cashback: string }[]) =>
       entries
-        .map((entry) => {
-          const offer = offerById.get(entry.offerId);
-          if (!offer) {
-            return null;
-          }
-          const row = offer as {
-            _id: unknown;
-            offer_id: number;
-            offer_name: string;
-            offer_name_display?: string;
-            logo?: string;
-            logo_desktop?: string;
-            logo_mobile?: string;
-            logo_circle?: string;
-            banner?: string;
-            banner_mobile?: string;
-            commission_store?: unknown;
-            commissions?: unknown[];
-          };
-          return {
-            _id: String(row._id),
-            offer_id: row.offer_id,
-            brand: row.offer_name_display?.trim() || row.offer_name,
-            logo: resolvePublicOfferLogo(row),
-            cashback: resolveOfferCashbackLabel(row),
-          };
-        })
-        .filter((brand) => brand !== null);
+        .map((entry) => cardsByOfferId.get(entry.offerId) ?? null)
+        .filter((brand): brand is TopBrandCard => brand !== null);
 
     const data = rails.map((rail, index) => {
       const meta = normalizeLandingRailMeta(rail, index);
@@ -2091,8 +2203,9 @@ export class OfferService implements OnApplicationBootstrap {
           ...ACTIVE_OFFER_FILTER,
         } as any)
         .lean();
+      const presentedOffers = await this.projectLinkedBrandPresentation(offers);
       const offerById = new Map(
-        offers.map((offer) => [String((offer as any)._id), offer]),
+        presentedOffers.map((offer) => [String((offer as any)._id), offer]),
       );
 
       return tasks
@@ -2131,10 +2244,11 @@ export class OfferService implements OnApplicationBootstrap {
       return [];
     }
 
-    return this.offerModel
+    const offers = await this.offerModel
       .find({ extra_point: { $gt: 1 }, ...ACTIVE_OFFER_FILTER } as any)
       .sort({ extra_point: -1, offer_name: 1 })
       .lean();
+    return this.projectLinkedBrandPresentation(offers);
   }
 
   async saveMissingOrder(

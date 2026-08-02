@@ -45,6 +45,12 @@ describe("CustomerDesktopFooterSlot default breakout", () => {
 });
 
 describe("webDesktopFooter contract", () => {
+  it("CustomerDesktopFooter > merges validated API-managed legal links into Resources", () => {
+    const footer = readMobileFile("src/components/CustomerDesktopFooter.tsx");
+    expect(footer).toContain("useLegalFooterSections");
+    expect(footer).toContain("footerSections.map");
+  });
+
   it("webDesktopFooter > given the shared footer model > then includes all public sections and social links", () => {
     // Aligned with the gogocash-landing-page footer (2026-07-22): "Products" -> "Company"
     // and a new "Agents" column (sitemap.md / llms.txt / skills.md / rss.xml).
@@ -131,7 +137,9 @@ describe("webDesktopFooter contract", () => {
     );
 
     expect(expoItems).toEqual(shellItems);
-    expect(shell.footer.cloudflare.asset).toBe(webDesktopFooter.cloudflare.asset);
+    expect(shell.footer.cloudflare.asset).toBe(
+      webDesktopFooter.cloudflare.asset,
+    );
     expect(shell.footer.cloudflare.href).toBe(webDesktopFooter.cloudflare.href);
   });
 });
@@ -159,7 +167,6 @@ describe("desktop footer unification across screens", () => {
     const screens = [
       "src/screens/CustomerPrivacyNoticeScreen.tsx",
       "src/screens/CustomerTermsOfServiceScreen.tsx",
-      "src/screens/CustomerTermOfUseScreen.tsx",
     ];
 
     for (const screenPath of screens) {

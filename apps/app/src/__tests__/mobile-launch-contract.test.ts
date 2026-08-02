@@ -28,8 +28,9 @@ const expectedRouteIds = [
   "shopDetail",
   "quest",
   "golink",
+  "legalIndex",
+  "legalDocument",
   "privacyNotice",
-  "termOfUse",
   "termsOfService",
   "login",
   "register",
@@ -98,7 +99,7 @@ describe("GoGoCash mobile launch contract", () => {
     expect(mobileParityRoutes.map((route) => route.id)).toEqual(
       expectedRouteIds,
     );
-    expect(mobileParityRoutes).toHaveLength(47);
+    expect(mobileParityRoutes).toHaveLength(48);
     expect(
       mobileParityRoutes.every((route) => route.nativePath.length > 0),
     ).toBe(true);

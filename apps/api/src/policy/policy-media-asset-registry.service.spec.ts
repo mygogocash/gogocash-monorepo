@@ -225,7 +225,14 @@ describe('PolicyMediaAssetRegistryService', () => {
       ],
     });
     expect(brandModel.countDocuments).toHaveBeenCalledWith({
-      $or: [{ logo: url }, { logo_circle: url }, { banner: url }],
+      $or: [
+        { logo: url },
+        { logo_circle: url },
+        { banner: url },
+        { 'logo_asset.url': url },
+        { 'logo_circle_asset.url': url },
+        { 'banner_asset.url': url },
+      ],
     });
     expect(registryModel.findOneAndUpdate).not.toHaveBeenCalled();
   });

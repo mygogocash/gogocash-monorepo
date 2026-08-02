@@ -272,13 +272,13 @@ describe("Account hub route parity", () => {
     expect(profileFile).toContain("profileMenuIcons");
     expect(profileFile).toContain("ChevronUpIcon");
     expect(profileFile).toContain("profileHubSubNavItems");
-    expect(profileFile).toContain("profileHubMenuItems");
+    expect(profileFile).toContain("useLegalProfileMenuItems");
     expect(profileFile).toContain('.filter((item) => item.label !== "Profile")');
     expect(profileFile).toContain(".map((item) =>");
     expect(profileFile).toContain("Log Out");
     expect(profileFile).not.toContain("icon: string");
     expect(profileFile).not.toContain('return "G"');
-    expect(profileFile).not.toContain("profileHubMenuItems.slice(0, 10)");
+    expect(profileFile).not.toContain("profileMenuItems.slice(0, 10)");
   });
 
   it("profile invite row > given web hover > then row hover is container-level without nested hoverLift", () => {

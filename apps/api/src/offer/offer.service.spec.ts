@@ -11,6 +11,7 @@ import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Types } from 'mongoose';
 import { OfferService } from './offer.service';
 import { Offer } from './schemas/offer.schema';
+import { Brand } from 'src/brand/schemas/brand.schema';
 import { Category } from './schemas/category.schema';
 import { Coupon } from './schemas/coupon.schema';
 import { FavoriteOffer } from './schemas/favorite-offer.schema';
@@ -61,6 +62,7 @@ describe('OfferService', () => {
 
   // Mongoose model mocks — partial jest.fn() objects, no real DB.
   let offerModel: any;
+  let brandModel: any;
   let deeplinkModel: any;
   let userModel: any;
   let categoryModel: any;
@@ -115,6 +117,7 @@ describe('OfferService', () => {
         dropIndex: jest.fn().mockResolvedValue(undefined),
       },
     };
+    brandModel = { find: jest.fn().mockReturnValue(makeQuery([])) };
     deeplinkModel = { find: jest.fn().mockReturnValue(makeQuery([])) };
     userModel = { findOne: jest.fn() };
     categoryModel = { find: jest.fn().mockReturnValue(makeQuery([])) };
@@ -258,6 +261,7 @@ describe('OfferService', () => {
       providers: [
         OfferService,
         { provide: getModelToken(Offer.name), useValue: offerModel },
+        { provide: getModelToken(Brand.name), useValue: brandModel },
         { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
         { provide: getModelToken(User.name), useValue: userModel },
         { provide: getModelToken(Category.name), useValue: categoryModel },
@@ -322,14 +326,58 @@ describe('OfferService', () => {
   });
 
   describe('findAll (public listing)', () => {
-    // The customer app must never surface disabled offers or offers still in
-    // moderation. This is the core visibility contract for the storefront.
-    it('findAll > given a public call > then disabled offers and pending/rejected statuses are filtered out', async () => {
+    // The customer app must never surface disabled, unavailable, or unreviewed
+    // offers. This is the core visibility contract for the storefront.
+    it('findAll > given a public call > then disabled, unavailable, and pending/rejected offers are filtered out', async () => {
       await service.findAll(1, 10, '', '');
 
       const filter = offerModel.find.mock.calls[0][0];
       expect(filter.disabled).toEqual({ $ne: true });
       expect(filter.status).toEqual({ $nin: ['pending_review', 'rejected'] });
+      expect(filter.partner_availability).toEqual({ $ne: 'unavailable' });
+    });
+
+    it('findAll > projects linked Brand R2 presentation without changing the Offer tracking contract', async () => {
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: 'offer-acme',
+            brand_id: 'brand-acme',
+            offer_id: 44,
+            offer_name: 'Partner Acme campaign',
+            tracking_link: 'https://partner.example/track',
+            logo: 'https://partner.example/acme.png',
+            logo_desktop: 'https://partner.example/desktop.png',
+            banner: 'https://partner.example/banner.png',
+          },
+        ]),
+      );
+      offerModel.countDocuments.mockResolvedValue(1);
+      brandModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: 'brand-acme',
+            brand_name: 'Acme',
+            logo: 'https://media.gogocash.co/brands/acme.png',
+            logo_asset: {
+              url: 'https://media.gogocash.co/brands/acme.png',
+            },
+          },
+        ]),
+      );
+
+      const result = await service.findAll(1, 10, '', '');
+
+      expect(result.data).toEqual([
+        expect.objectContaining({
+          _id: 'offer-acme',
+          tracking_link: 'https://partner.example/track',
+          logo: 'https://media.gogocash.co/brands/acme.png',
+          logo_desktop: 'https://media.gogocash.co/brands/acme.png',
+          logo_mobile: 'https://media.gogocash.co/brands/acme.png',
+        }),
+      ]);
+      expect(JSON.stringify(result.data)).not.toContain('partner.example/acme');
     });
 
     // #1093 — the Missing Conversions claim form needs the opposite visibility
@@ -1057,6 +1105,7 @@ describe('OfferService', () => {
         _id: offerId,
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
+        partner_availability: { $ne: 'unavailable' },
       });
       expect(query.select).toHaveBeenCalledWith(
         expect.stringContaining('tracking_link'),
@@ -1747,7 +1796,7 @@ describe('OfferService', () => {
           logo_mobile: 'stored-logo',
           banner: 'stored-banner',
           banner_mobile: 'stored-banner',
-          logo_circle: 'stored-banner',
+          logo_circle: 'stored-logo',
         }),
       );
     });
@@ -2021,6 +2070,7 @@ describe('OfferService', () => {
         _id: { $in: [offerA, offerB] },
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
+        partner_availability: { $ne: 'unavailable' },
       });
       expect(result).toEqual([
         expect.objectContaining({
@@ -2046,6 +2096,7 @@ describe('OfferService', () => {
         extra_point: { $gt: 1 },
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
+        partner_availability: { $ne: 'unavailable' },
       });
     });
 
@@ -2122,6 +2173,7 @@ describe('OfferService', () => {
         _id: { $in: [offer] },
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
+        partner_availability: { $ne: 'unavailable' },
       });
       expect(result).toEqual([
         expect.objectContaining({
@@ -2516,6 +2568,16 @@ describe('OfferService', () => {
   });
 
   describe('getDisplayTopBrands', () => {
+    const initialR2PublicBaseUrl = process.env.R2_PUBLIC_BASE_URL;
+
+    afterEach(() => {
+      if (initialR2PublicBaseUrl === undefined) {
+        delete process.env.R2_PUBLIC_BASE_URL;
+      } else {
+        process.env.R2_PUBLIC_BASE_URL = initialR2PublicBaseUrl;
+      }
+    });
+
     it('getDisplayTopBrands > given no config > then returns an empty list and skips the offer lookup', async () => {
       topBrandConfigModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue(null),
@@ -2564,20 +2626,21 @@ describe('OfferService', () => {
         _id: { $in: ['id2', 'id1'] },
         disabled: { $ne: true },
         status: { $nin: ['pending_review', 'rejected'] },
+        partner_availability: { $ne: 'unavailable' },
       });
       const expected = [
         {
           _id: 'id2',
           offer_id: 2,
           brand: 'Bravo',
-          logo: 'b.png',
+          logo: '',
           cashback: '10%',
         },
         {
           _id: 'id1',
           offer_id: 1,
           brand: 'Alpha',
-          logo: 'a.png',
+          logo: '',
           cashback: '12.5%',
         },
       ];
@@ -2585,6 +2648,113 @@ describe('OfferService', () => {
         data: expected,
         dataDesktop: expected,
         dataMobile: expected,
+      });
+    });
+
+    it('getDisplayTopBrands > given a legacy Mongoose document > then preserves its offer name in the public card', async () => {
+      topBrandConfigModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          brands: [{ offerId: 'legacy-offer', cashback: '' }],
+        }),
+      });
+      // Mongoose exposes selected fields through document accessors. They are
+      // readable directly but do not survive an object spread until toObject()
+      // converts the document to a plain row.
+      const legacyOfferDocument = Object.create({
+        _id: 'legacy-offer',
+        offer_id: 4648,
+        offer_name: 'Lazada Talent (TH)',
+        logo: 'https://media.gogocash.co/brands/lazada.png',
+      }) as {
+        _id: string;
+        offer_id: number;
+        offer_name: string;
+        logo: string;
+        toObject: jest.Mock;
+      };
+      legacyOfferDocument.toObject = jest.fn().mockReturnValue({
+        _id: 'legacy-offer',
+        offer_id: 4648,
+        offer_name: 'Lazada Talent (TH)',
+        logo: 'https://media.gogocash.co/brands/lazada.png',
+      });
+      offerModel.find.mockReturnValue(makeQuery([legacyOfferDocument]));
+
+      await expect(service.getDisplayTopBrands()).resolves.toMatchObject({
+        data: [
+          {
+            _id: 'legacy-offer',
+            offer_id: 4648,
+            brand: 'Lazada Talent (TH)',
+          },
+        ],
+      });
+      expect(legacyOfferDocument.toObject).toHaveBeenCalledTimes(1);
+    });
+
+    it('getDisplayTopBrands > projects a linked Brand name and R2 logo without changing saved Offer order', async () => {
+      topBrandConfigModel.findOne.mockReturnValue({
+        exec: jest.fn().mockResolvedValue({
+          brands: [{ offerId: 'offer-acme', cashback: '' }],
+        }),
+      });
+      offerModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: 'offer-acme',
+            brand_id: 'brand-acme',
+            offer_id: 44,
+            offer_name: 'Partner Acme campaign',
+            logo: 'https://partner.example/acme.png',
+            commission_store: 5,
+          },
+        ]),
+      );
+      brandModel.find.mockReturnValue(
+        makeQuery([
+          {
+            _id: 'brand-acme',
+            brand_name: 'Acme',
+            logo: 'https://media.gogocash.co/brands/acme.png',
+            logo_asset: {
+              url: 'https://media.gogocash.co/brands/acme.png',
+            },
+          },
+        ]),
+      );
+
+      await expect(service.getDisplayTopBrands()).resolves.toEqual({
+        data: [
+          {
+            _id: 'offer-acme',
+            offer_id: 44,
+            brand: 'Acme',
+            logo: 'https://media.gogocash.co/brands/acme.png',
+            cashback: '5%',
+          },
+        ],
+        dataDesktop: [
+          {
+            _id: 'offer-acme',
+            offer_id: 44,
+            brand: 'Acme',
+            logo: 'https://media.gogocash.co/brands/acme.png',
+            cashback: '5%',
+          },
+        ],
+        dataMobile: [
+          {
+            _id: 'offer-acme',
+            offer_id: 44,
+            brand: 'Acme',
+            logo: 'https://media.gogocash.co/brands/acme.png',
+            cashback: '5%',
+          },
+        ],
+      });
+      expect(brandModel.find).toHaveBeenCalledWith({
+        _id: { $in: ['brand-acme'] },
+        disabled: { $ne: true },
       });
     });
 
@@ -2651,7 +2821,7 @@ describe('OfferService', () => {
           _id: 'id1',
           offer_id: 1,
           brand: 'Lazada',
-          logo: 'a.png',
+          logo: '',
           cashback: '2.02%',
         },
       ];
@@ -2663,6 +2833,7 @@ describe('OfferService', () => {
     });
 
     it('getDisplayTopBrands > given desktop square upload + distinct circle > then prefers the desktop square logo for card tiles', async () => {
+      process.env.R2_PUBLIC_BASE_URL = 'https://media-staging.gogocash.co';
       topBrandConfigModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue({
           brands: [{ offerId: 'id1', cashback: '5%' }],
@@ -2697,6 +2868,7 @@ describe('OfferService', () => {
     });
 
     it('getDisplayTopBrands > given banner-mirrored circle > then uses https desktop square upload', async () => {
+      process.env.R2_PUBLIC_BASE_URL = 'https://media-staging.gogocash.co';
       topBrandConfigModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue({
           brands: [{ offerId: 'id1', cashback: '5%' }],
@@ -2732,6 +2904,7 @@ describe('OfferService', () => {
     });
 
     it('getDisplayTopBrands > given circle logo without desktop > then falls back to circle then legacy', async () => {
+      process.env.R2_PUBLIC_BASE_URL = 'https://media-staging.gogocash.co';
       topBrandConfigModel.findOne.mockReturnValue({
         exec: jest.fn().mockResolvedValue({
           brands: [{ offerId: 'id1', cashback: '5%' }],
@@ -2792,7 +2965,7 @@ describe('OfferService', () => {
           _id: 'id1',
           offer_id: 1,
           brand: 'Alpha',
-          logo: 'a.png',
+          logo: '',
           cashback: '12.5%',
         },
       ]);
@@ -2954,7 +3127,7 @@ describe('OfferService', () => {
             _id: 'id1',
             offer_id: 1,
             brand: 'Alpha',
-            logo: 'a.png',
+            logo: '',
             cashback: '12.5%',
           },
         ],
@@ -2963,7 +3136,7 @@ describe('OfferService', () => {
             _id: 'id1',
             offer_id: 1,
             brand: 'Alpha',
-            logo: 'a.png',
+            logo: '',
             cashback: '12.5%',
           },
         ],
@@ -2975,7 +3148,7 @@ describe('OfferService', () => {
           _id: 'id2',
           offer_id: 2,
           brand: 'Bravo',
-          logo: 'b.png',
+          logo: '',
           cashback: '10%',
         },
       ]);
@@ -2984,7 +3157,7 @@ describe('OfferService', () => {
           _id: 'id2',
           offer_id: 2,
           brand: 'Bravo',
-          logo: 'b.png',
+          logo: '',
           cashback: '10%',
         },
       ]);

@@ -27,7 +27,7 @@ const CANARY_SLUG_GROUPS = [
   ["sephora", "sephora_th"],
 ];
 const DRIVE_FILE_ALIASES = new Map([["unipinunipin", "unipin"]]);
-const DRIVE_MATCH_ALIASES = new Map([
+const ASSET_MATCH_ALIASES = new Map([
   ["airasia", ["airasia_move"]],
   ["domino_s_pizza", ["dominos_pizza"]],
   ["etihad", ["etihad_airways"]],
@@ -213,6 +213,9 @@ export function buildAssetCatalog(manifest) {
         ...new Set([
           normalizeBrandName(entry.brand),
           normalizeBrandName(entry.slug),
+          ...(
+            ASSET_MATCH_ALIASES.get(normalizeBrandName(entry.slug)) || []
+          ).map(normalizeBrandName),
         ]),
       ].filter(Boolean),
     }))
@@ -261,7 +264,7 @@ export function buildDriveAssetCatalog({ assetRoot, logoFiles, coverFiles }) {
       keys: [
         ...new Set([
           key,
-          ...(DRIVE_MATCH_ALIASES.get(key) || []).map(normalizeBrandName),
+          ...(ASSET_MATCH_ALIASES.get(key) || []).map(normalizeBrandName),
         ]),
       ].filter(Boolean),
     });
@@ -665,7 +668,7 @@ async function fetchJson(url, options = {}, fetchImpl = fetch) {
     ...options,
     headers: {
       Accept: "application/json",
-      ...(options.headers || {}),
+      ...options.headers,
     },
   });
   const text = await response.text();
@@ -1114,13 +1117,7 @@ async function buildDependencies({
   };
 }
 
-async function executeRollback({
-  args,
-  cookie,
-  runDir,
-  journalPath,
-  beforePath,
-}) {
+async function executeRollback({ args, cookie, journalPath, beforePath }) {
   const [before, journalRecords] = await Promise.all([
     readJsonLines(beforePath),
     readJsonLines(journalPath),
@@ -1214,7 +1211,6 @@ export async function main(argv = process.argv.slice(2)) {
     const result = await executeRollback({
       args,
       cookie,
-      runDir,
       journalPath,
       beforePath,
     });

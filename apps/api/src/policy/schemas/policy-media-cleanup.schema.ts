@@ -13,8 +13,8 @@ export class PolicyMediaCleanup {
   @Prop({ type: Types.ObjectId, required: false, index: true })
   category_id?: Types.ObjectId;
 
-  @Prop({ type: String, required: false, enum: ['category', 'offer'] })
-  owner_type?: 'category' | 'offer';
+  @Prop({ type: String, required: false, enum: ['brand', 'category', 'offer'] })
+  owner_type?: 'brand' | 'category' | 'offer';
 
   @Prop({ type: Types.ObjectId, required: false, index: true })
   owner_id?: Types.ObjectId;

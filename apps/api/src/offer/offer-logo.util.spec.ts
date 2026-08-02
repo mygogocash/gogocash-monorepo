@@ -50,6 +50,32 @@ describe('resolvePublicOfferLogo', () => {
     ).toBe('https://media-staging.gogocash.co/brands/square.webp');
   });
 
+  it('resolvePublicOfferLogo > given desktop and mobile mirrored from the cover > then falls back to a distinct legacy logo', () => {
+    expect(
+      resolvePublicOfferLogo({
+        logo_desktop: 'https://media.gogocash.co/brand-banners/wide.webp',
+        logo_mobile:
+          'https://media.gogocash.co/brand-banners/wide.webp?width=512',
+        logo_circle: 'https://media.gogocash.co/brand-banners/wide.webp',
+        logo: 'https://media.gogocash.co/brands/square.webp',
+        banner: 'https://media.gogocash.co/brand-banners/wide.webp',
+      }),
+    ).toBe('https://media.gogocash.co/brands/square.webp');
+  });
+
+  it('resolvePublicOfferLogo > given every logo alias mirrored from the cover > then returns no card logo', () => {
+    const cover = 'https://media.gogocash.co/brand-banners/wide.webp';
+    expect(
+      resolvePublicOfferLogo({
+        logo_desktop: cover,
+        logo_mobile: cover,
+        logo_circle: cover,
+        logo: cover,
+        banner: cover,
+      }),
+    ).toBe('');
+  });
+
   // The banner-duplicate guard is only reached on legacy Drive rows (a bare Drive id
   // on desktop skips step 1), so these fixtures use one. Admin mirrors the banner into
   // logo_circle byte-for-byte today, but any row where the two drifted by a query

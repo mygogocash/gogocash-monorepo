@@ -1,5 +1,9 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
+import {
+  CategoryMediaAsset,
+  CategoryMediaAssetSchema,
+} from 'src/offer/schemas/category.schema';
 
 export type BrandDocument = HydratedDocument<Brand>;
 
@@ -25,13 +29,25 @@ export class Brand {
   is_global: boolean;
 
   @Prop({ trim: true })
-  logo: string;
+  logo?: string;
+
+  /** Durable R2 ownership proof for the square customer/admin logo. */
+  @Prop({ type: CategoryMediaAssetSchema, required: false })
+  logo_asset?: CategoryMediaAsset;
 
   @Prop({ trim: true })
-  logo_circle: string;
+  logo_circle?: string;
+
+  /** Durable R2 ownership proof for the circle logo. */
+  @Prop({ type: CategoryMediaAssetSchema, required: false })
+  logo_circle_asset?: CategoryMediaAsset;
 
   @Prop({ trim: true })
-  banner: string;
+  banner?: string;
+
+  /** Durable R2 ownership proof for the wide Brand/shop banner. */
+  @Prop({ type: CategoryMediaAssetSchema, required: false })
+  banner_asset?: CategoryMediaAsset;
 
   @Prop({ trim: true })
   description: string;
@@ -69,6 +85,14 @@ export class Brand {
 
   @Prop({ default: false })
   disabled: boolean;
+
+  /**
+   * `legacy` preserves current offer-country behavior during migration. New
+   * Brands move to `route-priority`, which fails closed when no enabled route
+   * exists for the requested/default country.
+   */
+  @Prop({ type: String, enum: ['legacy', 'route-priority'], default: 'legacy' })
+  route_mode!: 'legacy' | 'route-priority';
 }
 
 export const BrandSchema = SchemaFactory.createForClass(Brand);

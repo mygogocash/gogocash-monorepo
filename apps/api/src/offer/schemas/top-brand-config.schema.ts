@@ -10,6 +10,13 @@ export class TopBrandEntry {
   @Prop({ required: true })
   offerId: string;
 
+  /**
+   * Stable Brand identity during the Offer-to-Brand compatibility period.
+   * `offerId` stays present for existing clients and the tracking route.
+   */
+  @Prop({ required: false })
+  brandId?: string;
+
   @Prop({ default: '' })
   cashback: string;
 }

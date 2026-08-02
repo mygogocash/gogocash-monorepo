@@ -2,6 +2,8 @@ import { Controller, Get, Req, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiSecurity } from '@nestjs/swagger';
 import { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 
 import { QuestTaskProgressService } from './quest-task-progress.service';
 
@@ -9,7 +11,8 @@ import { QuestTaskProgressService } from './quest-task-progress.service';
 export class QuestTaskProgressController {
   constructor(private readonly progress: QuestTaskProgressService) {}
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Get('quest-progress')

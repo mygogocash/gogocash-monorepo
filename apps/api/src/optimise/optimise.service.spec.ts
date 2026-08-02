@@ -52,19 +52,29 @@ describe('OptimiseService', () => {
         { source: 'optimise', offer_id: 1001 },
         {
           $set: expect.objectContaining({
-            offer_id: 1001,
             source: 'optimise',
-            type: 'new',
-            disabled: false,
+            sync_mode: 'managed',
+            partner_availability: 'available',
           }),
-          $setOnInsert: { status: 'pending_review' },
+          $setOnInsert: expect.objectContaining({
+            offer_id: 1001,
+            merchant_id: 778,
+            provider_external_id: '1001',
+            status: 'pending_review',
+            disabled: true,
+          }),
         },
         { upsert: true },
       );
-      // Stale sweep disables offers NOT in this pull, source-scoped.
+      // Stale sweep records provider availability, never overrides admin disable.
       expect(offerModel.updateMany).toHaveBeenCalledWith(
         { source: 'optimise', offer_id: { $nin: [1001, 1002] } },
-        { $set: { type: 'old', disabled: true } },
+        {
+          $set: expect.objectContaining({
+            partner_availability: 'unavailable',
+            partner_last_sync_state: 'succeeded',
+          }),
+        },
       );
     });
 
@@ -102,7 +112,12 @@ describe('OptimiseService', () => {
 
       const update = offerModel.updateOne.mock.calls[0][1];
       expect(update.$set).not.toHaveProperty('status');
-      expect(update.$setOnInsert).toEqual({ status: 'pending_review' });
+      expect(update.$setOnInsert).toEqual(
+        expect.objectContaining({ status: 'pending_review', disabled: true }),
+      );
+      expect(update.$set).not.toHaveProperty('disabled');
+      expect(update.$set).not.toHaveProperty('offer_name');
+      expect(update.$set).not.toHaveProperty('categories');
     });
 
     it('skips campaigns without a usable product id', async () => {

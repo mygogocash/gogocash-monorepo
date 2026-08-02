@@ -57,31 +57,39 @@ type ReceiptRow = {
 };
 
 function makeReceiptModel(rows: ReceiptRow[]) {
+  const matches = (
+    filter: Record<string, unknown>,
+    candidate: ReceiptRow,
+  ): boolean =>
+    Object.entries(filter).every(([key, value]) => {
+      const current = (candidate as Record<string, unknown>)[key];
+      return current === value;
+    });
+
   return {
     find: jest.fn((filter: Record<string, unknown>) => ({
-      lean: jest.fn(async () =>
-        rows.filter((row) =>
-          Object.entries(filter).every(([key, value]) => {
-            const current = (row as Record<string, unknown>)[key];
-            return current === value;
-          }),
-        ),
-      ),
+      lean: jest.fn(async () => rows.filter((row) => matches(filter, row))),
     })),
     findOneAndUpdate: jest.fn(
       async (
         filter: Record<string, unknown>,
         update: { $set?: Record<string, unknown> },
       ) => {
-        const row = rows.find((candidate) =>
-          Object.entries(filter).every(([key, value]) => {
-            const current = (candidate as Record<string, unknown>)[key];
-            return current === value;
-          }),
-        );
+        const row = rows.find((candidate) => matches(filter, candidate));
         if (!row) return null;
         Object.assign(row, update.$set ?? {});
         return row;
+      },
+    ),
+    updateOne: jest.fn(
+      async (
+        filter: Record<string, unknown>,
+        update: { $set?: Record<string, unknown> },
+      ) => {
+        const row = rows.find((candidate) => matches(filter, candidate));
+        if (!row) return { matchedCount: 0, modifiedCount: 0 };
+        Object.assign(row, update.$set ?? {});
+        return { matchedCount: 1, modifiedCount: 1 };
       },
     ),
     updateMany: jest.fn(),
@@ -266,6 +274,62 @@ describe('PartnerIdentityReattributionService', () => {
       expect(rows[0]?.outcome).toBe('accepted');
       expect(outboxModel.rows).toHaveLength(0);
     });
+  });
+
+  describe('reattributeQuarantined > given PartnerApp.status blocks ingest > then does not mint on delayed identity link', () => {
+    it.each([
+      ['suspended', 'live'],
+      ['draft', 'live'],
+      ['sandbox', 'live'],
+    ] as const)(
+      'status=%s + credential_env=%s stamps user_id, keeps quarantine, and skips QuestOutbox',
+      async (status, credentialEnv) => {
+        const rows: ReceiptRow[] = [
+          {
+            _id: RECEIPT_ID,
+            partner_key: 'minipay',
+            credential_env: credentialEnv,
+            event_id: `evt-status-${status}`,
+            action_key: 'signup',
+            outcome: 'quarantined',
+            quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+            user_id: null,
+            identity_provider: 'minipay',
+            external_user_id: '0xabc',
+            occurred_at: new Date('2026-08-02T10:00:00.000Z'),
+            amount_minor: null,
+            tx_hash: null,
+            log_index: null,
+            chain_id: null,
+            config_revision: 3,
+          },
+        ];
+        const receiptModel = makeReceiptModel(rows);
+        const outboxModel = makeOutboxModel();
+        const service = await makeService({
+          receiptModel,
+          outboxModel,
+          registry: makeRegistry({ status }),
+        });
+
+        const promoted = await service.reattributeQuarantined({
+          userId: USER_ID,
+          provider: 'minipay',
+          externalUserId: '0xabc',
+        });
+
+        expect(promoted).toBe(0);
+        expect(rows[0]).toMatchObject({
+          outcome: 'quarantined',
+          quarantine_reason: 'PARTNER_IDENTITY_UNLINKED',
+          user_id: USER_ID,
+        });
+        expect(outboxModel.create).not.toHaveBeenCalled();
+        expect(outboxModel.rows).toHaveLength(0);
+        expect(receiptModel.updateOne).toHaveBeenCalled();
+        expect(receiptModel.findOneAndUpdate).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('reattributeQuarantined > given the promote path fails > then it swallows and returns 0', () => {

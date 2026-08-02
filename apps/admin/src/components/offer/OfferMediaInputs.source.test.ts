@@ -81,17 +81,23 @@ describe("offer media inputs (#317, source signals)", () => {
   // #427 — admin copy must say where each asset appears.
   it("labels logo for cards and banner for brand/shop detail hero", () => {
     expect(editSource).toContain(
-      "Square (1:1) — shown on product/brand cards across the app.",
+      "Square (1:1), minimum 144 × 144 px — shown on product/brand cards across the app.",
     );
     expect(editSource).toContain(
-      "Wide hero — shown as the banner on the brand/shop detail page.",
+      "Wide 1,200 × 410 ratio — shown as the banner on the brand/shop detail page.",
     );
     expect(createSource).toContain(
-      "Square (1:1) — shown on product/brand cards across the app.",
+      "Square (1:1), minimum 144 × 144 px — shown on product/brand cards across the app.",
     );
     expect(createSource).toContain(
-      "Wide hero — shown as the banner on the brand/shop detail page.",
+      "Wide 1,200 × 410 ratio — shown as the banner on the brand/shop detail page.",
     );
+  });
+
+  it("uses the production 1200:410 ratio for both banner previews", () => {
+    expect(editSource).toContain('className="aspect-[1200/410]');
+    expect(createSource).toContain('className="mt-2 aspect-[1200/410]');
+    expect(createSource).not.toContain("aspect-video");
   });
 
   it("edit Cancel restores the media snapshot", () => {

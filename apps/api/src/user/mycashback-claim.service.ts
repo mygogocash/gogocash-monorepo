@@ -288,8 +288,8 @@ export class MyCashbackClaimService {
     }
 
     // Re-resolve at verify time rather than trusting what the request saw.
-    // The collection is synced from MyCashback and can change between the two
-    // calls; the set that gets linked must be the set that is true now.
+    // This path is product-disabled, but keeping its original consistency
+    // boundary makes any future reviewed reactivation safe.
     const candidates = await this.resolveCandidates('email', normalized);
     const result = await this.linkAccounts(id, candidates);
 

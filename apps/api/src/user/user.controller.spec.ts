@@ -9,6 +9,7 @@ import { MyCashbackClaimService } from './mycashback-claim.service';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { MyCashbackLinkingClosedGuard } from './mycashback-linking-closed.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
 describe('UserController', () => {
   let controller: UserController;
@@ -19,8 +20,8 @@ describe('UserController', () => {
     uploadProfileAvatar: jest.fn(),
     streamProfileAvatar: jest.fn(),
   };
-  // #810 claim routes live on this controller; the service itself is covered by
-  // mycashback-claim.spec.ts, so here it only has to satisfy the injector.
+  // #810 claim routes live on this controller; the service kill switch is
+  // covered by mycashback-claim.service.spec.ts, so this only satisfies DI.
   const myCashbackClaimService = {
     requestEmailClaim: jest.fn().mockResolvedValue({ success: true }),
     verifyEmailClaim: jest.fn().mockResolvedValue({ success: true }),
@@ -42,6 +43,8 @@ describe('UserController', () => {
       .overrideGuard(FirebaseAuthGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(AuthAdminGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(TermsAcceptanceGuard)
       .useValue({ canActivate: () => true })
       .compile();
 
@@ -86,6 +89,7 @@ describe('UserController', () => {
       (method) => {
         expect(guardsOf(method)).toEqual([
           FirebaseAuthGuard,
+          TermsAcceptanceGuard,
           MyCashbackLinkingClosedGuard,
         ]);
       },

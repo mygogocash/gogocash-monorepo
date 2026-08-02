@@ -7,15 +7,15 @@
  * pairs decidable by settled withdraw history or phone-over-email — is handled
  * here via `resolveMyCashbackLinkGaps`.
  *
- * SAFE BY DEFAULT: writes require `--apply`. No flags (or `--dry-run`) is a
- * zero-write preview, and `--dry-run` wins when both are passed. Every write is
- * compare-and-set on an absent/empty `mycashback_linked_ids`.
+ * HISTORICAL AUDIT ONLY: apply mode is product-disabled. No flags (or
+ * `--dry-run`) remains a zero-write preview for investigation. The source-owned
+ * linking gate aborts before any database connection in apply mode.
  *
  * Never logs a full phone number or email — contacts are `maskTail`-reduced.
  *
  * Run:
  *   npm run resolve:mycashback-link-gaps:dry     # preview, writes nothing
- *   npm run resolve:mycashback-link-gaps:apply   # apply
+ *   npm run resolve:mycashback-link-gaps:apply   # blocked by product policy
  * Reads MONGO_URI from the environment. Take a mongodump before APPLY.
  */
 
@@ -48,6 +48,7 @@ import {
   indexSettledMyCashbackWithdraws,
 } from '../src/user/mycashback-withdraw-history';
 import type { SettledMyCashbackWithdrawRow } from '../src/user/mycashback-withdraw-history';
+import { assertMyCashbackAccountLinkingEnabled } from '../src/user/mycashback-linking-availability';
 
 /** Provenance stamped on every link this script creates (audit trail for #1120). */
 const LINKED_BY = 'backfill:gap-resolve-1120';
@@ -99,6 +100,9 @@ function legacyCandidateLookup(
 async function main() {
   const dryRun =
     !process.argv.includes('--apply') || process.argv.includes('--dry-run');
+  if (!dryRun) {
+    assertMyCashbackAccountLinkingEnabled();
+  }
   const mongoUri = process.env.MONGO_URI;
   if (!mongoUri) {
     console.error('MONGO_URI is not set. Aborting.');

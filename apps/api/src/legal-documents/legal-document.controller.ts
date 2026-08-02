@@ -1,0 +1,89 @@
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
+import type { Request, Response } from 'express';
+import { createHash } from 'node:crypto';
+import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { AcceptTermsDto } from './dto/legal-document.dto';
+import { LegalDocumentService } from './legal-document.service';
+import { TermsAcceptanceGuard } from './terms-acceptance.guard';
+import { TermsAccess } from './terms-access.decorator';
+
+@ApiTags('Legal Documents')
+@Controller('legal-documents')
+export class LegalDocumentController {
+  constructor(private readonly service: LegalDocumentService) {}
+
+  @Get()
+  async list(@Res({ passthrough: true }) response: Response) {
+    const index = await this.service.listPublic();
+    const hash = createHash('sha256')
+      .update(JSON.stringify(index))
+      .digest('hex');
+    this.setContentHeaders(response, hash);
+    return index;
+  }
+
+  @Get(':slug/current')
+  async current(
+    @Param('slug') slug: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const document = await this.service.getCurrent(slug);
+    this.setContentHeaders(response, document.contentSha256);
+    return document;
+  }
+
+  @Get(':slug/versions/:version')
+  async version(
+    @Param('slug') slug: string,
+    @Param('version') version: string,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    const document = await this.service.getVersion(slug, version);
+    this.setContentHeaders(response, document.contentSha256, true);
+    return document;
+  }
+
+  @Get('terms/acceptance-status')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  acceptanceStatus(@Req() request: Request) {
+    const user = (request as Request & { user?: { sub?: string } }).user;
+    return this.service.acceptanceStatus(String(user?.sub ?? ''));
+  }
+
+  @Post('terms/acceptances')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  accept(@Req() request: Request, @Body() dto: AcceptTermsDto) {
+    const user = (request as Request & { user?: { sub?: string } }).user;
+    return this.service.acceptTerms(String(user?.sub ?? ''), dto);
+  }
+
+  private setContentHeaders(
+    response: Response,
+    hash: string,
+    immutable = false,
+  ): void {
+    response.setHeader('ETag', `"${hash}"`);
+    response.setHeader(
+      'Cache-Control',
+      immutable
+        ? 'public, max-age=31536000, immutable'
+        : 'public, max-age=0, s-maxage=60, must-revalidate',
+    );
+  }
+}

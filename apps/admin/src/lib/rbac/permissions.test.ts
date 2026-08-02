@@ -61,9 +61,9 @@ describe("canWithDynamicPermissions", () => {
   });
 
   it("given no dynamic payload > then uses the static matrix", () => {
-    expect(
-      canWithDynamicPermissions("viewer", "catalog:view", null),
-    ).toBe(true);
+    expect(canWithDynamicPermissions("viewer", "catalog:view", null)).toBe(
+      true,
+    );
   });
 });
 
@@ -84,6 +84,17 @@ describe("permissionForRoute", () => {
     expect(permissionForRoute("/category")).toBe("brands:view");
     expect(permissionForRoute("/discover")).toBe("brands:view");
     expect(permissionForRoute("/gogopass")).toBe("users:view");
+  });
+
+  it("gates legal routes and separates drafting from publishing", () => {
+    expect(permissionForRoute("/legal")).toBe("legal:view");
+    expect(permissionForRoute("/legal/terms")).toBe("legal:view");
+    expect(can("viewer", "legal:view")).toBe(false);
+    expect(can("editor", "legal:manage")).toBe(true);
+    expect(can("admin", "legal:manage")).toBe(true);
+    expect(can("editor", "legal:publish")).toBe(false);
+    expect(can("admin", "legal:publish")).toBe(false);
+    expect(can("super_admin", "legal:publish")).toBe(true);
   });
 });
 

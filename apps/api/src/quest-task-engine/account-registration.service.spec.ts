@@ -18,12 +18,14 @@ describe('AccountRegistrationService', () => {
       referrer?: Record<string, unknown> | null;
       topologyError?: Error;
       pointWriteError?: Error;
+      acceptanceWriteError?: Error;
+      transactionError?: Error & { code?: number; codeName?: string };
     } = {},
   ) {
     const session = {
-      withTransaction: jest.fn(async (operation: () => Promise<void>) =>
-        operation(),
-      ),
+      withTransaction: options.transactionError
+        ? jest.fn().mockRejectedValue(options.transactionError)
+        : jest.fn(async (operation: () => Promise<void>) => operation()),
       endSession: jest.fn().mockResolvedValue(undefined),
     };
     const connection = { startSession: jest.fn().mockResolvedValue(session) };
@@ -41,7 +43,10 @@ describe('AccountRegistrationService', () => {
           referred_by: referrerId.toHexString(),
         },
       ]),
-      findOneAndUpdate: jest.fn(),
+      findOneAndUpdate: jest.fn().mockResolvedValue({
+        _id: refereeId,
+        id_firebase: 'firebase-new',
+      }),
     };
     const pointModel = {
       countDocuments: jest.fn().mockResolvedValue(0),
@@ -74,12 +79,19 @@ describe('AccountRegistrationService', () => {
     const revisionFence = {
       freezeMatchingInSession: jest.fn().mockResolvedValue(1),
     };
+    const termsAcceptanceModel = {
+      updateOne: options.acceptanceWriteError
+        ? jest.fn().mockRejectedValue(options.acceptanceWriteError)
+        : jest.fn().mockResolvedValue({}),
+      deleteOne: jest.fn().mockResolvedValue({ deletedCount: 1 }),
+    };
     const service = new AccountRegistrationService(
       connection as never,
       userModel as never,
       pointModel as never,
       accountTransitionModel as never,
       outboxModel as never,
+      termsAcceptanceModel as never,
       topology as never,
       revisionFence as never,
     );
@@ -91,6 +103,7 @@ describe('AccountRegistrationService', () => {
       pointModel,
       accountTransitionModel,
       outboxModel,
+      termsAcceptanceModel,
       topology,
       revisionFence,
     };
@@ -107,6 +120,9 @@ describe('AccountRegistrationService', () => {
       email: 'new@example.com',
       provider: 'google.com',
       verified_phone_e164: '+66811111111',
+      terms_version_accepted: '2.2',
+      terms_content_sha256_accepted: 'a'.repeat(64),
+      terms_accepted_at: new Date('2026-08-02T00:00:00.000Z'),
     },
     referral_id: referrerId.toHexString(),
     occurred_at: new Date('2026-07-17T08:00:00.000Z'),
@@ -242,7 +258,16 @@ describe('AccountRegistrationService', () => {
 
   it('returns an existing account as login and emits nothing', async () => {
     process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
-    const existing = { _id: refereeId, id_firebase: 'firebase-new' };
+    const existing = {
+      _id: refereeId,
+      id_firebase: 'firebase-new',
+      terms_version_accepted: '2.2',
+      terms_content_sha256_accepted: 'a'.repeat(64),
+      terms_accepted_at: new Date('2026-08-02T00:00:00.000Z'),
+      toObject() {
+        return this;
+      },
+    };
     const mocks = makeService({ existing });
 
     await expect(mocks.service.registerVerified(input())).resolves.toEqual({
@@ -253,6 +278,149 @@ describe('AccountRegistrationService', () => {
     expect(mocks.pointModel.updateOne).not.toHaveBeenCalled();
     expect(mocks.accountTransitionModel.create).not.toHaveBeenCalled();
     expect(mocks.outboxModel.create).not.toHaveBeenCalled();
+    expect(mocks.termsAcceptanceModel.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ user_id: refereeId }),
+      expect.anything(),
+      expect.objectContaining({ upsert: true, session: mocks.session }),
+    );
+  });
+
+  it('rejects missing Terms evidence before any user mutation', async () => {
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'true' };
+    const mocks = makeService();
+    const invalid = input();
+    delete (invalid.user as any).terms_content_sha256_accepted;
+
+    await expect(mocks.service.registerVerified(invalid)).rejects.toThrow(
+      /Terms acceptance evidence/i,
+    );
+    expect(mocks.connection.startSession).not.toHaveBeenCalled();
+    expect(mocks.userModel.create).not.toHaveBeenCalled();
+    expect(mocks.termsAcceptanceModel.updateOne).not.toHaveBeenCalled();
+  });
+
+  it('keeps legacy-compatible user and acceptance writes in one rollback boundary', async () => {
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'false' };
+    const mocks = makeService({
+      acceptanceWriteError: new Error('acceptance unavailable'),
+    });
+    mocks.userModel.findOneAndUpdate = jest.fn().mockResolvedValue({
+      _id: refereeId,
+      ...input().user,
+    });
+
+    await expect(mocks.service.registerVerified(input())).rejects.toThrow(
+      'acceptance unavailable',
+    );
+    expect(mocks.session.withTransaction).toHaveBeenCalledTimes(1);
+    expect(mocks.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ session: mocks.session }),
+    );
+    expect(mocks.termsAcceptanceModel.updateOne).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ session: mocks.session }),
+    );
+    expect(mocks.session.endSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back only when transactions are unsupported and preserves user plus ledger', async () => {
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'false' };
+    const unsupported = Object.assign(
+      new Error(
+        'Transaction numbers are only allowed on a replica set member or mongos',
+      ),
+      { code: 20, codeName: 'IllegalOperation' },
+    );
+    const mocks = makeService({ transactionError: unsupported });
+
+    await expect(
+      mocks.service.registerVerified({ ...input(), referral_id: undefined }),
+    ).resolves.toMatchObject({ created: true });
+    expect(mocks.termsAcceptanceModel.updateOne).toHaveBeenCalledWith(
+      expect.objectContaining({ version: '2.2' }),
+      expect.anything(),
+      { upsert: true },
+    );
+    expect(mocks.userModel.create).toHaveBeenCalledTimes(1);
+    expect(mocks.termsAcceptanceModel.deleteOne).not.toHaveBeenCalled();
+  });
+
+  it('does not create a fallback user when acceptance persistence fails', async () => {
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'false' };
+    const unsupported = Object.assign(new Error('transactions unsupported'), {
+      code: 20,
+      codeName: 'IllegalOperation',
+    });
+    const mocks = makeService({
+      transactionError: unsupported,
+      acceptanceWriteError: new Error('ledger unavailable'),
+    });
+
+    await expect(
+      mocks.service.registerVerified({ ...input(), referral_id: undefined }),
+    ).rejects.toThrow('ledger unavailable');
+    expect(mocks.userModel.create).not.toHaveBeenCalled();
+    expect(mocks.termsAcceptanceModel.deleteOne).not.toHaveBeenCalled();
+  });
+
+  it('cleans only its orphan ledger and reconciles the concurrent winner', async () => {
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'false' };
+    const unsupported = Object.assign(new Error('transactions unsupported'), {
+      code: 20,
+      codeName: 'IllegalOperation',
+    });
+    const mocks = makeService({ transactionError: unsupported });
+    const winnerId = new Types.ObjectId();
+    const winner = {
+      _id: winnerId,
+      id_firebase: 'firebase-new',
+      terms_version_accepted: '2.2',
+      terms_content_sha256_accepted: 'a'.repeat(64),
+      terms_accepted_at: new Date('2026-08-02T00:00:00.000Z'),
+    };
+    let identityReads = 0;
+    mocks.userModel.findOne.mockImplementation(async (filter) => {
+      if (filter._id) return null;
+      identityReads += 1;
+      return identityReads === 1 ? null : winner;
+    });
+    mocks.userModel.create.mockRejectedValue(
+      Object.assign(new Error('duplicate identity'), { code: 11000 }),
+    );
+
+    await expect(
+      mocks.service.registerVerified({ ...input(), referral_id: undefined }),
+    ).resolves.toEqual({ user: winner, created: false });
+    const orphanUserId = mocks.termsAcceptanceModel.updateOne.mock.calls[0][0]
+      .user_id as Types.ObjectId;
+    expect(orphanUserId.equals(winnerId)).toBe(false);
+    expect(mocks.termsAcceptanceModel.deleteOne).toHaveBeenCalledWith({
+      user_id: orphanUserId,
+      version: '2.2',
+      content_sha256: 'a'.repeat(64),
+      source: 'registration',
+    });
+    expect(mocks.termsAcceptanceModel.updateOne).toHaveBeenLastCalledWith(
+      expect.objectContaining({ user_id: winnerId }),
+      expect.anything(),
+      { upsert: true },
+    );
+  });
+
+  it('does not enter compensating fallback for arbitrary transaction errors', async () => {
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'false' };
+    const mocks = makeService({
+      transactionError: new Error('write conflict'),
+    });
+
+    await expect(
+      mocks.service.registerVerified({ ...input(), referral_id: undefined }),
+    ).rejects.toThrow('write conflict');
+    expect(mocks.termsAcceptanceModel.updateOne).not.toHaveBeenCalled();
+    expect(mocks.userModel.create).not.toHaveBeenCalled();
   });
 
   it.each([

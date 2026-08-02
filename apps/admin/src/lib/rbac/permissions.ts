@@ -26,6 +26,7 @@ export const RESOURCES = [
   // shape actions/config; only a `partner:credentials` caller can mint or
   // revoke the shared secrets used at ingest-time.
   "partner",
+  "legal",
 ] as const;
 export type Resource = (typeof RESOURCES)[number];
 export type Action = "view" | "manage";
@@ -33,9 +34,12 @@ export type Permission =
   | `${Resource}:${Action}`
   | "withdraw:approve"
   | "payments:refund"
-  | "partner:credentials";
+  | "partner:credentials"
+  | "legal:publish";
 
-const allView = RESOURCES.map((r) => `${r}:view` as Permission);
+const allView = RESOURCES.filter((r) => r !== "legal").map(
+  (r) => `${r}:view` as Permission,
+);
 const allManage = RESOURCES.map((r) => `${r}:manage` as Permission);
 
 /** Every assignable permission — used by the Role Management permission picker. */
@@ -44,6 +48,7 @@ export const ALL_PERMISSIONS: Permission[] = [
   "withdraw:approve",
   "payments:refund",
   "partner:credentials",
+  "legal:publish",
 ];
 
 export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
@@ -53,6 +58,8 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "withdraw:approve",
     "payments:refund",
     "partner:credentials",
+    "legal:view",
+    "legal:publish",
   ],
   // Full operational access, but cannot manage other admins / their roles.
   admin: [
@@ -61,6 +68,7 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "withdraw:approve",
     "payments:refund",
     "partner:credentials",
+    "legal:view",
   ],
   // Content operations only; read everything else.
   editor: [
@@ -70,6 +78,8 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
     "coupon:manage",
     "quest:manage",
     "conversion:manage",
+    "legal:view",
+    "legal:manage",
   ],
   viewer: [...allView],
 };
@@ -108,6 +118,7 @@ const ROUTE_VIEW_PERMISSION: { prefix: string; permission: Permission }[] = [
   { prefix: "/dashboard", permission: "dashboard:view" },
   { prefix: "/activity", permission: "activity:view" },
   { prefix: "/partners", permission: "partner:view" },
+  { prefix: "/legal", permission: "legal:view" },
 ];
 
 export function can(

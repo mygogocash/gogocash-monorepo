@@ -44,6 +44,7 @@ export function mapAccesstradeCampaignToOffer(
   item: AccesstradeItem,
 ): Record<string, unknown> {
   // Accesstrade has no merchant id distinct from the campaign id — reuse it.
+  // Provider media is deliberately excluded: Offer media is owned by GoGoCash.
   const id = asFiniteNumber(item.id) ?? 0;
 
   const offer: Record<string, unknown> = {
@@ -52,12 +53,6 @@ export function mapAccesstradeCampaignToOffer(
     offer_name: asString(item.name) ?? '',
     status: mapAccesstradeCampaignStatus(item.status ?? item.campaignStatus),
   };
-
-  const logo = asString(item.imageUrl);
-  if (logo) {
-    offer.logo = logo;
-    offer.logo_desktop = logo;
-  }
 
   const url = asString(item.url);
   if (url) {

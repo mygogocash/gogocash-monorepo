@@ -67,6 +67,16 @@ export type TopBrandCard = {
 // Cosmetic tints cycled by position (backend has no per-brand color).
 const TOP_BRAND_TINTS = ["#6366F1", "#2563EB", "#0EA5E9", "#10B981", "#F59E0B", "#EF4444"];
 
+function isRenderableTopBrand(
+  item: TopBrandPayloadItem,
+): item is TopBrandPayloadItem & { brand: string; cashback: string } {
+  return (
+    typeof item.brand === "string" &&
+    item.brand.trim().length > 0 &&
+    typeof item.cashback === "string"
+  );
+}
+
 /**
  * Spec pinned by top-brand-resource.test.ts.
  */
@@ -82,12 +92,13 @@ export function mapBackendTopBrands(
       : (payload?.dataDesktop ?? payload?.data ?? []);
   return items
     .filter(isCustomerVisibleOffer)
+    .filter(isRenderableTopBrand)
     .filter(
       (item) =>
         offerMatchesRegion(item.countries, regionCode, item.is_global === true),
     )
     .map((item, index) => ({
-      brand: item.brand,
+      brand: item.brand.trim(),
       cashback: normalizeTopBrandCashbackLabel(item.cashback),
       href: item._id ? `/shop/${item._id}` : undefined,
       id: item._id ?? String(item.offer_id),

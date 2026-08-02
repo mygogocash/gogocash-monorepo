@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { ACTIVATE_RATE_LIMIT, DETECT_RATE_LIMIT } from './gototrack-rate-limit';
 import { GototrackController } from './gototrack.controller';
@@ -39,7 +40,11 @@ describe('GototrackController > activate route guards', () => {
       GUARDS_METADATA,
       GototrackController.prototype.activate,
     );
-    expect(guards).toEqual([FirebaseAuthGuard, RateLimitGuard]);
+    expect(guards).toEqual([
+      FirebaseAuthGuard,
+      TermsAcceptanceGuard,
+      RateLimitGuard,
+    ]);
   });
 });
 
@@ -78,7 +83,11 @@ describe('GototrackController > detect route guards', () => {
       GUARDS_METADATA,
       GototrackController.prototype.detect,
     );
-    expect(guards).toEqual([FirebaseAuthGuard, RateLimitGuard]);
+    expect(guards).toEqual([
+      FirebaseAuthGuard,
+      TermsAcceptanceGuard,
+      RateLimitGuard,
+    ]);
   });
 });
 
@@ -88,7 +97,7 @@ describe('GototrackController > merchants route guards', () => {
       GUARDS_METADATA,
       GototrackController.prototype.getMerchants,
     );
-    expect(guards).toEqual([FirebaseAuthGuard]);
+    expect(guards).toEqual([FirebaseAuthGuard, TermsAcceptanceGuard]);
   });
 
   it('given the merchants search handler > requires authentication', () => {
@@ -96,7 +105,7 @@ describe('GototrackController > merchants route guards', () => {
       GUARDS_METADATA,
       GototrackController.prototype.searchMerchants,
     );
-    expect(guards).toEqual([FirebaseAuthGuard]);
+    expect(guards).toEqual([FirebaseAuthGuard, TermsAcceptanceGuard]);
   });
 
   it('given the merchants list handler > returns the projected shape', async () => {

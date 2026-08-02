@@ -1,8 +1,11 @@
 import PageBreadcrumb from "@/components/common/PageBreadCrumb";
-import CreateBrandForm from "@/components/offer/CreateBrandForm";
+import BrandFirstCreateForm from "@/components/brand/BrandFirstCreateForm";
 import OffersManagementTabs from "@/components/offer/OffersManagementTabs";
 import { Metadata } from "next";
-import { awaitPageDynamicProps, type DefaultAppPageProps } from "@/lib/nextAppPageProps";
+import {
+  awaitPageDynamicProps,
+  type DefaultAppPageProps,
+} from "@/lib/nextAppPageProps";
 
 export const metadata: Metadata = {
   title: "Create brand | GoGoCash Admin",
@@ -22,7 +25,7 @@ export default async function CreateBrandPage(props: DefaultAppPageProps) {
       />
       <div className="mt-6 space-y-6">
         <OffersManagementTabs />
-        <CreateBrandForm />
+        <BrandFirstCreateForm />
       </div>
     </div>
   );

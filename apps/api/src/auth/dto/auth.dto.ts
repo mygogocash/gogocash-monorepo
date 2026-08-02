@@ -12,6 +12,21 @@ import {
   MaxLength,
 } from 'class-validator';
 
+export class RegistrationTermsEvidenceDto {
+  @ApiProperty({ required: false, example: '2.2' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(32)
+  @Matches(/^\d+\.\d+(?:\.\d+)?$/)
+  terms_version?: string;
+
+  @ApiProperty({ required: false, description: 'SHA-256 of displayed Terms' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^[a-f0-9]{64}$/)
+  terms_content_sha256?: string;
+}
+
 export class SignInDto {
   @ApiProperty()
   @IsNotEmpty()
@@ -40,7 +55,7 @@ export class SignInDto {
   referral_id?: string;
 }
 
-export class SignInFirebaseDto {
+export class SignInFirebaseDto extends RegistrationTermsEvidenceDto {
   @ApiProperty()
   @IsString()
   @IsOptional()
@@ -131,7 +146,7 @@ export class SignInAiDto {
   email: string;
 }
 
-export class TelegramAuthDto {
+export class TelegramAuthDto extends RegistrationTermsEvidenceDto {
   @ApiProperty({ example: 123456789 })
   @Type(() => Number)
   @IsNumber()
@@ -187,7 +202,7 @@ export class TelegramAuthDto {
  * server verifies it with the WebAppData-keyed HMAC; do NOT pre-parse it on the
  * client, as the exact bytes are part of the signature check.
  */
-export class TelegramMiniAppDto {
+export class TelegramMiniAppDto extends RegistrationTermsEvidenceDto {
   @ApiProperty({
     example:
       'query_id=AA...&user=%7B%22id%22%3A1%7D&auth_date=1700000000&hash=abc',
@@ -254,7 +269,7 @@ export class SiweNonceQueryDto {
  * that `Nonce:` matches a server-issued single-use record in the
  * `siwenonces` collection bound to the same address.
  */
-export class MiniPaySiweDto {
+export class MiniPaySiweDto extends RegistrationTermsEvidenceDto {
   @ApiProperty({ example: '0x1234…40 hex chars total' })
   @IsString()
   @IsNotEmpty()
@@ -319,7 +334,7 @@ export class MiniPaySiweLinkDto {
   signature: string;
 }
 
-export class LineAuthDto {
+export class LineAuthDto extends RegistrationTermsEvidenceDto {
   @ApiProperty({ description: 'LINE User ID from LIFF' })
   @IsString()
   @IsNotEmpty()
@@ -391,7 +406,7 @@ export class RequestOtpDto {
  * DTO for verifying OTP code
  * Used in POST /auth/email/verify-otp
  */
-export class VerifyOtpDto {
+export class VerifyOtpDto extends RegistrationTermsEvidenceDto {
   @ApiProperty({
     description: 'User email address',
     example: 'user@example.com',

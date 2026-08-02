@@ -88,12 +88,13 @@ describe("CustomerMyCashbackSetupScreen (#1119)", () => {
     expect(screen.queryByRole("link", { name: "Link your account here !!" })).toBeNull();
   });
 
-  it("link section > given API-linked rows > then shows masked Linked rows", () => {
+  it("link section > given API-linked rows > then preserves the legacy row without linking controls", () => {
     liveLinkedAccounts.current = [
       { id: "665f0a1b2c3d4e5f67890123", masked: "***5678" },
     ];
     renderLinkSection();
     expect(screen.getByText("***5678")).toBeTruthy();
     expect(screen.getByText("Linked")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Link your account here !!" })).toBeNull();
   });
 });

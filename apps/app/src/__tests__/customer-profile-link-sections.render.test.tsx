@@ -109,14 +109,14 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
   });
 
   // #810 — REGRESSION. Fixture "***5678" must not appear for every live user on the entry card.
-  it("profile > given a live backend build with no API links > then NO linked MyCashBack account is asserted on entry", () => {
+  it("profile > given a live backend build with no API links > then no MCB setup entry is shown", () => {
     accountDataSource.current = "backend";
     renderPanel();
     expect(screen.queryByText("***5678")).toBeNull();
     expect(screen.queryByText("MyCashBack Setup")).toBeNull();
   });
 
-  it("profile > given a live backend build with API-linked rows > then entry shows Connected status", () => {
+  it("profile > given a live backend build with API-linked rows > then preserves the legacy setup entry", () => {
     accountDataSource.current = "backend";
     liveLinkedAccounts.current = [
       { id: "665f0a1b2c3d4e5f67890123", masked: "***5678" },
@@ -126,7 +126,7 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
     expect(screen.getByText(/MyCashBack \*\*\*5678/)).toBeTruthy();
   });
 
-  it("profile > given the design-fixtures build > then the entry shows Connected with parity mask", () => {
+  it("profile > given the design-fixtures build > then the demo linked account remains visible", () => {
     accountDataSource.current = "fixtures";
     renderPanel();
     expect(screen.getByText("Connected")).toBeTruthy();

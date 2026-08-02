@@ -23,13 +23,6 @@
       "evidence": ["withIntegrityMutation", "touchAttachInSession"]
     },
     {
-      "id": "involve-offer-sync-media",
-      "path": "apps/api/src/involve/involve.service.ts",
-      "domains": ["Involve", "Offer"],
-      "classification": "registry-transaction-fenced",
-      "evidence": ["withInvolveCategoryAssignment", "touchAttachInSession"]
-    },
-    {
       "id": "category-direct-media",
       "path": "apps/api/src/policy/category-integrity.service.ts",
       "domains": ["Category"],
@@ -53,7 +46,7 @@
     {
       "id": "media-registry-primitive",
       "path": "apps/api/src/policy/policy-media-asset-registry.service.ts",
-      "domains": ["Category", "Offer", "Brand", "Involve"],
+      "domains": ["Category", "Offer", "Brand"],
       "classification": "registry-transaction-fenced",
       "evidence": ["touchAttachInSession", "beginDeleteInSession"]
     },

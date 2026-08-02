@@ -1896,7 +1896,7 @@ export default function CreateBrandForm() {
           <div>
             <FieldLabel
               label="Brand logo"
-              description="Square (1:1) — shown on product/brand cards across the app."
+              description="Square (1:1), minimum 144 × 144 px — shown on product/brand cards across the app."
             />
             <Input
               id="create-brand-logo"
@@ -1919,7 +1919,7 @@ export default function CreateBrandForm() {
           <div>
             <FieldLabel
               label="Brand banner"
-              description="Wide hero — shown as the banner on the brand/shop detail page."
+              description="Wide 1,200 × 410 ratio — shown as the banner on the brand/shop detail page."
             />
             <Input
               id="create-brand-banner"
@@ -1932,9 +1932,9 @@ export default function CreateBrandForm() {
               <RemoteOrBlobImage
                 src={bannerPreview}
                 alt="Brand banner preview"
-                width={800}
-                height={450}
-                className="mt-2 aspect-video h-auto w-[320px] max-w-full rounded-lg border border-gray-200 object-cover dark:border-gray-600"
+                width={1200}
+                height={410}
+                className="mt-2 aspect-[1200/410] h-auto w-[320px] max-w-full rounded-lg border border-gray-200 object-cover dark:border-gray-600"
               />
             ) : null}
           </div>

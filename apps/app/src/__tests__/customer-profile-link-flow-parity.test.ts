@@ -43,9 +43,14 @@ describe("Profile link sections — same coming-soon flow as the Next.js web app
     expect(panel).toContain("await link(provider)");
   });
 
-  it("link flow > given the MyCashBack CTA on Setup > then routes to /link-mycashback (web parity)", () => {
+  it("link flow > fences the dormant CTA while preserving legacy linked rows", () => {
     expect(myCashbackSection).toContain('href="/link-mycashback"');
-    expect(panel).toContain('href="/profile/mycashback"');
+    expect(myCashbackSection).toContain(
+      "const linkFlowAvailable = isMyCashbackLinkFlowAvailable(accountDataSource)",
+    );
+    expect(myCashbackSection).toContain("{linkFlowAvailable ? (");
+    expect(myCashbackSection).toContain("linkedAccounts.map");
+    expect(panel).toContain("isMyCashbackLinkFlowAvailable(accountDataSource)");
   });
 
   // Issue #411: Link Email / Phone must seed from session identity helpers, not hardcoded mocks.

@@ -19,6 +19,8 @@ import { Roles } from '../admin/roles.decorator';
 import { FirebaseAuthGuard } from '../auth/firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
 import { RateLimit } from '../auth/rate-limit.decorator';
+import { TermsAcceptanceGuard } from '../legal-documents/terms-acceptance.guard';
+import { TermsAccess } from '../legal-documents/terms-access.decorator';
 import { CatalogMediaService } from './media.service';
 import { CatalogService } from './catalog.service';
 import { CommerceService } from './commerce.service';
@@ -181,7 +183,8 @@ export class AdminCatalogController {
 
 @ApiTags('Commerce')
 @Controller('commerce')
-@UseGuards(FirebaseAuthGuard, RateLimitGuard)
+@UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+@TermsAccess('current_required')
 @ApiBearerAuth()
 export class CommerceController {
   constructor(private readonly commerceService: CommerceService) {}

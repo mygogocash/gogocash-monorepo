@@ -1,5 +1,5 @@
 /**
- * One-shot migration that groups legacy Offer rows under Brand parents.
+ * Historical Offer-to-Brand migration implementation.
  *
  * Media safety contract
  * ---------------------
@@ -10,9 +10,9 @@
  * legacy-untracked/nondeletable; this script never makes such a URL eligible
  * for automatic physical deletion.
  *
- * Run:
- *   npm run migrate:brands:dry
- *   npm run migrate:brands
+ * The public `migrate:brands` command is now audit-only. This implementation
+ * is retained for policy-media regression coverage while the Brand-owned
+ * rollout waits for an approved review mapping and guarded media recovery.
  */
 
 import 'dotenv/config';
@@ -508,10 +508,15 @@ function mongoosePort(): BrandMigrationPort {
 
 export async function main(argv = process.argv.slice(2)): Promise<number> {
   const { dryRun } = parseBrandMigrationArgs(argv);
+  if (!dryRun) {
+    throw new Error(
+      'Legacy Brand migration apply is disabled. Run npm run audit:brand-affiliate-ownership and use the approved rollout runbook.',
+    );
+  }
   const mongoUri = process.env.MONGO_URI;
   if (!mongoUri) throw new Error('MONGO_URI is not set. Aborting.');
 
-  console.log(`[migrate-brands] connecting (${dryRun ? 'DRY RUN' : 'APPLY'})…`);
+  console.log('[migrate-brands] connecting (DRY RUN)…');
   await mongoose.connect(mongoUri);
   try {
     const stats = await runBrandMigration(mongoosePort(), { dryRun });

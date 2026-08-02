@@ -15,6 +15,7 @@ import {
 } from './partner-outbox-emit';
 import { PARTNER_ACTION_SOURCE_TYPE } from './partner-program.contract';
 import { PartnerRegistryService } from './partner-registry.service';
+import { evaluatePartnerIngestStatus } from './partner-status-gate';
 import {
   PartnerEventReceipt,
   PartnerEventReceiptDocument,
@@ -41,9 +42,11 @@ import {
  * - Calls are best-effort. A re-attribution failure MUST NOT fail the
  *   underlying `link()`: the identity link is a stronger money-path
  *   invariant than a delayed reward.
- * - Kill-switch / missing-action / disabled-action cases stamp `user_id`
- *   but leave the receipt quarantined so ops can replay once the brake
- *   clears — they must not mint.
+ * - Kill-switch / PartnerApp.status brake / missing-action / disabled-action
+ *   cases stamp `user_id` but leave the receipt quarantined so ops can
+ *   replay once the brake clears — they must not mint. Status must be
+ *   re-checked here: ingest already gated the original post, but an
+ *   operator can suspend/draft/demote the partner while the receipt waits.
  * - Sandbox receipts flip to accepted with no outbox (matches ingest).
  */
 @Injectable()
@@ -147,6 +150,19 @@ export class PartnerIdentityReattributionService {
       .trim()
       .toLowerCase();
 
+    // Operator money brake — same gate as live ingest. A receipt may sit in
+    // PARTNER_IDENTITY_UNLINKED for a long time; status can change to
+    // suspended/draft/sandbox before the user finally links.
+    const partnerConfig = await this.registry.getByKey(partnerKey);
+    const statusGate = evaluatePartnerIngestStatus(
+      partnerConfig?.status,
+      receipt.credential_env,
+    );
+    if (statusGate.allowed === false) {
+      await this.stampUserIdOnly(receipt._id, userId);
+      return false;
+    }
+
     if (receipt.credential_env === 'live') {
       if (!isPartnerEnabled(partnerKey)) {
         await this.stampUserIdOnly(receipt._id, userId);
@@ -160,7 +176,6 @@ export class PartnerIdentityReattributionService {
         return false;
       }
 
-      const partnerConfig = await this.registry.getByKey(partnerKey);
       const action = (partnerConfig?.actions ?? []).find(
         (candidate) => candidate.action_key === receipt.action_key,
       );

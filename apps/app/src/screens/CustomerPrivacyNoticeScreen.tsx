@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -17,13 +18,12 @@ import {
   useLegalMarkdownStyles,
 } from "@mobile/legal/legalMarkdown";
 import { currentPrivacyNoticeMarkdown } from "@mobile/legal/currentPrivacyNoticeMarkdown";
+import { useRuntimeLegalDocument } from "@mobile/legal/useRuntimeLegalDocument";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing } from "@mobile/theme/tokens";
 
 const legalArticleMaxWidth = webPrivacyNoticePage.legalArticleMaxWidth;
-const legalBlocks = parseLegalMarkdown(currentPrivacyNoticeMarkdown);
-
 export function CustomerPrivacyNoticeScreen() {
   const styles = useThemedStyles(createPrivacyNoticeScreenStyles);
   const insets = useSafeAreaInsets();
@@ -31,6 +31,8 @@ export function CustomerPrivacyNoticeScreen() {
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const tc = useCopy();
   const session = useMobileSessionSnapshot();
+  const legal = useRuntimeLegalDocument("privacy-notice");
+  const markdown = legal.document?.markdown ?? currentPrivacyNoticeMarkdown;
 
   if (isDesktop && session) {
     return (
@@ -43,7 +45,7 @@ export function CustomerPrivacyNoticeScreen() {
           title={tc(webPrivacyNoticePage.title)}
         >
           <View style={styles.inShellArticleCard}>
-            <PrivacyNoticeArticle isDesktop />
+            <PrivacyNoticeArticle isDesktop markdown={markdown} />
           </View>
         </AccountPageShell>
       </View>
@@ -71,7 +73,7 @@ export function CustomerPrivacyNoticeScreen() {
           showsVerticalScrollIndicator={false}
         >
           <TabletFrame>
-            <PrivacyNoticeArticle isDesktop={isDesktop} />
+            <PrivacyNoticeArticle isDesktop={isDesktop} markdown={markdown} />
           </TabletFrame>
           {isDesktop ? (
             <CustomerDesktopFooterSlot
@@ -90,10 +92,17 @@ export function CustomerPrivacyNoticeScreen() {
   );
 }
 
-function PrivacyNoticeArticle({ isDesktop }: { isDesktop: boolean }) {
+function PrivacyNoticeArticle({
+  isDesktop,
+  markdown,
+}: {
+  isDesktop: boolean;
+  markdown: string;
+}) {
   const styles = useThemedStyles(createPrivacyNoticeScreenStyles);
   const markdownStyles = useLegalMarkdownStyles();
   const tc = useCopy();
+  const legalBlocks = useMemo(() => parseLegalMarkdown(markdown), [markdown]);
   return (
     <View
       accessibilityLabel={tc(webPrivacyNoticePage.articleLabel)}

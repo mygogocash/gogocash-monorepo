@@ -32,11 +32,16 @@ describe("desktop profile rail parity", () => {
     // Rows flow through the shared GoGoPass rollout filter (default-on: it only
     // drops the /membership row when EXPO_PUBLIC_ENABLE_GOGOPASS="0" — see
     // gogopass-flag.test.ts), so the full-menu pin targets the filtered map.
-    expect(shell).toContain("filterHiddenProfileMenuItems(profileHubMenuItems).map");
-    expect(shell).not.toContain("profileHubMenuItems.slice(0, 9)");
+    expect(shell).toContain("useLegalProfileMenuItems");
+    expect(shell).toContain(
+      "filterHiddenProfileMenuItems(profileMenuItems).map",
+    );
+    expect(shell).not.toContain("profileMenuItems.slice(0, 9)");
     // Profile-accordion sub-nav also flows through the shared filter so the
     // "My Rating Score" (/credit-score) row drops when CREDIT_SCORE="0".
-    expect(shell).toContain("filterHiddenProfileMenuItems(profileHubSubNavItems).map");
+    expect(shell).toContain(
+      "filterHiddenProfileMenuItems(profileHubSubNavItems).map",
+    );
     expect(shell).not.toContain("profileHubGoGoTrackSubNavItems");
     expect(shell).toContain("shouldAutoExpandProfileSubNav");
     expect(shell).not.toContain("shouldAutoExpandGoGoTrackSubNav");
@@ -54,7 +59,9 @@ describe("desktop profile rail parity", () => {
   });
 
   it("membership > given the GoGoPass page > then it renders inside AccountPageShell so it gets the rail", () => {
-    const membership = readMobileFile("src/screens/CustomerMembershipScreen.tsx");
+    const membership = readMobileFile(
+      "src/screens/CustomerMembershipScreen.tsx",
+    );
 
     expect(membership).toContain("AccountPageShell");
     expect(membership).not.toContain("styles.phoneFrame");

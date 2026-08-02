@@ -2,6 +2,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { UserRatingController } from './user-rating.controller';
 import { CreditScoresService } from './credit-scores.service';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
 describe('UserRatingController', () => {
   let controller: UserRatingController;
@@ -23,6 +24,8 @@ describe('UserRatingController', () => {
       ],
     })
       .overrideGuard(FirebaseAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(TermsAcceptanceGuard)
       .useValue({ canActivate: () => true })
       .compile();
 

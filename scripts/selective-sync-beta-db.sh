@@ -35,7 +35,6 @@ DB="gogocash"
 # REFRESHED FROM ATLAS — user and transaction records. Beta never authors these.
 # ---------------------------------------------------------------------------
 SYNC_COLLECTIONS=(
-  usermycashbacks
   conversions
   points
   users
@@ -48,6 +47,11 @@ SYNC_COLLECTIONS=(
   useradmins
   missionorders
 )
+
+# HISTORICAL / READ-ONLY — NEVER REFRESHED FROM THE LEGACY MYCASHBACK SOURCE.
+# Existing usermycashbacks rows and explicit user links stay in place so linked
+# customers can view and withdraw their remaining balance. GoGoCash no longer
+# receives new MyCashback accounts or balance updates.
 
 # ---------------------------------------------------------------------------
 # NEVER TOUCHED — configuration authored on beta. Losing these is the failure

@@ -48,7 +48,7 @@ export type AutomaticCleanupReason =
   | LegacyReplacementCleanupReason;
 
 type CleanupJournalIdentity = {
-  owner_type: 'category' | 'offer';
+  owner_type: 'brand' | 'category' | 'offer';
   owner_id: Types.ObjectId;
   request_key: string;
   attempt_token: string;
@@ -87,7 +87,7 @@ type CleanupAsset = CommandOwnedStoredMediaAsset | LegacyUnverifiedAsset;
 type CleanupRow = {
   _id: Types.ObjectId;
   category_id?: Types.ObjectId;
-  owner_type?: 'category' | 'offer';
+  owner_type?: 'brand' | 'category' | 'offer';
   owner_id?: Types.ObjectId;
   request_key: string;
   payload_hash: string;
@@ -108,7 +108,7 @@ const AUTOMATIC_REASONS: AutomaticCleanupReason[] = [
   'category-purge',
   ...LEGACY_REPLACEMENT_CLEANUP_REASONS,
 ];
-const CLEANUP_OWNER_TYPES = ['category', 'offer'] as const;
+const CLEANUP_OWNER_TYPES = ['brand', 'category', 'offer'] as const;
 const CLEANUP_REASONS = [
   ...AUTOMATIC_REASONS,
   UNCERTAIN_UPLOAD_CLEANUP_REASON,
@@ -787,7 +787,9 @@ export class PolicyMediaCleanupService {
       return MEDIA_FOLDER.BRANDS;
     }
     if (ownerType === 'category') return MEDIA_FOLDER.CATEGORIES;
-    if (ownerType === 'offer') return MEDIA_FOLDER.BRANDS;
+    if (ownerType === 'brand' || ownerType === 'offer') {
+      return MEDIA_FOLDER.BRANDS;
+    }
     throw new Error('Cleanup media folder could not be proven');
   }
 }

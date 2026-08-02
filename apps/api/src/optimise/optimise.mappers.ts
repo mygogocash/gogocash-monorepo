@@ -71,7 +71,8 @@ export function appendOptimiseUid(url: string, userId: string): string {
  * fields actually present are emitted (so a sparse campaign never overwrites a
  * stored offer with blanks); the three required Offer fields always get a value
  * (merchant_id falls back to the campaign/product id when `advertiserId` is not
- * numeric — Optimise has no clean numeric merchant id).
+ * numeric — Optimise has no clean numeric merchant id). Provider media is
+ * deliberately excluded: Offer media is owned by GoGoCash.
  */
 export function mapOptimiseCampaignToOffer(
   campaign: OptimiseCampaign,
@@ -81,7 +82,6 @@ export function mapOptimiseCampaignToOffer(
   const payout = record(campaign.payout);
   const commission = record(campaign.commission);
   const landingPage = record(campaign.landingPage);
-  const campaignLogo = record(campaign.campaignLogo);
 
   const offer: Record<string, unknown> = {
     offer_id: productId,
@@ -119,12 +119,6 @@ export function mapOptimiseCampaignToOffer(
 
   const commissionTracking = asString(commission.type);
   if (commissionTracking) offer.commission_tracking = commissionTracking;
-
-  const logo = asString(campaignLogo.location);
-  if (logo) {
-    offer.logo = logo;
-    offer.logo_desktop = logo;
-  }
 
   const trackingDays = asFiniteNumber(campaign.cookieDuration);
   if (trackingDays !== undefined) offer.tracking_days = trackingDays;

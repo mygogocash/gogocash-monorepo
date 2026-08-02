@@ -23,6 +23,7 @@ import {
   POSTBACK_RATE_LIMIT,
   XTRA_CLICK_RATE_LIMIT,
 } from './involve.controller';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
 /**
  * InvolveController is a thin HTTP boundary in front of InvolveService. The
@@ -103,6 +104,8 @@ describe('InvolveController', () => {
       .useValue({ canActivate: () => true })
       .overrideGuard(RateLimitGuard)
       .useValue({ canActivate: () => true })
+      .overrideGuard(TermsAcceptanceGuard)
+      .useValue({ canActivate: () => true })
       .compile();
 
     controller = moduleRef.get<InvolveController>(InvolveController);
@@ -146,7 +149,7 @@ describe('InvolveController', () => {
           GUARDS_METADATA,
           InvolveController.prototype.registerXtraClick,
         ),
-      ).toEqual([FirebaseAuthGuard, RateLimitGuard]);
+      ).toEqual([FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard]);
       expect(
         Reflect.getMetadata(
           RATE_LIMIT_KEY,
@@ -167,7 +170,7 @@ describe('InvolveController', () => {
           GUARDS_METADATA,
           InvolveController.prototype.activateManualOffer,
         ),
-      ).toEqual([FirebaseAuthGuard, RateLimitGuard]);
+      ).toEqual([FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard]);
       expect(
         Reflect.getMetadata(
           RATE_LIMIT_KEY,
@@ -198,6 +201,7 @@ describe('InvolveController', () => {
     it('createAffiliate > authenticates before enforcing the pinned mint budget', () => {
       expect(guardsOf('createAffiliate')).toEqual([
         FirebaseAuthGuard,
+        TermsAcceptanceGuard,
         RateLimitGuard,
       ]);
       expect(

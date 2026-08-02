@@ -106,6 +106,13 @@ function makeService(
     telegramAuthReplayModel as any,
     mobileAuthHandoffModel as any,
     { registerVerified: jest.fn() } as any,
+    {
+      currentTermsTarget: jest.fn().mockResolvedValue({
+        version: '2.2',
+        contentSha256: 'a'.repeat(64),
+        effectiveAt: '2026-08-02T00:00:00.000Z',
+      }),
+    } as any,
   );
 
   return { service, userService, telegramAuthReplayModel };

@@ -3,9 +3,11 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { QueryFilter, Model, Types } from 'mongoose';
+import { ClientSession, QueryFilter, Model, Types } from 'mongoose';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   requireObjectId,
   mongoSetUpdate,
@@ -14,11 +16,46 @@ import {
 import { countryFilterRegex } from 'src/utils/country';
 import { Brand, BrandDocument } from './schemas/brand.schema';
 import { Offer, OfferDocument } from '../offer/schemas/offer.schema';
+import { BrandRoute, BrandRouteDocument } from './schemas/brand-route.schema';
+import {
+  AffiliateProductImport,
+  AffiliateProductImportDocument,
+} from './schemas/affiliate-product-import.schema';
+import { CatalogProduct } from '../catalog/schemas/catalog-product.schema';
+import { CatalogService } from '../catalog/catalog.service';
+import type { CreateCatalogProductDto } from '../catalog/dto/catalog.dto';
 import { CreateBrandDto } from './dto/create-brand.dto';
 import { UpdateBrandDto } from './dto/update-brand.dto';
 import { ListBrandsDto } from './dto/list-brands.dto';
+import {
+  CreateAffiliateIntegrationDto,
+  UpdateAffiliateIntegrationDto,
+  UpsertBrandRouteDto,
+} from './dto/affiliate-integration.dto';
+import {
+  ReviewAffiliateProductImportDto,
+  StageAffiliateProductImportDto,
+} from './dto/affiliate-product-import.dto';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
+import {
+  PolicyMediaWriteService,
+  policyMediaWritePayloadHash,
+  type PolicyMediaWriteAssets,
+} from 'src/policy/policy-media-write.service';
+import { MEDIA_FOLDER } from 'src/media/media-folders.config';
+import { assertSafeTrackingLink } from '../offer/safe-tracking-link';
+import {
+  projectBrandPresentation,
+  projectIntegrationWithBrandPresentation,
+} from './brand-presentation';
+import { AdminActivityService } from 'src/admin/activity/admin-activity.service';
+import {
+  AFFILIATE_COMMERCIAL_SYNC_FIELDS,
+  buildManagedAffiliateRefreshPatch,
+  type ManagedAffiliateSource,
+} from 'src/affiliate/affiliate-commercial-sync';
+import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
 
 /**
  * Plain-object shapes used by the controller. Kept explicit so the
@@ -32,8 +69,17 @@ interface BrandLean extends Brand {
 interface VariantLean extends Offer {
   _id: Types.ObjectId;
 }
+interface BrandRouteLean extends BrandRoute {
+  _id: Types.ObjectId;
+}
+export type BrandMediaFiles = {
+  logo?: Express.Multer.File[];
+  logo_circle?: Express.Multer.File[];
+  banner?: Express.Multer.File[];
+};
 export interface BrandWithVariants extends BrandLean {
   variants: VariantLean[];
+  routes?: BrandRouteLean[];
 }
 export interface BrandListResponse {
   data: BrandWithVariants[];
@@ -46,6 +92,22 @@ export interface BrandResolveResponse {
   brand: BrandLean;
   variant: VariantLean;
 }
+
+/** Authenticated administrator responsible for a money-path mutation. */
+export type BrandMutationActor = {
+  id: string;
+  label: string;
+};
+
+export type AffiliateIntegrationSyncResponse = {
+  integration_id: string;
+  source: ManagedAffiliateSource;
+  partner_availability: 'unknown' | 'available' | 'unavailable';
+  partner_last_synced_at: Date;
+  partner_last_sync_state: 'succeeded' | 'failed';
+  partner_last_sync_error: string | null;
+  commercial_fields_updated: string[];
+};
 
 /**
  * Slugify a brand name into a URL-safe identifier.
@@ -67,17 +129,188 @@ function slugifyBrand(name: string): string {
     .replace(/^_|_$/g, '');
 }
 
+function normalizedCountries(value: string[] | undefined): string[] {
+  const countries = [
+    ...new Set((value ?? []).map((country) => country.trim())),
+  ].filter(Boolean);
+  if (countries.length === 0) {
+    throw new BadRequestException(
+      'At least one country route is required for an affiliate integration.',
+    );
+  }
+  return countries;
+}
+
+/** Legacy Offer rows store a comma-separated country list. Protect the one
+ * known comma-containing country label while converting that list to routes. */
+function legacyRouteCountries(value: unknown): string[] {
+  if (typeof value !== 'string') return [];
+  const protectedKorea = value.replace(
+    /korea\s*,\s*republic\s+of/gi,
+    'Korea Republic of',
+  );
+  return [
+    ...new Set(
+      protectedKorea
+        .split(',')
+        .map((country) => country.trim())
+        .filter(Boolean)
+        .map((country) =>
+          country.toLowerCase() === 'korea republic of'
+            ? 'Korea, Republic of'
+            : country,
+        ),
+    ),
+  ];
+}
+
+const LEGACY_ROUTE_PRIORITY = 1000;
+const BRAND_AFFILIATE_INDEXES_READY_ENV = 'BRAND_AFFILIATE_INDEXES_READY';
+const MANAGED_AFFILIATE_SOURCES = new Set<ManagedAffiliateSource>([
+  'involve',
+  'optimise',
+  'accesstrade',
+]);
+
+function managedAffiliateSource(value: unknown): ManagedAffiliateSource | null {
+  return typeof value === 'string' &&
+    MANAGED_AFFILIATE_SOURCES.has(value as ManagedAffiliateSource)
+    ? (value as ManagedAffiliateSource)
+    : null;
+}
+
+function manualIntegrationNumericId(ownerId: Types.ObjectId): number {
+  // Twelve hex chars are below Number.MAX_SAFE_INTEGER and collision-resistant
+  // because the Mongo ObjectId is generated once for this integration.
+  return Number.parseInt(ownerId.toHexString().slice(0, 12), 16);
+}
+
+function sameObjectId(left: unknown, right: unknown): boolean {
+  return String(left) === String(right);
+}
+
+function uploadedFileIdentity(file: Express.Multer.File | undefined) {
+  if (!file) return null;
+  return {
+    original_name: String(file.originalname ?? ''),
+    content_type: String(file.mimetype ?? ''),
+    size: Number.isFinite(file.size) ? file.size : null,
+    ...(Buffer.isBuffer(file.buffer)
+      ? { sha256: createHash('sha256').update(file.buffer).digest('hex') }
+      : {}),
+  };
+}
+
+/** Brand media is command-owned R2 state, never a caller-supplied URL. */
+function assertNoDirectBrandMedia(dto: {
+  logo?: unknown;
+  logo_circle?: unknown;
+  banner?: unknown;
+}): void {
+  if (
+    dto.logo !== undefined ||
+    dto.logo_circle !== undefined ||
+    dto.banner !== undefined
+  ) {
+    throw new BadRequestException(
+      'Brand media must be uploaded through the R2 media endpoint; direct media URLs are not accepted.',
+    );
+  }
+}
+
+/**
+ * Mutation queries return hydrated Mongoose documents, whereas the public
+ * presentation projector deliberately operates on plain JSON-shaped records.
+ * Keep all Brand API responses behind the same R2-origin boundary as reads.
+ */
+function projectBrandMutationResponse(brand: Brand | BrandDocument): Brand {
+  const candidate = brand as Brand & { toObject?: () => Brand };
+  return projectBrandPresentation(
+    typeof candidate.toObject === 'function' ? candidate.toObject() : candidate,
+  );
+}
+
+/**
+ * Integration mutations retain the Offer-shaped compatibility contract, but
+ * visible media must always be projected from the canonical Brand just like
+ * customer/admin read endpoints.
+ */
+function projectIntegrationMutationResponse(
+  brand: Brand,
+  integration: Offer | OfferDocument,
+): VariantLean {
+  const candidate = integration as Offer & { toObject?: () => Offer };
+  return projectIntegrationWithBrandPresentation(
+    brand,
+    typeof candidate.toObject === 'function' ? candidate.toObject() : candidate,
+  ) as VariantLean;
+}
+
 @Injectable()
 export class BrandService {
   constructor(
     @InjectModel(Brand.name) private readonly brandModel: Model<BrandDocument>,
     @InjectModel(Offer.name) private readonly offerModel: Model<OfferDocument>,
+    @InjectModel(BrandRoute.name)
+    private readonly brandRouteModel: Model<BrandRouteDocument>,
+    @InjectModel(AffiliateProductImport.name)
+    private readonly productImportModel: Model<AffiliateProductImportDocument>,
+    @InjectModel(CatalogProduct.name)
+    private readonly catalogProductModel: Model<CatalogProduct>,
+    private readonly catalogService: CatalogService,
     private readonly categoryIntegrity: CategoryIntegrityService,
     private readonly mediaRegistry: PolicyMediaAssetRegistryService,
+    private readonly policyMediaWrite: PolicyMediaWriteService,
+    private readonly adminActivity: AdminActivityService,
+    private readonly affiliateProviders: AffiliateProviderRegistry,
   ) {}
+
+  private requireMutationActor(actor: BrandMutationActor): BrandMutationActor {
+    const id = actor?.id?.trim();
+    if (!id) {
+      throw new BadRequestException(
+        'An authenticated administrator is required for this mutation.',
+      );
+    }
+    return { id, label: actor.label?.trim() || id };
+  }
+
+  private integrationActivity(
+    actor: BrandMutationActor,
+    action: string,
+    integrationId: unknown,
+    brandId: unknown,
+    summary: string,
+    metadata: Record<string, unknown> = {},
+  ) {
+    return {
+      actor_type: 'admin' as const,
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action,
+      entity_type: 'affiliate_integration',
+      entity_id: String(integrationId),
+      summary,
+      metadata: { brand_id: String(brandId), ...metadata },
+    };
+  }
+
+  /**
+   * The route/product indexes are applied by an explicit, audited migration.
+   * Do not let a newly deployed binary create fallback routes against a
+   * half-migrated production index catalogue.
+   */
+  private assertBrandAffiliateIndexesReady(): void {
+    if (process.env[BRAND_AFFILIATE_INDEXES_READY_ENV] !== 'true') {
+      throw new ServiceUnavailableException(
+        'Brand affiliate routing is not enabled. Complete the index migration and set BRAND_AFFILIATE_INDEXES_READY=true.',
+      );
+    }
+  }
 
   /** Create a new parent brand. Auto-generates `brand_slug` if omitted. */
   async create(dto: CreateBrandDto): Promise<BrandDocument> {
+    assertNoDirectBrandMedia(dto);
     const slug = (dto.brand_slug || slugifyBrand(dto.brand_name)).trim();
     if (!slug) {
       throw new BadRequestException(
@@ -130,6 +363,199 @@ export class BrandService {
   }
 
   /**
+   * Brand-first multipart creation. Uploaded assets are written to the GoGo
+   * media origin and stored with durable ownership proofs on the Brand itself.
+   */
+  async createWithMedia(
+    dto: CreateBrandDto,
+    files: BrandMediaFiles = {},
+  ): Promise<BrandDocument> {
+    assertNoDirectBrandMedia(dto);
+    const logoFile = files.logo?.[0];
+    const logoCircleFile = files.logo_circle?.[0];
+    const bannerFile = files.banner?.[0];
+    if (!logoFile && !logoCircleFile && !bannerFile) return this.create(dto);
+
+    const slug = (dto.brand_slug || slugifyBrand(dto.brand_name)).trim();
+    if (!slug) {
+      throw new BadRequestException(
+        'Could not derive a brand_slug from the supplied name; pass `brand_slug` explicitly.',
+      );
+    }
+    if (dto.is_global && !dto.default_country) {
+      throw new BadRequestException(
+        'Global brands must specify a `default_country` so customers without a dedicated variant can be routed to it.',
+      );
+    }
+    const ownerId = new Types.ObjectId();
+    const requestKey = `brand-create:${ownerId.toHexString()}:${randomUUID()}`;
+    const uploads = [
+      ...(logoFile
+        ? [{ role: 'logo', file: logoFile, folder: MEDIA_FOLDER.BRANDS }]
+        : []),
+      ...(logoCircleFile
+        ? [
+            {
+              role: 'logo_circle',
+              file: logoCircleFile,
+              folder: MEDIA_FOLDER.BRANDS,
+            },
+          ]
+        : []),
+      ...(bannerFile
+        ? [
+            {
+              role: 'banner',
+              file: bannerFile,
+              folder: MEDIA_FOLDER.BRAND_BANNERS,
+            },
+          ]
+        : []),
+    ];
+    return this.policyMediaWrite.execute({
+      requestKey,
+      payloadHash: policyMediaWritePayloadHash({
+        request_key: requestKey,
+        brand_name: dto.brand_name,
+        brand_slug: slug,
+        default_country: dto.default_country ?? null,
+        categories: dto.categories ?? [],
+        uploads: {
+          logo: uploadedFileIdentity(logoFile),
+          logo_circle: uploadedFileIdentity(logoCircleFile),
+          banner: uploadedFileIdentity(bannerFile),
+        },
+      }),
+      ownerType: 'brand',
+      ownerId,
+      operation: 'brand-create',
+      uploads,
+      commit: async (assets: PolicyMediaWriteAssets, session) => {
+        const existing = await this.brandModel
+          .findOne({ brand_slug: slug })
+          .session(session)
+          .lean();
+        if (existing) {
+          throw new ConflictException(
+            `A brand with slug "${slug}" already exists. Pass a different brand_slug or update the existing record.`,
+          );
+        }
+        const created = await this.brandModel.create(
+          [
+            {
+              ...dto,
+              _id: ownerId,
+              brand_slug: slug,
+              ...(assets.logo
+                ? { logo: assets.logo.url, logo_asset: assets.logo }
+                : {}),
+              ...(assets.logo_circle
+                ? {
+                    logo_circle: assets.logo_circle.url,
+                    logo_circle_asset: assets.logo_circle,
+                  }
+                : {}),
+              ...(assets.banner
+                ? { banner: assets.banner.url, banner_asset: assets.banner }
+                : {}),
+            } as unknown as Brand,
+          ],
+          { session },
+        );
+        return created[0]!;
+      },
+      readCommittedOwner: () =>
+        this.brandModel.findById(ownerId).read('primary').exec(),
+    });
+  }
+
+  /** R2-only media replacement for an existing Brand. */
+  async updateMedia(
+    id: string,
+    files: BrandMediaFiles = {},
+    idempotencyKey?: string,
+  ): Promise<Brand> {
+    const brandId = requireObjectId(id, 'brand id');
+    const logoFile = files.logo?.[0];
+    const logoCircleFile = files.logo_circle?.[0];
+    const bannerFile = files.banner?.[0];
+    if (!logoFile && !logoCircleFile && !bannerFile) {
+      throw new BadRequestException(
+        'At least one Brand media file is required.',
+      );
+    }
+    const requestKey = idempotencyKey?.trim()
+      ? `brand-media:${brandId.toHexString()}:${idempotencyKey.trim()}`
+      : `brand-media:${brandId.toHexString()}:${randomUUID()}`;
+    const uploads = [
+      ...(logoFile
+        ? [{ role: 'logo', file: logoFile, folder: MEDIA_FOLDER.BRANDS }]
+        : []),
+      ...(logoCircleFile
+        ? [
+            {
+              role: 'logo_circle',
+              file: logoCircleFile,
+              folder: MEDIA_FOLDER.BRANDS,
+            },
+          ]
+        : []),
+      ...(bannerFile
+        ? [
+            {
+              role: 'banner',
+              file: bannerFile,
+              folder: MEDIA_FOLDER.BRAND_BANNERS,
+            },
+          ]
+        : []),
+    ];
+    const updated = await this.policyMediaWrite.execute({
+      requestKey,
+      payloadHash: policyMediaWritePayloadHash({
+        request_key: requestKey,
+        brand_id: String(brandId),
+        uploads: {
+          logo: uploadedFileIdentity(logoFile),
+          logo_circle: uploadedFileIdentity(logoCircleFile),
+          banner: uploadedFileIdentity(bannerFile),
+        },
+      }),
+      ownerType: 'brand',
+      ownerId: brandId,
+      operation: 'brand-update',
+      uploads,
+      commit: async (assets: PolicyMediaWriteAssets, session) => {
+        const updated = await this.brandModel.findByIdAndUpdate(
+          brandId,
+          {
+            $set: {
+              ...(assets.logo
+                ? { logo: assets.logo.url, logo_asset: assets.logo }
+                : {}),
+              ...(assets.logo_circle
+                ? {
+                    logo_circle: assets.logo_circle.url,
+                    logo_circle_asset: assets.logo_circle,
+                  }
+                : {}),
+              ...(assets.banner
+                ? { banner: assets.banner.url, banner_asset: assets.banner }
+                : {}),
+            },
+          },
+          { returnDocument: 'after', runValidators: true, session },
+        );
+        if (!updated) throw new NotFoundException('Brand not found.');
+        return updated;
+      },
+      readCommittedOwner: () =>
+        this.brandModel.findById(brandId).read('primary').exec(),
+    });
+    return projectBrandMutationResponse(updated as BrandDocument);
+  }
+
+  /**
    * Paginated brand list with each brand's country variants (offer rows) embedded.
    * The admin grouped table calls this once and renders both layers without extra queries.
    */
@@ -143,7 +569,19 @@ export class BrandService {
     if (dto.is_global === 'true') filter.is_global = true;
     if (dto.is_global === 'false') filter.is_global = false;
 
-    // Country filter happens at the variants stage to avoid stale brand-only matches.
+    // Resolve country eligibility before pagination. Filtering only the rows on
+    // a fetched Brand page makes total/page counts lie when matches land later.
+    const variantCountryRegex = countryFilterRegex(dto.country);
+    if (variantCountryRegex) {
+      const eligibleBrandIds = await this.offerModel.distinct('brand_id', {
+        countries: { $regex: variantCountryRegex, $options: 'i' },
+      });
+      if (eligibleBrandIds.length === 0) {
+        return { data: [], page, limit, total: 0, totalPages: 1 };
+      }
+      filter._id = { $in: eligibleBrandIds };
+    }
+
     const [brandsRaw, totalAll] = await Promise.all([
       this.brandModel
         .find(filter)
@@ -156,7 +594,6 @@ export class BrandService {
 
     const ids = brandsRaw.map((b) => b._id);
     const variantFilter: QueryFilter<Offer> = { brand_id: { $in: ids } };
-    const variantCountryRegex = countryFilterRegex(dto.country);
     if (variantCountryRegex)
       variantFilter.countries = { $regex: variantCountryRegex, $options: 'i' };
     const variants = await this.offerModel
@@ -173,11 +610,17 @@ export class BrandService {
       variantsByBrand.get(key)!.push(v);
     }
 
-    // Drop brands with no variants when a country filter was specified — empty groups would be confusing.
+    // The pre-pagination ID filter guarantees this has no empty groups in
+    // country mode; retain the guard as protection from concurrent deletes.
     const brands: BrandWithVariants[] = brandsRaw
       .map((b) => ({
-        ...(b as BrandLean),
-        variants: (variantsByBrand.get(String(b._id)) ?? []) as VariantLean[],
+        ...projectBrandPresentation(b as BrandLean),
+        variants: (variantsByBrand.get(String(b._id)) ?? []).map((variant) =>
+          projectIntegrationWithBrandPresentation(
+            b as BrandLean,
+            variant as VariantLean,
+          ),
+        ) as VariantLean[],
       }))
       .filter((b) => (variantCountryRegex ? b.variants.length > 0 : true));
 
@@ -187,11 +630,8 @@ export class BrandService {
       data: brands,
       page,
       limit,
-      total: variantCountryRegex ? brands.length : totalAll,
-      totalPages: Math.max(
-        1,
-        Math.ceil((variantCountryRegex ? brands.length : totalAll) / limit),
-      ),
+      total: totalAll,
+      totalPages: Math.max(1, Math.ceil(totalAll / limit)),
     };
   }
 
@@ -201,8 +641,23 @@ export class BrandService {
       throw new BadRequestException('Invalid brand id.');
     const brand = await this.brandModel.findById(id).lean();
     if (!brand) throw new NotFoundException('Brand not found.');
-    const variants = await this.offerModel.find({ brand_id: brand._id }).lean();
-    return { ...(brand as BrandLean), variants: variants as VariantLean[] };
+    const [variants, routes] = await Promise.all([
+      this.offerModel.find({ brand_id: brand._id }).lean(),
+      this.brandRouteModel
+        .find({ brand_id: brand._id })
+        .sort({ country: 1, priority: 1, createdAt: 1 })
+        .lean(),
+    ]);
+    return {
+      ...projectBrandPresentation(brand as BrandLean),
+      variants: variants.map((variant) =>
+        projectIntegrationWithBrandPresentation(
+          brand as BrandLean,
+          variant as VariantLean,
+        ),
+      ) as VariantLean[],
+      routes: routes as BrandRouteLean[],
+    };
   }
 
   /**
@@ -214,15 +669,24 @@ export class BrandService {
     brandSlug: string,
     userCountry: string | null,
   ): Promise<BrandResolveResponse> {
-    const brand = await this.brandModel
+    const rawBrand = await this.brandModel
       .findOne({ brand_slug: brandSlug, disabled: false })
       .lean();
-    if (!brand) throw new NotFoundException('Brand not found.');
+    if (!rawBrand) throw new NotFoundException('Brand not found.');
+    const brand = rawBrand as BrandLean;
+    if (brand.route_mode === 'route-priority') {
+      const variant = await this.resolveRoutedVariant(brand, userCountry);
+      return {
+        brand: projectBrandPresentation(brand),
+        variant: projectIntegrationWithBrandPresentation(brand, variant),
+      };
+    }
     const variants = await this.offerModel
       .find({
         brand_id: brand._id,
         disabled: false,
         status: { $nin: ['pending_review', 'rejected'] },
+        partner_availability: { $ne: 'unavailable' },
       })
       .lean();
     if (variants.length === 0) {
@@ -240,18 +704,1072 @@ export class BrandService {
     const requestedRegex = countryFilterRegex(userCountry);
     if (requestedRegex) {
       const variant = variants.find((v) => matches(v as Offer, requestedRegex));
-      if (variant) return { brand: brandLean, variant: variant as VariantLean };
+      if (variant) {
+        return {
+          brand: projectBrandPresentation(brandLean),
+          variant: projectIntegrationWithBrandPresentation(
+            brandLean,
+            variant as VariantLean,
+          ),
+        };
+      }
     }
     const defaultRegex = countryFilterRegex(brand.default_country);
     if (defaultRegex) {
       const variant = variants.find((v) => matches(v as Offer, defaultRegex));
-      if (variant) return { brand: brandLean, variant: variant as VariantLean };
+      if (variant) {
+        return {
+          brand: projectBrandPresentation(brandLean),
+          variant: projectIntegrationWithBrandPresentation(
+            brandLean,
+            variant as VariantLean,
+          ),
+        };
+      }
     }
-    return { brand: brandLean, variant: variants[0] as VariantLean };
+    throw new NotFoundException('Brand has no route for this country.');
   }
 
-  async update(id: string, dto: UpdateBrandDto): Promise<BrandDocument> {
+  /** Route-priority mode intentionally has no arbitrary "first Offer" fallback. */
+  private async resolveRoutedVariant(
+    brand: BrandLean,
+    userCountry: string | null,
+  ): Promise<VariantLean> {
+    const routes = (await this.brandRouteModel
+      .find({ brand_id: brand._id, enabled: true })
+      .sort({ priority: 1, createdAt: 1 })
+      .lean()) as BrandRouteLean[];
+    const requestedRegex = countryFilterRegex(userCountry);
+    const defaultRegex = countryFilterRegex(brand.default_country);
+    const matchingRoutes = (regexSource: string | null) =>
+      regexSource
+        ? routes.filter((route) =>
+            new RegExp(regexSource, 'i').test(route.country ?? ''),
+          )
+        : [];
+    const candidates = [
+      ...matchingRoutes(requestedRegex),
+      ...matchingRoutes(defaultRegex).filter(
+        (route) =>
+          !matchingRoutes(requestedRegex).some(
+            (requested) => String(requested._id) === String(route._id),
+          ),
+      ),
+    ];
+    if (candidates.length === 0) {
+      throw new NotFoundException('Brand has no route for this country.');
+    }
+
+    const integrations = (await this.offerModel
+      .find({
+        _id: { $in: candidates.map((route) => route.integration_id) },
+        brand_id: brand._id,
+        disabled: false,
+        status: 'approved',
+        partner_availability: { $ne: 'unavailable' },
+      })
+      .lean()) as VariantLean[];
+    const byId = new Map(integrations.map((row) => [String(row._id), row]));
+    for (const route of candidates) {
+      const integration = byId.get(String(route.integration_id));
+      if (integration) return integration;
+    }
+    throw new NotFoundException(
+      'Brand has no available route for this country.',
+    );
+  }
+
+  /** Attach a verified managed candidate or create a manual integration. */
+  async attachIntegration(
+    id: string,
+    dto: CreateAffiliateIntegrationDto,
+    actor: BrandMutationActor,
+  ): Promise<VariantLean> {
     const brandId = requireObjectId(id, 'brand id');
+    const countries = normalizedCountries(dto.countries);
+    const auditActor = this.requireMutationActor(actor);
+    this.assertBrandAffiliateIndexesReady();
+    const attached = await this.categoryIntegrity.withNormalWrite({
+      legacy: async () => {
+        const attached = await this.attachIntegrationInSession(
+          brandId,
+          dto,
+          countries,
+          undefined,
+        );
+        await this.adminActivity.append(
+          this.integrationActivity(
+            auditActor,
+            'brand.integration.attached',
+            attached.integration._id,
+            brandId,
+            'Attached affiliate integration to Brand',
+            {
+              source: attached.integration.source,
+              sync_mode: attached.integration.sync_mode,
+            },
+          ),
+        );
+        return attached;
+      },
+      enforced: () =>
+        this.categoryIntegrity.withIntegrityMutation(async (session) => {
+          const attached = await this.attachIntegrationInSession(
+            brandId,
+            dto,
+            countries,
+            session,
+          );
+          await this.adminActivity.appendRequired(
+            this.integrationActivity(
+              auditActor,
+              'brand.integration.attached',
+              attached.integration._id,
+              brandId,
+              'Attached affiliate integration to Brand',
+              {
+                source: attached.integration.source,
+                sync_mode: attached.integration.sync_mode,
+              },
+            ),
+            session,
+          );
+          return attached;
+        }),
+    });
+    return projectIntegrationMutationResponse(
+      attached.brand,
+      attached.integration,
+    );
+  }
+
+  private async attachIntegrationInSession(
+    brandId: Types.ObjectId,
+    dto: CreateAffiliateIntegrationDto,
+    countries: string[],
+    session?: ClientSession,
+  ): Promise<{ brand: BrandLean; integration: OfferDocument }> {
+    let brandQuery = this.brandModel.findOne({ _id: brandId, disabled: false });
+    if (session) brandQuery = brandQuery.session(session);
+    const brand = await brandQuery.lean();
+    if (!brand) throw new NotFoundException('Brand not found.');
+
+    if (dto.sync_mode === 'manual') {
+      if (dto.source !== 'manual') {
+        throw new BadRequestException(
+          'A pasted tracking link must remain a manual integration until its provider identity is verified.',
+        );
+      }
+      if (!dto.tracking_link) {
+        throw new BadRequestException(
+          'Manual integrations require a tracking_link.',
+        );
+      }
+      const trackingLink = assertSafeTrackingLink(dto.tracking_link);
+      const ownerId = new Types.ObjectId();
+      const manualId = manualIntegrationNumericId(ownerId);
+      const created = await this.offerModel.create(
+        [
+          {
+            _id: ownerId,
+            offer_id: manualId,
+            merchant_id: manualId,
+            offer_name: `${brand.brand_name} - manual`,
+            offer_name_display: brand.brand_name,
+            description: '',
+            preview_url: trackingLink,
+            currency: dto.currency?.trim().toUpperCase() || 'THB',
+            lookup_value: `${brand.brand_slug}_manual_${manualId}`,
+            validation_terms: 0,
+            payment_terms: 0,
+            datetime_updated: new Date(),
+            datetime_created: new Date(),
+            marketplace_store_offer: false,
+            categories: '',
+            countries: countries.join(', '),
+            commissions: [],
+            special_commissions: [],
+            tracking_link: trackingLink,
+            commission_tracking: 'manual',
+            tracking_type: 'link',
+            directory_page: trackingLink,
+            disabled: false,
+            commission_store: dto.commission_store ?? 0,
+            max_cap: dto.max_cap ?? 0,
+            product_type: [],
+            source: 'manual',
+            sync_mode: 'manual',
+            affiliate_network_id: dto.affiliate_network_id?.trim() || null,
+            status: 'approved',
+            partner_availability: 'available',
+            partner_last_sync_state: 'never',
+            brand_id: brandId,
+            is_global: Boolean(brand.is_global),
+            default_country: brand.default_country,
+          } as unknown as Offer,
+        ],
+        session ? { session } : {},
+      );
+      const integration = created[0]!;
+      await this.writeRoutesInSession(
+        brandId,
+        integration._id,
+        countries,
+        dto.priority ?? 100,
+        dto.route_enabled ?? true,
+        session,
+        brand.route_mode ?? 'legacy',
+      );
+      return { brand: brand as BrandLean, integration };
+    }
+
+    if (dto.source === 'manual' || !dto.integration_id) {
+      throw new BadRequestException(
+        'Managed integrations require a discovered non-manual integration_id.',
+      );
+    }
+    const integrationId = requireObjectId(dto.integration_id, 'integration id');
+    let candidateQuery = this.offerModel.findOne({
+      _id: integrationId,
+      source: dto.source,
+    });
+    if (session) candidateQuery = candidateQuery.session(session);
+    const candidate = await candidateQuery.lean();
+    if (!candidate) {
+      throw new NotFoundException(
+        'The selected partner campaign was not discovered for this provider.',
+      );
+    }
+    if (candidate.brand_id && !sameObjectId(candidate.brand_id, brandId)) {
+      throw new ConflictException(
+        'This affiliate integration is already attached to another Brand.',
+      );
+    }
+    if (candidate.sync_mode === 'manual') {
+      throw new ConflictException(
+        'A manual integration cannot be converted into a managed provider binding.',
+      );
+    }
+    if (candidate.partner_availability === 'unavailable') {
+      throw new BadRequestException(
+        'This partner campaign is unavailable and cannot be attached.',
+      );
+    }
+    if (!candidate.brand_id && candidate.status !== 'pending_review') {
+      throw new ConflictException(
+        'Only a pending partner candidate can be attached to a Brand.',
+      );
+    }
+    const providerExternalId =
+      candidate.provider_external_id ?? String(candidate.offer_id ?? '');
+    if (!providerExternalId) {
+      throw new BadRequestException(
+        'The discovered campaign has no verified provider identity.',
+      );
+    }
+    if (!candidate.tracking_link) {
+      throw new BadRequestException(
+        'The discovered campaign has no verified tracking link.',
+      );
+    }
+    const trackingLink = assertSafeTrackingLink(candidate.tracking_link);
+    const previewUrl = candidate.preview_url
+      ? assertSafeTrackingLink(candidate.preview_url, 'preview_url')
+      : trackingLink;
+    const updated = await this.offerModel.findOneAndUpdate(
+      {
+        _id: integrationId,
+        source: dto.source,
+        sync_mode: { $ne: 'manual' },
+        partner_availability: { $ne: 'unavailable' },
+        $or: [
+          { brand_id: { $exists: false } },
+          { brand_id: null },
+          { brand_id: brandId },
+        ],
+      },
+      {
+        $set: {
+          brand_id: brandId,
+          sync_mode: 'managed',
+          provider_external_id: providerExternalId,
+          offer_name: brand.brand_name,
+          offer_name_display: brand.brand_name,
+          description: brand.description ?? '',
+          categories: (brand.categories ?? []).join(', '),
+          lookup_value: brand.brand_slug,
+          tracking_link: trackingLink,
+          preview_url: previewUrl,
+          directory_page: trackingLink,
+          status: 'approved',
+          disabled: false,
+          is_global: Boolean(brand.is_global),
+          default_country: brand.default_country,
+          countries: countries.join(', '),
+        },
+      },
+      {
+        returnDocument: 'after',
+        runValidators: true,
+        ...(session ? { session } : {}),
+      },
+    );
+    if (!updated) {
+      throw new ConflictException(
+        'The affiliate integration changed ownership or availability while it was being attached.',
+      );
+    }
+    await this.writeRoutesInSession(
+      brandId,
+      integrationId,
+      countries,
+      dto.priority ?? 100,
+      dto.route_enabled ?? true,
+      session,
+      brand.route_mode ?? 'legacy',
+    );
+    return { brand: brand as BrandLean, integration: updated };
+  }
+
+  async updateIntegration(
+    id: string,
+    integrationIdValue: string,
+    dto: UpdateAffiliateIntegrationDto,
+    actor: BrandMutationActor,
+  ): Promise<VariantLean> {
+    const brandId = requireObjectId(id, 'brand id');
+    const integrationId = requireObjectId(integrationIdValue, 'integration id');
+    const auditActor = this.requireMutationActor(actor);
+    const brand = await this.brandModel.findById(brandId).lean();
+    if (!brand) throw new NotFoundException('Brand not found.');
+    const patch: Record<string, unknown> = {};
+    if (dto.tracking_link !== undefined) {
+      patch.tracking_link = assertSafeTrackingLink(dto.tracking_link);
+      patch.preview_url = patch.tracking_link;
+    }
+    if (dto.partner_availability !== undefined) {
+      patch.partner_availability = dto.partner_availability;
+    }
+    if (dto.commission_store !== undefined) {
+      patch.commission_store = dto.commission_store;
+    }
+    if (dto.max_cap !== undefined) patch.max_cap = dto.max_cap;
+    if (dto.approved !== undefined) {
+      patch.status = dto.approved ? 'approved' : 'pending_review';
+    }
+    if (dto.enabled !== undefined) patch.disabled = !dto.enabled;
+    if (Object.keys(patch).length === 0) {
+      throw new BadRequestException(
+        'No editable integration fields were supplied.',
+      );
+    }
+    const updated = await this.offerModel.findOneAndUpdate(
+      { _id: integrationId, brand_id: brandId },
+      { $set: patch },
+      { returnDocument: 'after', runValidators: true },
+    );
+    if (!updated)
+      throw new NotFoundException('Affiliate integration not found.');
+    await this.adminActivity.append(
+      this.integrationActivity(
+        auditActor,
+        'brand.integration.updated',
+        updated._id,
+        brandId,
+        'Updated affiliate integration commercial state',
+        { fields: Object.keys(patch).sort() },
+      ),
+    );
+    return projectIntegrationMutationResponse(brand as BrandLean, updated);
+  }
+
+  /**
+   * Refresh one already-approved managed integration. It deliberately uses the
+   * provider's single-campaign lookup rather than the whole-network sync, then
+   * writes only the shared commercial allowlist.
+   */
+  async syncIntegration(
+    id: string,
+    integrationIdValue: string,
+    actor: BrandMutationActor,
+  ): Promise<AffiliateIntegrationSyncResponse> {
+    const brandId = requireObjectId(id, 'brand id');
+    const integrationId = requireObjectId(integrationIdValue, 'integration id');
+    const auditActor = this.requireMutationActor(actor);
+    const integration = await this.offerModel
+      .findOne({ _id: integrationId, brand_id: brandId })
+      .lean();
+    if (!integration) {
+      throw new NotFoundException('Affiliate integration not found.');
+    }
+    const source = managedAffiliateSource(integration.source);
+    if (integration.sync_mode !== 'managed' || !source) {
+      throw new BadRequestException(
+        'Only verified managed affiliate integrations can be synced.',
+      );
+    }
+    const provider = this.affiliateProviders.providerFor(source);
+    if (!provider || !provider.isEnabled()) {
+      return this.persistIntegrationSyncOutcome(
+        brandId,
+        integrationId,
+        source,
+        auditActor,
+        'failed',
+        'provider_not_configured',
+      );
+    }
+
+    try {
+      const refreshed = await provider.refreshOffer(
+        integration as unknown as Record<string, unknown>,
+      );
+      if (!refreshed) {
+        return this.persistIntegrationSyncOutcome(
+          brandId,
+          integrationId,
+          source,
+          auditActor,
+          'failed',
+          'provider_no_confirmed_commercial_data',
+        );
+      }
+      return this.persistIntegrationSyncOutcome(
+        brandId,
+        integrationId,
+        source,
+        auditActor,
+        'succeeded',
+        null,
+        buildManagedAffiliateRefreshPatch(refreshed),
+      );
+    } catch {
+      // Provider adapters already keep upstream credentials out of errors. Do
+      // not retain even a sanitized transport object in Mongo/audit metadata.
+      return this.persistIntegrationSyncOutcome(
+        brandId,
+        integrationId,
+        source,
+        auditActor,
+        'failed',
+        'provider_request_failed',
+      );
+    }
+  }
+
+  private async persistIntegrationSyncOutcome(
+    brandId: Types.ObjectId,
+    integrationId: Types.ObjectId,
+    source: ManagedAffiliateSource,
+    actor: BrandMutationActor,
+    state: 'succeeded' | 'failed',
+    failureCode: string | null,
+    commercialPatch: Record<string, unknown> = {},
+  ): Promise<AffiliateIntegrationSyncResponse> {
+    const syncedAt = new Date();
+    const commercialFields = Object.keys(commercialPatch).filter((field) =>
+      (AFFILIATE_COMMERCIAL_SYNC_FIELDS as readonly string[]).includes(field),
+    );
+    const patch: Record<string, unknown> = {
+      ...commercialPatch,
+      partner_last_synced_at: syncedAt,
+      partner_last_sync_state: state,
+      partner_last_sync_error: failureCode,
+      ...(state === 'succeeded' ? { partner_availability: 'available' } : {}),
+    };
+    const activity = this.integrationActivity(
+      actor,
+      `brand.integration.sync_${state}`,
+      integrationId,
+      brandId,
+      state === 'succeeded'
+        ? 'Synced affiliate integration commercial data'
+        : 'Affiliate integration sync did not confirm current commercial data',
+      {
+        source,
+        commercial_fields: commercialFields.sort(),
+        ...(failureCode ? { failure_code: failureCode } : {}),
+      },
+    );
+    const persist = async (session?: ClientSession) => {
+      const updated = await this.offerModel.findOneAndUpdate(
+        { _id: integrationId, brand_id: brandId, sync_mode: 'managed' },
+        { $set: patch },
+        {
+          returnDocument: 'after',
+          runValidators: true,
+          ...(session ? { session } : {}),
+        },
+      );
+      if (!updated) {
+        throw new NotFoundException('Affiliate integration not found.');
+      }
+      return updated;
+    };
+    const updated = await this.categoryIntegrity.withNormalWrite({
+      legacy: async () => {
+        const result = await persist();
+        await this.adminActivity.append(activity);
+        return result;
+      },
+      enforced: () =>
+        this.categoryIntegrity.withIntegrityMutation(async (session) => {
+          const result = await persist(session);
+          await this.adminActivity.appendRequired(activity, session);
+          return result;
+        }),
+    });
+    return {
+      integration_id: String(updated._id),
+      source,
+      partner_availability:
+        updated.partner_availability ??
+        (state === 'succeeded' ? 'available' : 'unknown'),
+      partner_last_synced_at: updated.partner_last_synced_at ?? syncedAt,
+      partner_last_sync_state:
+        updated.partner_last_sync_state === 'succeeded' ||
+        updated.partner_last_sync_state === 'failed'
+          ? updated.partner_last_sync_state
+          : state,
+      partner_last_sync_error: updated.partner_last_sync_error ?? failureCode,
+      commercial_fields_updated: commercialFields.sort(),
+    };
+  }
+
+  async upsertRoute(
+    id: string,
+    dto: UpsertBrandRouteDto,
+    actor: BrandMutationActor,
+  ): Promise<BrandRoute> {
+    const brandId = requireObjectId(id, 'brand id');
+    const integrationId = requireObjectId(dto.integration_id, 'integration id');
+    const country = dto.country.trim();
+    const auditActor = this.requireMutationActor(actor);
+    this.assertBrandAffiliateIndexesReady();
+    if (!country) throw new BadRequestException('Route country is required.');
+    const integration = await this.offerModel
+      .findOne({ _id: integrationId, brand_id: brandId })
+      .lean();
+    if (!integration)
+      throw new NotFoundException('Affiliate integration not found.');
+    return this.categoryIntegrity.withNormalWrite({
+      legacy: async () => {
+        const route = await this.upsertRouteInSession(
+          brandId,
+          integrationId,
+          country,
+          dto.priority,
+          dto.enabled ?? true,
+          undefined,
+        );
+        await this.adminActivity.append(
+          this.integrationActivity(
+            auditActor,
+            'brand.route.upserted',
+            (route as BrandRouteLean)._id,
+            brandId,
+            'Updated Brand country route',
+            {
+              integration_id: String(integrationId),
+              country,
+              priority: dto.priority,
+            },
+          ),
+        );
+        return route;
+      },
+      enforced: () =>
+        this.categoryIntegrity.withIntegrityMutation(async (session) => {
+          const route = await this.upsertRouteInSession(
+            brandId,
+            integrationId,
+            country,
+            dto.priority,
+            dto.enabled ?? true,
+            session,
+          );
+          await this.adminActivity.appendRequired(
+            this.integrationActivity(
+              auditActor,
+              'brand.route.upserted',
+              (route as BrandRouteLean)._id,
+              brandId,
+              'Updated Brand country route',
+              {
+                integration_id: String(integrationId),
+                country,
+                priority: dto.priority,
+              },
+            ),
+            session,
+          );
+          return route;
+        }),
+    });
+  }
+
+  private async writeRoutesInSession(
+    brandId: Types.ObjectId,
+    integrationId: Types.ObjectId,
+    countries: string[],
+    priority: number,
+    enabled: boolean,
+    session?: ClientSession,
+    routeMode?: Brand['route_mode'],
+  ) {
+    await this.backfillLegacyRouteCoverageInSession(
+      brandId,
+      routeMode,
+      session,
+    );
+    for (const country of countries) {
+      await this.brandRouteModel
+        .findOneAndUpdate(
+          { brand_id: brandId, integration_id: integrationId, country },
+          {
+            $set: { priority, enabled },
+            $setOnInsert: {
+              brand_id: brandId,
+              integration_id: integrationId,
+              country,
+            },
+          },
+          {
+            upsert: true,
+            returnDocument: 'after',
+            ...(session ? { session } : {}),
+          },
+        )
+        .exec();
+    }
+    await this.syncIntegrationRouteCountries(brandId, integrationId, session);
+    await this.brandModel
+      .findByIdAndUpdate(
+        brandId,
+        { $set: { route_mode: 'route-priority' } },
+        { returnDocument: 'after', ...(session ? { session } : {}) },
+      )
+      .exec();
+  }
+
+  /**
+   * Legacy Brand rows have no BrandRoute documents. Before their first route
+   * edit moves them to route-priority mode, materialize every currently active
+   * legacy Offer country so no country silently falls through to another one.
+   */
+  private async backfillLegacyRouteCoverageInSession(
+    brandId: Types.ObjectId,
+    knownRouteMode: Brand['route_mode'] | undefined,
+    session?: ClientSession,
+  ): Promise<void> {
+    let routeMode = knownRouteMode;
+    if (!routeMode) {
+      let brandQuery = this.brandModel.findById(brandId).select('route_mode');
+      if (session) brandQuery = brandQuery.session(session);
+      const brand = await brandQuery.lean();
+      if (!brand) throw new NotFoundException('Brand not found.');
+      routeMode = brand.route_mode;
+    }
+    if (routeMode === 'route-priority') return;
+
+    let variantsQuery = this.offerModel
+      .find({
+        brand_id: brandId,
+        disabled: false,
+        status: { $nin: ['pending_review', 'rejected'] },
+        partner_availability: { $ne: 'unavailable' },
+      })
+      .select('_id countries');
+    if (session) variantsQuery = variantsQuery.session(session);
+    const variants = await variantsQuery.lean();
+    for (const variant of variants) {
+      const integrationId = (variant as VariantLean)._id;
+      for (const country of legacyRouteCountries(
+        (variant as VariantLean).countries,
+      )) {
+        await this.brandRouteModel
+          .findOneAndUpdate(
+            { brand_id: brandId, integration_id: integrationId, country },
+            {
+              $setOnInsert: {
+                brand_id: brandId,
+                integration_id: integrationId,
+                country,
+                priority: LEGACY_ROUTE_PRIORITY,
+                enabled: true,
+              },
+            },
+            {
+              upsert: true,
+              returnDocument: 'after',
+              ...(session ? { session } : {}),
+            },
+          )
+          .exec();
+      }
+    }
+  }
+
+  /**
+   * `BrandRoute` is authoritative. Keep the legacy Offer country string in
+   * sync only after an admin route action so existing country-filtered browse
+   * endpoints remain compatible while partner synchronizers stay unable to
+   * change routing.
+   */
+  private async syncIntegrationRouteCountries(
+    brandId: Types.ObjectId,
+    integrationId: Types.ObjectId,
+    session?: ClientSession,
+  ): Promise<void> {
+    let routesQuery = this.brandRouteModel
+      .find({ brand_id: brandId, integration_id: integrationId, enabled: true })
+      .select('country');
+    if (session) routesQuery = routesQuery.session(session);
+    const routes = await routesQuery.lean();
+    const countries = [
+      ...new Set(
+        routes
+          .map((route) => String(route.country ?? '').trim())
+          .filter(Boolean),
+      ),
+    ];
+    await this.offerModel.findOneAndUpdate(
+      { _id: integrationId, brand_id: brandId },
+      { $set: { countries: countries.join(', ') } },
+      { returnDocument: 'after', ...(session ? { session } : {}) },
+    );
+  }
+
+  private async upsertRouteInSession(
+    brandId: Types.ObjectId,
+    integrationId: Types.ObjectId,
+    country: string,
+    priority: number,
+    enabled: boolean,
+    session?: ClientSession,
+  ): Promise<BrandRoute> {
+    await this.backfillLegacyRouteCoverageInSession(
+      brandId,
+      undefined,
+      session,
+    );
+    const route = await this.brandRouteModel
+      .findOneAndUpdate(
+        { brand_id: brandId, integration_id: integrationId, country },
+        {
+          $set: { priority, enabled },
+          $setOnInsert: {
+            brand_id: brandId,
+            integration_id: integrationId,
+            country,
+          },
+        },
+        {
+          upsert: true,
+          returnDocument: 'after',
+          ...(session ? { session } : {}),
+        },
+      )
+      .exec();
+    if (!route) throw new ConflictException('Could not save Brand route.');
+    await this.syncIntegrationRouteCountries(brandId, integrationId, session);
+    await this.brandModel
+      .findByIdAndUpdate(
+        brandId,
+        { $set: { route_mode: 'route-priority' } },
+        { returnDocument: 'after', ...(session ? { session } : {}) },
+      )
+      .exec();
+    return route;
+  }
+
+  async listProductImports(
+    id: string,
+    status?: 'pending_review' | 'approved' | 'rejected',
+  ): Promise<AffiliateProductImport[]> {
+    const brandId = requireObjectId(id, 'brand id');
+    return this.productImportModel
+      .find({ brand_id: brandId, ...(status ? { status } : {}) })
+      .sort({ updatedAt: -1 })
+      .lean();
+  }
+
+  /** Private review queue for provider campaigns that have not been linked. */
+  async listIntegrationCandidates(source?: string, search?: string) {
+    const managedSources = ['involve', 'optimise', 'accesstrade'] as const;
+    if (
+      source &&
+      !managedSources.includes(source as (typeof managedSources)[number])
+    ) {
+      throw new BadRequestException('Unknown managed affiliate source.');
+    }
+    const filter: QueryFilter<Offer> = {
+      brand_id: { $exists: false },
+      source: source
+        ? (source as (typeof managedSources)[number])
+        : { $in: [...managedSources] },
+      sync_mode: { $ne: 'manual' },
+    };
+    if (search?.trim()) {
+      const matcher = mongoCaseInsensitiveRegex(search);
+      filter.$or = [
+        { partner_display_name: matcher },
+        { offer_name: matcher },
+        { provider_external_id: matcher },
+      ];
+    }
+    return this.offerModel
+      .find(filter)
+      .select(
+        '_id source offer_id merchant_id provider_external_id partner_display_name partner_availability partner_last_synced_at status disabled',
+      )
+      .sort({ partner_display_name: 1, offer_name: 1, _id: 1 })
+      .limit(100)
+      .lean();
+  }
+
+  /**
+   * Partner adapters call this seam once their official product-feed contract
+   * is enabled. It has no customer-facing side effect and never writes a
+   * CatalogProduct.
+   */
+  async stageProductImport(
+    id: string,
+    dto: StageAffiliateProductImportDto,
+  ): Promise<AffiliateProductImport> {
+    const brandId = requireObjectId(id, 'brand id');
+    const integrationId = requireObjectId(dto.integration_id, 'integration id');
+    this.assertBrandAffiliateIndexesReady();
+    const integration = await this.offerModel
+      .findOne({ _id: integrationId, brand_id: brandId })
+      .lean();
+    if (!integration)
+      throw new NotFoundException('Affiliate integration not found.');
+    const externalProductId = dto.external_product_id.trim();
+    if (!externalProductId) {
+      throw new BadRequestException('external_product_id is required.');
+    }
+    const destinationUrl = dto.destination_url
+      ? assertSafeTrackingLink(dto.destination_url, 'destination_url')
+      : undefined;
+    const candidate = await this.productImportModel
+      .findOneAndUpdate(
+        {
+          brand_id: brandId,
+          integration_id: integrationId,
+          external_product_id: externalProductId,
+        },
+        {
+          $set: {
+            partner_title: dto.partner_title.trim(),
+            ...(dto.partner_description !== undefined
+              ? { partner_description: dto.partner_description.trim() }
+              : {}),
+            ...(destinationUrl ? { destination_url: destinationUrl } : {}),
+            ...(dto.partner_currency !== undefined
+              ? { partner_currency: dto.partner_currency.trim().toUpperCase() }
+              : {}),
+            ...(dto.partner_price_amount !== undefined
+              ? { partner_price_amount: dto.partner_price_amount }
+              : {}),
+            partner_availability: dto.partner_availability ?? 'unknown',
+            partner_last_synced_at: new Date(),
+            partner_last_sync_state: 'succeeded',
+            ...(dto.partner_payload_hash !== undefined
+              ? { partner_payload_hash: dto.partner_payload_hash.trim() }
+              : {}),
+          },
+          $setOnInsert: {
+            brand_id: brandId,
+            integration_id: integrationId,
+            external_product_id: externalProductId,
+            status: 'pending_review',
+          },
+        },
+        { upsert: true, returnDocument: 'after', runValidators: true },
+      )
+      .lean();
+    if (!candidate) {
+      throw new ConflictException('Could not stage affiliate product import.');
+    }
+    return candidate as AffiliateProductImport;
+  }
+
+  async reviewProductImport(
+    id: string,
+    importIdValue: string,
+    dto: ReviewAffiliateProductImportDto,
+    actor: BrandMutationActor,
+  ): Promise<AffiliateProductImport> {
+    const brandId = requireObjectId(id, 'brand id');
+    const importId = requireObjectId(importIdValue, 'product import id');
+    const auditActor = this.requireMutationActor(actor);
+    this.assertBrandAffiliateIndexesReady();
+    return this.categoryIntegrity.withNormalWrite({
+      legacy: async () => {
+        const reviewed = await this.reviewProductImportInSession(
+          brandId,
+          importId,
+          dto,
+          auditActor.id,
+          undefined,
+        );
+        await this.adminActivity.append(
+          this.integrationActivity(
+            auditActor,
+            `brand.product_import.${dto.action}d`,
+            (reviewed as AffiliateProductImportDocument)._id,
+            brandId,
+            `${dto.action === 'approve' ? 'Approved' : 'Rejected'} affiliate product import`,
+            {
+              import_id: String(
+                (reviewed as AffiliateProductImportDocument)._id,
+              ),
+            },
+          ),
+        );
+        return reviewed;
+      },
+      enforced: () =>
+        this.categoryIntegrity.withIntegrityMutation(async (session) => {
+          const reviewed = await this.reviewProductImportInSession(
+            brandId,
+            importId,
+            dto,
+            auditActor.id,
+            session,
+          );
+          await this.adminActivity.appendRequired(
+            this.integrationActivity(
+              auditActor,
+              `brand.product_import.${dto.action}d`,
+              (reviewed as AffiliateProductImportDocument)._id,
+              brandId,
+              `${dto.action === 'approve' ? 'Approved' : 'Rejected'} affiliate product import`,
+              {
+                import_id: String(
+                  (reviewed as AffiliateProductImportDocument)._id,
+                ),
+              },
+            ),
+            session,
+          );
+          return reviewed;
+        }),
+    });
+  }
+
+  private async reviewProductImportInSession(
+    brandId: Types.ObjectId,
+    importId: Types.ObjectId,
+    dto: ReviewAffiliateProductImportDto,
+    actorId: string | undefined,
+    session?: ClientSession,
+  ): Promise<AffiliateProductImport> {
+    let importQuery = this.productImportModel.findOne({
+      _id: importId,
+      brand_id: brandId,
+    });
+    if (session) importQuery = importQuery.session(session);
+    const candidate = await importQuery.lean();
+    if (!candidate)
+      throw new NotFoundException('Affiliate product import not found.');
+    if (candidate.status !== 'pending_review') {
+      throw new ConflictException(
+        'Affiliate product import was already reviewed.',
+      );
+    }
+
+    if (dto.action === 'reject') {
+      const rejected = await this.productImportModel.findOneAndUpdate(
+        { _id: importId, brand_id: brandId, status: 'pending_review' },
+        {
+          $set: {
+            status: 'rejected',
+            rejection_reason: dto.rejection_reason?.trim() || undefined,
+            reviewed_by: actorId,
+            reviewed_at: new Date(),
+          },
+        },
+        { returnDocument: 'after', ...(session ? { session } : {}) },
+      );
+      if (!rejected)
+        throw new ConflictException(
+          'Affiliate product import was already reviewed.',
+        );
+      return rejected;
+    }
+
+    let catalogProductId: Types.ObjectId;
+    if (dto.catalog_product_id) {
+      catalogProductId = requireObjectId(
+        dto.catalog_product_id,
+        'catalog product id',
+      );
+      let productQuery = this.catalogProductModel.findOne({
+        _id: catalogProductId,
+        brand_id: brandId,
+      });
+      if (session) productQuery = productQuery.session(session);
+      const product = await productQuery.lean();
+      if (!product) {
+        throw new BadRequestException(
+          'The selected canonical product must belong to this Brand.',
+        );
+      }
+    } else if (dto.catalog_product) {
+      const canonical = dto.catalog_product;
+      if (canonical.publish) {
+        throw new BadRequestException(
+          'Affiliate import approval creates a draft product only. Publish it through the Admin Catalog workflow after review.',
+        );
+      }
+      const created = await this.catalogService.createProductInSession(
+        {
+          title: canonical.title.trim(),
+          slug: canonical.slug.trim(),
+          description: canonical.description?.trim() || undefined,
+          brand_id: String(brandId),
+          offer_id: String(candidate.integration_id),
+          default_sku: canonical.default_sku.trim(),
+          price_amount: canonical.price_amount,
+          currency: canonical.currency.trim().toUpperCase(),
+          inventory_quantity: canonical.inventory_quantity,
+          status: 'draft',
+        } as CreateCatalogProductDto,
+        { userId: actorId },
+        session,
+      );
+      catalogProductId = created._id as Types.ObjectId;
+    } else {
+      throw new BadRequestException(
+        'Approval requires a canonical catalog_product_id or GoGo-owned catalog_product fields.',
+      );
+    }
+
+    const approved = await this.productImportModel.findOneAndUpdate(
+      { _id: importId, brand_id: brandId, status: 'pending_review' },
+      {
+        $set: {
+          status: 'approved',
+          approved_catalog_product_id: catalogProductId,
+          reviewed_by: actorId,
+          reviewed_at: new Date(),
+        },
+        $unset: { rejection_reason: 1 },
+      },
+      { returnDocument: 'after', ...(session ? { session } : {}) },
+    );
+    if (!approved)
+      throw new ConflictException(
+        'Affiliate product import was already reviewed.',
+      );
+    return approved;
+  }
+
+  async update(id: string, dto: UpdateBrandDto): Promise<Brand> {
+    const brandId = requireObjectId(id, 'brand id');
+    assertNoDirectBrandMedia(dto);
     if (dto.is_global === true && dto.default_country === '') {
       throw new BadRequestException(
         'Cannot enable is_global without a default_country. Set the fallback country first.',
@@ -283,7 +1801,7 @@ export class BrandService {
       patch.shipping_policy = dto.shipping_policy;
     }
 
-    return this.categoryIntegrity.withNormalWrite({
+    const updated = await this.categoryIntegrity.withNormalWrite({
       legacy: async () => {
         if (dto.brand_slug) {
           const slug = dto.brand_slug.trim();
@@ -359,6 +1877,7 @@ export class BrandService {
           return updated;
         }),
     });
+    return projectBrandMutationResponse(updated as BrandDocument);
   }
 
   /**

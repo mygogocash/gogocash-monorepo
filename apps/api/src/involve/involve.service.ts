@@ -58,9 +58,10 @@ import {
   type AffiliateMintReservationFailureCode,
 } from './schemas/affiliate-mint-reservation.schema';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
-import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
-import { PolicyMediaCleanupService } from 'src/policy/policy-media-cleanup.service';
-import type { CommandOwnedStoredMediaAsset } from 'src/media/stored-media.service';
+import {
+  buildManagedAffiliateSyncUpdate,
+  unavailableAffiliateSyncPatch,
+} from 'src/affiliate/affiliate-commercial-sync';
 import {
   GOTOTRACK_ACTIVATION_EVENT_COLLECTION,
   MANUAL_OFFER_ACTIVATION_SOURCE,
@@ -104,31 +105,6 @@ const RESERVATION_POLL_MS = 25;
 const RESERVATION_WAIT_MS = PROVIDER_TIMEOUT_MS + 5_000;
 const PROVIDER_RESULT_PERSIST_ATTEMPTS = 3;
 const PROVIDER_REJECTION_RETRY_COOLDOWN_MS = 30_000;
-/**
- * Slots a provider payload may legitimately displace an admin upload in.
- *
- * `logo` is deliberately ABSENT. It is the feed's own field — Involve sends it
- * on every offer — whereas `logo_desktop` / `logo_mobile` are admin upload
- * slots the feed has no opinion about. Grouping them meant the feed merely
- * CARRYING a `logo` key marked the admin asset displaced, so every sync unset
- * those slots and journalled the R2 object for physical deletion. Banners
- * escaped only by accident: Involve sends no banner key, so that group
- * short-circuits before the same logic can run.
- *
- * The customer resolver already prefers `logo_desktop` over `logo`, so both can
- * coexist — the feed refreshes its field, the admin upload keeps winning.
- *
- * Verified in production before this changed: all 199 offers rewritten inside
- * one two-minute window on 2026-08-01T12:00Z (the monthly sync), after which
- * 0/199 retained `logo_asset` while 130/199 kept `banner_asset`.
- */
-const INVOLVE_LOGO_FIELDS = [
-  'logo_desktop',
-  'logo_mobile',
-  'logo_circle',
-] as const;
-const INVOLVE_BANNER_FIELDS = ['banner', 'banner_mobile'] as const;
-
 type DestinationIdentity = {
   source: typeof AFFILIATE_SOURCE;
   user_id: Types.ObjectId;
@@ -145,31 +121,6 @@ type DeeplinkCacheRow = {
   destination_hash?: string;
   destination_url?: string;
 };
-
-function commandOwnedProviderDisplacement(
-  value: unknown,
-): CommandOwnedStoredMediaAsset | undefined {
-  if (value == null) return undefined;
-  if (
-    typeof value !== 'object' ||
-    (value as { provider?: unknown }).provider !== 'r2' ||
-    (value as { ownership?: unknown }).ownership !== 'command-owned' ||
-    typeof (value as { owner_key?: unknown }).owner_key !== 'string' ||
-    typeof (value as { owner_attempt_token?: unknown }).owner_attempt_token !==
-      'string' ||
-    typeof (value as { url?: unknown }).url !== 'string' ||
-    typeof (value as { bucket?: unknown }).bucket !== 'string' ||
-    typeof (value as { object_key?: unknown }).object_key !== 'string' ||
-    typeof (value as { sha256?: unknown }).sha256 !== 'string' ||
-    !/^[a-f0-9]{64}$/.test((value as { sha256: string }).sha256) ||
-    typeof (value as { original_name?: unknown }).original_name !== 'string'
-  ) {
-    throw new ServiceUnavailableException(
-      'Involve media sync found invalid tracked media proof; overwrite was refused',
-    );
-  }
-  return value as CommandOwnedStoredMediaAsset;
-}
 
 function sanitizedIndexErrorContext(error: unknown): string {
   const candidate =
@@ -189,25 +140,6 @@ function sanitizedIndexErrorContext(error: unknown): string {
       ? candidate.codeName.trim()
       : 'unknown';
   return `name=${name} code=${code} codeName=${codeName}`;
-}
-
-function providerGroupReplacesAsset(
-  provider: Record<string, unknown>,
-  fields: readonly string[],
-  asset: CommandOwnedStoredMediaAsset,
-) {
-  const touched = fields.some((field) =>
-    Object.prototype.hasOwnProperty.call(provider, field),
-  );
-  if (!touched) return false;
-  const supplied = fields
-    .map((field) => provider[field])
-    .filter(
-      (value): value is string =>
-        typeof value === 'string' && Boolean(value.trim()),
-    )
-    .map((value) => value.trim());
-  return supplied.length === 0 || supplied.some((url) => url !== asset.url);
 }
 
 function canonicalCredentialFreeHttpUrl(
@@ -398,8 +330,6 @@ export class InvolveService {
     @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
     @InjectModel(FeeRate.name) private feeRateModel: Model<FeeRate>,
     private readonly categoryIntegrity: CategoryIntegrityService,
-    private readonly policyMediaRegistry: PolicyMediaAssetRegistryService,
-    private readonly policyMediaCleanup: PolicyMediaCleanupService,
   ) {
     this.endpoint = `https://api.involve.asia/api`;
   }
@@ -2057,61 +1987,26 @@ export class InvolveService {
     }
   }
   async findAll() {
+    // Never hold the integrity transaction open while paging a provider API.
+    // The fetched array is commercial input only; persistence remains fenced
+    // below and still cannot mutate Brand/Offer presentation or curation.
+    const offers = await this.fetchInvolveCommercialOffers();
     return this.categoryIntegrity.withNormalWrite({
-      legacy: () => this.findAllLegacy(),
-      enforced: () => this.findAllWithIntegrity(),
+      legacy: () => this.persistInvolveCommercialData(offers),
+      enforced: () =>
+        this.categoryIntegrity.withIntegrityMutation((session) =>
+          this.persistInvolveCommercialData(offers, session),
+        ),
     });
   }
 
-  private manualProviderIdentityKey(
-    providerOfferId: unknown,
-    providerMerchantId: unknown,
-  ): string | null {
-    const offerId = Number(providerOfferId);
-    const merchantId = Number(providerMerchantId);
-    if (
-      !Number.isSafeInteger(offerId) ||
-      offerId <= 0 ||
-      !Number.isSafeInteger(merchantId) ||
-      merchantId <= 0
-    ) {
-      return null;
-    }
-    return `${offerId}:${merchantId}`;
-  }
-
-  private async reservedManualProviderIdentities(): Promise<Set<string>> {
-    const rows = await this.offerModel.aggregate<{
-      provider_offer_id?: number;
-      provider_merchant_id?: number;
-    }>([
-      {
-        $match: {
-          source: 'manual',
-          provider_offer_id: { $type: 'number' },
-          provider_merchant_id: { $type: 'number' },
-        },
-      },
-      {
-        $project: {
-          _id: 0,
-          provider_offer_id: 1,
-          provider_merchant_id: 1,
-        },
-      },
-    ]);
-    return new Set(
-      rows.flatMap((row) => {
-        const key = this.manualProviderIdentityKey(
-          row.provider_offer_id,
-          row.provider_merchant_id,
-        );
-        return key ? [key] : [];
-      }),
-    );
-  }
-
-  private async findAllLegacy() {
+  /**
+   * Fetch every provider page before a transaction starts. The rows are only
+   * used by the commercial-field allowlist in persistInvolveCommercialData.
+   */
+  private async fetchInvolveCommercialOffers(): Promise<
+    Record<string, unknown>[]
+  > {
     const res = await this.getOfferAll();
     let allOffers = res.data.data;
     let currentPage = 1;
@@ -2121,259 +2016,45 @@ export class InvolveService {
       allOffers = allOffers.concat(nextOffers.data.data);
       res.data.nextPage = nextOffers.data.nextPage;
     }
-    const offers = Array.isArray(allOffers) ? allOffers : [];
-    const reservedProviderIdentities =
-      await this.reservedManualProviderIdentities();
-    const ids = [];
+    return Array.isArray(allOffers)
+      ? (allOffers as Record<string, unknown>[])
+      : [];
+  }
+
+  /**
+   * The catalogue feed is commercial data only. It cannot replace authored
+   * Brand/Offer presentation, category routing, curation, or R2 media.
+   */
+  private async persistInvolveCommercialData(
+    offers: readonly Record<string, unknown>[],
+    session?: import('mongoose').ClientSession,
+  ) {
+    const ids: number[] = [];
     for (const offer of offers) {
-      ids.push(offer.offer_id);
-      const providerIdentityKey = this.manualProviderIdentityKey(
-        offer.offer_id,
-        offer.merchant_id,
-      );
+      const mapped = offer;
+      const offerId = mapped.offer_id as number;
+      if (!Number.isFinite(offerId) || offerId <= 0) continue;
+      const update = buildManagedAffiliateSyncUpdate('involve', mapped);
+      if (!update) continue;
+      ids.push(offerId);
       await this.offerModel.updateOne(
-        { source: { $in: ['involve', null] }, offer_id: offer.offer_id },
-        [
-          {
-            $set: {
-              ...offer,
-              source: 'involve',
-              type: 'new',
-              disabled: {
-                $cond: [
-                  {
-                    $eq: [
-                      { $type: '$manual_policy_reserved_by_offer_id' },
-                      'number',
-                    ],
-                  },
-                  true,
-                  providerIdentityKey !== null &&
-                    reservedProviderIdentities.has(providerIdentityKey),
-                ],
-              },
-            },
-          },
-        ],
-        { upsert: true },
+        { source: { $in: ['involve', null] }, offer_id: offerId },
+        update,
+        { upsert: true, ...(session ? { session } : {}) },
       );
     }
     if (ids.length > 0) {
-      await this.offerModel.updateMany(
-        { source: { $in: ['involve', null] }, offer_id: { $nin: ids } },
-        { $set: { type: 'old', disabled: true } },
-      );
-    }
-    const categoriesAll = await this.offerModel
-      .find({})
-      .select('categories')
-      .exec();
-    const uniqueCategories = new Set<unknown>();
-    for (const offer of categoriesAll) {
-      if (offer.categories) uniqueCategories.add(offer.categories);
-    }
-    for (const category of uniqueCategories) {
-      await this.categoryModel.updateOne(
-        { name: category },
-        { $set: { name: category } },
-        { upsert: true },
-      );
-    }
-    return offers;
-  }
-
-  private async findAllWithIntegrity() {
-    const res = await this.getOfferAll();
-    let allOffers = res.data.data;
-    let currentPage = 1;
-
-    while (res.data.nextPage) {
-      currentPage++;
-      const nextOffers = await this.getOfferAll({ page: currentPage });
-      allOffers = allOffers.concat(nextOffers.data.data);
-      res.data.nextPage = nextOffers.data.nextPage;
-    }
-    // Save or update many offers in MongoDB
-    const offers = Array.isArray(allOffers) ? allOffers : [];
-    const reservedProviderIdentities =
-      await this.reservedManualProviderIdentities();
-    const ids = [];
-    for (const offer of offers) {
-      ids.push(offer.offer_id);
-      const providerIdentityKey = this.manualProviderIdentityKey(
-        offer.offer_id,
-        offer.merchant_id,
-      );
-      const cleanupRequestKey = `involve-media-sync:${offer.offer_id}:v1`;
-      let shouldProcessCleanup = false;
-      // Scope the upsert to the Involve namespace: offer_id is only unique
-      // WITHIN a source, so an Optimise/manual doc that happens to share this
-      // numeric offer_id must never be clobbered. `$in: ['involve', null]`
-      // matches legacy docs that predate the `source` field too. On insert,
-      // $set stamps source:'involve' (the $in filter can't seed it).
-      await this.categoryIntegrity.withInvolveCategoryAssignment(
-        offer.categories,
-        async (assignment, session) => {
-          if (!session) {
-            throw new Error(
-              'Involve offer writes require an integrity transaction',
-            );
-          }
-          const filter = {
-            source: { $in: ['involve', null] },
-            offer_id: offer.offer_id,
-          } as never;
-          const current = await this.offerModel
-            .findOne(filter)
-            .session(session)
-            .lean();
-          shouldProcessCleanup = Boolean(current);
-          const {
-            logo_asset: _providerLogoAsset,
-            banner_asset: _providerBannerAsset,
-            ...providerOffer
-          } = offer as Record<string, unknown>;
-          const unset: Record<string, 1> = {};
-          const displaced = new Map<string, CommandOwnedStoredMediaAsset>();
-          if (current) {
-            const currentRecord = current as unknown as Record<string, unknown>;
-            const logoAsset = commandOwnedProviderDisplacement(
-              currentRecord.logo_asset,
-            );
-            const bannerAsset = commandOwnedProviderDisplacement(
-              currentRecord.banner_asset,
-            );
-            for (const [assetField, fields, asset] of [
-              ['logo_asset', INVOLVE_LOGO_FIELDS, logoAsset],
-              ['banner_asset', INVOLVE_BANNER_FIELDS, bannerAsset],
-            ] as const) {
-              if (
-                !asset ||
-                !providerGroupReplacesAsset(providerOffer, fields, asset)
-              ) {
-                continue;
-              }
-              displaced.set(asset.object_key, asset);
-              unset[assetField] = 1;
-              for (const field of fields) {
-                const supplied = providerOffer[field];
-                if (
-                  (typeof supplied !== 'string' || !supplied.trim()) &&
-                  currentRecord[field] === asset.url
-                ) {
-                  unset[field] = 1;
-                  delete providerOffer[field];
-                }
-              }
-            }
-          }
-          if (displaced.size > 0) {
-            const assets = [...displaced.values()];
-            await this.policyMediaCleanup.journalCommandOwnedAssets(
-              {
-                owner_type: 'offer',
-                owner_id: new Types.ObjectId(String(current!._id)),
-                request_key: cleanupRequestKey,
-                payload_hash: createHash('sha256')
-                  .update(
-                    JSON.stringify({
-                      operation: 'involve-media-replacement',
-                      offer_id: offer.offer_id,
-                      assets: assets.map((asset) => ({
-                        owner_key: asset.owner_key,
-                        owner_attempt_token: asset.owner_attempt_token,
-                        object_key: asset.object_key,
-                        url: asset.url,
-                        sha256: asset.sha256,
-                      })),
-                    }),
-                  )
-                  .digest('hex'),
-                attempt_token: cleanupRequestKey,
-                reason: 'replaced-after-commit',
-                assets,
-              },
-              session,
-            );
-          }
-          for (const url of new Set(
-            [
-              providerOffer.logo,
-              providerOffer.logo_desktop,
-              providerOffer.logo_mobile,
-              providerOffer.logo_circle,
-              providerOffer.banner,
-              providerOffer.banner_mobile,
-            ].filter(
-              (value): value is string =>
-                typeof value === 'string' && Boolean(value.trim()),
-            ),
-          )) {
-            await this.policyMediaRegistry.touchAttachInSession(url, session);
-          }
-          return this.offerModel.updateOne(
-            filter,
-            {
-              $set: {
-                ...providerOffer,
-                ...assignment,
-                source: 'involve',
-                type: 'new',
-                disabled:
-                  typeof (
-                    current as unknown as {
-                      manual_policy_reserved_by_offer_id?: unknown;
-                    } | null
-                  )?.manual_policy_reserved_by_offer_id === 'number' ||
-                  (providerIdentityKey !== null &&
-                    reservedProviderIdentities.has(providerIdentityKey)),
-              },
-              ...(Object.keys(unset).length > 0 ? { $unset: unset } : {}),
-            },
-            { upsert: true, session },
-          );
-        },
-      );
-      if (shouldProcessCleanup) {
-        try {
-          const cleanup =
-            await this.policyMediaCleanup.processRequest(cleanupRequestKey);
-          if (cleanup.pending > 0) {
-            this.logger.warn(
-              `Involve media cleanup pending: request_key=${cleanupRequestKey} pending=${cleanup.pending}; raw offer was preserved.`,
-            );
-          }
-        } catch (error) {
-          this.logger.error(
-            `Involve media cleanup pending: request_key=${cleanupRequestKey}; raw offer was preserved; ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
+      const filter = {
+        source: { $in: ['involve', null] },
+        offer_id: { $nin: ids },
+      } as never;
+      const update = { $set: unavailableAffiliateSyncPatch() };
+      if (session) {
+        await this.offerModel.updateMany(filter, update, { session });
+      } else {
+        await this.offerModel.updateMany(filter, update);
       }
     }
-    // Disable stale Involve offers in ONE pass. The previous loop ran a
-    // updateOne({ offer_id: { $ne: id } }) per id, which disabled ONE arbitrary
-    // doc whose offer_id differed from the current id on each iteration —
-    // including offers that ARE in `ids` and any Optimise/manual docs. That was
-    // a pre-existing bug. A single source-scoped updateMany with offer_id $nin
-    // ids disables exactly the Involve offers that vanished from this sync.
-    //
-    // GUARD: only run the disable pass when this sync actually returned offers.
-    // `{ $nin: [] }` matches EVERY document, so an empty `ids` (a transient
-    // upstream hiccup, a filter momentarily matching nothing, or a changed
-    // response shape) would otherwise disable the ENTIRE live catalog in one
-    // write — blacking out cashback platform-wide. The old per-id loop was a
-    // no-op when ids was empty; this preserves that safety.
-    if (ids.length > 0) {
-      await this.categoryIntegrity.withIntegrityMutation((session) =>
-        this.offerModel.updateMany(
-          { source: { $in: ['involve', null] }, offer_id: { $nin: ids } },
-          { $set: { type: 'old', disabled: true } },
-          { session },
-        ),
-      );
-    }
-
-    await this.getCategoryList();
     return offers;
   }
 

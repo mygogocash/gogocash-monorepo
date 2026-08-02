@@ -146,6 +146,23 @@ test("Drive catalog pairs authoritative files and reports unresolved exceptions"
   );
 });
 
+test("checked-in manifest catalog applies the same brand aliases as Drive assets", () => {
+  const assets = buildAssetCatalog(
+    completeManifest({ brand: "Super Sport", slug: "super_sport" }),
+  );
+
+  assert.deepEqual(assets[0].keys.sort(), ["super_sport", "supersports"]);
+  assert.equal(
+    classifyOffers({
+      offers: [
+        offer({ offer_name: "Supersports", offer_name_display: "Supersports" }),
+      ],
+      assets,
+    }).update[0].asset.slug,
+    "super_sport",
+  );
+});
+
 test("Drive catalog refuses normalized duplicate filenames", () => {
   assert.throws(
     () =>

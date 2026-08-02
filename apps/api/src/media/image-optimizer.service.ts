@@ -6,6 +6,7 @@ import {
   MEDIA_FOLDER,
   MediaFolder,
 } from './media-folders.config';
+import { assertBrandMediaShape } from './brand-media-shape';
 
 /**
  * Automatic upload-time image optimization.
@@ -98,6 +99,8 @@ export class ImageOptimizerService {
     if (isPrivateMediaFolder(folder)) {
       return file;
     }
+
+    await assertBrandMediaShape(file, folder);
 
     if (!file?.buffer || !OPTIMIZABLE_MIME_TYPES.has(file.mimetype)) {
       return file;

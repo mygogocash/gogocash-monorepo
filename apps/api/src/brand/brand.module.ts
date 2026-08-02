@@ -5,7 +5,19 @@ import { BrandService } from './brand.service';
 import { BrandController } from './brand.controller';
 import { Brand, BrandSchema } from './schemas/brand.schema';
 import { Offer, OfferSchema } from '../offer/schemas/offer.schema';
+import { BrandRoute, BrandRouteSchema } from './schemas/brand-route.schema';
+import {
+  AffiliateProductImport,
+  AffiliateProductImportSchema,
+} from './schemas/affiliate-product-import.schema';
+import {
+  CatalogProduct,
+  CatalogProductSchema,
+} from '../catalog/schemas/catalog-product.schema';
 import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
+import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import { CatalogModule } from 'src/catalog/catalog.module';
+import { AffiliateModule } from 'src/affiliate/affiliate.module';
 
 /**
  * Brand parent collection + admin CRUD endpoints + customer variant resolver.
@@ -15,9 +27,18 @@ import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
 @Module({
   imports: [
     CategoryIntegrityModule,
+    AdminActivityModule,
+    CatalogModule,
+    AffiliateModule,
     MongooseModule.forFeature([
       { name: Brand.name, schema: BrandSchema },
       { name: Offer.name, schema: OfferSchema },
+      { name: BrandRoute.name, schema: BrandRouteSchema },
+      {
+        name: AffiliateProductImport.name,
+        schema: AffiliateProductImportSchema,
+      },
+      { name: CatalogProduct.name, schema: CatalogProductSchema },
     ]),
   ],
   controllers: [BrandController],

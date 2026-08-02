@@ -125,6 +125,8 @@ import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, typography } from "@mobile/theme/tokens";
+import { useRuntimeLegalDocument } from "@mobile/legal/useRuntimeLegalDocument";
+import { getRegistrationTermsEvidence } from "@mobile/legal/registrationTermsEvidence";
 
 // Premium polish for the consent checkbox checked state (web-only transform smoothing).
 const webConsentCheckboxMotionStyle = {
@@ -259,6 +261,8 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const { colors } = useTheme();
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const termsDocument = useRuntimeLegalDocument("terms-of-service").document;
+  const registrationTermsEvidence = getRegistrationTermsEvidence(termsDocument);
   const signupStartedAtRef = useRef<number | null>(null);
   const signupStartedKeyRef = useRef<string | null>(null);
   const loginAttemptRef = useRef(0);
@@ -843,7 +847,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           const phoneAgeAttested =
             ageAttested || peekPendingAgeAttestation();
           session = await exchangeFirebaseIdToken({
-            ...(phoneAgeAttested ? { ageAttested: true } : {}),
+            ...(phoneAgeAttested
+              ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
+              : {}),
             apiUrl: getMobileEnv().apiUrl,
             country: attempt.countryCode,
             idToken,
@@ -1081,7 +1087,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           (ageAttested || peekPendingAgeAttestation());
         const { exchangeFirebaseIdToken } = await import("@mobile/auth/firebaseLogin");
         const session = await exchangeFirebaseIdToken({
-          ...(emailAgeAttested ? { ageAttested: true } : {}),
+          ...(emailAgeAttested
+            ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
+            : {}),
           apiUrl: env.apiUrl,
           country: selectedCountry.code,
           idToken,
@@ -1209,7 +1217,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           const { accessToken, profile } = await requestLineLogin();
           const session = await exchangeLineAuth({
             accessToken,
-            ...(lineAgeAttested ? { ageAttested: true } : {}),
+            ...(lineAgeAttested
+              ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
+              : {}),
             apiUrl: env.apiUrl,
             country: selectedCountry.code,
             profile,
@@ -1287,7 +1297,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             ageAttested || peekPendingAgeAttestation();
           const payload = await requestTelegramLogin(getTelegramBotId());
           const session = await exchangeTelegramAuth({
-            ...(telegramAgeAttested ? { ageAttested: true } : {}),
+            ...(telegramAgeAttested
+              ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
+              : {}),
             apiUrl: env.apiUrl,
             payload,
           });
@@ -1330,7 +1342,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         try {
           const session = await signInWithMiniPaySiwe({
             ...(isCreateAccountSurface && ageAttested
-              ? { ageAttested: true }
+              ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
               : {}),
             apiUrl: env.apiUrl,
           });
@@ -1437,7 +1449,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
         const socialAgeAttested =
           ageAttested || peekPendingAgeAttestation();
         const session = await exchangeFirebaseIdToken({
-          ...(socialAgeAttested ? { ageAttested: true } : {}),
+          ...(socialAgeAttested
+            ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
+            : {}),
           apiUrl: env.apiUrl,
           country: selectedCountry.code,
           idToken,
@@ -1549,7 +1563,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             const resumeAgeAttested =
               ageAttested || peekPendingAgeAttestation();
             const session = await exchangeFirebaseIdToken({
-              ...(resumeAgeAttested ? { ageAttested: true } : {}),
+              ...(resumeAgeAttested
+                ? { ageAttested: true, termsEvidence: registrationTermsEvidence }
+                : {}),
               apiUrl: env.apiUrl,
               country: selectedCountry.code,
               idToken: pending.idToken,

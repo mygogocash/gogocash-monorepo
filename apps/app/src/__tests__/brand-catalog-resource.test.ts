@@ -148,6 +148,17 @@ describe("brand catalog resource", () => {
         ],
         dataMobile: [],
       },
+      {
+        railId: "makeup",
+        title: "Makeup Must Have!",
+        emoji: "💄",
+        link: "/category/Health%20%26%20Beauty",
+        cardVariant: "brandLogoBadge",
+        position: 2,
+        data: [],
+        dataDesktop: [],
+        dataMobile: [],
+      },
     ],
   };
 
@@ -287,6 +298,25 @@ describe("brand catalog resource", () => {
     expect(sections.find((section) => section.id === "makeup")?.link).toBe(
       "/category/Health%20%26%20Beauty",
     );
+  });
+
+  it("resolveHomeLandingRails > keeps a category rail hidden when admin omits it", () => {
+    const travelOnlyPayload = {
+      data: landingRailsPayload.data.filter((rail) => rail.railId === "travel"),
+    };
+    const sections = resolveHomeLandingRails(
+      "backend",
+      travelOnlyPayload,
+      categoryRailCatalogPayload,
+      fallbackSections,
+      "TH",
+    );
+
+    expect(sections.find((section) => section.id === "travel")?.cards).toEqual([
+      expect.objectContaining({ brand: "Klook Travel" }),
+      expect.objectContaining({ brand: "Traveloka" }),
+    ]);
+    expect(sections.find((section) => section.id === "makeup")?.cards).toEqual([]);
   });
 
   it("resolveHomeLandingRails > excludes unrelated, hidden, rejected, and out-of-region brands", () => {

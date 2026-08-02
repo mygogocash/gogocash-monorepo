@@ -140,6 +140,15 @@ export class CreateUserDto {
   @IsOptional()
   @IsString()
   terms_version_accepted?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  @IsString()
+  terms_content_sha256_accepted?: string;
+
+  @ApiProperty({ required: false })
+  @IsOptional()
+  terms_accepted_at?: Date;
 }
 
 export class UpdateCountryDto {

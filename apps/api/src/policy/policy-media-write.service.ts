@@ -45,9 +45,14 @@ export type PolicyMediaWriteAssets = Record<
 export type PolicyMediaWriteInput<T> = {
   requestKey: string;
   payloadHash: string;
-  ownerType: 'category' | 'offer';
+  ownerType: 'brand' | 'category' | 'offer';
   ownerId: Types.ObjectId;
-  operation: 'offer-create' | 'offer-update' | 'category-update';
+  operation:
+    | 'brand-create'
+    | 'brand-update'
+    | 'offer-create'
+    | 'offer-update'
+    | 'category-update';
   uploads: PolicyMediaWriteUpload[];
   commit: (
     assets: PolicyMediaWriteAssets,
@@ -66,7 +71,7 @@ type Planned = {
 type CommandRow = {
   request_key: string;
   payload_hash: string;
-  owner_type: 'category' | 'offer';
+  owner_type: 'brand' | 'category' | 'offer';
   owner_id: Types.ObjectId;
   status: 'uploading' | 'committing' | 'compensating' | 'committed' | 'failed';
   attempt_token: string;
@@ -133,7 +138,11 @@ export class PolicyMediaWriteService {
   async execute<T>(input: PolicyMediaWriteInput<T>): Promise<T> {
     validateIdentity(input);
     await this.integrityFence.assertReady();
-    if (input.uploads.length === 0 && input.operation !== 'offer-create') {
+    if (
+      input.uploads.length === 0 &&
+      input.operation !== 'offer-create' &&
+      input.operation !== 'brand-create'
+    ) {
       throw new ConflictException(
         'A durable media write requires at least one upload',
       );

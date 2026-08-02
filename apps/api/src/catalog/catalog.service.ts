@@ -5,9 +5,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model, QueryFilter, Types } from 'mongoose';
+import { ClientSession, Model, QueryFilter, Types } from 'mongoose';
 
 import { Brand } from '../brand/schemas/brand.schema';
+import { projectBrandPresentation } from '../brand/brand-presentation';
 import {
   CreateCatalogBannerDto,
   CreateCatalogProductDto,
@@ -129,12 +130,13 @@ export class CatalogService {
       filter.brand_name = mongoCaseInsensitiveRegex(query.search);
     }
 
-    return this.brandModel
+    const shops = await this.brandModel
       .find(mongoFilter(filter))
       .sort({ brand_name: 1 })
       .limit(Math.min(query.limit || 20, 100))
       .lean()
       .exec();
+    return shops.map((shop) => projectBrandPresentation(shop as Brand));
   }
 
   listAdminBanners(query: ListCatalogDto = {}) {
@@ -199,10 +201,22 @@ export class CatalogService {
   }
 
   async createProduct(dto: CreateCatalogProductDto, actor?: Actor) {
-    await this.assertBrandExists(dto.brand_id);
-    await this.assertSlugAvailable(dto.slug);
+    return this.createProductInSession(dto, actor);
+  }
+
+  /**
+   * Shared creation invariant for admin catalog and Brand import approval.
+   * A supplied session keeps the product and its import-review decision atomic.
+   */
+  async createProductInSession(
+    dto: CreateCatalogProductDto,
+    actor?: Actor,
+    session?: ClientSession,
+  ) {
+    await this.assertBrandExists(dto.brand_id, session);
+    await this.assertSlugAvailable(dto.slug, undefined, session);
     this.assertValidSchedule(dto.scheduled_start_at, dto.scheduled_end_at);
-    return this.productModel.create({
+    const document = {
       ...dto,
       brand_id: new Types.ObjectId(dto.brand_id),
       offer_id: dto.offer_id ? new Types.ObjectId(dto.offer_id) : undefined,
@@ -217,7 +231,12 @@ export class CatalogService {
         : undefined,
       created_by: actor?.email || actor?.userId,
       updated_by: actor?.email || actor?.userId,
-    });
+    };
+    if (session) {
+      const created = await this.productModel.create([document], { session });
+      return created[0]!;
+    }
+    return this.productModel.create(document);
   }
 
   async updateProduct(id: string, dto: UpdateCatalogProductDto, actor?: Actor) {
@@ -246,20 +265,21 @@ export class CatalogService {
     );
   }
 
-  listAdminShops(query: ListCatalogDto = {}) {
+  async listAdminShops(query: ListCatalogDto = {}) {
     const filter: QueryFilter<Brand> = { disabled: false };
     if (query.search) {
       filter.brand_name = mongoCaseInsensitiveRegex(query.search);
     }
-    return this.brandModel
+    const shops = await this.brandModel
       .find(mongoFilter(filter))
       .sort({ updatedAt: -1, brand_name: 1 })
       .limit(Math.min(query.limit || 50, 100))
       .lean()
       .exec();
+    return shops.map((shop) => projectBrandPresentation(shop as Brand));
   }
 
-  listAdminBrands(query: ListCatalogDto = {}) {
+  async listAdminBrands(query: ListCatalogDto = {}) {
     return this.listAdminShops(query);
   }
 
@@ -288,18 +308,24 @@ export class CatalogService {
       .exec();
 
     if (!updated) throw new NotFoundException('Brand not found');
-    return updated;
+    return projectBrandPresentation(updated as Brand);
   }
 
-  private async assertBrandExists(id: string) {
+  private async assertBrandExists(id: string, session?: ClientSession) {
     this.assertObjectId(id);
-    const exists = await this.brandModel.exists(
+    let existsQuery = this.brandModel.exists(
       mongoFilter({ _id: requireObjectId(id), disabled: false }),
     );
+    if (session) existsQuery = existsQuery.session(session);
+    const exists = await existsQuery;
     if (!exists) throw new BadRequestException('Brand does not exist');
   }
 
-  private async assertSlugAvailable(slug: string, exceptId?: string) {
+  private async assertSlugAvailable(
+    slug: string,
+    exceptId?: string,
+    session?: ClientSession,
+  ) {
     const normalized = this.normalizeSlug(slug);
     const filter: QueryFilter<CatalogProduct> = {
       slug: mongoEq(normalized),
@@ -307,10 +333,9 @@ export class CatalogService {
     if (exceptId) {
       filter._id = { $ne: requireObjectId(exceptId) };
     }
-    const existing = await this.productModel
-      .findOne(mongoFilter(filter))
-      .lean()
-      .exec();
+    let existingQuery = this.productModel.findOne(mongoFilter(filter));
+    if (session) existingQuery = existingQuery.session(session);
+    const existing = await existingQuery.lean().exec();
     if (existing) throw new ConflictException('Product slug already exists');
   }
 

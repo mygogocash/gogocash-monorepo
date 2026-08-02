@@ -37,7 +37,14 @@ const OFFER_MEDIA_REFERENCE_FIELDS = [
   'logo_asset.url',
   'banner_asset.url',
 ] as const;
-const BRAND_MEDIA_REFERENCE_FIELDS = ['logo', 'logo_circle', 'banner'] as const;
+const BRAND_MEDIA_REFERENCE_FIELDS = [
+  'logo',
+  'logo_circle',
+  'banner',
+  'logo_asset.url',
+  'logo_circle_asset.url',
+  'banner_asset.url',
+] as const;
 
 export type PolicyMediaReferenceCounts = {
   categories: number;

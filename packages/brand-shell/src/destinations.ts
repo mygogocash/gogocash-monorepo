@@ -42,7 +42,6 @@ const customerDestinationPaths = {
   "customer-profile": "/profile",
   "customer-wallet": "/wallet",
   "customer-privacy-notice": "/privacy-notice",
-  "customer-terms-of-use": "/term-of-use",
   "customer-terms-of-service": "/terms-of-service",
   "customer-cookie-settings": "/privacy-center",
   "customer-sitemap": "/sitemap.md",

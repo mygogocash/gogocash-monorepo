@@ -3,6 +3,7 @@ import { OfferService } from './offer.service';
 import { OfferController } from './offer.controller';
 import { MongooseModule } from '@nestjs/mongoose';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { JwtService } from '@nestjs/jwt';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
@@ -80,6 +81,7 @@ import { CategoryIntegrityModule } from 'src/policy/category-integrity.module';
     OpsAlertModule,
     MongooseModule.forFeature([
       { name: Offer.name, schema: OfferSchema },
+      { name: Brand.name, schema: BrandSchema },
       {
         name: Deeplink.name,
         schema: DeeplinkSchema,

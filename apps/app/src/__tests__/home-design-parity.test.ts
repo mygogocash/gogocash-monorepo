@@ -428,8 +428,8 @@ describe("Expo home design parity", () => {
     expect(homeFile).toContain("useWindowDimensions");
     expect(homeFile).toContain("getResponsiveHomeLayoutMetrics");
     expect(homeFile).toContain("styles.brandGrid");
-    // #498 — Top Brands is one continuous column-major group now, so there are no pages
-    // and no dots. The two-row grid itself is unchanged.
+    // Top Brands stays one continuous two-row group, but its visual reading order
+    // must match the saved admin sequence.
     expect(homeFile).toContain("topBrandColumns");
     expect(homeFile).toContain("homeLayout.topBrandRowsPerPage");
     expect(homeFile).toContain("homeLayout.contentWidth");
@@ -449,7 +449,7 @@ describe("Expo home design parity", () => {
     expect(homeFile).not.toContain("topBrandPages.map");
     expect(homeFile).toContain("styles.topBrandScroll");
     expect(homeFile).toContain("topBrandColumns.map");
-    expect(homeFile).toContain("chunkTopBrandCards(topBrands, homeLayout.topBrandRowsPerPage)");
+    expect(homeFile).toContain("arrangeTopBrandCardsRowMajor(\n    topBrands,");
     expect(homeFile).not.toContain("webTopBrandCards.slice(0, 6)");
   });
 

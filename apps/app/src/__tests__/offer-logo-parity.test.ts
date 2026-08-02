@@ -100,6 +100,17 @@ const CASES: Array<{ name: string; offer: Record<string, string> }> = [
     },
   },
   {
+    name: "all public logo aliases that duplicate the cover are rejected",
+    offer: {
+      logo_desktop: "https://media.gogocash.co/brand-banners/wide.webp",
+      logo_mobile:
+        "https://media.gogocash.co/brand-banners/wide.webp?width=512",
+      logo_circle: "https://media.gogocash.co/brand-banners/wide.webp",
+      logo: "https://media.gogocash.co/brand-banners/wide.webp",
+      banner: "https://media.gogocash.co/brand-banners/wide.webp",
+    },
+  },
+  {
     name: "legacy involve logo only",
     offer: { logo: "https://involve/legacy.png" },
   },

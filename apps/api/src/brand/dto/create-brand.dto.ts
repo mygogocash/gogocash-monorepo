@@ -1,4 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
   IsArray,
   IsBoolean,
@@ -36,6 +37,9 @@ export class CreateBrandDto {
 
   @ApiPropertyOptional({ default: false })
   @IsOptional()
+  @Transform(({ value }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
   @IsBoolean()
   is_global?: boolean;
 
@@ -62,6 +66,16 @@ export class CreateBrandDto {
 
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()
+  @Transform(({ value }) => {
+    if (Array.isArray(value)) return value;
+    if (typeof value !== 'string') return value;
+    try {
+      const parsed = JSON.parse(value);
+      return Array.isArray(parsed) ? parsed : [value];
+    } catch {
+      return [value];
+    }
+  })
   @IsArray()
   @IsString({ each: true })
   categories?: string[];
@@ -79,6 +93,9 @@ export class CreateBrandDto {
 
   @ApiPropertyOptional({ default: false })
   @IsOptional()
+  @Transform(({ value }) =>
+    value === 'true' ? true : value === 'false' ? false : value,
+  )
   @IsBoolean()
   shop_visible?: boolean;
 

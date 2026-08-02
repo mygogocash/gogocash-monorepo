@@ -56,12 +56,17 @@ describe('AccesstradeService', () => {
         { source: 'accesstrade', offer_id: 42 },
         {
           $set: expect.objectContaining({
-            offer_id: 42,
             source: 'accesstrade',
-            type: 'new',
-            disabled: false,
+            sync_mode: 'managed',
+            partner_availability: 'available',
           }),
-          $setOnInsert: { status: 'pending_review' },
+          $setOnInsert: expect.objectContaining({
+            offer_id: 42,
+            merchant_id: 42,
+            provider_external_id: '42',
+            status: 'pending_review',
+            disabled: true,
+          }),
         },
         { upsert: true },
       );
@@ -96,7 +101,12 @@ describe('AccesstradeService', () => {
 
       const update = offerModel.updateOne.mock.calls[0][1];
       expect(update.$set).not.toHaveProperty('status');
-      expect(update.$setOnInsert).toEqual({ status: 'pending_review' });
+      expect(update.$setOnInsert).toEqual(
+        expect.objectContaining({ status: 'pending_review', disabled: true }),
+      );
+      expect(update.$set).not.toHaveProperty('disabled');
+      expect(update.$set).not.toHaveProperty('offer_name');
+      expect(update.$set).not.toHaveProperty('categories');
     });
 
     // The sync reads /campaigns/UNAFFILIATED — a partial view, not the full

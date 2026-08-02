@@ -11,6 +11,11 @@ export type OfferDocument = HydratedDocument<Offer>;
 /** Affiliate network the offer was ingested from (or `'manual'` for admin-created brands). */
 export type OfferSource = 'involve' | 'optimise' | 'manual' | 'accesstrade';
 
+/** Sync behavior is metadata for the existing money-path Offer integration. */
+export type OfferSyncMode = 'manual' | 'managed';
+export type PartnerAvailability = 'unknown' | 'available' | 'unavailable';
+export type PartnerSyncState = 'never' | 'succeeded' | 'failed';
+
 /** Admin curation state. `'approved'` is the default so legacy Involve offers stay visible. */
 export type OfferStatus = 'pending_review' | 'approved' | 'rejected';
 
@@ -248,6 +253,43 @@ export class Offer {
   })
   source: OfferSource;
 
+  /** Manual URLs never become a provider binding without explicit verification. */
+  @Prop({ type: String, required: false, enum: ['manual', 'managed'] })
+  sync_mode?: OfferSyncMode;
+
+  /** Source-scoped external identity, distinct from the stable Offer id. */
+  @Prop({ type: String, required: false, trim: true })
+  provider_external_id?: string;
+
+  /** Provider copy is private discovery metadata, never customer presentation. */
+  @Prop({ type: String, required: false, trim: true, maxlength: 300 })
+  partner_display_name?: string;
+
+  @Prop({ type: String, required: false, trim: true, maxlength: 4000 })
+  partner_description?: string;
+
+  @Prop({
+    type: String,
+    required: false,
+    enum: ['unknown', 'available', 'unavailable'],
+    default: 'unknown',
+  })
+  partner_availability?: PartnerAvailability;
+
+  @Prop({ type: Date, required: false })
+  partner_last_synced_at?: Date;
+
+  @Prop({
+    type: String,
+    required: false,
+    enum: ['never', 'succeeded', 'failed'],
+    default: 'never',
+  })
+  partner_last_sync_state?: PartnerSyncState;
+
+  @Prop({ type: String, required: false, maxlength: 1000 })
+  partner_last_sync_error?: string | null;
+
   /**
    * Affiliate network this brand line belongs to (`involve_asia`, `optimise`,
    * `accesstrade`). Distinct from `source`, which records where the row was
@@ -396,6 +438,14 @@ OfferSchema.index({ status: 1, ops_alerted_at: 1 });
 OfferSchema.index({ status: 1, createdAt: -1 });
 OfferSchema.index({ source: 1, status: 1 });
 OfferSchema.index(
+  { source: 1, provider_external_id: 1 },
+  {
+    name: 'offer_source_provider_external_identity_unique',
+    unique: true,
+    partialFilterExpression: { provider_external_id: { $type: 'string' } },
+  },
+);
+OfferSchema.index(
   { extra_point: -1, offer_name: 1, _id: 1 },
   { name: 'quest_legacy_catalog_order' },
 );
@@ -414,14 +464,7 @@ OfferSchema.index(
 
 /** Brand-grouping queries: list every variant of a brand, or filter by brand+country. */
 OfferSchema.index({ brand_id: 1 });
-OfferSchema.index({ brand_id: 1, countries: 1 });
-
-/**
- * One variant per (brand, country) — guarantees a TH user can't accidentally see two
- * Apple TH rows. Sparse so legacy offers without `brand_id` aren't constrained until
- * the migration backfills them.
- */
 OfferSchema.index(
   { brand_id: 1, countries: 1 },
-  { unique: true, sparse: true },
+  { name: 'brand_country_lookup' },
 );

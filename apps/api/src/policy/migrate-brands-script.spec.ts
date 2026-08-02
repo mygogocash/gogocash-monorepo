@@ -164,15 +164,15 @@ describe('migrate-brands policy media contract', () => {
     );
   });
 
-  it('uses the Node 26 native TypeScript runner instead of the incompatible SWC register hook', () => {
+  it('routes the public migration command through the audit-only Node 26 runner', () => {
     const packageJson = JSON.parse(
       fs.readFileSync(path.resolve(__dirname, '../../package.json'), 'utf8'),
     );
     expect(packageJson.engines.node).toBe('>=24');
     expect(packageJson.scripts['migrate:brands']).toContain(
-      '--experimental-strip-types scripts/migrate-brands.ts',
+      '--experimental-strip-types scripts/audit-brand-affiliate-ownership.ts',
     );
-    expect(packageJson.scripts['migrate:brands']).toContain('--apply');
+    expect(packageJson.scripts['migrate:brands']).toContain('--dry-run');
     expect(packageJson.scripts['migrate:brands:dry']).toContain('--dry-run');
     expect(packageJson.scripts['migrate:brands']).not.toContain(
       '@swc-node/register',

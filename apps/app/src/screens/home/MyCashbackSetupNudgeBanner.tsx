@@ -27,11 +27,18 @@ import { radii, spacing, typography } from "@mobile/theme/tokens";
  * region banner.
  */
 export function MyCashbackSetupNudgeBanner() {
+  const accountDataSource = getMobileEnv().accountDataSource;
+  if (!isMyCashbackLinkFlowAvailable(accountDataSource)) {
+    return null;
+  }
+
+  return <ActiveMyCashbackSetupNudgeBanner />;
+}
+
+function ActiveMyCashbackSetupNudgeBanner() {
   const styles = useThemedStyles(createMyCashbackSetupNudgeStyles);
   const tc = useCopy();
   const { isAuthed, ready } = useAuthGuardSession();
-  const accountDataSource = getMobileEnv().accountDataSource;
-  const linkFlowAvailable = isMyCashbackLinkFlowAvailable(accountDataSource);
   const linkedAccounts = useLinkedMyCashbackAccountRows();
   const [dismissed, setDismissed] = useState<boolean | null>(null);
 
@@ -50,7 +57,7 @@ export function MyCashbackSetupNudgeBanner() {
     dismissed === null ||
     !shouldShowMyCashbackSetupNudge({
       signedIn: isAuthed,
-      linkFlowAvailable,
+      linkFlowAvailable: true,
       linkedAccountCount: linkedAccounts.length,
       dismissed,
     })

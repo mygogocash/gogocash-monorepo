@@ -1,0 +1,457 @@
+"use client";
+
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
+import toast from "react-hot-toast";
+
+import Button from "@/components/ui/button/Button";
+import { usePermissions } from "@/hooks/usePermissions";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { apiClient, type AffiliateIntegrationCandidate } from "@/lib/api";
+import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQueries";
+
+const COUNTRIES = [
+  "Thailand",
+  "Indonesia",
+  "Vietnam",
+  "Philippines",
+  "Malaysia",
+  "Singapore",
+] as const;
+
+const PARTNERS = [
+  { value: "involve", label: "Involve Asia" },
+  { value: "optimise", label: "Optimise" },
+  { value: "accesstrade", label: "Accesstrade" },
+] as const;
+
+type ManagedSource = (typeof PARTNERS)[number]["value"];
+type IntegrationMode = "none" | "manual" | "managed";
+
+function candidateLabel(candidate: AffiliateIntegrationCandidate) {
+  return (
+    candidate.partner_display_name ||
+    `Campaign ${candidate.provider_external_id || candidate.offer_id}`
+  );
+}
+
+export default function BrandFirstCreateForm() {
+  const router = useRouter();
+  const queryClient = useQueryClient();
+  const { apiRole, can } = usePermissions();
+  const canManageBrands = can("brands:manage");
+  const canManageAffiliateRoutes =
+    apiRole === "superadmin" || apiRole === "super_admin";
+  const [submitting, setSubmitting] = useState(false);
+  const [brandName, setBrandName] = useState("");
+  const [categories, setCategories] = useState("Shopping");
+  const [country, setCountry] =
+    useState<(typeof COUNTRIES)[number]>("Thailand");
+  const [isGlobal, setIsGlobal] = useState(false);
+  const [shopSlug, setShopSlug] = useState("");
+  const [shopVisible, setShopVisible] = useState(false);
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logoCircleFile, setLogoCircleFile] = useState<File | null>(null);
+  const [bannerFile, setBannerFile] = useState<File | null>(null);
+  const [integrationMode, setIntegrationMode] =
+    useState<IntegrationMode>("none");
+  const [partner, setPartner] = useState<ManagedSource>("involve");
+  const [trackingLink, setTrackingLink] = useState("");
+  const [candidateId, setCandidateId] = useState("");
+  const [priority, setPriority] = useState("100");
+
+  const candidates = useQuery({
+    queryKey: ["brand", "integration-candidates", partner],
+    queryFn: () => apiClient.getAffiliateIntegrationCandidates(partner),
+    enabled: integrationMode === "managed" && canManageAffiliateRoutes,
+    staleTime: 30_000,
+  });
+
+  const submit = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const name = brandName.trim();
+    if (!name) {
+      toast.error("Enter the canonical Brand name.");
+      return;
+    }
+    if (!logoFile) {
+      toast.error("Upload the canonical square logo. It will be stored in R2.");
+      return;
+    }
+    if (integrationMode !== "none" && !canManageAffiliateRoutes) {
+      toast.error(
+        "Affiliate integrations and country routes require a Super Admin.",
+      );
+      return;
+    }
+    if (integrationMode === "manual" && !trackingLink.trim()) {
+      toast.error("A manual integration needs an affiliate tracking URL.");
+      return;
+    }
+    if (integrationMode === "managed" && !candidateId) {
+      toast.error("Select one discovered partner campaign.");
+      return;
+    }
+    const parsedPriority = Number(priority);
+    if (!Number.isInteger(parsedPriority) || parsedPriority < 0) {
+      toast.error("Route priority must be a whole number of 0 or greater.");
+      return;
+    }
+
+    const categoryList = categories
+      .split(",")
+      .map((category) => category.trim())
+      .filter(Boolean);
+    const formData = new FormData();
+    formData.append("brand_name", name);
+    formData.append("default_country", country);
+    formData.append("is_global", String(isGlobal));
+    formData.append("categories", JSON.stringify(categoryList));
+    if (shopSlug.trim()) formData.append("shop_slug", shopSlug.trim());
+    formData.append("shop_visible", String(shopVisible));
+    formData.append("logo", logoFile);
+    if (logoCircleFile) formData.append("logo_circle", logoCircleFile);
+    if (bannerFile) formData.append("banner", bannerFile);
+
+    setSubmitting(true);
+    try {
+      const brand = await apiClient.createCanonicalBrand(formData);
+      if (integrationMode !== "none") {
+        try {
+          await apiClient.attachAffiliateIntegration(brand._id, {
+            source: integrationMode === "manual" ? "manual" : partner,
+            sync_mode: integrationMode,
+            ...(integrationMode === "manual"
+              ? {
+                  tracking_link: trackingLink.trim(),
+                  affiliate_network_id:
+                    partner === "involve" ? "involve_asia" : partner,
+                }
+              : { integration_id: candidateId }),
+            countries: [country],
+            priority: parsedPriority,
+            route_enabled: true,
+          });
+        } catch (error) {
+          toast.error(
+            `Brand created, but its affiliate integration was not attached: ${getApiErrorMessage(error, "retry from the Brand detail page.")}`,
+          );
+          router.push("/brands");
+          return;
+        }
+      }
+      void queryClient.invalidateQueries({ queryKey: ["offers", "list"] });
+      void queryClient.invalidateQueries({
+        queryKey: COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY,
+      });
+      toast.success(
+        integrationMode === "none"
+          ? `Brand "${name}" created.`
+          : `Brand "${name}" and its affiliate integration are ready.`,
+      );
+      router.push("/brands");
+    } catch (error) {
+      toast.error(getApiErrorMessage(error, "Could not create Brand."));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <form
+      onSubmit={submit}
+      className="max-w-4xl space-y-6 rounded-2xl border border-gray-200 bg-white p-6 sm:p-8 dark:border-gray-800 dark:bg-white/[0.03]"
+    >
+      <div>
+        <h1 className="text-lg font-semibold text-gray-900 dark:text-white">
+          Create Brand
+        </h1>
+        <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
+          Brand identity, R2 media, shop settings, and approved products belong
+          to GoGoCash. Affiliate integrations only supply commercial links and
+          terms.
+        </p>
+      </div>
+
+      {!canManageBrands ? (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-200">
+          You do not have permission to manage Brands.
+        </p>
+      ) : null}
+
+      <fieldset disabled={!canManageBrands || submitting} className="space-y-6">
+        <section className="space-y-4 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+          <div>
+            <h2 className="font-medium text-gray-900 dark:text-white">
+              1. Canonical Brand identity
+            </h2>
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              This is the single source of truth across cashback, shop, and
+              product surfaces.
+            </p>
+          </div>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+            Brand name
+            <input
+              value={brandName}
+              onChange={(event) => setBrandName(event.target.value)}
+              required
+              className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+              placeholder="e.g. Shopee"
+            />
+          </label>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+            Categories (comma-separated)
+            <input
+              value={categories}
+              onChange={(event) => setCategories(event.target.value)}
+              className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+              placeholder="Shopping, Fashion"
+            />
+          </label>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+              Default country
+              <select
+                value={country}
+                onChange={(event) =>
+                  setCountry(event.target.value as (typeof COUNTRIES)[number])
+                }
+                className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+              >
+                {COUNTRIES.map((option) => (
+                  <option key={option}>{option}</option>
+                ))}
+              </select>
+            </label>
+            <label className="flex items-center gap-3 pt-7 text-sm text-gray-700 dark:text-gray-300">
+              <input
+                type="checkbox"
+                checked={isGlobal}
+                onChange={(event) => setIsGlobal(event.target.checked)}
+              />
+              Available worldwide (falls back to default country)
+            </label>
+          </div>
+        </section>
+
+        <section className="space-y-4 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+          <div>
+            <h2 className="font-medium text-gray-900 dark:text-white">
+              2. GoGoCash-owned R2 media
+            </h2>
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              Partner logos are never imported. These files are stored under
+              media.gogocash.co with ownership proof.
+            </p>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+              Square logo <span className="text-red-500">*</span>
+              <input
+                type="file"
+                accept="image/*"
+                required
+                onChange={(event) =>
+                  setLogoFile(event.target.files?.[0] ?? null)
+                }
+                className="mt-1.5 block w-full text-xs text-gray-600 dark:text-gray-300"
+              />
+            </label>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+              Circle logo (optional)
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(event) =>
+                  setLogoCircleFile(event.target.files?.[0] ?? null)
+                }
+                className="mt-1.5 block w-full text-xs text-gray-600 dark:text-gray-300"
+              />
+            </label>
+            <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+              Banner (optional)
+              <input
+                type="file"
+                accept="image/*"
+                onChange={(event) =>
+                  setBannerFile(event.target.files?.[0] ?? null)
+                }
+                className="mt-1.5 block w-full text-xs text-gray-600 dark:text-gray-300"
+              />
+            </label>
+          </div>
+        </section>
+
+        <section className="space-y-4 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+          <div>
+            <h2 className="font-medium text-gray-900 dark:text-white">
+              3. Shop profile (optional)
+            </h2>
+          </div>
+          <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+            Shop slug
+            <input
+              value={shopSlug}
+              onChange={(event) => setShopSlug(event.target.value)}
+              className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+              placeholder="shopee-th"
+            />
+          </label>
+          <label className="flex items-center gap-3 text-sm text-gray-700 dark:text-gray-300">
+            <input
+              type="checkbox"
+              checked={shopVisible}
+              onChange={(event) => setShopVisible(event.target.checked)}
+            />
+            Make shop profile visible when published
+          </label>
+        </section>
+
+        <section className="space-y-4 rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+          <div>
+            <h2 className="font-medium text-gray-900 dark:text-white">
+              4. Optional affiliate integration
+            </h2>
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              The selected country route opens this integration. You can add
+              more partners and change their priority from the Brand detail page
+              after creation.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-4 text-sm text-gray-700 dark:text-gray-300">
+            {(
+              [
+                ["manual", "Paste tracking URL"],
+                ["managed", "Attach discovered campaign"],
+                ["none", "Create Brand only"],
+              ] as const
+            ).map(([mode, label]) => (
+              <label key={mode} className="flex items-center gap-2">
+                <input
+                  type="radio"
+                  checked={integrationMode === mode}
+                  onChange={() => setIntegrationMode(mode)}
+                  disabled={
+                    mode !== "none" && !canManageAffiliateRoutes
+                  }
+                />
+                {label}
+              </label>
+            ))}
+          </div>
+
+          {!canManageAffiliateRoutes ? (
+            <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-200">
+              A Super Admin attaches affiliate integrations and controls country
+              route priority. You can create the canonical Brand now and hand
+              off the integration step safely.
+            </p>
+          ) : null}
+
+          {integrationMode !== "none" ? (
+            <>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                Partner
+                <select
+                  value={partner}
+                  onChange={(event) => {
+                    setPartner(event.target.value as ManagedSource);
+                    setCandidateId("");
+                  }}
+                  className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                >
+                  {PARTNERS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {integrationMode === "manual" ? (
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                  Affiliate tracking URL
+                  <input
+                    type="url"
+                    value={trackingLink}
+                    onChange={(event) => setTrackingLink(event.target.value)}
+                    className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                    placeholder="https://…"
+                  />
+                  <span className="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400">
+                    This stays manual until a verified provider campaign is
+                    attached. No provider IDs are inferred from this URL.
+                  </span>
+                </label>
+              ) : (
+                <label className="block text-sm font-medium text-gray-700 dark:text-gray-300">
+                  Discovered campaign
+                  <select
+                    value={candidateId}
+                    onChange={(event) => setCandidateId(event.target.value)}
+                    disabled={candidates.isLoading || Boolean(candidates.error)}
+                    className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 disabled:opacity-60 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                  >
+                    <option value="">
+                      {candidates.isLoading
+                        ? "Loading campaigns…"
+                        : "Select a discovered campaign…"}
+                    </option>
+                    {(candidates.data ?? []).map((candidate) => (
+                      <option
+                        key={candidate._id}
+                        value={candidate._id}
+                        disabled={
+                          candidate.partner_availability === "unavailable"
+                        }
+                      >
+                        {candidateLabel(candidate)} · {candidate.source} ·{" "}
+                        {candidate.partner_availability ?? "unknown"}
+                      </option>
+                    ))}
+                  </select>
+                  {candidates.error ? (
+                    <span className="mt-1 block text-xs font-normal text-red-600">
+                      Could not load campaigns. Check the partner sync and try
+                      again.
+                    </span>
+                  ) : null}
+                </label>
+              )}
+
+              <label className="block max-w-xs text-sm font-medium text-gray-700 dark:text-gray-300">
+                Country route priority
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={priority}
+                  onChange={(event) => setPriority(event.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-gray-900 dark:border-gray-600 dark:bg-gray-900 dark:text-white"
+                />
+                <span className="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400">
+                  Lower numbers win. Add fallback routes later from the Brand
+                  detail page.
+                </span>
+              </label>
+            </>
+          ) : null}
+        </section>
+
+        <p className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2 text-xs text-blue-800 dark:border-blue-900/60 dark:bg-blue-950/20 dark:text-blue-200">
+          Top Brands are curated after creation from stable Brand identities.
+          Product feeds remain review candidates until you approve a
+          GoGoCash-owned catalog product.
+        </p>
+
+        <div className="flex justify-end">
+          <Button type="submit" disabled={!canManageBrands || submitting}>
+            {submitting ? "Creating…" : "Create Brand"}
+          </Button>
+        </div>
+      </fieldset>
+    </form>
+  );
+}

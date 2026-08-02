@@ -74,6 +74,7 @@ import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import { FeeRate, FeeRateSchema } from 'src/withdraw/schemas/feeRate.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import { Brand, BrandSchema } from 'src/brand/schemas/brand.schema';
 import {
   FavoriteOffer,
   FavoriteOfferSchema,
@@ -221,6 +222,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
       { name: Withdraw.name, schema: WithdrawSchema },
       { name: FeeRate.name, schema: FeeRateSchema },
       { name: Offer.name, schema: OfferSchema },
+      { name: Brand.name, schema: BrandSchema },
       { name: FavoriteOffer.name, schema: FavoriteOfferSchema },
       { name: Category.name, schema: CategorySchema },
       { name: Conversion.name, schema: ConversionSchema },

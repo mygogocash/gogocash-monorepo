@@ -75,6 +75,32 @@ describe("offerLogo > resolvePublicOfferLogo", () => {
       }),
     ).toBe("https://cdn.example/square.png");
   });
+
+  it("given desktop and mobile mirrored from the cover > then falls back to a distinct legacy logo", () => {
+    expect(
+      resolvePublicOfferLogo({
+        logo_desktop: "https://media.gogocash.co/brand-banners/wide.webp",
+        logo_mobile:
+          "https://media.gogocash.co/brand-banners/wide.webp?width=512",
+        logo_circle: "https://media.gogocash.co/brand-banners/wide.webp",
+        logo: "https://media.gogocash.co/brands/square.webp",
+        banner: "https://media.gogocash.co/brand-banners/wide.webp",
+      }),
+    ).toBe("https://media.gogocash.co/brands/square.webp");
+  });
+
+  it("given every logo alias mirrored from the cover > then returns no card logo", () => {
+    const cover = "https://media.gogocash.co/brand-banners/wide.webp";
+    expect(
+      resolvePublicOfferLogo({
+        logo_desktop: cover,
+        logo_mobile: cover,
+        logo_circle: cover,
+        logo: cover,
+        banner: cover,
+      }),
+    ).toBeUndefined();
+  });
 });
 
 describe("offerLogo > resolveShopPageBannerUri", () => {

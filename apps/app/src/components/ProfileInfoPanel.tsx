@@ -16,6 +16,7 @@ import {
   resolveProfilePhone,
 } from "@mobile/account/profileIdentity";
 import {
+  isMyCashbackLinkFlowAvailable,
   resolveLinkedMyCashbackAccounts,
 } from "@mobile/account/myCashbackSurfaces";
 import { socialLinkFailureCopy } from "@mobile/account/socialLinkOutcome";
@@ -211,7 +212,10 @@ function ProfileMyCashbackSetupEntry() {
     [{ id: "mc-5678", masked: "***5678" }],
     liveLinkedAccounts,
   );
-  if (accountDataSource !== "fixtures" && linkedAccounts.length === 0) {
+  if (
+    !isMyCashbackLinkFlowAvailable(accountDataSource) &&
+    linkedAccounts.length === 0
+  ) {
     return null;
   }
   const statusLabel =

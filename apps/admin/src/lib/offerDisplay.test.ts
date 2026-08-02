@@ -218,6 +218,19 @@ describe("resolveAdminOfferLogoPath > parity with canonical resolvePublicOfferLo
       }),
     ).toBe("");
   });
+
+  it("given desktop and mobile mirror the cover > then falls back to a distinct square legacy logo", () => {
+    expect(
+      resolveAdminOfferLogoPath({
+        logo_desktop: "https://media.gogocash.co/brand-banners/wide.webp",
+        logo_mobile:
+          "https://media.gogocash.co/brand-banners/wide.webp?width=512",
+        logo_circle: "https://media.gogocash.co/brand-banners/wide.webp",
+        logo: "https://media.gogocash.co/brands/square.webp",
+        banner: "https://media.gogocash.co/brand-banners/wide.webp",
+      }),
+    ).toBe("https://media.gogocash.co/brands/square.webp");
+  });
 });
 
 describe("offerNeedsSquareLogo", () => {
@@ -229,9 +242,9 @@ describe("offerNeedsSquareLogo", () => {
    * supplied — usually a non-square lockup that letterboxes in a 1:1 tile.
    */
   it("flags an offer with no square upload at all", () => {
-    expect(offerNeedsSquareLogo({ logo: "https://img.involve.asia/x.png" })).toBe(
-      true,
-    );
+    expect(
+      offerNeedsSquareLogo({ logo: "https://img.involve.asia/x.png" }),
+    ).toBe(true);
   });
 
   it("does not flag an offer whose desktop square upload will win", () => {
@@ -254,9 +267,11 @@ describe("offerNeedsSquareLogo", () => {
   // A bare Drive id is legacy Involve media, not an admin upload — the
   // resolver skips it at steps 1-2, so it must not silence the badge.
   it("still flags an offer whose only desktop value is a bare Drive id", () => {
-    expect(offerNeedsSquareLogo({ logo_desktop: "1AbCdEfGhIjKlMnOpQrStUvWxYz012345" })).toBe(
-      true,
-    );
+    expect(
+      offerNeedsSquareLogo({
+        logo_desktop: "1AbCdEfGhIjKlMnOpQrStUvWxYz012345",
+      }),
+    ).toBe(true);
   });
 
   it("flags a banner-only offer, which is the production case", () => {
@@ -266,6 +281,17 @@ describe("offerNeedsSquareLogo", () => {
         banner_mobile: "https://media.gogocash.co/brand-banners/1.png",
         logo_circle: "https://media.gogocash.co/brand-banners/1.png",
         logo: "https://img.involve.asia/ia_logo/4243.png",
+      }),
+    ).toBe(true);
+  });
+
+  it("flags desktop and mobile fields when both are aliases of the cover", () => {
+    const cover = "https://media.gogocash.co/brand-banners/1.png";
+    expect(
+      offerNeedsSquareLogo({
+        logo_desktop: cover,
+        logo_mobile: `${cover}?width=512`,
+        banner: cover,
       }),
     ).toBe(true);
   });

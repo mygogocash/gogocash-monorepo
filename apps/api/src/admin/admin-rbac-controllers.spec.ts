@@ -179,6 +179,27 @@ describe('Admin Phase-2 RBAC gap closures', () => {
     }
   });
 
+  it('affiliate integration routes preserve their stricter money-path tiers', () => {
+    for (const method of [
+      'listIntegrationCandidates',
+      'attachIntegration',
+      'updateIntegration',
+      'syncIntegration',
+      'upsertRoute',
+    ]) {
+      expect(methodGuards(BrandController, method)).toEqual(
+        expect.arrayContaining([AuthAdminGuard, RolesGuard]),
+      );
+      expect(rolesOnMethod(BrandController, method)).toContain('superadmin');
+    }
+    expect(rolesOnMethod(BrandController, 'stageProductImport')).toContain(
+      'support',
+    );
+    expect(rolesOnMethod(BrandController, 'reviewProductImport')).toContain(
+      'approver',
+    );
+  });
+
   it('policy category create requires support+ (mutation; a viewer must not mint categories)', () => {
     expect(rolesOnMethod(AdminController, 'createCategory')).toContain(
       'support',

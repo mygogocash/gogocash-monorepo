@@ -66,6 +66,26 @@ function buildCurrentPrivacyNoticeMarkdown() {
   document = replaceOnce(document, "**Version:** 3.0", "**Version:** 3.1");
   document = replaceOnce(
     document,
+    "Your use of the Service is also governed by our [Terms of Use](https://gogocash.co/term-of-use). Where the Terms of Use and this Notice conflict on a matter of personal data protection, **this Notice prevails**.",
+    "Your use of the Service is also governed by our [Terms of Service](https://gogocash.co/terms-of-service). Where the Terms of Service and this Notice conflict on a matter of personal data protection, **this Notice prevails**.",
+  );
+  document = replaceOnce(
+    document,
+    "- **Consent is separate.** We obtain your explicit consent in-app, distinctly from your acceptance of this Notice or the Terms of Use.",
+    "- **Consent is separate.** We obtain your explicit consent in-app, distinctly from your acceptance of this Notice or the Terms of Service.",
+  );
+  document = replaceOnce(
+    document,
+    "The Service is intended for persons aged **20 years or over**, being the age of majority under the Civil and Commercial Code, and the Terms of Use require this.",
+    "The Service is intended for persons aged **20 years or over**, being the age of majority under the Civil and Commercial Code, and the Terms of Service require this.",
+  );
+  document = replaceOnce(
+    document,
+    "การใช้บริการของท่านอยู่ภายใต้ [เงื่อนไขการให้บริการ](https://gogocash.co/term-of-use) ด้วย",
+    "การใช้บริการของท่านอยู่ภายใต้ [เงื่อนไขการให้บริการ](https://gogocash.co/terms-of-service) ด้วย",
+  );
+  document = replaceOnce(
+    document,
     "**วันที่มีผลบังคับใช้:** 1 สิงหาคม 2569",
     "**วันที่มีผลบังคับใช้:** 2 สิงหาคม 2569",
   );

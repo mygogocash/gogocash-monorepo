@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import axios from 'axios';
 import { Model, Types } from 'mongoose';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { buildManagedAffiliateSyncUpdate } from 'src/affiliate/affiliate-commercial-sync';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import {
   buildAccesstradeProvisioningAuth,
@@ -157,21 +158,15 @@ export class AccesstradeService {
     const campaigns = await this.fetchAllCampaigns();
     const ids: number[] = [];
     for (const campaign of campaigns) {
-      const { status, ...mapped } = mapAccesstradeCampaignToOffer(campaign);
+      const mapped = mapAccesstradeCampaignToOffer(campaign);
       const offerId = mapped.offer_id as number;
       if (!Number.isFinite(offerId) || offerId === 0) continue;
+      const update = buildManagedAffiliateSyncUpdate('accesstrade', mapped);
+      if (!update) continue;
       ids.push(offerId);
       await this.offerModel.updateOne(
         { source: 'accesstrade', offer_id: offerId },
-        {
-          $set: {
-            ...mapped,
-            source: 'accesstrade',
-            type: 'new',
-            disabled: false,
-          },
-          $setOnInsert: { status },
-        },
+        update,
         { upsert: true },
       );
     }

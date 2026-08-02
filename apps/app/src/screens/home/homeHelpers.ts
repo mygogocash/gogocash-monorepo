@@ -29,14 +29,31 @@ export function brandHref(brand: string) {
   return getTopBrandHref(brand);
 }
 
-export function chunkTopBrandCards(cards: readonly TopBrandCardProps[], pageSize: number) {
-  const topBrandPages: TopBrandCardProps[][] = [];
+/**
+ * Arrange the saved admin sequence into the visual columns of a multi-row rail
+ * without transposing its reading order. The renderer uses one vertical View
+ * per column, so a direct chunk of two cards makes positions 1 and 2 share the
+ * first column. This adapter makes positions 1..N appear left-to-right on the
+ * first row, then continues with the next row.
+ */
+export function arrangeTopBrandCardsRowMajor(
+  cards: readonly TopBrandCardProps[],
+  rowCount: number,
+) {
+  const rows = Math.max(1, Math.floor(rowCount));
+  const columnCount = Math.ceil(cards.length / rows);
+  const columns: TopBrandCardProps[][] = [];
 
-  for (let index = 0; index < cards.length; index += pageSize) {
-    topBrandPages.push(cards.slice(index, index + pageSize));
+  for (let columnIndex = 0; columnIndex < columnCount; columnIndex += 1) {
+    const column: TopBrandCardProps[] = [];
+    for (let rowIndex = 0; rowIndex < rows; rowIndex += 1) {
+      const card = cards[rowIndex * columnCount + columnIndex];
+      if (card) column.push(card);
+    }
+    columns.push(column);
   }
 
-  return topBrandPages;
+  return columns;
 }
 
 export function chunkCompactBrandCards(

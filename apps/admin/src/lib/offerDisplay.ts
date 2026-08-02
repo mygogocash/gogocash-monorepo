@@ -52,11 +52,10 @@ function mediaRefIdentity(value: string): string {
 }
 
 /**
- * Admin write paths mirror the uploaded banner into `logo_circle` (offer.service
- * `bannerAsset`, admin.service `nextLogoCircle`), so a circle that equals the banner
- * is shop cover art, not a brand logo. Compare on identity rather than raw equality:
- * a row whose circle drifted from the banner by a query string (cache bust, signed
- * URL, resize param) must still be rejected, or a wide cover renders in a circle.
+ * Historical admin writes mirrored the uploaded banner into multiple logo fields.
+ * A logo that equals the banner is therefore shop cover art, not a brand logo.
+ * Compare on identity rather than raw equality so query-string drift cannot make
+ * the same wide cover render in a square card.
  */
 function isBannerDuplicate(
   value: string,
@@ -97,9 +96,8 @@ export function getOfferDisplayName(
  * apps/app/src/api/offerLogo.ts. Keep all three in sync.
  *
  * The admin "Logo" upload is a square 1:1 that FormOffer labels "shown on
- * product/brand cards across the app"; it lands on `logo_desktop`/`logo_mobile`,
- * and saving a banner nulls `logo_circle`. So the square upload — not the
- * deprecated `logo_circle` — is the source of truth for the card:
+ * product/brand cards across the app"; it lands on `logo_desktop`/`logo_mobile`
+ * and is projected to `logo_circle` for compatibility. It is the card source of truth:
  * 1. Non-Drive `logo_desktop` / `logo_mobile` (the admin square upload).
  * 2. Distinct `logo_circle` when it is not a banner copy (legacy 1:1 tiles that
  *    predate the square upload). A bare Drive id on desktop is legacy Involve
@@ -128,8 +126,20 @@ export function offerNeedsSquareLogo(
   const desktop = trimRef(offer.logo_desktop);
   const mobile = trimRef(offer.logo_mobile);
   const hasSquareUpload =
-    (Boolean(desktop) && !isBareDriveFileId(desktop)) ||
-    (Boolean(mobile) && !isBareDriveFileId(mobile));
+    (Boolean(desktop) &&
+      !isBareDriveFileId(desktop) &&
+      !isBannerDuplicate(
+        desktop,
+        trimRef(offer.banner),
+        trimRef(offer.banner_mobile),
+      )) ||
+    (Boolean(mobile) &&
+      !isBareDriveFileId(mobile) &&
+      !isBannerDuplicate(
+        mobile,
+        trimRef(offer.banner),
+        trimRef(offer.banner_mobile),
+      ));
   return !hasSquareUpload;
 }
 
@@ -144,8 +154,20 @@ export function resolveAdminOfferLogoPath(
   const banner = trimRef(offer.banner);
   const bannerMobile = trimRef(offer.banner_mobile);
 
-  if (desktop && !isBareDriveFileId(desktop)) return desktop;
-  if (mobile && !isBareDriveFileId(mobile)) return mobile;
+  if (
+    desktop &&
+    !isBareDriveFileId(desktop) &&
+    !isBannerDuplicate(desktop, banner, bannerMobile)
+  ) {
+    return desktop;
+  }
+  if (
+    mobile &&
+    !isBareDriveFileId(mobile) &&
+    !isBannerDuplicate(mobile, banner, bannerMobile)
+  ) {
+    return mobile;
+  }
 
   if (circle && !isBannerDuplicate(circle, banner, bannerMobile)) {
     return circle;
@@ -168,11 +190,17 @@ export function resolveAdminSquareLogoUploadPath(
   offer: AdminOfferLogoFields | null | undefined,
 ): string {
   if (!offer) return "";
-  return (
-    trimRef(offer.logo_desktop) ||
-    trimRef(offer.logo_mobile) ||
-    resolveAdminOfferLogoPath(offer)
-  );
+  const banner = trimRef(offer.banner);
+  const bannerMobile = trimRef(offer.banner_mobile);
+  for (const value of [
+    trimRef(offer.logo_desktop),
+    trimRef(offer.logo_mobile),
+  ]) {
+    if (value && !isBannerDuplicate(value, banner, bannerMobile)) {
+      return value;
+    }
+  }
+  return resolveAdminOfferLogoPath(offer);
 }
 
 /**

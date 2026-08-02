@@ -1305,18 +1305,6 @@ export const webPrivacyNoticePage = {
   firstSectionTitle: "1. Introduction",
 } as const;
 
-// Terms of Use + Terms of Service render the same canonical Terms document
-// used by the provided landing-page URLs. Two routes preserve the public
-// naming contract while keeping one legal source of truth.
-export const webTermOfUsePage = {
-  title: "Terms of Use",
-  articleLabel: "Terms of Use",
-  legalArticleMaxWidth: 800,
-  effectiveDate: "Effective Date: 2 August 2026",
-  version: "Version: 2.2",
-  firstSectionTitle: "1. About These Terms",
-} as const;
-
 export const webTermsOfServicePage = {
   title: "Terms of Service",
   articleLabel: "Terms of Service",
@@ -3342,7 +3330,6 @@ export const profileHubSections = [
 
 export const profileHubSubNavItems = [
   { label: "Personal Information", href: "/profile/info" },
-  { label: "MyCashBack Setup", href: "/profile/mycashback" },
   { label: "My Rating Score", href: "/credit-score" },
   { label: "Withdraw Methods", href: "/method" },
   { label: "Account Setting", href: "/language" },
@@ -3388,11 +3375,15 @@ export const profileHubMenuItems = [
     activePrefix: "/privacy-center",
   },
   {
+    label: "Legal documents",
+    href: "/legal",
+    activePrefix: "/legal",
+  },
+  {
     label: "Privacy Notice",
     href: "/privacy-notice",
     activePrefix: "/privacy-notice",
   },
-  { label: "Terms of Use", href: "/term-of-use", activePrefix: "/term-of-use" },
   {
     label: "Terms of Service",
     href: "/terms-of-service",

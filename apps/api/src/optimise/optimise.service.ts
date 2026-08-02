@@ -4,6 +4,10 @@ import { createHash } from 'node:crypto';
 import axios from 'axios';
 import { Model, Types } from 'mongoose';
 import { Offer } from 'src/offer/schemas/offer.schema';
+import {
+  buildManagedAffiliateSyncUpdate,
+  unavailableAffiliateSyncPatch,
+} from 'src/affiliate/affiliate-commercial-sync';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import {
   appendOptimiseUid,
@@ -140,23 +144,22 @@ export class OptimiseService {
     const campaigns = await this.fetchAllCampaigns();
     const ids: number[] = [];
     for (const campaign of campaigns) {
-      const { status, ...mapped } = mapOptimiseCampaignToOffer(campaign);
+      const mapped = mapOptimiseCampaignToOffer(campaign);
       const offerId = mapped.offer_id as number;
       if (!Number.isFinite(offerId) || offerId === 0) continue;
+      const update = buildManagedAffiliateSyncUpdate('optimise', mapped);
+      if (!update) continue;
       ids.push(offerId);
       await this.offerModel.updateOne(
         { source: 'optimise', offer_id: offerId },
-        {
-          $set: { ...mapped, source: 'optimise', type: 'new', disabled: false },
-          $setOnInsert: { status },
-        },
+        update,
         { upsert: true },
       );
     }
     if (ids.length > 0) {
       await this.offerModel.updateMany(
         { source: 'optimise', offer_id: { $nin: ids } },
-        { $set: { type: 'old', disabled: true } },
+        { $set: unavailableAffiliateSyncPatch() },
       );
     }
     return { upserted: ids.length };

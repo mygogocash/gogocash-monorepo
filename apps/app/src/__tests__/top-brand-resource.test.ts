@@ -167,6 +167,17 @@ describe("mapBackendTopBrands", () => {
     expect(mapBackendTopBrands(payload).map((brand) => brand.brand)).toEqual(["Alpha"]);
   });
 
+  it("given a backend card without a canonical brand name > then drops it before render", () => {
+    const payload = {
+      data: [
+        { _id: "valid", offer_id: 1, brand: "Alpha", cashback: "12.5%" },
+        { _id: "invalid", offer_id: 2, cashback: "9%", logo: "" },
+      ],
+    } as unknown as TopBrandsPayload;
+
+    expect(mapBackendTopBrands(payload).map((brand) => brand.brand)).toEqual(["Alpha"]);
+  });
+
   it("given two offers sharing a brand name > then assigns distinct stable ids (no duplicate React keys)", () => {
     const payload: TopBrandsPayload = {
       data: [

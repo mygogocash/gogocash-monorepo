@@ -32,6 +32,8 @@ import {
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { ApiKeyGuard } from 'src/common/api-key.guard';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { extractAnalyticsContext } from 'src/analytics/analytics-context';
@@ -131,6 +133,7 @@ export const XTRA_CLICK_RATE_LIMIT = {
 
 @ApiTags('Involve')
 @Controller('involve')
+@TermsAccess('current_required')
 export class InvolveController {
   constructor(
     private readonly involveService: InvolveService,
@@ -182,7 +185,7 @@ export class InvolveController {
 
   // Authentication must run first so unauthenticated traffic never consumes
   // mint-handler capacity or reaches the external affiliate provider.
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
   @RateLimit(CREATE_AFFILIATE_RATE_LIMIT)
   @ApiBody({ type: CreateAffiliateDto })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
@@ -225,7 +228,7 @@ export class InvolveController {
    * member's click budget. The owner is `req.user.sub` from the verified token —
    * never the body.
    */
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
   @RateLimit(XTRA_CLICK_RATE_LIMIT)
   @ApiBody({ type: RegisterXtraClickDto })
   @ApiSecurity('access-token')
@@ -255,7 +258,7 @@ export class InvolveController {
    * The service decorates the stored link with the authenticated member plus a
    * durable activation receipt used by postback attribution.
    */
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
   @RateLimit(XTRA_CLICK_RATE_LIMIT)
   @ApiBody({ type: ActivateManualOfferDto })
   @ApiSecurity('access-token')
@@ -289,7 +292,7 @@ export class InvolveController {
     return this.involveService.createAffiliateAi(createInvolveDto, email);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiBody({ type: RequestGetConversion })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
@@ -305,7 +308,7 @@ export class InvolveController {
     return this.involveService.getConversion(offer_id, body, id);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiBody({ type: RequestGetConversion })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication

@@ -285,9 +285,19 @@ export function resolveHomeLandingRails<TSection extends HomePromoSection>(
   const fallbackById = new Map(
     fallbackSections.map((section) => [section.id, section]),
   );
+  const enabledRailIds = new Set(
+    isLandingRailsResponse(landingRailsData)
+      ? (landingRailsData.data ?? [])
+          .map((rail) => String(rail?.railId ?? "").trim())
+          .filter(Boolean)
+      : [],
+  );
 
   return curatedSections.map((section) => {
-    if (!CATEGORY_SOURCED_HOME_RAIL_IDS.has(section.id)) {
+    if (
+      !CATEGORY_SOURCED_HOME_RAIL_IDS.has(section.id) ||
+      !enabledRailIds.has(section.id)
+    ) {
       return section;
     }
 
