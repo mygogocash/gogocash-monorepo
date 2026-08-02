@@ -67,6 +67,7 @@ import {
   buildDashboardSummaryExtended,
 } from "@/lib/dashboardInsightsBuilder";
 import { tryMockAdminFeaturesRequest } from "@/lib/mockAdminFeatures";
+import { tryMockLegalDocumentsRequest } from "@/lib/mockLegalDocuments";
 import { deriveQuestStatus } from "@/lib/questStatus";
 import {
   APP_OPEN_POPUP_DURATIONS,
@@ -4309,6 +4310,17 @@ function requiredWritePermission(
     return "partner:manage";
   }
 
+  if (p0 === "admin" && p1 === "legal-documents") {
+    if (
+      path.includes("publish") ||
+      path.includes("cancel") ||
+      path.includes("archive")
+    ) {
+      return "legal:publish";
+    }
+    return "legal:manage";
+  }
+
   // Fail closed for any other admin mutation; let unknown non-admin writes 404.
   if (p0 === "admin") return "adminUsers:manage";
   return null;
@@ -4344,6 +4356,9 @@ export async function handleMockApiRequest(
 
   const adminFeatureHit = tryMockAdminFeaturesRequest(input);
   if (adminFeatureHit) return adminFeatureHit;
+
+  const legalHit = tryMockLegalDocumentsRequest(input);
+  if (legalHit) return legalHit;
 
   const rolesHit = tryRolesRequest(input);
   if (rolesHit) return rolesHit;

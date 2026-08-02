@@ -9,6 +9,7 @@ import { InvolveController } from './involve.controller';
 import { InvolveService } from './involve.service';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { InvolvePostbackTokenGuard } from './involve-postback-token.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
 describe('GET /involve/postback (integration)', () => {
   let app: INestApplication;
@@ -46,6 +47,8 @@ describe('GET /involve/postback (integration)', () => {
       .overrideGuard(FirebaseAuthGuard)
       .useValue(allow)
       .overrideGuard(ApiKeyGuard)
+      .useValue(allow)
+      .overrideGuard(TermsAcceptanceGuard)
       .useValue(allow)
       .compile();
 

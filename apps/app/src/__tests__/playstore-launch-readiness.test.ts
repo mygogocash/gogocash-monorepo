@@ -141,9 +141,6 @@ describe("Play Store launch readiness", () => {
   // GoLink and Involve Xtra Shops that production deliberately hides, so
   // testers rehearsed against a build that was not the release.
   //
-  // beta failed the opposite way — `myCashbackSurfaces.ts` requires the literal
-  // "true", so an absent MYCASHBACK_CLAIM_ENABLED left the claim wiring dark.
-  // Between the two, beta diverged from production in BOTH directions.
   // #1290 item 1 supersedes the #1289 version of this guard, which enumerated
   // the five flags known to have diverged. A fixed list only re-catches the
   // bugs already found: add a brand-new EXPO_PUBLIC_ENABLE_FOO to one store
@@ -173,7 +170,7 @@ describe("Play Store launch readiness", () => {
 
     // Guards the guard: if the pattern ever matches nothing (a rename, a typo),
     // every assertion below would vacuously pass.
-    expect(discovered.length).toBeGreaterThanOrEqual(5);
+    expect(discovered.length).toBeGreaterThanOrEqual(4);
 
     const missing = STORE_PROFILES.flatMap((profile) =>
       discovered

@@ -23,44 +23,44 @@ const PROFILE_LINKED_MYCASHBACK = [{ id: "mc-5678", masked: "***5678" }] as cons
  * is live (#957). Unlink stays a placeholder toast until a real unlink API ships.
  */
 export function ProfileMyCashbackLinkSection() {
-  const accountDataSource = getMobileEnv().accountDataSource;
-  if (!isMyCashbackLinkFlowAvailable(accountDataSource)) {
-    return null;
-  }
-
-  return <ActiveProfileMyCashbackLinkSection />;
-}
-
-function ActiveProfileMyCashbackLinkSection() {
   const styles = useThemedStyles(createMyCashbackLinkSectionStyles);
   const tc = useCopy();
   const toast = useToast();
   const accountDataSource = getMobileEnv().accountDataSource;
+  const linkFlowAvailable = isMyCashbackLinkFlowAvailable(accountDataSource);
   const liveLinkedAccounts = useLinkedMyCashbackAccountRows();
   const linkedAccounts = resolveLinkedMyCashbackAccounts(
     accountDataSource,
     PROFILE_LINKED_MYCASHBACK,
     liveLinkedAccounts,
   );
-
-  const linkCtaLabel = tc("Link your account here !!");
   return (
     <View style={styles.linkSectionCard}>
       <View style={styles.myCashbackHeaderRow}>
         <Text style={styles.myCashbackQuestion}>
-          {tc("Have you ever had an account(s) with MyCashBack?")}
+          {tc(
+            linkFlowAvailable
+              ? "Have you ever had an account(s) with MyCashBack?"
+              : "MyCashBack",
+          )}
         </Text>
-        <Link asChild href="/link-mycashback">
-          <Pressable accessibilityRole="link" style={styles.linkInline}>
-            <Text style={styles.myCashbackLinkCta}>{linkCtaLabel}</Text>
-          </Pressable>
-        </Link>
+        {linkFlowAvailable ? (
+          <Link asChild href="/link-mycashback">
+            <Pressable accessibilityRole="link" style={styles.linkInline}>
+              <Text style={styles.myCashbackLinkCta}>
+                {tc("Link your account here !!")}
+              </Text>
+            </Pressable>
+          </Link>
+        ) : null}
       </View>
-      <Text style={styles.myCashbackDescription}>
-        {tc(
-          "For users with multiple MyCashBack accounts, you may link all of them to your GoGoCash profile here to manage your balances and activities from one centralized location.",
-        )}
-      </Text>
+      {linkFlowAvailable ? (
+        <Text style={styles.myCashbackDescription}>
+          {tc(
+            "For users with multiple MyCashBack accounts, you may link all of them to your GoGoCash profile here to manage your balances and activities from one centralized location.",
+          )}
+        </Text>
+      ) : null}
       {linkedAccounts.map((account) => (
         <View key={account.id} style={styles.linkedAccountRow}>
           <View style={styles.linkedAccountInfo}>

@@ -219,6 +219,13 @@ export class User {
   @Prop({ type: String, required: false })
   terms_version_accepted?: string;
 
+  /** Exact immutable Terms bytes accepted; absent on grandfathered 2.2 rows. */
+  @Prop({ type: String, required: false, match: /^[a-f0-9]{64}$/ })
+  terms_content_sha256_accepted?: string;
+
+  @Prop({ type: Date, required: false })
+  terms_accepted_at?: Date;
+
   // ── Account deletion (Google Play policy, 2026-07-11) ──
   // 30-day soft delete: request schedules an anonymizing purge, cancellable
   // during the grace window. Financial records survive anonymization — that

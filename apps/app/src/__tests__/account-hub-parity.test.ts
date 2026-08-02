@@ -272,13 +272,13 @@ describe("Account hub route parity", () => {
     expect(profileFile).toContain("profileMenuIcons");
     expect(profileFile).toContain("ChevronUpIcon");
     expect(profileFile).toContain("profileHubSubNavItems");
-    expect(profileFile).toContain("profileHubMenuItems");
+    expect(profileFile).toContain("useLegalProfileMenuItems");
     expect(profileFile).toContain('.filter((item) => item.label !== "Profile")');
     expect(profileFile).toContain(".map((item) =>");
     expect(profileFile).toContain("Log Out");
     expect(profileFile).not.toContain("icon: string");
     expect(profileFile).not.toContain('return "G"');
-    expect(profileFile).not.toContain("profileHubMenuItems.slice(0, 10)");
+    expect(profileFile).not.toContain("profileMenuItems.slice(0, 10)");
   });
 
   it("profile invite row > given web hover > then row hover is container-level without nested hoverLift", () => {
@@ -695,15 +695,15 @@ describe("Account hub route parity", () => {
 
     expect(routeFile).toContain("CustomerPrivacyNoticeScreen");
     expect(designFile).toContain("webPrivacyNoticePage");
-    expect(designFile).toContain("Effective Date: 1 August 2026");
-    expect(designFile).toContain("Last Updated: 1 August 2026");
+    expect(designFile).toContain("Effective Date: 2 August 2026");
+    expect(designFile).toContain("Last Updated: 2 August 2026");
     expect(designFile).toContain("GOGO HOLDING Thailand Limited Partnership");
     expect(designFile).toContain("This Privacy Notice");
     expect(designFile).toContain("1. Introduction");
     expect(privacyFile).toContain("PrivacyNoticeArticle");
     expect(privacyFile).toContain("LegalMarkdownBlockView");
     expect(privacyFile).toContain("parseLegalMarkdown");
-    expect(privacyFile).toContain("privacyNoticeMarkdown");
+    expect(privacyFile).toContain("currentPrivacyNoticeMarkdown");
     expect(privacyFile).toContain("legalArticleMaxWidth");
     expect(privacyFile).toContain("CustomerDesktopHeader");
     expect(privacyFile).toContain("CustomerMobileBottomNav");

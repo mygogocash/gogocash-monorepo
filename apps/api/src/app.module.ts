@@ -28,6 +28,7 @@ import { QuestTaskEngineModule } from './quest-task-engine/quest-task-engine.mod
 import { NotificationModule } from './notification/notification.module';
 import { AppOpenPopupModule } from './app-open-popup/app-open-popup.module';
 import { PartnerModule } from './partner/partner.module';
+import { LegalDocumentModule } from './legal-documents/legal-document.module';
 
 @Module({
   imports: [
@@ -69,6 +70,7 @@ import { PartnerModule } from './partner/partner.module';
     InvolveXtraModule,
     TasksModule,
     PartnerModule,
+    LegalDocumentModule,
   ],
   controllers: [AppController],
   providers: [AppService],

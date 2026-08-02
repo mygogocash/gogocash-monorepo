@@ -8,7 +8,6 @@ import {
   isMyCashbackLinkFlowAvailable,
   resolveDefaultPostLoginPath,
   resolveLinkedMyCashbackAccounts,
-  resolveMyCashbackClaimClientEnabled,
   resolveWalletSummaryAccessibilityLabel,
   shouldRenderMyCashbackFixtureSummary,
   shouldShowMyCashbackSetupNudge,
@@ -74,55 +73,41 @@ describe("shouldRenderMyCashbackFixtureSummary (#810)", () => {
 });
 
 describe("isMyCashbackLinkFlowAvailable (#810 / #957)", () => {
-  // Claim stays dark unless EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=true — a live
-  // build must not run the mock OTP path or present a fillable dead-end form.
-  it("given a live backend build with claim dark > then the wizard is unavailable", () => {
-    expect(isMyCashbackLinkFlowAvailable("backend", false)).toBe(false);
+  it("given a live backend build > then the wizard is unavailable", () => {
+    expect(isMyCashbackLinkFlowAvailable("backend")).toBe(false);
   });
 
-  it("given a live backend build with the environment flag enabled > then the product kill switch still blocks linking", () => {
-    expect(isMyCashbackLinkFlowAvailable("backend", true)).toBe(false);
+  it("given a live backend build with a stale enabled flag > then the wizard stays unavailable", () => {
+    vi.stubEnv("EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED", "true");
+    expect(isMyCashbackLinkFlowAvailable("backend")).toBe(false);
   });
 
-  it("given the design-fixtures build > then the product kill switch also blocks the demo flow", () => {
-    expect(isMyCashbackLinkFlowAvailable("fixtures", false)).toBe(false);
+  it("given the design-fixtures build > then the demo flow still runs", () => {
+    expect(isMyCashbackLinkFlowAvailable("fixtures")).toBe(true);
   });
 
   it("given any non-fixtures mode with claim dark > then the wizard is unavailable", () => {
-    expect(isMyCashbackLinkFlowAvailable("disabled", true)).toBe(false);
-  });
-});
-
-describe("resolveMyCashbackClaimClientEnabled (#957)", () => {
-  it("given true > then the source-owned product kill switch still wins", () => {
-    expect(resolveMyCashbackClaimClientEnabled("true")).toBe(false);
-    expect(resolveMyCashbackClaimClientEnabled("TRUE")).toBe(false);
-  });
-
-  it("given unset or other values > then fail-closed", () => {
-    expect(resolveMyCashbackClaimClientEnabled(undefined)).toBe(false);
-    expect(resolveMyCashbackClaimClientEnabled("1")).toBe(false);
-    expect(resolveMyCashbackClaimClientEnabled("false")).toBe(false);
+    expect(isMyCashbackLinkFlowAvailable("disabled")).toBe(false);
   });
 });
 
 describe("resolveDefaultPostLoginPath (#957)", () => {
   it("given a returning user > then lands on home (intro modal + browse)", () => {
-    expect(resolveDefaultPostLoginPath("backend", false, false)).toBe("/");
-    expect(resolveDefaultPostLoginPath("backend", true, false)).toBe("/");
-    expect(resolveDefaultPostLoginPath("fixtures", false, false)).toBe("/");
+    expect(resolveDefaultPostLoginPath("backend", false)).toBe("/");
+    expect(resolveDefaultPostLoginPath("fixtures", false)).toBe("/");
   });
 
   it("given a new user and claim dark on backend > then payment setup", () => {
-    expect(resolveDefaultPostLoginPath("backend", false, true)).toBe("/method/create");
+    expect(resolveDefaultPostLoginPath("backend", true)).toBe("/method/create");
   });
 
-  it("given a new user and claim enabled in the environment > then skips disabled MCB linking", () => {
-    expect(resolveDefaultPostLoginPath("backend", true, true)).toBe("/method/create");
+  it("given a new user and a stale enabled flag on backend > then payment setup", () => {
+    vi.stubEnv("EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED", "true");
+    expect(resolveDefaultPostLoginPath("backend", true)).toBe("/method/create");
   });
 
-  it("given a new user on fixtures > then skips disabled MCB linking", () => {
-    expect(resolveDefaultPostLoginPath("fixtures", false, true)).toBe("/method/create");
+  it("given a new user on fixtures > then keeps the link intro funnel", () => {
+    expect(resolveDefaultPostLoginPath("fixtures", true)).toBe("/link-mycashback");
   });
 });
 
@@ -181,42 +166,39 @@ describe("resolveWalletSummaryAccessibilityLabel (#810)", () => {
   });
 });
 
-// Railway only injects service variables as Docker build-args when the
-// Dockerfile declares a matching ARG. Missing ARG → Metro inlines undefined →
-// claim stays dark even when EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=true on the
-// Railway service (exactly how the first #957 production web deploy shipped).
-describe("MyCashback claim flag wiring (#957)", () => {
-  it("the web Dockerfile declares the build arg (default false / fail-closed)", () => {
-    const dockerfile = readMobileFile("Dockerfile.web.railway");
-    expect(dockerfile).toMatch(
-      /^ARG EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=false$/m,
-    );
-    expect(dockerfile).toContain(
-      "EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=$EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED",
-    );
+describe("MyCashback permanent live cutoff", () => {
+  it("removes the obsolete public claim flag from customer build configuration", () => {
+    for (const relativePath of [
+      ".env.example",
+      "Dockerfile.web.railway",
+      "Dockerfile.web.depot",
+      "eas.json",
+    ]) {
+      expect(readMobileFile(relativePath), relativePath).not.toContain(
+        "EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED",
+      );
+    }
   });
 
-  it('eas.json production profile pins the claim flag to "false"', () => {
+  it("removes the obsolete public claim flag from repository deployment wiring", () => {
+    const repoRoot = path.resolve(mobileRoot, "../..");
+    for (const relativePath of [
+      "docker-bake.hcl",
+      "scripts/railway-apply-secrets.sh",
+    ]) {
+      expect(
+        fs.readFileSync(path.join(repoRoot, relativePath), "utf8"),
+        relativePath,
+      ).not.toContain("EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED");
+    }
+  });
+
+  it("keeps EAS configuration valid after removing the flag", () => {
     const eas = JSON.parse(readMobileFile("eas.json")) as {
       build: Record<string, { env?: Record<string, string> }>;
     };
-    expect(eas.build.production.env?.EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED).toBe(
-      "false",
-    );
-  });
-
-  // Keep every shipped binary explicitly dark as defense in depth with the
-  // source-owned product switch.
-  it('eas.json preview and closedtest profiles pin the claim flag to "false"', () => {
-    const eas = JSON.parse(readMobileFile("eas.json")) as {
-      build: Record<string, { env?: Record<string, string> }>;
-    };
-    expect(eas.build.preview.env?.EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED).toBe(
-      "false",
-    );
-    expect(eas.build.closedtest.env?.EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED).toBe(
-      "false",
-    );
+    expect(eas.build.production.env?.EXPO_PUBLIC_ACCOUNT_DATA_SOURCE).toBe("backend");
+    expect(eas.build.preview.env?.EXPO_PUBLIC_ACCOUNT_DATA_SOURCE).toBe("backend");
   });
 });
 

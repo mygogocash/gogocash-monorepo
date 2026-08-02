@@ -347,6 +347,7 @@ describe("customer web CSP", () => {
     it("leaves redirect, 404, and proxy-only locations without a frame policy", () => {
       for (const selector of [
         "= /privacy-policy",
+        "= /term-of-use",
         "~* \\.map$",
         "^~ /ingest/",
       ]) {

@@ -24,8 +24,10 @@ import { CrossmintAuthGuard } from '../auth/jwt-auth.guard';
 import { OptionalFirebaseAuthGuard } from '../auth/optional-firebase-auth.guard';
 import { RateLimitGuard } from '../auth/rate-limit.guard';
 import { InvolvePostbackTokenGuard } from '../involve/involve-postback-token.guard';
+import { TermsAcceptanceGuard } from '../legal-documents/terms-acceptance.guard';
 import { OptimisePostbackTokenGuard } from '../optimise/optimise-postback-token.guard';
 import { PartnerCredentialGuard } from '../partner/partner-credential.guard';
+import { MyCashbackLinkingClosedGuard } from '../user/mycashback-linking-closed.guard';
 import { CategoryIntegrityReadinessGuard } from '../policy/category-integrity-readiness.guard';
 import { PolicyQaFailureInjectionGuard } from '../policy/policy-qa-failure-injection.guard';
 import { PolicyTransactionCapabilityGuard } from '../policy/policy-transaction-capability.guard';
@@ -92,6 +94,7 @@ const GUARD_NAMES = new Map<GuardConstructor, string>([
   [CrossmintAuthGuard, 'CrossmintAuthGuard'],
   [FirebaseAuthGuard, 'FirebaseAuthGuard'],
   [InvolvePostbackTokenGuard, 'InvolvePostbackTokenGuard'],
+  [MyCashbackLinkingClosedGuard, 'MyCashbackLinkingClosedGuard'],
   [OptimisePostbackTokenGuard, 'OptimisePostbackTokenGuard'],
   [OptionalFirebaseAuthGuard, 'OptionalFirebaseAuthGuard'],
   [PartnerCredentialGuard, 'PartnerCredentialGuard'],
@@ -99,6 +102,7 @@ const GUARD_NAMES = new Map<GuardConstructor, string>([
   [PolicyTransactionCapabilityGuard, 'PolicyTransactionCapabilityGuard'],
   [RateLimitGuard, 'RateLimitGuard'],
   [RolesGuard, 'RolesGuard'],
+  [TermsAcceptanceGuard, 'TermsAcceptanceGuard'],
 ]);
 
 const MEMBER_AUTH_GUARDS = new Set<GuardConstructor>([
@@ -118,10 +122,12 @@ const OPTIONAL_AUTH_GUARDS = new Set<GuardConstructor>([
 ]);
 const SUPPLEMENTAL_GUARDS = new Set<GuardConstructor>([
   CategoryIntegrityReadinessGuard,
+  MyCashbackLinkingClosedGuard,
   PolicyQaFailureInjectionGuard,
   PolicyTransactionCapabilityGuard,
   RateLimitGuard,
   RolesGuard,
+  TermsAcceptanceGuard,
 ]);
 
 export type ApiRouteClassification =

@@ -12,6 +12,7 @@ import { RateLimitGuard } from './rate-limit.guard';
 import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
 // Mocked collaborators — the controller is exercised over real HTTP (supertest)
 // so the route-level ValidationPipe wiring is what's under test, not the pipe in
@@ -67,6 +68,8 @@ describe('AuthController', () => {
       .overrideGuard(FirebaseAuthGuard)
       .useValue(allow)
       .overrideGuard(AuthAdminGuard)
+      .useValue(allow)
+      .overrideGuard(TermsAcceptanceGuard)
       .useValue(allow)
       .compile();
 
@@ -402,6 +405,8 @@ describe('AuthController', () => {
         .useValue(allow)
         .overrideGuard(AuthAdminGuard)
         .useValue(allow)
+        .overrideGuard(TermsAcceptanceGuard)
+        .useValue(allow)
         .compile();
 
       miniApp = moduleRef.createNestApplication();
@@ -435,6 +440,10 @@ describe('AuthController', () => {
       expect(authService.signInTelegramMiniApp).toHaveBeenCalledWith(
         initData,
         undefined,
+        {
+          terms_content_sha256: undefined,
+          terms_version: undefined,
+        },
       );
       expect(res.body).toMatchObject({
         message: 'Login successful!',
@@ -485,6 +494,8 @@ describe('AuthController', () => {
         .overrideGuard(FirebaseAuthGuard)
         .useValue(allow)
         .overrideGuard(AuthAdminGuard)
+        .useValue(allow)
+        .overrideGuard(TermsAcceptanceGuard)
         .useValue(allow)
         .compile();
 

@@ -43,12 +43,13 @@ describe("Profile link sections — same coming-soon flow as the Next.js web app
     expect(panel).toContain("await link(provider)");
   });
 
-  it("link flow > keeps the dormant route fenced behind availability checks", () => {
+  it("link flow > fences the dormant CTA while preserving legacy linked rows", () => {
     expect(myCashbackSection).toContain('href="/link-mycashback"');
     expect(myCashbackSection).toContain(
-      "if (!isMyCashbackLinkFlowAvailable(accountDataSource))",
+      "const linkFlowAvailable = isMyCashbackLinkFlowAvailable(accountDataSource)",
     );
-    expect(myCashbackSection).toContain("<ActiveProfileMyCashbackLinkSection />");
+    expect(myCashbackSection).toContain("{linkFlowAvailable ? (");
+    expect(myCashbackSection).toContain("linkedAccounts.map");
     expect(panel).toContain("isMyCashbackLinkFlowAvailable(accountDataSource)");
   });
 

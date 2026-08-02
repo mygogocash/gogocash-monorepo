@@ -41,6 +41,11 @@ import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
+import { useRuntimeLegalDocument } from "@mobile/legal/useRuntimeLegalDocument";
+import {
+  getRegistrationTermsEvidence,
+  type RegistrationTermsEvidence,
+} from "@mobile/legal/registrationTermsEvidence";
 
 type LineCallbackState =
   | "account-disabled"
@@ -121,6 +126,8 @@ export function CustomerLineAuthCallbackScreen() {
   }>();
   const { replace } = useRouter();
   const tc = useCopy();
+  const termsDocument = useRuntimeLegalDocument("terms-of-service").document;
+  const registrationTermsEvidence = getRegistrationTermsEvidence(termsDocument);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<LineCallbackState>("pending");
   const completionRef = useRef<Promise<void> | null>(null);
@@ -146,7 +153,7 @@ export function CustomerLineAuthCallbackScreen() {
       completionRef.current ??
       (isLinkIntent
         ? completeLineLink(getMobileEnv().apiUrl)
-        : completeLineCallback(getMobileEnv().apiUrl));
+        : completeLineCallback(getMobileEnv().apiUrl, registrationTermsEvidence));
     completionRef.current = completion;
 
     void completion.then(
@@ -241,13 +248,16 @@ export function CustomerLineAuthCallbackScreen() {
   );
 }
 
-async function completeLineCallback(apiUrl: string): Promise<void> {
+async function completeLineCallback(
+  apiUrl: string,
+  termsEvidence?: RegistrationTermsEvidence,
+): Promise<void> {
   const intentGeneration = captureMobileAuthIntent();
   const { accessToken, profile } = await resumeLineLogin();
   const ageAttested = peekPendingAgeAttestation();
   const session = await exchangeLineAuth({
     accessToken,
-    ...(ageAttested ? { ageAttested: true } : {}),
+    ...(ageAttested ? { ageAttested: true, termsEvidence } : {}),
     apiUrl,
     profile,
   });

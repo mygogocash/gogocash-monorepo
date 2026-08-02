@@ -64,6 +64,10 @@ import {
   QuestSourceConfigFence,
   QuestSourceConfigFenceSchema,
 } from './schemas/quest-source-config-fence.schema';
+import {
+  TermsAcceptance,
+  TermsAcceptanceSchema,
+} from 'src/legal-documents/schemas/terms-acceptance.schema';
 
 @Module({
   imports: [
@@ -75,6 +79,7 @@ import {
     JwtModule.register({ secret: process.env.JWT_SECRET }),
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
+      { name: TermsAcceptance.name, schema: TermsAcceptanceSchema },
       { name: Membership.name, schema: MembershipSchema },
       { name: Point.name, schema: PointSchema },
       { name: Quest.name, schema: QuestSchema },

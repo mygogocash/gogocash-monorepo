@@ -30,6 +30,9 @@ import { Request, Response } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
+import { MyCashbackLinkingClosedGuard } from './mycashback-linking-closed.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 @Controller('user')
 export class UserController {
   constructor(
@@ -37,7 +40,8 @@ export class UserController {
     private readonly myCashbackClaimService: MyCashbackClaimService,
   ) {}
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('current_required')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Put('update-country')
@@ -52,7 +56,8 @@ export class UserController {
 
   // ── Account deletion (Google Play policy) ──
   // POST (not DELETE) for both verbs: the mobile client exposes get/post/patch.
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('account-deletion')
@@ -61,7 +66,8 @@ export class UserController {
     return this.userService.requestAccountDeletion(user?.sub);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('account-deletion/cancel')
@@ -70,7 +76,8 @@ export class UserController {
     return this.userService.cancelAccountDeletion(user?.sub);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('profile')
@@ -80,7 +87,8 @@ export class UserController {
     return this.userService.findOne({ _id: new Types.ObjectId(id) });
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('current_required')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Put('profile')
@@ -99,7 +107,8 @@ export class UserController {
     return this.userService.updateProfile(userData._id, updateUserDto);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('current_required')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('profile/avatar')
@@ -126,7 +135,8 @@ export class UserController {
     return { avatar_url: updated?.avatar_url ?? '' };
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Get('profile/avatar/stream')
@@ -161,7 +171,8 @@ export class UserController {
     return this.userService.findAll(page, limit, search);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('current_required')
   @Patch(':id')
   update(
     @Param('id') _id: string,
@@ -177,7 +188,8 @@ export class UserController {
     return this.userService.updateProfile(selfId, updateUserDto);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('balance/me/mycashback')
@@ -200,9 +212,14 @@ export class UserController {
   // #810 — claim a MyCashback account by PROVING possession of the contact
   // stored on it. Never infers a link from the caller's own profile fields:
   // that inference is what let a recycled Thai mobile hand one customer
-  // another's balance. Product-disabled in source; an environment value cannot
-  // reactivate these endpoints.
-  @UseGuards(FirebaseAuthGuard)
+  // another's balance. Routes remain for old-client compatibility, but the
+  // service permanently rejects new links from 2 August 2026 before side effects.
+  @UseGuards(
+    FirebaseAuthGuard,
+    TermsAcceptanceGuard,
+    MyCashbackLinkingClosedGuard,
+  )
+  @TermsAccess('essential')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('mycashback/claim/email/request')
@@ -214,7 +231,12 @@ export class UserController {
     return this.myCashbackClaimService.requestEmailClaim(user?.sub, dto.email);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(
+    FirebaseAuthGuard,
+    TermsAcceptanceGuard,
+    MyCashbackLinkingClosedGuard,
+  )
+  @TermsAccess('essential')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('mycashback/claim/email/verify')
@@ -232,7 +254,12 @@ export class UserController {
 
   // Phone claims need no SMS vendor: Firebase already sends the login SMS, so
   // the client verifies there and we check the resulting token's claim.
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(
+    FirebaseAuthGuard,
+    TermsAcceptanceGuard,
+    MyCashbackLinkingClosedGuard,
+  )
+  @TermsAccess('essential')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('mycashback/claim/phone')

@@ -9,6 +9,7 @@ import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { ApiKeyGuard } from 'src/common/api-key.guard';
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from 'src/common/validation-pipe.options';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { ConversionIngestService } from './conversion-ingest.service';
 import { InvolvePostbackTokenGuard } from './involve-postback-token.guard';
 import { InvolveController } from './involve.controller';
@@ -52,6 +53,8 @@ describe('POST /involve/create-affiliate abuse boundaries', () => {
       .overrideGuard(ApiKeyGuard)
       .useValue(allow)
       .overrideGuard(InvolvePostbackTokenGuard)
+      .useValue(allow)
+      .overrideGuard(TermsAcceptanceGuard)
       .useValue(allow)
       .compile();
 

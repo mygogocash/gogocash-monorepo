@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { GototrackAgentController } from './gototrack-agent.controller';
 import { ACTIVATE_RATE_LIMIT, DETECT_RATE_LIMIT } from './gototrack-rate-limit';
@@ -34,7 +35,11 @@ describe('GototrackAgentController > merchants/search route guards', () => {
       GUARDS_METADATA,
       GototrackAgentController.prototype.searchMerchants,
     );
-    expect(guards).toEqual([FirebaseAuthGuard, RateLimitGuard]);
+    expect(guards).toEqual([
+      FirebaseAuthGuard,
+      TermsAcceptanceGuard,
+      RateLimitGuard,
+    ]);
   });
 
   it('given the agent merchants search handler > keeps its own read budget', () => {
@@ -68,7 +73,11 @@ describe('GototrackAgentController > match-merchant route guards', () => {
       GUARDS_METADATA,
       GototrackAgentController.prototype.matchMerchant,
     );
-    expect(guards).toEqual([FirebaseAuthGuard, RateLimitGuard]);
+    expect(guards).toEqual([
+      FirebaseAuthGuard,
+      TermsAcceptanceGuard,
+      RateLimitGuard,
+    ]);
   });
 });
 
@@ -86,6 +95,10 @@ describe('GototrackAgentController > activate-cashback route guards', () => {
       GUARDS_METADATA,
       GototrackAgentController.prototype.activateCashback,
     );
-    expect(guards).toEqual([FirebaseAuthGuard, RateLimitGuard]);
+    expect(guards).toEqual([
+      FirebaseAuthGuard,
+      TermsAcceptanceGuard,
+      RateLimitGuard,
+    ]);
   });
 });

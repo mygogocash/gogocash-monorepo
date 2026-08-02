@@ -108,6 +108,9 @@ function makeService(
     config?: Record<string, string>;
     accountRegistration?: { registerVerified: jest.Mock };
     userIdentityService?: Partial<Record<string, jest.Mock>>;
+    legalDocumentService?: {
+      registrationTermsAcceptance: jest.Mock;
+    };
   } = {},
 ) {
   const userService = {
@@ -206,6 +209,13 @@ function makeService(
     dualWriteFromUserColumns: jest.fn().mockResolvedValue(undefined),
     ...overrides.userIdentityService,
   };
+  const legalDocumentService = overrides.legalDocumentService ?? {
+    registrationTermsAcceptance: jest.fn().mockResolvedValue({
+      terms_version_accepted: '2.2',
+      terms_content_sha256_accepted: 'a'.repeat(64),
+      terms_accepted_at: new Date('2026-08-02T00:00:00.000Z'),
+    }),
+  };
 
   const service = new AuthService(
     config as any,
@@ -216,6 +226,7 @@ function makeService(
     telegramAuthReplayModel as any,
     mobileAuthHandoffModel as any,
     accountRegistration as any,
+    legalDocumentService as any,
     userIdentityService as any,
   );
 
@@ -420,7 +431,7 @@ describe('AuthService', () => {
           mobile: '+66812345678',
           verified_phone_e164: '+66812345678',
           age_attested_at: expect.any(Date),
-          terms_version_accepted: '2.1',
+          terms_version_accepted: '2.2',
         }),
       );
     });
@@ -558,7 +569,7 @@ describe('AuthService', () => {
           user: expect.objectContaining({
             id_firebase: 'fb-central',
             age_attested_at: expect.any(Date),
-            terms_version_accepted: '2.1',
+            terms_version_accepted: '2.2',
           }),
         }),
       );
@@ -1209,7 +1220,7 @@ describe('AuthService', () => {
           user: expect.objectContaining({
             id_firebase: `line_${payload.id_line}`,
             age_attested_at: expect.any(Date),
-            terms_version_accepted: '2.1',
+            terms_version_accepted: '2.2',
           }),
         }),
       );
@@ -1844,7 +1855,7 @@ describe('AuthService', () => {
         expect.objectContaining({
           id_telegram: String(TG_ID),
           age_attested_at: expect.any(Date),
-          terms_version_accepted: '2.1',
+          terms_version_accepted: '2.2',
         }),
       );
     });
@@ -2407,7 +2418,7 @@ describe('AuthService', () => {
             age_attested_at: expect.any(Date),
             id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
             provider: 'minipay',
-            terms_version_accepted: '2.1',
+            terms_version_accepted: '2.2',
           }),
         }),
       );
@@ -2815,6 +2826,7 @@ describe('AuthService', () => {
         { findOneAndUpdate: jest.fn() } as any,
         { create: jest.fn(), findOneAndDelete: jest.fn() } as any,
         { registerVerified: jest.fn() } as any,
+        { currentTermsTarget: jest.fn() } as any,
         undefined,
       );
       void service;

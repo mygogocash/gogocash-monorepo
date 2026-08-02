@@ -69,14 +69,14 @@ describe("CustomerMyCashbackSetupScreen (#1119)", () => {
     );
   });
 
-  it("setup > given linking is disabled > then the MCB link section stays hidden", () => {
+  it("setup > given a live page and a stale enabled flag > then hides retired linking copy and CTA", () => {
     renderSetup();
     expect(screen.getByText("MyCashBack Setup")).toBeTruthy();
     expect(
-      screen.getByText(
+      screen.queryByText(
         "Link your MyCashBack account to recover your cashback balance in GoGoCash — works for every sign-in method.",
       ),
-    ).toBeTruthy();
+    ).toBeNull();
     expect(screen.queryByText("Have you ever had an account(s) with MyCashBack?")).toBeNull();
     expect(screen.queryByText("Link your account here !!")).toBeNull();
   });
@@ -88,12 +88,13 @@ describe("CustomerMyCashbackSetupScreen (#1119)", () => {
     expect(screen.queryByRole("link", { name: "Link your account here !!" })).toBeNull();
   });
 
-  it("link section > given API-linked rows > then linking controls remain hidden", () => {
+  it("link section > given API-linked rows > then preserves the legacy row without linking controls", () => {
     liveLinkedAccounts.current = [
       { id: "665f0a1b2c3d4e5f67890123", masked: "***5678" },
     ];
     renderLinkSection();
-    expect(screen.queryByText("***5678")).toBeNull();
-    expect(screen.queryByText("Linked")).toBeNull();
+    expect(screen.getByText("***5678")).toBeTruthy();
+    expect(screen.getByText("Linked")).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "Link your account here !!" })).toBeNull();
   });
 });

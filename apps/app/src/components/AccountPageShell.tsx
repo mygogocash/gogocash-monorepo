@@ -44,7 +44,6 @@ import {
   getAccountShellFrameMetrics,
   getDesktopShellOffset,
   mobileShellLayout,
-  profileHubMenuItems,
   profileHubSubNavItems,
   webAccountPageSurface,
   webProfileWalletHeroSurface,
@@ -57,6 +56,7 @@ import { getThemeSurfaces, type ThemeSurfaces } from "@mobile/theme/themeSurface
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useUiFontFamilyVersion } from "@mobile/theme/uiFontFamily";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { useLegalProfileMenuItems } from "@mobile/legal/legalNavigation";
 
 export type AccountRouteId = "wallet" | "quest" | "profile";
 type WalletMetric = (typeof webWalletSummaryMetrics)[number];
@@ -268,10 +268,11 @@ function DesktopProfileRail({ onLogoutPress }: { onLogoutPress: () => void }) {
   const tc = useCopy();
   const pathname = normalizePathname(usePathname() ?? "/");
   const [profileSubOpen, setProfileSubOpen] = useState(() => shouldAutoExpandProfileSubNav(pathname));
+  const profileMenuItems = useLegalProfileMenuItems();
 
   return (
     <View style={styles.desktopRail}>
-      {filterHiddenProfileMenuItems(profileHubMenuItems).map((item) => {
+      {filterHiddenProfileMenuItems(profileMenuItems).map((item) => {
         const isExternal = "external" in item && item.external === true;
         const active = isProfileMenuItemActive(item, pathname);
         const label = tc(item.label);

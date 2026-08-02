@@ -1298,31 +1298,19 @@ export const webPrivacyNoticePage = {
   title: "Privacy Notice",
   articleLabel: "Privacy Notice",
   legalArticleMaxWidth: 800,
-  effectiveDate: "Effective Date: 1 August 2026",
-  lastUpdated: "Last Updated: 1 August 2026",
+  effectiveDate: "Effective Date: 2 August 2026",
+  lastUpdated: "Last Updated: 2 August 2026",
   openingCompany: "GOGO HOLDING Thailand Limited Partnership",
   intentIntro: 'This Privacy Notice ("Notice") explains how',
   firstSectionTitle: "1. Introduction",
-} as const;
-
-// Terms of Use + Terms of Service render the same canonical Terms document
-// used by the provided landing-page URLs. Two routes preserve the public
-// naming contract while keeping one legal source of truth.
-export const webTermOfUsePage = {
-  title: "Terms of Use",
-  articleLabel: "Terms of Use",
-  legalArticleMaxWidth: 800,
-  effectiveDate: "Effective Date: 1 August 2026",
-  version: "Version: 2.1",
-  firstSectionTitle: "1. About These Terms",
 } as const;
 
 export const webTermsOfServicePage = {
   title: "Terms of Service",
   articleLabel: "Terms of Service",
   legalArticleMaxWidth: 800,
-  effectiveDate: "Effective Date: 1 August 2026",
-  version: "Version: 2.1",
+  effectiveDate: "Effective Date: 2 August 2026",
+  version: "Version: 2.2",
   firstSectionTitle: "1. About These Terms",
 } as const;
 
@@ -3387,11 +3375,15 @@ export const profileHubMenuItems = [
     activePrefix: "/privacy-center",
   },
   {
+    label: "Legal documents",
+    href: "/legal",
+    activePrefix: "/legal",
+  },
+  {
     label: "Privacy Notice",
     href: "/privacy-notice",
     activePrefix: "/privacy-notice",
   },
-  { label: "Terms of Use", href: "/term-of-use", activePrefix: "/term-of-use" },
   {
     label: "Terms of Service",
     href: "/terms-of-service",

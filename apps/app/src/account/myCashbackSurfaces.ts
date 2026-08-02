@@ -1,15 +1,6 @@
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
 
 /**
- * Product kill switch for creating new MyCashBack account links.
- *
- * Keep this source-owned and false while the feature is disabled. Deployment
- * environment flags remain a second gate, but cannot override this switch.
- * Existing persisted links are intentionally unaffected.
- */
-const MYCASHBACK_ACCOUNT_LINKING_ENABLED = false;
-
-/**
  * #810 — what the app is allowed to claim about MyCashback.
  *
  * BACKGROUND
@@ -18,13 +9,13 @@ const MYCASHBACK_ACCOUNT_LINKING_ENABLED = false;
  * authority, money settles only against an explicitly persisted link
  * (`User.mycashback_linked_ids`), and an unlinked user resolves to nothing.
  *
- * #957 originally wired the post-login link wizard to
- * `POST /user/mycashback/claim/*`. The product kill switch now blocks that
- * wiring before the environment gates are considered.
+ * New MyCashback linking closed permanently on 2 August 2026. Live builds must
+ * not expose the claim wizard even when an old binary or deployment still has
+ * the former client flag baked in.
  *
  * Fails CLOSED: fixtures render ONLY under the explicit `"fixtures"` data
- * source. Claim-enabled live linking requires the explicit client env string
- * `true` — unset / any other value keeps the wizard dark on backend builds.
+ * source. Backend builds retain linked-account balance and withdrawal surfaces,
+ * but never allow a new link.
  */
 function isDesignFixtureBuild(accountDataSource: AccountDataSource): boolean {
   return accountDataSource === "fixtures";
@@ -80,37 +71,15 @@ export function shouldRenderMyCashbackFixtureSummary(
 }
 
 /**
- * Client mirror of API `MYCASHBACK_CLAIM_ENABLED`. The source-owned product
- * switch must also be enabled; deployment configuration alone cannot turn the
- * feature back on.
- */
-export function resolveMyCashbackClaimClientEnabled(
-  value: string | undefined = process.env.EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED,
-): boolean {
-  return (
-    MYCASHBACK_ACCOUNT_LINKING_ENABLED &&
-    value?.trim().toLowerCase() === "true"
-  );
-}
-
-export function isMyCashbackClaimClientEnabled(): boolean {
-  return resolveMyCashbackClaimClientEnabled();
-}
-
-/**
  * Whether the MyCashback link wizard may run.
  *
- * Currently unavailable for every data source. The old fixture/backend rules
- * remain below the source-owned switch so a future re-enable stays explicit.
+ * - fixtures → mock OTP demo (no network)
+ * - anything else → unavailable (new live linking closed 2 August 2026)
  */
 export function isMyCashbackLinkFlowAvailable(
   accountDataSource: AccountDataSource,
-  claimClientEnabled: boolean = isMyCashbackClaimClientEnabled(),
 ): boolean {
-  if (!MYCASHBACK_ACCOUNT_LINKING_ENABLED) return false;
-  if (isDesignFixtureBuild(accountDataSource)) return true;
-  if (accountDataSource === "backend") return claimClientEnabled;
-  return false;
+  return isDesignFixtureBuild(accountDataSource);
 }
 
 /**
@@ -120,20 +89,17 @@ export function isMyCashbackLinkFlowAvailable(
  * mount immediately. Only newly created accounts (`is_new_user`) enter the
  * MyCashback link → payment-setup funnel.
  *
- * #957: do not send live new users into `/link-mycashback` while claim is dark —
- * that is the "fill form → no OTP → unavailable" dead end. Send them into
- * `/method/create` instead (same as Skip on the link intro). When claim is
- * live, keep the product funnel to the link intro.
+ * Live new users skip the retired link intro and continue to payment setup.
+ * Fixture-only demos retain the link intro.
  */
 export function resolveDefaultPostLoginPath(
   accountDataSource: AccountDataSource,
-  claimClientEnabled: boolean = isMyCashbackClaimClientEnabled(),
   isNewUser: boolean = false,
 ): "/" | "/link-mycashback" | "/method/create" {
   if (!isNewUser) {
     return "/";
   }
-  return isMyCashbackLinkFlowAvailable(accountDataSource, claimClientEnabled)
+  return isMyCashbackLinkFlowAvailable(accountDataSource)
     ? "/link-mycashback"
     : "/method/create";
 }

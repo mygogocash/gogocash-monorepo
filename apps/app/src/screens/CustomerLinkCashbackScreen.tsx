@@ -1,4 +1,4 @@
-import { Link } from "expo-router";
+import { Link, Redirect } from "expo-router";
 import {
   Image,
   Pressable,
@@ -13,9 +13,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import linkGoGoCashImage from "../../assets/link-mycashback-gogocash.png";
 import linkMyCashbackImage from "../../assets/link-mycashback-shop.png";
 import logoMarkImage from "../../assets/nav/logo.png";
+import { isMyCashbackLinkFlowAvailable } from "@mobile/account/myCashbackSurfaces";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { CustomerDesktopHeader } from "@mobile/components/CustomerDesktopHeader";
 import { LinkMyCashbackConnectorDots } from "@mobile/components/LinkMyCashbackConnectorDots";
+import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
   getDesktopShellHorizontalPadding,
@@ -37,6 +39,13 @@ export function CustomerLinkCashbackScreen({ mode }: { mode: "link" | "signIn" }
     : mobileShellLayout.contentHorizontalPadding;
   const routeLabel =
     mode === "signIn" ? tc("MyCashback sign in reference") : tc("Link MyCashback intro");
+  const linkFlowAvailable = isMyCashbackLinkFlowAvailable(
+    getMobileEnv().accountDataSource,
+  );
+
+  if (!linkFlowAvailable) {
+    return <Redirect href="/method/create" />;
+  }
 
   return (
     <View style={styles.viewport}>
@@ -287,4 +296,3 @@ function createLinkCashbackScreenStyles(colors: ThemeColors) {
   },
 });
 }
-

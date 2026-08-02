@@ -36,6 +36,7 @@ import { CrossmintAuthGuard } from './jwt-auth.guard';
 import { FirebaseAuthGuard } from './firebase-auth.guard';
 import { NotificationModule } from 'src/notification/notification.module';
 import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.module';
+import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
 
 @Module({
   imports: [
@@ -52,6 +53,7 @@ import { QuestTaskEngineModule } from 'src/quest-task-engine/quest-task-engine.m
     // silently disable sign-in alerts.
     NotificationModule,
     QuestTaskEngineModule,
+    LegalDocumentModule,
     UserModule,
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },

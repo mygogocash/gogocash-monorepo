@@ -68,11 +68,6 @@ ARG EXPO_PUBLIC_ENABLE_CREDIT_SCORE
 # Railway build ARG to "1" to enable. (Other flags default enabled; this one is
 # opt-in because its collections are empty until the sync has real credentials.)
 ARG EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS=0
-# #957 — MyCashback claim wizard. Fail-closed: only the literal "true" enables
-# live POST /user/mycashback/claim/* wiring. Must be declared as ARG so Railway
-# can inject EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED at export time; missing ARG
-# silently inlines undefined and the wizard stays dark.
-ARG EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=false
 ARG EXPO_PUBLIC_TELEGRAM_BOT_USERNAME
 ARG EXPO_PUBLIC_TELEGRAM_BOT_ID
 # Not an EXPO_PUBLIC_* value and never inlined into the bundle: it is recorded in
@@ -102,7 +97,6 @@ ENV EXPO_PUBLIC_API_URL=$EXPO_PUBLIC_API_URL \
     EXPO_PUBLIC_GOLINK_COMING_SOON=$EXPO_PUBLIC_GOLINK_COMING_SOON \
     EXPO_PUBLIC_ENABLE_CREDIT_SCORE=$EXPO_PUBLIC_ENABLE_CREDIT_SCORE \
     EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS=$EXPO_PUBLIC_ENABLE_INVOLVE_XTRA_SHOPS \
-    EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=$EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED \
     EXPO_PUBLIC_TELEGRAM_BOT_USERNAME=$EXPO_PUBLIC_TELEGRAM_BOT_USERNAME \
     EXPO_PUBLIC_TELEGRAM_BOT_ID=$EXPO_PUBLIC_TELEGRAM_BOT_ID
 

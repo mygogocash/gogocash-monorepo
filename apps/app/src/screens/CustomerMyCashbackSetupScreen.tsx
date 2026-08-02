@@ -7,7 +7,10 @@ import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { ProfileCashbackSummaryCard } from "@mobile/components/ProfileInfoPanel";
 import { ProfileMyCashbackLinkSection } from "@mobile/components/ProfileMyCashbackLinkSection";
 import { useLinkedMyCashbackAccountRows } from "@mobile/account/useLinkedMyCashbackAccountRows";
-import { resolveLinkedMyCashbackAccounts } from "@mobile/account/myCashbackSurfaces";
+import {
+  isMyCashbackLinkFlowAvailable,
+  resolveLinkedMyCashbackAccounts,
+} from "@mobile/account/myCashbackSurfaces";
 import { getMobileEnv } from "@mobile/config/env";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -27,6 +30,7 @@ export function CustomerMyCashbackSetupScreen() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const accountDataSource = getMobileEnv().accountDataSource;
+  const linkFlowAvailable = isMyCashbackLinkFlowAvailable(accountDataSource);
   const liveLinkedAccounts = useLinkedMyCashbackAccountRows();
   const linkedAccounts = resolveLinkedMyCashbackAccounts(
     accountDataSource,
@@ -53,11 +57,13 @@ export function CustomerMyCashbackSetupScreen() {
             underneath the nav on short phones (#1207). */}
         <View style={styles.content} testID="mycashback-setup-content">
           <Text style={styles.title}>{tc("MyCashBack Setup")}</Text>
-          <Text style={styles.intro}>
-            {tc(
-              "Link your MyCashBack account to recover your cashback balance in GoGoCash — works for every sign-in method.",
-            )}
-          </Text>
+          {linkFlowAvailable ? (
+            <Text style={styles.intro}>
+              {tc(
+                "Link your MyCashBack account to recover your cashback balance in GoGoCash — works for every sign-in method.",
+              )}
+            </Text>
+          ) : null}
           {showFinancialFrame ? <ProfileCashbackSummaryCard /> : null}
           <ProfileMyCashbackLinkSection />
         </View>
