@@ -22,7 +22,7 @@
  */
 
 /** Case-insensitive, fully-anchored match for the legacy spelling. */
-export const LEGACY_PAID_STATUS_FILTER = {
+const LEGACY_PAID_STATUS_FILTER = {
   conversion_status: { $regex: '^paid$', $options: 'i' },
 } as const;
 
