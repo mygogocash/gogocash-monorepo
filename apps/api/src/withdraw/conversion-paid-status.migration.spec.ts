@@ -31,16 +31,28 @@ function fakeCollection(rows: Row[]): PaidStatusMigrationCollection {
     countDocuments: (filter) => Promise.resolve(select(filter).length),
     find: (filter) => ({
       toArray: () =>
-        Promise.resolve(select(filter).map((row) => ({ _id: row._id }))),
+        Promise.resolve(
+          select(filter).map((row) => ({
+            _id: row._id,
+            conversion_status: row.conversion_status,
+          })),
+        ),
     }),
-    updateMany: (filter, update) => {
-      const target = select(filter);
-      const next = (update as { $set: { conversion_status: string } }).$set
-        .conversion_status;
-      for (const row of target) {
-        row.conversion_status = next;
+    // Compare-and-swap: matches only when BOTH the _id and the exact status
+    // bytes still hold, mirroring the real updateOne pin.
+    updateOne: (filter, update) => {
+      const { _id, conversion_status: expected } = filter as {
+        _id: string;
+        conversion_status: string;
+      };
+      const row = rows.find((r) => r._id === _id);
+      if (!row || (row.conversion_status ?? '') !== expected) {
+        return Promise.resolve({ modifiedCount: 0 });
       }
-      return Promise.resolve({ modifiedCount: target.length });
+      row.conversion_status = (
+        update as { $set: { conversion_status: string } }
+      ).$set.conversion_status;
+      return Promise.resolve({ modifiedCount: 1 });
     },
   };
 }
@@ -124,7 +136,76 @@ describe('migrateConversionPaidStatus', () => {
       apply: true,
     });
 
-    expect(report.affected_ids.sort()).toEqual(['a', 'c', 'g']);
+    expect(report.affected.map((a) => a._id).sort()).toEqual(['a', 'c', 'g']);
+  });
+
+  it('given apply > then the rollback set carries each row exact preimage', async () => {
+    const rows = seed();
+    const report = await migrateConversionPaidStatus(fakeCollection(rows), {
+      apply: true,
+    });
+
+    // Preimages are NOT uniform — reverting them all to 'paid' would corrupt
+    // the row that was spelled 'Approved'.
+    expect(
+      [...report.affected].sort((x, y) => x._id.localeCompare(y._id)),
+    ).toEqual([
+      { _id: 'a', previous_status: 'paid' },
+      { _id: 'c', previous_status: 'Paid' },
+      { _id: 'g', previous_status: 'Approved' },
+    ]);
+  });
+
+  /**
+   * The TOCTOU race. This migration may run while authoritative postbacks are
+   * live, so a captured `paid` row can legitimately become `rejected` between
+   * the scan and the write.
+   *
+   * A broad `updateMany` re-evaluates its filter at write time and correctly
+   * skips such a row — but the pre-write scan would still advertise its id as
+   * changed, and following the rollback would restore a genuinely rejected
+   * conversion to `paid`, RE-CREDITING cashback that was deliberately reversed.
+   */
+  it('given a row that changes underneath the run > then it is not rewritten and not in the rollback set', async () => {
+    const rows: Row[] = [
+      { _id: 'stable', conversion_status: 'paid' },
+      { _id: 'racer', conversion_status: 'paid' },
+    ];
+    const collection = fakeCollection(rows);
+
+    // Simulate the postback landing after the scan, before the writes: the
+    // scan reads through `find`, so mutate once that call has been made.
+    const realFind = collection.find.bind(collection);
+    collection.find = ((filter: Record<string, unknown>) => {
+      const cursor = realFind(filter);
+      return {
+        toArray: async () => {
+          const captured = await cursor.toArray();
+          const racer = rows.find((r) => r._id === 'racer');
+          if (racer) racer.conversion_status = 'rejected';
+          return captured;
+        },
+      };
+    }) as typeof collection.find;
+
+    const report = await migrateConversionPaidStatus(collection, {
+      apply: true,
+    });
+
+    // The reversed row is left exactly as the postback set it.
+    expect(rows.find((r) => r._id === 'racer')?.conversion_status).toBe(
+      'rejected',
+    );
+    expect(rows.find((r) => r._id === 'stable')?.conversion_status).toBe(
+      'approved',
+    );
+
+    // ...and the receipt says so, rather than claiming it was rewritten.
+    expect(report.affected).toEqual([
+      { _id: 'stable', previous_status: 'paid' },
+    ]);
+    expect(report.skipped_changed_underfoot).toEqual(['racer']);
+    expect(report.modified).toBe(1);
   });
 
   /**
@@ -147,7 +228,7 @@ describe('migrateConversionPaidStatus', () => {
 
     // The already-canonical row is not rewritten (no needless write).
     expect(report.modified).toBe(3);
-    expect(report.affected_ids.sort()).toEqual(['p', 'q', 'r']);
+    expect(report.affected.map((a) => a._id).sort()).toEqual(['p', 'q', 'r']);
     expect(report.residual_non_canonical).toBe(0);
     expect(rows.every((r) => r.conversion_status === 'approved')).toBe(true);
   });
@@ -170,7 +251,11 @@ describe('migrateConversionPaidStatus', () => {
     });
 
     expect(report.modified).toBe(3);
-    expect(report.affected_ids.sort()).toEqual(['p1', 'p2', 'p3']);
+    expect(report.affected.map((a) => a._id).sort()).toEqual([
+      'p1',
+      'p2',
+      'p3',
+    ]);
     expect(report.residual_non_canonical).toBe(0);
     // Stored value carries no padding afterwards.
     expect(rows.every((r) => r.conversion_status === 'approved')).toBe(true);
@@ -184,6 +269,6 @@ describe('migrateConversionPaidStatus', () => {
 
     expect(report.needs_backfill).toBe(0);
     expect(report.residual_non_canonical).toBe(0);
-    expect(report.affected_ids).toEqual([]);
+    expect(report.affected).toEqual([]);
   });
 });

@@ -31,8 +31,11 @@ import {
  * Case-insensitivity is not hypothetical: dashboard.service.ts defensively
  * `$toLower`s this field, so mixed casing is not ruled out in stored data.
  *
- * Rollback: restore the previous value on exactly the `_id` set this report
- * records. A blind reverse update would flip genuinely-approved rows.
+ * Rollback: for each entry in the report's `affected`, restore that row's
+ * `previous_status`. The preimages are carried per row because they are not
+ * uniform — a blind reverse update to `'paid'` would corrupt rows that were
+ * spelled `'Approved'`, and a blind reverse over a broad filter would flip rows
+ * that were always canonical.
  */
 
 /**
@@ -54,11 +57,19 @@ export type PaidStatusMigrationCollection = {
   find(
     filter: Record<string, unknown>,
     options?: Record<string, unknown>,
-  ): { toArray(): Promise<Array<{ _id: unknown }>> };
-  updateMany(
+  ): {
+    toArray(): Promise<Array<{ _id: unknown; conversion_status?: unknown }>>;
+  };
+  updateOne(
     filter: Record<string, unknown>,
     update: Record<string, unknown>,
   ): Promise<{ modifiedCount: number }>;
+};
+
+/** One row this run rewrote, with the value it held beforehand. */
+export type ConversionPaidStatusPreimage = {
+  _id: string;
+  previous_status: string;
 };
 
 export type ConversionPaidStatusMigrationReport = {
@@ -69,9 +80,25 @@ export type ConversionPaidStatusMigrationReport = {
    * when the run started — `paid`, `Paid`, `PAID`, `Approved`, `APPROVED`, …
    */
   needs_backfill: number;
-  /** `_id`s that were (or would be) rewritten — the rollback set. */
-  affected_ids: string[];
-  /** Rows actually rewritten. Always 0 on a dry run. */
+  /**
+   * THE ROLLBACK SET. On apply these are the rows this run actually rewrote,
+   * each with the exact value it held beforehand — a row is listed only after
+   * its compare-and-swap reported a modification. On a dry run these are the
+   * candidates and their current values.
+   *
+   * Carries `previous_status` because the preimages are NOT uniform: a row may
+   * have been 'paid', 'Paid', '  PAID  ' or 'Approved'. Reverting them all to
+   * 'paid' would corrupt the ones that were never spelled that way.
+   */
+  affected: ConversionPaidStatusPreimage[];
+  /**
+   * Rows captured in the scan whose status changed underneath this run (a live
+   * postback moved them to rejected/reversed before the write landed). Their
+   * compare-and-swap matched nothing, so they were NOT rewritten and are NOT in
+   * the rollback set. Non-empty means the collection was live during the run.
+   */
+  skipped_changed_underfoot: string[];
+  /** Rows actually rewritten. Always 0 on a dry run; equals affected.length. */
   modified: number;
   /**
    * Non-canonical approved rows remaining AFTER the run. The contract-phase
@@ -82,9 +109,27 @@ export type ConversionPaidStatusMigrationReport = {
   applied: boolean;
 };
 
+function statusOf(row: { conversion_status?: unknown }): string {
+  return typeof row.conversion_status === 'string' ? row.conversion_status : '';
+}
+
 /**
  * Count, then (with `apply`) fold. Idempotent: a second run reports
  * `needs_backfill: 0` and modifies nothing.
+ *
+ * Each row is rewritten with a compare-and-swap pinned to BOTH its `_id` and
+ * the exact status bytes the scan observed, rather than by re-running the broad
+ * filter in a single `updateMany`.
+ *
+ * That matters because this may run while authoritative postbacks are live. A
+ * captured `paid` row can legitimately transition to `rejected` between the
+ * scan and the write. A broad `updateMany` re-evaluates its filter at write
+ * time and correctly skips such a row — but the pre-write scan result would
+ * still advertise its id as changed, and following the documented rollback
+ * would restore a genuinely rejected conversion to `paid`, re-crediting
+ * cashback that was deliberately reversed. The CAS makes the receipt describe
+ * exactly what was written: a row that moved is reported under
+ * `skipped_changed_underfoot` instead.
  */
 export async function migrateConversionPaidStatus(
   collection: PaidStatusMigrationCollection,
@@ -97,19 +142,39 @@ export async function migrateConversionPaidStatus(
     nonCanonicalApprovedFilter(),
   );
 
-  // Capture the rollback set BEFORE writing — after the update these rows are
-  // indistinguishable from rows that were always `approved`.
-  const affected = await collection
-    .find(nonCanonicalApprovedFilter(), { projection: { _id: 1 } })
+  // Capture ids AND preimages before writing: afterwards these rows are
+  // indistinguishable from rows that were always canonical.
+  const candidates = await collection
+    .find(nonCanonicalApprovedFilter(), {
+      projection: { _id: 1, conversion_status: 1 },
+    })
     .toArray();
-  const affectedIds = affected.map((doc) => String(doc._id));
 
-  let modified = 0;
-  if (apply && needsBackfill > 0) {
-    const result = await collection.updateMany(nonCanonicalApprovedFilter(), {
-      $set: { conversion_status: CANONICAL_APPROVED_CONVERSION_STATUS },
-    });
-    modified = result.modifiedCount;
+  const affected: ConversionPaidStatusPreimage[] = [];
+  const skippedChangedUnderfoot: string[] = [];
+
+  if (apply) {
+    for (const row of candidates) {
+      const previousStatus = statusOf(row);
+      const result = await collection.updateOne(
+        // Pinned to the observed bytes — if anything moved this row since the
+        // scan, this matches nothing and the row is left alone.
+        { _id: row._id, conversion_status: previousStatus },
+        { $set: { conversion_status: CANONICAL_APPROVED_CONVERSION_STATUS } },
+      );
+      if (result.modifiedCount > 0) {
+        affected.push({
+          _id: String(row._id),
+          previous_status: previousStatus,
+        });
+      } else {
+        skippedChangedUnderfoot.push(String(row._id));
+      }
+    }
+  } else {
+    for (const row of candidates) {
+      affected.push({ _id: String(row._id), previous_status: statusOf(row) });
+    }
   }
 
   const residualNonCanonical = apply
@@ -119,8 +184,9 @@ export async function migrateConversionPaidStatus(
   return {
     total,
     needs_backfill: needsBackfill,
-    affected_ids: affectedIds,
-    modified,
+    affected,
+    skipped_changed_underfoot: skippedChangedUnderfoot,
+    modified: apply ? affected.length : 0,
     residual_non_canonical: residualNonCanonical,
     applied: apply,
   };
