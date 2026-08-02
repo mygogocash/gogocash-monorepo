@@ -1,4 +1,5 @@
 import {
+  anomalousApprovedConversionStatusMongoMatch,
   approvedConversionStatusMongoMatch,
   CANONICAL_APPROVED_CONVERSION_STATUS,
   canonicalConversionStatus,
@@ -63,9 +64,38 @@ describe('canonicalConversionStatus', () => {
   });
 });
 
-describe('approvedConversionStatusMongoMatch', () => {
+describe('approvedConversionStatusMongoMatch (read paths — exact + indexable)', () => {
   const matches = (status: string): boolean =>
-    approvedConversionStatusMongoMatch().$in.some((p) => p.test(status));
+    approvedConversionStatusMongoMatch().$in.includes(status);
+
+  it('given exact stored spellings > then matches', () => {
+    expect(matches('approved')).toBe(true);
+    expect(matches('paid')).toBe(true);
+  });
+
+  /**
+   * Deliberately exact. A case-insensitive or `\s*`-prefixed regex is not
+   * indexable, and conversion_status is indexed — a tolerant pattern would turn
+   * every global read into a scan. Anomalies are the backfill's job.
+   */
+  it('given padded or mixed case > then does NOT match (indexability over tolerance)', () => {
+    for (const s of ['Paid', 'PAID', '  paid  ']) {
+      expect(matches(s)).toBe(false);
+    }
+  });
+
+  it('given a non-approved status > then never matches', () => {
+    for (const s of ['pending', 'rejected', 'quarantined', '']) {
+      expect(matches(s)).toBe(false);
+    }
+  });
+});
+
+describe('anomalousApprovedConversionStatusMongoMatch (migration only)', () => {
+  const matches = (status: string): boolean =>
+    anomalousApprovedConversionStatusMongoMatch().$in.some((p) =>
+      p.test(status),
+    );
 
   it('given either stored spelling > then matches', () => {
     expect(matches('approved')).toBe(true);
@@ -116,8 +146,13 @@ describe('approvedConversionStatusMongoMatch', () => {
  * padding — so assert the correspondence itself rather than each variant.
  */
 describe('canonicalConversionStatus <-> approvedConversionStatusMongoMatch parity', () => {
+  // Parity is with the TOLERANT matcher: it is the one that must recognise
+  // everything the JS canonicaliser folds, because it decides what the backfill
+  // normalises. The exact read matcher is intentionally narrower.
   const mongoMatches = (status: string): boolean =>
-    approvedConversionStatusMongoMatch().$in.some((p) => p.test(status));
+    anomalousApprovedConversionStatusMongoMatch().$in.some((p) =>
+      p.test(status),
+    );
 
   const VARIANTS = [
     'approved',

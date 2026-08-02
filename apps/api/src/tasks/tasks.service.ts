@@ -37,6 +37,7 @@ import {
   buildReferralBonusNotifyHook,
 } from 'src/notification/reward-notify.hooks';
 import {
+  anomalousApprovedConversionStatusMongoMatch,
   approvedConversionStatusMongoMatch,
   CANONICAL_APPROVED_CONVERSION_STATUS,
 } from 'src/common/conversion-status';
@@ -123,7 +124,11 @@ export class TasksService {
       .find(
         {
           conversion_status: {
-            ...approvedConversionStatusMongoMatch(),
+            // TOLERANT here on purpose: this is the remediation sweep, not a hot
+            // read. With the exact read matcher it could never find a 'Paid' or
+            // '  PAID  ' row, so those rows could never be journaled — and the
+            // backfill would then skip them for lacking a transition. Deadlock.
+            ...anomalousApprovedConversionStatusMongoMatch(),
             $ne: CANONICAL_APPROVED_CONVERSION_STATUS,
           },
         },
@@ -145,7 +150,11 @@ export class TasksService {
         .findOne({
           _id: candidate._id,
           conversion_status: {
-            ...approvedConversionStatusMongoMatch(),
+            // TOLERANT here on purpose: this is the remediation sweep, not a hot
+            // read. With the exact read matcher it could never find a 'Paid' or
+            // '  PAID  ' row, so those rows could never be journaled — and the
+            // backfill would then skip them for lacking a transition. Deadlock.
+            ...anomalousApprovedConversionStatusMongoMatch(),
             $ne: CANONICAL_APPROVED_CONVERSION_STATUS,
           },
         })

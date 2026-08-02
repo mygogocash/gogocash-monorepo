@@ -118,14 +118,14 @@ describe('Point TasksService legacy purchase writer', () => {
     // backfill, because by then it has aged out of the window.
     const statusClause = (
       conversionModel.find.mock.calls[0][0] as {
-        conversion_status: { $in: RegExp[] };
+        conversion_status: { $in: string[] };
       }
     ).conversion_status;
-    for (const awarded of ['approved', 'paid', 'Paid', 'PAID', '  paid  ']) {
-      expect(statusClause.$in.some((p) => p.test(awarded))).toBe(true);
+    for (const awarded of ['approved', 'paid']) {
+      expect(statusClause.$in.includes(awarded)).toBe(true);
     }
     for (const skipped of ['pending', 'rejected', 'quarantined']) {
-      expect(statusClause.$in.some((p) => p.test(skipped))).toBe(false);
+      expect(statusClause.$in.includes(skipped)).toBe(false);
     }
 
     expect(pointService.addPointsToUser).not.toHaveBeenCalled();

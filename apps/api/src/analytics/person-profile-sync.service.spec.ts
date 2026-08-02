@@ -213,7 +213,7 @@ describe('PersonProfileSyncService', () => {
 
     const match = pipeline[0].$match as {
       datetime_conversion: { $gte: Date };
-      conversion_status: { $in: RegExp[] };
+      conversion_status: { $in: string[] };
     };
     expect(match.datetime_conversion.$gte.toISOString()).toBe(
       '2026-04-28T05:00:00.000Z',
@@ -222,11 +222,11 @@ describe('PersonProfileSyncService', () => {
     // must never inflate "approved" cashback or conversion counts. `paid` IS
     // approved (legacy spelling), so it is counted, not excluded.
     const statusPatterns = match.conversion_status.$in;
-    for (const included of ['approved', 'paid', 'Paid', 'APPROVED']) {
-      expect(statusPatterns.some((p) => p.test(included))).toBe(true);
+    for (const included of ['approved', 'paid']) {
+      expect(statusPatterns.includes(included)).toBe(true);
     }
     for (const excluded of ['pending', 'rejected', 'quarantined']) {
-      expect(statusPatterns.some((p) => p.test(excluded))).toBe(false);
+      expect(statusPatterns.includes(excluded)).toBe(false);
     }
 
     const consentMatch = pipeline.find(

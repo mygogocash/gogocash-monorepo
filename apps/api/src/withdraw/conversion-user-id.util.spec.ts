@@ -53,8 +53,8 @@ describe('buildUserConversionScopeFilter (P1-COLLSCAN)', () => {
   });
 
   const matchesStatus = (status: string): boolean =>
-    buildApprovedUserConversionsFilter(HEX24).conversion_status.$in.some(
-      (pattern) => pattern.test(status),
+    buildApprovedUserConversionsFilter(HEX24).conversion_status.$in.includes(
+      status,
     );
 
   it('buildApprovedUserConversionsFilter > given a user id > then scopes by user and approved status', () => {
@@ -84,9 +84,15 @@ describe('buildUserConversionScopeFilter (P1-COLLSCAN)', () => {
    * The backfill migration matches /^paid$/i, so the expand phase must accept
    * every variant the migration promises to fix.
    */
-  it('buildApprovedUserConversionsFilter > given mixed-case legacy rows > then they still count toward the balance', () => {
-    for (const spelling of ['Paid', 'PAID', 'pAiD', 'Approved', 'APPROVED']) {
-      expect(matchesStatus(spelling)).toBe(true);
+  /**
+   * Deliberately NOT tolerant here: conversion_status is indexed and a
+   * case-insensitive regex is not seekable, so the balance gate keeps exact
+   * values. Padded/mixed-case rows are anomalies the backfill normalises — its
+   * dry run reports whether any exist.
+   */
+  it('buildApprovedUserConversionsFilter > given mixed-case rows > then they are not matched (indexability)', () => {
+    for (const spelling of ['Paid', 'PAID', '  paid  ']) {
+      expect(matchesStatus(spelling)).toBe(false);
     }
   });
 

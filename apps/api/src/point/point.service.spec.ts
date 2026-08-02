@@ -2757,12 +2757,12 @@ describe('PointService', () => {
       );
       // Both stored spellings, case-insensitively — quest rank must agree with
       // the withdrawable balance, which uses the same matcher.
-      const statusPatterns = matchStage.conversion_status.$in as RegExp[];
-      for (const included of ['approved', 'paid', 'Paid', 'APPROVED']) {
-        expect(statusPatterns.some((p) => p.test(included))).toBe(true);
+      const statusPatterns = matchStage.conversion_status.$in as string[];
+      for (const included of ['approved', 'paid']) {
+        expect(statusPatterns.includes(included)).toBe(true);
       }
       for (const excluded of ['pending', 'rejected', 'quarantined']) {
-        expect(statusPatterns.some((p) => p.test(excluded))).toBe(false);
+        expect(statusPatterns.includes(excluded)).toBe(false);
       }
       // P1-COLLSCAN: the USER scope must never use $regex (that forced a
       // collection scan on every balance check). Status patterns are RegExp

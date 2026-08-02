@@ -1,5 +1,5 @@
 import {
-  approvedConversionStatusMongoMatch,
+  anomalousApprovedConversionStatusMongoMatch,
   CANONICAL_APPROVED_CONVERSION_STATUS,
 } from 'src/common/conversion-status';
 import {
@@ -78,7 +78,7 @@ import {
 function nonCanonicalApprovedFilter(): Record<string, unknown> {
   return {
     conversion_status: {
-      ...approvedConversionStatusMongoMatch(),
+      ...anomalousApprovedConversionStatusMongoMatch(),
       $ne: CANONICAL_APPROVED_CONVERSION_STATUS,
     },
   };

@@ -38,35 +38,43 @@ export function foldPaidToApproved(normalized: string): string {
 const STORED_APPROVED_CONVERSION_STATUSES = ['approved', 'paid'] as const;
 
 /**
- * Mongo predicate matching every stored spelling of approved — the server-side
- * mirror of `canonicalConversionStatus`.
+ * Mongo predicate for the approved state on READ paths. Exact values, so it
+ * stays INDEXABLE.
  *
- * These two MUST recognise the same set. `canonicalConversionStatus` does
- * `.trim().toLowerCase()`, so the JS read paths (`listCheckWithdrawNew`, the
- * mobile wallet mapper) report `'Paid'` and `'  PAID  '` alike as approved
- * cashback. Any variant this predicate fails to match is money the wallet
- * displays but `POST /withdraw/check` withholds — and, because the backfill
- * derives its scope from this same function, a variant missed here is also a
- * row the migration silently strands while reporting `residual_non_canonical: 0`.
+ * `conversion_status` is indexed on its own and as `{user_id, conversion_status}`.
+ * MongoDB cannot use an index for a case-insensitive regex, and a leading
+ * `\s*` removes any literal prefix, so a tolerant pattern turns every global
+ * read — the 90-day profile aggregation, Top Brands ranking, the purchase-point
+ * scans — into a scan and breaks the 100 ms p95 read budget.
  *
- * Hence `\s*` on both ends (mirrors `.trim()`) and the `i` flag (mirrors
- * `.toLowerCase()`), still anchored so it never substring-matches a longer
- * status like `'unapproved'` or `'prepaid'`.
- *
- * Known limit: Mongo evaluates this with PCRE, whose `\s` is ASCII-only, while
- * JS `.trim()` also strips Unicode spaces (e.g. U+00A0). A row padded with
- * exotic whitespace would still diverge. Nothing writes such values — ingest
- * lowercases and trims — so this is a theoretical residue, not a live gap; the
- * contract phase removes it entirely by making every row exactly `'approved'`.
+ * So tolerance for padded/mixed-case values is NOT paid for on every query. It
+ * belongs to the backfill, which exists to find and normalise anomalies:
+ * `anomalousApprovedConversionStatusMongoMatch()` below. Ingest lowercases and
+ * trims, so only a manual write could produce such a row; run the migration's
+ * dry run to confirm the count is zero before relying on that.
  *
  * Returns a fresh object per call: Mongoose mutates filter objects in place.
  *
  * TODO(paid-unify): collapse to an exact `'approved'` match once the backfill
- * migration reports `residual_non_canonical: 0`. The migration derives its own
- * scope from THIS matcher, so widening it here automatically widens the
- * backfill — they cannot drift apart.
+ * reports `residual_non_canonical: 0`.
  */
 export function approvedConversionStatusMongoMatch(): {
+  $in: string[];
+} {
+  return { $in: [...STORED_APPROVED_CONVERSION_STATUSES] };
+}
+
+/**
+ * Whitespace- and case-tolerant variant, mirroring `canonicalConversionStatus`.
+ *
+ * ONLY for the backfill migration, which must find every anomalous row exactly
+ * because the read paths above deliberately do not. Not for query paths: it is
+ * not indexable (see above), and the migration runs once, offline, over a
+ * bounded set.
+ *
+ * Anchored so it never substring-matches `'unapproved'` or `'prepaid'`.
+ */
+export function anomalousApprovedConversionStatusMongoMatch(): {
   $in: RegExp[];
 } {
   return {
