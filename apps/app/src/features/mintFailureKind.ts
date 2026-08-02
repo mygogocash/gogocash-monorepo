@@ -34,6 +34,10 @@ const UNRECOVERABLE_REASONS: ReadonlySet<MintFallbackReason> =
     "missing_auth",
     "missing_ids",
     "unauthorized",
+    // #1359 — a 428 consent gate clears only when the member accepts the
+    // current Terms. Retrying the mint reproduces it exactly, so it belongs
+    // here rather than in the trailing `provider` branch.
+    "terms_required",
     "invalid_url",
     "http_error",
   ]);

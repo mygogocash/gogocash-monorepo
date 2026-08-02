@@ -32,6 +32,7 @@ import {
   type LegalAcceptanceApi,
   type TermsAcceptanceStatus,
 } from "./legalAcceptance";
+import { subscribeLegalAcceptanceRecheck } from "./legalAcceptanceRecheck";
 import { useRuntimeLegalDocument } from "./useRuntimeLegalDocument";
 
 type GateState =
@@ -93,9 +94,18 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
     const subscription = AppState.addEventListener("change", (nextState) => {
       if (nextState === "active") retry();
     });
+    // #1359 — the 60s poll and the AppState hook are both guesses about when a
+    // new Terms version landed; the API knows for certain, and says so with a
+    // 428. Subscribing here turns that answer into an immediate re-check, which
+    // is what closes the window where the mint refuses a member the gate still
+    // believes is current. Matters most on Expo web, where the AppState
+    // transition above does not fire the way it does on native and the poll is
+    // otherwise the only recovery.
+    const unsubscribeRecheck = subscribeLegalAcceptanceRecheck(retry);
     return () => {
       clearInterval(interval);
       subscription.remove();
+      unsubscribeRecheck();
     };
   }, [backendAcceptanceEnabled, isAuthed, retry]);
 

@@ -254,6 +254,7 @@ export async function openGoLinkTracked(
   }
 
   const fallback = buildGoLinkTrackingUrl(offer.tracking_link ?? "", pastedUrl);
+  let blockedOnTerms = false;
   const minted = await mintUserTrackingLink({
     apiUrl,
     deeplink: pastedUrl,
@@ -261,6 +262,19 @@ export async function openGoLinkTracked(
     offerId: offer.offer_id,
     requestIdentity,
     onFallback: (reason) => {
+      // #1359 — every other reason falls through to the disclosed untracked
+      // fallback, which is fine: it is a transient or provider fault and the
+      // member is told. A 428 is neither. `fallback` is the SHARED partner link
+      // — `appendUserAffSub` only runs on the Xtra path above — so opening it
+      // credits GoGoCash as publisher and the member nothing, silently, with
+      // the purchase already gone by the time anyone could notice.
+      //
+      // The shared client fires the gate re-check on this same 428, but that
+      // re-render is async React state and this navigation is immediate, so
+      // stopping here is what actually keeps the member in the app to accept.
+      if (reason === "terms_required") {
+        blockedOnTerms = true;
+      }
       trackAffiliateLinkFailed(null, {
         brandId,
         failureStage: "mint",
@@ -268,6 +282,7 @@ export async function openGoLinkTracked(
       });
     },
   });
+  if (!minted && blockedOnTerms) return;
   const target = minted ? buildGoLinkTrackingUrl(minted, pastedUrl) : fallback;
   const safeTarget = safeHttpUrl(target);
   if (!safeTarget) {

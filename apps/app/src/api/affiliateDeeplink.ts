@@ -64,6 +64,7 @@ export type MintFallbackReason =
   | "missing_auth"
   | "missing_ids"
   | "unauthorized"
+  | "terms_required"
   | "rate_limited"
   | "server_error"
   | "http_error"
@@ -126,8 +127,16 @@ class XtraClickTimeoutError extends Error {
   }
 }
 
+// #1359 — a 428 is `TERMS_REACCEPTANCE_REQUIRED`, the only 428 the API emits
+// (`terms-acceptance.guard.ts`, `legal-document.service.ts`). It landed in the
+// `http_error` catch-all, whose fingerprint is deliberately bare, so the issue
+// reached PostHog as `affiliate_mint_fallback:http_error` with no way to tell a
+// consent gate from a 400 or a 404. It gets its own reason for the same purpose
+// 401 and 429 do: the remedy is the member accepting the current Terms, not an
+// engineer debugging the mint.
 function fallbackReasonForStatus(status: number): MintFallbackReason {
   if (status === 401) return "unauthorized";
+  if (status === 428) return "terms_required";
   if (status === 429) return "rate_limited";
   if (status >= 500) return "server_error";
   return "http_error";

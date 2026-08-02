@@ -139,3 +139,64 @@ describe("openGoLinkTracked", () => {
     );
   });
 });
+
+// #1359 — a 428 TERMS_REACCEPTANCE_REQUIRED is not a transient mint failure.
+// Falling through to `offer.tracking_link` opens the SHARED partner link, which
+// carries no member identity (`appendUserAffSub` is only applied on the Xtra
+// path), so the purchase attributes to GoGoCash as publisher and credits the
+// member nothing. That is worse than the Shop Detail wall this ticket was filed
+// for: it is silent, and the cashback is already lost by the time anyone knows.
+//
+// The shared client fires the gate re-check on the 428, but the re-render is
+// async React state while this navigation is immediate — so the flow has to
+// stop here rather than race it.
+describe("openGoLinkTracked > terms re-acceptance", () => {
+  it("given a mint rejected for terms re-acceptance > then never opens the unattributed fallback", async () => {
+    openURL.mockClear();
+    mintUserTrackingLink.mockImplementationOnce(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (reason: string, detail?: { status?: number }) => void;
+      }) => {
+        onFallback?.("terms_required", { status: 428 });
+        return null;
+      },
+    );
+    const offer: GoLinkOfferLike = {
+      tracking_link: "https://invl.me/aff_m?offer_id=1",
+      merchant_id: 1,
+      offer_id: 2,
+    };
+
+    await openGoLinkTracked(offer, PASTED_URL, CALL_ARGS);
+
+    expect(openURL).not.toHaveBeenCalled();
+  });
+
+  // The guard must be specific to the consent gate: a provider outage or a
+  // timeout still gets the disclosed untracked fallback, which is existing
+  // behaviour the member is told about.
+  it("given a mint that failed for any other reason > still opens the fallback", async () => {
+    openURL.mockClear();
+    mintUserTrackingLink.mockImplementationOnce(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (reason: string, detail?: { status?: number }) => void;
+      }) => {
+        onFallback?.("server_error", { status: 503 });
+        return null;
+      },
+    );
+    const offer: GoLinkOfferLike = {
+      tracking_link: "https://invl.me/aff_m?offer_id=1",
+      merchant_id: 1,
+      offer_id: 2,
+    };
+
+    await openGoLinkTracked(offer, PASTED_URL, CALL_ARGS);
+
+    expect(openURL).toHaveBeenCalledTimes(1);
+  });
+});
