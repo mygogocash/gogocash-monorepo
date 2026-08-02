@@ -3,6 +3,10 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
+import {
+  canonicalConversionStatus,
+  STORED_APPROVED_CONVERSION_STATUSES,
+} from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import {
   requireObjectId,
@@ -215,7 +219,12 @@ export class TransactionsService {
     const filter: Record<string, any> = {};
 
     if (status) {
-      filter.conversion_status = status;
+      // Asking for "approved" must also return legacy rows stored as `paid`.
+      const canonical = canonicalConversionStatus(status);
+      filter.conversion_status =
+        canonical === 'approved'
+          ? { $in: [...STORED_APPROVED_CONVERSION_STATUSES] }
+          : status;
     }
 
     if (search) {
@@ -257,7 +266,9 @@ export class TransactionsService {
       user_id: c.user_id?.toString() ?? '',
       amount: c.payout ?? 0,
       currency: c.currency ?? 'THB',
-      status: c.conversion_status ?? '',
+      // One label in the table and the CSV export — never a stray "paid" row
+      // sitting next to "approved" rows that mean the same thing.
+      status: canonicalConversionStatus(c.conversion_status),
       date:
         c.datetime_conversion?.toISOString?.() ??
         String(c.datetime_conversion ?? ''),

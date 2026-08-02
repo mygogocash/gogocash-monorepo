@@ -344,6 +344,27 @@ function normalizedMongoString(field: string, casing: 'lower' | 'upper') {
   return casing === 'lower' ? { $toLower: value } : { $toUpper: value };
 }
 
+/**
+ * Mongo expression folding a stored `conversion_status` to its canonical form:
+ * lowercased, `paid -> approved`, missing -> `unknown`.
+ *
+ * Used as the `byStatus` group key so a legacy `paid` row is counted as
+ * approved rather than minting a separate bucket the dashboard has to
+ * remember to add in everywhere.
+ */
+function canonicalConversionStatusExpr() {
+  return {
+    $let: {
+      vars: {
+        lowered: { $toLower: { $ifNull: ['$conversion_status', 'unknown'] } },
+      },
+      in: {
+        $cond: [{ $eq: ['$$lowered', 'paid'] }, 'approved', '$$lowered'],
+      },
+    },
+  };
+}
+
 function financiallyEligibleAmount(field: string) {
   return {
     $cond: [
@@ -853,11 +874,7 @@ export class DashboardService {
               conversionMatch(window.current),
               {
                 $group: {
-                  _id: {
-                    $toLower: {
-                      $ifNull: ['$conversion_status', 'unknown'],
-                    },
-                  },
+                  _id: canonicalConversionStatusExpr(),
                   count: { $sum: 1 },
                 },
               },

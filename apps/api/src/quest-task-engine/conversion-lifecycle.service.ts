@@ -6,6 +6,7 @@ import { ClientSession, Connection, Model } from 'mongoose';
 import { amountBand } from '@gogocash/analytics-schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { hashAnalyticsId } from 'src/analytics/actor-key';
+import { foldPaidToApproved } from 'src/common/conversion-status';
 import {
   enrichConversionWithUserId,
   parseUserIdFromAffSub1,
@@ -95,11 +96,16 @@ const REJECTED_STATUSES = new Set([
 
 type Address = CanonicalConversionAddress;
 
+/**
+ * Write-path normalizer: defaults a missing status to `pending` and folds
+ * `paid` into the single canonical approved state via the shared rule.
+ */
 function status(value: unknown): string {
-  const normalized = String(value ?? 'pending')
-    .trim()
-    .toLowerCase();
-  return normalized === 'paid' ? 'approved' : normalized;
+  return foldPaidToApproved(
+    String(value ?? 'pending')
+      .trim()
+      .toLowerCase(),
+  );
 }
 
 function asDate(value: unknown): Date | undefined {

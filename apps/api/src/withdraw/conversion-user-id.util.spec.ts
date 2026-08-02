@@ -54,12 +54,41 @@ describe('buildUserConversionScopeFilter (P1-COLLSCAN)', () => {
 
   it('buildApprovedUserConversionsFilter > given a user id > then adds approved status', () => {
     expect(buildApprovedUserConversionsFilter(HEX24)).toEqual({
-      conversion_status: 'approved',
+      conversion_status: { $in: ['approved', 'paid'] },
       $or: [
         { user_id: new Types.ObjectId(HEX24) },
         { aff_sub1: affSub1ForUserId(HEX24) },
       ],
     });
+  });
+
+  /**
+   * Regression: rows written before the `paid -> approved` ingest fold still
+   * carry `paid`. Matching only `approved` silently withholds money the member
+   * earned, so the withdrawable-balance predicate must accept both spellings.
+   */
+  it('buildApprovedUserConversionsFilter > given a legacy paid row > then it is not excluded from the balance', () => {
+    const filter = buildApprovedUserConversionsFilter(HEX24);
+    const matched = filter.conversion_status.$in;
+
+    expect(matched).toContain('paid');
+    expect(matched).toContain('approved');
+  });
+
+  it('buildApprovedUserConversionsFilter > then never matches a rejected or quarantined row', () => {
+    const matched = buildApprovedUserConversionsFilter(HEX24).conversion_status
+      .$in as string[];
+
+    for (const excluded of [
+      'rejected',
+      'pending',
+      'quarantined',
+      'declined',
+      'cancelled',
+      'reversed',
+    ]) {
+      expect(matched).not.toContain(excluded);
+    }
   });
 });
 

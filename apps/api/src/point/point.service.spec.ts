@@ -2750,7 +2750,9 @@ describe('PointService', () => {
       const matchStage = conversionModel.aggregate.mock.calls[0][0][0].$match;
       expect(matchStage).toEqual(
         expect.objectContaining({
-          conversion_status: 'approved',
+          // Both stored spellings — legacy rows carry `paid`, which means the
+          // same as `approved`, and quest rank must agree with the balance.
+          conversion_status: { $in: ['approved', 'paid'] },
           user_id: { $exists: true, $ne: null },
         }),
       );

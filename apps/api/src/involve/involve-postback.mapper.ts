@@ -1,3 +1,4 @@
+import { foldPaidToApproved } from 'src/common/conversion-status';
 import { stripCredentialFields } from 'src/common/strip-credential-fields';
 
 export type InvolvePostbackQuery = Record<string, string | undefined>;
@@ -35,12 +36,13 @@ export function sanitizePostbackQuery(
   return out;
 }
 
+/**
+ * Write-path normalizer: defaults a missing status to `pending` (a postback
+ * that omits it is a fresh, unvalidated conversion) and folds Involve's `paid`
+ * into the single canonical approved state via the shared rule.
+ */
 export function normalizeConversionStatus(status: string | undefined): string {
-  const normalized = (status ?? 'pending').trim().toLowerCase();
-  if (normalized === 'paid') {
-    return 'approved';
-  }
-  return normalized;
+  return foldPaidToApproved((status ?? 'pending').trim().toLowerCase());
 }
 
 export function firstQueryValue(

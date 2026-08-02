@@ -1,5 +1,7 @@
 import { Types } from 'mongoose';
 
+import { STORED_APPROVED_CONVERSION_STATUSES } from 'src/common/conversion-status';
+
 /**
  * P1-COLLSCAN helper: extract the 24-hex Mongo ObjectId a conversion's legacy
  * `aff_sub1` string encodes ("user_id:<hex24>"). Used by the backfill script
@@ -62,11 +64,18 @@ export function buildUserConversionScopeFilter(
   };
 }
 
+/**
+ * The single withdrawable-balance predicate. Matches every stored spelling of
+ * approved, not just the canonical one — a legacy row written as `paid` is
+ * money the member earned, and matching only `approved` silently withholds it.
+ *
+ * The `{ user_id: 1, conversion_status: 1 }` index still serves the `$in`.
+ */
 export function buildApprovedUserConversionsFilter(
   userId: string | Types.ObjectId,
 ) {
   return {
-    conversion_status: 'approved',
+    conversion_status: { $in: [...STORED_APPROVED_CONVERSION_STATUSES] },
     ...buildUserConversionScopeFilter(userId),
   };
 }

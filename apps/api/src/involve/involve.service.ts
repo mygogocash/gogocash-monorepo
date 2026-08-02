@@ -2396,6 +2396,33 @@ export class InvolveService {
           $match: buildUserConversionScopeFilter(user._id),
         },
         {
+          // Canonicalise conversion_status ONCE, up front: lowercased, and
+          // `paid` folded into `approved`. Every downstream stage and every
+          // `=== 'approved'` filter below then sees a single vocabulary.
+          //
+          // Without this a legacy `paid` row is excluded from the approved
+          // totals AND rendered to the member with a "Paid" label while
+          // contributing 0 to their balance. Also closes the casing gap.
+          $addFields: {
+            conversion_status: {
+              $let: {
+                vars: {
+                  lowered: {
+                    $toLower: { $ifNull: ['$conversion_status', 'pending'] },
+                  },
+                },
+                in: {
+                  $cond: [
+                    { $eq: ['$$lowered', 'paid'] },
+                    'approved',
+                    '$$lowered',
+                  ],
+                },
+              },
+            },
+          },
+        },
+        {
           // Source-constrained lookup: offer_id is only unique WITHIN a source
           // (Involve vs Optimise/Accesstrade can share a numeric offer_id). A
           // naive localField/foreignField join would match both and $unwind

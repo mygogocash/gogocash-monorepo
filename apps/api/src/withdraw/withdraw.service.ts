@@ -33,6 +33,7 @@ import {
   assertWithdrawalRequestsEnabled,
   assertWithdrawalSettlementsEnabled,
 } from './withdraw-gate';
+import { canonicalConversionStatus } from 'src/common/conversion-status';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
 import {
   hasWithdrawCurrencyPrecision,
@@ -2221,7 +2222,14 @@ export class WithdrawService {
       { count: number; totalPayout: number; items: any[] }
     > = allConversions.reduce(
       (acc, item) => {
-        const status = item.conversion_status || 'unknown';
+        // Canonicalise so a legacy `paid` row lands in the SAME bucket as
+        // `approved` instead of minting a separate one every consumer must
+        // remember to add in (mobile wallet, admin cashback totals, withdraw
+        // detail). `canonicalConversionStatus` deliberately does NOT default a
+        // missing status to `pending` — status-less rows must stay 'unknown',
+        // not silently join the pending-cashback bucket.
+        const status =
+          canonicalConversionStatus(item.conversion_status) || 'unknown';
         if (!acc[status]) {
           acc[status] = {
             count: 0,
@@ -2515,7 +2523,7 @@ export class WithdrawService {
     const allConversions = await this.getConversionByUser(id);
 
     const filteredConversions = allConversions.filter((item) => {
-      return item.conversion_status === 'approved';
+      return canonicalConversionStatus(item.conversion_status) === 'approved';
     });
     const groupedByCurrency = filteredConversions.reduce(
       (

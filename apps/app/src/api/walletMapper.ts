@@ -54,10 +54,22 @@ function num(value: unknown): number {
   return 0;
 }
 
+/**
+ * `paid` is the same settled state as `approved` — legacy rows written before
+ * the server-side fold still carry it. The API now canonicalises these buckets,
+ * so this is defence in depth: without it a `paid` row is dropped from BOTH
+ * accumulators and its money disappears from the wallet summary entirely,
+ * while the transaction list still renders the row as "Success".
+ */
+function isApprovedConversionStatus(status: string): boolean {
+  const s = status.toLowerCase();
+  return s === "approved" || s === "paid";
+}
+
 /** Same vocabulary as wallet tx rows — pending = not success and not failed. */
 function isPendingConversionStatus(status: string): boolean {
   const s = status.toLowerCase();
-  if (s === "approved" || s === "paid") return false;
+  if (isApprovedConversionStatus(s)) return false;
   if (s === "rejected" || s === "failed" || s === "cancelled") return false;
   return true;
 }
@@ -80,7 +92,7 @@ export function resolveWalletListCheckMetricExtras(
   for (const row of rows) {
     if (row == null || typeof row !== "object" || Array.isArray(row)) continue;
     const status = typeof row.status === "string" ? row.status : "";
-    if (status.toLowerCase() === "approved") {
+    if (isApprovedConversionStatus(status)) {
       approvedAmountTHB += num(row.totalTHB);
       continue;
     }

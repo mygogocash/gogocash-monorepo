@@ -54,6 +54,8 @@
     "migrate:brand-affiliate-indexes": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/migrate-brand-affiliate-indexes.ts",
     "audit:brand-affiliate-ownership": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-strip-types scripts/audit-brand-affiliate-ownership.ts --dry-run",
     "migrate:conversion-provider-identity": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-conversion-provider-identity.ts",
+    "migrate:conversion-paid-status": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-conversion-paid-status.ts",
+    "migrate:conversion-paid-status:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-conversion-paid-status.ts",
     "migrate:country": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-country.ts",
     "migrate:country:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-country.ts --dry-run",
     "migrate:dashboard-indexes": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-dashboard-indexes.ts",

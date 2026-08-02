@@ -82,6 +82,29 @@ describe("resolveWalletListCheckMetricExtras", () => {
     expect(extras.approvedAmountTHB).toBe(99);
   });
 
+  /**
+   * Regression: `paid` is the same settled state as `approved`. It used to be
+   * excluded from the approved bucket AND from the pending bucket, so its money
+   * vanished from the wallet summary entirely — while the transaction list
+   * still rendered the row as "Success".
+   */
+  it("given a legacy paid row > then it sums into approved, not pending, and never disappears", () => {
+    const extras = resolveWalletListCheckMetricExtras({
+      allConversions: [],
+      withdrawList: [],
+      totalsByStatusAndCurrency: [
+        { status: "approved", totalTHB: 10 },
+        { status: "paid", totalTHB: 40 },
+        { status: "Paid", totalTHB: 2 },
+        { status: "pending", totalTHB: 7 },
+      ],
+      withdrawSumThbApproved: { netAmount: 0, count: 0 },
+    });
+
+    expect(extras.approvedAmountTHB).toBeCloseTo(52, 5);
+    expect(extras.pendingAmountTHB).toBeCloseTo(7, 5);
+  });
+
   it("returns empty extras for non list-check payloads", () => {
     expect(resolveWalletListCheckMetricExtras(null)).toEqual({});
     expect(resolveWalletListCheckMetricExtras({ netAmountTHB: 1 })).toEqual({});

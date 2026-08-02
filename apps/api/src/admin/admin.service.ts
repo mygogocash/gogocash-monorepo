@@ -96,7 +96,9 @@ import {
 import { UserService } from 'src/user/user.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
+import { STORED_APPROVED_CONVERSION_STATUSES } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
+import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
 import {
   mongoCaseInsensitiveRegex,
   mongoEq,
@@ -2953,7 +2955,25 @@ export class AdminService {
       }
     }
     if (status) {
-      filter.conversion_status = mongoCaseInsensitiveRegex(status);
+      // Fold the requested status to canonical, then match every stored
+      // spelling of it: asking for "approved" must also return legacy `paid`
+      // rows, otherwise an admin cannot find them at all once the `paid`
+      // dropdown option goes away.
+      //
+      // Anchored on purpose — `mongoCaseInsensitiveRegex` is UNANCHORED, so a
+      // bare status regex substring-matches (a search for "approved" would
+      // also hit a hypothetical "unapproved"). Keep case-insensitivity, drop
+      // the substring behaviour.
+      const canonical = normalizeConversionStatus(status);
+      const spellings: readonly string[] =
+        canonical === 'approved'
+          ? STORED_APPROVED_CONVERSION_STATUSES
+          : [canonical];
+      filter.conversion_status = {
+        $in: spellings.map(
+          (spelling) => new RegExp(`^${escapeRegexLiteral(spelling)}$`, 'i'),
+        ),
+      };
     }
     return mongoFilter(filter);
   }

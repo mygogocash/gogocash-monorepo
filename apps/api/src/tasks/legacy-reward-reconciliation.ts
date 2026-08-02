@@ -1,4 +1,6 @@
 import { createHash } from 'node:crypto';
+
+import { canonicalConversionStatus } from 'src/common/conversion-status';
 import {
   isLegacyRewardModel,
   legacyPurchasePointKey,
@@ -557,8 +559,13 @@ export function buildLegacyRewardReconciliationPlan(
       conversion.offer_name !== 'reward_conversion_quest' &&
       conversion.quest_synthetic_reward !== true &&
       conversion.conversion_id !== undefined &&
+      // The `undefined` arm stays SEPARATE and first: canonicalising a missing
+      // status yields '' (never 'approved'), so status-less legacy rows that
+      // are accepted today keep being accepted. The canonical comparison then
+      // additionally catches `paid` and casing variants like 'Approved'.
       (conversion.conversion_status === undefined ||
-        conversion.conversion_status === 'approved' ||
+        canonicalConversionStatus(conversion.conversion_status) ===
+          'approved' ||
         conversion.add_point === true ||
         purchasePoints.some(
           (point) =>
