@@ -65,6 +65,34 @@ export function approvedConversionStatusMongoMatch(): {
 }
 
 /**
+ * Tolerant variant for USER-SCOPED queries only.
+ *
+ * The harm from an exact match is specific: `listCheckWithdrawNew` and the
+ * mobile wallet mapper canonicalise in JS (trim + lowercase), so a row stored
+ * as `'Paid'` or `'  PAID  '` is DISPLAYED to the member as settled cashback.
+ * If the withdrawal gate matched exactly, that money would be visible and not
+ * withdrawable until an operator finishes the sweep and backfill.
+ *
+ * That divergence is worth paying for — but only where the index still does the
+ * work. These predicates are always combined with a `user_id` equality (or the
+ * exact `aff_sub1`), which is the prefix of `{user_id, conversion_status}`, so
+ * Mongo seeks on the user and the regex only filters that member's own handful
+ * of rows.
+ *
+ * Do NOT use this on unscoped queries. Without a selective prefix a
+ * case-insensitive regex cannot seek at all, which is what turned the 90-day
+ * profile aggregation and Top Brands ranking into collection scans. Those keep
+ * `approvedConversionStatusMongoMatch()`; an anomalous row missing from a
+ * ranking or a nightly analytics roll-up is not money a member can see but
+ * cannot draw.
+ */
+export function approvedConversionStatusMongoMatchUserScoped(): {
+  $in: RegExp[];
+} {
+  return anomalousApprovedConversionStatusMongoMatch();
+}
+
+/**
  * Whitespace- and case-tolerant variant, mirroring `canonicalConversionStatus`.
  *
  * ONLY for the backfill migration, which must find every anomalous row exactly

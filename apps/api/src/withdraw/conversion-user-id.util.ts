@@ -1,6 +1,6 @@
 import { Types } from 'mongoose';
 
-import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
+import { approvedConversionStatusMongoMatchUserScoped } from 'src/common/conversion-status';
 
 /**
  * P1-COLLSCAN helper: extract the 24-hex Mongo ObjectId a conversion's legacy
@@ -75,7 +75,10 @@ export function buildApprovedUserConversionsFilter(
   userId: string | Types.ObjectId,
 ) {
   return {
-    conversion_status: approvedConversionStatusMongoMatch(),
+    // Tolerant: this predicate is always user-scoped, so `user_id` is the index
+    // prefix and the regex only filters that member's rows. Matching exactly
+    // here would show settled cashback in the wallet that the gate withholds.
+    conversion_status: approvedConversionStatusMongoMatchUserScoped(),
     ...buildUserConversionScopeFilter(userId),
   };
 }

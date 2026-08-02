@@ -53,8 +53,8 @@ describe('buildUserConversionScopeFilter (P1-COLLSCAN)', () => {
   });
 
   const matchesStatus = (status: string): boolean =>
-    buildApprovedUserConversionsFilter(HEX24).conversion_status.$in.includes(
-      status,
+    buildApprovedUserConversionsFilter(HEX24).conversion_status.$in.some(
+      (pattern) => pattern.test(status),
     );
 
   it('buildApprovedUserConversionsFilter > given a user id > then scopes by user and approved status', () => {
@@ -85,14 +85,16 @@ describe('buildUserConversionScopeFilter (P1-COLLSCAN)', () => {
    * every variant the migration promises to fix.
    */
   /**
-   * Deliberately NOT tolerant here: conversion_status is indexed and a
-   * case-insensitive regex is not seekable, so the balance gate keeps exact
-   * values. Padded/mixed-case rows are anomalies the backfill normalises — its
-   * dry run reports whether any exist.
+   * Tolerant HERE specifically. listCheckWithdrawNew and the wallet mapper
+   * canonicalise in JS, so a 'Paid' row is displayed as settled cashback; an
+   * exact gate would make that money visible but not withdrawable until the
+   * backfill runs. Affordable because this predicate is always user-scoped —
+   * `user_id` is the index prefix, so the regex only filters that member's rows.
+   * Unscoped reads keep the exact, indexable matcher.
    */
-  it('buildApprovedUserConversionsFilter > given mixed-case rows > then they are not matched (indexability)', () => {
-    for (const spelling of ['Paid', 'PAID', '  paid  ']) {
-      expect(matchesStatus(spelling)).toBe(false);
+  it('buildApprovedUserConversionsFilter > given mixed-case or padded rows > then they still count toward the balance', () => {
+    for (const spelling of ['Paid', 'PAID', 'pAiD', '  paid  ', 'Approved']) {
+      expect(matchesStatus(spelling)).toBe(true);
     }
   });
 
