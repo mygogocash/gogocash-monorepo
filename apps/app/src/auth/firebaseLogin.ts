@@ -150,6 +150,7 @@ export async function exchangeFirebaseIdToken({
   fetchImpl = fetch,
   idToken,
   intent = "login",
+  termsEvidence,
 }: {
   /** Thai majority attestation — required by the API for new registrations. */
   ageAttested?: boolean;
@@ -158,6 +159,7 @@ export async function exchangeFirebaseIdToken({
   fetchImpl?: typeof fetch;
   idToken: string;
   intent?: "login" | "register";
+  termsEvidence?: import("@mobile/legal/registrationTermsEvidence").RegistrationTermsEvidence;
 }): Promise<MobileSession> {
   const baseUrl = apiUrl.replace(/\/+$/, "");
   const endpoint = intent === "register" ? "register" : "log-in";
@@ -166,6 +168,7 @@ export async function exchangeFirebaseIdToken({
       token: idToken,
       ...(country ? { country } : {}),
       ...(ageAttested === true ? { age_attested: true } : {}),
+      ...(ageAttested === true && termsEvidence ? termsEvidence : {}),
     }),
     headers: {
       Accept: "application/json",

@@ -16,6 +16,8 @@ import { CreatePointDto } from './dto/create-point.dto';
 import { ApiBearerAuth, ApiBody, ApiSecurity } from '@nestjs/swagger';
 import { Request } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 import { TasksService } from './tasksService';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import {
@@ -47,6 +49,7 @@ interface AuthenticatedCustomerRequest extends Request {
 }
 
 @Controller('point')
+@TermsAccess('current_required')
 export class PointController {
   constructor(
     private readonly pointService: PointService,
@@ -64,7 +67,8 @@ export class PointController {
     return this.pointService.findAll();
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get()
@@ -74,7 +78,8 @@ export class PointController {
     return this.pointService.getPoint(id);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('referral-list')
@@ -108,7 +113,8 @@ export class PointController {
     // return this.pointService.getQuestRankListOfPoint(startDate, endDate);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('my-quest-list/:startDate/:endDate')
@@ -123,7 +129,8 @@ export class PointController {
     return this.pointService.getMyQuestRankListOfPoint(id, startDate, endDate);
   }
 
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('essential')
   @RateLimit({
     windowMs: 60_000,
     max: 30,
@@ -380,7 +387,8 @@ export class PointController {
     return this.questTaskCatalog.getPublicCatalog();
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('get-quest-social')
@@ -407,7 +415,7 @@ export class PointController {
     return this.pointService.getQuestEndTRound(startDate, endDate);
   }
 
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 20, key: 'quest-social-claim' })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
@@ -422,7 +430,7 @@ export class PointController {
     return this.pointService.questSocial(id, type, action);
   }
 
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
   @RateLimit({ windowMs: 60_000, max: 20, key: 'quest-social-claim' })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
@@ -433,7 +441,8 @@ export class PointController {
     return this.pointService.updateQuestSocial(userId, id);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('get-my-point-sum-all-month')

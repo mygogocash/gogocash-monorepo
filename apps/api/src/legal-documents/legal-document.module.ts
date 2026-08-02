@@ -1,0 +1,49 @@
+import { Global, Module } from '@nestjs/common';
+import { JwtModule, JwtService } from '@nestjs/jwt';
+import { MongooseModule } from '@nestjs/mongoose';
+import { AdminActivityModule } from 'src/admin/activity/admin-activity.module';
+import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { RolesGuard } from 'src/admin/roles.guard';
+import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { User, UserSchema } from 'src/user/schemas/user.schema';
+import { LegalDocumentAdminController } from './legal-document-admin.controller';
+import { LegalDocumentController } from './legal-document.controller';
+import { LegalDocumentService } from './legal-document.service';
+import { TermsAcceptanceGuard } from './terms-acceptance.guard';
+import {
+  LegalDocument,
+  LegalDocumentSchema,
+} from './schemas/legal-document.schema';
+import {
+  LegalDocumentRevision,
+  LegalDocumentRevisionSchema,
+} from './schemas/legal-document-revision.schema';
+import {
+  TermsAcceptance,
+  TermsAcceptanceSchema,
+} from './schemas/terms-acceptance.schema';
+
+@Global()
+@Module({
+  imports: [
+    AdminActivityModule,
+    JwtModule.register({ secret: process.env.JWT_SECRET }),
+    MongooseModule.forFeature([
+      { name: LegalDocument.name, schema: LegalDocumentSchema },
+      { name: LegalDocumentRevision.name, schema: LegalDocumentRevisionSchema },
+      { name: TermsAcceptance.name, schema: TermsAcceptanceSchema },
+      { name: User.name, schema: UserSchema },
+    ]),
+  ],
+  controllers: [LegalDocumentController, LegalDocumentAdminController],
+  providers: [
+    LegalDocumentService,
+    TermsAcceptanceGuard,
+    FirebaseAuthGuard,
+    AuthAdminGuard,
+    RolesGuard,
+    JwtService,
+  ],
+  exports: [LegalDocumentService, TermsAcceptanceGuard],
+})
+export class LegalDocumentModule {}

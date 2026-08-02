@@ -3,7 +3,37 @@ import { validate } from 'class-validator';
 import { ValidationPipe } from '@nestjs/common';
 
 import { GLOBAL_VALIDATION_PIPE_OPTIONS } from '../../common/validation-pipe.options';
-import { MobileAuthCallbackDto, MobileAuthHandoffDto } from './auth.dto';
+import {
+  MobileAuthCallbackDto,
+  MobileAuthHandoffDto,
+  RegistrationTermsEvidenceDto,
+  SignInFirebaseDto,
+  TelegramAuthDto,
+} from './auth.dto';
+
+describe('registration Terms evidence DTOs', () => {
+  it.each([SignInFirebaseDto, TelegramAuthDto] as Array<
+    new () => RegistrationTermsEvidenceDto
+  >)('preserves exact version/hash evidence on %p', async (Dto) => {
+    const dto = plainToInstance(Dto, {
+      terms_version: '2.2',
+      terms_content_sha256: 'a'.repeat(64),
+    });
+    const properties = (await validate(dto)).map((error) => error.property);
+    expect(properties).not.toContain('terms_version');
+    expect(properties).not.toContain('terms_content_sha256');
+  });
+
+  it('rejects malformed registration Terms evidence', async () => {
+    const dto = plainToInstance(SignInFirebaseDto, {
+      terms_version: 'latest',
+      terms_content_sha256: 'not-a-hash',
+    });
+    expect((await validate(dto)).map((error) => error.property)).toEqual(
+      expect.arrayContaining(['terms_version', 'terms_content_sha256']),
+    );
+  });
+});
 
 /**
  * Native PKCE handoff DTOs sit behind a controller kill-switch today, but the

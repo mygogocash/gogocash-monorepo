@@ -57,6 +57,12 @@ export const navItems: NavItem[] = [
   },
   {
     icon: <LockIcon />,
+    name: "Legal",
+    path: "/legal",
+    permission: "legal:view",
+  },
+  {
+    icon: <LockIcon />,
     name: "Partner Program",
     path: "/partners",
     permission: "partner:view",

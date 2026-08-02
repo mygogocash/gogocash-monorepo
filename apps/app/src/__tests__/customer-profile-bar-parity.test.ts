@@ -34,7 +34,7 @@ describe("Expo ProfileBar pixel parity", () => {
     // --gc-shadow-soft: 0 4px 10px rgba(0, 0, 0, 0.1)
     expect(profileBar).toContain('boxShadow: "0 4px 10px rgba(0, 0, 0, 0.1)"');
     expect(profileBar).toContain(
-      "linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(247, 250, 244, 0.92))"
+      "linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(247, 250, 244, 0.92))",
     );
   });
 
@@ -98,7 +98,9 @@ describe("Expo profile bar GoGoPass rollout flag", () => {
     // the member-only name treatment (semibold ink vs. grey) is styled here — it
     // must follow the same flag or hidden builds still visually rank members.
     expect(profileBar).toContain("isGoGoPassEnabled()");
-    expect(profileBar).toMatch(/premium = isGoGoPassEnabled\(\) && isGoGoPassSubscriber\(tier\)/);
+    expect(profileBar).toMatch(
+      /premium = isGoGoPassEnabled\(\) && isGoGoPassSubscriber\(tier\)/,
+    );
   });
 });
 
@@ -135,7 +137,9 @@ describe("Expo profile dropdown menu navigation", () => {
   it("withdraw CTA > given the hero pill > then it renders the label with no trailing glyph", () => {
     expect(menu).not.toContain("WithdrawGlyph");
     expect(menu).not.toContain('from "react-native-svg"');
-    expect(menu).toContain('<Text style={styles.heroWithdrawText}>{tc("Withdraw")}</Text>');
+    expect(menu).toContain(
+      '<Text style={styles.heroWithdrawText}>{tc("Withdraw")}</Text>',
+    );
   });
 
   it("menu rows > given each item > then expose an accessible name + close on press", () => {
@@ -153,7 +157,8 @@ describe("Expo profile dropdown menu navigation", () => {
   });
 
   it("menu > given the list + hero + logout > then reuses the shared web-parity sources", () => {
-    expect(menu).toContain("profileHubMenuItems");
+    expect(menu).toContain("useLegalProfileMenuItems");
+    expect(menu).toContain("filterHiddenProfileMenuItems(profileMenuItems)");
     expect(menu).toContain("AccountWalletHeroCard");
     expect(menu).toContain("useMobileLogout");
   });
@@ -161,7 +166,7 @@ describe("Expo profile dropdown menu navigation", () => {
   it("popover wallet hero glass > given dark theme > then keeps dark ink on the light frosted panel", () => {
     // The mint glass gradient is unchanged in dark mode; colors.ink flips to #E8ECEA
     // and disappears on the pale wash. Lock body copy to the web's #3B3B3B.
-    expect(menu).toContain("const heroGlassInk = \"#3B3B3B\"");
+    expect(menu).toContain('const heroGlassInk = "#3B3B3B"');
     expect(menu).toContain("color: heroGlassInk");
     expect(menu).not.toMatch(/heroKicker:\s*\{[^}]*color:\s*colors\.ink/);
     expect(menu).not.toMatch(/heroAmount:\s*\{[^}]*color:\s*colors\.ink/);
@@ -171,8 +176,8 @@ describe("Expo profile dropdown menu navigation", () => {
     // Terms render inside the Expo app from the canonical landing-page
     // content. Support destinations remain external.
     const design = readSource("src/design/webDesignParity.ts");
-    expect(design).toContain('href: "/term-of-use"');
     expect(design).toContain('href: "/terms-of-service"');
+    expect(design).not.toContain('label: "Terms of Use"');
     expect(design).toContain('href: "https://lin.ee/7om5sAr"');
     expect(design).toContain('href: "https://linktr.ee/gogocash"');
   });

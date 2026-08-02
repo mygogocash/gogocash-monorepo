@@ -23,6 +23,8 @@ export const expoConversionRouteOwnership: ExpoConversionRouteOwnership[] = [
   { webPath: "/favorite", expoRouteId: "favorite", status: "migrated", owner: "expo_customer" },
   { webPath: "/golink", expoRouteId: "golink", status: "migrated", owner: "expo_customer" },
   { webPath: "/language", expoRouteId: "language", status: "migrated", owner: "expo_customer" },
+  { webPath: "/legal", expoRouteId: "legalIndex", status: "migrated", owner: "expo_customer" },
+  { webPath: "/legal/[slug]", expoRouteId: "legalDocument", status: "migrated", owner: "expo_customer" },
   { webPath: "/link-mycashback", expoRouteId: "linkMycashback", status: "migrated", owner: "expo_customer" },
   {
     webPath: "/link-mycashback/my-cashback-sign-in",
@@ -57,7 +59,6 @@ export const expoConversionRouteOwnership: ExpoConversionRouteOwnership[] = [
   { webPath: "/shop/[id]", expoRouteId: "shopDetail", status: "migrated", owner: "expo_customer" },
   { webPath: "/shops", expoRouteId: "shops", status: "migrated", owner: "expo_customer" },
   { webPath: "/subscription", expoRouteId: "subscription", status: "migrated", owner: "expo_customer" },
-  { webPath: "/term-of-use", expoRouteId: "termOfUse", status: "migrated", owner: "expo_customer" },
   { webPath: "/terms-of-service", expoRouteId: "termsOfService", status: "migrated", owner: "expo_customer" },
   { webPath: "/wallet", expoRouteId: "wallet", status: "migrated", owner: "expo_customer" },
   { webPath: "/withdraw", expoRouteId: "withdraw", status: "migrated", owner: "expo_customer" },

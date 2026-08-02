@@ -170,12 +170,14 @@ export async function exchangeTelegramMiniAppAuth({
   apiUrl,
   fetchImpl = fetch,
   initData,
+  termsEvidence,
 }: {
   /** Thai majority attestation — required by the API for new Mini App accounts. */
   ageAttested?: boolean;
   apiUrl: string;
   fetchImpl?: typeof fetch;
   initData: string;
+  termsEvidence?: import("@mobile/legal/registrationTermsEvidence").RegistrationTermsEvidence;
 }): Promise<MobileSession> {
   const trimmed = initData.trim();
   if (!trimmed) {
@@ -187,6 +189,7 @@ export async function exchangeTelegramMiniAppAuth({
     body: JSON.stringify({
       initData: trimmed,
       ...(ageAttested === true ? { age_attested: true } : {}),
+      ...(ageAttested === true && termsEvidence ? termsEvidence : {}),
     }),
     headers: {
       Accept: "application/json",

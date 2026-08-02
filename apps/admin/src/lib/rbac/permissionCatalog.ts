@@ -20,6 +20,7 @@ export const PERMISSION_CATEGORIES = [
   // neither a brand (no offer catalog) nor commerce (no orders) — it's a
   // registered integrator that ingests attested events into the leaderboard.
   "partner_program",
+  "legal_compliance",
 ] as const;
 export type PermissionCategory = (typeof PERMISSION_CATEGORIES)[number];
 
@@ -32,6 +33,7 @@ export const PERMISSION_CATEGORY_LABELS: Record<PermissionCategory, string> = {
   commerce: "Commerce catalog",
   engagement: "Coupons & quests",
   partner_program: "Partner Program",
+  legal_compliance: "Legal & compliance",
 };
 
 export type PermissionEnforcementStatus =
@@ -89,6 +91,38 @@ function entry(
 
 /** Full catalog — one entry per assignable permission. */
 export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
+  "legal:view": entry({
+    id: "legal:view",
+    label: "View legal documents",
+    description:
+      "Review legal document revisions, publication state, and placement.",
+    risk: "medium",
+    category: "legal_compliance",
+    resource: "legal",
+    routes: ["/legal"],
+  }),
+  "legal:manage": entry({
+    id: "legal:manage",
+    label: "Draft legal documents",
+    description:
+      "Create and edit draft legal-document revisions without publishing them.",
+    risk: "high",
+    category: "legal_compliance",
+    resource: "legal",
+    routes: ["/legal"],
+    implies: [viewOf("legal")],
+  }),
+  "legal:publish": entry({
+    id: "legal:publish",
+    label: "Publish legal documents",
+    description:
+      "Publish, schedule, cancel, or archive customer-facing legal revisions.",
+    risk: "critical",
+    category: "legal_compliance",
+    resource: "legal",
+    routes: ["/legal"],
+    implies: [viewOf("legal")],
+  }),
   "dashboard:view": entry({
     id: "dashboard:view",
     label: "View dashboard",

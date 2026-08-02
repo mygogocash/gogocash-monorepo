@@ -4,6 +4,7 @@ import type { Request } from 'express';
 import { CustomerBillingController } from './customer-billing.controller';
 import { CustomerBillingService } from './customer-billing.service';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
 function reqWithUser(sub: string): Request {
   return { user: { sub } } as unknown as Request;
@@ -30,6 +31,8 @@ describe('CustomerBillingController', () => {
       providers: [{ provide: CustomerBillingService, useValue: service }],
     })
       .overrideGuard(FirebaseAuthGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(TermsAcceptanceGuard)
       .useValue({ canActivate: () => true })
       .compile();
 

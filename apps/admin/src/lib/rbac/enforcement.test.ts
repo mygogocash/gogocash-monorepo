@@ -52,6 +52,64 @@ describe("admin/role-management API enforcement", () => {
 });
 
 describe("admin write-action enforcement (full permission matrix)", () => {
+  it("allows editors to draft legal revisions but reserves publication for super admin", async () => {
+    const draft = await req(
+      "PATCH",
+      [
+        "admin",
+        "legal-documents",
+        "terms-of-service",
+        "drafts",
+        "legal-terms-draft",
+      ],
+      "editor",
+      { expectedRevision: 1, markdown: "# Updated\n\nแก้ไข" },
+    );
+    const editorPublish = await req(
+      "POST",
+      [
+        "admin",
+        "legal-documents",
+        "terms-of-service",
+        "drafts",
+        "legal-terms-draft",
+        "publish",
+      ],
+      "editor",
+      { expectedRevision: 2, requestKey: "publish-2" },
+    );
+    const adminPublish = await req(
+      "POST",
+      [
+        "admin",
+        "legal-documents",
+        "terms-of-service",
+        "drafts",
+        "legal-terms-draft",
+        "publish",
+      ],
+      "admin",
+      { expectedRevision: 2, requestKey: "publish-2" },
+    );
+    const superPublish = await req(
+      "POST",
+      [
+        "admin",
+        "legal-documents",
+        "terms-of-service",
+        "drafts",
+        "legal-terms-draft",
+        "publish",
+      ],
+      "super_admin",
+      { expectedRevision: 2, requestKey: "publish-2" },
+    );
+
+    expect(draft.status).toBe(200);
+    expect(editorPublish.status).toBe(403);
+    expect(adminPublish.status).toBe(403);
+    expect(superPublish.status).toBe(200);
+  });
   it("blocks a viewer from adjusting a wallet balance (admin-feature route)", async () => {
     const res = await req(
       "POST",

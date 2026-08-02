@@ -108,6 +108,9 @@ function makeService(
     config?: Record<string, string>;
     accountRegistration?: { registerVerified: jest.Mock };
     userIdentityService?: Partial<Record<string, jest.Mock>>;
+    legalDocumentService?: {
+      registrationTermsAcceptance: jest.Mock;
+    };
   } = {},
 ) {
   const userService = {
@@ -206,6 +209,13 @@ function makeService(
     dualWriteFromUserColumns: jest.fn().mockResolvedValue(undefined),
     ...overrides.userIdentityService,
   };
+  const legalDocumentService = overrides.legalDocumentService ?? {
+    registrationTermsAcceptance: jest.fn().mockResolvedValue({
+      terms_version_accepted: '2.2',
+      terms_content_sha256_accepted: 'a'.repeat(64),
+      terms_accepted_at: new Date('2026-08-02T00:00:00.000Z'),
+    }),
+  };
 
   const service = new AuthService(
     config as any,
@@ -216,6 +226,7 @@ function makeService(
     telegramAuthReplayModel as any,
     mobileAuthHandoffModel as any,
     accountRegistration as any,
+    legalDocumentService as any,
     userIdentityService as any,
   );
 
@@ -2815,6 +2826,7 @@ describe('AuthService', () => {
         { findOneAndUpdate: jest.fn() } as any,
         { create: jest.fn(), findOneAndDelete: jest.fn() } as any,
         { registerVerified: jest.fn() } as any,
+        { currentTermsTarget: jest.fn() } as any,
         undefined,
       );
       void service;

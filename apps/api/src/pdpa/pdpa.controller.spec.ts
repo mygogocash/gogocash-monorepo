@@ -7,6 +7,7 @@ import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { PdpaController } from './pdpa.controller';
 import { PdpaConsentService } from './pdpa-consent.service';
 import { PdpaExportService } from './pdpa-export.service';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
 describe('PdpaController', () => {
   let app: INestApplication;
@@ -32,6 +33,8 @@ describe('PdpaController', () => {
       .overrideGuard(OptionalFirebaseAuthGuard)
       .useValue(allow)
       .overrideGuard(FirebaseAuthGuard)
+      .useValue(allow)
+      .overrideGuard(TermsAcceptanceGuard)
       .useValue(allow)
       .compile();
 

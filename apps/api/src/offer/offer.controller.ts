@@ -45,7 +45,10 @@ import {
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
 import { resolveDeploymentProof } from './deployment-proof';
 import { resolveIsolationAttestation } from './isolation-attestation';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
+import { TermsAccess } from 'src/legal-documents/terms-access.decorator';
 @Controller('offer')
+@TermsAccess('current_required')
 export class OfferController {
   constructor(private readonly offerService: OfferService) {}
 
@@ -245,7 +248,8 @@ export class OfferController {
    * Declared above `@Get(':id')`: Nest matches routes in declaration order, and
    * the id route would otherwise swallow this path.
    */
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Get('claim-brands')
@@ -374,7 +378,7 @@ export class OfferController {
     type: Number,
     description: 'Number of items per page',
   })
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('my-offers')
@@ -383,7 +387,7 @@ export class OfferController {
     return this.offerService.findMyOffer(id, body);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('write-json')
@@ -392,7 +396,7 @@ export class OfferController {
     return this.offerService.writeJJsonToFile(allOffers.data);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('favorite/:offerId')
@@ -404,7 +408,7 @@ export class OfferController {
     return this.offerService.favoriteOfferByUser(id, offerId);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Get('favorite/:page/:limit')
@@ -418,7 +422,8 @@ export class OfferController {
   }
 
   @UseInterceptors(FilesInterceptor('documents', 10))
-  @UseGuards(FirebaseAuthGuard, RateLimitGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @TermsAccess('essential')
   @RateLimit({ windowMs: 60_000, max: 10 })
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
@@ -432,7 +437,8 @@ export class OfferController {
     return this.offerService.saveMissingOrder(id, body, files);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @TermsAccess('essential')
   @ApiSecurity('access-token') // Apply the security scheme defined globally
   @ApiBearerAuth() // This directly applies Bearer authentication
   @Post('missing-order')

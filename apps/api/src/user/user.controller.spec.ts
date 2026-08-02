@@ -9,6 +9,7 @@ import { MyCashbackClaimService } from './mycashback-claim.service';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { MyCashbackLinkingClosedGuard } from './mycashback-linking-closed.guard';
+import { TermsAcceptanceGuard } from 'src/legal-documents/terms-acceptance.guard';
 
 describe('UserController', () => {
   let controller: UserController;
@@ -42,6 +43,8 @@ describe('UserController', () => {
       .overrideGuard(FirebaseAuthGuard)
       .useValue({ canActivate: () => true })
       .overrideGuard(AuthAdminGuard)
+      .useValue({ canActivate: () => true })
+      .overrideGuard(TermsAcceptanceGuard)
       .useValue({ canActivate: () => true })
       .compile();
 
@@ -86,6 +89,7 @@ describe('UserController', () => {
       (method) => {
         expect(guardsOf(method)).toEqual([
           FirebaseAuthGuard,
+          TermsAcceptanceGuard,
           MyCashbackLinkingClosedGuard,
         ]);
       },

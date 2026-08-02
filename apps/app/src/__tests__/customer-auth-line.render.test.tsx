@@ -2,6 +2,12 @@ import { createElement, type ReactNode } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const TERMS_EVIDENCE = {
+  terms_content_sha256:
+    "9b59603a1ff3551c7f5d599176f21fc7812552b1d9693c91e8b4df9475387454",
+  terms_version: "2.2",
+} as const;
+
 vi.mock("expo-localization", () => ({
   getLocales: () => [{ languageTag: "en-US", languageCode: "en" }],
 }));
@@ -186,6 +192,7 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
       expect(exchangeLineAuth).toHaveBeenCalledWith({
         accessToken: "line-access-token",
         ageAttested: true,
+        termsEvidence: TERMS_EVIDENCE,
         apiUrl: "https://api-staging.gogocash.co",
         country: "TH",
         profile: { userId: "line-user" },

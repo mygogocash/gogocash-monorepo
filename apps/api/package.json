@@ -70,6 +70,8 @@
     "seed:e2e-fixtures": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-e2e-fixtures.ts",
     "seed:landing-rails": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-landing-rails.ts",
     "seed:landing-rails:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-landing-rails.ts --dry-run",
+    "seed:legal-documents": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-legal-documents.ts",
+    "seed:legal-documents:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-legal-documents.ts --apply",
     "seed:local-admin": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-local-admin.ts",
     "seed:local-customer": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-local-customer.ts",
     "seed:qa-admin-matrix": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-qa-admin-matrix.ts",

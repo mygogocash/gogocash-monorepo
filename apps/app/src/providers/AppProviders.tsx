@@ -45,6 +45,7 @@ import { PrivacyScreenGuard } from "@mobile/security/PrivacyScreenGuard";
 import { gogoCashRuntimeFonts } from "@mobile/theme/appFonts";
 import { ThemeProvider } from "@mobile/theme/ThemeProvider";
 import { useOtaUpdateOnLaunch } from "@mobile/updates/useOtaUpdateOnLaunch";
+import { LegalReacceptanceGate } from "@mobile/legal/LegalReacceptanceGate";
 
 // Subscribe at module scope — the earliest JS moment — so a deep link that
 // arrives while the bootstrap gate below still withholds the router Stack is
@@ -161,7 +162,9 @@ export function AppProviders({ children }: PropsWithChildren) {
         <LocaleProvider>
           {appReady ? (
             <SafeAreaProvider>
-              <PrivacyScreenGuard>{routedContent}</PrivacyScreenGuard>
+              <PrivacyScreenGuard>
+                <LegalReacceptanceGate>{routedContent}</LegalReacceptanceGate>
+              </PrivacyScreenGuard>
             </SafeAreaProvider>
           ) : (
             routedContent

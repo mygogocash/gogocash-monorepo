@@ -43,7 +43,6 @@ const p0Routes = [
       "My Rating Score",
       "Withdraw Methods",
       "Account Setting",
-      "Terms of Use",
       "Terms of Service",
       "Log Out",
     ],
@@ -541,7 +540,6 @@ test.describe("mobile design QA parity", () => {
       "Secured by",
       "Resources",
       "Privacy Notice",
-      "Terms of Use",
       "Terms of Service",
       "Learn Center",
       "System Status",
@@ -694,10 +692,7 @@ test.describe("mobile design QA parity", () => {
 
     await page.goto("/profile", { waitUntil: "networkidle" });
 
-    await expect(page.getByRole("link", { name: /Terms of Use/ })).toHaveAttribute(
-      "href",
-      "/term-of-use"
-    );
+    await expect(page.getByRole("link", { name: /Terms of Use/ })).toHaveCount(0);
     await expect(page.getByRole("link", { name: /Terms of Service/ })).toHaveAttribute(
       "href",
       "/terms-of-service"

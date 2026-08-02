@@ -25,6 +25,7 @@ import {
 } from './schemas/user-identity.schema';
 import { UserIdentityService } from './user-identity.service';
 import { MyCashbackLinkingClosedGuard } from './mycashback-linking-closed.guard';
+import { LegalDocumentModule } from 'src/legal-documents/legal-document.module';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { MyCashbackLinkingClosedGuard } from './mycashback-linking-closed.guard'
     ]),
     MediaModule,
     EmailModule,
+    LegalDocumentModule,
   ],
   controllers: [UserController],
   providers: [
