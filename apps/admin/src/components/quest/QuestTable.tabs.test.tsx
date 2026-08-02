@@ -2264,7 +2264,11 @@ describe("QuestTable management tabs", () => {
     expect(questQueries.saveQuestTasks).not.toHaveBeenCalled();
   });
 
-  it("keeps the newest campaign revision across repeated partial-save retries", async () => {
+  // Coverage suite load makes these multi-save interactions exceed the default
+  // 5s budget; they stay green in isolation and with an explicit timeout.
+  it(
+    "keeps the newest campaign revision across repeated partial-save retries",
+    async () => {
     const user = userEvent.setup();
     const futureQuest = {
       ...quest,
@@ -2332,9 +2336,13 @@ describe("QuestTable management tabs", () => {
     expect(thirdRequest.get("campaign_revision")).toBe("5");
     expect(thirdRequest.get("expected_config_revision")).toBe("6");
     expect(questQueries.saveQuestTasks).toHaveBeenCalledTimes(1);
-  });
+  },
+  20_000,
+  );
 
-  it("updates the adopted campaign with CAS when its draft or file changes after a partial save (#340)", async () => {
+  it(
+    "updates the adopted campaign with CAS when its draft or file changes after a partial save (#340)",
+    async () => {
     const user = userEvent.setup();
     const committed = { ...newQuest, campaign_revision: 1 };
     const updated = {
@@ -2398,7 +2406,9 @@ describe("QuestTable management tabs", () => {
     expect(edit.get("expected_config_revision")).toBe("0");
     expect(edit.get("request_key")).not.toBe(initial.get("request_key"));
     expect(edit.get("banner_en")).toBe(changedBanner);
-  });
+  },
+  20_000,
+  );
 
   it("renders quest status labels as admin-friendly wording", async () => {
     questQueries.fetchAdminQuests.mockResolvedValue([quest, closedQuest]);
