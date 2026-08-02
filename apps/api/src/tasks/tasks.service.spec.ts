@@ -410,6 +410,37 @@ describe('TasksService', () => {
       ).toHaveBeenCalledTimes(1);
     });
 
+    /**
+     * canonicalConversionAddress throws when a row has neither
+     * provider_conversion_id nor conversion_id. Letting that escape would abort
+     * the whole sweep with no receipt, so every later candidate stays unswept
+     * and the backfill can never proceed.
+     */
+    it('given an identity-less row > then it is reported and the sweep continues', async () => {
+      const { service, mocks } = await buildService();
+      const conversions = [
+        { _id: 'nameless', conversion_status: 'paid' },
+        { _id: 'fine', conversion_id: 31, conversion_status: 'paid' },
+      ];
+      mocks.conversionModel.find.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(conversions),
+      });
+      for (const conversion of conversions) {
+        mocks.conversionModel.findOne.mockReturnValueOnce({
+          lean: jest.fn().mockResolvedValue(conversion),
+        });
+      }
+
+      const result = await service.changeConversionPaid();
+
+      expect(result.not_upserted).toEqual(['nameless']);
+      expect(result.modifiedCount).toBe(1);
+      // The later candidate was still processed — the sweep did not abort.
+      expect(
+        mocks.conversionIngestService.upsertConversion,
+      ).toHaveBeenCalledTimes(2);
+    });
+
     it('does not directly mutate source rows when there are no paid conversions', async () => {
       const { service, mocks } = await buildService();
 

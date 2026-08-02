@@ -41,7 +41,10 @@ import {
   approvedConversionStatusMongoMatch,
   CANONICAL_APPROVED_CONVERSION_STATUS,
 } from 'src/common/conversion-status';
-import { canonicalConversionAddress } from 'src/quest-task-engine/conversion-provider-identity';
+import {
+  canonicalConversionAddress,
+  type CanonicalConversionAddress,
+} from 'src/quest-task-engine/conversion-provider-identity';
 import { QuestConversionTransition } from 'src/quest-task-engine/schemas/quest-conversion-transition.schema';
 import { QuestTaskTransactionService } from 'src/quest-task-engine/quest-task-transaction.service';
 
@@ -179,7 +182,19 @@ export class TasksService {
       // the journal whether a non-quarantined approved transition now exists —
       // the same evidence the backfill migration requires before it will touch
       // the row.
-      const address = canonicalConversionAddress(fresh);
+      // canonicalConversionAddress THROWS when a row has neither
+      // provider_conversion_id nor conversion_id. Letting that escape would
+      // abort the whole sweep with no receipt, leaving every later candidate
+      // unswept and the backfill unable to proceed. Such a row can never have
+      // been journaled, so report it and continue — same handling the backfill
+      // migration already gives identity-less candidates.
+      let address: CanonicalConversionAddress;
+      try {
+        address = canonicalConversionAddress(fresh);
+      } catch {
+        notUpserted.push(String(candidate._id));
+        continue;
+      }
       const journaled = await this.questConversionTransitionModel
         .exists({
           source: address.source,
