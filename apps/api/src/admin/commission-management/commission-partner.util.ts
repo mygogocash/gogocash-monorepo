@@ -6,7 +6,10 @@ type CommissionRow = Record<string, unknown> | string | number | null;
  * this surface emits the production origin because the value is persisted onto
  * `Offer.app_deeplink` and shared with partners.
  */
-export const APP_LINK_ORIGIN = 'https://app.gogocash.co';
+// Not exported: the admin twin (apps/admin/src/lib/offerDeeplink.ts) keeps its
+// own copy because the two apps do not share a module boundary, and knip fails
+// the build on an export nothing imports.
+const APP_LINK_ORIGIN = 'https://app.gogocash.co';
 
 function parseCommissionPercentString(value: unknown): number | null {
   if (value == null) return null;
