@@ -8,6 +8,7 @@ import {
   getAccountShellFrameMetrics,
   getCarouselActiveIndex,
   getCarouselDotCount,
+  getBottomNavEdgeInsets,
   getDesktopFooterGrid,
   getDesktopShellOffset,
   getDesktopShellContentWidth,
@@ -140,10 +141,22 @@ describe("GoGoCash web design parity", () => {
       homePromoSectionGap: 24,
       homeSectionHeaderHeight: 56,
       bottomNavMaxWidth: 448,
+      bottomNavEdgeGap: 16,
       bottomNavClearance: 108,
       authSocialFabClearance: 96,
       searchPopoverActionMinWidth: 100,
       searchPopoverResultRowGap: 10,
+    });
+  });
+
+  it("bottom nav > given an iOS safe area > then keeps the same visual gap on every edge", () => {
+    expect(getBottomNavEdgeInsets(34)).toEqual({
+      paddingBottom: 50,
+      paddingHorizontal: 16,
+    });
+    expect(getBottomNavEdgeInsets(0)).toEqual({
+      paddingBottom: 16,
+      paddingHorizontal: 16,
     });
   });
 

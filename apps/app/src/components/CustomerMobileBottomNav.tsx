@@ -21,7 +21,11 @@ import { MotionPressable } from "@mobile/components/MotionPressable";
 import { WalletRevealOverlay } from "@mobile/components/WalletRevealOverlay";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { queueProtectedBottomNavWhileSessionHydrates } from "@mobile/auth/protectedBottomNavPress";
-import { mobileShellLayout, webMobileBottomNavItems } from "@mobile/design/webDesignParity";
+import {
+  getBottomNavEdgeInsets,
+  mobileShellLayout,
+  webMobileBottomNavItems,
+} from "@mobile/design/webDesignParity";
 import { filterHiddenBottomNavItems } from "@mobile/config/featureFlags";
 import {
   GOLINK_COMING_SOON_OPACITY,
@@ -166,9 +170,7 @@ export function CustomerMobileBottomNav({
       <View
         style={[
           styles.bottomNavWrap,
-          {
-            paddingBottom: Math.max(10, bottomInset + 8),
-          },
+          getBottomNavEdgeInsets(bottomInset),
           webScrollContainerChild ? webFixedBottomNavStyle : null,
         ]}
       >
@@ -322,7 +324,6 @@ function createBottomNavStyles(colors: ThemeColors) {
       left: 0,
       marginHorizontal: "auto",
       maxWidth: mobileShellLayout.bottomNavMaxWidth,
-      paddingHorizontal: spacing.md,
       position: "absolute",
       right: 0,
     },
