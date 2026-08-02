@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpException,
   Param,
   Post,
   Req,
@@ -30,6 +31,19 @@ export class LegalDocumentController {
       .digest('hex');
     this.setContentHeaders(response, hash);
     return index;
+  }
+
+  @Get('readiness')
+  @TermsAccess('essential')
+  async readiness() {
+    const readiness = await this.service.availabilityReadiness();
+    if (!readiness.ready) {
+      throw new HttpException(
+        { statusCode: 503, code: 'LEGAL_UNAVAILABLE', ...readiness },
+        503,
+      );
+    }
+    return readiness;
   }
 
   @Get(':slug/current')
