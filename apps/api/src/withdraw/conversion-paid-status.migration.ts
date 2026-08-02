@@ -15,9 +15,26 @@ import {
  *
  * Sequencing (per the repo's expand -> backfill -> contract rule):
  *   1. EXPAND   — read paths accept every spelling (already shipped).
- *   2. BACKFILL — this migration.
- *   3. CONTRACT — only once `residual_non_canonical` reads 0, narrow the read
+ *   2. LIFECYCLE SWEEP — `TasksService.changeConversionPaid()`, via
+ *      GET /tasks/update-conversions-paid-to-approved/:id.
+ *   3. BACKFILL — this migration, as the sweeper for whatever step 2 could not
+ *      upsert.
+ *   4. CONTRACT — only once `residual_non_canonical` reads 0, narrow the read
  *      paths to an exact `'approved'` match.
+ *
+ * STEP 2 MUST PRECEDE STEP 3, and the runner enforces it with
+ * `--confirm-lifecycle-swept`. This migration writes `conversion_status`
+ * directly. `changeConversionPaid()` instead re-ingests each row through
+ * `ConversionIngestService.upsertConversion(..., { authoritative: true })`,
+ * which records a quest conversion transition and emits the outbox event that
+ * carries the purchase into v2 quest progress and rewards.
+ *
+ * Run this first and that is lost irrecoverably through the normal tooling: the
+ * row becomes exactly `'approved'`, so it no longer matches
+ * `changeConversionPaid()`'s non-canonical filter and can never be routed
+ * through the lifecycle afterwards. The purchase stays absent from quest
+ * progress unless the provider happens to resend it. The status bytes would
+ * look correct while the member quietly loses quest credit.
  *
  * Scope is derived from `approvedConversionStatusMongoMatch()` — the exact
  * matcher the read paths use — minus the canonical literal. This is deliberate

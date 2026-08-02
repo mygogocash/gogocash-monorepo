@@ -9,11 +9,20 @@
  * ranks and purchase-point awards. It is a money-path write, so it carries the
  * repo's strictest runner gates rather than the lighter index-migration ones.
  *
+ * ORDER MATTERS. Run the authoritative lifecycle pass FIRST
+ * (GET /tasks/update-conversions-paid-to-approved/:id), which re-ingests each
+ * row through ConversionIngestService and records the quest transition + outbox
+ * event. This script writes the status bytes directly; a row it canonicalises
+ * without that prior pass loses its quest progress irrecoverably, because it
+ * then no longer matches changeConversionPaid()'s non-canonical filter. Treat
+ * this migration as the SWEEPER for rows the lifecycle pass could not upsert.
+ *
  * Run:
  *   npm run migrate:conversion-paid-status:dry
  *   npm run migrate:conversion-paid-status -- \
  *     --apply \
  *     --confirm-audit-reviewed \
+ *     --confirm-lifecycle-swept \
  *     --confirm-target=<hosts>/<database>
  *
  * Dry run is the default and never writes.
@@ -76,6 +85,22 @@ async function main() {
   if (apply && !process.argv.includes('--confirm-audit-reviewed')) {
     throw new Error(
       'Apply requires a reviewed dry run and --confirm-audit-reviewed.',
+    );
+  }
+  // Ordering gate. This script writes conversion_status directly, whereas
+  // changeConversionPaid() re-ingests each row through the authoritative
+  // lifecycle and records the quest transition + outbox event that carry the
+  // purchase into v2 quest progress. Canonicalising first destroys that
+  // opportunity permanently: the row becomes exactly 'approved' and no longer
+  // matches changeConversionPaid()'s non-canonical filter, so it can never be
+  // routed through the lifecycle afterwards.
+  if (apply && !process.argv.includes('--confirm-lifecycle-swept')) {
+    throw new Error(
+      'Apply requires --confirm-lifecycle-swept. Run the authoritative lifecycle ' +
+        'pass FIRST (GET /tasks/update-conversions-paid-to-approved/:id), then use ' +
+        'this migration only as the sweeper for rows it could not upsert. Applying ' +
+        'before that sweep silently drops those rows out of quest progress and ' +
+        'rewards, and they cannot be recovered through the normal tooling.',
     );
   }
   // Host-qualified on purpose: a bare database name is satisfied by any cluster
