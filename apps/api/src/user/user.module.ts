@@ -24,6 +24,7 @@ import {
   UserIdentitySchema,
 } from './schemas/user-identity.schema';
 import { UserIdentityService } from './user-identity.service';
+import { MyCashbackLinkingClosedGuard } from './mycashback-linking-closed.guard';
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { UserIdentityService } from './user-identity.service';
     UserService,
     JwtService,
     MyCashbackClaimService,
+    MyCashbackLinkingClosedGuard,
     UserIdentityService,
   ],
   exports: [UserService, UserIdentityService],

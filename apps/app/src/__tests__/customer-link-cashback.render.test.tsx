@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 // The screen renders CustomerDesktopHeader -> CustomerLocaleRegionControl ->
 // LocaleProvider, which imports expo-localization. expo-localization pulls in
@@ -17,6 +17,10 @@ vi.mock("expo-localization", () => ({
 }));
 
 import { CustomerLinkCashbackScreen } from "@mobile/screens/CustomerLinkCashbackScreen";
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 // Wave B (B1) coverage for the MyCashback link/sign-in INTRO screen. This is a
 // pure landing surface: a logo, connector graphic, and two NAVIGATION buttons
@@ -53,6 +57,15 @@ describe("CustomerLinkCashbackScreen (render)", () => {
     // "Skip" and "Link Account" each appear as a Pressable label.
     expect(screen.getAllByText("Skip").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Link Account").length).toBeGreaterThan(0);
+  });
+
+  it("redirects a live backend deep link before exposing the retired linking CTA", () => {
+    vi.stubEnv("EXPO_PUBLIC_ACCOUNT_DATA_SOURCE", "backend");
+
+    render(createElement(CustomerLinkCashbackScreen, { mode: "link" }));
+
+    expect(screen.queryByText("Link MyCashback with GoGoCash")).toBeNull();
+    expect(screen.queryByText("Link Account")).toBeNull();
   });
 });
 

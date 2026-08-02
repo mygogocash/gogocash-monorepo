@@ -57,9 +57,9 @@ import { radii, spacing, typography } from "@mobile/theme/tokens";
 
 // Mirrors the web LinkMyCashback copy (web link-mycashback/constants.ts).
 //
-// #810 / #957 — fixtures keep the local demo OTP. Live (backend) builds only
-// run when EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED=true and call
-// POST /user/mycashback/claim/* with the GoGoCash session JWT.
+// #810 / #957 — fixtures keep the local demo OTP. The claim client is retained
+// for source compatibility, but current live builds keep this route closed and
+// never call POST /user/mycashback/claim/* with the GoGoCash session JWT.
 const LINK_VERIFY_OTP = "123456";
 const RESEND_COUNTDOWN_SECONDS = 60;
 
@@ -227,8 +227,8 @@ export function CustomerMyCashbackSignInScreen() {
   const [busy, setBusy] = useState(false);
   const [resendSeconds, setResendSeconds] = useState(0);
 
-  // #810 / #957 — fixtures keep the mock OTP; backend needs the claim client flag.
-  // Gate at METHOD step so we never claim "code sent" without a real send.
+  // Fixtures keep the mock OTP demo. Current backend builds permanently hide
+  // the linking form so no live request can start from this screen.
   const env = getMobileEnv();
   const isFixturesBuild = env.accountDataSource === "fixtures";
   const formReady = isFixturesBuild || Boolean(formOwnerRef.current);
@@ -589,7 +589,7 @@ export function CustomerMyCashbackSignInScreen() {
                 </View>
               </View>
 
-              {linkStep === "method" ? (
+              {linkStep === "method" && linkFlowAvailable ? (
                 <View style={styles.stepBody}>
                   <View style={styles.stepHeader}>
                     <Text style={styles.stepTitle}>{tc(linkCopy.methodTitle)}</Text>
@@ -687,17 +687,6 @@ export function CustomerMyCashbackSignInScreen() {
                     </Text>
                   </Pressable>
 
-                  {/* #810 / #957 — say so, rather than leaving Next inertly disabled. */}
-                  {linkFlowAvailable ? null : (
-                    <View accessibilityRole="alert" style={styles.unavailableNotice}>
-                      <Text style={styles.unavailableTitle}>
-                        {tc(linkCopy.unavailableTitle)}
-                      </Text>
-                      <Text style={styles.unavailableDescription}>
-                        {tc(linkCopy.unavailableDescription)}
-                      </Text>
-                    </View>
-                  )}
                   {methodError ? (
                     <View accessibilityRole="alert" style={styles.unavailableNotice}>
                       <Text style={styles.unavailableDescription}>{methodError}</Text>
@@ -745,6 +734,31 @@ export function CustomerMyCashbackSignInScreen() {
                           {tc(linkCopy.next)}
                         </Text>
                       )}
+                    </MotionPressable>
+                  </View>
+                </View>
+              ) : linkStep === "method" ? (
+                <View style={styles.stepBody}>
+                  <View accessibilityRole="alert" style={styles.unavailableNotice}>
+                    <Text style={styles.unavailableTitle}>
+                      {tc(linkCopy.unavailableTitle)}
+                    </Text>
+                    <Text style={styles.unavailableDescription}>
+                      {tc(linkCopy.unavailableDescription)}
+                    </Text>
+                  </View>
+                  <View style={styles.actionRow}>
+                    <MotionPressable
+                      accessibilityLabel={tc(linkCopy.back)}
+                      accessibilityRole="button"
+                      hoverLift={false}
+                      onPress={() => router.push("/link-mycashback")}
+                      pressScale={motion.scale.subtlePress}
+                      style={StyleSheet.flatten([styles.actionButton, styles.backButton])}
+                    >
+                      <Text style={[styles.actionButtonText, styles.backButtonText]}>
+                        {tc(linkCopy.back)}
+                      </Text>
                     </MotionPressable>
                   </View>
                 </View>

@@ -3409,11 +3409,7 @@ function resolvePostLoginPath(
   // Returning users → home (intro modal + popup + browse). New users → funnel
   // (#957: claim-dark builds skip the dead-end link intro).
   return sanitized === "/"
-    ? resolveDefaultPostLoginPath(
-        getMobileEnv().accountDataSource,
-        undefined,
-        isNewUser,
-      )
+    ? resolveDefaultPostLoginPath(getMobileEnv().accountDataSource, isNewUser)
     : sanitized;
 }
 

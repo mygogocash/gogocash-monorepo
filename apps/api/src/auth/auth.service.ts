@@ -71,9 +71,9 @@ type FirebaseSignInOptions = {
 
 /**
  * Terms of Use version recorded with Thai majority attestation at registration.
- * Keep in sync with apps/app Terms **Version:** line (currently 2.1).
+ * Keep in sync with apps/app Terms **Version:** line (currently 2.2).
  */
-const TERMS_VERSION_ACCEPTED_AT_REGISTRATION = '2.1';
+const TERMS_VERSION_ACCEPTED_AT_REGISTRATION = '2.2';
 
 /** Thai majority attestation required for every new-account mint path. */
 function assertAgeAttestedForRegistration(

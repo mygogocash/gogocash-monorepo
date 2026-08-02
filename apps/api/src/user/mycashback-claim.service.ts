@@ -27,25 +27,11 @@ import {
 } from './schemas/mycashback-claim-otp.schema';
 import { User } from './schemas/user.schema';
 import { UserMyCashback } from './schemas/user-my-cashback.schema';
+import { MYCASHBACK_LINKING_CLOSED_MESSAGE } from './mycashback-linking-closed.guard';
 
 const OTP_TTL_MS = 10 * 60_000;
 const MAX_ATTEMPTS = 5;
 const CONSUMED_OTP_HASH = 'consumed';
-
-/**
- * Dark by default. Claiming decides which MyCashback balances an account may
- * spend, and 36 legacy companion withdraw rows are still un-adjudicated (#810):
- * until those are resolved, the first customer to link would silently inherit a
- * phantom debit. Set MYCASHBACK_CLAIM_ENABLED=true only once that is settled.
- */
-// Not exported: the only caller is `claim` below. The dead export tripped the
-// dead-code gate (npx knip, which feeds the required ci-gate). The GATE ITSELF IS
-// STILL WIRED — do not read this as the flag being unused.
-function isMyCashbackClaimEnabled(
-  env: NodeJS.ProcessEnv = process.env,
-): boolean {
-  return env.MYCASHBACK_CLAIM_ENABLED?.trim().toLowerCase() === 'true';
-}
 
 function hashOtp(otp: string): string {
   return createHash('sha256').update(otp).digest('hex');
@@ -78,12 +64,8 @@ export class MyCashbackClaimService {
     private readonly emailService: EmailService,
   ) {}
 
-  private assertEnabled(): void {
-    if (!isMyCashbackClaimEnabled()) {
-      throw new ForbiddenException(
-        'MyCashback account linking is not enabled.',
-      );
-    }
+  private assertNewLinkingClosed(): never {
+    throw new ForbiddenException(MYCASHBACK_LINKING_CLOSED_MESSAGE);
   }
 
   private async requireUser(userId: string): Promise<Types.ObjectId> {
@@ -230,7 +212,7 @@ export class MyCashbackClaimService {
    * given email is a MyCashback member.
    */
   async requestEmailClaim(userId: string, email: string) {
-    this.assertEnabled();
+    this.assertNewLinkingClosed();
     const id = await this.requireUser(userId);
     const normalized = normalizeClaimEmail(email);
     if (!normalized) {
@@ -275,7 +257,7 @@ export class MyCashbackClaimService {
   }
 
   async verifyEmailClaim(userId: string, email: string, code: string) {
-    this.assertEnabled();
+    this.assertNewLinkingClosed();
     const id = await this.requireUser(userId);
     const normalized = normalizeClaimEmail(email);
     if (!normalized) {
@@ -333,7 +315,7 @@ export class MyCashbackClaimService {
    * Mirrors the existing `claimVerifiedPhone` check in auth.service.
    */
   async claimByPhoneToken(userId: string, idToken: string) {
-    this.assertEnabled();
+    this.assertNewLinkingClosed();
     const id = await this.requireUser(userId);
     if (typeof idToken !== 'string' || !idToken.trim()) {
       throw new BadRequestException('Phone verification token is required');

@@ -69,16 +69,16 @@ describe("CustomerMyCashbackSetupScreen (#1119)", () => {
     );
   });
 
-  it("setup > given the page > then shows title, intro, and link section", () => {
+  it("setup > given a live page and a stale enabled flag > then hides retired linking copy and CTA", () => {
     renderSetup();
     expect(screen.getByText("MyCashBack Setup")).toBeTruthy();
     expect(
-      screen.getByText(
+      screen.queryByText(
         "Link your MyCashBack account to recover your cashback balance in GoGoCash — works for every sign-in method.",
       ),
-    ).toBeTruthy();
-    expect(screen.getByText("Have you ever had an account(s) with MyCashBack?")).toBeTruthy();
-    expect(screen.getByText("Link your account here !!")).toBeTruthy();
+    ).toBeNull();
+    expect(screen.queryByText("Have you ever had an account(s) with MyCashBack?")).toBeNull();
+    expect(screen.queryByText("Link your account here !!")).toBeNull();
   });
 
   it("link section > given claim dark > then Link CTA does not navigate to the wizard", () => {

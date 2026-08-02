@@ -34,35 +34,33 @@ export function ProfileMyCashbackLinkSection() {
     PROFILE_LINKED_MYCASHBACK,
     liveLinkedAccounts,
   );
-  const linkCtaLabel = tc("Link your account here !!");
-  const unavailableToast = `${tc("This sign-in method is not available yet.")} ${tc("Try another option or check back later.")}`;
   return (
     <View style={styles.linkSectionCard}>
       <View style={styles.myCashbackHeaderRow}>
         <Text style={styles.myCashbackQuestion}>
-          {tc("Have you ever had an account(s) with MyCashBack?")}
+          {tc(
+            linkFlowAvailable
+              ? "Have you ever had an account(s) with MyCashBack?"
+              : "MyCashBack",
+          )}
         </Text>
         {linkFlowAvailable ? (
           <Link asChild href="/link-mycashback">
             <Pressable accessibilityRole="link" style={styles.linkInline}>
-              <Text style={styles.myCashbackLinkCta}>{linkCtaLabel}</Text>
+              <Text style={styles.myCashbackLinkCta}>
+                {tc("Link your account here !!")}
+              </Text>
             </Pressable>
           </Link>
-        ) : (
-          <Pressable
-            accessibilityRole="button"
-            onPress={() => toast.show(unavailableToast)}
-            style={styles.linkInline}
-          >
-            <Text style={styles.myCashbackLinkCta}>{linkCtaLabel}</Text>
-          </Pressable>
-        )}
+        ) : null}
       </View>
-      <Text style={styles.myCashbackDescription}>
-        {tc(
-          "For users with multiple MyCashBack accounts, you may link all of them to your GoGoCash profile here to manage your balances and activities from one centralized location.",
-        )}
-      </Text>
+      {linkFlowAvailable ? (
+        <Text style={styles.myCashbackDescription}>
+          {tc(
+            "For users with multiple MyCashBack accounts, you may link all of them to your GoGoCash profile here to manage your balances and activities from one centralized location.",
+          )}
+        </Text>
+      ) : null}
       {linkedAccounts.map((account) => (
         <View key={account.id} style={styles.linkedAccountRow}>
           <View style={styles.linkedAccountInfo}>

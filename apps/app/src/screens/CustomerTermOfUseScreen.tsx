@@ -16,13 +16,13 @@ import {
   parseLegalMarkdown,
   useLegalMarkdownStyles,
 } from "@mobile/legal/legalMarkdown";
-import { termOfUseMarkdown } from "@mobile/legal/termOfUseMarkdown";
+import { currentTermOfUseMarkdown } from "@mobile/legal/currentTermOfUseMarkdown";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing } from "@mobile/theme/tokens";
 
 const legalArticleMaxWidth = webTermOfUsePage.legalArticleMaxWidth;
-const legalBlocks = parseLegalMarkdown(termOfUseMarkdown);
+const legalBlocks = parseLegalMarkdown(currentTermOfUseMarkdown);
 
 export function CustomerTermOfUseScreen() {
   const styles = useThemedStyles(createTermOfUseScreenStyles);

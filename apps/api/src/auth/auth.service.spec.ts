@@ -420,7 +420,7 @@ describe('AuthService', () => {
           mobile: '+66812345678',
           verified_phone_e164: '+66812345678',
           age_attested_at: expect.any(Date),
-          terms_version_accepted: '2.1',
+          terms_version_accepted: '2.2',
         }),
       );
     });
@@ -558,7 +558,7 @@ describe('AuthService', () => {
           user: expect.objectContaining({
             id_firebase: 'fb-central',
             age_attested_at: expect.any(Date),
-            terms_version_accepted: '2.1',
+            terms_version_accepted: '2.2',
           }),
         }),
       );
@@ -1209,7 +1209,7 @@ describe('AuthService', () => {
           user: expect.objectContaining({
             id_firebase: `line_${payload.id_line}`,
             age_attested_at: expect.any(Date),
-            terms_version_accepted: '2.1',
+            terms_version_accepted: '2.2',
           }),
         }),
       );
@@ -1844,7 +1844,7 @@ describe('AuthService', () => {
         expect.objectContaining({
           id_telegram: String(TG_ID),
           age_attested_at: expect.any(Date),
-          terms_version_accepted: '2.1',
+          terms_version_accepted: '2.2',
         }),
       );
     });
@@ -2407,7 +2407,7 @@ describe('AuthService', () => {
             age_attested_at: expect.any(Date),
             id_firebase: `minipay:${ADDRESS.toLowerCase()}`,
             provider: 'minipay',
-            terms_version_accepted: '2.1',
+            terms_version_accepted: '2.2',
           }),
         }),
       );

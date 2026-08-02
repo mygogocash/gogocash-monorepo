@@ -695,15 +695,15 @@ describe("Account hub route parity", () => {
 
     expect(routeFile).toContain("CustomerPrivacyNoticeScreen");
     expect(designFile).toContain("webPrivacyNoticePage");
-    expect(designFile).toContain("Effective Date: 1 August 2026");
-    expect(designFile).toContain("Last Updated: 1 August 2026");
+    expect(designFile).toContain("Effective Date: 2 August 2026");
+    expect(designFile).toContain("Last Updated: 2 August 2026");
     expect(designFile).toContain("GOGO HOLDING Thailand Limited Partnership");
     expect(designFile).toContain("This Privacy Notice");
     expect(designFile).toContain("1. Introduction");
     expect(privacyFile).toContain("PrivacyNoticeArticle");
     expect(privacyFile).toContain("LegalMarkdownBlockView");
     expect(privacyFile).toContain("parseLegalMarkdown");
-    expect(privacyFile).toContain("privacyNoticeMarkdown");
+    expect(privacyFile).toContain("currentPrivacyNoticeMarkdown");
     expect(privacyFile).toContain("legalArticleMaxWidth");
     expect(privacyFile).toContain("CustomerDesktopHeader");
     expect(privacyFile).toContain("CustomerMobileBottomNav");

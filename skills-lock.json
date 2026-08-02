@@ -79,6 +79,12 @@
       "skillPath": "plugins/expo/skills/expo-ui/SKILL.md",
       "computedHash": "390bace26b19424ef390dc4d2c2c91474be1409151b87f69aa7508f9934ca0cd"
     },
+    "maestro-mobile-testing": {
+      "source": "tovimx/maestro-mobile-testing-skill",
+      "sourceType": "github",
+      "skillPath": "SKILL.md",
+      "computedHash": "bdbd865389287a513591c184ca7958256b42d694216ae55c8e94372843eda46b"
+    },
     "native-data-fetching": {
       "source": "expo/skills",
       "sourceType": "github",

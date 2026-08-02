@@ -76,8 +76,22 @@ async function signInWithNativeGoogleOnce(): Promise<{ idToken: string }> {
     throw new Error(NATIVE_GOOGLE_AUTH_UNAVAILABLE_MESSAGE);
   }
 
-  const googleCredential =
-    rnfbAuth.GoogleAuthProvider.credential(googleIdToken);
+  // RNFB's native bridge has separate ID-token and access-token slots. Passing
+  // only the ID token currently serializes the access-token slot as an empty
+  // string on Android, which Firebase rejects before sign-in can start.
+  const tokens = await GoogleSignin.getTokens();
+  const firebaseIdToken = tokens.idToken?.trim();
+  const googleAccessToken = tokens.accessToken?.trim();
+  if (!firebaseIdToken || !googleAccessToken) {
+    throw new Error(
+      "Google Sign-In did not return the tokens required for Firebase.",
+    );
+  }
+
+  const googleCredential = rnfbAuth.GoogleAuthProvider.credential(
+    firebaseIdToken,
+    googleAccessToken,
+  );
   const userCredential = await rnfbAuth.signInWithCredential(
     auth,
     googleCredential,

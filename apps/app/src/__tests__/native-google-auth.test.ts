@@ -16,14 +16,16 @@ vi.mock("@react-native-google-signin/google-signin", () => ({
 
 const getAuth = vi.fn(() => ({ kind: "rnfb-auth" }));
 const signInWithCredential = vi.fn();
-const credential = vi.fn((idToken: string) => ({
+const credential = vi.fn((idToken: string, accessToken?: string) => ({
   kind: "google-credential",
   idToken,
+  accessToken,
 }));
 
 vi.mock("@react-native-firebase/auth", () => ({
   GoogleAuthProvider: {
-    credential: (idToken: string) => credential(idToken),
+    credential: (idToken: string, accessToken?: string) =>
+      credential(idToken, accessToken),
   },
   getAuth: () => getAuth(),
   signInWithCredential: (...args: unknown[]) => signInWithCredential(...args),
@@ -71,6 +73,10 @@ describe("nativeGoogleAuth", () => {
       type: "success",
       data: { idToken: "google-native-id-token" },
     });
+    getTokens.mockResolvedValue({
+      idToken: "google-native-id-token",
+      accessToken: "google-native-access-token",
+    });
     const getIdToken = vi.fn().mockResolvedValue("firebase-id-token");
     signInWithCredential.mockResolvedValue({
       user: { getIdToken },
@@ -88,12 +94,44 @@ describe("nativeGoogleAuth", () => {
       iosClientId: "ios-client.apps.googleusercontent.com",
     });
     expect(signIn).toHaveBeenCalled();
-    expect(credential).toHaveBeenCalledWith("google-native-id-token");
+    expect(getTokens).toHaveBeenCalledOnce();
+    expect(credential).toHaveBeenCalledWith(
+      "google-native-id-token",
+      "google-native-access-token",
+    );
     expect(signInWithCredential).toHaveBeenCalledWith(
       { kind: "rnfb-auth" },
-      { kind: "google-credential", idToken: "google-native-id-token" },
+      {
+        kind: "google-credential",
+        idToken: "google-native-id-token",
+        accessToken: "google-native-access-token",
+      },
     );
     expect(getIdToken).toHaveBeenCalled();
+  });
+
+  it("fails closed when Google does not return an access token for the native bridge", async () => {
+    vi.stubEnv(
+      "EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID",
+      "web-client.apps.googleusercontent.com",
+    );
+    signIn.mockResolvedValue({
+      type: "success",
+      data: { idToken: "google-native-id-token" },
+    });
+    getTokens.mockResolvedValue({
+      idToken: "google-native-id-token",
+      accessToken: "",
+    });
+
+    const { signInWithNativeGoogle } =
+      await import("@mobile/auth/nativeGoogleAuth");
+
+    await expect(signInWithNativeGoogle()).rejects.toThrow(
+      /tokens required for Firebase/i,
+    );
+    expect(credential).not.toHaveBeenCalled();
+    expect(signInWithCredential).not.toHaveBeenCalled();
   });
 
   it("waits for older provider cleanup before mutating Google or RNFB state", async () => {
@@ -104,6 +142,10 @@ describe("nativeGoogleAuth", () => {
     signIn.mockResolvedValue({
       type: "success",
       data: { idToken: "google-native-id-token" },
+    });
+    getTokens.mockResolvedValue({
+      idToken: "google-native-id-token",
+      accessToken: "google-native-access-token",
     });
     signInWithCredential.mockResolvedValue({
       user: { getIdToken: vi.fn().mockResolvedValue("firebase-id-token") },

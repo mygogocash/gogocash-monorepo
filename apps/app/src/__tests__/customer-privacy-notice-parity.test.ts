@@ -18,7 +18,7 @@ const designSource = read("src/design/webDesignParity.ts");
 describe("Privacy Notice page parity (/privacy-notice)", () => {
   it("draws its legal copy from the shared parity module + markdown source (not inline strings)", () => {
     expect(screenSource).toContain("webPrivacyNoticePage");
-    expect(screenSource).toContain("privacyNoticeMarkdown");
+    expect(screenSource).toContain("currentPrivacyNoticeMarkdown");
   });
 
   it("renders inside the standard app shell (header + bottom nav + scrollable article)", () => {
@@ -37,7 +37,8 @@ describe("Privacy Notice page parity (/privacy-notice)", () => {
 
   it("keeps the PDPA legal metadata in webDesignParity", () => {
     expect(designSource).toContain('articleLabel: "Privacy Notice"');
-    expect(designSource).toContain('effectiveDate: "Effective Date: 1 August 2026"');
+    expect(designSource).toContain('effectiveDate: "Effective Date: 2 August 2026"');
+    expect(designSource).toContain('lastUpdated: "Last Updated: 2 August 2026"');
     expect(designSource).toContain('openingCompany: "GOGO HOLDING Thailand Limited Partnership"');
     expect(designSource).toContain(
       'intentIntro: \'This Privacy Notice ("Notice") explains how\'',

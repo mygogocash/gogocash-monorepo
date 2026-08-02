@@ -152,7 +152,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   {
     appFile: "app/privacy-notice.tsx",
     landmarks: [
-      "privacyNoticeMarkdown",
+      "currentPrivacyNoticeMarkdown",
       "parseLegalMarkdown",
       "privacy-notice-article",
     ],
@@ -165,7 +165,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   {
     appFile: "app/term-of-use.tsx",
     landmarks: [
-      "termOfUseMarkdown",
+      "currentTermOfUseMarkdown",
       "parseLegalMarkdown",
       "term-of-use-article",
     ],
@@ -178,7 +178,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   {
     appFile: "app/terms-of-service.tsx",
     landmarks: [
-      "termOfUseMarkdown",
+      "currentTermOfUseMarkdown",
       "parseLegalMarkdown",
       "terms-of-service-article",
     ],
@@ -262,7 +262,7 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     routeMarkers: ["CustomerLinkCashbackScreen", 'mode="link"'],
     screenFiles: ["src/screens/CustomerLinkCashbackScreen.tsx"],
     userFlow:
-      "Customer sees MyCashback link intro, skips, or opens account-selection flow.",
+      "Customer in fixture mode can exercise the MyCashback link intro; live customers redirect to payment setup.",
   },
   {
     appFile: "app/link-mycashback/my-cashback-sign-in.tsx",

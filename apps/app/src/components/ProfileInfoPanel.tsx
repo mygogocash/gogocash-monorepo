@@ -211,6 +211,9 @@ function ProfileMyCashbackSetupEntry() {
     [{ id: "mc-5678", masked: "***5678" }],
     liveLinkedAccounts,
   );
+  if (accountDataSource !== "fixtures" && linkedAccounts.length === 0) {
+    return null;
+  }
   const statusLabel =
     linkedAccounts.length > 0
       ? tc("Connected")
@@ -1420,4 +1423,3 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   },
 });
 }
-

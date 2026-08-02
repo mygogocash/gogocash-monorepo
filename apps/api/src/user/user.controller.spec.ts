@@ -8,6 +8,7 @@ import { UserService } from './user.service';
 import { MyCashbackClaimService } from './mycashback-claim.service';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
+import { MyCashbackLinkingClosedGuard } from './mycashback-linking-closed.guard';
 
 describe('UserController', () => {
   let controller: UserController;
@@ -75,6 +76,20 @@ describe('UserController', () => {
     it('balanceMyCashback (self) > stays protected by FirebaseAuthGuard', () => {
       expect(guardsOf('balanceMyCashback')).toContain(FirebaseAuthGuard);
     });
+
+    it.each([
+      'requestMyCashbackEmailClaim',
+      'verifyMyCashbackEmailClaim',
+      'claimMyCashbackByPhone',
+    ])(
+      '%s > authenticates first, then rejects before DTO validation',
+      (method) => {
+        expect(guardsOf(method)).toEqual([
+          FirebaseAuthGuard,
+          MyCashbackLinkingClosedGuard,
+        ]);
+      },
+    );
   });
 
   describe('PATCH /user/:id', () => {

@@ -92,7 +92,7 @@
     "@vitejs/plugin-react": "^6.0.4",
     "@vitest/coverage-v8": "^4.1.10",
     "cross-env": "^10.1.0",
-    "eslint": "^10.7.0",
+    "eslint": "^10.8.0",
     "eslint-plugin-react-hooks": "7.1.1",
     "firebase-tools": "^15.24.0",
     "happy-dom": "^20.11.1",

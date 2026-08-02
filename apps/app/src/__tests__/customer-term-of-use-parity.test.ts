@@ -15,7 +15,7 @@ const routeSource = read("app/term-of-use.tsx");
 describe("Terms of Use page parity (/term-of-use)", () => {
   it("draws its legal copy from the shared parity module + markdown source (not inline strings)", () => {
     expect(screenSource).toContain("webTermOfUsePage");
-    expect(screenSource).toContain("termOfUseMarkdown");
+    expect(screenSource).toContain("currentTermOfUseMarkdown");
     expect(screenSource).toContain("parseLegalMarkdown");
   });
 
@@ -34,7 +34,8 @@ describe("Terms of Use page parity (/term-of-use)", () => {
   it("keeps the Terms of Use metadata in webDesignParity", () => {
     expect(designSource).toContain('title: "Terms of Use"');
     expect(designSource).toContain('articleLabel: "Terms of Use"');
-    expect(designSource).toContain('effectiveDate: "Effective Date: 1 August 2026"');
+    expect(designSource).toContain('effectiveDate: "Effective Date: 2 August 2026"');
+    expect(designSource).toContain('version: "Version: 2.2"');
   });
 
   it("mounts the screen through the Expo Router entry", () => {

@@ -32,7 +32,6 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
   beforeEach(() => {
     accountDataSource.current = "backend";
     liveLinkedAccounts.current = [];
-    vi.stubEnv("EXPO_PUBLIC_MYCASHBACK_CLAIM_ENABLED", "true");
   });
 
   afterEach(() => {
@@ -100,13 +99,11 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
     expect(screen.getByDisplayValue("Jan")).toBeTruthy();
   });
 
-  it("profile > given the MyCashBack setup entry (#1119) > then links to Setup without the buried form", () => {
+  it("profile > given an unlinked live account > then hides the retired setup entry and link CTA", () => {
     renderPanel();
-    expect(screen.getByText("MyCashBack Setup")).toBeTruthy();
-    expect(screen.getByText("Not linked yet")).toBeTruthy();
-    expect(
-      screen.getByText("Recover your MyCashBack balance from any sign-in method."),
-    ).toBeTruthy();
+    expect(screen.queryByText("MyCashBack Setup")).toBeNull();
+    expect(screen.queryByText("Not linked yet")).toBeNull();
+    expect(screen.queryByText("Recover your MyCashBack balance from any sign-in method.")).toBeNull();
     expect(screen.queryByText("Have you ever had an account(s) with MyCashBack?")).toBeNull();
     expect(screen.queryByText("Link your account here !!")).toBeNull();
   });
@@ -116,7 +113,7 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
     accountDataSource.current = "backend";
     renderPanel();
     expect(screen.queryByText("***5678")).toBeNull();
-    expect(screen.getByText("Not linked yet")).toBeTruthy();
+    expect(screen.queryByText("MyCashBack Setup")).toBeNull();
   });
 
   it("profile > given a live backend build with API-linked rows > then entry shows Connected status", () => {

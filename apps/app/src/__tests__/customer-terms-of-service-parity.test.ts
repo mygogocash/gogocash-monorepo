@@ -15,7 +15,7 @@ const routeSource = read("app/terms-of-service.tsx");
 
 describe("Terms of Service page parity (/terms-of-service)", () => {
   it("shares the Terms of Use markdown as its canonical source", () => {
-    expect(screenSource).toContain("termOfUseMarkdown");
+    expect(screenSource).toContain("currentTermOfUseMarkdown");
     expect(screenSource).toContain("parseLegalMarkdown");
   });
 

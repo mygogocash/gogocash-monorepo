@@ -30,6 +30,7 @@ import { Request, Response } from 'express';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { resolveMaxUploadBytes } from 'src/media/media-folders.config';
+import { MyCashbackLinkingClosedGuard } from './mycashback-linking-closed.guard';
 @Controller('user')
 export class UserController {
   constructor(
@@ -200,8 +201,9 @@ export class UserController {
   // #810 — claim a MyCashback account by PROVING possession of the contact
   // stored on it. Never infers a link from the caller's own profile fields:
   // that inference is what let a recycled Thai mobile hand one customer
-  // another's balance. Dark unless MYCASHBACK_CLAIM_ENABLED=true.
-  @UseGuards(FirebaseAuthGuard)
+  // another's balance. Routes remain for old-client compatibility, but the
+  // service permanently rejects new links from 2 August 2026 before side effects.
+  @UseGuards(FirebaseAuthGuard, MyCashbackLinkingClosedGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('mycashback/claim/email/request')
@@ -213,7 +215,7 @@ export class UserController {
     return this.myCashbackClaimService.requestEmailClaim(user?.sub, dto.email);
   }
 
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, MyCashbackLinkingClosedGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('mycashback/claim/email/verify')
@@ -231,7 +233,7 @@ export class UserController {
 
   // Phone claims need no SMS vendor: Firebase already sends the login SMS, so
   // the client verifies there and we check the resulting token's claim.
-  @UseGuards(FirebaseAuthGuard)
+  @UseGuards(FirebaseAuthGuard, MyCashbackLinkingClosedGuard)
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   @Post('mycashback/claim/phone')

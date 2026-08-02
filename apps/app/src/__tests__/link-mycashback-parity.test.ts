@@ -42,6 +42,8 @@ describe("Link MyCashback parity", () => {
     expect(screenFile).toContain("getDesktopShellHorizontalPadding");
     expect(screenFile).toContain("useWindowDimensions");
     expect(screenFile).toContain("webLinkMyCashbackIntro");
+    expect(screenFile).toContain("isMyCashbackLinkFlowAvailable");
+    expect(screenFile).toContain('<Redirect href="/method/create" />');
     expect(screenFile).toContain("link-mycashback-gogocash.png");
     expect(screenFile).toContain("link-mycashback-shop.png");
     expect(screenFile).toContain("logoMarkImage");

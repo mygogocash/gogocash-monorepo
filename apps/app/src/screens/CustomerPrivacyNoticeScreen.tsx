@@ -16,13 +16,13 @@ import {
   parseLegalMarkdown,
   useLegalMarkdownStyles,
 } from "@mobile/legal/legalMarkdown";
-import { privacyNoticeMarkdown } from "@mobile/legal/privacyNoticeMarkdown";
+import { currentPrivacyNoticeMarkdown } from "@mobile/legal/currentPrivacyNoticeMarkdown";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing } from "@mobile/theme/tokens";
 
 const legalArticleMaxWidth = webPrivacyNoticePage.legalArticleMaxWidth;
-const legalBlocks = parseLegalMarkdown(privacyNoticeMarkdown);
+const legalBlocks = parseLegalMarkdown(currentPrivacyNoticeMarkdown);
 
 export function CustomerPrivacyNoticeScreen() {
   const styles = useThemedStyles(createPrivacyNoticeScreenStyles);

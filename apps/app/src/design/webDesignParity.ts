@@ -1298,8 +1298,8 @@ export const webPrivacyNoticePage = {
   title: "Privacy Notice",
   articleLabel: "Privacy Notice",
   legalArticleMaxWidth: 800,
-  effectiveDate: "Effective Date: 1 August 2026",
-  lastUpdated: "Last Updated: 1 August 2026",
+  effectiveDate: "Effective Date: 2 August 2026",
+  lastUpdated: "Last Updated: 2 August 2026",
   openingCompany: "GOGO HOLDING Thailand Limited Partnership",
   intentIntro: 'This Privacy Notice ("Notice") explains how',
   firstSectionTitle: "1. Introduction",
@@ -1312,8 +1312,8 @@ export const webTermOfUsePage = {
   title: "Terms of Use",
   articleLabel: "Terms of Use",
   legalArticleMaxWidth: 800,
-  effectiveDate: "Effective Date: 1 August 2026",
-  version: "Version: 2.1",
+  effectiveDate: "Effective Date: 2 August 2026",
+  version: "Version: 2.2",
   firstSectionTitle: "1. About These Terms",
 } as const;
 
@@ -1321,8 +1321,8 @@ export const webTermsOfServicePage = {
   title: "Terms of Service",
   articleLabel: "Terms of Service",
   legalArticleMaxWidth: 800,
-  effectiveDate: "Effective Date: 1 August 2026",
-  version: "Version: 2.1",
+  effectiveDate: "Effective Date: 2 August 2026",
+  version: "Version: 2.2",
   firstSectionTitle: "1. About These Terms",
 } as const;
 
