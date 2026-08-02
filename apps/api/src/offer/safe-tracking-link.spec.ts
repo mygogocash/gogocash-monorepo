@@ -12,9 +12,9 @@ import {
  */
 describe('safeTrackingUrlOrNull', () => {
   it('given a safe https url > returns the trimmed value', () => {
-    expect(
-      safeTrackingUrlOrNull('  https://invol.co/aff_m?offer_id=1  '),
-    ).toBe('https://invol.co/aff_m?offer_id=1');
+    expect(safeTrackingUrlOrNull('  https://invol.co/aff_m?offer_id=1  ')).toBe(
+      'https://invol.co/aff_m?offer_id=1',
+    );
   });
 
   it.each([

@@ -143,7 +143,10 @@ describe('CreateAffiliateIntegrationDto', () => {
 
   it('rejects an unknown property under forbidNonWhitelisted', async () => {
     await expect(
-      pipe.transform({ ...valid, logo: 'https://partner.example/logo.png' }, metadata),
+      pipe.transform(
+        { ...valid, logo: 'https://partner.example/logo.png' },
+        metadata,
+      ),
     ).rejects.toMatchObject({ status: 400 });
   });
 });
@@ -288,9 +291,7 @@ describe('ReviewAffiliateProductImportDto', () => {
     });
     const errors = await validate(dto);
     expect(errors).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ property: 'action' }),
-      ]),
+      expect.arrayContaining([expect.objectContaining({ property: 'action' })]),
     );
   });
 });
