@@ -96,7 +96,7 @@ import {
 import { UserService } from 'src/user/user.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 import { Deeplink } from 'src/involve/schemas/deeplink.schema';
-import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
+import { anomalousApprovedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { escapeRegexLiteral } from 'src/common/escape-regex';
 import { normalizeConversionStatus } from 'src/involve/involve-postback.mapper';
 import {
@@ -2967,10 +2967,11 @@ export class AdminService {
       const canonical = normalizeConversionStatus(status);
       filter.conversion_status =
         canonical === 'approved'
-          ? // Reuse the shared matcher rather than rebuild it: it already
-            // tolerates padding as well as casing, and deriving from one source
-            // is what stops the admin filter drifting from the balance gate.
-            approvedConversionStatusMongoMatch()
+          ? // Tolerant on purpose: this is a paginated operator filter, not a
+            // hot p95 read, and its whole point is that an admin can still find
+            // legacy 'Paid' / '  PAID  ' rows before the backfill normalises
+            // them. The exact matcher is for unscoped high-volume reads.
+            anomalousApprovedConversionStatusMongoMatch()
           : {
               // Same shape for every other status: `\s*` mirrors the `.trim()`
               // in canonicalConversionStatus, so a padded '  pending  ' row is

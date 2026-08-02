@@ -67,7 +67,7 @@ interface Mocks {
     addPointsToUser: jest.Mock;
   };
   notifications: { dispatch: jest.Mock };
-  questConversionTransitionModel: { exists: jest.Mock };
+  questConversionTransitionModel: { find: jest.Mock };
   questTaskTransactions: { durableJournalRequired: jest.Mock };
   constructedPoints: Array<{ data: Record<string, unknown>; save: jest.Mock }>;
 }
@@ -163,11 +163,14 @@ async function buildService(): Promise<{
   const analytics = {
     capture: jest.fn().mockResolvedValue(undefined),
   };
-  // Truthy exists() = a non-quarantined approved transition was journaled.
+  // The receipt requires the LATEST transition to be a non-quarantined approved
+  // one, matching what the backfill migration independently demands.
   const questConversionTransitionModel = {
-    exists: jest
-      .fn()
-      .mockReturnValue({ exec: jest.fn().mockResolvedValue({ _id: 't1' }) }),
+    find: jest.fn().mockReturnValue({
+      lean: jest
+        .fn()
+        .mockResolvedValue([{ transition_version: 1, to_status: 'approved' }]),
+    }),
   };
   // The sweep refuses to run unless the durable journal is active.
   const questTaskTransactions = {
@@ -310,11 +313,15 @@ describe('TasksService', () => {
       // upsertConversion returns a TRUTHY payload even when the outcome was
       // quarantined/duplicate/stale, so the receipt is derived from the JOURNAL:
       // the second row has no approved transition.
-      mocks.questConversionTransitionModel.exists
+      mocks.questConversionTransitionModel.find
         .mockReturnValueOnce({
-          exec: jest.fn().mockResolvedValue({ _id: 't' }),
+          lean: jest
+            .fn()
+            .mockResolvedValue([
+              { transition_version: 1, to_status: 'approved' },
+            ]),
         })
-        .mockReturnValueOnce({ exec: jest.fn().mockResolvedValue(null) });
+        .mockReturnValueOnce({ lean: jest.fn().mockResolvedValue([]) });
 
       await expect(service.changeConversionPaid()).resolves.toEqual({
         acknowledged: true,
@@ -408,6 +415,38 @@ describe('TasksService', () => {
       expect(
         mocks.conversionIngestService.upsertConversion,
       ).toHaveBeenCalledTimes(1);
+    });
+
+    /**
+     * The receipt must agree with what the backfill will accept. The migration
+     * requires the LATEST transition to be approved, so a bare existence check
+     * here would report success for a row whose old approved transition was
+     * followed by a reversal — and the migration would then reject that same
+     * row, leaving the operator with a receipt that claims a success the
+     * backfill disagrees with.
+     */
+    it('given an approved transition superseded by a reversal > then it is not reported as modified', async () => {
+      const { service, mocks } = await buildService();
+      const conversions = [
+        { _id: 'stale', conversion_id: 41, conversion_status: 'paid' },
+      ];
+      mocks.conversionModel.find.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(conversions),
+      });
+      mocks.conversionModel.findOne.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue(conversions[0]),
+      });
+      mocks.questConversionTransitionModel.find.mockReturnValueOnce({
+        lean: jest.fn().mockResolvedValue([
+          { transition_version: 1, to_status: 'approved' },
+          { transition_version: 2, to_status: 'rejected' },
+        ]),
+      });
+
+      const result = await service.changeConversionPaid();
+
+      expect(result.modifiedCount).toBe(0);
+      expect(result.not_upserted).toEqual(['stale']);
     });
 
     /**

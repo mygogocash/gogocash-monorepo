@@ -177,11 +177,6 @@ export class TasksService {
         { adapter: 'admin', authoritative: true },
       );
 
-      // upsertConversion returns a TRUTHY payload even for quarantined,
-      // duplicate and stale outcomes, so its return value proves nothing. Ask
-      // the journal whether a non-quarantined approved transition now exists —
-      // the same evidence the backfill migration requires before it will touch
-      // the row.
       // canonicalConversionAddress THROWS when a row has neither
       // provider_conversion_id nor conversion_id. Letting that escape would
       // abort the whole sweep with no receipt, leaving every later candidate
@@ -195,15 +190,47 @@ export class TasksService {
         notUpserted.push(String(candidate._id));
         continue;
       }
-      const journaled = await this.questConversionTransitionModel
-        .exists({
-          source: address.source,
-          provider_account: address.provider_account,
-          provider_conversion_id: address.provider_conversion_id,
-          to_status: CANONICAL_APPROVED_CONVERSION_STATUS,
-          quarantined: { $ne: true },
-        })
-        .exec();
+
+      // upsertConversion returns a TRUTHY payload even for quarantined,
+      // duplicate and stale outcomes, so its return value proves nothing. Ask
+      // the journal instead — and require the LATEST transition, exactly as the
+      // backfill migration does. A bare existence check would report success
+      // for a row whose old approved transition was followed by a reversal,
+      // while the migration then rejects that same row: the operator receipt
+      // would claim a success the backfill disagrees with.
+      const transitions = await this.questConversionTransitionModel
+        .find(
+          {
+            source: address.source,
+            provider_account: address.provider_account,
+            provider_conversion_id: address.provider_conversion_id,
+          },
+          { transition_version: 1, to_status: 1, quarantined: 1 },
+        )
+        .lean();
+      let latest: {
+        transition_version?: number;
+        to_status?: string;
+        quarantined?: boolean;
+      } | null = null;
+      for (const transition of transitions as Array<{
+        transition_version?: number;
+        to_status?: string;
+        quarantined?: boolean;
+      }>) {
+        if (
+          latest === null ||
+          (transition.transition_version ?? 0) >
+            (latest.transition_version ?? 0)
+        ) {
+          latest = transition;
+        }
+      }
+      const journaled =
+        latest !== null &&
+        latest.to_status === CANONICAL_APPROVED_CONVERSION_STATUS &&
+        latest.quarantined !== true;
+
       if (journaled) {
         upserted.push(String(candidate._id));
       } else {
