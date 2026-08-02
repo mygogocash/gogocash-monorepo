@@ -36,6 +36,7 @@ import {
   buildCashbackConfirmedNotifyHook,
   buildReferralBonusNotifyHook,
 } from 'src/notification/reward-notify.hooks';
+import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 
 @Injectable()
 export class TasksService {
@@ -120,7 +121,9 @@ export class TasksService {
     from.setDate(from.getDate() - windowDays);
     const conversions = await this.conversionModel
       .find({
-        conversion_status: 'approved',
+        // Every stored spelling — see tasksService.handleCron. A legacy `paid`
+        // row missed here never receives purchase points.
+        conversion_status: approvedConversionStatusMongoMatch(),
         add_point: { $ne: true },
         payout: { $gt: 0 },
         ...legacyPurchaseReadyFilter,

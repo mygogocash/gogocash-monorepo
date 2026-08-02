@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { Cron, CronExpression } from '@nestjs/schedule';
+import { approvedConversionStatusMongoMatch } from 'src/common/conversion-status';
 import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { PointService } from './point.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
@@ -50,7 +51,10 @@ export class TasksService {
     // local store (the network pull lives in withdraw/cronjob/job.service.ts).
     const filterApproved = await this.conversionModel
       .find({
-        conversion_status: 'approved',
+        // Every stored spelling — a legacy `paid` row is cashback the member
+        // earned, and this scan is what grants their purchase points, referral
+        // bonus and notification. Missing it here means they never receive them.
+        conversion_status: approvedConversionStatusMongoMatch(),
         add_point: { $ne: true },
         payout: { $gt: 0 },
         ...legacyPurchaseReadyFilter,

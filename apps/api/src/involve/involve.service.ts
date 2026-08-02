@@ -2419,8 +2419,14 @@ export class InvolveService {
                   // pending USD/THB totals with money of unknown state. Empty
                   // matches neither the approved nor the pending filter, which
                   // is the pre-existing behaviour for those rows.
+                  // Mirrors canonicalConversionStatus: TRIM then lowercase.
+                  // Without $trim a padded legacy value like '  PAID  ' lowers
+                  // to '  paid  ', fails the fold below, and drops out of the
+                  // approved USD/THB totals this endpoint returns.
                   lowered: {
-                    $toLower: { $ifNull: ['$conversion_status', ''] },
+                    $toLower: {
+                      $trim: { input: { $ifNull: ['$conversion_status', ''] } },
+                    },
                   },
                 },
                 in: {

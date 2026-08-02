@@ -333,12 +333,19 @@ function dashboardCommercialConversionScope(window?: { from: Date; to: Date }) {
 }
 
 function normalizedMongoString(field: string, casing: 'lower' | 'upper') {
+  // Trimmed as well as cased: a padded legacy value ('  PAID  ', ' thb ') would
+  // otherwise fail every $in below and drop its money out of the totals. Mirrors
+  // the JS canonicalisers, which all trim before comparing.
   const value = {
-    $convert: {
-      input: field,
-      to: 'string',
-      onError: '',
-      onNull: '',
+    $trim: {
+      input: {
+        $convert: {
+          input: field,
+          to: 'string',
+          onError: '',
+          onNull: '',
+        },
+      },
     },
   };
   return casing === 'lower' ? { $toLower: value } : { $toUpper: value };
@@ -356,7 +363,14 @@ function canonicalConversionStatusExpr() {
   return {
     $let: {
       vars: {
-        lowered: { $toLower: { $ifNull: ['$conversion_status', 'unknown'] } },
+        // Mirrors canonicalConversionStatus: TRIM then lowercase. Without
+        // $trim a padded '  PAID  ' lowers to '  paid  ', misses the fold and
+        // mints its own bucket — the exact split this expression removes.
+        lowered: {
+          $toLower: {
+            $trim: { input: { $ifNull: ['$conversion_status', 'unknown'] } },
+          },
+        },
       },
       in: {
         $cond: [{ $eq: ['$$lowered', 'paid'] }, 'approved', '$$lowered'],
