@@ -2361,10 +2361,15 @@ describe('AdminService', () => {
 
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.tracking_link).toBe('https://invl.me/clnovxq');
+      // The saved value above is a legacy `gogocash.app/open/offer/...` URL —
+      // dead on both counts (unclaimed host, no such route). Regenerating on
+      // save is what migrates it to the pair the app actually serves, so this
+      // asserts the new URL against a deliberately stale fixture.
       expect(persisted.app_deeplink).toBe(
-        'https://gogocash.app/open/offer/oppo?bestRate=2.8&currency=THB&affNetwork=involve_asia',
+        `https://app.gogocash.co/shop/${offerId}?bestRate=2.8&currency=THB&affNetwork=involve_asia`,
       );
       expect(persisted.app_deeplink).not.toContain('store=');
+      expect(persisted.app_deeplink).not.toContain('gogocash.app/open');
     });
 
     it('updateOffer > given a javascript: tracking link > rejects the update', async () => {

@@ -20,7 +20,18 @@ describe('commission-partner.util', () => {
     ).toEqual(['3.5%', 'Flat 10 THB']);
   });
 
-  it('buildSuggestedAppDeeplink > given offer context > builds gogocash open URL with rate', () => {
+  // Every link this surface ever generated was dead on arrival, on two counts
+  // (docs/superpowers/plans/2026-07-25-branded-shop-urls.md): `gogocash.app` is
+  // absent from `associatedDomains`/`intentFilters` in apps/app/app.config.js,
+  // so the OS never hands it to the app, and there is no `open/` route, so a
+  // browser lands on not-found. `app.gogocash.co/shop/:offerId` is the pair the
+  // app actually serves today — it is the route the #1359 session was sitting on
+  // when it was captured.
+  //
+  // Keying on `_id` rather than `lookup_value` also drops a live collision:
+  // `lookup_value` is operator-supplied, and production has offers carrying the
+  // tracking model (`cps`) in it, so every CPS offer resolved to the same URL.
+  it('buildSuggestedAppDeeplink > given offer context > builds an app.gogocash.co shop URL with rate', () => {
     const url = buildSuggestedAppDeeplink({
       offerId: 'abc123',
       lookupValue: 'shopee-th',
@@ -30,9 +41,27 @@ describe('commission-partner.util', () => {
       affiliateNetworkId: 'involve_asia',
       bestRatePercent: 7,
     });
-    expect(url).toContain('https://gogocash.app/open/offer/shopee-th');
+    expect(url).toContain('https://app.gogocash.co/shop/abc123');
+    expect(url).not.toContain('gogocash.app');
+    expect(url).not.toContain('/open/offer/');
     expect(url).toContain('bestRate=7');
     expect(url).toContain('affNetwork=involve_asia');
+  });
+
+  it('buildSuggestedAppDeeplink > given offers sharing a lookup_value > still builds distinct URLs', () => {
+    const base = {
+      lookupValue: 'cps',
+      currency: 'USD',
+      commissions: [],
+      affiliateNetworkId: 'involve_asia',
+      bestRatePercent: 5,
+    };
+    const first = buildSuggestedAppDeeplink({ ...base, offerId: 'offer_one' });
+    const second = buildSuggestedAppDeeplink({ ...base, offerId: 'offer_two' });
+
+    expect(first).not.toEqual(second);
+    expect(first).toContain('/shop/offer_one');
+    expect(second).toContain('/shop/offer_two');
   });
 
   // #517/#518 — the admin and API generators diverged: the admin one emitted a

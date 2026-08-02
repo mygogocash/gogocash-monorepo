@@ -1,5 +1,13 @@
 type CommissionRow = Record<string, unknown> | string | number | null;
 
+/**
+ * The universal-link host the app actually claims (`associatedDomains` and
+ * `intentFilters`, apps/app/app.config.js). Staging is `app-staging.gogocash.co`;
+ * this surface emits the production origin because the value is persisted onto
+ * `Offer.app_deeplink` and shared with partners.
+ */
+export const APP_LINK_ORIGIN = 'https://app.gogocash.co';
+
 function parseCommissionPercentString(value: unknown): number | null {
   if (value == null) return null;
   const str = typeof value === 'string' ? value : String(value);
@@ -63,9 +71,16 @@ export function buildSuggestedAppDeeplink(input: {
    */
   deeplinkStoreId?: string | null;
 }): string {
-  const safeLookup = encodeURIComponent(
-    input.lookupValue.trim() || input.offerId,
-  );
+  // `app.gogocash.co` is the only host the app claims (`associatedDomains` /
+  // `intentFilters`, apps/app/app.config.js), and `/shop/:offerId` is the route
+  // it serves. The previous `gogocash.app/open/offer/:lookup` pair matched
+  // neither: the OS never handed the link to the app, and a browser hit
+  // not-found. Every link this surface has generated so far is dead.
+  //
+  // Keyed on `_id`, not `lookup_value`: the latter is operator-supplied and
+  // production holds offers whose value is the tracking model (`cps`), which
+  // collapsed every CPS offer onto one URL.
+  const safeOfferId = encodeURIComponent(input.offerId);
   const params = new URLSearchParams();
   params.set('bestRate', String(input.bestRatePercent));
   params.set('currency', input.currency || 'THB');
@@ -74,5 +89,5 @@ export function buildSuggestedAppDeeplink(input: {
   if (storeId && storeId !== 'global') {
     params.set('store', storeId);
   }
-  return `https://gogocash.app/open/offer/${safeLookup}?${params.toString()}`;
+  return `${APP_LINK_ORIGIN}/shop/${safeOfferId}?${params.toString()}`;
 }

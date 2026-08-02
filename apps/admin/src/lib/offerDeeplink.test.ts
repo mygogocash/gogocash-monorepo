@@ -1,10 +1,64 @@
 import { describe, expect, it } from "vitest";
 import {
   bestPercentFromPartnerRates,
+  buildSuggestedAppDeeplink,
   formatOfferCashbackLabel,
   formatPartnerRatesMinMax,
   resolveTopBrandCashbackLabel,
 } from "./offerDeeplink";
+
+/**
+ * This builder is the admin twin of
+ * apps/api/src/admin/commission-management/commission-partner.util.ts and had no
+ * test on its URL at all, which is how it shipped a link that was dead on two
+ * counts (unclaimed host `gogocash.app`, non-existent `open/offer` route) and
+ * how it stayed divergent from the API twin once before (#517/#518).
+ */
+describe("buildSuggestedAppDeeplink", () => {
+  const offer = {
+    _id: "695f3063bff67c7fc8e5c74a",
+    lookup_value: "cps",
+    currency: "USD",
+    commissions: [],
+    commission_store: 5,
+  } as Parameters<typeof buildSuggestedAppDeeplink>[0];
+
+  it("given an offer > builds an app.gogocash.co shop URL the app actually serves", () => {
+    const url = buildSuggestedAppDeeplink(offer, "involve_asia", 5, "global");
+
+    expect(url).toBe(
+      "https://app.gogocash.co/shop/695f3063bff67c7fc8e5c74a?bestRate=5&currency=USD&affNetwork=involve_asia",
+    );
+    expect(url).not.toContain("gogocash.app");
+    expect(url).not.toContain("/open/offer/");
+  });
+
+  // Production holds offers whose operator-supplied `lookup_value` is the
+  // tracking model rather than a brand slug, so keying the path on it collapsed
+  // every CPS offer onto `/open/offer/cps`.
+  it("given two offers sharing a lookup_value > keeps their URLs distinct", () => {
+    const first = buildSuggestedAppDeeplink(
+      { ...offer, _id: "offer_one" },
+      "involve_asia",
+      5,
+      "global",
+    );
+    const second = buildSuggestedAppDeeplink(
+      { ...offer, _id: "offer_two" },
+      "involve_asia",
+      5,
+      "global",
+    );
+
+    expect(first).not.toEqual(second);
+  });
+
+  it("given a non-global store id > still appends store=", () => {
+    expect(
+      buildSuggestedAppDeeplink(offer, "involve_asia", 5, "shopee_cps"),
+    ).toContain("&store=shopee_cps");
+  });
+});
 
 describe("formatPartnerRatesMinMax", () => {
   it("returns dash when commissions are empty", () => {

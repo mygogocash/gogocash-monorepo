@@ -1,6 +1,14 @@
 import type { Offer } from "@/types/api";
 import { applyThirtyPercentFee } from "@/lib/commissionFee";
 
+/**
+ * Universal-link host the app claims (`associatedDomains` / `intentFilters`,
+ * apps/app/app.config.js). Mirrors `APP_LINK_ORIGIN` in
+ * apps/api/src/admin/commission-management/commission-partner.util.ts — the two
+ * builders must stay byte-identical (#517/#518).
+ */
+const APP_LINK_ORIGIN = "https://app.gogocash.co";
+
 function parseCommissionPercentString(s: unknown): number | null {
   if (s == null) return null;
   const str = typeof s === "string" ? s : String(s);
@@ -126,7 +134,13 @@ export function buildSuggestedAppDeeplink(
   const adminRate = adminCommissionStore ?? offer.commission_store;
   const rate =
     fromPartner > 0 ? fromPartner : adminRate != null && !Number.isNaN(Number(adminRate)) ? Number(adminRate) : 0;
-  const safeLookup = encodeURIComponent(offer.lookup_value || offer._id);
+  // Kept in lockstep with apps/api/.../commission-partner.util.ts (#517/#518).
+  // `app.gogocash.co/shop/:offerId` is the host+route pair the app actually
+  // claims and serves; the previous `gogocash.app/open/offer/:lookup` matched
+  // neither, so every link this surface generated was dead. Keyed on `_id`
+  // because `lookup_value` is operator-supplied and production holds offers
+  // carrying the tracking model (`cps`), collapsing every CPS offer onto one URL.
+  const safeOfferId = encodeURIComponent(offer._id);
   const net = affiliateNetworkId.trim() || "involve_asia";
   const q = new URLSearchParams();
   q.set("bestRate", String(rate));
@@ -136,5 +150,5 @@ export function buildSuggestedAppDeeplink(
   if (sid && sid !== "global") {
     q.set("store", sid);
   }
-  return `https://gogocash.app/open/offer/${safeLookup}?${q.toString()}`;
+  return `${APP_LINK_ORIGIN}/shop/${safeOfferId}?${q.toString()}`;
 }
