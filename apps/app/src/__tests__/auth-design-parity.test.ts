@@ -30,6 +30,9 @@ describe("Expo auth design parity", () => {
       heroAsset: "auth-login-hero",
       titleByMode: { login: "Sign in", register: "Sign up" },
       subtitle: "Get started earning cashback",
+      legalConsentJoiner: "and",
+      privacyNoticeLabel: "Privacy Notice",
+      termsOfServiceLabel: "Terms of Service",
       defaultCountry: {
         code: "TH",
         dialCode: "+66",
@@ -90,6 +93,8 @@ describe("Expo auth design parity", () => {
     expect(authFile).toContain('setAuthPhase("phone")');
     expect(authFile).toContain('setOtpInput("")');
     expect(authFile).toContain("webAuthPage.privacyNoticeLabel");
+    expect(authFile).toContain("webAuthPage.termsOfServiceLabel");
+    expect(authFile).toContain('href="/terms-of-service"');
     expect(authFile).toContain("webAuthPage.otp.changeNumber");
     expect(authFile).toContain("webAuthPage.otp.resend");
     expect(authFile).toContain("accessibilityLabel={label}");

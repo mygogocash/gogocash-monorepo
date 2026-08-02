@@ -8,6 +8,11 @@ import {
   registrationAcceptanceDecision,
   LegalDocumentService,
 } from './legal-document.service';
+import { LEGAL_TERMS_NOT_PUBLISHED } from './legal-availability-readiness';
+import {
+  PRIVACY_3_1_CONTENT_SHA256,
+  TERMS_2_2_CONTENT_SHA256,
+} from './legal-baseline-hashes';
 
 describe('legal document content boundary', () => {
   it('canonicalizes line endings and Unicode before hashing', () => {
@@ -159,6 +164,54 @@ describe('legal document content boundary', () => {
         terms_content_sha256: 'a'.repeat(64),
       }),
     ).rejects.toMatchObject({ status: 428 });
+  });
+
+  it('reports legal availability readiness from the persisted revisions', async () => {
+    const lean = jest.fn().mockResolvedValue([
+      {
+        type: 'terms_of_service',
+        version: '2.2',
+        publication_status: 'draft',
+        effective_at: new Date('2026-08-01T17:00:00.000Z'),
+        content_sha256: TERMS_2_2_CONTENT_SHA256,
+      },
+      {
+        type: 'privacy_notice',
+        version: '3.1',
+        publication_status: 'published',
+        effective_at: new Date('2026-08-01T17:00:00.000Z'),
+        content_sha256: PRIVACY_3_1_CONTENT_SHA256,
+      },
+    ]);
+    const revisionModel = { find: jest.fn().mockReturnValue({ lean }) };
+    const service = new LegalDocumentService(
+      {} as never,
+      revisionModel as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(
+      service.availabilityReadiness(new Date('2026-08-02T00:00:00.000Z')),
+    ).resolves.toEqual({
+      ready: false,
+      terms_effective: false,
+      privacy_present: true,
+      blockers: [LEGAL_TERMS_NOT_PUBLISHED],
+    });
+    expect(revisionModel.find).toHaveBeenCalledWith(
+      { type: { $in: ['terms_of_service', 'privacy_notice'] } },
+      {
+        _id: 0,
+        type: 1,
+        version: 1,
+        publication_status: 1,
+        effective_at: 1,
+        content_sha256: 1,
+      },
+    );
   });
 
   it('emits null hash and acceptedAt for a hashless grandfathered 2.2 record', async () => {

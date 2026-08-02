@@ -81,7 +81,11 @@ function fillEmailForm(email: string, password: string) {
   fireEvent.change(screen.getByPlaceholderText("Password"), {
     target: { value: password },
   });
-  fireEvent.click(screen.getByRole("checkbox", { name: "I have read and understand" }));
+  fireEvent.click(
+    screen.getByRole("checkbox", {
+      name: "I have read and understand Privacy Notice and Terms of Service",
+    }),
+  );
 }
 
 describe("CustomerAuthScreen — email/password (backend mode)", () => {

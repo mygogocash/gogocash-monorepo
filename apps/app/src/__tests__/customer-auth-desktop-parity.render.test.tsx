@@ -43,7 +43,9 @@ describe("CustomerAuthScreen — login/register link and social stubs", () => {
   it("given live Google auth inside ToastProvider > then both consent gates make it actionable", () => {
     renderAuth("login", true);
     fireEvent.click(
-      screen.getByRole("checkbox", { name: "I have read and understand" }),
+      screen.getByRole("checkbox", {
+        name: "I have read and understand Privacy Notice and Terms of Service",
+      }),
     );
     fireEvent.click(
       screen.getByRole("checkbox", {

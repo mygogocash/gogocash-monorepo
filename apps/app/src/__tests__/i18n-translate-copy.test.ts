@@ -40,6 +40,10 @@ describe("translateCopy reverse-lookup catalog reuse", () => {
     );
   });
 
+  it("translates the combined legal-consent joiner from the overlay catalog", () => {
+    expect(translateCopy("and", "th")).toBe("และ");
+  });
+
   it("translates customer coupon actions and details", () => {
     expect(translateCopy("Use coupon", "th")).toBe("ใช้คูปอง");
     expect(translateCopy("Read terms & conditions", "th")).toBe(
