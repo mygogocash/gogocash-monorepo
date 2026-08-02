@@ -111,7 +111,13 @@ describe('CommissionManagementService', () => {
     });
 
     expect(result.bestRatePercent).toBe(6.5);
-    expect(result.suggestedDeeplink).toContain('shop-a');
+    // Keyed on `_id`, not `lookup_value` ('shop-a'): the latter is
+    // operator-supplied and production holds offers carrying the tracking model
+    // in it, which collapsed every such offer onto one URL.
+    expect(result.suggestedDeeplink).toContain(
+      'https://app.gogocash.co/shop/507f1f77bcf86cd799439011',
+    );
+    expect(result.suggestedDeeplink).not.toContain('gogocash.app/open');
     expect(result.affiliateNetworkId).toBe('involve_asia');
   });
 
