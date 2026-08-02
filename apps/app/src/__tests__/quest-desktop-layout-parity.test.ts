@@ -93,28 +93,31 @@ describe("Quest desktop two-column layout parity", () => {
     expect(rowCount).toBeGreaterThanOrEqual(20);
   });
 
-  it("quest task list > given leaderboard rank-row size parity > then logo and type match rank rows", () => {
-    const title = questScreen.match(/taskTitle:\s*\{([^}]*)\}/)?.[1] ?? "";
+  // #1336 narrowed this contract to ROW GEOMETRY only. It used to also pin
+  // taskTitle / taskName / taskPointsText to `fontSize: 18` in the name of
+  // "type match" with rank rows — which is precisely the flat, hierarchy-free
+  // sizing reported as a bug: header, task title and points pill were all 18pt,
+  // so the repeated dark task rows out-shouted the header.
+  //
+  // The task list's typography ladder (header > task title > points pill) is
+  // now owned by `typography-parity.test.ts`. Do not re-pin font sizes here —
+  // rank rows and task rows share row metrics, not a type scale.
+  it("quest task list > given leaderboard rank-row size parity > then logo and row metrics match rank rows", () => {
     const row = questScreen.match(/taskRow:\s*\{([^}]*)\}/)?.[1] ?? "";
     const logo = questScreen.match(/taskLogo:\s*\{([^}]*)\}/)?.[1] ?? "";
-    const name = questScreen.match(/taskName:\s*\{([^}]*)\}/)?.[1] ?? "";
     const pill = questScreen.match(/taskPointsPill:\s*\{([^}]*)\}/)?.[1] ?? "";
-    const points =
-      questScreen.match(/taskPointsText:\s*\{([^}]*)\}/)?.[1] ?? "";
     const rankRow = questScreen.match(/rankRow:\s*\{([^}]*)\}/)?.[1] ?? "";
     const rankAvatar =
       questScreen.match(/rankAvatarImage:\s*\{([^}]*)\}/)?.[1] ?? "";
     const rankName = questScreen.match(/rankName:\s*\{([^}]*)\}/)?.[1] ?? "";
 
-    expect(title).toContain("fontSize: 18");
     expect(row).toContain("minHeight: 72");
     expect(rankRow).toContain("minHeight: 72");
     expect(logo).toMatch(/height:\s*46/);
     expect(logo).toMatch(/width:\s*46/);
     expect(rankAvatar).toMatch(/height:\s*46/);
-    expect(name).toContain("fontSize: 18");
+    // Leaderboard type is untouched by #1336 — only the task list re-laddered.
     expect(rankName).toContain("fontSize: 18");
-    expect(points).toContain("fontSize: 18");
     expect(pill).toContain("minHeight: 32");
     expect(pill).toContain("borderWidth: 1");
     expect(pill).toContain("primarySoft");

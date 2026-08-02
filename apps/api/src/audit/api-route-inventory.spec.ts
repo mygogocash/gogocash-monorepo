@@ -96,10 +96,10 @@ describe('API route inventory', () => {
     expect(inventory.routes.length).toBeGreaterThan(300);
     expect(inventory.counts.total).toBe(inventory.routes.length);
     expect(inventory.counts).toEqual({
-      total: 393,
+      total: 394,
       controllers: 52,
-      paths: 339,
-      public: 60,
+      paths: 340,
+      public: 61,
       authenticated: 179,
       role_gated: 147,
       partner_scoped: 1,

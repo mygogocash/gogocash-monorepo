@@ -29,11 +29,15 @@ import type {
   UpdateLegalDraftDto,
   PublishLegalDraftDto,
 } from './dto/legal-document.dto';
+import {
+  legalAvailabilityReadiness,
+  PUBLIC_STATUSES,
+  type LegalAvailabilityRecord,
+} from './legal-availability-readiness';
 import { LegalDocument } from './schemas/legal-document.schema';
 import { LegalDocumentRevision } from './schemas/legal-document-revision.schema';
 import { TermsAcceptance } from './schemas/terms-acceptance.schema';
 
-const PUBLIC_STATUSES = ['published', 'scheduled'] as const;
 const LEGAL_VERSION_PATTERN = /^\d+\.\d+(?:\.\d+)?$/;
 const LEGAL_VERSION_MAX_LENGTH = 32;
 
@@ -700,6 +704,29 @@ export class LegalDocumentService {
     } finally {
       await session.endSession();
     }
+  }
+
+  async availabilityReadiness(now = new Date()) {
+    const revisions = await this.revisionModel
+      .find(
+        { type: { $in: ['terms_of_service', 'privacy_notice'] } },
+        // Readiness only needs these five fields. Without the projection every
+        // revision's full `markdown` body is pulled over the wire on an
+        // unauthenticated route.
+        {
+          _id: 0,
+          type: 1,
+          version: 1,
+          publication_status: 1,
+          effective_at: 1,
+          content_sha256: 1,
+        },
+      )
+      .lean();
+    return legalAvailabilityReadiness(
+      revisions as unknown as LegalAvailabilityRecord[],
+      now,
+    );
   }
 
   async currentTermsTarget(now = new Date()) {

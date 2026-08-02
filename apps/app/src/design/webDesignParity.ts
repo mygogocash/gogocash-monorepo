@@ -132,12 +132,27 @@ export const mobileShellLayout = {
   searchPopoverActionMinWidth: 100,
   searchPopoverResultRowGap: 10,
   bottomNavMaxWidth: 448,
+  // Keep the floating nav pill equally inset from both sides and from the
+  // usable bottom edge above the platform safe area (#1334).
+  bottomNavEdgeGap: 16,
   bottomNavClearance: 108,
   // Wallet FAB sits ~32px above the pill (#992). Auth social grid needs that
   // overhang plus a full mobile social-button row so Facebook/LINE stay tappable
   // above the floating nav on Seeker Chrome (2026-07-27).
   authSocialFabClearance: 96,
 } as const;
+
+export function getBottomNavEdgeInsets(bottomInset: number): {
+  paddingBottom: number;
+  paddingHorizontal: number;
+} {
+  const edgeGap = mobileShellLayout.bottomNavEdgeGap;
+
+  return {
+    paddingBottom: Math.max(0, bottomInset) + edgeGap,
+    paddingHorizontal: edgeGap,
+  };
+}
 
 function roundLayoutValue(value: number) {
   return Number(value.toFixed(2));

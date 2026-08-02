@@ -10,6 +10,7 @@ const ALL_REASONS: readonly MintFallbackReason[] = [
   "missing_auth",
   "missing_ids",
   "unauthorized",
+  "terms_required",
   "rate_limited",
   "server_error",
   "http_error",
@@ -52,7 +53,18 @@ describe("mintFailureKind", () => {
     expect(isRetryableMintFailure("rate_limited")).toBe(true);
   });
 
-  it.each(["missing_auth", "missing_ids", "unauthorized", "invalid_url", "http_error"] as const)(
+  // #1359 — `terms_required` (a 428 consent gate) reproduces identically until
+  // the member accepts the current Terms, so a retry button can only ever fail.
+  // It must land in the unrecoverable set rather than falling through to the
+  // trailing `provider` branch, which would advertise a retry that cannot work.
+  it.each([
+    "missing_auth",
+    "missing_ids",
+    "unauthorized",
+    "terms_required",
+    "invalid_url",
+    "http_error",
+  ] as const)(
     "never offers a retry for %s, which reproduces identically",
     (reason) => {
       expect(mintFailureKind(reason)).toBe("unrecoverable");

@@ -40,7 +40,7 @@ import {
 const TARGET = 'f'.repeat(16);
 const HASH_A = 'a'.repeat(64);
 const HASH_B = 'b'.repeat(64);
-const NOW = new Date('2026-07-31T16:00:00.000Z');
+const NOW = new Date('2026-08-31T16:00:00.000Z');
 const BASE_ARGS = [
   '--action=activate',
   `--quest-id=${CURRENT_QUEST_SCORE_SCOPE.quest_id}`,
@@ -48,9 +48,9 @@ const BASE_ARGS = [
   `--window-end-exclusive=${CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at}`,
   '--operator-id=operator-1',
   '--reviewed-by=reviewer-2',
-  '--review-reference=QUEST-OPS-2026-07',
+  '--review-reference=QUEST-OPS-2026-08',
   '--run-id=quest-score-run-1',
-  '--backup-id=railway-backup-2026-07-31',
+  '--backup-id=railway-backup-2026-08-31',
 ];
 
 describe('Quest gap-scan freeze evidence', () => {
@@ -92,7 +92,7 @@ function scoring(
     window_start_at: CURRENT_QUEST_SCORE_SCOPE.window_start_at,
     window_end_exclusive_at: CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at,
     arrival_grace_end_at: CURRENT_QUEST_SCORE_SCOPE.arrival_grace_end_at,
-    frozen_at: state === 'frozen' ? '2026-08-07T17:05:00.000Z' : null,
+    frozen_at: state === 'frozen' ? '2026-09-07T17:05:00.000Z' : null,
   };
 }
 

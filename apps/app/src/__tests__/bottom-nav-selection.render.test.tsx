@@ -43,6 +43,17 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
     vi.unstubAllEnvs();
   });
 
+  it("layout > given an iOS bottom safe area > keeps a 16px visual gap on every edge (#1334)", () => {
+    render(createElement(CustomerMobileBottomNav, { bottomInset: 34 }));
+
+    const navPill = findTab("Home").parentElement;
+    const navWrap = navPill?.parentElement;
+
+    expect(navWrap?.style.paddingBottom).toBe("50px");
+    expect(navWrap?.style.paddingLeft).toBe("16px");
+    expect(navWrap?.style.paddingRight).toBe("16px");
+  });
+
   it("login > given callbackUrl=/profile > then Profile is selected, not Wallet", () => {
     pathnameState.pathname = "/login";
     pathnameState.callbackUrl = "/profile";

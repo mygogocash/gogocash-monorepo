@@ -1,7 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "expo-router";
 import { Cookie as CookieIcon } from "@mobile/theme/icons";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import {
+  Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { webCookieConsentBanner } from "@mobile/design/webDesignParity";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -18,6 +26,24 @@ import { motion } from "@mobile/theme/motion";
 import { darkColors, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, typography } from "@mobile/theme/tokens";
+
+/**
+ * Ceiling for the native consent sheet, as a fraction of the viewport (#1331).
+ * The banner is the first-run gate on top of home, auth and the legal screens,
+ * so it must never grow tall enough to bury the surface behind it: on iOS a
+ * user who cannot reach the CTAs cannot dismiss the overlay, and an undismissed
+ * overlay sits on the login form forever. Copy scrolls inside the cap; the CTAs
+ * live outside it and stay on screen at any text size or copy length.
+ */
+const MOBILE_MAX_HEIGHT_RATIO = 0.6;
+
+/**
+ * Floor for the gap between the last CTA and the screen edge on hardware with no
+ * home indicator. On an iPhone that has one, the real 34pt `insets.bottom` wins,
+ * which is what the acceptance criteria mean by "height fits content plus
+ * safe-area padding" — the previous flat 24pt was simply unaware of the inset.
+ */
+const MIN_BOTTOM_INSET = 12;
 
 function resolveInitialVisible(): boolean {
   if (Platform.OS === "web") {
@@ -42,8 +68,16 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
   const styles = useThemedStyles(createCookieConsentBannerStyles);
   const tc = useCopy();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const [visible, setVisible] = useState(resolveInitialVisible);
   const [hydrated, setHydrated] = useState(Platform.OS === "web");
+  // A consent decision is only dismissed once the server confirms the write
+  // (prod-readiness F13 — never silently lose consent). The failure path used to
+  // be completely silent: the banner just stayed put, so the CTA read as a dead
+  // button and the overlay sat on the login form forever (#1331). Surface it.
+  const [writeFailed, setWriteFailed] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
     if (Platform.OS === "web") {
@@ -79,6 +113,8 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
     // replay stays opt-in via Privacy Center (more invasive surface).
     void (async () => {
       let recorded = false;
+      setSubmitting(true);
+      setWriteFailed(false);
       try {
         recorded = await recordConsentDecision({
           method: "IN_APP_ONBOARDING",
@@ -103,6 +139,7 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
       } catch {
         recorded = false;
       }
+      setSubmitting(false);
       if (recorded) {
         // PDPA: persist grants so PostHog + GA may initialize on the next load.
         // skipRemote: the audit row was just written above.
@@ -111,7 +148,9 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
           { skipRemote: true },
         );
         dismissCookieBanner();
+        return;
       }
+      setWriteFailed(true);
     })();
   }, [dismissCookieBanner]);
 
@@ -123,6 +162,8 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
   const rejectNonEssential = useCallback(() => {
     void (async () => {
       let recorded = false;
+      setSubmitting(true);
+      setWriteFailed(false);
       try {
         recorded = await recordConsentDecision({
           method: "IN_APP_ONBOARDING",
@@ -147,10 +188,13 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
       } catch {
         recorded = false;
       }
+      setSubmitting(false);
       if (recorded) {
         await writeAnalyticsConsent(false, { skipRemote: true });
         dismissCookieBanner();
+        return;
       }
+      setWriteFailed(true);
     })();
   }, [dismissCookieBanner]);
 
@@ -162,40 +206,71 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
     return null;
   }
 
+  const textCluster = (
+    <View
+      style={[
+        styles.cookieTextCluster,
+        isDesktop ? styles.cookieTextClusterDesktop : styles.cookieTextClusterMobile,
+      ]}
+    >
+      <View style={[styles.cookieIconWrap, isDesktop ? null : styles.cookieIconWrapMobile]}>
+        <CookieIcon color="#F4C430" size={isDesktop ? 34 : 28} strokeWidth={2} />
+      </View>
+      <View style={styles.cookieCopy}>
+        <Text style={[styles.cookieTitle, isDesktop ? null : styles.cookieTitleMobile]}>
+          {tc(webCookieConsentBanner.title)}
+        </Text>
+        <Text style={[styles.cookieBody, isDesktop ? null : styles.cookieBodyMobile]}>
+          {tc(webCookieConsentBanner.bodyPart1)}
+          <Text onPress={openPrivacyNotice} style={styles.cookiePrivacyLink}>
+            {tc(webCookieConsentBanner.privacyNoticeLabel)}
+          </Text>
+          {tc(webCookieConsentBanner.bodyPart2)}
+        </Text>
+      </View>
+    </View>
+  );
+
   return (
     <View
       accessibilityLabel={tc(webCookieConsentBanner.title)}
       accessibilityRole="alert"
-      style={styles.cookieBanner}
+      style={[
+        styles.cookieBanner,
+        isDesktop
+          ? null
+          : { maxHeight: Math.round(windowHeight * MOBILE_MAX_HEIGHT_RATIO) },
+      ]}
     >
       <View
         style={[
           styles.cookieBannerContent,
           isDesktop ? styles.cookieBannerContentDesktop : styles.cookieBannerContentMobile,
+          // Height fits content plus the real safe area instead of a flat 24pt,
+          // so the last CTA always clears the iOS home indicator (#1331).
+          { paddingBottom: Math.max(insets.bottom, isDesktop ? 24 : MIN_BOTTOM_INSET) },
         ]}
       >
-        <View
-          style={[
-            styles.cookieTextCluster,
-            isDesktop ? styles.cookieTextClusterDesktop : styles.cookieTextClusterMobile,
-          ]}
-        >
-          <View style={[styles.cookieIconWrap, isDesktop ? null : styles.cookieIconWrapMobile]}>
-            <CookieIcon color="#F4C430" size={isDesktop ? 34 : 28} strokeWidth={2} />
-          </View>
-          <View style={styles.cookieCopy}>
-            <Text style={[styles.cookieTitle, isDesktop ? null : styles.cookieTitleMobile]}>
-              {tc(webCookieConsentBanner.title)}
-            </Text>
-            <Text style={[styles.cookieBody, isDesktop ? null : styles.cookieBodyMobile]}>
-              {tc(webCookieConsentBanner.bodyPart1)}
-              <Text onPress={openPrivacyNotice} style={styles.cookiePrivacyLink}>
-                {tc(webCookieConsentBanner.privacyNoticeLabel)}
-              </Text>
-              {tc(webCookieConsentBanner.bodyPart2)}
-            </Text>
-          </View>
-        </View>
+        {isDesktop ? (
+          textCluster
+        ) : (
+          // Only the copy scrolls. The CTA stack below is a sibling, never a
+          // child, so it can never be pushed below the fold by long copy or a
+          // large Dynamic Type setting.
+          <ScrollView
+            bounces={false}
+            contentContainerStyle={styles.cookieCopyScrollContent}
+            showsVerticalScrollIndicator={false}
+            style={styles.cookieCopyScroll}
+          >
+            {textCluster}
+          </ScrollView>
+        )}
+        {writeFailed ? (
+          <Text accessibilityRole="alert" style={styles.cookieWriteError}>
+            {tc("We could not save your choice. Check your connection and try again.")}
+          </Text>
+        ) : null}
         <View style={[styles.cookieActions, isDesktop ? null : styles.cookieActionsMobile]}>
           <MotionPressable
             accessibilityRole="button"
@@ -210,11 +285,13 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
           </MotionPressable>
           <MotionPressable
             accessibilityRole="button"
+            disabled={submitting}
             onPress={rejectNonEssential}
             pressScale={motion.scale.subtlePress}
             style={[
               styles.cookieSettingsButton,
               isDesktop ? null : styles.cookieSettingsButtonMobile,
+              submitting ? styles.cookieButtonBusy : null,
             ]}
           >
             <Text style={styles.cookieSettingsText}>
@@ -223,11 +300,13 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
           </MotionPressable>
           <MotionPressable
             accessibilityRole="button"
+            disabled={submitting}
             onPress={acceptCookieBanner}
             pressScale={motion.scale.subtlePress}
             style={[
               styles.cookieAcceptButton,
               isDesktop ? null : styles.cookieAcceptButtonMobile,
+              submitting ? styles.cookieButtonBusy : null,
             ]}
           >
             <Text style={styles.cookieAcceptText}>{tc(webCookieConsentBanner.allow)}</Text>
@@ -263,17 +342,32 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     width: "100%",
   },
   cookieBannerContentDesktop: {
-    paddingBottom: 24,
     paddingHorizontal: 24,
     paddingTop: 24,
   },
   cookieBannerContentMobile: {
     alignItems: "stretch",
     flexDirection: "column",
+    // The base style is the desktop row: `flexWrap: "wrap"` +
+    // `justifyContent: "space-between"`. Yoga leaves both inert in this column
+    // (its height is content-driven, so space-between has no free space to
+    // distribute — verified, they are NOT the #1331 gap), but they are
+    // desktop-row semantics leaking into the mobile sheet. Pinned explicitly so
+    // the layout does not rest on that coincidence.
+    flexWrap: "nowrap",
+    // Yields height to the CTA stack when the copy overflows the cap.
+    flexShrink: 1,
     gap: 12,
-    paddingBottom: 24,
+    justifyContent: "flex-start",
     paddingHorizontal: 12,
     paddingTop: 16,
+  },
+  cookieCopyScroll: {
+    flexGrow: 0,
+    flexShrink: 1,
+  },
+  cookieCopyScrollContent: {
+    flexGrow: 1,
   },
   cookieTextCluster: {
     alignItems: "center",
@@ -297,7 +391,9 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     width: 40,
   },
   cookieIconWrapMobile: {
-    paddingTop: 24,
+    // No paddingTop: the cluster is `alignItems: "flex-start"`, so a 24pt top
+    // pad only pushed the icon away from the title it labels and made the
+    // sheet 24pt taller for nothing (#1331).
     width: 28,
   },
   cookieCopy: {
@@ -334,6 +430,18 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     fontWeight: "700",
     textDecorationLine: "underline",
   },
+  cookieWriteError: {
+    // Dark palette, like the rest of this overlay — the card is forced to
+    // darkColors regardless of the active theme.
+    color: darkColors.danger,
+    fontFamily: typography.family,
+    fontSize: 13,
+    fontWeight: "600",
+    lineHeight: 18,
+  },
+  cookieButtonBusy: {
+    opacity: 0.6,
+  },
   cookieActions: {
     alignItems: "center",
     flexDirection: "row",
@@ -343,6 +451,9 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
   cookieActionsMobile: {
     alignItems: "stretch",
     flexDirection: "column",
+    // Never yields height to the copy — the CTAs are the only way out of the
+    // overlay, so they are the last thing allowed to shrink (#1331).
+    flexShrink: 0,
     gap: 8,
     width: "100%",
   },

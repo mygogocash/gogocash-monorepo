@@ -134,6 +134,7 @@ describe("activateManualTrackingLink", () => {
 
   it.each([
     [401, "unauthorized"],
+    [428, "terms_required"],
     [429, "rate_limited"],
     [503, "server_error"],
   ])(

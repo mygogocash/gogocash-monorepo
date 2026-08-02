@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMobileApiClient } from "../api/client";
 import type { MobileSessionStore } from "../auth/session";
+import { subscribeLegalAcceptanceRecheck } from "../legal/legalAcceptanceRecheck";
 
 function makeStore(
   token = "backend-jwt",
@@ -908,5 +909,110 @@ describe("createMobileApiClient auth token selection", () => {
     expect(invalidateSession).toHaveBeenCalledTimes(1);
     expect(invalidateSession).toHaveBeenCalledWith("backend-jwt");
     expect(sessionStore.clearSession).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * #1359 — `TermsAcceptanceGuard` answers 428 `TERMS_REACCEPTANCE_REQUIRED` on
+ * every guarded endpoint, while `LegalReacceptanceGate` only learns about a new
+ * Terms version from a 60s poll. Handling that per screen does not scale and
+ * did not hold: the affiliate mint on Shop Detail showed a wall no retry could
+ * clear, and the GoGoLink path (`useGoLinkResolution`) silently fell back to an
+ * untracked link, costing the member their cashback with nothing reported.
+ *
+ * The shared client already reacts to one status centrally — a 401 on an
+ * authenticated request invalidates the session — and 428 is the same shape of
+ * cross-cutting fact. Handling it here covers every guarded endpoint at once
+ * instead of one call site at a time.
+ */
+describe("428 terms re-acceptance", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("given an authenticated 428 > asks the legal gate to re-check", async () => {
+    const onRecheck = vi.fn();
+    const unsubscribe = subscribeLegalAcceptanceRecheck(onRecheck);
+    const fetchImpl = vi.fn(
+      async (): Promise<Response> =>
+        ({
+          ok: false,
+          status: 428,
+          text: async () =>
+            JSON.stringify({
+              message: "Review and accept the current Terms to continue.",
+              code: "TERMS_REACCEPTANCE_REQUIRED",
+            }),
+        }) as Response,
+    );
+    const client = createMobileApiClient({
+      baseUrl: "https://api.dev.gogocash.co",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      invalidateSession: vi.fn(async () => {}),
+      sessionStore: makeStore("backend-jwt"),
+    });
+
+    await expect(client.get("/offer/list")).rejects.toMatchObject({
+      status: 428,
+    });
+
+    expect(onRecheck).toHaveBeenCalledTimes(1);
+    unsubscribe();
+  });
+
+  // The session stays valid: a 428 says "accept the Terms", not "sign in
+  // again". Clearing it here would log the member out mid-purchase.
+  it("given an authenticated 428 > does not invalidate the session", async () => {
+    const unsubscribe = subscribeLegalAcceptanceRecheck(vi.fn());
+    const invalidateSession = vi.fn(async () => {});
+    const fetchImpl = vi.fn(
+      async (): Promise<Response> =>
+        ({
+          ok: false,
+          status: 428,
+          text: async () => JSON.stringify({ code: "TERMS_REACCEPTANCE_REQUIRED" }),
+        }) as Response,
+    );
+    const client = createMobileApiClient({
+      baseUrl: "https://api.dev.gogocash.co",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      invalidateSession,
+      sessionStore: makeStore("backend-jwt"),
+    });
+
+    await expect(client.get("/offer/list")).rejects.toMatchObject({
+      status: 428,
+    });
+
+    expect(invalidateSession).not.toHaveBeenCalled();
+    unsubscribe();
+  });
+
+  it("given an unauthenticated 428 > stays quiet, since there is no member to gate", async () => {
+    const onRecheck = vi.fn();
+    const unsubscribe = subscribeLegalAcceptanceRecheck(onRecheck);
+    const fetchImpl = vi.fn(
+      async (): Promise<Response> =>
+        ({
+          ok: false,
+          status: 428,
+          text: async () => JSON.stringify({ code: "TERMS_REACCEPTANCE_REQUIRED" }),
+        }) as Response,
+    );
+    const store = makeStore("backend-jwt");
+    await store.clearSession();
+    const client = createMobileApiClient({
+      baseUrl: "https://api.dev.gogocash.co",
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+      invalidateSession: vi.fn(async () => {}),
+      sessionStore: store,
+    });
+
+    await expect(client.get("/offer/list")).rejects.toMatchObject({
+      status: 428,
+    });
+
+    expect(onRecheck).not.toHaveBeenCalled();
+    unsubscribe();
   });
 });

@@ -368,6 +368,32 @@ jobs:
           echo "::error::$API_URL/health never returned 200 within ~15m"
           exit 1
 
+      - name: Verify legal availability readiness
+        if: steps.deployments.outputs.any == 'true'
+        env:
+          API_URL: ${{ steps.env.outputs.api_url }}
+        run: |
+          set -euo pipefail
+          # /health is deliberately DB-free, so it stays 200 while the legal
+          # revisions are missing, unpublished, misdated, or drifted. That state
+          # 503s every TermsAcceptanceGuard route and blocks registration. Probe
+          # the body so a cold or unseeded stack is caught here, not by users.
+          echo "Probing $API_URL/legal-documents/readiness ..."
+          for i in $(seq 1 20); do
+            # No -f: the not-ready response is an HTTP 503 whose JSON body
+            # carries the blockers we want to print. -f would discard it and
+            # every retry line would read "unreachable".
+            body="$(curl -sS --max-time 15 "$API_URL/legal-documents/readiness" 2>/dev/null || true)"
+            if [ "$(printf '%s' "$body" | jq -r '.ready // empty' 2>/dev/null || true)" = "true" ]; then
+              echo "legal readiness ok after ${i} tries."
+              exit 0
+            fi
+            echo "  try ${i}/20: $(printf '%s' "$body" | jq -c '.blockers // "unreachable"' 2>/dev/null || echo unreachable) — sleeping 15s"
+            sleep 15
+          done
+          echo "::error::$API_URL/legal-documents/readiness never reported ready. Remediate from apps/api with 'npm run seed:legal-documents' (dry run), then 'seed:legal-documents:apply' against the target database."
+          exit 1
+
       - name: Acceptance smoke (read-only)
         id: acceptance
         if: steps.deployments.outputs.any == 'true'

@@ -121,4 +121,54 @@ describe("Expo typography parity", () => {
 
     expect(offenders).toEqual([]);
   });
+
+  // #1336 — the Quest task list shipped with page header, task title and points
+  // pill all at a flat 18pt. With no size difference, the repeated dark task
+  // rows dominated the single accent-coloured header and the list read as
+  // having an inverted hierarchy. Ordering, not the literals, is the contract:
+  // this fails the moment any rung is flattened or reordered again.
+  it("quest task list > given the typography ladder > then header > task title > points pill", () => {
+    const source = readMobileFile("src/screens/CustomerQuestScreen.tsx")
+      // Read code, not prose: a comment mentioning fontSize is not a style.
+      .replace(/\/\/.*$/gm, "");
+
+    const resolve = (raw: string): number => {
+      const literal = Number(raw);
+      if (Number.isFinite(literal)) {
+        return literal;
+      }
+      const token = raw.replace(/^typography\./, "") as keyof typeof typography;
+      const value = typography[token];
+      if (typeof value !== "number") {
+        throw new Error(`Unresolvable font size: ${raw}`);
+      }
+      return value;
+    };
+
+    const fontSizeOf = (styleName: string): number => {
+      const match = source.match(
+        new RegExp(`${styleName}:\\s*\\{[^}]*?fontSize:\\s*([\\w.]+)`, "s"),
+      );
+      if (!match?.[1]) {
+        throw new Error(`No fontSize found for style '${styleName}'`);
+      }
+      return resolve(match[1]);
+    };
+
+    const header = fontSizeOf("taskTitle");
+    const title = fontSizeOf("taskName");
+    const pill = fontSizeOf("taskPointsText");
+
+    expect(
+      header,
+      `page header (${header}) must be larger than task title (${title})`,
+    ).toBeGreaterThan(title);
+    expect(
+      title,
+      `task title (${title}) must be larger than points pill (${pill})`,
+    ).toBeGreaterThan(pill);
+
+    // The reported deltas from the flat-18 baseline: +4 / -2 / -6.
+    expect({ header, pill, title }).toEqual({ header: 22, pill: 12, title: 16 });
+  });
 });

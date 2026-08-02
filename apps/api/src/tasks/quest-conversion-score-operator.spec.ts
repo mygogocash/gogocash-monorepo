@@ -18,7 +18,7 @@ const HASH_A = 'a'.repeat(64);
 const HASH_B = 'b'.repeat(64);
 const OPERATOR_KEY = questScoreActorKey('operator-1');
 const REVIEWER_KEY = questScoreActorKey('reviewer-2');
-const NOW = new Date('2026-07-31T16:00:00.000Z');
+const NOW = new Date('2026-08-31T16:00:00.000Z');
 const RANKED_ROW_PREIMAGE = {
   rank: 1,
   user_key: HASH_A,
@@ -50,7 +50,7 @@ function scoring(
     window_start_at: CURRENT_QUEST_SCORE_SCOPE.window_start_at,
     window_end_exclusive_at: CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at,
     arrival_grace_end_at: CURRENT_QUEST_SCORE_SCOPE.arrival_grace_end_at,
-    frozen_at: state === 'frozen' ? '2026-08-07T17:05:00.000Z' : null,
+    frozen_at: state === 'frozen' ? '2026-09-07T17:05:00.000Z' : null,
   };
 }
 
@@ -105,7 +105,7 @@ function inspection(
     complete: true,
     pointer_lag: 0,
     gap_scan_run_id: 'gap-scan-1',
-    gap_scan_completed_at: '2026-08-07T17:04:00.000Z',
+    gap_scan_completed_at: '2026-09-07T17:04:00.000Z',
     point_refresh_readiness: {
       scan_completed_at: NOW,
       scan_age_ms: 0,
@@ -116,8 +116,8 @@ function inspection(
     },
     reconciliation_readiness: {
       complete_receipts: 2,
-      first_completed_at: '2026-08-07T16:49:00.000Z',
-      second_completed_at: '2026-08-07T16:59:00.000Z',
+      first_completed_at: '2026-09-07T16:49:00.000Z',
+      second_completed_at: '2026-09-07T16:59:00.000Z',
       hashes_match: true,
       ranked_leaderboard_hash: RANKED_ROWS_HASH,
       zero_lag: true,
@@ -141,7 +141,7 @@ function input(
     window_end_exclusive_at: CURRENT_QUEST_SCORE_SCOPE.window_end_exclusive_at,
     operator_key: OPERATOR_KEY,
     reviewer_key: REVIEWER_KEY,
-    review_reference: 'QUEST-OPS-2026-07',
+    review_reference: 'QUEST-OPS-2026-08',
     now: NOW,
     runtime_mode: action === 'activate' ? 'off' : 'live',
     consumer_enabled: action !== 'activate',
@@ -152,13 +152,26 @@ function input(
     confirm_projection_hash: HASH_B,
     confirm_manifest_hash: HASH_B,
     confirm_gap_scan_run_id: 'gap-scan-1',
-    freeze_at: new Date('2026-08-07T17:05:00.000Z'),
+    freeze_at: new Date('2026-09-07T17:05:00.000Z'),
     rank_diff_approved: true,
     ...overrides,
   };
 }
 
 describe('current Quest conversion-score operation plan', () => {
+  it('pins the August campaign to the full Bangkok calendar month and seven-day grace', () => {
+    expect(CURRENT_QUEST_SCORE_SCOPE).toEqual({
+      quest_id: 'b1769d13c7fbdb922e67e4c9',
+      window_start_at: '2026-07-31T17:00:00.000Z',
+      window_end_exclusive_at: '2026-08-31T17:00:00.000Z',
+      arrival_grace_end_at: '2026-09-07T17:00:00.000Z',
+    });
+    expect(CURRENT_QUEST_LEGACY_WINDOW_PREIMAGE).toEqual({
+      start_at: '2026-07-31T17:01:00.000Z',
+      end_exclusive_at: '2026-08-31T16:59:00.000Z',
+    });
+  });
+
   it('hard-scopes every operation to the exact Quest id and UTC window', () => {
     expect(() =>
       buildQuestScoreOperationPlan(
@@ -365,16 +378,16 @@ describe('current Quest conversion-score operation plan', () => {
       buildQuestScoreOperationPlan(
         quest(scoring('live')),
         inspection(),
-        input('freeze', { now: new Date('2026-08-07T16:59:59.999Z') }),
+        input('freeze', { now: new Date('2026-09-07T16:59:59.999Z') }),
       ),
     ).toThrow(/grace window/i);
     expect(() =>
       buildQuestScoreOperationPlan(
         quest(scoring('live')),
         inspection({
-          gap_scan_completed_at: '2026-08-07T17:06:00.000Z',
+          gap_scan_completed_at: '2026-09-07T17:06:00.000Z',
         }),
-        input('freeze', { now: new Date('2026-08-07T17:05:00.000Z') }),
+        input('freeze', { now: new Date('2026-09-07T17:05:00.000Z') }),
       ),
     ).toThrow(/newer than 10 minutes/i);
     expect(() =>
@@ -382,7 +395,7 @@ describe('current Quest conversion-score operation plan', () => {
         quest(scoring('live')),
         inspection(),
         input('freeze', {
-          now: new Date('2026-08-07T17:05:00.000Z'),
+          now: new Date('2026-09-07T17:05:00.000Z'),
           confirm_manifest_hash: HASH_A,
         }),
       ),
@@ -393,16 +406,16 @@ describe('current Quest conversion-score operation plan', () => {
         inspection({
           point_refresh_readiness: {
             ...inspection().point_refresh_readiness!,
-            scan_completed_at: '2026-08-07T17:04:30.000Z',
+            scan_completed_at: '2026-09-07T17:04:30.000Z',
           },
           reconciliation_readiness: {
             ...inspection().reconciliation_readiness!,
-            first_completed_at: '2026-08-07T16:51:00.000Z',
-            second_completed_at: '2026-08-07T17:01:00.000Z',
+            first_completed_at: '2026-09-07T16:51:00.000Z',
+            second_completed_at: '2026-09-07T17:01:00.000Z',
           },
         }),
         input('freeze', {
-          now: new Date('2026-08-07T17:05:00.000Z'),
+          now: new Date('2026-09-07T17:05:00.000Z'),
         }),
       ),
     ).toThrow(/pre-grace reconciliation cycles/i);
@@ -411,7 +424,7 @@ describe('current Quest conversion-score operation plan', () => {
         quest(scoring('live')),
         inspection(),
         input('freeze', {
-          now: new Date('2026-08-07T17:05:00.000Z'),
+          now: new Date('2026-09-07T17:05:00.000Z'),
         }),
       ),
     ).toThrow(/outside the final freeze boundary/i);
@@ -421,11 +434,11 @@ describe('current Quest conversion-score operation plan', () => {
         inspection({
           point_refresh_readiness: {
             ...inspection().point_refresh_readiness!,
-            scan_completed_at: '2026-08-07T17:06:00.000Z',
+            scan_completed_at: '2026-09-07T17:06:00.000Z',
           },
         }),
         input('freeze', {
-          now: new Date('2026-08-07T17:05:00.000Z'),
+          now: new Date('2026-09-07T17:05:00.000Z'),
         }),
       ),
     ).toThrow(/outside the final freeze boundary/i);
@@ -435,14 +448,14 @@ describe('current Quest conversion-score operation plan', () => {
       inspection({
         point_refresh_readiness: {
           ...inspection().point_refresh_readiness!,
-          scan_completed_at: '2026-08-07T17:04:30.000Z',
+          scan_completed_at: '2026-09-07T17:04:30.000Z',
         },
       }),
-      input('freeze', { now: new Date('2026-08-07T17:05:00.000Z') }),
+      input('freeze', { now: new Date('2026-09-07T17:05:00.000Z') }),
     );
     expect(plan.next_scoring).toMatchObject({
       state: 'frozen',
-      frozen_at: '2026-08-07T17:05:00.000Z',
+      frozen_at: '2026-09-07T17:05:00.000Z',
     });
     expect(
       buildQuestScoreOperationPlan(
@@ -450,12 +463,12 @@ describe('current Quest conversion-score operation plan', () => {
         inspection({
           point_refresh_readiness: {
             ...inspection().point_refresh_readiness!,
-            scan_completed_at: '2026-08-07T17:04:30.000Z',
+            scan_completed_at: '2026-09-07T17:04:30.000Z',
           },
         }),
         input('freeze', {
           mode: 'apply',
-          now: new Date('2026-08-07T17:05:00.000Z'),
+          now: new Date('2026-09-07T17:05:00.000Z'),
         }),
       ).plan_checksum,
     ).toBe(plan.plan_checksum);
