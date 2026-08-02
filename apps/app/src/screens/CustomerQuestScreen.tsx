@@ -1827,12 +1827,16 @@ function createQuestScreenStyles(colors: ThemeColors) {
       gap: 0,
       paddingTop: spacing.md,
     },
+    // Quest task list typography ladder (#1336). Header > task title > points
+    // pill, enforced by a strict-ordering test — all three were flat 18pt, so
+    // the repeated dark task rows out-shouted the single accent-coloured
+    // header and the list read as having no hierarchy at all.
     taskTitle: {
       color: colors.accent,
       fontFamily: typography.family,
-      fontSize: 18,
+      fontSize: 22,
       fontWeight: "600",
-      lineHeight: 24,
+      lineHeight: 28,
       marginBottom: spacing.sm,
     },
     taskSectionLabel: {
@@ -1891,12 +1895,13 @@ function createQuestScreenStyles(colors: ThemeColors) {
       gap: 2,
       minWidth: 0,
     },
+    // Rung 2 of the #1336 ladder: below taskTitle, above taskPointsText.
     taskName: {
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: 18,
+      fontSize: 16,
       fontWeight: typography.labelWeight,
-      lineHeight: 24,
+      lineHeight: 22,
     },
     taskProgress: {
       color: colors.muted,
@@ -1943,13 +1948,15 @@ function createQuestScreenStyles(colors: ThemeColors) {
       paddingHorizontal: spacing.md,
       paddingVertical: 6,
     },
+    // Rung 3 of the #1336 ladder: the reward is an action label, not content —
+    // it must never compete with the task title it belongs to.
     taskPointsText: {
       color: colors.primaryDark,
       fontFamily: typography.family,
-      fontSize: 18,
+      fontSize: typography.caption,
       fontWeight: "500",
       letterSpacing: 0.1,
-      lineHeight: 22,
+      lineHeight: typography.captionLineHeight,
     },
     leaderboardCard: {
       gap: spacing.sm,
