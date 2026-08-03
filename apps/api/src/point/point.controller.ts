@@ -43,6 +43,7 @@ import {
   QUEST_BANNER_UPLOAD_FIELDS,
   QuestBannerFiles,
 } from './quest-media.validation';
+import { requireAdminActor } from '../admin/activity/admin-activity.actor';
 
 interface AuthenticatedCustomerRequest extends Request {
   user: { sub: string };
@@ -291,8 +292,16 @@ export class PointController {
   updateQuestTasks(
     @Param('id') id: string,
     @Body() updateQuestTasksDto: UpdateQuestTasksDto,
+    @Req() request: Request,
   ) {
-    return this.pointService.updateQuestTasks(id, updateQuestTasksDto);
+    // #1300 — task economics may now move mid-campaign, so who changed them is
+    // part of the record. requireAdminActor fails closed on a token with no
+    // stable subject rather than writing an anonymous audit row.
+    return this.pointService.updateQuestTasks(
+      id,
+      updateQuestTasksDto,
+      requireAdminActor(request),
+    );
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)

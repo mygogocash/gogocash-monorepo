@@ -89,6 +89,8 @@ import { sanitizeAdminQuestRecord } from './quest-admin-record';
 import { QuestProvisionalScoreReadService } from 'src/quest-provisional-score/quest-provisional-score.read.service';
 import { QuestProvisionalScoreService } from 'src/quest-provisional-score/quest-provisional-score.service';
 import { PUBLIC_QUEST_FIELDS } from './quest-public-fields';
+import type { AdminActor } from '../admin/activity/admin-activity.actor';
+import { AdminActivityService } from '../admin/activity/admin-activity.service';
 
 const ACTIVE_OFFER_FILTER = {
   disabled: { $ne: true },
@@ -163,6 +165,8 @@ export class PointService {
     private membershipTierModel: Model<MembershipTier>,
     private readonly questMediaWrite: QuestMediaWriteService,
     private readonly questEconomicMutationPolicy: QuestEconomicMutationPolicy,
+    // #1300 — forensic record for mid-campaign task economics edits.
+    private readonly adminActivity: AdminActivityService,
     @Optional()
     @Inject(QUEST_TASK_STATE_INSPECTOR)
     private readonly questTaskStateInspector?: QuestTaskStateInspector,
@@ -1811,7 +1815,11 @@ export class PointService {
     );
   }
 
-  async updateQuestTasks(id: string, payload: UpdateQuestTasksDto) {
+  async updateQuestTasks(
+    id: string,
+    payload: UpdateQuestTasksDto,
+    actor?: AdminActor,
+  ) {
     if (!Types.ObjectId.isValid(id)) {
       throw new HttpException('Invalid quest id', 400);
     }
@@ -2050,6 +2058,40 @@ export class PointService {
             ? 'Quest economics became frozen while saving. Reload and create a new revision.'
             : 'Quest task configuration changed. Reload and try again.',
         });
+      }
+
+      // #1300 — a MID-CAMPAIGN task economics edit is the case this audit
+      // exists for: before start the change is still a draft, and after the
+      // window closes the policy refuses outright. Recorded only when the write
+      // actually landed, so a lost CAS never leaves a phantom row.
+      //
+      // appendRequired inside the session on purpose: for a running campaign
+      // this is a money-shaped change, and a failed forensic write must abort
+      // the mutation rather than let it commit unrecorded.
+      const auditStartDate = new Date((quest as any).start_date);
+      const campaignWasRunning =
+        Number.isNaN(auditStartDate.getTime()) ||
+        auditStartDate.getTime() <= now.getTime();
+      if (economicChange && campaignWasRunning) {
+        const auditInput = {
+          actor_type: 'admin' as const,
+          actor_id: actor?.id,
+          actor_label: actor?.label,
+          action: 'quest.tasks.updated_mid_campaign',
+          entity_type: 'quest',
+          entity_id: String(questId),
+          summary: `Quest tasks edited while the campaign was running (${normalizedTasks.length} task(s)).`,
+          metadata: {
+            config_revision: (updatedQuest as any)?.config_revision,
+            task_count: normalizedTasks.length,
+            touches_non_task_economics: nonTaskEconomicChange,
+          },
+        };
+        if (session) {
+          await this.adminActivity.appendRequired(auditInput, session);
+        } else {
+          await this.adminActivity.append(auditInput);
+        }
       }
 
       await this.mirrorActiveQuestExtraPoints(quest, normalizedTasks, session);

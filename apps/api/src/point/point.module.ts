@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { PointService } from './point.service';
 import { PointController } from './point.controller';
 import { TasksService } from './tasksService';
@@ -69,6 +70,8 @@ import { PartnerModule } from 'src/partner/partner.module';
 @Module({
   imports: [
     CacheModule.register(),
+    // #1300 — mid-campaign quest task edits write a forensic record.
+    AdminActivityModule,
     AnalyticsModule,
     MediaModule,
     QuestTaskEngineModule,

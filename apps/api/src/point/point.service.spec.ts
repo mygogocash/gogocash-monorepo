@@ -26,6 +26,16 @@ import {
 import { legacyQuestPayoutConfigChecksum } from 'src/tasks/legacy-reward-manifest';
 import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.schema';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
+import { AdminActivityService } from '../admin/activity/admin-activity.service';
+
+// #1300 — mid-campaign task edits write an admin activity record. These specs
+// assert quest behaviour, not the audit sink, so the sink is a no-op double.
+function adminActivityStub(): AdminActivityService {
+  return {
+    append: jest.fn().mockResolvedValue(undefined),
+    appendRequired: jest.fn().mockResolvedValue(undefined),
+  } as unknown as AdminActivityService;
+}
 import { QuestProvisionalScoreService } from 'src/quest-provisional-score/quest-provisional-score.service';
 
 // convertToTHB hits a live FX HTTP endpoint; mock at the module seam so the
@@ -88,6 +98,7 @@ function buildPointService(
     {} as Model<MembershipTier>,
     {} as QuestMediaWriteService,
     {} as QuestEconomicMutationPolicy,
+    adminActivityStub(),
     undefined,
   );
 }
@@ -214,6 +225,7 @@ describe('PointService', () => {
         { provide: AnalyticsService, useValue: analytics },
         { provide: QuestMediaWriteService, useValue: questMediaWrite },
         QuestEconomicMutationPolicy,
+        { provide: AdminActivityService, useValue: adminActivityStub() },
         {
           provide: QUEST_TASK_STATE_INSPECTOR,
           useValue: questTaskStateInspector,
@@ -611,6 +623,7 @@ describe('PointService', () => {
         {} as Model<MembershipTier>,
         {} as QuestMediaWriteService,
         {} as QuestEconomicMutationPolicy,
+        adminActivityStub(),
         undefined,
       );
 
