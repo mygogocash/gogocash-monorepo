@@ -30,8 +30,15 @@ export class ApiError extends Error {
      * limit decidable in telemetry: a per-member cap vs a shared-budget defect.
      */
     public readonly bucket?: string,
+    /**
+     * The error that actually caused this one, for transport failures. Without
+     * it a NETWORK_ERROR reaches error tracking as a bare "Network request
+     * failed" with nothing saying whether the device was offline, DNS failed,
+     * or the request was malformed (GH #1374).
+     */
+    options?: { cause?: unknown },
   ) {
-    super(message);
+    super(message, options);
     this.name = "ApiError";
   }
 }
@@ -517,7 +524,9 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
         retryCount: isRefreshRetry ? 1 : 0,
         statusCode: 0,
       });
-      throw new ApiError("Network request failed", 0, "NETWORK_ERROR");
+      throw new ApiError("Network request failed", 0, "NETWORK_ERROR", undefined, undefined, {
+        cause: error,
+      });
     }
   }
 
@@ -640,7 +649,9 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
         retryCount: isRefreshRetry ? 1 : 0,
         statusCode: 0,
       });
-      throw new ApiError("Network request failed", 0, "NETWORK_ERROR");
+      throw new ApiError("Network request failed", 0, "NETWORK_ERROR", undefined, undefined, {
+        cause: error,
+      });
     }
   }
 

@@ -200,6 +200,45 @@ describe("GoGoCash mobile API client", () => {
     );
   });
 
+  it("mobile api client > given fetch rejects > then the NETWORK_ERROR keeps the original cause", async () => {
+    const transportFailure = new TypeError("Load failed");
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn(async () => {
+        throw transportFailure;
+      }),
+      sessionStore: createSessionStore(null),
+    });
+
+    // Without the cause these reports are undiagnosable: "ApiError: Network
+    // request failed" reaches error tracking with nothing saying whether the
+    // device was offline, DNS failed, or the request was malformed (GH #1374).
+    await expect(client.get("/offers")).rejects.toMatchObject({
+      code: "NETWORK_ERROR",
+      status: 0,
+      cause: transportFailure,
+    });
+  });
+
+  it("mobile api client > given a form-data upload whose fetch rejects > then the NETWORK_ERROR keeps the original cause", async () => {
+    const transportFailure = new TypeError("Load failed");
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn(async () => {
+        throw transportFailure;
+      }),
+      sessionStore: createSessionStore(null),
+    });
+
+    await expect(
+      client.postFormData("/receipts", new FormData()),
+    ).rejects.toMatchObject({
+      code: "NETWORK_ERROR",
+      status: 0,
+      cause: transportFailure,
+    });
+  });
+
   it("mobile api client > given server failure > then throws typed ApiError", async () => {
     const client = createMobileApiClient({
       baseUrl: "https://api-staging.gogocash.co",
