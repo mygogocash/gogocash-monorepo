@@ -44,6 +44,27 @@ Only after:
    closed-testing track `GoGoCash Alpha`
 4. Founder has the real Play opt-in URL
 
+## Brand assets must exist in the target bucket
+
+`EMAIL_LOGO_URL` points at an object in the public media bucket. Publishing that
+object is a separate step from deploying the API — GH #1157 shipped invites whose
+header rendered a broken image because the production bucket had never received
+it. Before any send, per environment:
+
+```bash
+npm run publish:email-assets -- --dry-run
+```
+
+Then re-run without `--dry-run` with that environment's R2 credentials in the
+env, and confirm the URL actually resolves:
+
+```bash
+curl -sSI https://media.gogocash.co/email/gogocash-logo.png | head -1
+```
+
+A `404` means the send will look broken to every recipient. If the variable is
+left unset the header degrades to the text wordmark rather than an empty `<img>`.
+
 ## Dry-run first
 
 ```bash

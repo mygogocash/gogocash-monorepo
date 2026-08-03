@@ -3,7 +3,9 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { translateCopy } from "@mobile/i18n/messages";
+import { authSendErrorMessages } from "@mobile/i18n/toastMessages";
 import {
+  webAuthPage,
   webBrowseShortcuts,
   webDesktopHeaderNavItems,
   webLocaleRegionPanel,
@@ -73,6 +75,28 @@ describe("Thai locale sweep — catalog coverage", () => {
       "Clear recent searches",
       "Explore standout cashback offers.",
       "Cashback up to",
+    ]);
+  });
+
+  // GH #1157 closed-beta report: a Thai tester saw the expired-code error in
+  // English because `expiredAria` shipped with no catalog entry while its sibling
+  // `errorAria` had one. Every branch of getOtpFailureCopy is pinned here so the
+  // next unkeyed addition fails the suite instead of a member's sign-in.
+  it("phone OTP failure copy translates (GH #1157)", () => {
+    expectAllTranslatedToThai([
+      webAuthPage.otp.errorAria,
+      webAuthPage.otp.expiredAria,
+      webAuthPage.otp.label,
+      webAuthPage.otp.intro,
+      webAuthPage.otp.next,
+      webAuthPage.otp.resend,
+      webAuthPage.otp.sentTo,
+      webAuthPage.otp.changeNumber,
+      authSendErrorMessages.unlinkedPhone,
+      "This account is disabled. Contact support.",
+      "We couldn't verify this sign-in. Please sign in again.",
+      "Sign-in is temporarily unavailable. Please try again later.",
+      "We couldn't finish signing you in. Please try again.",
     ]);
   });
 

@@ -65,6 +65,10 @@ import {
   nextOtpSendCooldownSeconds,
 } from "@mobile/auth/otpSendCooldown";
 import {
+  secondsUntilDeadline,
+  useDeadlineCountdown,
+} from "@mobile/auth/useDeadlineCountdown";
+import {
   consumePendingAgeAttestation,
   consumePendingPrivacyAcceptance,
   peekPendingAgeAttestation,
@@ -234,7 +238,10 @@ function getOtpFailureCopy(failure: OtpFailureKind): string {
     case "identity-verification":
       return "We couldn't verify this sign-in. Please sign in again.";
     case "service-unavailable":
-      return "Sign-in is temporarily unavailable. Please try again.";
+      // Matches the `mobileAuthSignInUnavailable` catalog value verbatim; `tc()`
+      // is a reverse lookup on the English string, so a near-miss falls back to
+      // English inside a Thai screen.
+      return "Sign-in is temporarily unavailable. Please try again later.";
     case "unknown":
       return "We couldn't finish signing you in. Please try again.";
     default:
@@ -317,7 +324,10 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const [authPhase, setAuthPhase] = useState<AuthPhase>("phone");
   const [otpFailure, setOtpFailure] = useState<OtpFailureKind | null>(null);
   const [sendError, setSendError] = useState<SendErrorKind | null>(null);
-  const [sendCooldownSeconds, setSendCooldownSeconds] = useState(0);
+  // Countdowns are stored as absolute deadlines, not remaining-second counters —
+  // see useDeadlineCountdown for why a tick counter drifts across the trip to the
+  // SMS app.
+  const [sendCooldownUntil, setSendCooldownUntil] = useState<number | null>(null);
   const [otpSendBusy, setOtpSendBusy] = useState(false);
   const [otpSubmitBusy, setOtpSubmitBusy] = useState(false);
   const [emailInput, setEmailInput] = useState("");
@@ -326,8 +336,11 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const [emailError, setEmailError] = useState<EmailAuthErrorKind | null>(null);
   const [emailBusy, setEmailBusy] = useState(false);
   const [otpInput, setOtpInput] = useState("");
-  const [resendSecondsRemaining, setResendSecondsRemaining] =
-    useState(otpResendDurationSeconds);
+  const [resendUnlocksAt, setResendUnlocksAt] = useState<number | null>(
+    () => Date.now() + otpResendDurationSeconds * 1000,
+  );
+  const resendSecondsRemaining = useDeadlineCountdown(resendUnlocksAt);
+  const sendCooldownSeconds = useDeadlineCountdown(sendCooldownUntil);
   const [phoneLocal, setPhoneLocal] = useState("");
   const [phoneFocused, setPhoneFocused] = useState(false);
   const [legalConsentFocused, setLegalConsentFocused] = useState(false);
@@ -577,6 +590,28 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
   const isAuthOperationInFlight = () => authOperationInFlightRef.current;
 
+  const startResendCountdown = () => {
+    setResendUnlocksAt(Date.now() + otpResendDurationSeconds * 1000);
+  };
+
+  // An expired code is not a rate limit: the remedy the error names is Resend, so
+  // unlock it immediately instead of leaving the member staring at a countdown
+  // they cannot skip. A latched provider cooldown still wins via canResendOtp.
+  const unlockResendNow = () => {
+    setResendUnlocksAt(null);
+  };
+
+  const latchSendCooldown = (kind: SendErrorKind) => {
+    setSendCooldownUntil((current) => {
+      const now = Date.now();
+      const nextSeconds = nextOtpSendCooldownSeconds(
+        kind,
+        secondsUntilDeadline(current, now),
+      );
+      return nextSeconds > 0 ? now + nextSeconds * 1000 : null;
+    });
+  };
+
   const installPhoneOtpAttempt = (attempt: PhoneOtpAttempt) => {
     activePhoneOtpAttemptRef.current = attempt;
     setActivePhoneOtpSnapshot({
@@ -701,7 +736,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           setAuthPhase("otp");
           setOtpInput("");
           setOtpFailure(null);
-          setResendSecondsRemaining(otpResendDurationSeconds);
+          startResendCountdown();
         } catch (error) {
           // Send failed (invalid number, rate limit, unsupported platform):
           // surface the error visibly and keep the user on the phone step.
@@ -709,7 +744,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           const kind = toSendErrorKind(error);
           setSendError(kind);
           emitLoginFailed("phone", kind);
-          setSendCooldownSeconds((current) => nextOtpSendCooldownSeconds(kind, current));
+          latchSendCooldown(kind);
           if (toExpectedPhoneAuthOutcome(error, step) === null) {
             const { captureHandledException } =
               await import("@mobile/observability/client");
@@ -729,7 +764,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     setAuthPhase("otp");
     setOtpInput("");
     setOtpFailure(null);
-    setResendSecondsRemaining(otpResendDurationSeconds);
+    startResendCountdown();
   };
 
   const handleChangePhone = () => {
@@ -741,32 +776,8 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     setAuthPhase("phone");
     setOtpInput("");
     setOtpFailure(null);
-    setResendSecondsRemaining(otpResendDurationSeconds);
+    startResendCountdown();
   };
-
-  useEffect(() => {
-    if (authPhase !== "otp" || resendSecondsRemaining <= 0) {
-      return undefined;
-    }
-
-    const timeoutId = setTimeout(() => {
-      setResendSecondsRemaining((remaining) => Math.max(remaining - 1, 0));
-    }, 1000);
-
-    return () => clearTimeout(timeoutId);
-  }, [authPhase, resendSecondsRemaining]);
-
-  useEffect(() => {
-    if (sendCooldownSeconds <= 0) {
-      return undefined;
-    }
-
-    const timeoutId = setTimeout(() => {
-      setSendCooldownSeconds((remaining) => Math.max(remaining - 1, 0));
-    }, 1000);
-
-    return () => clearTimeout(timeoutId);
-  }, [sendCooldownSeconds]);
 
   const autoSubmitPhoneOtp = (code: string) => {
     if (!liveAuth || code.length !== 6 || isAuthOperationInFlight()) {
@@ -907,6 +918,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             failure = "system";
           }
         }
+        if (failure === "code-expired") {
+          unlockResendNow();
+        }
         setOtpFailure(failure);
         emitLoginFailed("phone", failure);
         haptics.error();
@@ -979,15 +993,13 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
           setOtpInput("");
           setOtpFailure(null);
           setSendError(null);
-          setResendSecondsRemaining(otpResendDurationSeconds);
+          startResendCountdown();
         } catch (error) {
           const step: PhoneAuthOperationStep = "send";
           const kind = toSendErrorKind(error);
           setSendError(kind);
           emitLoginFailed("phone", kind);
-          setSendCooldownSeconds((current) =>
-            nextOtpSendCooldownSeconds(kind, current),
-          );
+          latchSendCooldown(kind);
           if (toExpectedPhoneAuthOutcome(error, step) === null) {
             const { captureHandledException } =
               await import("@mobile/observability/client");
@@ -1008,7 +1020,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
     setOtpInput("");
     setOtpFailure(null);
-    setResendSecondsRemaining(otpResendDurationSeconds);
+    startResendCountdown();
   };
 
   // Fire complete_registration only when the backend says this session created a
@@ -2421,6 +2433,7 @@ function PhoneOtpBoxes({
   value: string;
 }) {
   const styles = useThemedStyles(createAuthScreenStyles);
+  const tc = useCopy();
   const [isFocused, setIsFocused] = useState(false);
   const otpDigits = Array.from({ length: 6 }, (_, index) => value[index] ?? "");
   const activeIndex = isFocused && value.length < otpDigits.length ? value.length : -1;
@@ -2428,8 +2441,8 @@ function PhoneOtpBoxes({
   return (
     <View style={styles.otpInputWrap}>
       <TextInput
-        accessibilityHint={hasError ? webAuthPage.otp.errorAria : undefined}
-        accessibilityLabel={webAuthPage.otp.label}
+        accessibilityHint={hasError ? tc(webAuthPage.otp.errorAria) : undefined}
+        accessibilityLabel={tc(webAuthPage.otp.label)}
         accessibilityState={{ disabled }}
         autoComplete="one-time-code"
         editable={!disabled}
