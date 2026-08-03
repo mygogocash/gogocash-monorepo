@@ -92,6 +92,17 @@ const communityBanners: Record<CommunityCardModel["id"], ImageSourcePropType> = 
   crunchbase: crunchbaseBanner,
 };
 
+/**
+ * #1429 — the word a member must type to confirm account deletion.
+ *
+ * Case-sensitive on purpose: "delete" is what someone types by habit, "DELETE"
+ * is what they type because they read the instruction and meant it. Not
+ * translated — the member types these exact latin characters regardless of
+ * locale, so translating it would make the gate unpassable for anyone whose
+ * keyboard does not produce the localised word.
+ */
+const ACCOUNT_DELETION_CONFIRM_WORD = "DELETE";
+
 export function CustomerAccountSettingsScreen() {
   const styles = useThemedStyles(createAccountSettingsScreenStyles);
   const { width } = useWindowDimensions();
@@ -600,6 +611,17 @@ function PdpaDataRightsSection() {
   const toast = useToast();
   const { logout } = useMobileLogout();
   const [confirmingDeletion, setConfirmingDeletion] = useState(false);
+  /*
+   * #1429 — the typed confirmation.
+   *
+   * Deleting an account is irreversible and takes the member's cashback balance
+   * and history with it, but the guard was a second press of the SAME button in
+   * the SAME position: an accidental double tap, a fat-finger while scrolling,
+   * or a curious tap to see what happens all reached the same outcome as a
+   * deliberate decision. A word no mis-tap can produce is the cheapest guard
+   * that actually separates intent from accident.
+   */
+  const [deletionConfirmText, setDeletionConfirmText] = useState("");
   const [deletionPending, setDeletionPending] = useState(false);
   const [exportPending, setExportPending] = useState(false);
   const exportPendingRef = useRef(false);
@@ -610,6 +632,8 @@ function PdpaDataRightsSection() {
     sectionOwnerRef.current = snapshotIdentity;
   }
   const sectionReady = Boolean(sectionOwnerRef.current);
+  const deletionConfirmed =
+    !confirmingDeletion || deletionConfirmText === ACCOUNT_DELETION_CONFIRM_WORD;
   const deletionOwnerRef = useRef(sectionOwnerRef.current);
 
   useEffect(() => {
@@ -624,6 +648,7 @@ function PdpaDataRightsSection() {
     ) {
       deletionOwnerRef.current = null;
       setConfirmingDeletion(false);
+      setDeletionConfirmText("");
     }
   }, [confirmingDeletion, sessionSnapshot, snapshotIdentity]);
 
@@ -693,6 +718,12 @@ function PdpaDataRightsSection() {
       setConfirmingDeletion(true);
       return;
     }
+    // #1429 — the word is the gate. Enforced here as well as on the button's
+    // `disabled` prop, so a replayed or programmatic press cannot slip past a
+    // guard that is only visual.
+    if (deletionConfirmText !== ACCOUNT_DELETION_CONFIRM_WORD) {
+      return;
+    }
     if (deletionPending) {
       return;
     }
@@ -708,6 +739,7 @@ function PdpaDataRightsSection() {
       ) {
         deletionOwnerRef.current = null;
         setConfirmingDeletion(false);
+      setDeletionConfirmText("");
         throw new Error("No authenticated session is available.");
       }
       const client = await getSharedMobileApiClient(getMobileEnv().apiUrl);
@@ -731,6 +763,7 @@ function PdpaDataRightsSection() {
     } finally {
       setDeletionPending(false);
       setConfirmingDeletion(false);
+      setDeletionConfirmText("");
     }
   };
 
@@ -776,15 +809,38 @@ function PdpaDataRightsSection() {
               "Deletion is permanent for data we are allowed to erase. Some records must be kept or anonymized where the law requires (for example tax or fraud rules).",
             )}
           </Text>
+          {confirmingDeletion ? (
+            <TextInput
+              accessibilityLabel={tc("Type DELETE to confirm")}
+              autoCapitalize="characters"
+              autoCorrect={false}
+              onChangeText={setDeletionConfirmText}
+              placeholder={tc("Type DELETE to confirm")}
+              placeholderTextColor={colors.muted}
+              style={styles.pdpaConfirmInput}
+              value={deletionConfirmText}
+            />
+          ) : null}
           <Pressable
             accessibilityRole="button"
-            accessibilityState={{ disabled: deletionPending || !sectionReady }}
-            disabled={deletionPending || !sectionReady}
+            accessibilityState={{
+              disabled: deletionPending || !sectionReady || !deletionConfirmed,
+            }}
+            disabled={deletionPending || !sectionReady || !deletionConfirmed}
             onPress={() => void requestAccountDeletion()}
-            style={styles.pdpaDangerButton}
+            style={[
+              styles.pdpaDangerButton,
+              confirmingDeletion && !deletionConfirmed
+                ? styles.pdpaDangerButtonDisabled
+                : null,
+            ]}
           >
             <Text style={styles.pdpaDangerButtonText}>
-              {tc(confirmingDeletion ? "Tap again to permanently delete" : "Request account deletion")}
+              {tc(
+                confirmingDeletion
+                  ? "Permanently delete my account"
+                  : "Request account deletion",
+              )}
             </Text>
           </Pressable>
           <Text style={styles.pdpaFootnote}>
@@ -1036,6 +1092,21 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     fontSize: 14,
     fontWeight: "600",
   },
+  // #1429 — the typed-DELETE confirmation field.
+  pdpaConfirmInput: {
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 15,
+    marginBottom: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  // Dimmed until the word matches, so the button reads as inert rather than
+  // broken while the gate is closed.
+  pdpaDangerButtonDisabled: { opacity: 0.5 },
   pdpaDangerButton: {
     alignItems: "center",
     backgroundColor: "transparent",

@@ -445,14 +445,70 @@ describe("CustomerAccountSettingsScreen — Wave B foundations deliberately not 
 // Google Play launch blocker (2026-07-11): the deletion button was a no-op
 // toast. Founder-decided semantics: 30-day soft delete via the real backend.
 describe("account deletion (Play policy)", () => {
+  /*
+   * #1429 — a two-tap guard that a mis-tap can pass is not a guard.
+   *
+   * The confirm used to be a second press of the SAME button in the SAME
+   * position, so an accidental double tap, a fat-finger while scrolling, or a
+   * curious tap to see what happens all landed on the same irreversible
+   * outcome as a deliberate decision — and it takes the member's cashback
+   * balance and history with it. The gate now requires typing DELETE, which no
+   * mis-tap can produce.
+   */
+  it("#1429 > given the confirm step is armed > then a typed confirmation is required and the request is blocked", async () => {
+    clientPost.mockClear();
+    renderScreen();
+
+    fireEvent.click(screen.getByText("Request account deletion"));
+
+    const field = await screen.findByLabelText("Type DELETE to confirm");
+    expect(field).toBeTruthy();
+
+    // The destructive control is present but inert until the word matches.
+    const confirm = screen.getByText("Permanently delete my account");
+    fireEvent.click(confirm);
+    expect(clientPost).not.toHaveBeenCalled();
+  });
+
+  it("#1429 > given a near-miss confirmation > then it still refuses to delete", async () => {
+    clientPost.mockClear();
+    renderScreen();
+
+    fireEvent.click(screen.getByText("Request account deletion"));
+    const field = await screen.findByLabelText("Type DELETE to confirm");
+
+    for (const attempt of ["delete", "DELET", "DELETE ME", " "]) {
+      fireEvent.change(field, { target: { value: attempt } });
+      fireEvent.click(screen.getByText("Permanently delete my account"));
+    }
+
+    expect(clientPost).not.toHaveBeenCalled();
+  });
+
+  it("#1429 > given DELETE is typed > then the deletion proceeds", async () => {
+    clientPost.mockClear();
+    clientPost.mockResolvedValue({
+      deletionScheduledFor: "2026-08-10T00:00:00.000Z",
+    });
+    renderScreen();
+
+    fireEvent.click(screen.getByText("Request account deletion"));
+    const field = await screen.findByLabelText("Type DELETE to confirm");
+    fireEvent.change(field, { target: { value: "DELETE" } });
+    fireEvent.click(screen.getByText("Permanently delete my account"));
+
+    expect(await screen.findByText(/Deletion scheduled/)).toBeTruthy();
+  });
+
   it("given a single tap > then it arms a confirm step and fires no request", async () => {
     clientPost.mockClear();
     renderScreen();
 
     fireEvent.click(screen.getByText("Request account deletion"));
 
+    // #1429 — arming now reveals a typed gate rather than a second tap target.
     expect(
-      await screen.findByText("Tap again to permanently delete"),
+      await screen.findByLabelText("Type DELETE to confirm"),
     ).toBeTruthy();
     expect(clientPost).not.toHaveBeenCalled();
   });
@@ -466,7 +522,11 @@ describe("account deletion (Play policy)", () => {
     renderScreen();
 
     fireEvent.click(screen.getByText("Request account deletion"));
-    fireEvent.click(await screen.findByText("Tap again to permanently delete"));
+    // #1429 — confirming is now typing DELETE, not tapping the same spot twice.
+    fireEvent.change(await screen.findByLabelText("Type DELETE to confirm"), {
+      target: { value: "DELETE" },
+    });
+    fireEvent.click(screen.getByText("Permanently delete my account"));
 
     expect(await screen.findByText(/Deletion scheduled/)).toBeTruthy();
     expect(clientPost).toHaveBeenCalledWith(
@@ -499,7 +559,11 @@ describe("account deletion (Play policy)", () => {
     renderScreen();
 
     fireEvent.click(screen.getByText("Request account deletion"));
-    fireEvent.click(await screen.findByText("Tap again to permanently delete"));
+    // #1429 — confirming is now typing DELETE, not tapping the same spot twice.
+    fireEvent.change(await screen.findByLabelText("Type DELETE to confirm"), {
+      target: { value: "DELETE" },
+    });
+    fireEvent.click(screen.getByText("Permanently delete my account"));
     await waitFor(() => {
       expect(clientPost).toHaveBeenCalledWith(
         "/user/account-deletion",
@@ -534,7 +598,11 @@ describe("account deletion (Play policy)", () => {
     renderScreen();
 
     fireEvent.click(screen.getByText("Request account deletion"));
-    fireEvent.click(await screen.findByText("Tap again to permanently delete"));
+    // #1429 — confirming is now typing DELETE, not tapping the same spot twice.
+    fireEvent.change(await screen.findByLabelText("Type DELETE to confirm"), {
+      target: { value: "DELETE" },
+    });
+    fireEvent.click(screen.getByText("Permanently delete my account"));
 
     expect(
       await screen.findByText(

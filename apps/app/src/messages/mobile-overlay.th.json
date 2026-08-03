@@ -411,6 +411,8 @@
   "mobileLocaleRegionSheetAria": "เลือกภาษาและภูมิภาค",
   "mobileDeletionScheduledToast": "กำหนดการลบเรียบร้อย บัญชีของคุณจะถูกลบถาวรภายใน 30 วัน",
   "mobileDeletionConfirmTap": "แตะอีกครั้งเพื่อลบถาวร",
+  "mobileDeletionConfirmWordLabel": "พิมพ์ DELETE เพื่อยืนยัน",
+  "mobileDeletionConfirmAction": "ลบบัญชีของฉันอย่างถาวร",
   "mobileShopNoteHeader": "หมายเหตุ",
   "mobileShopTrackingWithin30Day": "ภายใน 30 วัน",
   "mobileShopReferralBonusTitle": "โบนัสเงินคืน 10%",

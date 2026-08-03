@@ -411,6 +411,8 @@
   "mobileLocaleRegionSheetAria": "Choose language and region",
   "mobileDeletionScheduledToast": "Deletion scheduled. Your account will be permanently removed in 30 days.",
   "mobileDeletionConfirmTap": "Tap again to permanently delete",
+  "mobileDeletionConfirmWordLabel": "Type DELETE to confirm",
+  "mobileDeletionConfirmAction": "Permanently delete my account",
   "mobileShopNoteHeader": "NOTE",
   "mobileShopTrackingWithin30Day": "within 30 day",
   "mobileShopReferralBonusTitle": "10% Cashback Bonus",
