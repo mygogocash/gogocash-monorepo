@@ -1,7 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "ignore": [
-    ".agents/**",
     ".cursor/**",
     "skills-lock.json",
     "e2e/**",
