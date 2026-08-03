@@ -7,6 +7,8 @@ import {
 import { Type } from 'class-transformer';
 import { CreateAdminDto } from './create-admin.dto';
 import {
+  registerDecorator,
+  ValidationArguments,
   ArrayMaxSize,
   ArrayNotEmpty,
   IsArray,
@@ -26,6 +28,10 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import {
+  BANNER_LINK_KINDS,
+  isBannerAppDestination,
+} from 'src/offer/banner-destination.contract';
 import { MAX_TOP_BRANDS } from 'src/offer/top-brand.contract';
 import { MAX_LANDING_RAILS } from 'src/offer/landing-rail.contract';
 import {
@@ -548,7 +554,75 @@ export class ListMyCashbackUsersDto {
   status?: MyCashbackUserStatus | '';
 }
 
+/*
+ * #1412 — a slot may only be marked `app` when its link is a destination the
+ * customer app can actually route to.
+ *
+ * This is what makes the `link_kind_N` discriminator safe on live data. Without
+ * it, a slot could claim `app` while `link_N` still held a pasted URL, and the
+ * app would try to route to a URL — a banner that dead-ends for real members.
+ * Refusing it here puts the failure in front of the admin at save time, which is
+ * also what the issue asks for when a destination no longer exists.
+ */
+function BannerSlotDestination(slot: 1 | 2 | 3 | 4 | 5) {
+  return function (target: object, propertyName: string) {
+    registerDecorator({
+      name: 'bannerSlotDestination',
+      target: target.constructor,
+      propertyName,
+      validator: {
+        validate(value: unknown, args: ValidationArguments) {
+          if (value === undefined || value === null || value === '') {
+            return true;
+          }
+          if (
+            !(BANNER_LINK_KINDS as readonly string[]).includes(String(value))
+          ) {
+            return false;
+          }
+          if (value !== 'app') {
+            return true;
+          }
+          const link = (args.object as Record<string, unknown>)[`link_${slot}`];
+          return isBannerAppDestination(link);
+        },
+        defaultMessage(args: ValidationArguments) {
+          const value = String(args.value);
+          return (BANNER_LINK_KINDS as readonly string[]).includes(value)
+            ? `link_${slot} must be a known in-app destination when link_kind_${slot} is "app"`
+            : `link_kind_${slot} must be one of: ${BANNER_LINK_KINDS.join(', ')}`;
+        },
+      },
+    });
+  };
+}
+
 export class UpdateBannerHomeBodyDto {
+  @ApiPropertyOptional({ enum: BANNER_LINK_KINDS })
+  @IsOptional()
+  @BannerSlotDestination(1)
+  link_kind_1?: string;
+
+  @ApiPropertyOptional({ enum: BANNER_LINK_KINDS })
+  @IsOptional()
+  @BannerSlotDestination(2)
+  link_kind_2?: string;
+
+  @ApiPropertyOptional({ enum: BANNER_LINK_KINDS })
+  @IsOptional()
+  @BannerSlotDestination(3)
+  link_kind_3?: string;
+
+  @ApiPropertyOptional({ enum: BANNER_LINK_KINDS })
+  @IsOptional()
+  @BannerSlotDestination(4)
+  link_kind_4?: string;
+
+  @ApiPropertyOptional({ enum: BANNER_LINK_KINDS })
+  @IsOptional()
+  @BannerSlotDestination(5)
+  link_kind_5?: string;
+
   @ApiProperty({ required: false })
   @IsOptional()
   @IsString()

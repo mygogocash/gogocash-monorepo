@@ -105,6 +105,7 @@ export function buildBannerSlotFormData(
 
   const formData = new FormData();
   const linkKey = `link_${slot}` as const;
+  const linkKindKey = `link_kind_${slot}` as const;
   const enabledKey = `enabled_${slot}` as const;
   const startDateKey = `start_date_${slot}` as const;
   const endDateKey = `end_date_${slot}` as const;
@@ -112,6 +113,14 @@ export function buildBannerSlotFormData(
   const imageKey = `image_${slot}` as const;
 
   formData.append(linkKey, String(form[linkKey] ?? ""));
+  /*
+   * #1412 — send the discriminator only when the admin chose an in-app
+   * destination. Omitting it on the external path keeps the request byte-identical
+   * to what it has always been, and absent already means `external` server-side.
+   */
+  if (form[linkKindKey] === "app") {
+    formData.append(linkKindKey, "app");
+  }
   formData.append(enabledKey, String(form[enabledKey] ?? true));
   formData.append(startDateKey, String(form[startDateKey] ?? ""));
   formData.append(
@@ -133,6 +142,8 @@ export function buildBannerClearSlotFormData(
 ): FormData {
   const formData = new FormData();
   formData.append(`link_${slot}`, "");
+  // Clearing a slot returns it to a plain empty external link.
+  formData.append(`link_kind_${slot}`, "external");
   formData.append(`enabled_${slot}`, "false");
   formData.append(`start_date_${slot}`, "");
   formData.append(`end_date_${slot}`, "");

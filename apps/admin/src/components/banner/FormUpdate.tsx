@@ -10,6 +10,16 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { pathImage } from "@/utils/helper";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
 import { BannerRequestForm } from "@/types/banner";
+import {
+  BANNER_APP_DESTINATION_OPTIONS,
+  isBannerAppDestination,
+} from "@gogocash/contracts";
+
+/** #1412 — one destination per banner, so a tap is never ambiguous. */
+const BANNER_DESTINATION_MODES = [
+  { value: "app", label: "Select live page or location" },
+  { value: "external", label: "Paste outside link" },
+] as const;
 import { devApiError } from "@/lib/devConsole";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isDirty } from "@/lib/isDirty";
@@ -130,6 +140,35 @@ const FormUpdate = ({
   ) => {
     setForm((prev) => ({ ...prev, [key]: value }));
   };
+
+  /*
+   * #1412 — derived slot destination state.
+   *
+   * `link_kind` absent means `external`, matching the schema default and every
+   * banner saved before this shipped, so an existing banner opens on the paste
+   * field exactly as it always has.
+   */
+  const slotLinkValue =
+    (form[`link_${form.id}` as keyof BannerRequestForm] as string) || "";
+  const slotLinkKind =
+    (form[`link_kind_${form.id}` as keyof BannerRequestForm] as string) ===
+    "app"
+      ? "app"
+      : "external";
+  const destinationSeparator = slotLinkValue.indexOf(":");
+  const selectedDestinationKey =
+    destinationSeparator > 0
+      ? slotLinkValue.slice(0, destinationSeparator)
+      : slotLinkValue;
+  const selectedDestinationId =
+    destinationSeparator > 0
+      ? slotLinkValue.slice(destinationSeparator + 1)
+      : "";
+  const selectedDestinationNeedsId = Boolean(
+    BANNER_APP_DESTINATION_OPTIONS.find(
+      (option) => option.key === selectedDestinationKey,
+    )?.needsId,
+  );
 
   // Handle file change
   const handleFileChange = (
@@ -303,26 +342,112 @@ const FormUpdate = ({
                 Destination
               </h5>
               <p className="mt-1 text-xs leading-5 text-gray-500 dark:text-gray-400">
-                URL or customer-app path to open when users select this banner.
+                Where the banner sends the customer. Pick an in-app page to keep
+                them inside the app; paste a link only for partner or
+                third-party pages.
               </p>
+
+              {/*
+                #1412 — one destination per banner, so a tap is never ambiguous.
+                Switching mode clears the other mode's value rather than leaving
+                a stale URL behind an in-app selection: the API refuses to save
+                `app` unless the link is a known destination, and a hidden
+                leftover would read as an unexplained validation error.
+              */}
+              <div className="mt-4 flex gap-4" role="radiogroup">
+                {BANNER_DESTINATION_MODES.map((mode) => (
+                  <label
+                    key={mode.value}
+                    className="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300"
+                  >
+                    <input
+                      type="radio"
+                      name={`link_kind_${form.id}`}
+                      value={mode.value}
+                      checked={slotLinkKind === mode.value}
+                      disabled={!canManageBanners}
+                      onChange={() => {
+                        setSlotField(
+                          `link_kind_${form.id}` as keyof BannerRequestForm,
+                          mode.value,
+                        );
+                        setSlotField(
+                          `link_${form.id}` as keyof BannerRequestForm,
+                          "",
+                        );
+                      }}
+                    />
+                    {mode.label}
+                  </label>
+                ))}
+              </div>
+
               <div className="mt-4">
-                <Input
-                  type="text"
-                  name={`link_${form.id}`}
-                  placeholder="/quest or https://example.com/promo"
-                  disabled={!canManageBanners}
-                  onChange={(event) =>
-                    setSlotField(
-                      `link_${form.id}` as keyof BannerRequestForm,
-                      event.target.value,
-                    )
-                  }
-                  value={
-                    (form[
-                      `link_${form.id}` as keyof BannerRequestForm
-                    ] as string) || ""
-                  }
-                />
+                {slotLinkKind === "app" ? (
+                  <>
+                    <select
+                      name={`link_${form.id}`}
+                      disabled={!canManageBanners}
+                      className="h-11 w-full rounded-lg border border-gray-300 bg-transparent px-4 text-sm text-gray-800 dark:border-gray-700 dark:text-white/90"
+                      onChange={(event) =>
+                        setSlotField(
+                          `link_${form.id}` as keyof BannerRequestForm,
+                          event.target.value,
+                        )
+                      }
+                      value={selectedDestinationKey}
+                    >
+                      <option value="">Select a page…</option>
+                      {BANNER_APP_DESTINATION_OPTIONS.map((option) => (
+                        <option key={option.key} value={option.key}>
+                          {option.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    {selectedDestinationNeedsId && (
+                      <Input
+                        type="text"
+                        name={`link_id_${form.id}`}
+                        placeholder="Brand / category / round id"
+                        disabled={!canManageBanners}
+                        onChange={(event) =>
+                          setSlotField(
+                            `link_${form.id}` as keyof BannerRequestForm,
+                            `${selectedDestinationKey}:${event.target.value}`,
+                          )
+                        }
+                        value={selectedDestinationId}
+                      />
+                    )}
+
+                    {/*
+                      #1412 asks that a destination which no longer resolves fail
+                      visibly in the back office rather than silently sending
+                      customers nowhere.
+                    */}
+                    {slotLinkValue !== "" && !isBannerAppDestination(slotLinkValue) && (
+                      <p className="mt-2 text-xs text-red-500">
+                        This destination is not one the app can open. Pick a page
+                        from the list{selectedDestinationNeedsId ? " and enter an id" : ""}.
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <Input
+                    type="text"
+                    name={`link_${form.id}`}
+                    placeholder="https://example.com/promo"
+                    disabled={!canManageBanners}
+                    onChange={(event) =>
+                      setSlotField(
+                        `link_${form.id}` as keyof BannerRequestForm,
+                        event.target.value,
+                      )
+                    }
+                    value={slotLinkValue}
+                  />
+                )}
               </div>
             </section>
 

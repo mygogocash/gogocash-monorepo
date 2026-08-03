@@ -1,11 +1,28 @@
 import { type ReactNode } from "react";
 import { Link } from "expo-router";
-import { StyleSheet, type StyleProp, type ViewStyle } from "react-native";
+import {
+  Linking,
+  StyleSheet,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 import { type HomeHeroBanner } from "@mobile/account/homeBannerResource";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { trackPromotionSelect } from "@mobile/analytics/events";
 import { motion } from "@mobile/theme/motion";
 
+/**
+ * #1412 — an admin-picked in-app destination must stay inside the app.
+ *
+ * Every banner used to render as an expo-router `Link`, which is right for a
+ * relative route and wrong for an absolute URL: the GoGoQuest banner was
+ * configured as `https://app.gogocash.co/quest`, so tapping it handed the member
+ * to their phone browser to look at a page the app already has — web nav, no
+ * session feel, and a back button to get home.
+ *
+ * `external` keeps that behaviour, because for a genuine partner URL leaving the
+ * app IS correct. `app` resolves to a real route and pushes it in place.
+ */
 export function HeroBannerLink({
   banner,
   children,
@@ -15,20 +32,44 @@ export function HeroBannerLink({
   children: ReactNode;
   style: StyleProp<ViewStyle>;
 }) {
+  const track = () =>
+    trackPromotionSelect(null, {
+      promotionId: banner.id,
+      promotionName: banner.id,
+      creativeSlot: banner.placement,
+      destination: banner.href,
+    });
+
+  /*
+   * Only an absolute URL ever needed the browser. A relative href — every
+   * bundled fixture, and every resolved `app` destination — already routed
+   * in-app through Link, so this narrows behaviour rather than changing it
+   * broadly.
+   */
+  const isAbsoluteUrl = /^https?:\/\//i.test(banner.href);
+
+  if (banner.linkKind !== "app" && isAbsoluteUrl) {
+    return (
+      <MotionPressable
+        accessibilityRole="link"
+        onPress={() => {
+          track();
+          void Linking.openURL(banner.href);
+        }}
+        pressScale={motion.scale.subtlePress}
+        style={StyleSheet.flatten(style)}
+      >
+        {children}
+      </MotionPressable>
+    );
+  }
+
   return (
-    <Link
-      asChild
-      href={banner.href as never}
-      onPress={() =>
-        trackPromotionSelect(null, {
-          promotionId: banner.id,
-          promotionName: banner.id,
-          creativeSlot: banner.placement,
-          destination: banner.href,
-        })
-      }
-    >
-      <MotionPressable pressScale={motion.scale.subtlePress} style={StyleSheet.flatten(style)}>
+    <Link asChild href={banner.href as never} onPress={track}>
+      <MotionPressable
+        pressScale={motion.scale.subtlePress}
+        style={StyleSheet.flatten(style)}
+      >
         {children}
       </MotionPressable>
     </Link>

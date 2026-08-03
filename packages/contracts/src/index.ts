@@ -133,3 +133,18 @@ export type {
   LegalTermsAcceptanceTarget,
   LegalTermsAcceptedEvidence,
 } from "./legal-documents";
+export {
+  BANNER_APP_DESTINATION_OPTIONS,
+  BANNER_APP_DESTINATIONS,
+  BANNER_APP_PARAM_DESTINATIONS,
+  BANNER_LINK_KINDS,
+  DEFAULT_BANNER_LINK_KIND,
+  isBannerAppDestination,
+  isBannerLinkKind,
+  resolveBannerAppDestinationPath,
+} from "./banner-destination";
+export type {
+  BannerAppDestinationKey,
+  BannerAppParamDestinationKey,
+  BannerLinkKind,
+} from "./banner-destination";

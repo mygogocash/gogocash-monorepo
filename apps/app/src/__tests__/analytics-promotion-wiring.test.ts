@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -6,6 +7,8 @@ import { describe, expect, it } from "vitest";
 
 const testDir = path.dirname(fileURLToPath(import.meta.url));
 const mobileRoot = path.resolve(testDir, "../..");
+const readMobileFile = (relativePath: string) =>
+  readFileSync(path.join(mobileRoot, relativePath), "utf8");
 
 // Slice 3 — wire select_promotion onto the home banner tap. HeroBannerLink wraps
 // BOTH main and side banners in one <Link>, so wiring there covers every banner.
@@ -22,9 +25,23 @@ describe("home banner select_promotion wiring", () => {
     expect(home).not.toContain("useAnalytics");
   });
 
-  it("HeroBannerLink fires trackPromotionSelect on banner press via Link onPress", () => {
-    // onPress is attached to the Link (which composes it before navigating).
-    expect(home).toMatch(/onPress=\{\(\)\s*=>\s*trackPromotionSelect\(/);
+  /*
+   * #1412 split banner presses into two branches — an in-app route via Link, and
+   * an external URL via Linking.openURL — so the tracker moved out of an inline
+   * arrow into a named `track` helper both branches call.
+   *
+   * Asserted as "every press path tracks" rather than as one literal onPress
+   * shape: the risk this test exists to catch is a banner tap that reports
+   * nothing, and the external branch is the one that could silently skip it.
+   */
+  it("HeroBannerLink fires trackPromotionSelect on every banner press path", () => {
+    const heroLink = readMobileFile("src/screens/home/HeroBannerLink.tsx");
+
+    expect(heroLink).toMatch(/const track = \(\) =>\s*\n?\s*trackPromotionSelect\(/);
+    // The in-app branch composes it onto Link, which runs it before navigating.
+    expect(heroLink).toContain("onPress={track}");
+    // The external branch must track BEFORE handing off to the browser.
+    expect(heroLink).toMatch(/track\(\);\s*\n\s*void Linking\.openURL\(/);
   });
 
   it("maps the real banner fields to the web promotion property names", () => {

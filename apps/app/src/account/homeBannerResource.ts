@@ -1,3 +1,10 @@
+import {
+  DEFAULT_BANNER_LINK_KIND,
+  isBannerLinkKind,
+  resolveBannerAppDestinationPath,
+  type BannerLinkKind,
+} from "@gogocash/contracts";
+
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
 import { resolveRemoteImageUri } from "@mobile/api/mediaUrl";
 import {
@@ -27,6 +34,15 @@ export type BannerHomeDocument = {
   link_3?: string | null;
   link_4?: string | null;
   link_5?: string | null;
+  /*
+   * #1412 — how each slot's link should be read. Absent means `external`, which
+   * is every banner that predates the change, so nothing needs backfilling.
+   */
+  link_kind_1?: string | null;
+  link_kind_2?: string | null;
+  link_kind_3?: string | null;
+  link_kind_4?: string | null;
+  link_kind_5?: string | null;
   start_date?: string | null;
   end_date?: string | null;
   enabled_1?: boolean | null;
@@ -54,6 +70,12 @@ export type BannerHomeDocument = {
 export type HomeHeroBanner = {
   id: string;
   href: string;
+  /**
+   * #1412 — `external` opens outside the app (a partner page); `app` is an
+   * in-app route and must be pushed with the router so the member never leaves
+   * GoGoCash to look at a page GoGoCash already has.
+   */
+  linkKind?: BannerLinkKind;
   placement: "main" | "side";
   asset?: string;
   imageUri?: string;
@@ -159,6 +181,7 @@ export function mapBackendHomeBanners(doc: BannerHomeDocument): HomeHeroBanner[]
         n,
         image: doc[`image_${n}` as keyof BannerHomeDocument],
         link: doc[`link_${n}` as keyof BannerHomeDocument],
+        linkKind: doc[`link_kind_${n}` as keyof BannerHomeDocument],
         enabledRaw: doc[enabledKey as keyof BannerHomeDocument],
         start: hasField(startKey)
           ? parseScheduleDate(doc[startKey as keyof BannerHomeDocument])
@@ -210,14 +233,52 @@ export function mapBackendHomeBanners(doc: BannerHomeDocument): HomeHeroBanner[]
       imageUri
         ? [
             {
+              ...resolveBannerDestination(slot.link, slot.linkKind),
               id: `home-banner-${slot.n}`,
-              href: slot.link ? slot.link : "/",
               placement,
               imageUri,
             },
           ]
         : [],
     );
+}
+
+/**
+ * #1412 — turn a stored slot destination into something the app can render.
+ *
+ * An admin who picks an in-app destination gets a real route push; an admin who
+ * pastes a partner URL still gets the browser. The GoGoQuest banner that prompted
+ * the issue was the first case being handled as the second, so tapping it left
+ * the app to show `app.gogocash.co/quest` — a page the app already has, with the
+ * web nav and no session.
+ *
+ * An `app` kind whose key does not resolve degrades to "/" rather than pushing a
+ * route that does not exist. That should be unreachable — the API refuses to save
+ * it — but a banner is remote config, and a member tapping into a dead route is
+ * worse than one landing on home.
+ */
+export function resolveBannerDestination(
+  link: unknown,
+  linkKind: unknown,
+): { href: string; linkKind?: BannerLinkKind } {
+  const kind = isBannerLinkKind(linkKind) ? linkKind : DEFAULT_BANNER_LINK_KIND;
+
+  if (kind === "app") {
+    return {
+      href: resolveBannerAppDestinationPath(link) ?? "/",
+      linkKind: "app",
+    };
+  }
+
+  /*
+   * No `linkKind` on the external branch, deliberately: absent means external
+   * everywhere else in this feature (schema default, DTO, resolver), so emitting
+   * it here would make the app the one place that spells out the default — and
+   * would change the shape of every banner object that already exists.
+   */
+  return {
+    href: typeof link === "string" && link.trim() !== "" ? link : "/",
+  };
 }
 
 /**

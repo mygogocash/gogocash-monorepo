@@ -28,6 +28,16 @@ type SlotLinkFields = {
   [K in BannerSlotId as `link${SlotSuffix}`]: string;
 };
 
+/**
+ * #1412 — how each slot's link is read: `external` (a pasted URL, opens the
+ * browser) or `app` (a destination key the customer app routes to in place).
+ * Optional because absent means `external`, which is every banner saved before
+ * this shipped.
+ */
+type SlotLinkKindFields = {
+  [K in BannerSlotId as `link_kind${SlotSuffix}`]?: string;
+};
+
 type SlotEnabledFields = {
   [K in BannerSlotId as `enabled${SlotSuffix}`]: boolean;
 };
@@ -46,6 +56,7 @@ export interface BannerRequestForm
   extends
     SlotImageFields,
     SlotLinkFields,
+    SlotLinkKindFields,
     SlotEnabledFields,
     SlotDateFields,
     SlotForeverFields {
@@ -61,7 +72,8 @@ export type BannerData = {
   start_date?: string;
   end_date?: string;
 } & SlotImageFields &
-  SlotLinkFields & {
+  SlotLinkFields &
+  SlotLinkKindFields & {
     [K in BannerSlotId as `enabled${SlotSuffix}`]?: boolean | null;
   } & {
     [K in BannerSlotId as `start_date${SlotSuffix}`]?: string | null;
