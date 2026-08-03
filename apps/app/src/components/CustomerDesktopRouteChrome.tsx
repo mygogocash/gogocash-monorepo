@@ -15,8 +15,6 @@ export const desktopSelfChromePathnames = [
   "/privacy-notice",
   "/term-of-use",
   "/terms-of-service",
-  "/link-mycashback",
-  "/link-mycashback/my-cashback-sign-in",
 ] as const;
 
 function normalizeDesktopPathname(pathname: string) {

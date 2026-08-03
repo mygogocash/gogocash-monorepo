@@ -1,6 +1,11 @@
 import { Link } from "expo-router";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { ChevronLeft as ChevronLeftIcon } from "@mobile/theme/icons";
 
 import { AccountPageShell } from "@mobile/components/AccountPageShell";
@@ -26,7 +31,6 @@ import { spacing, typography } from "@mobile/theme/tokens";
 export function CustomerMyCashbackSetupScreen() {
   const styles = useThemedStyles(createMyCashbackSetupStyles);
   const tc = useCopy();
-  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const accountDataSource = getMobileEnv().accountDataSource;
@@ -40,13 +44,22 @@ export function CustomerMyCashbackSetupScreen() {
   const showFinancialFrame = linkedAccounts.length > 0;
 
   return (
-    <AccountPageShell activeRouteId="profile" showTitle={false} title={tc("Profile")}>
+    <AccountPageShell
+      activeRouteId="profile"
+      showProfileRail
+      showTitle={false}
+      title={tc("Profile")}
+    >
       <View style={styles.viewport}>
         {isDesktop ? null : (
-          <View style={[styles.topBar, { paddingTop: Math.max(spacing.md, insets.top) }]}>
+          <View style={styles.topBar}>
             <Link asChild href="/profile">
               <Pressable accessibilityRole="link" style={styles.backRow}>
-                <ChevronLeftIcon color={styles.backText.color as string} size={20} strokeWidth={2} />
+                <ChevronLeftIcon
+                  color={styles.backText.color as string}
+                  size={20}
+                  strokeWidth={2}
+                />
                 <Text style={styles.backText}>{tc("Profile")}</Text>
               </Pressable>
             </Link>
@@ -75,12 +88,11 @@ export function CustomerMyCashbackSetupScreen() {
 function createMyCashbackSetupStyles(colors: ThemeColors) {
   return StyleSheet.create({
     viewport: {
-      backgroundColor: colors.background,
       flex: 1,
     },
     topBar: {
-      paddingHorizontal: spacing.lg,
       paddingBottom: spacing.sm,
+      paddingTop: spacing.sm,
     },
     backRow: {
       alignItems: "center",
@@ -96,7 +108,6 @@ function createMyCashbackSetupStyles(colors: ThemeColors) {
     content: {
       gap: spacing.lg,
       paddingBottom: spacing.xl,
-      paddingHorizontal: spacing.lg,
       paddingTop: spacing.md,
     },
     title: {

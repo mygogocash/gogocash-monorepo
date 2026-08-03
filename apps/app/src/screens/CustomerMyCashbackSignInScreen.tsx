@@ -12,7 +12,6 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import linkGoGoCashImage from "../../assets/link-mycashback-gogocash.png";
 import linkMyCashbackImage from "../../assets/link-mycashback-shop.png";
@@ -36,18 +35,13 @@ import {
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useFirebasePhoneRecaptcha } from "@mobile/auth/useFirebasePhoneRecaptcha";
 import { getMobileEnv } from "@mobile/config/env";
-import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
-import { CustomerDesktopHeader } from "@mobile/components/CustomerDesktopHeader";
+import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { LinkMyCashbackConnectorDots } from "@mobile/components/LinkMyCashbackConnectorDots";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { haptics } from "@mobile/lib/haptics";
 import { useCopy } from "@mobile/i18n/useCopy";
-import {
-  getDesktopShellHorizontalPadding,
-  mobileShellLayout,
-  webLinkMyCashbackIntro,
-} from "@mobile/design/webDesignParity";
+import { mobileShellLayout, webLinkMyCashbackIntro } from "@mobile/design/webDesignParity";
 import { Check, CheckCircle } from "@mobile/theme/icons";
 import { motion } from "@mobile/theme/motion";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
@@ -191,14 +185,10 @@ export function CustomerMyCashbackSignInScreen() {
   const styles = useThemedStyles(createMyCashbackSignInScreenStyles);
   const tc = useCopy();
   const { colors } = useTheme();
-  const insets = useSafeAreaInsets();
   const router = useRouter();
   const queryClient = useQueryClient();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  const shellPadding = isDesktop
-    ? getDesktopShellHorizontalPadding(width)
-    : mobileShellLayout.contentHorizontalPadding;
   const { sendPhoneOtpWithRecaptcha, recaptchaModal } = useFirebasePhoneRecaptcha();
   const phoneConfirmationRef = useRef<PhoneOtpConfirmation | null>(null);
   const challengeIdentityRef = useRef<MobileSessionIdentity | null>(null);
@@ -526,14 +516,16 @@ export function CustomerMyCashbackSignInScreen() {
       : maskEmailForDisplay(emailValue);
 
   return (
-    <View style={styles.viewport}>
-      <View style={[styles.shell, isDesktop ? styles.desktopShell : styles.phoneFrame]}>
-        {isDesktop ? <CustomerDesktopHeader viewportWidth={width} /> : null}
-        {/* B1: KeyboardAwareScreen keeps the soft keyboard from covering the
-            phone/email/OTP inputs on native; layout no-op on web. */}
-        <KeyboardAwareScreen
-          contentContainerStyle={[styles.page, isDesktop ? styles.pageDesktop : styles.pageMobile]}
-        >
+    <AccountPageShell
+      activeRouteId="profile"
+      overlay={recaptchaModal}
+      showProfileRail
+      showTitle={false}
+      title={tc("MyCashBack Setup")}
+    >
+      {/* B1: KeyboardAwareScreen keeps the soft keyboard from covering the
+          phone/email/OTP inputs on native; layout no-op on web. */}
+      <KeyboardAwareScreen contentContainerStyle={styles.page}>
           <View
             accessibilityLabel="Link MyCashback with GoGoCash"
             style={[
@@ -544,9 +536,8 @@ export function CustomerMyCashbackSignInScreen() {
                   webLinkMyCashbackIntro.backgroundColor,
                   isDesktop ? colors.card : colors.background
                 ),
-                paddingBottom: isDesktop ? 56 : Math.max(64, insets.bottom + spacing.xl),
-                paddingHorizontal: shellPadding,
-                paddingTop: isDesktop ? 52 : Math.max(spacing.xl, insets.top + spacing.xl),
+                paddingHorizontal: spacing.md,
+                paddingVertical: spacing.xl,
               },
             ]}
             testID="mycashbackSignIn"
@@ -903,46 +894,23 @@ export function CustomerMyCashbackSignInScreen() {
               )}
             </View>
           </View>
-          {isDesktop ? <CustomerDesktopFooterSlot style={styles.desktopFooter} /> : null}
-        </KeyboardAwareScreen>
-      </View>
-      {recaptchaModal}
-    </View>
+      </KeyboardAwareScreen>
+    </AccountPageShell>
   );
 }
 
 function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
-  viewport: {
-    alignItems: "center",
-    backgroundColor: colors.background,
-    flex: 1,
-  },
-  shell: {
-    backgroundColor: colors.background,
-    flex: 1,
-    width: "100%",
-  },
-  desktopShell: {
-    maxWidth: "100%",
-  },
-  phoneFrame: {
-    maxWidth: mobileShellLayout.contentMaxWidth,
-  },
   page: {
     flexGrow: 1,
   },
-  pageDesktop: {
-    backgroundColor: colors.card,
-  },
-  pageMobile: {
-    backgroundColor: colors.background,
-  },
   heroBand: {
     alignItems: "center",
+    borderRadius: radii.lg,
     flexGrow: 1,
     justifyContent: "center",
     minHeight: 620,
+    overflow: "hidden",
     width: "100%",
   },
   introContent: {
@@ -1351,9 +1319,6 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
     fontSize: 14,
     fontWeight: "600",
     textDecorationLine: "underline",
-  },
-  desktopFooter: {
-    backgroundColor: colors.card,
   },
 });
 }

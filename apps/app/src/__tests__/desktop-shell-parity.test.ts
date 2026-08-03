@@ -20,8 +20,6 @@ const selfChromeRoutes = [
   "/account-setup",
   "/privacy-notice",
   "/terms-of-service",
-  "/link-mycashback",
-  "/link-mycashback/my-cashback-sign-in",
 ];
 
 const selfChromeScreens = [
@@ -29,8 +27,6 @@ const selfChromeScreens = [
   "src/screens/CustomerAccountSetupScreen.tsx",
   "src/screens/CustomerPrivacyNoticeScreen.tsx",
   "src/screens/CustomerTermsOfServiceScreen.tsx",
-  "src/screens/CustomerLinkCashbackScreen.tsx",
-  "src/screens/CustomerMyCashbackSignInScreen.tsx",
   "src/screens/CustomerHomeScreen.tsx",
 ];
 

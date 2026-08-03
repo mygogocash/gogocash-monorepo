@@ -37,9 +37,8 @@ describe("Link MyCashback parity", () => {
     expect(designFile).toContain('backgroundColor: "#F6F6F6"');
     expect(designFile).toContain("connectorDots");
 
-    expect(screenFile).toContain("CustomerDesktopHeader");
-    expect(screenFile).toContain("CustomerDesktopFooter");
-    expect(screenFile).toContain("getDesktopShellHorizontalPadding");
+    expect(screenFile).toContain("AccountPageShell");
+    expect(screenFile).toContain("showProfileRail");
     expect(screenFile).toContain("useWindowDimensions");
     expect(screenFile).toContain("webLinkMyCashbackIntro");
     expect(screenFile).toContain("isMyCashbackLinkFlowAvailable");

@@ -2,28 +2,21 @@ import { Link, Redirect } from "expo-router";
 import {
   Image,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import linkGoGoCashImage from "../../assets/link-mycashback-gogocash.png";
 import linkMyCashbackImage from "../../assets/link-mycashback-shop.png";
 import logoMarkImage from "../../assets/nav/logo.png";
 import { isMyCashbackLinkFlowAvailable } from "@mobile/account/myCashbackSurfaces";
-import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
-import { CustomerDesktopHeader } from "@mobile/components/CustomerDesktopHeader";
+import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { LinkMyCashbackConnectorDots } from "@mobile/components/LinkMyCashbackConnectorDots";
 import { getMobileEnv } from "@mobile/config/env";
 import { useCopy } from "@mobile/i18n/useCopy";
-import {
-  getDesktopShellHorizontalPadding,
-  mobileShellLayout,
-  webLinkMyCashbackIntro,
-} from "@mobile/design/webDesignParity";
+import { mobileShellLayout, webLinkMyCashbackIntro } from "@mobile/design/webDesignParity";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
@@ -31,12 +24,8 @@ import { radii, spacing, typography } from "@mobile/theme/tokens";
 export function CustomerLinkCashbackScreen({ mode }: { mode: "link" | "signIn" }) {
   const styles = useThemedStyles(createLinkCashbackScreenStyles);
   const tc = useCopy();
-  const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  const shellPadding = isDesktop
-    ? getDesktopShellHorizontalPadding(width)
-    : mobileShellLayout.contentHorizontalPadding;
   const routeLabel =
     mode === "signIn" ? tc("MyCashback sign in reference") : tc("Link MyCashback intro");
   const linkFlowAvailable = isMyCashbackLinkFlowAvailable(
@@ -48,129 +37,98 @@ export function CustomerLinkCashbackScreen({ mode }: { mode: "link" | "signIn" }
   }
 
   return (
-    <View style={styles.viewport}>
-      <View style={[styles.shell, isDesktop ? styles.desktopShell : styles.phoneFrame]}>
-        {isDesktop ? <CustomerDesktopHeader viewportWidth={width} /> : null}
-        <ScrollView
-          contentContainerStyle={[styles.page, isDesktop ? styles.pageDesktop : styles.pageMobile]}
-          showsVerticalScrollIndicator={false}
-        >
-          <View
-            accessibilityLabel={routeLabel}
-            style={[
-              styles.linkHeroBand,
-              isDesktop ? styles.linkHeroBandDesktop : styles.linkHeroBandMobile,
-              {
-                paddingBottom: isDesktop ? 56 : Math.max(64, insets.bottom + spacing.xl),
-                paddingHorizontal: shellPadding,
-                paddingTop: isDesktop ? 52 : Math.max(spacing.xl, insets.top + spacing.xl),
-              },
-            ]}
-            testID="link-mycashback-intro"
-          >
-            <View style={styles.introContent}>
+    <AccountPageShell
+      activeRouteId="profile"
+      showProfileRail
+      showTitle={false}
+      title={tc("MyCashBack Setup")}
+    >
+      <View
+        accessibilityLabel={routeLabel}
+        style={[
+          styles.linkHeroBand,
+          isDesktop ? styles.linkHeroBandDesktop : styles.linkHeroBandMobile,
+        ]}
+        testID="link-mycashback-intro"
+      >
+        <View style={styles.introContent}>
+          <Image
+            alt="GoGoCash"
+            accessibilityIgnoresInvertColors
+            accessibilityLabel="GoGoCash"
+            source={logoMarkImage}
+            style={styles.logoMark}
+          />
+          <Text style={styles.title}>{tc(webLinkMyCashbackIntro.title)}</Text>
+          <Text style={styles.subtitle}>{tc(webLinkMyCashbackIntro.subtitle)}</Text>
+
+          <View style={styles.connectorRow}>
+            <View style={styles.connectorImageFrame}>
               <Image
-                alt="GoGoCash"
+                alt={webLinkMyCashbackIntro.goGoCashImageLabel}
                 accessibilityIgnoresInvertColors
-                accessibilityLabel="GoGoCash"
-                source={logoMarkImage}
-                style={styles.logoMark}
+                accessibilityLabel={webLinkMyCashbackIntro.goGoCashImageLabel}
+                resizeMode="contain"
+                source={linkGoGoCashImage}
+                style={styles.connectorImage}
               />
-              <Text style={styles.title}>{tc(webLinkMyCashbackIntro.title)}</Text>
-              <Text style={styles.subtitle}>{tc(webLinkMyCashbackIntro.subtitle)}</Text>
+            </View>
 
-              <View style={styles.connectorRow}>
-                <View style={styles.connectorImageFrame}>
-                  <Image
-                    alt={webLinkMyCashbackIntro.goGoCashImageLabel}
-                    accessibilityIgnoresInvertColors
-                    accessibilityLabel={webLinkMyCashbackIntro.goGoCashImageLabel}
-                    resizeMode="contain"
-                    source={linkGoGoCashImage}
-                    style={styles.connectorImage}
-                  />
-                </View>
+            <LinkMyCashbackConnectorDots
+              colors={webLinkMyCashbackIntro.connectorDots}
+              testID="link-mycashback-connector-dots"
+            />
 
-                <LinkMyCashbackConnectorDots
-                  colors={webLinkMyCashbackIntro.connectorDots}
-                  testID="link-mycashback-connector-dots"
-                />
-
-                <View style={styles.connectorImageFrame}>
-                  <Image
-                    alt={webLinkMyCashbackIntro.myCashbackImageAlt}
-                    accessibilityIgnoresInvertColors
-                    accessibilityLabel={webLinkMyCashbackIntro.myCashbackImageAlt}
-                    resizeMode="contain"
-                    source={linkMyCashbackImage}
-                    style={styles.connectorImage}
-                  />
-                </View>
-              </View>
-
-              <Text style={styles.cardTitle}>{tc(webLinkMyCashbackIntro.cardTitle)}</Text>
-              <Text style={styles.cardDescription}>{tc(webLinkMyCashbackIntro.cardDescription)}</Text>
-
-              <View style={[styles.introActions, isDesktop ? null : styles.introActionsMobile]}>
-                <Link asChild href="/method/create">
-                  <Pressable
-                    accessibilityLabel={tc(webLinkMyCashbackIntro.skipLabel)}
-                    style={StyleSheet.flatten([styles.actionButton, styles.skipAction])}
-                  >
-                    <Text style={styles.skipActionText}>{tc(webLinkMyCashbackIntro.skipLabel)}</Text>
-                  </Pressable>
-                </Link>
-                <Link asChild href="/link-mycashback/my-cashback-sign-in">
-                  <Pressable
-                    accessibilityLabel={tc(webLinkMyCashbackIntro.linkAccountLabel)}
-                    style={StyleSheet.flatten([styles.actionButton, styles.linkAction])}
-                  >
-                    <Text style={styles.linkActionText}>
-                      {tc(webLinkMyCashbackIntro.linkAccountLabel)}
-                    </Text>
-                  </Pressable>
-                </Link>
-              </View>
+            <View style={styles.connectorImageFrame}>
+              <Image
+                alt={webLinkMyCashbackIntro.myCashbackImageAlt}
+                accessibilityIgnoresInvertColors
+                accessibilityLabel={webLinkMyCashbackIntro.myCashbackImageAlt}
+                resizeMode="contain"
+                source={linkMyCashbackImage}
+                style={styles.connectorImage}
+              />
             </View>
           </View>
 
-          {isDesktop ? <CustomerDesktopFooterSlot style={styles.desktopFooter} /> : null}
-        </ScrollView>
+          <Text style={styles.cardTitle}>{tc(webLinkMyCashbackIntro.cardTitle)}</Text>
+          <Text style={styles.cardDescription}>{tc(webLinkMyCashbackIntro.cardDescription)}</Text>
+
+          <View style={[styles.introActions, isDesktop ? null : styles.introActionsMobile]}>
+            <Link asChild href="/method/create">
+              <Pressable
+                accessibilityLabel={tc(webLinkMyCashbackIntro.skipLabel)}
+                style={StyleSheet.flatten([styles.actionButton, styles.skipAction])}
+              >
+                <Text style={styles.skipActionText}>{tc(webLinkMyCashbackIntro.skipLabel)}</Text>
+              </Pressable>
+            </Link>
+            <Link asChild href="/link-mycashback/my-cashback-sign-in">
+              <Pressable
+                accessibilityLabel={tc(webLinkMyCashbackIntro.linkAccountLabel)}
+                style={StyleSheet.flatten([styles.actionButton, styles.linkAction])}
+              >
+                <Text style={styles.linkActionText}>
+                  {tc(webLinkMyCashbackIntro.linkAccountLabel)}
+                </Text>
+              </Pressable>
+            </Link>
+          </View>
+        </View>
       </View>
-    </View>
+    </AccountPageShell>
   );
 }
 
 function createLinkCashbackScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
-  viewport: {
-    alignItems: "center",
-    backgroundColor: colors.background,
-    flex: 1,
-  },
-  shell: {
-    backgroundColor: colors.background,
-    flex: 1,
-    width: "100%",
-  },
-  desktopShell: {
-    maxWidth: "100%",
-  },
-  phoneFrame: {
-    maxWidth: mobileShellLayout.contentMaxWidth,
-  },
-  page: {
-    flexGrow: 1,
-  },
-  pageDesktop: {
-    backgroundColor: colors.card,
-  },
-  pageMobile: {
-    backgroundColor: colors.background,
-  },
   linkHeroBand: {
     alignItems: "center",
     backgroundColor: pickThemed(colors, webLinkMyCashbackIntro.backgroundColor, colors.background),
+    borderRadius: radii.lg,
+    overflow: "hidden",
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xl,
     width: "100%",
   },
   linkHeroBandDesktop: {
@@ -290,9 +248,6 @@ function createLinkCashbackScreenStyles(colors: ThemeColors) {
     fontWeight: typography.actionWeight,
     lineHeight: typography.actionLineHeight,
     textAlign: "center",
-  },
-  desktopFooter: {
-    marginTop: -40,
   },
 });
 }

@@ -182,8 +182,8 @@ describe("Remaining customer route parity", () => {
     expect(signInScreen).toContain("Select Your Preferred Link");
     expect(signInScreen).toContain("LinkOtpBoxes");
     expect(signInScreen).toContain("Verification successful");
-    expect(signInScreen).toContain("CustomerDesktopHeader");
-    expect(signInScreen).toContain("CustomerDesktopFooter");
+    expect(signInScreen).toContain("AccountPageShell");
+    expect(signInScreen).toContain("showProfileRail");
   });
 
   it("age verification > given the PDPA Next flow > then Expo validates over-20 birth dates", () => {

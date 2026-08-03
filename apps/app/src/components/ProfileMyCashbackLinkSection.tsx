@@ -116,7 +116,7 @@ function createMyCashbackLinkSectionStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 16,
       fontWeight: "500",
-      minWidth: 220,
+      minWidth: 0,
     },
     linkInline: {
       outlineColor: "transparent",
