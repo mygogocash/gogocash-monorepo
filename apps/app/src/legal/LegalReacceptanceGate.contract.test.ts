@@ -37,9 +37,39 @@ describe("legal reacceptance gate operations", () => {
     // `setDismissedRevision(null)` already appears in the session-identity
     // effect, so matching it alone would pass with the wiring absent.
     expect(source).toContain(
-      "subscribeLegalAcceptancePrompt(() => {\n      setPromptRequested(true);\n      setDismissedRevision(null);\n      retry();\n    });",
+      "subscribeLegalAcceptancePrompt(() => {\n      setPromptRequested(true);\n      setPromptCrossesAllowlist(true);\n      setDismissedRevision(null);\n      retry();\n    });",
     );
     expect(source).toContain("unsubscribePrompt()");
+  });
+
+  /*
+   * #1440 — the allowlist keeps the automatic channel quiet on /wallet,
+   * /withdraw, /profile and /legal/*, but guarded operations still 428 there, so
+   * the remedy button had nowhere to land and the member was stranded.
+   *
+   * Two flags, deliberately: `promptRequested` is spent as soon as the status
+   * resolves, which is right for the "cannot produce it" notice above and wrong
+   * here — the gate needs to still be applying when the notice renders. Asserted
+   * as source because the difference between the two is invisible at runtime
+   * until it regresses.
+   *
+   * The clear-on-decision half is the anti-nag half: without it a later revision
+   * would ride a spent request into an automatic notice on /profile, which is
+   * exactly what #1361 removed.
+   */
+  it("lets only a member-initiated prompt cross the path allowlist", () => {
+    expect(source).toContain(
+      "(pathAllowsAutomaticGate || promptCrossesAllowlist);",
+    );
+    expect(source).toContain(
+      "const pathAllowsAutomaticGate = !isLegalReacceptanceAllowedPath(pathname);",
+    );
+    // Cleared on both decisions and on a session change, so it cannot leak into
+    // a later revision as an automatic notice.
+    expect(source).toContain("setPromptCrossesAllowlist(false);");
+    expect(
+      source.match(/setPromptCrossesAllowlist\(false\)/g)?.length,
+    ).toBe(3);
   });
 
   // #1398 — the member-requested prompt is the one path where the gate's

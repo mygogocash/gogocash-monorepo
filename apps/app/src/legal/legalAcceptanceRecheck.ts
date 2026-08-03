@@ -96,9 +96,13 @@ export function requestLegalAcceptanceRecheck(): number {
  * notified by the other, or the two contracts collapse back into one.
  *
  * Known limits, for future callers:
- *  - Firing from a path in `isLegalReacceptanceAllowedPath` (`/wallet`,
- *    `/withdraw`, `/profile`, `/legal/*`) is a silent no-op — the gate's path
- *    guard runs before its dismissal check.
+ *  - #1440 lifted the old "allowlisted paths are a silent no-op" limit: the
+ *    gate now lets a *member-initiated* prompt cross `isLegalReacceptanceAllowedPath`
+ *    (`/wallet`, `/withdraw`, `/profile`, `/legal/*`), because a guarded
+ *    operation can 428 on those paths and the remedy button had nowhere to
+ *    land. The recheck channel above is still a no-op there — that asymmetry is
+ *    the point, and it is what keeps #1361's sticky dismissal from degrading
+ *    into a nag.
  *  - No replay buffer. A fire before the gate mounts (pre-`appReady`) is
  *    dropped, not queued.
  *  - Re-opening does not retract the decline already recorded server-side. A

@@ -6,10 +6,15 @@ import {
   updateCachedProfileAvatarForIdentity,
   uploadProfileAvatarForActiveSession,
 } from "@mobile/account/profileAvatarUpload";
+import { ApiError } from "@mobile/api/client";
 import { getMobileEnv } from "@mobile/config/env";
 import { useToast } from "@mobile/hooks/useToast";
+import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { compressProfileAvatarWeb } from "@mobile/lib/compressProfileAvatarWeb";
+
+/** The API's "current Terms not accepted" refusal (RFC 6585 Precondition Required). */
+const TERMS_REQUIRED_STATUS = 428;
 
 export function useProfileAvatarUpload(initialAvatarUrl?: string | null) {
   const queryClient = useQueryClient();
@@ -19,6 +24,7 @@ export function useProfileAvatarUpload(initialAvatarUrl?: string | null) {
     initialAvatarUrl?.trim() || null,
   );
   const [uploading, setUploading] = useState(false);
+  const [termsRequired, setTermsRequired] = useState(false);
 
   useEffect(() => {
     setAvatarUrl(initialAvatarUrl?.trim() || null);
@@ -48,6 +54,18 @@ export function useProfileAvatarUpload(initialAvatarUrl?: string | null) {
         );
         toast.show(tc("Profile photo updated"));
       } catch (error) {
+        /*
+         * #1440 — `POST /user/profile/avatar` is `@TermsAccess('current_required')`,
+         * so a stale-Terms member gets a 428 here. Collapsing that into "please
+         * try again" is a trap: this hook only ever renders on /profile and
+         * /profile/info, both excluded from the legal gate, so every retry
+         * re-fires the identical refusal and no notice can appear on its own.
+         * Surface it as its own state and let the card offer the remedy.
+         */
+        if (error instanceof ApiError && error.status === TERMS_REQUIRED_STATUS) {
+          setTermsRequired(true);
+          return;
+        }
         toast.show(tc("Could not upload photo. Please try again."));
       } finally {
         setUploading(false);
@@ -83,10 +101,30 @@ export function useProfileAvatarUpload(initialAvatarUrl?: string | null) {
     });
   }, [tc, toast, uploadFromFile]);
 
+  /*
+   * Member-tapped only, and fenced for it: this fires from the "Review Terms
+   * now" control the card renders while `termsRequired` is true — never from
+   * the 428 itself. A subscriber count of 0 means no gate is mounted to answer,
+   * so say so instead of leaving a button that visibly does nothing.
+   */
+  const reviewTerms = useCallback(() => {
+    if (requestLegalAcceptancePrompt() === 0) {
+      toast.show(
+        tc(
+          "We could not open the Terms right now. Please try again in a moment.",
+        ),
+      );
+      return;
+    }
+    setTermsRequired(false);
+  }, [tc, toast]);
+
   return {
     avatarUrl,
     pickAndUpload,
+    reviewTerms,
     setAvatarUrl,
+    termsRequired,
     uploading,
   };
 }

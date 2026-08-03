@@ -1,9 +1,25 @@
 import { useContext, type ReactNode } from "react";
 import { IntlContext, type MessageDescriptor } from "react-intl";
 
+import { ToastContext } from "@mobile/hooks/useToast";
+
 import { ApiError } from "@mobile/api/client";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
+import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
 import type { CustomerAccountResourceResult } from "@mobile/account/customerAccountResource";
+
+/**
+ * #1440 — a stale-Terms member loading a `@TermsAccess('current_required')`
+ * resource gets a 428 whose body already names the remedy ("Review and accept
+ * the current Terms to continue"), but every one of these screens lives under
+ * `/profile*`, which `isLegalReacceptanceAllowedPath` excludes from the gate.
+ * "Try again" re-fires the identical refusal forever.
+ */
+const TERMS_REQUIRED_STATUS = 428;
+
+function isTermsRequiredError(error: unknown): boolean {
+  return error instanceof ApiError && error.status === TERMS_REQUIRED_STATUS;
+}
 
 // Localized labels for the `resourceLabel` values callers pass in (e.g. "wallet" -> Thai "กระเป๋าเงิน").
 // Keyed by the English label; `defaultMessage` keeps the English correct and also covers the
@@ -47,6 +63,9 @@ export function CustomerAccountResourceState({
   // Reading IntlContext directly (not useIntl()) is non-throwing, so this still renders when mounted
   // outside a provider; in that case we fall back to the English defaultMessage with manual {label}.
   const intl = useContext(IntlContext);
+  // Same reasoning for the toast: useToast() throws without a provider, and this
+  // is a shared presentational component that renders in isolation under test.
+  const toast = useContext(ToastContext);
 
   if (resource.status === "ready") {
     return null;
@@ -62,6 +81,30 @@ export function CustomerAccountResourceState({
     intl
       ? intl.formatMessage(descriptor, { label })
       : fillLabel(descriptor.defaultMessage as string, label);
+
+  const termsRequired =
+    resource.status === "error" && isTermsRequiredError(resource.error);
+
+  /*
+   * Member-tapped only — this is the whole reason the prompt channel stays
+   * fenced. It fires from a button labelled "Review Terms now", never from the
+   * 428 that produced this screen.
+   *
+   * Branch on the subscriber count for the same reason Shop Detail does: a
+   * count of 0 means no gate is mounted to answer, and silently doing nothing
+   * would leave the member tapping a button that visibly does nothing.
+   */
+  const reviewTerms = () => {
+    if (requestLegalAcceptancePrompt() === 0) {
+      toast?.show(
+        format({
+          defaultMessage:
+            "We could not open the Terms right now. Please try again in a moment.",
+          id: "mobileShopRedirectPromptUnavailableToast",
+        }),
+      );
+    }
+  };
 
   if (resource.status === "loading") {
     return (
@@ -115,7 +158,26 @@ export function CustomerAccountResourceState({
   return (
     <CustomerRouteState
       action={
-        resource.status === "error"
+        resource.status !== "error"
+          ? undefined
+          : termsRequired
+            ? {
+                // #1440 — the 428 body already tells the member to accept the
+                // current Terms. Make that the primary control, because "Try
+                // again" re-fires the same refusal every time.
+                label: format({
+                  defaultMessage: "Review Terms now",
+                  id: "mobileShopRedirectConsentCta",
+                }),
+                onPress: reviewTerms,
+              }
+            : {
+                label: format({ defaultMessage: "Try again", id: "mobileResourceRetry" }),
+                onPress: resource.retry,
+              }
+      }
+      secondaryAction={
+        resource.status === "error" && termsRequired
           ? {
               label: format({ defaultMessage: "Try again", id: "mobileResourceRetry" }),
               onPress: resource.retry,

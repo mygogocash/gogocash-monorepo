@@ -86,12 +86,29 @@ describe("legal acceptance prompt channel is member-initiated only (#1398)", () 
      * now" tap Shop Detail already had, on the paths #1402 did not cover.
      * Neither fires from a 428, a mount, an effect, or a poll.
      *
+     * #1440 added the two `/profile*` surfaces, and they belong here for the
+     * same reason. Both fire from a control the member is looking at and that
+     * names the remedy — `CustomerAccountResourceState`'s primary "Review Terms
+     * now" button on the 428 error state, and `useProfileAvatarUpload`'s
+     * `reviewTerms`, which `ProfileHeroCard` reaches only by pressing an avatar
+     * badge relabelled "Review Terms now". Neither fires from the 428 that
+     * produced the state, from a mount, an effect, or a poll: the refusal sets a
+     * flag that changes what the control says, and the member decides whether to
+     * press it.
+     *
+     * These two are the reason #1440 existed — the gate's path allowlist made
+     * this channel a silent no-op on /profile*, so the fix pairs a caller here
+     * with the gate change that lets a member-initiated prompt cross the
+     * allowlist. A caller added here without that pairing still reaches nothing.
+     *
      * The set stays exact. A caller added without a member tap behind it is
-     * still the failure this test exists to catch, and three entries make that
+     * still the failure this test exists to catch, and five entries make that
      * easier to slip past than one — so the justification above has to be
      * extended, not the list quietly appended to.
      */
     expect(callers).toEqual([
+      "account/CustomerAccountResourceState.tsx",
+      "hooks/useProfileAvatarUpload.ts",
       "screens/CustomerGoLinkScreen.tsx",
       "screens/CustomerHomeScreen.tsx",
       "screens/CustomerShopDetailScreen.tsx",

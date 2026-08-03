@@ -66,6 +66,15 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
   // gate can tell that member when it cannot deliver, instead of resolving to
   // `error` and rendering nothing but `children`.
   const [promptRequested, setPromptRequested] = useState(false);
+  /*
+   * #1440 — separate from `promptRequested`, which is deliberately spent the
+   * moment the status resolves (see the effect below). This one has to outlive
+   * that refetch, because it is what lets the notice render at all on a path
+   * inside `isLegalReacceptanceAllowedPath`. It is cleared on a decision, so a
+   * *later* revision cannot ride the old request into an automatic notice on
+   * /profile — that would be the #1361 nag by another route.
+   */
+  const [promptCrossesAllowlist, setPromptCrossesAllowlist] = useState(false);
   const [api, setApi] = useState<LegalAcceptanceApi | null>(null);
   const termsDocument = useRuntimeLegalDocument("terms-of-service");
   const sessionUserId = session?._id ?? "";
@@ -85,6 +94,7 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
     setDeclineError(false);
     setDismissedRevision(null);
     setPromptRequested(false);
+    setPromptCrossesAllowlist(false);
   }, [sessionIdentity]);
 
   // A member's pending "show me the Terms" request is answered the moment the
@@ -116,6 +126,7 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
     // fires only when the member explicitly asks for the prompt.
     const unsubscribePrompt = subscribeLegalAcceptancePrompt(() => {
       setPromptRequested(true);
+      setPromptCrossesAllowlist(true);
       setDismissedRevision(null);
       retry();
     });
@@ -167,10 +178,27 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
     };
   }, [backendAcceptanceEnabled, generation, isAuthed, sessionIdentity]);
 
+  /*
+   * The allowlist exists to keep the AUTOMATIC channel quiet on the screens
+   * where a member manages their account (#1361, #1369) — it must not nag on
+   * ordinary navigation through /wallet, /withdraw, /profile, /legal/*.
+   *
+   * #1440 — but a *member-initiated* prompt is not the automatic channel. On
+   * those same paths a guarded operation can still 428 (profile avatar upload,
+   * My Offers), and with the path guard ahead of the prompt check the remedy
+   * button had nowhere to land: the prompt channel reported a subscriber count
+   * of 1 and then rendered nothing, so the member was told to accept the Terms
+   * by a screen that could not show them. Someone tapped a button that says
+   * "Review Terms"; the answer is the prompt, not silence.
+   *
+   * Only `promptRequested` crosses the allowlist. The recheck channel still
+   * no-ops there, so #1361's sticky dismissal is untouched.
+   */
+  const pathAllowsAutomaticGate = !isLegalReacceptanceAllowedPath(pathname);
   const gateApplies =
     isAuthed &&
     backendAcceptanceEnabled &&
-    !isLegalReacceptanceAllowedPath(pathname);
+    (pathAllowsAutomaticGate || promptCrossesAllowlist);
 
   /*
    * #1398 — the member asked for the Terms prompt and the status refetch that
@@ -235,7 +263,10 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
             version: current.version,
           }, requestIdentity)
             .then((status) => {
-              if (operationIsCurrent()) setState({ kind: "ready", status });
+              if (operationIsCurrent()) {
+                setState({ kind: "ready", status });
+                setPromptCrossesAllowlist(false);
+              }
             })
             .catch((error) => {
               captureHandledException(error, {
@@ -265,7 +296,10 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
             version: current.version,
           }, requestIdentity)
             .then(() => {
-              if (operationIsCurrent()) setDismissedRevision(revisionKey);
+              if (operationIsCurrent()) {
+                setDismissedRevision(revisionKey);
+                setPromptCrossesAllowlist(false);
+              }
             })
             .catch((error) => {
               captureHandledException(error, {

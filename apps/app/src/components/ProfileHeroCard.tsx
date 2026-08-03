@@ -53,8 +53,13 @@ export function ProfileHeroCard({ session }: { session: MobileSession }) {
       ? session.avatar_url.trim()
       : null;
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  const { avatarUrl: uploadedAvatarUrl, pickAndUpload, uploading } =
-    useProfileAvatarUpload(avatarUrl);
+  const {
+    avatarUrl: uploadedAvatarUrl,
+    pickAndUpload,
+    reviewTerms,
+    termsRequired,
+    uploading,
+  } = useProfileAvatarUpload(avatarUrl);
   const displayAvatarUrl = uploadedAvatarUrl ?? avatarUrl;
 
   const copyValue = async (value: string, successMessage: string) => {
@@ -72,7 +77,17 @@ export function ProfileHeroCard({ session }: { session: MobileSession }) {
           accessibilityLabel={tc("Avatar")}
           accessibilityRole={isDesktop ? "button" : "image"}
           disabled={!isDesktop || uploading}
-          onPress={isDesktop ? () => void pickAndUpload() : undefined}
+          // #1440 — after a 428 the badge reads "Review Terms now" and the same
+          // press opens the Terms prompt instead of re-picking a file, so the
+          // control does what its label says. Re-picking would only re-fire the
+          // refusal: /profile is outside the legal gate's path allowlist.
+          onPress={
+            isDesktop
+              ? termsRequired
+                ? reviewTerms
+                : () => void pickAndUpload()
+              : undefined
+          }
           style={styles.avatarPressable}
         >
           <GoGoPassAvatar ringWidth={isCompact ? 3 : 4} size={avatarSize} tier={tier}>
@@ -86,7 +101,11 @@ export function ProfileHeroCard({ session }: { session: MobileSession }) {
           {isDesktop ? (
             <View style={[styles.avatarUploadBadge, { pointerEvents: "none" }]}>
               <Text style={styles.avatarUploadBadgeText}>
-                {uploading ? tc("Uploading…") : tc("Change photo")}
+                {termsRequired
+                  ? tc("Review Terms now")
+                  : uploading
+                    ? tc("Uploading…")
+                    : tc("Change photo")}
               </Text>
             </View>
           ) : null}

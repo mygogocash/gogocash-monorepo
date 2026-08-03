@@ -15,6 +15,9 @@ import type { RuntimeLegalDocument } from "@mobile/legal/runtimeLegalDocuments";
 const mocks = vi.hoisted(() => ({
   captureHandledException: vi.fn(),
   get: vi.fn(),
+  // #1440 — mutable so a case can put the gate on a path inside
+  // `isLegalReacceptanceAllowedPath`, where the two channels must diverge.
+  pathname: "/",
   post: vi.fn(),
   session: { _id: "u1", access_token: "t1" },
   termsDocument: null as RuntimeLegalDocument | null,
@@ -57,7 +60,7 @@ vi.mock("@mobile/observability/client", () => ({
 vi.mock("expo-router", () => ({
   Link: ({ children, href }: { children: ReactNode; href: string }) =>
     createElement("a", { href }, children),
-  usePathname: () => "/",
+  usePathname: () => mocks.pathname,
 }));
 
 import { LegalReacceptanceGate } from "@mobile/legal/LegalReacceptanceGate";
@@ -105,9 +108,61 @@ describe("LegalReacceptanceGate availability handling", () => {
   beforeEach(() => {
     mocks.captureHandledException.mockReset();
     mocks.get.mockReset();
+    mocks.pathname = "/";
     mocks.post.mockReset();
     mocks.session = { _id: "u1", access_token: "t1" };
     mocks.termsDocument = null;
+  });
+
+  /*
+   * #1440 — the two channels must disagree on an allowlisted path, and this is
+   * the only place that is visible.
+   *
+   * `/profile/offer` is inside `isLegalReacceptanceAllowedPath`, and a guarded
+   * operation there (My Offers, avatar upload) still 428s. Before this, the path
+   * guard ran ahead of the prompt check, so the member got a screen saying
+   * "Review and accept the current Terms to continue" whose only control re-fired
+   * the same refusal forever — the remedy button had nowhere to land.
+   *
+   * The fix must not become a nag: the automatic re-check has to stay silent
+   * here, or #1361's sticky dismissal is gone. Both halves are asserted.
+   */
+  describe("on a path inside the gate's allowlist", () => {
+    beforeEach(() => {
+      mocks.pathname = "/profile/offer";
+      mocks.termsDocument = matchingDocument;
+      mocks.get.mockResolvedValue(requiredStatus);
+      mocks.post.mockResolvedValue({ recorded: true });
+    });
+
+    it("stays silent for the automatic re-check, so a dismissal keeps holding", async () => {
+      renderGate();
+
+      act(() => {
+        requestLegalAcceptanceRecheck();
+      });
+
+      await waitFor(() => expect(screen.getByTestId("app-content")).toBeTruthy());
+      expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull();
+    });
+
+    it("shows the notice when the member asks for it, so the remedy lands", async () => {
+      renderGate();
+
+      await waitFor(() => expect(screen.getByTestId("app-content")).toBeTruthy());
+      expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull();
+
+      act(() => {
+        requestLegalAcceptancePrompt();
+      });
+
+      await waitFor(() =>
+        expect(screen.getByTestId("legal-reacceptance-notice")).toBeTruthy(),
+      );
+      // Still non-blocking, and it is a real accept path — not just a notice.
+      expect(screen.getByTestId("app-content")).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Accept now" })).toBeTruthy();
+    });
   });
 
   it("keeps the app usable while the acceptance status is loading", () => {
