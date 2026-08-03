@@ -122,7 +122,7 @@ function AccountSettingsSubPage({ children }: { children: ReactNode }) {
   const tc = useCopy();
   return (
     <AccountPageShell activeRouteId="profile" showTitle={false} title={tc(webAccountSettingsPage.title)}>
-      <View style={[styles.surface, styles.accountSettingsSurfaceBleed]}>{children}</View>
+      <View style={[styles.surface, styles.accountSettingsSurfaceSpacing]}>{children}</View>
     </AccountPageShell>
   );
 }
@@ -807,8 +807,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     overflow: "hidden",
     width: "100%",
   },
-  accountSettingsSurfaceBleed: {
-    marginHorizontal: -8,
+  accountSettingsSurfaceSpacing: {
     marginTop: 8,
   },
   topBar: {

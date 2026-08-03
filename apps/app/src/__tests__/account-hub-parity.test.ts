@@ -515,8 +515,10 @@ describe("Account hub route parity", () => {
     expect(scoreFile).toContain("CreditScoreStreakCard");
     expect(scoreFile).toContain('activeRouteId="profile"');
     expect(scoreFile).toContain('href="/profile"');
-    expect(scoreFile).toContain("creditScoreSurfaceBleed");
-    expect(scoreFile).toContain("marginHorizontal: -8");
+    expect(scoreFile).toContain("creditScoreSurfaceSpacing");
+    expect(scoreFile).not.toMatch(
+      /creditScoreSurfaceSpacing:\s*\{[^}]*marginHorizontal:\s*-/,
+    );
     expect(scoreFile).toContain("marginTop: 18");
     expect(scoreFile).not.toContain("CustomerUtilityScreen");
     expect(scoreFile).not.toContain("Credit Score");
@@ -546,7 +548,7 @@ describe("Account hub route parity", () => {
     expect(methodFile).toContain('activeRouteId="profile"');
     expect(methodFile).toContain('href="/profile"');
     expect(methodFile).toContain('href="/method/create"');
-    expect(methodFile).toContain("withdrawMethodSurfaceBleed");
+    expect(methodFile).toContain("withdrawMethodSurfaceSpacing");
     expect(methodFile).toContain("methodGrid");
     expect(methodFile).toContain("minHeight: 183");
     expect(methodFile).toContain('pickThemed(colors, "#D8EDE4", colors.border)');
@@ -583,7 +585,7 @@ describe("Account hub route parity", () => {
     expect(settingsFile).toContain("NotificationSection");
     expect(settingsFile).toContain("CommunitySection");
     expect(settingsFile).toContain("CommunityCard");
-    expect(settingsFile).toContain("accountSettingsSurfaceBleed");
+    expect(settingsFile).toContain("accountSettingsSurfaceSpacing");
     expect(settingsFile).toContain('activeRouteId="profile"');
     expect(settingsFile).toContain('href="/profile"');
     // Community cards render the web-parity banner PNGs (text + brand logo baked in) from the
@@ -600,7 +602,7 @@ describe("Account hub route parity", () => {
     expect(settingsFile).toContain("createNotificationsApi");
     expect(settingsFile).toContain("notificationPreferencesFallback");
     expect(designFile).toContain("comingSoon: true");
-    expect(settingsFile).toMatch(/accountSettingsSurfaceBleed:[\s\S]*marginTop: 8/);
+    expect(settingsFile).toMatch(/accountSettingsSurfaceSpacing:[\s\S]*marginTop: 8/);
     expect(settingsFile).toMatch(/content:[\s\S]*paddingHorizontal: 12,[\s\S]*paddingTop: 16/);
     expect(settingsFile).toMatch(/notificationStack:[\s\S]*gap: 8/);
     expect(settingsFile).not.toContain("Choose the app language");
@@ -674,7 +676,7 @@ describe("Account hub route parity", () => {
     expect(referralFile).toContain("referralShell");
     expect(referralFile).not.toContain("referralBlueShell");
     expect(referralFile).not.toContain('"#DCEEFF"');
-    expect(referralFile).toContain("referralSurfaceBleed");
+    expect(referralFile).toContain("referralSurfaceSpacing");
     expect(referralFile).toContain("referralContentDesktop");
     expect(referralFile).toContain("earnCardDesktop");
     expect(referralFile).toContain('activeRouteId="profile"');
@@ -748,7 +750,7 @@ describe("Account hub route parity", () => {
     expect(missingOrdersFile).toContain("MissingOrdersFaqSection");
     expect(missingOrdersFile).toContain('activeRouteId="profile"');
     expect(missingOrdersFile).toContain('href="/profile"');
-    expect(missingOrdersFile).toContain("missingOrdersSurfaceBleed");
+    expect(missingOrdersFile).toContain("missingOrdersSurfaceSpacing");
     expect(missingOrdersFile).not.toContain("Report order");
     expect(missingOrdersFile).not.toContain("Order evidence");
   });
@@ -785,7 +787,7 @@ describe("Account hub route parity", () => {
     expect(privacyCenterFile).not.toContain("CheckCircle2");
     expect(privacyCenterFile).not.toContain("CheckIcon");
     expect(privacyCenterFile).toMatch(/heroTitle:[\s\S]*color: colors\.ink/);
-    expect(privacyCenterFile).toContain("privacyCenterSurfaceBleed");
+    expect(privacyCenterFile).toContain("privacyCenterSurfaceSpacing");
     expect(privacyCenterFile).toContain("privacyTintShell");
     expect(privacyCenterFile).toContain('activeRouteId="profile"');
     expect(privacyCenterFile).toContain('href="/profile"');
@@ -833,7 +835,7 @@ describe("Account hub route parity", () => {
     expect(favoriteFile).toContain('from "@mobile/components/FavoriteBrandsHero"');
     expect(favoriteFile).toMatch(/\{isDesktop \? \(\s*<Text style=\{styles\.pageTitle\}/);
     expect(favoriteFile).toMatch(/pageTitle:[\s\S]*fontSize: 32,[\s\S]*lineHeight: 40/);
-    expect(favoriteFile).toContain("favoriteBrandsSurfaceBleed");
+    expect(favoriteFile).toContain("favoriteBrandsSurfaceSpacing");
     expect(favoriteFile).toContain("favoriteShell");
 
     const heroFile = readMobileFile("src/components/FavoriteBrandsHero.tsx");

@@ -163,7 +163,7 @@ function MissingOrdersSubPage({ children }: { children: ReactNode }) {
       <KeyboardAwareScreen
         contentContainerStyle={[
           styles.surface,
-          styles.missingOrdersSurfaceBleed,
+          styles.missingOrdersSurfaceSpacing,
         ]}
       >
         {children}
@@ -1266,8 +1266,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       overflow: "hidden",
       width: "100%",
     },
-    missingOrdersSurfaceBleed: {
-      marginHorizontal: -8,
+    missingOrdersSurfaceSpacing: {
       marginTop: 18,
     },
     topBar: {

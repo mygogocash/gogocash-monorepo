@@ -266,7 +266,6 @@ function createAgeVerificationScreenStyles(colors: ThemeColors) {
     borderRadius: radii.lg,
     borderWidth: 1,
     boxShadow: shadows.cardCss,
-    marginHorizontal: -8,
     marginTop: 18,
     overflow: "hidden",
   },

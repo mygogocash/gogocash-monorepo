@@ -108,7 +108,7 @@ function PrivacyCenterSubPage({ children }: { children: ReactNode }) {
   const tc = useCopy();
   return (
     <AccountPageShell activeRouteId="profile" showTitle={false} title={tc(webPrivacyCenterPage.title)}>
-      <View style={[styles.surface, styles.privacyCenterSurfaceBleed]}>{children}</View>
+      <View style={[styles.surface, styles.privacyCenterSurfaceSpacing]}>{children}</View>
     </AccountPageShell>
   );
 }
@@ -255,8 +255,7 @@ function createPrivacyCenterScreenStyles(colors: ThemeColors) {
     overflow: "hidden",
     width: "100%",
   },
-  privacyCenterSurfaceBleed: {
-    marginHorizontal: -8,
+  privacyCenterSurfaceSpacing: {
     marginTop: 18,
   },
   privacyTintShell: {

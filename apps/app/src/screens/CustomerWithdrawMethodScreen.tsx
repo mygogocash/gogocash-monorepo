@@ -50,7 +50,7 @@ function WithdrawMethodSubPage({ children }: { children: ReactNode }) {
   const tc = useCopy();
   return (
     <AccountPageShell activeRouteId="profile" showTitle={false} title={tc(webWithdrawMethodPage.title)}>
-      <View style={[styles.surface, styles.withdrawMethodSurfaceBleed]}>{children}</View>
+      <View style={[styles.surface, styles.withdrawMethodSurfaceSpacing]}>{children}</View>
     </AccountPageShell>
   );
 }
@@ -172,8 +172,7 @@ function createWithdrawMethodScreenStyles(colors: ThemeColors) {
     overflow: "hidden",
     width: "100%",
   },
-  withdrawMethodSurfaceBleed: {
-    marginHorizontal: -8,
+  withdrawMethodSurfaceSpacing: {
     marginTop: 18,
   },
   topBar: {
@@ -307,4 +306,3 @@ function createWithdrawMethodScreenStyles(colors: ThemeColors) {
   },
 });
 }
-

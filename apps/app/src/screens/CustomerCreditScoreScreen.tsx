@@ -66,7 +66,7 @@ function CreditScoreSubPage({ children }: { children: ReactNode }) {
   const tc = useCopy();
   return (
     <AccountPageShell activeRouteId="profile" showTitle={false} title={tc(webCreditScorePage.title)}>
-      <View style={[styles.surface, styles.creditScoreSurfaceBleed]}>{children}</View>
+      <View style={[styles.surface, styles.creditScoreSurfaceSpacing]}>{children}</View>
     </AccountPageShell>
   );
 }
@@ -381,8 +381,7 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
     overflow: "hidden",
     width: "100%",
   },
-  creditScoreSurfaceBleed: {
-    marginHorizontal: -8,
+  creditScoreSurfaceSpacing: {
     marginTop: 18,
   },
   topBar: {
@@ -790,4 +789,3 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   },
 });
 }
-

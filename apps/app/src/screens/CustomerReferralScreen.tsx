@@ -172,7 +172,7 @@ function ReferralSubPage({ children }: { children: ReactNode }) {
   const tc = useCopy();
   return (
     <AccountPageShell activeRouteId="profile" showTitle={false} title={tc(webReferralPage.title)}>
-      <View style={[styles.surface, styles.referralSurfaceBleed]}>{children}</View>
+      <View style={[styles.surface, styles.referralSurfaceSpacing]}>{children}</View>
     </AccountPageShell>
   );
 }
@@ -568,8 +568,7 @@ function createReferralScreenStyles(colors: ThemeColors) {
     overflow: "hidden",
     width: "100%",
   },
-  referralSurfaceBleed: {
-    marginHorizontal: -8,
+  referralSurfaceSpacing: {
     marginTop: 18,
   },
   referralShell: {
@@ -1015,4 +1014,3 @@ function createReferralScreenStyles(colors: ThemeColors) {
   },
 });
 }
-

@@ -108,7 +108,7 @@ function FavoriteBrandsSubPage({ children }: { children: ReactNode }) {
   const tc = useCopy();
   return (
     <AccountPageShell activeRouteId="profile" showTitle={false} title={tc(webFavoriteBrandsPage.title)}>
-      <View style={[styles.surface, styles.favoriteBrandsSurfaceBleed]}>{children}</View>
+      <View style={[styles.surface, styles.favoriteBrandsSurfaceSpacing]}>{children}</View>
     </AccountPageShell>
   );
 }
@@ -256,8 +256,7 @@ function createFavoriteBrandsScreenStyles(colors: ThemeColors) {
     overflow: "hidden",
     width: "100%",
   },
-  favoriteBrandsSurfaceBleed: {
-    marginHorizontal: -8,
+  favoriteBrandsSurfaceSpacing: {
     marginTop: 18,
   },
   favoriteShell: {
@@ -369,4 +368,3 @@ function createFavoriteBrandsScreenStyles(colors: ThemeColors) {
   },
 });
 }
-
