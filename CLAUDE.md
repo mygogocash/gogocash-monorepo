@@ -34,6 +34,10 @@ High energy is a communication style, never permission to skip a safety gate.
 ## 🧭 Verified stack snapshot
 
 - Monorepo: npm workspaces + Turbo, `npm@12.0.1`, Node `>=24` (`.nvmrc` 26).
+- Root TypeScript is aliased on purpose: `typescript` is
+  `npm:@typescript/typescript6` (TS 6 Compiler API for `@typescript-eslint`);
+  `@typescript/native` is real `typescript@7` and only looks unused. Never
+  collapse or drop either half; `scripts/dependency-hygiene.test.mjs` pins it.
 - Workspaces: `apps/api` (NestJS), `apps/admin` (Next.js), `apps/app` (Expo),
   and `packages/*`.
 - Data and infrastructure: MongoDB, Railway, Cloudflare R2, Depot, and EAS.
