@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
+import {
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import {
   AlertCircle as AlertIcon,
   CheckCircle2 as SuccessIcon,
@@ -47,7 +54,10 @@ import {
 } from "@mobile/lib/profileSaveValidation";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useToast } from "@mobile/hooks/useToast";
-import { mobileShellLayout, webProfileInfoCashbackCard } from "@mobile/design/webDesignParity";
+import {
+  mobileShellLayout,
+  webProfileInfoCashbackCard,
+} from "@mobile/design/webDesignParity";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -219,12 +229,12 @@ function ProfileMyCashbackSetupEntry() {
     return null;
   }
   const statusLabel =
-    linkedAccounts.length > 0
-      ? tc("Connected")
-      : tc("Not linked yet");
+    linkedAccounts.length > 0 ? tc("Connected") : tc("Not linked yet");
   const statusDetail =
     linkedAccounts.length > 0
-      ? linkedAccounts.map((account) => `MyCashBack ${account.masked}`).join(", ")
+      ? linkedAccounts
+          .map((account) => `MyCashBack ${account.masked}`)
+          .join(", ")
       : tc("Recover your MyCashBack balance from any sign-in method.");
 
   return (
@@ -235,7 +245,9 @@ function ProfileMyCashbackSetupEntry() {
         style={styles.linkSectionCard}
       >
         <View style={styles.myCashbackHeaderRow}>
-          <Text style={styles.myCashbackQuestion}>{tc("MyCashBack Setup")}</Text>
+          <Text style={styles.myCashbackQuestion}>
+            {tc("MyCashBack Setup")}
+          </Text>
           <Text style={styles.myCashbackLinkCta}>{statusLabel}</Text>
         </View>
         <Text style={styles.myCashbackDescription}>{statusDetail}</Text>
@@ -311,7 +323,10 @@ function ProfileSocialLinkSection() {
           return (
             <View
               key={provider.brand}
-              style={[styles.socialRow, isDesktop ? styles.socialRowDesktop : null]}
+              style={[
+                styles.socialRow,
+                isDesktop ? styles.socialRowDesktop : null,
+              ]}
             >
               <View style={styles.socialRowLeft}>
                 <ProfileSocialBrandIcon brand={provider.brand} />
@@ -345,7 +360,10 @@ function ProfileSocialLinkSection() {
                   accessibilityRole="button"
                   disabled={isBusy}
                   onPress={() => void handlePress(provider.provider)}
-                  style={[styles.socialLinkButton, isBusy ? styles.socialLinkButtonBusy : null]}
+                  style={[
+                    styles.socialLinkButton,
+                    isBusy ? styles.socialLinkButtonBusy : null,
+                  ]}
                 >
                   <Text style={styles.socialLinkButtonText}>
                     {isBusy ? tc("Linking…") : tc("Link")}
@@ -400,7 +418,9 @@ export function ProfileCashbackSummaryCard() {
           resolveProfileCashbackTotalTHB(netAmountTHB, linkedMyCashbackTHB),
         );
   const availableAmount =
-    accountDataSource === "backend" ? liveTotalAmount : webProfileInfoCashbackCard.amount;
+    accountDataSource === "backend"
+      ? liveTotalAmount
+      : webProfileInfoCashbackCard.amount;
   const breakdownRows = resolveProfileCashbackBreakdownRows(
     accountDataSource,
     webProfileInfoCashbackCard.rows,
@@ -426,7 +446,12 @@ export function ProfileCashbackSummaryCard() {
 
   return (
     <View style={styles.profileCashbackCard}>
-      <View style={[styles.profileCashbackTop, isCompact ? styles.profileCashbackTopCompact : null]}>
+      <View
+        style={[
+          styles.profileCashbackTop,
+          isCompact ? styles.profileCashbackTopCompact : null,
+        ]}
+      >
         <View
           style={styles.profileCashbackConditionsNotice}
           testID="mycashback-withdrawal-conditions"
@@ -451,19 +476,29 @@ export function ProfileCashbackSummaryCard() {
         >
           <View style={styles.profileCashbackHeaderMain}>
             <View style={styles.profileCashbackIconBubble}>
-              <WalletIcon color={colors.primaryDark} size={22} strokeWidth={typography.iconStrokeWidth} />
+              <WalletIcon
+                color={colors.primaryDark}
+                size={22}
+                strokeWidth={typography.iconStrokeWidth}
+              />
             </View>
             <View style={styles.profileCashbackTitleCopy}>
-              <Text style={styles.profileCashbackTitle}>{tc(webProfileInfoCashbackCard.title)}</Text>
+              <Text style={styles.profileCashbackTitle}>
+                {tc(webProfileInfoCashbackCard.title)}
+              </Text>
               {!isCompact ? (
-                <Text style={styles.profileCashbackHint}>{tc(webProfileInfoCashbackCard.hint)}</Text>
+                <Text style={styles.profileCashbackHint}>
+                  {tc(webProfileInfoCashbackCard.hint)}
+                </Text>
               ) : null}
             </View>
             {!isCompact ? withdrawButton : null}
           </View>
           {isCompact ? (
             <>
-              <Text style={styles.profileCashbackHint}>{tc(webProfileInfoCashbackCard.hint)}</Text>
+              <Text style={styles.profileCashbackHint}>
+                {tc(webProfileInfoCashbackCard.hint)}
+              </Text>
               {withdrawButton}
             </>
           ) : null}
@@ -494,25 +529,31 @@ export function ProfileCashbackSummaryCard() {
         </View>
       </View>
       {breakdownRows.length === 0 ? null : (
-      <View style={styles.profileCashbackBreakdown}>
-        <Text style={styles.profileCashbackBreakdownTitle}>
-          {tc(webProfileInfoCashbackCard.breakdownTitle)}
-        </Text>
-        {breakdownRows.map((row) => (
-          <View key={row.label} style={styles.profileCashbackBreakdownRow}>
-            <View style={styles.profileCashbackBreakdownCopy}>
-              <Text style={styles.profileCashbackBreakdownLabel}>{tc(row.label)}</Text>
-              <Text style={styles.profileCashbackBreakdownSubtitle}>{tc(row.subtitle)}</Text>
+        <View style={styles.profileCashbackBreakdown}>
+          <Text style={styles.profileCashbackBreakdownTitle}>
+            {tc(webProfileInfoCashbackCard.breakdownTitle)}
+          </Text>
+          {breakdownRows.map((row) => (
+            <View key={row.label} style={styles.profileCashbackBreakdownRow}>
+              <View style={styles.profileCashbackBreakdownCopy}>
+                <Text style={styles.profileCashbackBreakdownLabel}>
+                  {tc(row.label)}
+                </Text>
+                <Text style={styles.profileCashbackBreakdownSubtitle}>
+                  {tc(row.subtitle)}
+                </Text>
+              </View>
+              <View style={styles.profileCashbackBreakdownAmountWrap}>
+                <Text style={styles.profileCashbackBreakdownAmount}>
+                  {row.amount}
+                </Text>
+                <Text style={styles.profileCashbackBreakdownCurrency}>
+                  {webProfileInfoCashbackCard.currency}
+                </Text>
+              </View>
             </View>
-            <View style={styles.profileCashbackBreakdownAmountWrap}>
-              <Text style={styles.profileCashbackBreakdownAmount}>{row.amount}</Text>
-              <Text style={styles.profileCashbackBreakdownCurrency}>
-                {webProfileInfoCashbackCard.currency}
-              </Text>
-            </View>
-          </View>
-        ))}
-      </View>
+          ))}
+        </View>
       )}
     </View>
   );
@@ -579,7 +620,10 @@ function ProfilePersonalInformationPanel({
         <Text style={styles.infoTitle}>{tc("Personal Information")}</Text>
         <Pressable
           onPress={onEditOrSave}
-          style={[styles.editBtn, isEditing ? styles.saveBtnActive : styles.editBtnActive]}
+          style={[
+            styles.editBtn,
+            isEditing ? styles.saveBtnActive : styles.editBtnActive,
+          ]}
         >
           <Text
             style={[
@@ -619,162 +663,263 @@ function ProfilePersonalInformationPanel({
       ) : null}
 
       <View style={styles.formCard}>
-        {/* Name — placeholder-only input, no label, no icon */}
-        <View style={[styles.inputBox, focusedField === "name" ? styles.inputBoxFocused : null]}>
-          <TextInput
-            editable={isEditing}
-            onBlur={() => setFocusedField(null)}
-            onChangeText={setUsername}
-            onFocus={() => setFocusedField("name")}
-            placeholder={tc("Name")}
-            placeholderTextColor={colors.muted}
-            style={styles.textInput}
-            value={username}
-          />
-        </View>
-
-        {/* National ID / Passport ID radio row */}
-        <View style={styles.idTypeRow}>
-          <Pressable
-            disabled={!isEditing}
-            onPress={() => setIdType("national")}
-            style={styles.idTypeBtn}
-          >
-            <View style={[styles.radioOuter, idType === "national" && styles.radioOuterActive]}>
-              {idType === "national" ? <View style={styles.radioInner} /> : null}
+        {/* #1339 — default is VIEW mode: plain read-only rows. Input-box styling
+            before tapping Edit made the section look editable and confused
+            members, even though `editable={isEditing}` already blocked typing.
+            The edit branch below keeps the original controls and validation. */}
+        {isEditing ? (
+          <>
+            {/* Name — placeholder-only input, no label, no icon */}
+            <View
+              style={[
+                styles.inputBox,
+                focusedField === "name" ? styles.inputBoxFocused : null,
+              ]}
+            >
+              <TextInput
+                editable={isEditing}
+                onBlur={() => setFocusedField(null)}
+                onChangeText={setUsername}
+                onFocus={() => setFocusedField("name")}
+                placeholder={tc("Name")}
+                placeholderTextColor={colors.muted}
+                style={styles.textInput}
+                value={username}
+              />
             </View>
-            <Text style={styles.idTypeBtnText}>{tc("National ID")}</Text>
-          </Pressable>
-          <Pressable
-            disabled={!isEditing}
-            onPress={() => setIdType("passport")}
-            style={styles.idTypeBtn}
-          >
-            <View style={[styles.radioOuter, idType === "passport" && styles.radioOuterActive]}>
-              {idType === "passport" ? <View style={styles.radioInner} /> : null}
-            </View>
-            <Text style={styles.idTypeBtnText}>{tc("Passport ID")}</Text>
-          </Pressable>
-        </View>
 
-        {/* Citizen or Passport ID — placeholder-only input */}
-        <View style={[styles.inputBox, focusedField === "id" ? styles.inputBoxFocused : null]}>
-          <TextInput
-            editable={isEditing}
-            onBlur={() => setFocusedField(null)}
-            onChangeText={setIdNumber}
-            onFocus={() => setFocusedField("id")}
-            placeholder={tc("Citizen or Passport ID")}
-            placeholderTextColor={colors.muted}
-            style={styles.textInput}
-            value={idNumber}
-          />
-        </View>
-
-        {/* Legal Address — placeholder-only input */}
-        <View style={[styles.inputBox, focusedField === "address" ? styles.inputBoxFocused : null]}>
-          <TextInput
-            editable={isEditing}
-            onBlur={() => setFocusedField(null)}
-            onChangeText={setAddress}
-            onFocus={() => setFocusedField("address")}
-            placeholder={tc("Legal Address")}
-            placeholderTextColor={colors.muted}
-            style={styles.textInput}
-            value={address}
-          />
-        </View>
-
-        {/* Country & region grouped box */}
-        <View style={styles.regionSection}>
-          <Text style={styles.regionHeading}>{tc("Country & region")}</Text>
-          <View style={styles.regionBox}>
-            <View style={styles.regionGrid}>
-              <View style={[styles.regionCell, cellStyle]}>
-                <Text style={styles.regionLabel}>{tc("Country")}</Text>
-                <ProfileDropdownDisplay placeholder={tc("Country")} value={country} />
-              </View>
-              <View style={[styles.regionCell, cellStyle]}>
-                <Text style={styles.regionLabel}>{tc("State")}</Text>
-                <ProfileDropdownDisplay placeholder={tc("State")} value={state} />
-              </View>
-              <View style={[styles.regionCell, cellStyle]}>
-                <Text style={styles.regionLabel}>{tc("City")}</Text>
-                <ProfileDropdownDisplay placeholder={tc("City")} value={city} />
-              </View>
-              <View style={[styles.regionCell, cellStyle]}>
-                <Text style={styles.regionLabel}>{tc("Zip Code")}</Text>
+            {/* National ID / Passport ID radio row */}
+            <View style={styles.idTypeRow}>
+              <Pressable
+                disabled={!isEditing}
+                onPress={() => setIdType("national")}
+                style={styles.idTypeBtn}
+              >
                 <View
-                  style={[styles.inputBox, focusedField === "zip" ? styles.inputBoxFocused : null]}
+                  style={[
+                    styles.radioOuter,
+                    idType === "national" && styles.radioOuterActive,
+                  ]}
                 >
+                  {idType === "national" ? (
+                    <View style={styles.radioInner} />
+                  ) : null}
+                </View>
+                <Text style={styles.idTypeBtnText}>{tc("National ID")}</Text>
+              </Pressable>
+              <Pressable
+                disabled={!isEditing}
+                onPress={() => setIdType("passport")}
+                style={styles.idTypeBtn}
+              >
+                <View
+                  style={[
+                    styles.radioOuter,
+                    idType === "passport" && styles.radioOuterActive,
+                  ]}
+                >
+                  {idType === "passport" ? (
+                    <View style={styles.radioInner} />
+                  ) : null}
+                </View>
+                <Text style={styles.idTypeBtnText}>{tc("Passport ID")}</Text>
+              </Pressable>
+            </View>
+
+            {/* Citizen or Passport ID — placeholder-only input */}
+            <View
+              style={[
+                styles.inputBox,
+                focusedField === "id" ? styles.inputBoxFocused : null,
+              ]}
+            >
+              <TextInput
+                editable={isEditing}
+                onBlur={() => setFocusedField(null)}
+                onChangeText={setIdNumber}
+                onFocus={() => setFocusedField("id")}
+                placeholder={tc("Citizen or Passport ID")}
+                placeholderTextColor={colors.muted}
+                style={styles.textInput}
+                value={idNumber}
+              />
+            </View>
+
+            {/* Legal Address — placeholder-only input */}
+            <View
+              style={[
+                styles.inputBox,
+                focusedField === "address" ? styles.inputBoxFocused : null,
+              ]}
+            >
+              <TextInput
+                editable={isEditing}
+                onBlur={() => setFocusedField(null)}
+                onChangeText={setAddress}
+                onFocus={() => setFocusedField("address")}
+                placeholder={tc("Legal Address")}
+                placeholderTextColor={colors.muted}
+                style={styles.textInput}
+                value={address}
+              />
+            </View>
+
+            {/* Country & region grouped box */}
+            <View style={styles.regionSection}>
+              <Text style={styles.regionHeading}>{tc("Country & region")}</Text>
+              <View style={styles.regionBox}>
+                <View style={styles.regionGrid}>
+                  <View style={[styles.regionCell, cellStyle]}>
+                    <Text style={styles.regionLabel}>{tc("Country")}</Text>
+                    <ProfileDropdownDisplay
+                      placeholder={tc("Country")}
+                      value={country}
+                    />
+                  </View>
+                  <View style={[styles.regionCell, cellStyle]}>
+                    <Text style={styles.regionLabel}>{tc("State")}</Text>
+                    <ProfileDropdownDisplay
+                      placeholder={tc("State")}
+                      value={state}
+                    />
+                  </View>
+                  <View style={[styles.regionCell, cellStyle]}>
+                    <Text style={styles.regionLabel}>{tc("City")}</Text>
+                    <ProfileDropdownDisplay
+                      placeholder={tc("City")}
+                      value={city}
+                    />
+                  </View>
+                  <View style={[styles.regionCell, cellStyle]}>
+                    <Text style={styles.regionLabel}>{tc("Zip Code")}</Text>
+                    <View
+                      style={[
+                        styles.inputBox,
+                        focusedField === "zip" ? styles.inputBoxFocused : null,
+                      ]}
+                    >
+                      <TextInput
+                        editable={isEditing}
+                        onBlur={() => setFocusedField(null)}
+                        onChangeText={setZip}
+                        onFocus={() => setFocusedField("zip")}
+                        placeholder={tc("Zip Code")}
+                        placeholderTextColor={colors.muted}
+                        style={styles.textInput}
+                        value={zip}
+                      />
+                    </View>
+                  </View>
+                </View>
+              </View>
+            </View>
+
+            {/* Link Email / Link Phone Number */}
+            <View style={styles.linkGrid}>
+              <View style={[styles.linkCell, cellStyle]}>
+                <Link asChild href="/profile/info">
+                  <Text style={styles.linkText}>{tc("Link Email")}</Text>
+                </Link>
+                <View style={styles.inputBox}>
                   <TextInput
-                    editable={isEditing}
-                    onBlur={() => setFocusedField(null)}
-                    onChangeText={setZip}
-                    onFocus={() => setFocusedField("zip")}
-                    placeholder={tc("Zip Code")}
+                    editable={false}
+                    placeholder={tc("Email")}
                     placeholderTextColor={colors.muted}
                     style={styles.textInput}
-                    value={zip}
+                    value={email}
+                  />
+                </View>
+              </View>
+              <View style={[styles.linkCell, cellStyle]}>
+                <Link asChild href="/profile/verify-phone">
+                  <Text style={styles.linkText}>{tc("Link Phone Number")}</Text>
+                </Link>
+                <View style={styles.inputBox}>
+                  <TextInput
+                    editable={false}
+                    placeholder={tc("Phone Number")}
+                    placeholderTextColor={colors.muted}
+                    style={styles.textInput}
+                    value={phone}
                   />
                 </View>
               </View>
             </View>
-          </View>
-        </View>
 
-        {/* Link Email / Link Phone Number */}
-        <View style={styles.linkGrid}>
-          <View style={[styles.linkCell, cellStyle]}>
-            <Link asChild href="/profile/info">
-              <Text style={styles.linkText}>{tc("Link Email")}</Text>
-            </Link>
-            <View style={styles.inputBox}>
-              <TextInput
-                editable={false}
-                placeholder={tc("Email")}
-                placeholderTextColor={colors.muted}
-                style={styles.textInput}
-                value={email}
-              />
+            {/* Gender / Birthdate */}
+            <View style={styles.linkGrid}>
+              <View style={cellStyle}>
+                <ProfileDropdownDisplay
+                  placeholder={tc("Gender (Optional)")}
+                  value={gender}
+                />
+              </View>
+              <View style={cellStyle}>
+                <View
+                  style={[
+                    styles.inputBox,
+                    focusedField === "birthdate"
+                      ? styles.inputBoxFocused
+                      : null,
+                  ]}
+                >
+                  <BirthDateField
+                    accessibilityLabel={tc("Birthdate")}
+                    editable={isEditing}
+                    onBlur={() => setFocusedField(null)}
+                    onChange={setBirthdate}
+                    onFocus={() => setFocusedField("birthdate")}
+                    value={birthdate}
+                  />
+                </View>
+              </View>
             </View>
-          </View>
-          <View style={[styles.linkCell, cellStyle]}>
-            <Link asChild href="/profile/verify-phone">
-              <Text style={styles.linkText}>{tc("Link Phone Number")}</Text>
-            </Link>
-            <View style={styles.inputBox}>
-              <TextInput
-                editable={false}
-                placeholder={tc("Phone Number")}
-                placeholderTextColor={colors.muted}
-                style={styles.textInput}
-                value={phone}
-              />
-            </View>
-          </View>
-        </View>
+          </>
+        ) : (
+          <View style={styles.readOnlyList} testID="personal-information-view">
+            <ProfileReadOnlyRow label={tc("Name")} value={username} />
+            <ProfileReadOnlyRow
+              label={tc("ID type")}
+              value={
+                idType === "passport" ? tc("Passport ID") : tc("National ID")
+              }
+            />
+            <ProfileReadOnlyRow
+              label={tc("Citizen or Passport ID")}
+              value={idNumber}
+            />
+            <ProfileReadOnlyRow label={tc("Legal Address")} value={address} />
+            <ProfileReadOnlyRow label={tc("Country")} value={country} />
+            <ProfileReadOnlyRow label={tc("State")} value={state} />
+            <ProfileReadOnlyRow label={tc("City")} value={city} />
+            <ProfileReadOnlyRow label={tc("Zip Code")} value={zip} />
 
-        {/* Gender / Birthdate */}
-        <View style={styles.linkGrid}>
-          <View style={cellStyle}>
-            <ProfileDropdownDisplay placeholder={tc("Gender (Optional)")} value={gender} />
-          </View>
-          <View style={cellStyle}>
-            <View
-              style={[styles.inputBox, focusedField === "birthdate" ? styles.inputBoxFocused : null]}
-            >
-              <BirthDateField
-                accessibilityLabel={tc("Birthdate")}
-                editable={isEditing}
-                onBlur={() => setFocusedField(null)}
-                onChange={setBirthdate}
-                onFocus={() => setFocusedField("birthdate")}
-                value={birthdate}
-              />
+            {/* Linking stays reachable in view mode — it is navigation, not editing. */}
+            <View style={styles.readOnlyRow}>
+              <Link asChild href="/profile/info">
+                <Text style={styles.linkText}>{tc("Link Email")}</Text>
+              </Link>
+              <Text
+                style={email ? styles.readOnlyValue : styles.readOnlyValueEmpty}
+              >
+                {email || tc("Not provided")}
+              </Text>
             </View>
+            <View style={styles.readOnlyRow}>
+              <Link asChild href="/profile/verify-phone">
+                <Text style={styles.linkText}>{tc("Link Phone Number")}</Text>
+              </Link>
+              <Text
+                style={phone ? styles.readOnlyValue : styles.readOnlyValueEmpty}
+              >
+                {phone || tc("Not provided")}
+              </Text>
+            </View>
+
+            <ProfileReadOnlyRow label={tc("Gender")} value={gender} />
+            <ProfileReadOnlyRow label={tc("Birthdate")} value={birthdate} />
           </View>
-        </View>
+        )}
 
         <Text style={styles.privacyDisclaimer}>
           {tc(
@@ -786,7 +931,39 @@ function ProfilePersonalInformationPanel({
   );
 }
 
-function ProfileDropdownDisplay({ placeholder, value }: { placeholder: string; value: string }) {
+/**
+ * #1339 — read-only presentation for Personal Information before Edit.
+ *
+ * Deliberately borderless and label-above-value: the reported confusion was
+ * that input-box chrome READS as editable, so disabling the control was not
+ * enough. Anything that looks like a form field belongs in the edit branch.
+ */
+function ProfileReadOnlyRow({
+  label,
+  value,
+}: {
+  label: string;
+  value: string;
+}) {
+  const styles = useThemedStyles(createProfileInfoPanelStyles);
+  const tc = useCopy();
+  return (
+    <View style={styles.readOnlyRow}>
+      <Text style={styles.readOnlyLabel}>{label}</Text>
+      <Text style={value ? styles.readOnlyValue : styles.readOnlyValueEmpty}>
+        {value || tc("Not provided")}
+      </Text>
+    </View>
+  );
+}
+
+function ProfileDropdownDisplay({
+  placeholder,
+  value,
+}: {
+  placeholder: string;
+  value: string;
+}) {
   const styles = useThemedStyles(createProfileInfoPanelStyles);
   const { colors } = useTheme();
   return (
@@ -801,629 +978,657 @@ function ProfileDropdownDisplay({ placeholder, value }: { placeholder: string; v
 
 function createProfileInfoPanelStyles(colors: ThemeColors) {
   return StyleSheet.create({
-  profileCashbackCard: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: 24,
-    borderWidth: 1,
-    overflow: "hidden",
-  },
-  profileCashbackConditionsNotice: {
-    backgroundColor: pickThemed(colors, "#FFF8E1", colors.primarySoft),
-    borderColor: pickThemed(colors, "#F4C95D", colors.primary),
-    borderRadius: 16,
-    borderWidth: 1,
-    gap: 6,
-    padding: spacing.md,
-  },
-  profileCashbackConditionsHeader: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.sm,
-  },
-  profileCashbackConditionsTitle: {
-    color: colors.accent,
-    flex: 1,
-    fontFamily: typography.family,
-    fontSize: 15,
-    fontWeight: "700",
-    lineHeight: 21,
-    minWidth: 0,
-  },
-  profileCashbackConditionsLine: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 13,
-    lineHeight: 19,
-    paddingLeft: 28,
-  },
-  profileCashbackTop: {
-    backgroundColor: pickThemed(colors, "#F3FCF9", colors.primarySoft),
-    borderBottomColor: pickThemed(colors, "#E8F5EF", colors.border),
-    borderBottomWidth: 1,
-    gap: spacing.lg,
-    padding: spacing.lg,
-  },
-  profileCashbackTopCompact: {
-    gap: spacing.md,
-    padding: spacing.md,
-  },
-  profileCashbackHeader: {
-    gap: spacing.md,
-  },
-  profileCashbackHeaderCompact: {
-    gap: spacing.sm,
-  },
-  profileCashbackHeaderMain: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.md,
-  },
-  profileCashbackIconBubble: {
-    alignItems: "center",
-    backgroundColor: pickThemed(colors, "rgba(255,255,255,0.82)", colors.card),
-    borderColor: pickThemed(colors, "#D1FAE5", colors.border),
-    borderRadius: 16,
-    borderWidth: 1,
-    boxShadow: "0 2px 8px rgba(16,53,34,0.08)",
-    height: 42,
-    justifyContent: "center",
-    width: 42,
-  },
-  profileCashbackTitleCopy: {
-    flex: 1,
-    gap: 6,
-    minWidth: 0,
-  },
-  profileCashbackTitle: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: 18,
-    fontWeight: "600",
-  },
-  profileCashbackHint: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  profileCashbackWithdrawButton: {
-    alignItems: "center",
-    backgroundColor: colors.primary,
-    borderRadius: radii.chip,
-    flexShrink: 0,
-    justifyContent: "center",
-    minHeight: 44,
-    paddingHorizontal: 22,
-  },
-  profileCashbackWithdrawButtonCompact: {
-    alignSelf: "stretch",
-    width: "100%",
-  },
-  profileCashbackWithdrawText: {
-    color: colors.white,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "500",
-  },
-  profileCashbackAvailableBox: {
-    backgroundColor: pickThemed(colors, "rgba(255,255,255,0.9)", colors.card),
-    borderColor: pickThemed(colors, "rgba(209,250,229,0.8)", colors.border),
-    borderRadius: 16,
-    borderWidth: 1,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-  },
-  profileCashbackAvailableBoxCompact: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
-  },
-  profileCashbackAvailableLabel: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  profileCashbackAvailableAmountRow: {
-    alignItems: "baseline",
-    flexDirection: "row",
-    gap: spacing.sm,
-    marginTop: 4,
-  },
-  profileCashbackAvailableAmount: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: 34,
-    fontWeight: "600",
-    letterSpacing: 0,
-  },
-  profileCashbackAvailableAmountCompact: {
-    fontSize: 28,
-    lineHeight: 32,
-  },
-  profileCashbackCurrencyPill: {
-    backgroundColor: pickThemed(colors, "#E7F8EE", colors.primarySoft),
-    borderRadius: radii.chip,
-    color: pickThemed(colors, "#0F5132", colors.accent),
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "600",
-    overflow: "hidden",
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-  },
-  profileCashbackBreakdown: {
-    gap: spacing.sm,
-    padding: spacing.lg,
-  },
-  profileCashbackBreakdownTitle: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  profileCashbackBreakdownRow: {
-    alignItems: "center",
-    backgroundColor: colors.fieldMuted,
-    borderColor: colors.border,
-    borderRadius: 16,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: spacing.md,
-    justifyContent: "space-between",
-    paddingHorizontal: spacing.md,
-    paddingVertical: 14,
-  },
-  profileCashbackBreakdownCopy: {
-    flex: 1,
-    gap: 4,
-    minWidth: 0,
-  },
-  profileCashbackBreakdownLabel: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "500",
-  },
-  profileCashbackBreakdownSubtitle: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 12,
-  },
-  profileCashbackBreakdownAmountWrap: {
-    alignItems: "flex-end",
-  },
-  profileCashbackBreakdownAmount: {
-    color: colors.accent,
-    fontFamily: typography.family,
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  profileCashbackBreakdownCurrency: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 12,
-  },
-  personalInfoPanel: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: 24,
-    borderWidth: 1,
-    gap: spacing.lg,
-    padding: spacing.lg,
-  },
-  // --- MyCashBack link + social link sections (web ProfileDesktopPersonalPanel parity) ---
-  linkSectionCard: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: 24,
-    borderWidth: 1,
-    gap: spacing.md,
-    padding: spacing.lg,
-  },
-  myCashbackHeaderRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
-    justifyContent: "space-between",
-  },
-  myCashbackQuestion: {
-    color: colors.ink,
-    flex: 1,
-    fontFamily: typography.family,
-    fontSize: 16,
-    fontWeight: "500",
-    minWidth: 220,
-  },
-  myCashbackLinkCta: {
-    color: colors.link,
-    fontFamily: typography.family,
-    fontSize: 16,
-    fontWeight: "500",
-    textDecorationLine: "underline",
-  },
-  myCashbackDescription: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 14,
-    lineHeight: 21,
-  },
-  linkedAccountRow: {
-    borderColor: colors.border,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    flexDirection: "column",
-    gap: spacing.sm,
-    minHeight: 56,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  linkedAccountInfo: {
-    alignItems: "center",
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    minWidth: 0,
-  },
-  linkedAccountName: {
-    color: colors.ink,
-    flexShrink: 0,
-    fontFamily: typography.family,
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  linkedAccountMasked: {
-    color: colors.muted,
-    flexShrink: 1,
-    fontFamily: typography.family,
-    fontSize: 16,
-    fontVariant: ["tabular-nums"],
-    fontWeight: "500",
-    minWidth: 0,
-  },
-  linkedAccountActions: {
-    // #1225 — no alignSelf: "flex-end". It bottom-aligned this group inside the
-    // 48px row while the unlinked rows' Link pill centred, so linked providers
-    // visibly sat lower than their neighbours. The row's alignItems governs.
-    alignItems: "center",
-    flexDirection: "row",
-    flexShrink: 0,
-    gap: 8,
-  },
-  // #1225 — status, not a CTA. This used to be the same solid `colors.primary`
-  // pill as the Link button, so a state and an action were indistinguishable
-  // apart from the word inside them.
-  linkedPill: {
-    backgroundColor: colors.primarySoft,
-    borderRadius: radii.chip,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  linkedPillText: {
-    // Neutral ink, not primaryDark: on the light `primarySoft` (#D8F8EF) tint
-    // #00AA80 lands at 2.63:1, under the 4.5:1 AA floor for 13px text. The tint
-    // itself carries the "linked" semantic; ink passes in both themes (9.9:1
-    // light, 9.7:1 dark).
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  // #1225 — a real secondary control. Was `colors.link` + underline, i.e. a
-  // stray blue hyperlink beside a green pill, sharing its colour with the
-  // unrelated `Connected` link on the MyCashBack card above.
-  unlinkButton: {
-    alignItems: "center",
-    borderColor: colors.border,
-    borderRadius: radii.chip,
-    borderWidth: 1,
-    justifyContent: "center",
-    minHeight: 32,
-    // Web: suppress the orange UA focus outline; the border carries the affordance.
-    outlineColor: "transparent",
-    outlineWidth: 0,
-    paddingHorizontal: 12,
-  },
-  unlinkText: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  socialHeading: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 20,
-    fontWeight: "500",
-  },
-  socialGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  socialRow: {
-    alignItems: "center",
-    backgroundColor: colors.field,
-    borderColor: colors.border,
-    borderRadius: radii.chip,
-    borderWidth: 1,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    minHeight: 48,
-    paddingLeft: 12,
-    paddingRight: 8,
-    width: "100%",
-  },
-  // #1225 — was a hardcoded `width: "48%"` inside a `gap: 8` container, which
-  // left a ragged ~4% + 8px gutter matching no spacing token and stopped the
-  // pair filling the card. Basis 50% minus half the gap, then grow to fill.
-  socialRowDesktop: {
-    flexBasis: "48%",
-    flexGrow: 1,
-    // Overrides socialRow's `width: "100%"`, which would otherwise force one row
-    // per line. No calc() here — Yoga on native does not parse it.
-    width: "auto",
-  },
-  socialRowLeft: {
-    alignItems: "center",
-    flex: 1,
-    flexDirection: "row",
-    gap: 12,
-    minWidth: 0,
-  },
-  socialRowLabel: {
-    color: colors.ink,
-    flex: 1,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "500",
-  },
-  socialLinkButton: {
-    alignItems: "center",
-    backgroundColor: colors.primary,
-    borderRadius: radii.chip,
-    justifyContent: "center",
-    minHeight: 32,
-    // Web: suppress the orange UA focus outline; the green pill conveys the action.
-    outlineColor: "transparent",
-    outlineWidth: 0,
-    paddingHorizontal: 18,
-  },
-  // Mid-flight: the pill stays in place (no layout shift) and reads as inactive
-  // while the provider popup / API call is outstanding.
-  socialLinkButtonBusy: {
-    opacity: 0.6,
-  },
-  socialLinkButtonText: {
-    color: colors.white,
-    fontFamily: typography.family,
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  headerRow: {
-    alignItems: "center",
-    flexDirection: "row",
-    justifyContent: "space-between",
-    minHeight: 42,
-  },
-  infoTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 24,
-    fontWeight: "500",
-  },
-  editBtn: {
-    alignItems: "center",
-    borderRadius: radii.chip,
-    flexDirection: "row",
-    gap: 6,
-    height: 32,
-    justifyContent: "center",
-    paddingHorizontal: 16,
-  },
-  editBtnActive: {
-    backgroundColor: "transparent",
-    borderColor: colors.primary,
-    borderWidth: 1,
-  },
-  saveBtnActive: {
-    backgroundColor: colors.primaryDark,
-  },
-  editBtnText: {
-    fontFamily: typography.family,
-    fontSize: 12,
-  },
-  editBtnTextActive: {
-    color: colors.primary,
-    fontWeight: "500",
-  },
-  saveBtnTextActive: {
-    color: colors.white,
-    fontWeight: "600",
-  },
-  formCard: {
-    gap: spacing.lg,
-  },
-  inputBox: {
-    alignItems: "center",
-    backgroundColor: colors.field,
-    borderColor: colors.border,
-    borderRadius: 16,
-    borderWidth: 1,
-    flexDirection: "row",
-    minHeight: 56,
-    // Clip to the radius so the rounded corners don't rasterize "horns" under the focus layer.
-    overflow: "hidden",
-    paddingHorizontal: 16,
-  },
-  inputBoxFocused: {
-    // Focus highlights the rounded wrapper (web parity) — the green border follows the box,
-    // instead of a phantom border on the square inner <TextInput>.
-    borderColor: colors.primary,
-  },
-  textInput: {
-    color: colors.ink,
-    flex: 1,
-    fontFamily: typography.family,
-    fontSize: 16,
-    minHeight: 52,
-    outlineColor: "transparent",
-    outlineWidth: 0,
-  },
-  idTypeRow: {
-    flexDirection: "row",
-    gap: 40,
-  },
-  idTypeBtn: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: 8,
-    minHeight: 28,
-  },
-  radioOuter: {
-    alignItems: "center",
-    borderColor: colors.border,
-    borderRadius: radii.chip,
-    borderWidth: 1,
-    height: 20,
-    justifyContent: "center",
-    width: 20,
-  },
-  radioOuterActive: {
-    borderColor: colors.primaryDark,
-  },
-  radioInner: {
-    backgroundColor: colors.primaryDark,
-    borderRadius: radii.chip,
-    height: 12,
-    width: 12,
-  },
-  idTypeBtnText: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 16,
-  },
-  regionSection: {
-    gap: 12,
-  },
-  regionHeading: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  regionBox: {
-    backgroundColor: colors.fieldMuted,
-    borderColor: colors.border,
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 16,
-  },
-  regionGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    columnGap: spacing.lg,
-    rowGap: spacing.lg,
-  },
-  regionCell: {
-    gap: 6,
-    minWidth: 0,
-  },
-  gridCellFull: {
-    width: "100%",
-  },
-  gridCellHalf: {
-    flexBasis: 0,
-    flexGrow: 1,
-    minWidth: 0,
-  },
-  regionLabel: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "500",
-  },
-  dropdownBox: {
-    alignItems: "center",
-    backgroundColor: colors.field,
-    borderColor: colors.border,
-    borderRadius: 16,
-    borderWidth: 1,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    minHeight: 56,
-    // Clip to the radius (same fix as inputBox) so rounded corners render cleanly.
-    overflow: "hidden",
-    paddingHorizontal: 16,
-  },
-  dropdownValue: {
-    color: colors.ink,
-    flex: 1,
-    fontFamily: typography.family,
-    fontSize: 16,
-  },
-  dropdownPlaceholder: {
-    color: colors.muted,
-    flex: 1,
-    fontFamily: typography.family,
-    fontSize: 16,
-  },
-  linkGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    columnGap: spacing.md,
-    rowGap: spacing.md,
-  },
-  linkCell: {
-    gap: 4,
-  },
-  linkText: {
-    color: colors.link,
-    fontFamily: typography.family,
-    fontSize: 14,
-    textAlign: "right",
-  },
-  privacyDisclaimer: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  errorBanner: {
-    backgroundColor: "rgba(205,13,13,0.06)",
-    borderColor: "rgba(205,13,13,0.2)",
-    borderRadius: radii.md,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 12,
-    padding: spacing.md,
-  },
-  errorContent: {
-    flex: 1,
-    gap: 4,
-  },
-  errorText: {
-    color: colors.danger,
-    fontFamily: typography.family,
-    fontSize: 13,
-    fontWeight: "500",
-  },
-  successBanner: {
-    alignItems: "center",
-    backgroundColor: "rgba(0,170,128,0.06)",
-    borderColor: "rgba(0,170,128,0.2)",
-    borderRadius: radii.md,
-    borderWidth: 1,
-    flexDirection: "row",
-    gap: 12,
-    padding: spacing.md,
-  },
-  successText: {
-    color: colors.primaryDark,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "600",
-  },
-});
+    profileCashbackCard: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: 24,
+      borderWidth: 1,
+      overflow: "hidden",
+    },
+    profileCashbackConditionsNotice: {
+      backgroundColor: pickThemed(colors, "#FFF8E1", colors.primarySoft),
+      borderColor: pickThemed(colors, "#F4C95D", colors.primary),
+      borderRadius: 16,
+      borderWidth: 1,
+      gap: 6,
+      padding: spacing.md,
+    },
+    profileCashbackConditionsHeader: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    profileCashbackConditionsTitle: {
+      color: colors.accent,
+      flex: 1,
+      fontFamily: typography.family,
+      fontSize: 15,
+      fontWeight: "700",
+      lineHeight: 21,
+      minWidth: 0,
+    },
+    profileCashbackConditionsLine: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 13,
+      lineHeight: 19,
+      paddingLeft: 28,
+    },
+    profileCashbackTop: {
+      backgroundColor: pickThemed(colors, "#F3FCF9", colors.primarySoft),
+      borderBottomColor: pickThemed(colors, "#E8F5EF", colors.border),
+      borderBottomWidth: 1,
+      gap: spacing.lg,
+      padding: spacing.lg,
+    },
+    profileCashbackTopCompact: {
+      gap: spacing.md,
+      padding: spacing.md,
+    },
+    profileCashbackHeader: {
+      gap: spacing.md,
+    },
+    profileCashbackHeaderCompact: {
+      gap: spacing.sm,
+    },
+    profileCashbackHeaderMain: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.md,
+    },
+    profileCashbackIconBubble: {
+      alignItems: "center",
+      backgroundColor: pickThemed(
+        colors,
+        "rgba(255,255,255,0.82)",
+        colors.card,
+      ),
+      borderColor: pickThemed(colors, "#D1FAE5", colors.border),
+      borderRadius: 16,
+      borderWidth: 1,
+      boxShadow: "0 2px 8px rgba(16,53,34,0.08)",
+      height: 42,
+      justifyContent: "center",
+      width: 42,
+    },
+    profileCashbackTitleCopy: {
+      flex: 1,
+      gap: 6,
+      minWidth: 0,
+    },
+    profileCashbackTitle: {
+      color: colors.accent,
+      fontFamily: typography.family,
+      fontSize: 18,
+      fontWeight: "600",
+    },
+    profileCashbackHint: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    profileCashbackWithdrawButton: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: radii.chip,
+      flexShrink: 0,
+      justifyContent: "center",
+      minHeight: 44,
+      paddingHorizontal: 22,
+    },
+    profileCashbackWithdrawButtonCompact: {
+      alignSelf: "stretch",
+      width: "100%",
+    },
+    profileCashbackWithdrawText: {
+      color: colors.white,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "500",
+    },
+    profileCashbackAvailableBox: {
+      backgroundColor: pickThemed(colors, "rgba(255,255,255,0.9)", colors.card),
+      borderColor: pickThemed(colors, "rgba(209,250,229,0.8)", colors.border),
+      borderRadius: 16,
+      borderWidth: 1,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.md,
+    },
+    profileCashbackAvailableBoxCompact: {
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.sm,
+    },
+    profileCashbackAvailableLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 12,
+      fontWeight: "700",
+    },
+    profileCashbackAvailableAmountRow: {
+      alignItems: "baseline",
+      flexDirection: "row",
+      gap: spacing.sm,
+      marginTop: 4,
+    },
+    profileCashbackAvailableAmount: {
+      color: colors.accent,
+      fontFamily: typography.family,
+      fontSize: 34,
+      fontWeight: "600",
+      letterSpacing: 0,
+    },
+    profileCashbackAvailableAmountCompact: {
+      fontSize: 28,
+      lineHeight: 32,
+    },
+    profileCashbackCurrencyPill: {
+      backgroundColor: pickThemed(colors, "#E7F8EE", colors.primarySoft),
+      borderRadius: radii.chip,
+      color: pickThemed(colors, "#0F5132", colors.accent),
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "600",
+      overflow: "hidden",
+      paddingHorizontal: 10,
+      paddingVertical: 3,
+    },
+    profileCashbackBreakdown: {
+      gap: spacing.sm,
+      padding: spacing.lg,
+    },
+    profileCashbackBreakdownTitle: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 12,
+      fontWeight: "700",
+    },
+    profileCashbackBreakdownRow: {
+      alignItems: "center",
+      backgroundColor: colors.fieldMuted,
+      borderColor: colors.border,
+      borderRadius: 16,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: spacing.md,
+      justifyContent: "space-between",
+      paddingHorizontal: spacing.md,
+      paddingVertical: 14,
+    },
+    profileCashbackBreakdownCopy: {
+      flex: 1,
+      gap: 4,
+      minWidth: 0,
+    },
+    profileCashbackBreakdownLabel: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "500",
+    },
+    profileCashbackBreakdownSubtitle: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 12,
+    },
+    profileCashbackBreakdownAmountWrap: {
+      alignItems: "flex-end",
+    },
+    profileCashbackBreakdownAmount: {
+      color: colors.accent,
+      fontFamily: typography.family,
+      fontSize: 16,
+      fontWeight: "600",
+    },
+    profileCashbackBreakdownCurrency: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 12,
+    },
+    personalInfoPanel: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: 24,
+      borderWidth: 1,
+      gap: spacing.lg,
+      padding: spacing.lg,
+    },
+    // --- MyCashBack link + social link sections (web ProfileDesktopPersonalPanel parity) ---
+    linkSectionCard: {
+      backgroundColor: colors.card,
+      borderColor: colors.border,
+      borderRadius: 24,
+      borderWidth: 1,
+      gap: spacing.md,
+      padding: spacing.lg,
+    },
+    myCashbackHeaderRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 12,
+      justifyContent: "space-between",
+    },
+    myCashbackQuestion: {
+      color: colors.ink,
+      flex: 1,
+      fontFamily: typography.family,
+      fontSize: 16,
+      fontWeight: "500",
+      minWidth: 220,
+    },
+    myCashbackLinkCta: {
+      color: colors.link,
+      fontFamily: typography.family,
+      fontSize: 16,
+      fontWeight: "500",
+      textDecorationLine: "underline",
+    },
+    myCashbackDescription: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 14,
+      lineHeight: 21,
+    },
+    linkedAccountRow: {
+      borderColor: colors.border,
+      borderRadius: radii.md,
+      borderWidth: 1,
+      flexDirection: "column",
+      gap: spacing.sm,
+      minHeight: 56,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+    },
+    linkedAccountInfo: {
+      alignItems: "center",
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+      minWidth: 0,
+    },
+    linkedAccountName: {
+      color: colors.ink,
+      flexShrink: 0,
+      fontFamily: typography.family,
+      fontSize: 16,
+      fontWeight: "600",
+    },
+    linkedAccountMasked: {
+      color: colors.muted,
+      flexShrink: 1,
+      fontFamily: typography.family,
+      fontSize: 16,
+      fontVariant: ["tabular-nums"],
+      fontWeight: "500",
+      minWidth: 0,
+    },
+    linkedAccountActions: {
+      // #1225 — no alignSelf: "flex-end". It bottom-aligned this group inside the
+      // 48px row while the unlinked rows' Link pill centred, so linked providers
+      // visibly sat lower than their neighbours. The row's alignItems governs.
+      alignItems: "center",
+      flexDirection: "row",
+      flexShrink: 0,
+      gap: 8,
+    },
+    // #1225 — status, not a CTA. This used to be the same solid `colors.primary`
+    // pill as the Link button, so a state and an action were indistinguishable
+    // apart from the word inside them.
+    linkedPill: {
+      backgroundColor: colors.primarySoft,
+      borderRadius: radii.chip,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+    },
+    linkedPillText: {
+      // Neutral ink, not primaryDark: on the light `primarySoft` (#D8F8EF) tint
+      // #00AA80 lands at 2.63:1, under the 4.5:1 AA floor for 13px text. The tint
+      // itself carries the "linked" semantic; ink passes in both themes (9.9:1
+      // light, 9.7:1 dark).
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 13,
+      fontWeight: "600",
+    },
+    // #1225 — a real secondary control. Was `colors.link` + underline, i.e. a
+    // stray blue hyperlink beside a green pill, sharing its colour with the
+    // unrelated `Connected` link on the MyCashBack card above.
+    unlinkButton: {
+      alignItems: "center",
+      borderColor: colors.border,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      justifyContent: "center",
+      minHeight: 32,
+      // Web: suppress the orange UA focus outline; the border carries the affordance.
+      outlineColor: "transparent",
+      outlineWidth: 0,
+      paddingHorizontal: 12,
+    },
+    unlinkText: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 12,
+      fontWeight: "600",
+    },
+    socialHeading: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 20,
+      fontWeight: "500",
+    },
+    socialGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 8,
+    },
+    socialRow: {
+      alignItems: "center",
+      backgroundColor: colors.field,
+      borderColor: colors.border,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      minHeight: 48,
+      paddingLeft: 12,
+      paddingRight: 8,
+      width: "100%",
+    },
+    // #1225 — was a hardcoded `width: "48%"` inside a `gap: 8` container, which
+    // left a ragged ~4% + 8px gutter matching no spacing token and stopped the
+    // pair filling the card. Basis 50% minus half the gap, then grow to fill.
+    socialRowDesktop: {
+      flexBasis: "48%",
+      flexGrow: 1,
+      // Overrides socialRow's `width: "100%"`, which would otherwise force one row
+      // per line. No calc() here — Yoga on native does not parse it.
+      width: "auto",
+    },
+    socialRowLeft: {
+      alignItems: "center",
+      flex: 1,
+      flexDirection: "row",
+      gap: 12,
+      minWidth: 0,
+    },
+    socialRowLabel: {
+      color: colors.ink,
+      flex: 1,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "500",
+    },
+    socialLinkButton: {
+      alignItems: "center",
+      backgroundColor: colors.primary,
+      borderRadius: radii.chip,
+      justifyContent: "center",
+      minHeight: 32,
+      // Web: suppress the orange UA focus outline; the green pill conveys the action.
+      outlineColor: "transparent",
+      outlineWidth: 0,
+      paddingHorizontal: 18,
+    },
+    // Mid-flight: the pill stays in place (no layout shift) and reads as inactive
+    // while the provider popup / API call is outstanding.
+    socialLinkButtonBusy: {
+      opacity: 0.6,
+    },
+    socialLinkButtonText: {
+      color: colors.white,
+      fontFamily: typography.family,
+      fontSize: 13,
+      fontWeight: "600",
+    },
+    headerRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+      minHeight: 42,
+    },
+    infoTitle: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 24,
+      fontWeight: "500",
+    },
+    editBtn: {
+      alignItems: "center",
+      borderRadius: radii.chip,
+      flexDirection: "row",
+      gap: 6,
+      height: 32,
+      justifyContent: "center",
+      paddingHorizontal: 16,
+    },
+    editBtnActive: {
+      backgroundColor: "transparent",
+      borderColor: colors.primary,
+      borderWidth: 1,
+    },
+    saveBtnActive: {
+      backgroundColor: colors.primaryDark,
+    },
+    editBtnText: {
+      fontFamily: typography.family,
+      fontSize: 12,
+    },
+    editBtnTextActive: {
+      color: colors.primary,
+      fontWeight: "500",
+    },
+    saveBtnTextActive: {
+      color: colors.white,
+      fontWeight: "600",
+    },
+    formCard: {
+      gap: spacing.lg,
+    },
+    inputBox: {
+      alignItems: "center",
+      backgroundColor: colors.field,
+      borderColor: colors.border,
+      borderRadius: 16,
+      borderWidth: 1,
+      flexDirection: "row",
+      minHeight: 56,
+      // Clip to the radius so the rounded corners don't rasterize "horns" under the focus layer.
+      overflow: "hidden",
+      paddingHorizontal: 16,
+    },
+    inputBoxFocused: {
+      // Focus highlights the rounded wrapper (web parity) — the green border follows the box,
+      // instead of a phantom border on the square inner <TextInput>.
+      borderColor: colors.primary,
+    },
+    textInput: {
+      color: colors.ink,
+      flex: 1,
+      fontFamily: typography.family,
+      fontSize: 16,
+      minHeight: 52,
+      outlineColor: "transparent",
+      outlineWidth: 0,
+    },
+    idTypeRow: {
+      flexDirection: "row",
+      gap: 40,
+    },
+    idTypeBtn: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: 8,
+      minHeight: 28,
+    },
+    radioOuter: {
+      alignItems: "center",
+      borderColor: colors.border,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      height: 20,
+      justifyContent: "center",
+      width: 20,
+    },
+    radioOuterActive: {
+      borderColor: colors.primaryDark,
+    },
+    radioInner: {
+      backgroundColor: colors.primaryDark,
+      borderRadius: radii.chip,
+      height: 12,
+      width: 12,
+    },
+    idTypeBtnText: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 16,
+    },
+    regionSection: {
+      gap: 12,
+    },
+    regionHeading: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 16,
+      fontWeight: "600",
+    },
+    regionBox: {
+      backgroundColor: colors.fieldMuted,
+      borderColor: colors.border,
+      borderRadius: 16,
+      borderWidth: 1,
+      padding: 16,
+    },
+    regionGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      columnGap: spacing.lg,
+      rowGap: spacing.lg,
+    },
+    regionCell: {
+      gap: 6,
+      minWidth: 0,
+    },
+    gridCellFull: {
+      width: "100%",
+    },
+    gridCellHalf: {
+      flexBasis: 0,
+      flexGrow: 1,
+      minWidth: 0,
+    },
+    regionLabel: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "500",
+    },
+    dropdownBox: {
+      alignItems: "center",
+      backgroundColor: colors.field,
+      borderColor: colors.border,
+      borderRadius: 16,
+      borderWidth: 1,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      minHeight: 56,
+      // Clip to the radius (same fix as inputBox) so rounded corners render cleanly.
+      overflow: "hidden",
+      paddingHorizontal: 16,
+    },
+    dropdownValue: {
+      color: colors.ink,
+      flex: 1,
+      fontFamily: typography.family,
+      fontSize: 16,
+    },
+    dropdownPlaceholder: {
+      color: colors.muted,
+      flex: 1,
+      fontFamily: typography.family,
+      fontSize: 16,
+    },
+    linkGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      columnGap: spacing.md,
+      rowGap: spacing.md,
+    },
+    linkCell: {
+      gap: 4,
+    },
+    linkText: {
+      color: colors.link,
+      fontFamily: typography.family,
+      fontSize: 14,
+      textAlign: "right",
+    },
+    readOnlyList: {
+      gap: 14,
+    },
+    readOnlyRow: {
+      gap: 4,
+    },
+    readOnlyLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 13,
+      lineHeight: 18,
+    },
+    readOnlyValue: {
+      color: colors.ink,
+      fontFamily: typography.family,
+      fontSize: 16,
+      lineHeight: 22,
+    },
+    readOnlyValueEmpty: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 16,
+      lineHeight: 22,
+    },
+    privacyDisclaimer: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 14,
+      lineHeight: 20,
+    },
+    errorBanner: {
+      backgroundColor: "rgba(205,13,13,0.06)",
+      borderColor: "rgba(205,13,13,0.2)",
+      borderRadius: radii.md,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 12,
+      padding: spacing.md,
+    },
+    errorContent: {
+      flex: 1,
+      gap: 4,
+    },
+    errorText: {
+      color: colors.danger,
+      fontFamily: typography.family,
+      fontSize: 13,
+      fontWeight: "500",
+    },
+    successBanner: {
+      alignItems: "center",
+      backgroundColor: "rgba(0,170,128,0.06)",
+      borderColor: "rgba(0,170,128,0.2)",
+      borderRadius: radii.md,
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: 12,
+      padding: spacing.md,
+    },
+    successText: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: 14,
+      fontWeight: "600",
+    },
+  });
 }

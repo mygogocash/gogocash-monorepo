@@ -1,5 +1,5 @@
 import { createElement, type ReactElement } from "react";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ToastProvider } from "@mobile/components/Toast";
@@ -21,13 +21,19 @@ vi.mock("@mobile/account/useLinkedMyCashbackAccountRows", () => ({
 
 // ProfileInfoPanel (+ ProfileHeroCard) calls useToast(), so wrap in ToastProvider — the same
 // provider AppProviders supplies in the real app (mirrors customer-profile-detail-validators).
-function renderPanel(session: MobileSession = { username: "Mock User" }): ReturnType<typeof render> {
+function renderPanel(
+  session: MobileSession = { username: "Mock User" },
+): ReturnType<typeof render> {
   const panel: ReactElement = createElement(ProfileInfoPanel, { session });
   return render(createElement(ToastProvider, {}, panel));
 }
 
 // Web parity: the Profile subpage shows two sections below personal info — the MyCashBack
 // account linking block and the social-media linking block (ProfileDesktopPersonalPanel).
+// #1339 — Personal Information now defaults to a read-only view, so these
+// values render as plain Text rather than as input `value`s. Assertions read
+// text instead of display values; the behaviour under test (which values the
+// panel shows) is unchanged.
 describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", () => {
   beforeEach(() => {
     accountDataSource.current = "backend";
@@ -45,10 +51,10 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
       mobile: "+66812345678",
       username: "Jan",
     });
-    expect(screen.getByDisplayValue("jan.phatsar@gmail.com")).toBeTruthy();
-    expect(screen.getByDisplayValue("+66812345678")).toBeTruthy();
-    expect(screen.queryByDisplayValue("mock.user@gogocash.test")).toBeNull();
-    expect(screen.queryByDisplayValue("+66123456789")).toBeNull();
+    expect(screen.getByText("jan.phatsar@gmail.com")).toBeTruthy();
+    expect(screen.getByText("+66812345678")).toBeTruthy();
+    expect(screen.queryByText("mock.user@gogocash.test")).toBeNull();
+    expect(screen.queryByText("+66123456789")).toBeNull();
   });
 
   // Issue #411, the path the reporter actually hits. useMobileSessionSnapshot
@@ -76,8 +82,8 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
       ),
     );
 
-    expect(screen.getByDisplayValue("jan.phatsar@gmail.com")).toBeTruthy();
-    expect(screen.getByDisplayValue("+66812345678")).toBeTruthy();
+    expect(screen.getByText("jan.phatsar@gmail.com")).toBeTruthy();
+    expect(screen.getByText("+66812345678")).toBeTruthy();
   });
 
   // Same mount race, same issue family: the Name field hardcoded "Mock User" as
@@ -86,7 +92,7 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
   it("profile > given the session hydrates after mount > then Name adopts the real username", () => {
     const { rerender } = renderPanel({});
 
-    expect(screen.queryByDisplayValue("Mock User")).toBeNull();
+    expect(screen.queryByText("Mock User")).toBeNull();
 
     rerender(
       createElement(
@@ -96,15 +102,25 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
       ),
     );
 
-    expect(screen.getByDisplayValue("Jan")).toBeTruthy();
+    // Scoped: the username also appears in the profile header, so an unscoped
+    // text query now matches twice in read-only mode.
+    expect(
+      within(screen.getByTestId("personal-information-view")).getByText("Jan"),
+    ).toBeTruthy();
   });
 
   it("profile > given an unlinked live account > then hides the retired setup entry and link CTA", () => {
     renderPanel();
     expect(screen.queryByText("MyCashBack Setup")).toBeNull();
     expect(screen.queryByText("Not linked yet")).toBeNull();
-    expect(screen.queryByText("Recover your MyCashBack balance from any sign-in method.")).toBeNull();
-    expect(screen.queryByText("Have you ever had an account(s) with MyCashBack?")).toBeNull();
+    expect(
+      screen.queryByText(
+        "Recover your MyCashBack balance from any sign-in method.",
+      ),
+    ).toBeNull();
+    expect(
+      screen.queryByText("Have you ever had an account(s) with MyCashBack?"),
+    ).toBeNull();
     expect(screen.queryByText("Link your account here !!")).toBeNull();
   });
 
@@ -135,7 +151,9 @@ describe("ProfileInfoPanel — MyCashBack + social link sections (web parity)", 
 
   it("profile > given the social block > then shows the launch providers and hides Apple/X", () => {
     renderPanel();
-    expect(screen.getByText("Link your accounts for one-click sign-in")).toBeTruthy();
+    expect(
+      screen.getByText("Link your accounts for one-click sign-in"),
+    ).toBeTruthy();
     for (const label of [
       "Link with Google",
       "Link with Facebook",

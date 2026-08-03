@@ -75,7 +75,9 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
   });
 
   it("wraps the edit form in KeyboardAwareScreen (keyboard-aware scroll present)", () => {
-    renderInfoScreen(createElement(CustomerProfileDetailScreen, { mode: "info" }));
+    renderInfoScreen(
+      createElement(CustomerProfileDetailScreen, { mode: "info" }),
+    );
     // KeyboardAwareScreen tags its inner ScrollView with this stable testID;
     // under the render harness react-native -> react-native-web, so the testID
     // surfaces as a data-testid on the rendered node.
@@ -101,10 +103,60 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
     });
   }
 
+  // #1339 — Personal Information defaults to a read-only view. Input-box chrome
+  // before tapping Edit made the section look editable and confused members,
+  // even though the controls were already non-editable.
+  describe("#1339 > view mode before Edit", () => {
+    it("renders no editable inputs before Edit is tapped", () => {
+      renderInfoScreen(
+        createElement(CustomerProfileDetailScreen, { mode: "info" }),
+      );
+
+      expect(screen.getByTestId("personal-information-view")).toBeTruthy();
+      // The form fields must not exist at all — disabling them was the previous
+      // behaviour and is exactly what read as "ready to edit".
+      expect(
+        screen.queryByPlaceholderText("Citizen or Passport ID"),
+      ).toBeNull();
+      expect(screen.queryByPlaceholderText("Legal Address")).toBeNull();
+      expect(screen.queryByPlaceholderText("Zip Code")).toBeNull();
+    });
+
+    it("swaps to the editable form when Edit is tapped", () => {
+      renderInfoScreen(
+        createElement(CustomerProfileDetailScreen, { mode: "info" }),
+      );
+
+      fireEvent.click(screen.getByText("Edit"));
+
+      expect(screen.queryByTestId("personal-information-view")).toBeNull();
+      expect(
+        screen.getByPlaceholderText("Citizen or Passport ID"),
+      ).toBeTruthy();
+      expect(screen.getByPlaceholderText("Legal Address")).toBeTruthy();
+    });
+
+    it("returns to view mode after a successful Save, showing the new value", () => {
+      renderInfoScreen(
+        createElement(CustomerProfileDetailScreen, { mode: "info" }),
+      );
+
+      enterEditAndFillValid();
+      fireEvent.click(screen.getByText("Save"));
+
+      // Back to read-only, and the edited value is presented as plain text.
+      expect(screen.getByTestId("personal-information-view")).toBeTruthy();
+      expect(screen.queryByPlaceholderText("Legal Address")).toBeNull();
+      expect(screen.getByText("123 Example Road, Bangkok")).toBeTruthy();
+    });
+  });
+
   it("fires haptics.success on a clean save (all required fields valid)", () => {
     const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
     const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
-    renderInfoScreen(createElement(CustomerProfileDetailScreen, { mode: "info" }));
+    renderInfoScreen(
+      createElement(CustomerProfileDetailScreen, { mode: "info" }),
+    );
 
     enterEditAndFillValid();
     fireEvent.click(screen.getByText("Save"));
@@ -116,7 +168,9 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
   it("fires haptics.error on a validation rejection (cleared username, all else valid)", () => {
     const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
     const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
-    renderInfoScreen(createElement(CustomerProfileDetailScreen, { mode: "info" }));
+    renderInfoScreen(
+      createElement(CustomerProfileDetailScreen, { mode: "info" }),
+    );
 
     enterEditAndFillValid();
     // Clear the name field (defaults to the session "Mock User") -> trips the
@@ -134,7 +188,9 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
   it("#958 > saves a name-only change without requiring address, zip, birthdate, or id", () => {
     const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
     const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
-    renderInfoScreen(createElement(CustomerProfileDetailScreen, { mode: "info" }));
+    renderInfoScreen(
+      createElement(CustomerProfileDetailScreen, { mode: "info" }),
+    );
 
     fireEvent.click(screen.getByText("Edit"));
     fireEvent.change(screen.getByDisplayValue("Mock User"), {
@@ -147,9 +203,7 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
     expect(
       screen.queryByText("Address must be at least 10 characters."),
     ).toBeNull();
-    expect(
-      screen.queryByText("Zip Code must be exactly 5 digits."),
-    ).toBeNull();
+    expect(screen.queryByText("Zip Code must be exactly 5 digits.")).toBeNull();
     expect(
       screen.queryByText("Birthdate must be in DD-MM-YYYY format."),
     ).toBeNull();
@@ -164,7 +218,9 @@ describe("CustomerProfileDetailScreen (info edit form) — UX adoption", () => {
   it("#958 > dirty invalid zip blocks save with zip error only", () => {
     const successSpy = vi.spyOn(haptics, "success").mockResolvedValue();
     const errorSpy = vi.spyOn(haptics, "error").mockResolvedValue();
-    renderInfoScreen(createElement(CustomerProfileDetailScreen, { mode: "info" }));
+    renderInfoScreen(
+      createElement(CustomerProfileDetailScreen, { mode: "info" }),
+    );
 
     fireEvent.click(screen.getByText("Edit"));
     fireEvent.change(screen.getByDisplayValue("Mock User"), {
