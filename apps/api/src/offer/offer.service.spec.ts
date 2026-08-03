@@ -3526,11 +3526,16 @@ describe('OfferService', () => {
     it('#1433 > saveMissingOrder > given a purchase older than the claim window > then rejects before lookup or upload', async () => {
       const { save } = wireMissionOrderCtor();
       const tooOld = new Date(
-        Date.now() - (MISSING_ORDER_CLAIM_MAX_AGE_DAYS + 1) * 24 * 60 * 60 * 1000,
+        Date.now() -
+          (MISSING_ORDER_CLAIM_MAX_AGE_DAYS + 1) * 24 * 60 * 60 * 1000,
       ).toISOString();
 
       await expect(
-        service.saveMissingOrder(userId, { ...payload, purchaseDate: tooOld }, []),
+        service.saveMissingOrder(
+          userId,
+          { ...payload, purchaseDate: tooOld },
+          [],
+        ),
       ).rejects.toBeInstanceOf(BadRequestException);
 
       expect(offerModel.findById).not.toHaveBeenCalled();
@@ -3543,7 +3548,11 @@ describe('OfferService', () => {
       const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
 
       await expect(
-        service.saveMissingOrder(userId, { ...payload, purchaseDate: tomorrow }, []),
+        service.saveMissingOrder(
+          userId,
+          { ...payload, purchaseDate: tomorrow },
+          [],
+        ),
       ).rejects.toBeInstanceOf(BadRequestException);
 
       expect(save).not.toHaveBeenCalled();
@@ -3552,11 +3561,16 @@ describe('OfferService', () => {
     it('#1433 > saveMissingOrder > given a purchase just inside the window > then it is accepted', async () => {
       const { save } = wireMissionOrderCtor();
       const justInside = new Date(
-        Date.now() - (MISSING_ORDER_CLAIM_MAX_AGE_DAYS - 1) * 24 * 60 * 60 * 1000,
+        Date.now() -
+          (MISSING_ORDER_CLAIM_MAX_AGE_DAYS - 1) * 24 * 60 * 60 * 1000,
       ).toISOString();
 
       await expect(
-        service.saveMissingOrder(userId, { ...payload, purchaseDate: justInside }, []),
+        service.saveMissingOrder(
+          userId,
+          { ...payload, purchaseDate: justInside },
+          [],
+        ),
       ).resolves.toBeDefined();
 
       expect(save).toHaveBeenCalledTimes(1);
