@@ -142,6 +142,26 @@ export const mobileShellLayout = {
   authSocialFabClearance: 96,
 } as const;
 
+/**
+ * Floating-nav insets.
+ *
+ * #1334 read "equal gap" as measured from the SAFE AREA and returned
+ * `inset + edgeGap`. On a device with a home indicator that is 34 + 16 = 50pt
+ * below versus 16pt at the sides — which is exactly what #1408 reported as
+ * "noticeably larger underneath". The two issues were not contradicting each
+ * other on a fact; they disagreed about where the gap is measured from.
+ *
+ * It is measured from the physical edge now, clamped so the pill can never sit
+ * inside the safe area: `max(edgeGap, inset)`. A literal 16pt physical gap is
+ * impossible on those devices — it would put the pill under the indicator — so
+ * the inset becomes the floor rather than an addition.
+ *
+ * | bottom inset | before | after |
+ * | ---          | ---    | ---   |
+ * | 34 (iPhone home indicator) | 50 | 34 |
+ * | 24 (Android gesture nav)   | 40 | 24 |
+ * | 0  (3-button / older)      | 16 | 16 |
+ */
 export function getBottomNavEdgeInsets(bottomInset: number): {
   paddingBottom: number;
   paddingHorizontal: number;
@@ -149,7 +169,7 @@ export function getBottomNavEdgeInsets(bottomInset: number): {
   const edgeGap = mobileShellLayout.bottomNavEdgeGap;
 
   return {
-    paddingBottom: Math.max(0, bottomInset) + edgeGap,
+    paddingBottom: Math.max(edgeGap, bottomInset),
     paddingHorizontal: edgeGap,
   };
 }

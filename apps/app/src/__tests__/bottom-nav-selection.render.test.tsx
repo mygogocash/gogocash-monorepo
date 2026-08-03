@@ -43,13 +43,32 @@ describe("CustomerMobileBottomNav selection (#992)", () => {
     vi.unstubAllEnvs();
   });
 
-  it("layout > given an iOS bottom safe area > keeps a 16px visual gap on every edge (#1334)", () => {
+  /*
+   * #1408 supersedes #1334's reading of "equal gap".
+   *
+   * #1334 measured from the safe area, so a 34pt home indicator produced 50px
+   * below against 16px at the sides — which is what #1408 reported as
+   * "noticeably larger underneath". The pill now sits AT the safe-area boundary:
+   * a literal 16px physical gap is impossible on an indicator device without
+   * putting the pill underneath it, so the inset is a floor, not an addition.
+   */
+  it("layout > given an iOS bottom safe area > sits at the boundary instead of 16px above it (#1408)", () => {
     render(createElement(CustomerMobileBottomNav, { bottomInset: 34 }));
 
     const navPill = findTab("Home").parentElement;
     const navWrap = navPill?.parentElement;
 
-    expect(navWrap?.style.paddingBottom).toBe("50px");
+    expect(navWrap?.style.paddingBottom).toBe("34px");
+    expect(navWrap?.style.paddingLeft).toBe("16px");
+    expect(navWrap?.style.paddingRight).toBe("16px");
+  });
+
+  it("layout > given no safe area > then every edge really is 16px", () => {
+    render(createElement(CustomerMobileBottomNav, { bottomInset: 0 }));
+
+    const navWrap = findTab("Home").parentElement?.parentElement;
+
+    expect(navWrap?.style.paddingBottom).toBe("16px");
     expect(navWrap?.style.paddingLeft).toBe("16px");
     expect(navWrap?.style.paddingRight).toBe("16px");
   });

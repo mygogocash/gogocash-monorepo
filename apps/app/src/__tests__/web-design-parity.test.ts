@@ -149,15 +149,41 @@ describe("GoGoCash web design parity", () => {
     });
   });
 
-  it("bottom nav > given an iOS safe area > then keeps the same visual gap on every edge", () => {
+  /*
+   * #1408 supersedes #1334's reading of "equal gap".
+   *
+   * #1334 measured from the SAFE AREA and returned `inset + 16`, so a home
+   * indicator produced 50pt below against 16pt at the sides — the exact
+   * complaint #1408 filed. The two were not disagreeing about a fact, only about
+   * where the gap starts.
+   *
+   * Measured from the physical edge now, with the inset as a floor rather than
+   * an addition: a literal 16pt gap is impossible on an indicator device without
+   * putting the pill underneath it, so the pill sits AT the safe-area boundary.
+   * Devices with no inset are unaffected and still get exactly 16.
+   */
+  it("bottom nav > given a safe area > then sits at the boundary rather than 16pt above it", () => {
+    // iPhone home indicator: 50 -> 34.
     expect(getBottomNavEdgeInsets(34)).toEqual({
-      paddingBottom: 50,
+      paddingBottom: 34,
       paddingHorizontal: 16,
     });
+    // Android gesture nav: 40 -> 24.
+    expect(getBottomNavEdgeInsets(24)).toEqual({
+      paddingBottom: 24,
+      paddingHorizontal: 16,
+    });
+    // No inset: unchanged, and the only case where all four edges truly match.
     expect(getBottomNavEdgeInsets(0)).toEqual({
       paddingBottom: 16,
       paddingHorizontal: 16,
     });
+    // Never inside the safe area, and never below the side gap.
+    for (const inset of [-8, 0, 8, 16, 24, 34, 48]) {
+      const { paddingBottom } = getBottomNavEdgeInsets(inset);
+      expect(paddingBottom).toBeGreaterThanOrEqual(16);
+      expect(paddingBottom).toBeGreaterThanOrEqual(inset);
+    }
   });
 
   it("home responsive layout > given mobile viewport > then keeps mobile shell and bottom nav", () => {
