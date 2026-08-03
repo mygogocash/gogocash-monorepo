@@ -38,7 +38,10 @@ import { WalletTransactionPagination } from "@mobile/wallet/WalletTransactionPag
 import { scrollWalletListIntoView } from "@mobile/wallet/walletListFocus";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { resolveWalletSummaryAccessibilityLabel } from "@mobile/account/myCashbackSurfaces";
-import { useLinkedMyCashbackAvailableTHB } from "@mobile/account/useProfileWalletAmount";
+import {
+  useLinkedMyCashbackAvailableTHB,
+  useMyCashbackAccountLinked,
+} from "@mobile/account/useProfileWalletAmount";
 import {
   WALLET_METRIC_MIN_CARD_WIDTH,
   walletMetricRowIsCramped,
@@ -695,11 +698,26 @@ function WalletCashbackSummary({
   const tc = useCopy();
   const [helpOpen, setHelpOpen] = useState(false);
   const [metricRowWidth, setMetricRowWidth] = useState<number | null>(null);
-  const metrics = liveMetrics ?? webWalletCashbackSummary.metrics;
-  const featuredMetric = metrics.find((metric) => metric.primary) ?? metrics[0];
-  const secondaryMetrics = metrics.filter((metric) => metric !== featuredMetric);
-  // The featured lifetime total gets the full row. Mobile keeps the remaining
-  // balances compact; desktop only stacks them when three cards cannot fit.
+  const myCashbackLinked = useMyCashbackAccountLinked();
+  const allMetrics = liveMetrics ?? webWalletCashbackSummary.metrics;
+  /*
+   * #1419 — one visual pattern for every amount.
+   *
+   * `primary` used to pull lifetime cashback out as a filled featured card, so
+   * the loudest number on the page was a historical total the member cannot act
+   * on, while the withdrawable balance sat in a plain grey row below it. The
+   * flag still selects the hero card's headline (resolveWalletHeroMoney); it no
+   * longer decides how a row is drawn. Emphasis belongs to the wallet card and
+   * its Withdraw button.
+   *
+   * The MyCashback row is hidden for members with no linked MyCashback account —
+   * a 0.00 row for a product they never signed up for is noise and makes the
+   * balance look emptier than it is. Driven by the API's own unlinked flag, not
+   * by the amount, which cannot tell "not linked" from "linked and empty".
+   */
+  const secondaryMetrics = allMetrics.filter(
+    (metric) => metric.metricId !== "myCashback" || myCashbackLinked,
+  );
   const useCompact =
     compact || walletMetricRowIsCramped(metricRowWidth, secondaryMetrics.length);
   return (
@@ -741,14 +759,6 @@ function WalletCashbackSummary({
         </View>
       ) : null}
       <View style={styles.walletMetricLayout}>
-        {featuredMetric ? (
-          <WalletMetricCard
-            compact={false}
-            featured
-            featuredCompact={compact}
-            metric={featuredMetric}
-          />
-        ) : null}
         <View
           onLayout={(event) => {
             const { width } = event.nativeEvent.layout;

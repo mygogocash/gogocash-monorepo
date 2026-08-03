@@ -4,6 +4,7 @@ import { useCustomerAccountResource } from "@mobile/account/customerAccountResou
 import {
   PROFILE_WALLET_AMOUNT_PLACEHOLDER,
   resolveLinkedMyCashbackAvailableTHB,
+  resolveMyCashbackAccountLinked,
   resolveProfileWalletAmount,
 } from "@mobile/account/resolveProfileWalletAmount";
 import { isCheckWithdrawResponse } from "@mobile/api/walletTypes";
@@ -71,6 +72,27 @@ export function useProfileWalletAmount(): {
  * Separate from the wallet resource because it is a separate endpoint —
  * `checkWithdraw` (POST /withdraw/check) contains no MyCashback money at all.
  */
+/**
+ * #1419 — whether the member holds a linked MyCashback account, so the wallet can
+ * hide that row for members who never signed up rather than showing them 0.00 for
+ * a product they do not have. Reads the same resource as the balance hook below;
+ * see `resolveMyCashbackAccountLinked` for why the amount cannot answer this.
+ */
+export function useMyCashbackAccountLinked(): boolean {
+  const env = useMemo(() => getMobileEnv(), []);
+  const useBackend = env.accountDataSource === "backend";
+  const myCashbackResource = useCustomerAccountResource({
+    enabled: useBackend,
+    fixtureData: WALLET_MY_CASHBACK_FIXTURE_DATA,
+    resourceId: "walletMyCashback",
+  });
+
+  return resolveMyCashbackAccountLinked(
+    env.accountDataSource,
+    myCashbackResource.data,
+  );
+}
+
 export function useLinkedMyCashbackAvailableTHB(): number | null {
   const env = useMemo(() => getMobileEnv(), []);
   const useBackend = env.accountDataSource === "backend";

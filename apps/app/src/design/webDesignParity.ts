@@ -948,18 +948,26 @@ export const webWalletAccessibleSummary =
 // `primary` stays on totalEarned: resolveWalletHeroMoney picks the primary
 // metric for the hero card's headline balance, so moving that flag would change
 // the number at the top of My Wallet.
+//
+// #1419 — `primary` is now HERO-ONLY. It used to double as "render this row as a
+// filled featured card", which gave the most visual weight to lifetime cashback:
+// a historical total the member cannot act on. The list renders every row with
+// one pattern now, so emphasis belongs to the wallet card and its Withdraw
+// button. Order below is the member's priority — what you can withdraw first,
+// history last — and is presentation-only because `metricId` keys the live
+// wiring.
 export const webWalletCashbackSummary = {
   title: "Your wallet",
   subtitle:
     "Where your cashback stands right now — what is still clearing, what was not approved, and what has already been paid out.",
   metrics: [
     {
-      label: "Total earned cashback",
-      hint: "Lifetime cashback confirmed from your GoGoCash purchases.",
-      amount: "3,504.60",
+      label: "Withdrawable — GoGoCash",
+      hint: "Approved GoGoCash balance you can withdraw now.",
+      amount: "633.60",
       currency: "THB",
-      metricId: "totalEarned",
-      primary: true,
+      metricId: "gogocashWithdrawable",
+      primary: false,
     },
     {
       label: "Pending",
@@ -978,20 +986,20 @@ export const webWalletCashbackSummary = {
       primary: false,
     },
     {
-      label: "Withdrawable — GoGoCash",
-      hint: "Approved GoGoCash balance you can withdraw now.",
-      amount: "633.60",
-      currency: "THB",
-      metricId: "gogocashWithdrawable",
-      primary: false,
-    },
-    {
       label: "MyCashback",
       hint: "Linked MyCashback balance you can withdraw with the toggle.",
       amount: "0.00",
       currency: "THB",
       metricId: "myCashback",
       primary: false,
+    },
+    {
+      label: "Total earned cashback",
+      hint: "Lifetime cashback confirmed from your GoGoCash purchases.",
+      amount: "3,504.60",
+      currency: "THB",
+      metricId: "totalEarned",
+      primary: true,
     },
     {
       label: "Total withdrawn",

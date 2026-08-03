@@ -35,6 +35,13 @@ const walletSource = readFileSync(
   "utf8"
 );
 
+/** Read any file under apps/app/src, for the cross-file #1419 guards below. */
+const readMobileFile = (relativePath: string) =>
+  readFileSync(
+    resolve(dirname(fileURLToPath(import.meta.url)), "..", relativePath.replace(/^src\//, "")),
+    "utf8"
+  );
+
 // Mount inside QueryClientProvider: useCustomerAccountResource calls useQuery
 // unconditionally (same as the profile/offers screens). The default account data
 // source is "fixtures", so the resource resolves to status "ready" and the screen
@@ -291,21 +298,86 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
     );
   });
 
-  it("features lifetime cashback above a right-aligned three-card balance row", () => {
+  /*
+   * #1419 — lifetime cashback is no longer featured.
+   *
+   * It was the only filled card, with a large icon, a big number and a
+   * "Confirmed earnings" badge, while the withdrawable balance sat in a plain
+   * grey row below it. That gave the most visual weight to a historical total
+   * the member cannot act on. Every amount shares one pattern now, so emphasis
+   * belongs to the wallet card and its Withdraw button.
+   *
+   * `primary` survives on totalEarned but is HERO-ONLY: resolveWalletHeroMoney
+   * still reads it for the headline balance, which this change deliberately does
+   * not move.
+   */
+  it("renders every amount with one pattern, with no featured lifetime card", () => {
     const metricCardBlock = walletSource.slice(
       walletSource.indexOf("function WalletMetricCard"),
       walletSource.indexOf("function FilterPill"),
     );
-    expect(walletSource).toContain("featuredMetric");
+    expect(walletSource).not.toContain("featuredMetric");
     expect(walletSource).toContain("secondaryMetrics");
-    expect(walletSource).toContain("metricCardFeatured");
-    expect(walletSource).toContain("Confirmed earnings");
     expect(metricCardBlock).toContain("metricAmountRow");
     expect(metricCardBlock).not.toContain("metricAmountWrap");
     expect(walletSource).toContain("walletMetricRow");
     expect(walletSource).toMatch(/metricAmountRow:[\s\S]*justifyContent: "flex-end"/);
     expect(walletSource).toMatch(/metricAmountRow:[\s\S]*marginTop: "auto"/);
     expect(walletSource).toMatch(/metricAmountRow:[\s\S]*width: "100%"/);
+  });
+
+  /*
+   * The hero headline must not move. `primary` drove BOTH the featured card and
+   * resolveWalletHeroMoney, so removing the card treatment without this guard
+   * could silently change the number at the top of Wallet and Profile — the one
+   * thing #1419 was explicitly told to leave alone.
+   */
+  it("keeps the hero headline sourced from the primary metric", () => {
+    expect(walletSource).toContain("resolveWalletHeroMoney");
+    const parity = readMobileFile("src/design/webDesignParity.ts");
+    const summary = parity.slice(
+      parity.indexOf("export const webWalletCashbackSummary"),
+      parity.indexOf("export const webWalletSummaryMetrics"),
+    );
+    // Exactly one primary, still on the lifetime total.
+    expect(summary.match(/primary: true/g)?.length).toBe(1);
+    const primaryAt = summary.indexOf("primary: true");
+    expect(summary.lastIndexOf('metricId: "totalEarned"', primaryAt)).toBeGreaterThan(-1);
+  });
+
+  /*
+   * Order is the member's priority: what you can withdraw first, history last.
+   * Presentation-only — `metricId` keys the live wiring — but it is the fix, so
+   * it is pinned.
+   */
+  it("orders the amount list by what the member can act on", () => {
+    const parity = readMobileFile("src/design/webDesignParity.ts");
+    const summary = parity.slice(
+      parity.indexOf("export const webWalletCashbackSummary"),
+      parity.indexOf("export const webWalletSummaryMetrics"),
+    );
+    const ids = [...summary.matchAll(/metricId: "(\w+)"/g)].map((m) => m[1]);
+    expect(ids).toEqual([
+      "gogocashWithdrawable",
+      "pending",
+      "rejected",
+      "myCashback",
+      "totalEarned",
+      "totalWithdrawn",
+    ]);
+  });
+
+  /*
+   * A 0.00 row for a product the member never signed up for is noise. Driven by
+   * the API's own unlinked flag, never by the amount: the balance cannot tell
+   * "not linked" from "linked and empty", and an unknown read shows the row
+   * rather than hiding one of a member's balances.
+   */
+  it("hides the MyCashback row only for members with no linked account", () => {
+    expect(walletSource).toContain("useMyCashbackAccountLinked");
+    expect(walletSource).toContain(
+      'metric.metricId !== "myCashback" || myCashbackLinked',
+    );
   });
 
   it("stacks cashback metrics one per row on mobile with an inline right-aligned amount", () => {

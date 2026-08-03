@@ -130,6 +130,41 @@ export function resolveLinkedMyCashbackAvailableTHB(
 }
 
 /**
+ * Does this member hold a linked MyCashback account?
+ *
+ * #1419 — the wallet hides the MyCashback row for members who do not have the
+ * product, because a 0.00 row for something you never signed up for is noise and
+ * makes the balance look emptier than it is.
+ *
+ * This cannot be derived from the amount. `resolveLinkedMyCashbackAvailableTHB`
+ * above returns null for BOTH an unlinked account and a linked one sitting at
+ * zero, and the wallet screen then drops the extra entirely — so by the time a
+ * metric row exists, "not linked" and "linked, nothing in it" are the same
+ * value. `myCashbackAccountUnlinked` is the real signal, and the API contract
+ * states it "appears ONLY when the subject is a MyCashback account no user
+ * holds — deliberately absent otherwise, so it can never be read as 'the balance
+ * is zero'".
+ *
+ * Unknown resolves to `true` (show the row): a failed or in-flight read must not
+ * silently hide one of a member's balances.
+ */
+export function resolveMyCashbackAccountLinked(
+  accountDataSource: AccountDataSource,
+  walletMyCashbackData: unknown,
+): boolean {
+  if (accountDataSource !== "backend") {
+    return true;
+  }
+
+  const payload = normalizeCheckMyCashbackResponse(walletMyCashbackData);
+  if (!payload) {
+    return true;
+  }
+
+  return payload.myCashbackAccountUnlinked !== true;
+}
+
+/**
  * The card's "AVAILABLE TO WITHDRAW" figure: GoGoCash plus linked MyCashback.
  *
  * Summed in satang (integer minor units) rather than baht floats. Plain addition
