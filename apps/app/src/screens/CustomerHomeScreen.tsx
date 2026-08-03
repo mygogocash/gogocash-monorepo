@@ -17,6 +17,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
+import { useToast } from "@mobile/hooks/useToast";
 
 import {
   CustomerGoLinkScreen,
@@ -105,6 +106,7 @@ export function CustomerHomeScreen() {
   const mobileScrollRef = useRef<ScrollView>(null);
   const topBrandsAnchorRef = useRef<View>(null);
   const tc = useCopy();
+  const { show: showToast } = useToast();
   const { region } = useLocale();
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -214,8 +216,14 @@ export function CustomerHomeScreen() {
       apiUrl: getMobileEnv().apiUrl,
       requestIdentity,
       userId: requestIdentity.accountId,
+    }).then((outcome) => {
+      if (!outcome?.attributed && outcome?.reason !== "terms_required") {
+        showToast("Cashback tracking could not be activated. Please try again.", {
+          durationMs: 6000,
+        });
+      }
     });
-  }, [desktopGoLinkResultHref, goLinkMatch.offer, isAuthed, liveGoLink, router, session]);
+  }, [desktopGoLinkResultHref, goLinkMatch.offer, isAuthed, liveGoLink, router, showToast]);
 
   useEffect(() => {
     goLinkToggleProgress.stopAnimation();

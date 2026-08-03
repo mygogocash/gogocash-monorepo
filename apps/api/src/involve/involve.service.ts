@@ -50,6 +50,11 @@ import {
   MANUAL_OFFER_PROVIDER_IDENTITY_PARTIAL_FILTER,
 } from 'src/offer/manual-offer-provider-identity';
 import {
+  INVOLVE_SHOP_SOURCE,
+  InvolveShop,
+} from 'src/involve-xtra/schemas/involve-shop.schema';
+import { isTrustedInvolveTrackingLink } from 'src/affiliate/tracking-link-authority';
+import {
   AFFILIATE_MINT_RESERVATION_COLLECTION,
   AFFILIATE_MINT_RESERVATION_LEGACY_TTL_INDEX,
   AFFILIATE_MINT_RESERVATION_PREVIOUS_TTL_INDEX,
@@ -175,6 +180,16 @@ function canonicalTrackedDestination(value: unknown): string {
   if (canonical === null) {
     throw new BadGatewayException(
       'Affiliate provider returned an invalid tracking URL',
+    );
+  }
+  return canonical;
+}
+
+function trustedInvolveTrackingDestination(value: unknown): string {
+  const canonical = canonicalTrackedDestination(value);
+  if (!isTrustedInvolveTrackingLink(canonical)) {
+    throw new BadGatewayException(
+      'Affiliate provider returned an untrusted tracking URL',
     );
   }
   return canonical;
@@ -330,6 +345,8 @@ export class InvolveService {
     @InjectModel(Category.name) private categoryModel: Model<Category>,
     @InjectModel(Conversion.name) private conversionModel: Model<Conversion>,
     @InjectModel(FeeRate.name) private feeRateModel: Model<FeeRate>,
+    @InjectModel(InvolveShop.name)
+    private readonly involveShopModel: Model<InvolveShop>,
     private readonly categoryIntegrity: CategoryIntegrityService,
   ) {
     this.endpoint = `https://api.involve.asia/api`;
@@ -703,7 +720,7 @@ export class InvolveService {
         'Invalid user_id: expected a 24-character hexadecimal ObjectId',
       );
     }
-    const trackedDeeplink = canonicalTrackedDestination(
+    const trackedDeeplink = trustedInvolveTrackingDestination(
       createInvolveDto.deeplink,
     );
     const destinationUrl = canonicalRequestedDestination(
@@ -739,7 +756,7 @@ export class InvolveService {
    * Record that we sent this user out to an Involve Xtra shop.
    *
    * WHY THIS EXISTS. Xtra "Shop Now" reuses a shared pre-minted tracking link
-   * and appends `aff_sub` client-side, deliberately never calling
+   * and receives a server-decorated `aff_sub` link, deliberately never calling
    * `/deeplink/generate` (#711 REQ-ATTR-1 — the 1,000-unique/30-day cap). So
    * unlike every other click-out there is no mint, and
    * `ConversionIngestService.hasIssuedMint` reads a missing mint as an
@@ -760,10 +777,17 @@ export class InvolveService {
    * the offer's OWN `tracking_link` — the caller supplies no URL, so this can
    * never persist an attacker-chosen destination into the affiliate cache.
    */
-  async registerXtraClick(userId: string, offerId: number): Promise<void> {
+  async registerXtraClick(
+    userId: string,
+    offerId: number,
+    shopId: number,
+  ): Promise<{ deeplink: string }> {
     const userObjectId = requireObjectId(userId, 'user id');
     if (!Number.isSafeInteger(offerId) || offerId <= 0) {
       throw new BadRequestException('offer_id must be a positive safe integer');
+    }
+    if (!Number.isSafeInteger(shopId) || shopId <= 0) {
+      throw new BadRequestException('shop_id must be a positive safe integer');
     }
     // `source` is REQUIRED here, for three separate reasons — do not drop it to
     // "widen" the lookup:
@@ -790,18 +814,62 @@ export class InvolveService {
           offer_id: offerId,
           source: AFFILIATE_SOURCE,
           disabled: { $ne: true },
+          status: { $nin: ['pending_review', 'rejected'] },
+          partner_availability: { $ne: 'unavailable' },
         },
-        'offer_id merchant_id tracking_link',
+        '_id offer_id merchant_id',
       )
       .lean<{
+        _id?: Types.ObjectId;
         merchant_id?: number;
-        tracking_link?: string;
       } | null>();
     if (!offer) {
       throw new NotFoundException('Offer not found');
     }
+    if (
+      !offer._id ||
+      !Number.isSafeInteger(offer.merchant_id) ||
+      Number(offer.merchant_id) <= 0
+    ) {
+      throw new ServiceUnavailableException(
+        'Affiliate merchant identity is unavailable',
+      );
+    }
+    // The parent Offer owns attribution identity, but each Xtra shop owns a
+    // distinct pre-minted destination. Resolve the exact active shop row by its
+    // server-side relationship to the parent; accepting a client URL would let
+    // an authenticated caller turn this endpoint into an open redirect.
+    const now = new Date();
+    const shop = await this.involveShopModel
+      .findOne(
+        {
+          source: INVOLVE_SHOP_SOURCE,
+          shopId,
+          offerId: offer._id,
+          active: true,
+          $or: [
+            { periodEnd: null },
+            { periodEnd: { $exists: false } },
+            { periodEnd: { $gte: now } },
+          ],
+        },
+        'trackingLink',
+      )
+      .lean<{ trackingLink?: string } | null>();
+    if (!shop) {
+      throw new NotFoundException('Xtra shop not found');
+    }
+    const trackedDestination = trustedInvolveTrackingDestination(
+      shop.trackingLink,
+    );
+    const tracked = new URL(trackedDestination);
+    tracked.searchParams.set(
+      'aff_sub',
+      `user_id:${userObjectId.toHexString()}`,
+    );
+    const deeplink = trustedInvolveTrackingDestination(tracked.toString());
 
-    // Upsert on the (source, user, offer) identity so repeat browsing appends to
+    // Upsert on the (source, user, offer, merchant) identity so repeat browsing appends to
     // one row instead of adding a row per click — `hasIssuedMint` only asks
     // whether one exists, and per-click rows would bloat the collection it
     // already scans (see the comment on that method; every row added here makes
@@ -824,19 +892,21 @@ export class InvolveService {
         source: XTRA_CLICK_SOURCE,
         user_id: userObjectId,
         offer_id: offerId,
+        merchant_id: offer.merchant_id,
       },
       {
         $setOnInsert: {
           source: XTRA_CLICK_SOURCE,
           user_id: userObjectId,
           offer_id: offerId,
-          merchant_id: offer.merchant_id ?? 0,
-          deeplink: offer.tracking_link ?? '',
+          merchant_id: offer.merchant_id,
+          deeplink: trackedDestination,
         },
         $push: { click_date: new Date() },
       },
       { upsert: true },
     );
+    return { deeplink };
   }
 
   /**
@@ -1040,7 +1110,7 @@ export class InvolveService {
         'Affiliate destination cache identity collision',
       );
     }
-    canonicalTrackedDestination(cached.deeplink);
+    trustedInvolveTrackingDestination(cached.deeplink);
   }
 
   private async findExactDestination(
@@ -1068,7 +1138,9 @@ export class InvolveService {
       update,
       { returnDocument: 'after' },
     )) as unknown as DeeplinkCacheRow | null;
-    return updated ?? cached;
+    const result = updated ?? cached;
+    this.assertCachedDestinationMatches(result, identity);
+    return result;
   }
 
   private async findLegacyGeneralDestination(
@@ -1092,7 +1164,7 @@ export class InvolveService {
       ],
     })) as unknown as DeeplinkCacheRow | null;
     if (!legacy) return null;
-    canonicalTrackedDestination(legacy.deeplink);
+    trustedInvolveTrackingDestination(legacy.deeplink);
     return legacy;
   }
 
@@ -1426,7 +1498,7 @@ export class InvolveService {
         'Affiliate provider result is not available for completion',
       );
     }
-    const trackedDeeplink = canonicalTrackedDestination(
+    const trackedDeeplink = trustedInvolveTrackingDestination(
       reservation.tracked_deeplink,
     );
     const durableReservation = await this.mintReservationCollection().findOne({
@@ -1510,7 +1582,9 @@ export class InvolveService {
     cached: DeeplinkCacheRow,
   ): Promise<void> {
     try {
-      const trackedDeeplink = canonicalTrackedDestination(cached.deeplink);
+      const trackedDeeplink = trustedInvolveTrackingDestination(
+        cached.deeplink,
+      );
       const now = new Date();
       await this.mintReservationCollection().updateOne(
         {
@@ -1617,7 +1691,7 @@ export class InvolveService {
         code: 'PROVIDER_UNAVAILABLE',
       });
     }
-    const trackedDeeplink = canonicalTrackedDestination(
+    const trackedDeeplink = trustedInvolveTrackingDestination(
       deep.data.tracking_link,
     );
     const persisted = await this.persistProviderResult(
@@ -1861,7 +1935,7 @@ export class InvolveService {
         ...response,
         data: {
           ...response.data,
-          tracking_link: canonicalTrackedDestination(
+          tracking_link: trustedInvolveTrackingDestination(
             response.data?.tracking_link,
           ),
         },

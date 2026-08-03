@@ -8,10 +8,37 @@ const makeService = () => ({
 
 describe('OptimiseAffiliateProvider', () => {
   const OLD = process.env.OPTIMISE_API_KEY;
+  const OLD_TRACKING_HOSTS = process.env.OPTIMISE_TRACKING_HOSTS;
   afterEach(() => {
     if (OLD == null) delete process.env.OPTIMISE_API_KEY;
     else process.env.OPTIMISE_API_KEY = OLD;
+    if (OLD_TRACKING_HOSTS == null) delete process.env.OPTIMISE_TRACKING_HOSTS;
+    else process.env.OPTIMISE_TRACKING_HOSTS = OLD_TRACKING_HOSTS;
     jest.clearAllMocks();
+  });
+
+  it('accepts documented or reviewed Optimise redirect hosts across campaign hosts', () => {
+    const provider = new OptimiseAffiliateProvider(makeService() as never);
+    process.env.OPTIMISE_TRACKING_HOSTS = 'track.optimisemedia.com';
+
+    expect(
+      provider.isTrustedTrackingLink(
+        'https://clk.omgt1.com/c/member',
+        'https://campaign.example/1001',
+      ),
+    ).toBe(true);
+    expect(
+      provider.isTrustedTrackingLink(
+        'https://track.optimisemedia.com/c/member',
+        'https://campaign.example/1001',
+      ),
+    ).toBe(true);
+    expect(
+      provider.isTrustedTrackingLink(
+        'https://omgt1.com.attacker.example/c/member',
+        'https://campaign.example/1001',
+      ),
+    ).toBe(false);
   });
 
   it('reports source optimise', () => {

@@ -34,6 +34,7 @@ export const UNATTRIBUTED_GUEST_REASON = 'unattributed_guest_click';
  * quarantine or the row stays withdrawable.
  */
 export const OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON = 'amount_out_of_range';
+export const MAX_CONVERSION_AMOUNT = 10_000_000;
 /**
  * Postback query strings control `offer_name`. Quest rewards are fee-exempt /
  * uncapped on the balance path when that reserved name is present — they are
@@ -108,7 +109,16 @@ export function applyPostbackIntegrityQuarantine(
   if (payload.conversion_status === QUARANTINE_STATUS) {
     return payload;
   }
-  if (payload.flag_reason === OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON) {
+  const amountIsOutOfRange = (value: unknown): boolean => {
+    if (value === undefined || value === null || value === '') return false;
+    const parsed = typeof value === 'number' ? value : Number(value);
+    return !Number.isFinite(parsed) || Math.abs(parsed) > MAX_CONVERSION_AMOUNT;
+  };
+  if (
+    payload.flag_reason === OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON ||
+    amountIsOutOfRange(payload.payout) ||
+    amountIsOutOfRange(payload.sale_amount)
+  ) {
     return quarantineConversion(payload, OUT_OF_RANGE_AMOUNT_QUARANTINE_REASON);
   }
   if (payload.offer_name === QUEST_REWARD_OFFER_NAME) {

@@ -41,6 +41,14 @@ export class Offer {
   @Prop()
   preview_url: string;
 
+  /**
+   * Reviewed merchant hostnames allowed for product-level affiliate redirects.
+   * Required when a provider feed exposes only its own tracking endpoint rather
+   * than the advertiser's public website.
+   */
+  @Prop({ type: [String], required: false })
+  merchant_domains?: string[];
+
   @Prop({ default: 0 })
   is_require_approval: number;
 

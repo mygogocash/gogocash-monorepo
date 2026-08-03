@@ -11,7 +11,6 @@ vi.mock("@mobile/api/sharedClient", () => ({
 
 import {
   activateManualTrackingLink,
-  appendUserAffSub,
   type MintFallbackDetail,
   mintFallbackFingerprint,
   mintFallbackOrigin,
@@ -32,33 +31,6 @@ const BASE = {
   offerId: 5031,
   requestIdentity: REQUEST_IDENTITY,
 };
-
-describe("appendUserAffSub (#711 REQ-ATTR-2)", () => {
-  it("appends aff_sub=user_id:<id> (colon %3A-encoded) with ? when the link has no query", () => {
-    expect(
-      appendUserAffSub("https://invl.me/aff_m/offer-abc", "660f0000abc"),
-    ).toBe("https://invl.me/aff_m/offer-abc?aff_sub=user_id%3A660f0000abc");
-  });
-
-  it("appends with & when the pre-minted link already carries a query", () => {
-    expect(
-      appendUserAffSub("https://invl.me/aff_m?offer_id=42", "660f0000abc"),
-    ).toBe("https://invl.me/aff_m?offer_id=42&aff_sub=user_id%3A660f0000abc");
-  });
-
-  it("buckets a guest / blank / nullish user id as user_id:guest (REQ-OPEN-3)", () => {
-    const link = "https://invl.me/aff_m/offer-abc";
-    const guest = "https://invl.me/aff_m/offer-abc?aff_sub=user_id%3Aguest";
-    expect(appendUserAffSub(link, undefined)).toBe(guest);
-    expect(appendUserAffSub(link, null)).toBe(guest);
-    expect(appendUserAffSub(link, "   ")).toBe(guest);
-  });
-
-  it("returns empty for a blank tracking link", () => {
-    expect(appendUserAffSub("", "660f0000abc")).toBe("");
-    expect(appendUserAffSub("   ", "660f0000abc")).toBe("");
-  });
-});
 
 describe("mintFallbackOrigin (#1236 follow-up)", () => {
   it("maps our own RateLimitGuard code to 'self'", () => {
@@ -232,6 +204,7 @@ describe("mintUserTrackingLink", () => {
         deeplink: BASE.deeplink,
         merchantId: BASE.merchantId,
         offerId: BASE.offerId,
+        source: "optimise",
         requestIdentity: REQUEST_IDENTITY,
       }),
     ).resolves.toBe("https://invl.me/aff_m?aff_sub=user_id%3Aabc");
@@ -240,11 +213,12 @@ describe("mintUserTrackingLink", () => {
       BASE.apiUrl,
     );
     expect(sharedClientMocks.post).toHaveBeenCalledWith(
-      "/involve/create-affiliate",
+      "/affiliate/tracking-link",
       {
         deeplink: "",
         merchant_id: 103877,
         offer_id: 5031,
+        source: "optimise",
       },
       undefined,
       {
@@ -267,12 +241,13 @@ describe("mintUserTrackingLink", () => {
       "https://invl.me/aff_m?offer_id=103877&aff_id=23854&aff_sub=user_id%3Aabc",
     );
     expect(fetchImpl).toHaveBeenCalledWith(
-      "https://api-staging.gogocash.co/involve/create-affiliate",
+      "https://api-staging.gogocash.co/affiliate/tracking-link",
       expect.objectContaining({
         body: JSON.stringify({
           deeplink: "",
           merchant_id: 103877,
           offer_id: 5031,
+          source: "involve",
         }),
         method: "POST",
       }),
@@ -715,11 +690,15 @@ describe("mintUserTrackingLink", () => {
  * unattributable claim and quarantines the conversion, which costs the member
  * their cashback. This call is what supplies the missing evidence.
  */
+const SERVER_XTRA_LINK =
+  "https://invl.me/aff_m?offer_id=5031&aff_sub=user_id%3A68bf99fed9667685c1637607";
+
 describe("registerXtraClick", () => {
   const BASE_CLICK = {
     accessToken: "backend-jwt",
     apiUrl: "https://api-staging.gogocash.co",
     offerId: 5031,
+    xtraShopId: 2422275,
     requestIdentity: REQUEST_IDENTITY,
   };
 
@@ -731,8 +710,11 @@ describe("registerXtraClick", () => {
     });
   });
 
-  it("posts only the offer id — the user is derived server-side from the token", async () => {
-    const fetchImpl = vi.fn().mockResolvedValue({ ok: true });
+  it("posts only the offer and exact Xtra shop ids — the user and URL are server-derived", async () => {
+    const fetchImpl = vi.fn().mockResolvedValue({
+      json: async () => ({ deeplink: SERVER_XTRA_LINK }),
+      ok: true,
+    });
 
     await registerXtraClick({ ...BASE_CLICK, fetchImpl });
 
@@ -742,16 +724,19 @@ describe("registerXtraClick", () => {
     expect(init.headers.Authorization).toBe("Bearer backend-jwt");
     // A user id in the body would be ignored by the API, but sending one at all
     // invites someone to wire it up later. Keep the payload minimal.
-    expect(JSON.parse(init.body)).toEqual({ offer_id: 5031 });
+    expect(JSON.parse(init.body)).toEqual({
+      offer_id: 5031,
+      shop_id: 2422275,
+    });
   });
 
   it("uses the shared authenticated client so a stale session snapshot cannot skip click registration", async () => {
-    // Money path: Xtra opens the merchant with aff_sub even when registration
-    // fails. A frozen accessToken + raw fetch 401s after the backend JWT expires
+    // Money path: Xtra opens only the member link returned by registration.
+    // A frozen accessToken + raw fetch 401s after the backend JWT expires
     // while the UI still looks signed in (hasUsableMobileSessionToken only checks
     // non-empty). Missing xtra_click evidence → hasIssuedMint false → quarantine.
     // Runtime must re-read auth through the shared client, like mint does.
-    sharedClientMocks.post.mockResolvedValue(undefined);
+    sharedClientMocks.post.mockResolvedValue({ deeplink: SERVER_XTRA_LINK });
 
     await expect(
       registerXtraClick({
@@ -759,15 +744,16 @@ describe("registerXtraClick", () => {
         apiUrl: BASE_CLICK.apiUrl,
         offerId: BASE_CLICK.offerId,
         requestIdentity: REQUEST_IDENTITY,
+        xtraShopId: BASE_CLICK.xtraShopId,
       }),
-    ).resolves.toBe(true);
+    ).resolves.toBe(SERVER_XTRA_LINK);
 
     expect(sharedClientMocks.getSharedMobileApiClient).toHaveBeenCalledWith(
       BASE_CLICK.apiUrl,
     );
     expect(sharedClientMocks.post).toHaveBeenCalledWith(
       "/involve/xtra-click",
-      { offer_id: 5031 },
+      { offer_id: 5031, shop_id: 2422275 },
       undefined,
       {
         expectedSessionIdentity: REQUEST_IDENTITY,
@@ -776,13 +762,16 @@ describe("registerXtraClick", () => {
     );
   });
 
-  it("reports true on success so a caller can measure lost attribution", async () => {
+  it("returns the server-owned member link on success", async () => {
     await expect(
       registerXtraClick({
         ...BASE_CLICK,
-        fetchImpl: vi.fn().mockResolvedValue({ ok: true }),
+        fetchImpl: vi.fn().mockResolvedValue({
+          json: async () => ({ deeplink: SERVER_XTRA_LINK }),
+          ok: true,
+        }),
       }),
-    ).resolves.toBe(true);
+    ).resolves.toBe(SERVER_XTRA_LINK);
   });
 
   it("given no access token > skips the call entirely (a guest has no account to credit)", async () => {
@@ -790,7 +779,7 @@ describe("registerXtraClick", () => {
 
     await expect(
       registerXtraClick({ ...BASE_CLICK, accessToken: undefined, fetchImpl }),
-    ).resolves.toBe(false);
+    ).resolves.toBeNull();
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
@@ -799,29 +788,35 @@ describe("registerXtraClick", () => {
 
     await expect(
       registerXtraClick({ ...BASE_CLICK, offerId: undefined, fetchImpl }),
-    ).resolves.toBe(false);
+    ).resolves.toBeNull();
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
-  it("given the network fails > resolves false instead of throwing", async () => {
-    // This runs fire-and-forget alongside a redirect. An unhandled rejection
-    // here would surface as a crash on a screen that is already navigating away,
-    // and losing attribution must never cost the member the sale.
+  it("given a missing exact Xtra shop id > skips the call rather than opening the parent offer", async () => {
+    const fetchImpl = vi.fn();
+
+    await expect(
+      registerXtraClick({ ...BASE_CLICK, xtraShopId: undefined, fetchImpl }),
+    ).resolves.toBeNull();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("given the network fails > resolves null instead of throwing", async () => {
     await expect(
       registerXtraClick({
         ...BASE_CLICK,
         fetchImpl: vi.fn().mockRejectedValue(new Error("offline")),
       }),
-    ).resolves.toBe(false);
+    ).resolves.toBeNull();
   });
 
-  it("given a non-2xx response > resolves false", async () => {
+  it("given a non-2xx response > resolves null", async () => {
     await expect(
       registerXtraClick({
         ...BASE_CLICK,
         fetchImpl: vi.fn().mockResolvedValue({ ok: false, status: 429 }),
       }),
-    ).resolves.toBe(false);
+    ).resolves.toBeNull();
   });
 
   // The failure assertions above all run the injected fetch seam, which is not
@@ -832,7 +827,7 @@ describe("registerXtraClick", () => {
     [429, "a rate limit"],
     [502, "a server error"],
   ])(
-    "given the shared client rejects HTTP %i (%s) > resolves false so the caller can report lost attribution",
+    "given the shared client rejects HTTP %i (%s) > resolves null so the caller blocks the redirect",
     async (status) => {
       sharedClientMocks.post.mockRejectedValue(
         Object.assign(new Error(`HTTP ${status}`), { status }),
@@ -843,16 +838,17 @@ describe("registerXtraClick", () => {
           apiUrl: BASE_CLICK.apiUrl,
           offerId: BASE_CLICK.offerId,
           requestIdentity: REQUEST_IDENTITY,
+          xtraShopId: BASE_CLICK.xtraShopId,
         }),
-      ).resolves.toBe(false);
+      ).resolves.toBeNull();
       expect(sharedClientMocks.post).toHaveBeenCalledTimes(1);
     },
   );
 
-  it("given no session store on this platform > resolves false without posting", async () => {
+  it("given no session store on this platform > resolves null without posting", async () => {
     // getSharedMobileApiClient resolves null when the platform has no session
     // store. Registering without auth would be attributed to nobody, so the
-    // only honest answer is false — never an optimistic true.
+    // only honest answer is null — never an optimistic member link.
     sharedClientMocks.getSharedMobileApiClient.mockResolvedValue(null);
 
     await expect(
@@ -860,8 +856,9 @@ describe("registerXtraClick", () => {
         apiUrl: BASE_CLICK.apiUrl,
         offerId: BASE_CLICK.offerId,
         requestIdentity: REQUEST_IDENTITY,
+        xtraShopId: BASE_CLICK.xtraShopId,
       }),
-    ).resolves.toBe(false);
+    ).resolves.toBeNull();
     expect(sharedClientMocks.post).not.toHaveBeenCalled();
   });
 });
@@ -871,13 +868,14 @@ describe("registerXtraClick timeout", () => {
     accessToken: "backend-jwt",
     apiUrl: "https://api-staging.gogocash.co",
     offerId: 5031,
+    xtraShopId: 2422275,
   };
 
-  it("given a request that never settles > aborts at timeoutMs and resolves false", async () => {
+  it("given a request that never settles > aborts at timeoutMs and resolves null", async () => {
     // Fires unawaited during a navigation, so a hung request is never surfaced
     // by anything: without a bound it stays pending forever and the caller's
     // `.then` never runs, so a lost attribution is silently NOT reported. The
-    // abort converts that silence into a `false`, which the shop-detail screen
+    // abort converts that silence into `null`, which the shop-detail screen
     // turns into a captureHandledException.
     vi.useFakeTimers();
     try {
@@ -897,7 +895,7 @@ describe("registerXtraClick timeout", () => {
         timeoutMs: 10_000,
       });
       await vi.advanceTimersByTimeAsync(10_000);
-      await expect(pending).resolves.toBe(false);
+      await expect(pending).resolves.toBeNull();
       expect(
         (fetchImpl.mock.calls[0][1] as { signal?: AbortSignal }).signal,
       ).toBeInstanceOf(AbortSignal);
@@ -906,14 +904,17 @@ describe("registerXtraClick timeout", () => {
     }
   });
 
-  it("given a fast success > clears the timer and resolves true", async () => {
+  it("given a fast success > clears the timer and returns the member link", async () => {
     await expect(
       registerXtraClick({
         ...BASE_CLICK,
-        fetchImpl: vi.fn().mockResolvedValue({ ok: true }),
+        fetchImpl: vi.fn().mockResolvedValue({
+          json: async () => ({ deeplink: SERVER_XTRA_LINK }),
+          ok: true,
+        }),
         timeoutMs: 10_000,
       }),
-    ).resolves.toBe(true);
+    ).resolves.toBe(SERVER_XTRA_LINK);
   });
 
   it("given the shared client never resolves > still settles at timeoutMs", async () => {
@@ -935,11 +936,12 @@ describe("registerXtraClick timeout", () => {
         apiUrl: BASE_CLICK.apiUrl,
         offerId: BASE_CLICK.offerId,
         requestIdentity: REQUEST_IDENTITY,
+        xtraShopId: BASE_CLICK.xtraShopId,
         timeoutMs: 10_000,
       });
 
       await vi.advanceTimersByTimeAsync(10_000);
-      await expect(pending).resolves.toBe(false);
+      await expect(pending).resolves.toBeNull();
       expect(sharedClientMocks.post).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();

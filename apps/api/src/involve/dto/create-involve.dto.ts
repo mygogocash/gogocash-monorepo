@@ -98,7 +98,7 @@ export class OfferDto {
  * an Involve Xtra shop, so the postback attribution gate recognises the later
  * conversion (see InvolveService.registerXtraClick).
  *
- * Deliberately carries ONLY `offer_id`. No user id (that is server-derived from
+ * Carries only server-resolved catalogue identities. No user id (that is server-derived from
  * the verified Firebase token — a client-named user would let a caller
  * pre-authorise attribution for someone else) and no URL (the stored deeplink is
  * the offer's own `tracking_link`, so no caller-chosen destination can be
@@ -109,6 +109,11 @@ export class RegisterXtraClickDto {
   @IsNotEmpty()
   @ApiProperty({ description: "Involve's numeric offer id for the Xtra shop." })
   offer_id: number;
+
+  @IsInt()
+  @IsNotEmpty()
+  @ApiProperty({ description: "Involve's numeric Xtra shop id." })
+  shop_id: number;
 }
 
 /**

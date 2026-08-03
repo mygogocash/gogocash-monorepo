@@ -43,6 +43,30 @@ describe('AccesstradeAffiliateProvider', () => {
     await expect(provider.syncOffers()).resolves.toEqual({ upserted: 3 });
   });
 
+  it('accepts documented or reviewed AccessTrade redirect hosts across campaign hosts', () => {
+    const provider = new AccesstradeAffiliateProvider(makeService() as never);
+    process.env.ACCESSTRADE_TRACKING_HOSTS = 'click.accesstrade.global';
+
+    expect(
+      provider.isTrustedTrackingLink(
+        'https://atth.me/go/member',
+        'https://campaign.example/42',
+      ),
+    ).toBe(true);
+    expect(
+      provider.isTrustedTrackingLink(
+        'https://click.accesstrade.global/member',
+        'https://campaign.example/42',
+      ),
+    ).toBe(true);
+    expect(
+      provider.isTrustedTrackingLink(
+        'https://atth.me.attacker.example/go/member',
+        'https://campaign.example/42',
+      ),
+    ).toBe(false);
+  });
+
   it('mintTrackingLink normalizes the doc to { deeplink } and defaults targetUrl', async () => {
     const service = makeService();
     service.createTrackingLink.mockResolvedValue(null);

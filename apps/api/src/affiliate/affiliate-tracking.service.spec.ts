@@ -1,0 +1,350 @@
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+
+import { AffiliateTrackingService } from './affiliate-tracking.service';
+
+describe('AffiliateTrackingService', () => {
+  const userId = '68bf99fed9667685c1637607';
+
+  function build(
+    overrides: {
+      offer?: Record<string, unknown> | null;
+      enabled?: boolean;
+      deeplink?: string;
+      trusted?: boolean;
+    } = {},
+  ) {
+    const offer =
+      overrides.offer === undefined
+        ? {
+            offer_id: 5031,
+            merchant_id: 103877,
+            source: 'optimise',
+            preview_url: 'https://merchant.example',
+            tracking_link: 'https://tracking.example/c/5031',
+          }
+        : overrides.offer;
+    const lean = jest.fn().mockResolvedValue(offer);
+    const select = jest.fn().mockReturnValue({ lean });
+    const offerModel = { findOne: jest.fn().mockReturnValue({ select }) };
+    const provider = {
+      isEnabled: jest.fn().mockReturnValue(overrides.enabled ?? true),
+      mintTrackingLink: jest.fn().mockResolvedValue({
+        deeplink: overrides.deeplink ?? 'https://tracking.example/member-link',
+      }),
+      isTrustedTrackingLink: jest
+        .fn()
+        .mockReturnValue(overrides.trusted ?? true),
+    };
+    const registry = { providerFor: jest.fn().mockReturnValue(provider) };
+    return {
+      offerModel,
+      provider,
+      service: new AffiliateTrackingService(
+        offerModel as never,
+        registry as never,
+      ),
+    };
+  }
+
+  it('validates the exact live provider offer before minting for the authenticated owner', async () => {
+    const { service, offerModel, provider } = build();
+
+    await expect(
+      service.mintForUser(
+        {
+          source: 'optimise',
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: 'https://merchant.example/product/1',
+        },
+        userId,
+      ),
+    ).resolves.toEqual({ deeplink: 'https://tracking.example/member-link' });
+
+    expect(offerModel.findOne).toHaveBeenCalledWith({
+      source: 'optimise',
+      offer_id: 5031,
+      merchant_id: 103877,
+      disabled: { $ne: true },
+      status: { $nin: ['pending_review', 'rejected'] },
+      partner_availability: { $ne: 'unavailable' },
+    });
+    expect(provider.mintTrackingLink).toHaveBeenCalledWith({
+      userId,
+      offerId: 5031,
+      merchantId: 103877,
+      targetUrl: 'https://merchant.example/product/1',
+    });
+    expect(provider.isTrustedTrackingLink).toHaveBeenCalledWith(
+      'https://tracking.example/member-link',
+      'https://tracking.example/c/5031',
+    );
+  });
+
+  it('accepts a safe cross-host redirect only through the provider authority contract', async () => {
+    const { service, provider } = build({
+      deeplink: 'https://clk.omgt1.com/member-link',
+    });
+
+    await expect(
+      service.mintForUser(
+        {
+          source: 'optimise',
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: '',
+        },
+        userId,
+      ),
+    ).resolves.toEqual({ deeplink: 'https://clk.omgt1.com/member-link' });
+    expect(provider.isTrustedTrackingLink).toHaveBeenCalledWith(
+      'https://clk.omgt1.com/member-link',
+      'https://tracking.example/c/5031',
+    );
+  });
+
+  it('treats the exact stored coupon tracking link as a general mint', async () => {
+    const { service, provider } = build();
+
+    await service.mintForUser(
+      {
+        source: 'optimise',
+        offer_id: 5031,
+        merchant_id: 103877,
+        deeplink: 'https://tracking.example/c/5031',
+      },
+      userId,
+    );
+
+    expect(provider.mintTrackingLink).toHaveBeenCalledWith({
+      userId,
+      offerId: 5031,
+      merchantId: 103877,
+      targetUrl: undefined,
+    });
+  });
+
+  it('accepts legacy Involve offers whose source field is absent', async () => {
+    const { service, offerModel } = build({
+      offer: {
+        offer_id: 5031,
+        merchant_id: 103877,
+        tracking_link: 'https://tracking.example/c/5031',
+      },
+    });
+
+    await service.mintForUser(
+      {
+        source: 'involve',
+        offer_id: 5031,
+        merchant_id: 103877,
+        deeplink: '',
+      },
+      userId,
+    );
+
+    expect(offerModel.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        $or: [{ source: 'involve' }, { source: { $exists: false } }],
+      }),
+    );
+  });
+
+  it('rejects a caller-supplied source/id tuple that is not a live catalog row', async () => {
+    const { service, provider } = build({ offer: null });
+
+    await expect(
+      service.mintForUser(
+        {
+          source: 'accesstrade',
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: '',
+        },
+        userId,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(provider.mintTrackingLink).not.toHaveBeenCalled();
+  });
+
+  it('rejects a destination outside the authoritative merchant host', async () => {
+    const { service, provider } = build();
+
+    await expect(
+      service.mintForUser(
+        {
+          source: 'optimise',
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: 'https://attacker.example/phish',
+        },
+        userId,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(provider.mintTrackingLink).not.toHaveBeenCalled();
+  });
+
+  it('rejects an Accesstrade product target until an admin reviews its merchant domain', async () => {
+    const { service, provider } = build({
+      offer: {
+        offer_id: 5031,
+        merchant_id: 103877,
+        source: 'accesstrade',
+        tracking_link: 'https://accesstrade.example/member/5031',
+      },
+      deeplink: 'https://accesstrade.example/member-link',
+    });
+
+    await expect(
+      service.mintForUser(
+        {
+          source: 'accesstrade',
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: 'https://merchant.example/product/1',
+        },
+        userId,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(provider.mintTrackingLink).not.toHaveBeenCalled();
+  });
+
+  it('allows an Accesstrade product target under an admin-reviewed merchant domain', async () => {
+    const { service, provider } = build({
+      offer: {
+        offer_id: 5031,
+        merchant_id: 103877,
+        source: 'accesstrade',
+        merchant_domains: ['merchant.example'],
+        tracking_link: 'https://accesstrade.example/member/5031',
+      },
+      deeplink: 'https://accesstrade.example/member-link',
+    });
+
+    await expect(
+      service.mintForUser(
+        {
+          source: 'accesstrade',
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: 'https://shop.merchant.example/product/1',
+        },
+        userId,
+      ),
+    ).resolves.toEqual({
+      deeplink: 'https://accesstrade.example/member-link',
+    });
+    expect(provider.mintTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        targetUrl: 'https://shop.merchant.example/product/1',
+      }),
+    );
+  });
+
+  it('rejects escalation from an offer subdomain to its shared parent host', async () => {
+    const target = build({
+      offer: {
+        offer_id: 5031,
+        merchant_id: 103877,
+        source: 'optimise',
+        preview_url: 'https://merchant.shared.example',
+        tracking_link: 'https://tracking.shared.example/c/5031',
+      },
+    });
+    await expect(
+      target.service.mintForUser(
+        {
+          source: 'optimise',
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: 'https://shared.example/product',
+        },
+        userId,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(target.provider.mintTrackingLink).not.toHaveBeenCalled();
+
+    const output = build({
+      offer: {
+        offer_id: 5031,
+        merchant_id: 103877,
+        source: 'optimise',
+        preview_url: 'https://merchant.shared.example',
+        tracking_link: 'https://tracking.shared.example/c/5031',
+      },
+      deeplink: 'https://shared.example/member-link',
+      trusted: false,
+    });
+    await expect(
+      output.service.mintForUser(
+        {
+          source: 'optimise',
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: '',
+        },
+        userId,
+      ),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it('fails closed when the provider is disabled or returns an unsafe URL', async () => {
+    const disabled = build({ enabled: false });
+    await expect(
+      disabled.service.mintForUser(
+        {
+          source: 'optimise',
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: '',
+        },
+        userId,
+      ),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+    const unsafe = build({ deeplink: 'javascript:alert(1)' });
+    await expect(
+      unsafe.service.mintForUser(
+        {
+          source: 'optimise',
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: '',
+        },
+        userId,
+      ),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+    const privateHost = build({ deeplink: 'http://127.0.0.1/internal' });
+    await expect(
+      privateHost.service.mintForUser(
+        {
+          source: 'optimise',
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: '',
+        },
+        userId,
+      ),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+
+    const wrongProviderHost = build({
+      deeplink: 'https://other-tracker.example/member-link',
+      trusted: false,
+    });
+    await expect(
+      wrongProviderHost.service.mintForUser(
+        {
+          source: 'optimise',
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: '',
+        },
+        userId,
+      ),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+});

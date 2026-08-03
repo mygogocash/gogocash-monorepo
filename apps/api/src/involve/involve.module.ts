@@ -27,6 +27,10 @@ import {
   GototrackActivationEventSchema,
 } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-provisional-score.module';
+import {
+  InvolveShop,
+  InvolveShopSchema,
+} from 'src/involve-xtra/schemas/involve-shop.schema';
 
 @Module({
   imports: [
@@ -45,6 +49,7 @@ import { QuestProvisionalScoreModule } from 'src/quest-provisional-score/quest-p
       { name: Category.name, schema: CategorySchema },
       { name: Conversion.name, schema: ConversionSchema },
       { name: FeeRate.name, schema: FeeRateSchema },
+      { name: InvolveShop.name, schema: InvolveShopSchema },
       {
         name: AffiliateMintReservation.name,
         schema: AffiliateMintReservationSchema,

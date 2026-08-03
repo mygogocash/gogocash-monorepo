@@ -4,7 +4,12 @@ import { normalizeRouteParam } from "@mobile/navigation/routeParams";
 import { CustomerShopDetailScreen } from "@mobile/screens/CustomerShopDetailScreen";
 
 export default function ShopDetailRoute() {
-  const { id, xtra } = useLocalSearchParams<{ id?: string; xtra?: string }>();
+  const { id, xtra, xtraShopId } = useLocalSearchParams<{
+    id?: string;
+    xtra?: string;
+    xtraShopId?: string;
+  }>();
+  const parsedXtraShopId = Number(normalizeRouteParam(xtraShopId));
 
   return (
     <CustomerShopDetailScreen
@@ -12,6 +17,11 @@ export default function ShopDetailRoute() {
       // #711 — Involve Xtra shops arrive as `/shop/{offerId}?xtra=1`; the flag
       // makes "Shop Now" reuse the pre-minted trackingLink + aff_sub (no mint).
       isXtra={normalizeRouteParam(xtra) === "1"}
+      xtraShopId={
+        Number.isSafeInteger(parsedXtraShopId) && parsedXtraShopId > 0
+          ? parsedXtraShopId
+          : undefined
+      }
     />
   );
 }

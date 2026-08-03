@@ -19,11 +19,10 @@ import { radii, typography } from "@mobile/theme/tokens";
 // The "Moving to <brand> . . ." interstitial shown after Shop Now. Completion is
 // driven by the PARENT (CustomerShopDetailScreen): it opens the merchant the
 // moment the per-user tracking link is minted. A failed mint stays on this
-// interstitial until the member either stays or explicitly acknowledges that
-// continuing will earn no cashback. The GoGoCash -> brand logo pair signals the
-// hand-off.
+// interstitial until the member retries or stays in GoGoCash. Cashback CTAs do
+// not expose an untracked merchant bypass. The GoGoCash -> brand logo pair
+// signals the hand-off.
 const REDIRECT_BRAND_GREEN = "#00B14F";
-const FALLBACK_LINK_BLUE = "#5D87FF";
 
 /**
  * What the member is told, keyed on the failure itself.
@@ -39,27 +38,22 @@ const FALLBACK_LINK_BLUE = "#5D87FF";
  */
 const FAILURE_DISCLOSURE: Record<MintFailureKind, string> = {
   transient:
-    "Cashback tracking did not activate in time. Trying again usually works. If you continue instead, this purchase will not earn GoGoCash cashback.",
+    "Cashback tracking did not activate in time. Trying again usually works.",
   provider:
-    "Cashback tracking is temporarily unavailable for this shop. Please try again shortly. If you continue instead, this purchase will not earn GoGoCash cashback.",
+    "Cashback tracking is temporarily unavailable for this shop. Please try again shortly.",
   unrecoverable:
-    "Cashback tracking could not be activated. If you continue, this purchase will not earn GoGoCash cashback.",
+    "Cashback tracking could not be activated. Stay on GoGoCash and try again later.",
 };
 
 export function ShopRedirectOverlay({
   brand,
-  continueLabel = "Continue without cashback",
   failed = false,
   failureKind = "unrecoverable",
   logoUri,
   onCancel,
-  onContinueWithoutCashback,
   onRetry,
-  showContinue = true,
 }: {
   brand: string;
-  /** Verb-first label for the continue path (merchant vs Google search). */
-  continueLabel?: string;
   /** A failed mint stays closed until the member explicitly chooses a path. */
   failed?: boolean;
   /**
@@ -71,15 +65,12 @@ export function ShopRedirectOverlay({
   /** Brand-partner square logo (shop.logoUri); falls back to the initial. */
   logoUri?: string;
   onCancel?: () => void;
-  onContinueWithoutCashback?: () => void;
   /**
    * Offered ONLY for transient mint failures (#1251). The caller decides
    * retryability; passing this for a deterministic failure would promise a
    * recovery that cannot happen and bury the honest continue path.
    */
   onRetry?: () => void;
-  /** When false, only "Stay on GoGoCash" is offered (no safe continue URL). */
-  showContinue?: boolean;
 }) {
   const styles = useThemedStyles(createShopRedirectOverlayStyles);
   const fade = useRef(new Animated.Value(0)).current;
@@ -163,15 +154,6 @@ export function ShopRedirectOverlay({
               >
                 <Text style={styles.cancelButtonText}>Stay on GoGoCash</Text>
               </Pressable>
-              {showContinue && onContinueWithoutCashback ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={onContinueWithoutCashback}
-                  style={[styles.failureButton, styles.continueButton]}
-                >
-                  <Text style={styles.continueButtonText}>{continueLabel}</Text>
-                </Pressable>
-              ) : null}
             </View>
           </>
         ) : (
@@ -315,20 +297,6 @@ function createShopRedirectOverlayStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 15,
       fontWeight: "600",
-    },
-    continueButton: {
-      backgroundColor: pickThemed(
-        colors,
-        FALLBACK_LINK_BLUE,
-        colors.primaryDark,
-      ),
-    },
-    continueButtonText: {
-      color: colors.white,
-      fontFamily: typography.family,
-      fontSize: 15,
-      fontWeight: "700",
-      textAlign: "center",
     },
   });
 }

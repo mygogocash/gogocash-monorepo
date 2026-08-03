@@ -326,7 +326,10 @@ export class TasksService {
         const batch = allConversions.slice(i, i + batchSize);
         await Promise.all(
           batch.map((conversion) =>
-            this.conversionIngestService.upsertConversion(conversion),
+            this.conversionIngestService.upsertFromAuthoritativePull(
+              conversion,
+              'involve',
+            ),
           ),
         );
       }

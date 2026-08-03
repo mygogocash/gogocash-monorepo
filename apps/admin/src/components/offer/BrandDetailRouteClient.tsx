@@ -31,7 +31,11 @@ export default function BrandDetailRouteClient({
     isError,
   } = useQuery<Offer>({
     queryKey: ["getOffersDetailData", offerId],
-    queryFn: () => fetcher(`/offer/${offerId}`),
+    // The public detail payload deliberately omits commercial controls such as
+    // merchant_domains. The authenticated admin route returns the full saved
+    // editor state so opening and saving this page cannot erase an allowlist
+    // the form was never allowed to read.
+    queryFn: () => fetcher(`/offer/admin/${offerId}`),
     enabled: Boolean(offerId),
   });
 

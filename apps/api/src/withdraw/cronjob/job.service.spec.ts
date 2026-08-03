@@ -13,7 +13,7 @@ describe('JobService conversion source writes', () => {
       }),
     };
     const conversionIngestService = {
-      upsertConversion: jest.fn().mockResolvedValue(undefined),
+      upsertFromAuthoritativePull: jest.fn().mockResolvedValue(undefined),
     };
     const service = new JobService(
       involveService as never,
@@ -28,10 +28,12 @@ describe('JobService conversion source writes', () => {
       log.mockRestore();
     }
 
-    expect(conversionIngestService.upsertConversion).toHaveBeenCalledTimes(1);
-    expect(conversionIngestService.upsertConversion).toHaveBeenCalledWith(
-      conversion,
-    );
+    expect(
+      conversionIngestService.upsertFromAuthoritativePull,
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      conversionIngestService.upsertFromAuthoritativePull,
+    ).toHaveBeenCalledWith(conversion, 'involve');
   });
 
   it('keeps exact-ID reconciliation on the all-conversions endpoint and ingests authoritatively', async () => {
@@ -47,7 +49,7 @@ describe('JobService conversion source writes', () => {
         }),
     };
     const conversionIngestService = {
-      upsertConversion: jest.fn().mockResolvedValue(undefined),
+      upsertFromAuthoritativePull: jest.fn().mockResolvedValue(undefined),
     };
     const service = new JobService(
       involveService as never,
@@ -69,9 +71,9 @@ describe('JobService conversion source writes', () => {
       { page: 2, limit: 10 },
       { conversion_id: '701' },
     );
-    expect(conversionIngestService.upsertConversion).toHaveBeenCalledWith(
-      conversion,
-    );
+    expect(
+      conversionIngestService.upsertFromAuthoritativePull,
+    ).toHaveBeenCalledWith(conversion, 'involve');
   });
 
   it('fails closed when the provider ignores the exact conversion filter', async () => {
@@ -83,7 +85,9 @@ describe('JobService conversion source writes', () => {
         },
       }),
     };
-    const conversionIngestService = { upsertConversion: jest.fn() };
+    const conversionIngestService = {
+      upsertFromAuthoritativePull: jest.fn(),
+    };
     const service = new JobService(
       involveService as never,
       conversionIngestService as never,
@@ -93,7 +97,9 @@ describe('JobService conversion source writes', () => {
     await expect(service.syncConversionByConversionId('701')).rejects.toThrow(
       'INVOLVE_CONVERSION_SYNC_IDENTITY_MISMATCH',
     );
-    expect(conversionIngestService.upsertConversion).not.toHaveBeenCalled();
+    expect(
+      conversionIngestService.upsertFromAuthoritativePull,
+    ).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -113,7 +119,9 @@ describe('JobService conversion source writes', () => {
           data: { data: rows, nextPage: false },
         }),
       };
-      const conversionIngestService = { upsertConversion: jest.fn() };
+      const conversionIngestService = {
+        upsertFromAuthoritativePull: jest.fn(),
+      };
       const service = new JobService(
         involveService as never,
         conversionIngestService as never,
@@ -123,7 +131,9 @@ describe('JobService conversion source writes', () => {
       await expect(service.syncConversionByConversionId('701')).rejects.toThrow(
         'INVOLVE_CONVERSION_SYNC_CARDINALITY_MISMATCH',
       );
-      expect(conversionIngestService.upsertConversion).not.toHaveBeenCalled();
+      expect(
+        conversionIngestService.upsertFromAuthoritativePull,
+      ).not.toHaveBeenCalled();
     },
   );
 
@@ -133,7 +143,7 @@ describe('JobService conversion source writes', () => {
       getConversions: jest.fn(),
     };
     const conversionIngestService = {
-      upsertConversion: jest.fn(),
+      upsertFromAuthoritativePull: jest.fn(),
     };
     const service = new JobService(
       {} as never,
@@ -144,7 +154,9 @@ describe('JobService conversion source writes', () => {
 
     await service.syncOptimiseConversions();
     expect(optimiseService.getConversions).not.toHaveBeenCalled();
-    expect(conversionIngestService.upsertConversion).not.toHaveBeenCalled();
+    expect(
+      conversionIngestService.upsertFromAuthoritativePull,
+    ).not.toHaveBeenCalled();
   });
 
   it('ingests Optimise conversions when feature flag is enabled', async () => {
@@ -158,7 +170,7 @@ describe('JobService conversion source writes', () => {
       getConversions: jest.fn().mockResolvedValue([optConversion]),
     };
     const conversionIngestService = {
-      upsertConversion: jest.fn().mockResolvedValue(undefined),
+      upsertFromAuthoritativePull: jest.fn().mockResolvedValue(undefined),
     };
     const service = new JobService(
       {} as never,
@@ -172,9 +184,9 @@ describe('JobService conversion source writes', () => {
       '2026-07-01',
       '2026-07-20',
     );
-    expect(conversionIngestService.upsertConversion).toHaveBeenCalledWith(
-      optConversion,
-    );
+    expect(
+      conversionIngestService.upsertFromAuthoritativePull,
+    ).toHaveBeenCalledWith(optConversion, 'optimise');
     delete process.env.ENABLE_OPTIMISE_CONVERSION_INGESTION;
   });
 
@@ -184,7 +196,7 @@ describe('JobService conversion source writes', () => {
       getConversions: jest.fn(),
     };
     const conversionIngestService = {
-      upsertConversion: jest.fn(),
+      upsertFromAuthoritativePull: jest.fn(),
     };
     const service = new JobService(
       {} as never,
@@ -196,7 +208,9 @@ describe('JobService conversion source writes', () => {
 
     await service.syncAccesstradeConversions();
     expect(accesstradeService.getConversions).not.toHaveBeenCalled();
-    expect(conversionIngestService.upsertConversion).not.toHaveBeenCalled();
+    expect(
+      conversionIngestService.upsertFromAuthoritativePull,
+    ).not.toHaveBeenCalled();
   });
 
   it('ingests Accesstrade conversions when feature flag is enabled', async () => {
@@ -210,7 +224,7 @@ describe('JobService conversion source writes', () => {
       getConversions: jest.fn().mockResolvedValue([atConversion]),
     };
     const conversionIngestService = {
-      upsertConversion: jest.fn().mockResolvedValue(undefined),
+      upsertFromAuthoritativePull: jest.fn().mockResolvedValue(undefined),
     };
     const service = new JobService(
       {} as never,
@@ -225,9 +239,9 @@ describe('JobService conversion source writes', () => {
       '2026-07-01',
       '2026-07-20',
     );
-    expect(conversionIngestService.upsertConversion).toHaveBeenCalledWith(
-      atConversion,
-    );
+    expect(
+      conversionIngestService.upsertFromAuthoritativePull,
+    ).toHaveBeenCalledWith(atConversion, 'accesstrade');
     delete process.env.ENABLE_ACCESSTRADE_CONVERSION_INGESTION;
   });
 });

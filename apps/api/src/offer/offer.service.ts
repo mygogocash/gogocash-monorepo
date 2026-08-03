@@ -280,7 +280,7 @@ const OFFER_DETAIL_DERIVATION_FIELDS = [
 // Exclusion projection for the public LIST endpoints (which otherwise return
 // whole docs): raw tracking-period config stays admin-only there too.
 const PUBLIC_LIST_EXCLUDED_FIELDS_SELECT =
-  '-tracking_period_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id';
+  '-tracking_period_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains';
 const PUBLIC_OFFER_DETAIL_SELECT = [
   ...PUBLIC_OFFER_DETAIL_FIELDS,
   ...OFFER_DETAIL_DERIVATION_FIELDS,
@@ -1000,6 +1000,14 @@ export class OfferService implements OnApplicationBootstrap {
       ...picked,
       tracking_period: resolveTrackingPeriod(offer as Record<string, any>),
     };
+  }
+
+  /** Full offer detail for authenticated admin editors only. */
+  async findOneAdmin(id: string) {
+    if (!Types.ObjectId.isValid(id)) {
+      return null;
+    }
+    return this.offerModel.findById(id).lean();
   }
 
   /** Permanent delete with a durable, globally fenced media cleanup replay. */

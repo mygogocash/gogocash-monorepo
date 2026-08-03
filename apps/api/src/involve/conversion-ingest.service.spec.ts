@@ -672,6 +672,7 @@ describe('ConversionIngestService', () => {
       const legacyDeeplink = {
         user_id: new Types.ObjectId(USER_HEX),
         offer_id: 1,
+        merchant_id: 77,
       };
       const captured: Record<string, unknown>[] = [];
       const conversionModel = {
@@ -725,6 +726,7 @@ describe('ConversionIngestService', () => {
       const xtraClickRow = {
         user_id: new Types.ObjectId(USER_HEX),
         offer_id: 1,
+        merchant_id: 77,
         source: XTRA_CLICK_SOURCE,
       };
       const captured: Record<string, unknown>[] = [];

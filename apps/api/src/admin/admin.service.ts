@@ -12,6 +12,8 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
+import { isIP } from 'node:net';
+import { getDomain } from 'tldts';
 import { amountBand } from '@gogocash/analytics-schema';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { WITHDRAW_FAILURE_REASON } from 'src/withdraw/withdraw-analytics';
@@ -121,7 +123,10 @@ import {
 } from 'src/policy/policy-media-write.service';
 import { PolicyMediaAssetRegistryService } from 'src/policy/policy-media-asset-registry.service';
 import { requireProductTypeRowsField } from 'src/offer/product-type.util';
-import { assertSafeTrackingLink } from 'src/offer/safe-tracking-link';
+import {
+  assertSafeTrackingLink,
+  safeTrackingUrlOrNull,
+} from 'src/offer/safe-tracking-link';
 import { isOfferCoverMediaRef } from 'src/offer/offer-logo.util';
 import {
   bestPercentFromPartnerRates,
@@ -143,6 +148,8 @@ type AdminOfferUpdateData = {
   extra_store?: boolean;
   is_platform?: boolean;
   tracking_link?: string;
+  /** Reviewed advertiser hosts allowed for product-targeted redirects. */
+  merchant_domains?: string[];
   /** Affiliate network for this brand line; absent key leaves it unchanged. */
   affiliate_network_id?: string;
   /** Advertiser line emitted as `store=` on the generated app deeplink. */
@@ -170,6 +177,56 @@ type AdminOfferUpdateData = {
   custom_terms?: string;
   note_to_user?: string;
 };
+
+function normalizeReviewedMerchantDomains(values: readonly string[]): string[] {
+  if (values.length > 20) {
+    throw new BadRequestException('merchant_domains accepts at most 20 hosts');
+  }
+  const normalized = values.map((value) => {
+    const domain = value
+      .trim()
+      .toLowerCase()
+      .replace(/^www\./, '');
+    const labels = domain.split('.');
+    if (
+      !domain ||
+      domain.length > 253 ||
+      labels.length < 2 ||
+      labels.some(
+        (label) =>
+          label.length === 0 ||
+          label.length > 63 ||
+          !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(label),
+      ) ||
+      isIP(domain) !== 0 ||
+      domain.includes('/') ||
+      domain.includes('@') ||
+      domain.includes(':') ||
+      !/^[a-z0-9.-]+$/.test(domain) ||
+      domain.includes('..')
+    ) {
+      throw new BadRequestException(
+        'merchant_domains must contain public hostnames only',
+      );
+    }
+    const safe = safeTrackingUrlOrNull(`https://${domain}`);
+    if (
+      !safe ||
+      new URL(safe).hostname.toLowerCase() !== domain ||
+      // A public suffix (for example `co.th` or `com.au`) would allow every
+      // merchant beneath it because redirect validation intentionally accepts
+      // subdomains of reviewed hosts. Require at least one registrable label;
+      // explicit shop subdomains remain valid.
+      getDomain(domain, { allowPrivateDomains: true }) === null
+    ) {
+      throw new BadRequestException(
+        'merchant_domains must contain public hostnames only',
+      );
+    }
+    return domain;
+  });
+  return [...new Set(normalized)];
+}
 
 function resolveBrandMediaSlug(
   values: readonly unknown[],
@@ -1216,6 +1273,14 @@ export class AdminService {
     ) {
       assertSafeTrackingLink(updateData.tracking_link);
     }
+    if (updateData.merchant_domains !== undefined) {
+      updateData = {
+        ...updateData,
+        merchant_domains: normalizeReviewedMerchantDomains(
+          updateData.merchant_domains,
+        ),
+      };
+    }
     try {
       // #475 — enable Top Brand only after curated list accepts the offer
       // (throws at max capacity before we persist a divergent extra_store flag).
@@ -1470,6 +1535,9 @@ export class AdminService {
           extra_store: Boolean(updateData.extra_store ?? offer.extra_store),
           is_platform: Boolean(updateData.is_platform ?? offer.is_platform),
           tracking_link: trackingLink,
+          ...(updateData.merchant_domains !== undefined
+            ? { merchant_domains: updateData.merchant_domains }
+            : {}),
           // Absent key = leave unchanged, so a partial save (T&C, media, …) can
           // never blank the network or advertiser line (#516/#518).
           ...(updateData.affiliate_network_id !== undefined
@@ -1599,6 +1667,9 @@ export class AdminService {
         extra_store: Boolean(updateData.extra_store ?? offer.extra_store),
         is_platform: Boolean(updateData.is_platform ?? offer.is_platform),
         tracking_link: trackingLink,
+        ...(updateData.merchant_domains !== undefined
+          ? { merchant_domains: updateData.merchant_domains }
+          : {}),
         // Mirrors updateOfferLegacy — this file keeps two patch builders and a
         // field added to only one silently works on the legacy path and not the
         // enforced one (#516/#518).

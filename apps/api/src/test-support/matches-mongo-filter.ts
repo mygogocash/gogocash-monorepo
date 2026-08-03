@@ -3,7 +3,7 @@ import { Types } from 'mongoose';
 /**
  * Minimal Mongo query matcher for tests, expressive enough to evaluate the
  * predicates these specs' production filters actually send: top-level
- * equality, `$or`, `$exists`, and `ObjectId` equality. Used so a stubbed
+ * equality, `$or`, `$exists`, `$ne`, `$nin`, and `ObjectId` equality. Used so a stubbed
  * filter-dependent lookup proves the *shape* of the filter, not just
  * whatever a hardcoded `mockResolvedValue` says — a stub that always
  * resolves truthy would pass equally well against a buggy filter.
@@ -36,6 +36,13 @@ export function matchesMongoFilter(
       '$ne' in (condition as Record<string, unknown>)
     ) {
       return doc[key] !== (condition as { $ne: unknown }).$ne;
+    }
+    if (
+      condition !== null &&
+      typeof condition === 'object' &&
+      '$nin' in (condition as Record<string, unknown>)
+    ) {
+      return !(condition as { $nin: unknown[] }).$nin.includes(doc[key]);
     }
     const value = doc[key];
     if (

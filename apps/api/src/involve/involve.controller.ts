@@ -59,6 +59,7 @@ import { RateLimitGuard } from 'src/auth/rate-limit.guard';
  * not a further widen.
  */
 export const CREATE_AFFILIATE_RATE_LIMIT = {
+  key: 'affiliate:tracking-link',
   windowMs: 60_000,
   max: 20,
   authenticatedPrincipal: { maxPerClient: 100 },
@@ -238,7 +239,7 @@ export class InvolveController {
   registerXtraClick(
     @Body() dto: RegisterXtraClickDto,
     @Req() req: Request,
-  ): Promise<void> {
+  ): Promise<{ deeplink: string }> {
     const user = req['user'] as { sub?: string } | undefined;
     // `sub` is present because FirebaseAuthGuard already rejected anything
     // without a verified token; the cast records that invariant rather than
@@ -249,6 +250,7 @@ export class InvolveController {
     return this.involveService.registerXtraClick(
       user?.sub as string,
       dto.offer_id,
+      dto.shop_id,
     );
   }
 

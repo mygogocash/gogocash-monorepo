@@ -10,9 +10,10 @@ import {
 import { Reflector } from '@nestjs/core';
 
 /**
- * Minimal per-IP rate limiter for MVP use. In-memory, so per-instance only —
- * if the API is horizontally scaled, swap to a Redis-backed implementation
- * before this becomes the primary abuse defense.
+ * Minimal per-IP rate limiter for MVP use. The in-memory store is shared by
+ * every guard instance in one Nest application, but not across replicas. If
+ * the API is horizontally scaled, swap to a Redis-backed implementation before
+ * this becomes the primary abuse defense.
  *
  * Applied via `@RateLimit({ windowMs, max })` on a route; falls back to the
  * defaults below when the decorator is omitted.
@@ -59,12 +60,30 @@ const DEFAULTS: RateLimitOptions = { windowMs: 60_000, max: 20 };
  */
 const MAX_TRACKED_WINDOW_MS = 60 * 60_000; // 1 h
 
+/**
+ * Nest can construct the same guard in several feature modules. All of those
+ * instances receive the application's shared Reflector, so key their hit store
+ * by that object: one app gets one budget while isolated test applications stay
+ * independent.
+ */
+const HITS_BY_APPLICATION = new WeakMap<object, Map<string, number[]>>();
+
+function hitsForApplication(reflector: Reflector): Map<string, number[]> {
+  const existing = HITS_BY_APPLICATION.get(reflector);
+  if (existing) return existing;
+  const created = new Map<string, number[]>();
+  HITS_BY_APPLICATION.set(reflector, created);
+  return created;
+}
+
 @Injectable()
 export class RateLimitGuard implements CanActivate {
   private readonly logger = new Logger(RateLimitGuard.name);
-  private readonly hits = new Map<string, number[]>();
+  private readonly hits: Map<string, number[]>;
 
-  constructor(private readonly reflector: Reflector) {}
+  constructor(private readonly reflector: Reflector) {
+    this.hits = hitsForApplication(reflector);
+  }
 
   canActivate(context: ExecutionContext): boolean {
     // Local E2E only — never honor this bypass in production even if mis-set.

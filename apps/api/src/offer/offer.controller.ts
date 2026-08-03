@@ -309,7 +309,7 @@ export class OfferController {
   @ApiQuery({
     name: 'source',
     required: false,
-    enum: ['involve', 'optimise', 'manual'],
+    enum: ['involve', 'optimise', 'manual', 'accesstrade'],
     description: 'Admin-only affiliate network filter.',
   })
   findAllAdmin(@Req() request: Request) {
@@ -338,6 +338,14 @@ export class OfferController {
       true,
       { status, source },
     );
+  }
+
+  @UseGuards(AuthAdminGuard)
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  @Get('admin/:id')
+  findOneAdmin(@Param('id') id: string) {
+    return this.offerService.findOneAdmin(id);
   }
 
   @UseGuards(AuthAdminGuard, RolesGuard)

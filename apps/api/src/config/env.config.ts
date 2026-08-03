@@ -39,6 +39,7 @@ export default registerAs('env', () => {
     JWT_SECRET: process.env.JWT_SECRET,
     JWT_ADMIN_SECRET: process.env.JWT_ADMIN_SECRET,
     INVOLVE_SECRET: process.env.INVOLVE_SECRET,
+    INVOLVE_TRACKING_HOSTS: process.env.INVOLVE_TRACKING_HOSTS,
     /** Optimise Media affiliate network (loaded from Google Secret Manager in prod/staging). */
     OPTIMISE_API_KEY: process.env.OPTIMISE_API_KEY,
     OPTIMISE_CONTACT_ID: process.env.OPTIMISE_CONTACT_ID || '2442123',
@@ -46,6 +47,7 @@ export default registerAs('env', () => {
     OPTIMISE_API_BASE:
       process.env.OPTIMISE_API_BASE ||
       'https://public.api.optimisemedia.com/v1',
+    OPTIMISE_TRACKING_HOSTS: process.env.OPTIMISE_TRACKING_HOSTS,
     /**
      * Accesstrade Global affiliate network.
      */
@@ -54,6 +56,7 @@ export default registerAs('env', () => {
     ACCESSTRADE_SITE_ID: process.env.ACCESSTRADE_SITE_ID,
     ACCESSTRADE_API_BASE:
       process.env.ACCESSTRADE_API_BASE || 'https://gurkha.accesstrade.in.th',
+    ACCESSTRADE_TRACKING_HOSTS: process.env.ACCESSTRADE_TRACKING_HOSTS,
     // Email (Resend)
     RESEND_API_KEY: process.env.RESEND_API_KEY,
     MAIL_FROM: process.env.MAIL_FROM || 'GoGoCash <noreply@gogocash.co>',

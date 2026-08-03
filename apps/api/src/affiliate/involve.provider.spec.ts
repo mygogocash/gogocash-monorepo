@@ -120,6 +120,21 @@ describe('InvolveAffiliateProvider', () => {
     });
   });
 
+  it('trusts only the catalog tracking authority for a minted Involve link', () => {
+    expect(
+      provider.isTrustedTrackingLink(
+        'https://go.invol.co/member-link',
+        'https://invol.co/campaign',
+      ),
+    ).toBe(true);
+    expect(
+      provider.isTrustedTrackingLink(
+        'https://invol.co.attacker.example/member-link',
+        'https://invol.co/campaign',
+      ),
+    ).toBe(false);
+  });
+
   describe('refreshOffer', () => {
     it('refreshOffer > given a live offer > then builds the {commissions, tracking_link, commission_tracking} patch', async () => {
       involveService.findOfferByOfferId.mockResolvedValue({

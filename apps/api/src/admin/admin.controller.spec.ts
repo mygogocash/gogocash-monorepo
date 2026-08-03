@@ -685,6 +685,20 @@ describe('AdminController', () => {
       expect(arg.deeplink_store_id).toBe('global');
     });
 
+    it('updateOffer > given reviewed merchant domains > then forwards a trimmed host list', () => {
+      controller.updateOffer(
+        'offer-1',
+        { merchant_domains: ' shopee.co.th, seller.shopee.co.th\n' } as never,
+        {},
+      );
+
+      const arg = adminService.updateOffer.mock.calls[0][1];
+      expect(arg.merchant_domains).toEqual([
+        'shopee.co.th',
+        'seller.shopee.co.th',
+      ]);
+    });
+
     it('updateOffer > given lookup_value > then it forwards the slug for persistence', () => {
       controller.updateOffer(
         'offer-1',

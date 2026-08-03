@@ -4,6 +4,7 @@ import {
   AffiliateNetworkProvider,
   NetworkSource,
 } from './affiliate-provider.interface';
+import { isTrustedInvolveTrackingLink } from './tracking-link-authority';
 
 /**
  * Adapts the existing {@link InvolveService} to the {@link AffiliateNetworkProvider}
@@ -43,6 +44,10 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
       req.userId,
     );
     return { deeplink: (doc as { deeplink?: string } | null)?.deeplink ?? '' };
+  }
+
+  isTrustedTrackingLink(deeplink: string, offerTrackingLink: unknown): boolean {
+    return isTrustedInvolveTrackingLink(deeplink, offerTrackingLink);
   }
 
   /**

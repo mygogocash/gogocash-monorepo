@@ -1,4 +1,9 @@
-import { BadRequestException, HttpException, Injectable } from '@nestjs/common';
+import {
+  BadGatewayException,
+  BadRequestException,
+  HttpException,
+  Injectable,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
@@ -10,6 +15,7 @@ import {
 } from 'src/common/mongo-query';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { InvolveService } from 'src/involve/involve.service';
+import { isTrustedInvolveTrackingLink } from 'src/affiliate/tracking-link-authority';
 import { ActivationRequestDto } from './dto/activation-request.dto';
 import { DetectionRequestDto } from './dto/detection-request.dto';
 import { GototrackSettingsDto } from './dto/gototrack-settings.dto';
@@ -543,6 +549,13 @@ export class GototrackService {
         const existingActivationId = getDocumentId(existingActivation) || '';
 
         if (existingDeeplink && existingActivationId) {
+          if (!isTrustedInvolveTrackingLink(existingDeeplink)) {
+            throw new BadGatewayException({
+              message:
+                'Cashback tracking is temporarily unavailable for this shop.',
+              code: 'GOTOTRACK_UNTRUSTED_TRACKING_LINK',
+            });
+          }
           return {
             activationEventId: existingActivationId,
             deeplink: withActivationSubId(

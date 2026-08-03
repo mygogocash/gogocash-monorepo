@@ -85,6 +85,7 @@ function offer(id = "offer-1", categories = "Shopping"): Offer {
     lookup_value: id,
     marketplace_store_offer: false,
     merchant_id: 1,
+    merchant_domains: ["merchant.example"],
     offer_name: `Offer ${id}`,
     payment_terms: 0,
     preview_url: "",
@@ -657,7 +658,7 @@ describe("FormOffer behavior", () => {
     });
   });
 
-  it("edit mode prefills the raw Affiliate tracking URL from offer.tracking_link and shows the app link read-only", async () => {
+  it("edit mode prefills the raw tracking URL and reviewed merchant domains, and shows the app link read-only", async () => {
     mocks.fetcher.mockImplementation((path: string) =>
       Promise.resolve(path === "/offer/get-category/list" ? [] : {}),
     );
@@ -676,6 +677,9 @@ describe("FormOffer behavior", () => {
     const raw = trackingInput("offer_affiliate_tracking_url");
     expect(raw).not.toBeNull();
     expect(raw).toHaveValue("https://merchant.example/track");
+    expect(trackingInput("offer_merchant_domains")).toHaveValue(
+      "merchant.example",
+    );
 
     // The app link is a read-only auto-generated preview — the old editable
     // app-deeplink input must be gone in single-link mode.
@@ -706,6 +710,11 @@ describe("FormOffer behavior", () => {
     fireEvent.change(raw, {
       target: { value: "https://partner.example/new?aff=42" },
     });
+    const domains = trackingInput("offer_merchant_domains");
+    if (!domains) throw new Error("Expected merchant domains input to render");
+    fireEvent.change(domains, {
+      target: { value: "merchant.example, shop.merchant.example" },
+    });
 
     await user.click(
       within(section("offer-section-tracking")).getByRole("button", {
@@ -725,6 +734,9 @@ describe("FormOffer behavior", () => {
     const submitted = mocks.patch.mock.calls[0]?.[1] as FormData;
     expect(submitted.get("tracking_link")).toBe(
       "https://partner.example/new?aff=42",
+    );
+    expect(submitted.get("merchant_domains")).toBe(
+      "merchant.example, shop.merchant.example",
     );
     // #516 regression guard: the whitelisted partner fields must still be sent.
     expect(submitted.get("affiliate_network_id")).toBe("involve_asia");

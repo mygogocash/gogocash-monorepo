@@ -30,10 +30,10 @@ export class AccesstradeController {
   ): Promise<string> {
     const mapped = mapAccesstradeConversionToConversionPayload(query);
     if (mapped) {
-      await this.conversionIngestService.upsertConversion(mapped, {
-        adapter: 'postback',
-        authoritative: false,
-      });
+      await this.conversionIngestService.upsertFromNetworkPostback(
+        mapped,
+        'accesstrade',
+      );
       return 'OK';
     }
     return 'SKIPPED';
@@ -49,10 +49,10 @@ export class AccesstradeController {
     const payload = { ...query, ...body };
     const mapped = mapAccesstradeConversionToConversionPayload(payload);
     if (mapped) {
-      await this.conversionIngestService.upsertConversion(mapped, {
-        adapter: 'postback',
-        authoritative: false,
-      });
+      await this.conversionIngestService.upsertFromNetworkPostback(
+        mapped,
+        'accesstrade',
+      );
       return 'OK';
     }
     return 'SKIPPED';

@@ -16,24 +16,28 @@ const { openURL } = vi.hoisted(() => ({
 
 vi.mock("react-native", () => ({
   Linking: { openURL },
-  Platform: { OS: "web", select: (spec: { web?: unknown; default?: unknown }) =>
-    spec.web ?? spec.default,
+  Platform: {
+    OS: "web",
+    select: (spec: { web?: unknown; default?: unknown }) =>
+      spec.web ?? spec.default,
   },
 }));
 
-const { appendUserAffSub, mintUserTrackingLink, registerXtraClick } = vi.hoisted(
-  () => ({
-    appendUserAffSub: vi.fn(
-      (link: string, userId: string | null | undefined) =>
-        `${link}${link.includes("?") ? "&" : "?"}aff_sub=${encodeURIComponent(`user_id:${userId ?? "guest"}`)}`,
-    ),
+const {
+  activateManualTrackingLink,
+  mintUserTrackingLink,
+  registerXtraClick,
+} = vi.hoisted(() => ({
+    activateManualTrackingLink: vi.fn(),
     mintUserTrackingLink: vi.fn(),
-    registerXtraClick: vi.fn(async () => true),
-  }),
-);
+    registerXtraClick: vi.fn(
+      async (): Promise<string | null> =>
+        "https://invl.me/aff_m?offer_id=xtra&aff_sub=user_id%3A660f0000abc",
+    ),
+  }));
 
 vi.mock("@mobile/api/affiliateDeeplink", () => ({
-  appendUserAffSub,
+  activateManualTrackingLink,
   mintUserTrackingLink,
   registerXtraClick,
 }));
@@ -93,7 +97,7 @@ describe("openGoLinkTracked", () => {
     expect(openURL).not.toHaveBeenCalled();
   });
 
-  it("given a mint timeout and a valid https fallback tracking_link > then Linking.openURL opens it", async () => {
+  it("given a mint timeout and a valid shared tracking_link > then blocks the unattributed redirect", async () => {
     openURL.mockClear();
     mintUserTrackingLink.mockResolvedValueOnce(null);
     const offer: GoLinkOfferLike = {
@@ -104,46 +108,125 @@ describe("openGoLinkTracked", () => {
 
     await openGoLinkTracked(offer, PASTED_URL, CALL_ARGS);
 
-    expect(openURL).toHaveBeenCalledTimes(1);
-    expect(openURL).toHaveBeenCalledWith(
-      `https://invl.me/aff_m?offer_id=1&url=${encodeURIComponent(PASTED_URL)}`,
-    );
+    expect(openURL).not.toHaveBeenCalled();
   });
 
-  it("given an Xtra offer > then skips mint, appends aff_sub, registers click, and opens product URL", async () => {
+  it("given an Xtra offer > then opens the exact server-owned member link with the product URL", async () => {
     openURL.mockClear();
     mintUserTrackingLink.mockClear();
-    appendUserAffSub.mockClear();
     registerXtraClick.mockClear();
     const offer: GoLinkOfferLike = {
       tracking_link: "https://invl.me/aff_m?offer_id=xtra",
       merchant_id: 103877,
       offer_id: 5031,
       isXtra: true,
+      xtraShopId: 2422275,
     };
 
     await openGoLinkTracked(offer, PASTED_URL, CALL_ARGS);
 
     expect(mintUserTrackingLink).not.toHaveBeenCalled();
-    expect(appendUserAffSub).toHaveBeenCalledWith(
-      "https://invl.me/aff_m?offer_id=xtra",
-      "660f0000abc",
-    );
     expect(registerXtraClick).toHaveBeenCalledWith({
       apiUrl: "https://api.example",
       offerId: 5031,
       requestIdentity: CALL_ARGS.requestIdentity,
+      xtraShopId: 2422275,
     });
     expect(openURL).toHaveBeenCalledWith(
-      `https://invl.me/aff_m?offer_id=xtra&aff_sub=${encodeURIComponent("user_id:660f0000abc")}&url=${encodeURIComponent(PASTED_URL)}`,
+      `https://invl.me/aff_m?offer_id=xtra&aff_sub=user_id%3A660f0000abc&url=${encodeURIComponent(PASTED_URL)}`,
     );
+  });
+
+  it("given a legacy session without a local account id > then still opens the member link returned by the authenticated API", async () => {
+    openURL.mockClear();
+    registerXtraClick.mockResolvedValueOnce(
+      "https://invl.me/aff_m?offer_id=xtra&aff_sub=user_id%3A68bf99fed9667685c1637607",
+    );
+
+    await openGoLinkTracked(
+      {
+        tracking_link: "https://invl.me/aff_m?offer_id=xtra",
+        merchant_id: 103877,
+        offer_id: 5031,
+        isXtra: true,
+        xtraShopId: 2422275,
+      },
+      PASTED_URL,
+      {
+        apiUrl: CALL_ARGS.apiUrl,
+        requestIdentity: { accountId: null, accessToken: "backend-token-a" },
+      },
+    );
+
+    expect(openURL).toHaveBeenCalledWith(
+      `https://invl.me/aff_m?offer_id=xtra&aff_sub=user_id%3A68bf99fed9667685c1637607&url=${encodeURIComponent(PASTED_URL)}`,
+    );
+  });
+
+  it("given an Xtra receipt write failure > then blocks the merchant redirect", async () => {
+    openURL.mockClear();
+    registerXtraClick.mockResolvedValueOnce(null);
+
+    const outcome = await openGoLinkTracked(
+      {
+        tracking_link: "https://invl.me/aff_m?offer_id=xtra",
+        merchant_id: 103877,
+        offer_id: 5031,
+        isXtra: true,
+        xtraShopId: 2422275,
+      },
+      PASTED_URL,
+      CALL_ARGS,
+    );
+
+    expect(openURL).not.toHaveBeenCalled();
+    expect(outcome).toEqual({
+      attributed: false,
+      reason: "xtra_click_registration_failed",
+    });
+  });
+
+  it("given a manual offer > then opens only the server-activated member link", async () => {
+    openURL.mockClear();
+    activateManualTrackingLink.mockResolvedValueOnce(
+      "https://invl.me/manual?aff_sub=user_id%3A660f0000abc",
+    );
+
+    await openGoLinkTracked(
+      { source: "manual", merchant_id: 77, offer_id: 4242 },
+      PASTED_URL,
+      CALL_ARGS,
+    );
+
+    expect(openURL).toHaveBeenCalledWith(
+      `https://invl.me/manual?aff_sub=user_id%3A660f0000abc&url=${encodeURIComponent(PASTED_URL)}`,
+    );
+  });
+
+  it("given a manual offer blocked by Terms > then preserves terms_required and never opens", async () => {
+    openURL.mockClear();
+    activateManualTrackingLink.mockImplementationOnce(
+      async ({ onFallback }: { onFallback?: (reason: string) => void }) => {
+        onFallback?.("terms_required");
+        return null;
+      },
+    );
+
+    const outcome = await openGoLinkTracked(
+      { source: "manual", merchant_id: 77, offer_id: 4242 },
+      PASTED_URL,
+      CALL_ARGS,
+    );
+
+    expect(outcome).toEqual({ attributed: false, reason: "terms_required" });
+    expect(openURL).not.toHaveBeenCalled();
   });
 });
 
 // #1359 — a 428 TERMS_REACCEPTANCE_REQUIRED is not a transient mint failure.
 // Falling through to `offer.tracking_link` opens the SHARED partner link, which
-// carries no member identity (`appendUserAffSub` is only applied on the Xtra
-// path), so the purchase attributes to GoGoCash as publisher and credits the
+// carries no member identity, so the purchase attributes to GoGoCash as
+// publisher and credits the
 // member nothing. That is worse than the Shop Detail wall this ticket was filed
 // for: it is silent, and the cashback is already lost by the time anyone knows.
 //
@@ -174,10 +257,7 @@ describe("openGoLinkTracked > terms re-acceptance", () => {
     expect(openURL).not.toHaveBeenCalled();
   });
 
-  // The guard must be specific to the consent gate: a provider outage or a
-  // timeout still gets the disclosed untracked fallback, which is existing
-  // behaviour the member is told about.
-  it("given a mint that failed for any other reason > still opens the fallback", async () => {
+  it("given a mint that failed for any other reason > never opens the shared fallback", async () => {
     openURL.mockClear();
     mintUserTrackingLink.mockImplementationOnce(
       async ({
@@ -197,7 +277,7 @@ describe("openGoLinkTracked > terms re-acceptance", () => {
 
     await openGoLinkTracked(offer, PASTED_URL, CALL_ARGS);
 
-    expect(openURL).toHaveBeenCalledTimes(1);
+    expect(openURL).not.toHaveBeenCalled();
   });
 });
 
@@ -216,7 +296,11 @@ describe("openGoLinkTracked > outcome", () => {
     mintUserTrackingLink.mockResolvedValueOnce("https://invl.me/minted");
 
     const outcome = await openGoLinkTracked(
-      { tracking_link: "https://invl.me/aff_m?offer_id=1", merchant_id: 1, offer_id: 2 },
+      {
+        tracking_link: "https://invl.me/aff_m?offer_id=1",
+        merchant_id: 1,
+        offer_id: 2,
+      },
       PASTED_URL,
       CALL_ARGS,
     );
@@ -225,7 +309,7 @@ describe("openGoLinkTracked > outcome", () => {
     expect(openURL).toHaveBeenCalledTimes(1);
   });
 
-  it("given a mint failure that still opens > reports it unattributed, with the reason", async () => {
+  it("given a mint failure > reports it unattributed without opening, with the reason", async () => {
     openURL.mockClear();
     mintUserTrackingLink.mockImplementationOnce(
       async ({ onFallback }: { onFallback?: (reason: string) => void }) => {
@@ -235,14 +319,16 @@ describe("openGoLinkTracked > outcome", () => {
     );
 
     const outcome = await openGoLinkTracked(
-      { tracking_link: "https://invl.me/aff_m?offer_id=1", merchant_id: 1, offer_id: 2 },
+      {
+        tracking_link: "https://invl.me/aff_m?offer_id=1",
+        merchant_id: 1,
+        offer_id: 2,
+      },
       PASTED_URL,
       CALL_ARGS,
     );
 
-    // The member DID reach the merchant — the sale is intact — but earns
-    // nothing on it, which is exactly what has to be disclosable.
-    expect(openURL).toHaveBeenCalledTimes(1);
+    expect(openURL).not.toHaveBeenCalled();
     expect(outcome).toEqual({ attributed: false, reason: "server_error" });
   });
 
@@ -256,7 +342,11 @@ describe("openGoLinkTracked > outcome", () => {
     );
 
     const outcome = await openGoLinkTracked(
-      { tracking_link: "https://invl.me/aff_m?offer_id=1", merchant_id: 1, offer_id: 2 },
+      {
+        tracking_link: "https://invl.me/aff_m?offer_id=1",
+        merchant_id: 1,
+        offer_id: 2,
+      },
       PASTED_URL,
       CALL_ARGS,
     );

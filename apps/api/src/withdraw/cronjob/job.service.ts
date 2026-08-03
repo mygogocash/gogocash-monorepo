@@ -64,7 +64,10 @@ export class JobService {
 
     if (allConversions?.length === 0) return;
     for (const conversion of allConversions) {
-      await this.conversionIngestService.upsertConversion(conversion);
+      await this.conversionIngestService.upsertFromAuthoritativePull(
+        conversion,
+        'involve',
+      );
     }
     this.logger.log(`done: ${allConversions?.length}`);
   }
@@ -109,7 +112,10 @@ export class JobService {
       throw new Error('INVOLVE_CONVERSION_SYNC_CARDINALITY_MISMATCH');
     }
     for (const conversion of allConversions) {
-      await this.conversionIngestService.upsertConversion(conversion);
+      await this.conversionIngestService.upsertFromAuthoritativePull(
+        conversion,
+        'involve',
+      );
     }
     return { fetched: allConversions.length };
   }
@@ -147,7 +153,10 @@ export class JobService {
     this.logger.log(`allConversions Old count: ${allConversions?.length}`);
 
     for (const conversion of allConversions) {
-      await this.conversionIngestService.upsertConversion(conversion);
+      await this.conversionIngestService.upsertFromAuthoritativePull(
+        conversion,
+        'involve',
+      );
       await new Promise((r) => setTimeout(r, 1000));
     }
   }
@@ -168,7 +177,10 @@ export class JobService {
     const conversions = await this.optimiseService.getConversions(start, end);
     this.logger.log(`Optimise conversions found: ${conversions.length}`);
     for (const conversion of conversions) {
-      await this.conversionIngestService.upsertConversion(conversion);
+      await this.conversionIngestService.upsertFromAuthoritativePull(
+        conversion,
+        'optimise',
+      );
     }
   }
 
@@ -191,7 +203,10 @@ export class JobService {
     );
     this.logger.log(`Accesstrade conversions found: ${conversions.length}`);
     for (const conversion of conversions) {
-      await this.conversionIngestService.upsertConversion(conversion);
+      await this.conversionIngestService.upsertFromAuthoritativePull(
+        conversion,
+        'accesstrade',
+      );
     }
   }
 }

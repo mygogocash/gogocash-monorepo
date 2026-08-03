@@ -504,6 +504,17 @@ const FormOffer = ({
     return offer?.tracking_link ?? "";
   }, [affiliateUrlOverride, offer]);
 
+  const [merchantDomainsOverride, setMerchantDomainsOverride] = useState<{
+    offerId: string;
+    value: string;
+  } | null>(null);
+  const merchantDomainsDraft =
+    merchantDomainsOverride &&
+    offer &&
+    merchantDomainsOverride.offerId === offer._id
+      ? merchantDomainsOverride.value
+      : (offer?.merchant_domains ?? []).join(", ");
+
   /**
    * Baseline snapshot of the loaded `form`, captured once per offer id (the
    * parent populates `form` before opening the modal, so the first render for a
@@ -1121,6 +1132,7 @@ const FormOffer = ({
     deeplink_store_id: string;
     deeplink: string | null;
     affiliateUrl: string | null;
+    merchantDomains: string | null;
   } | null>(null);
   const [trackingSaveError, setTrackingSaveError] = useState<string | null>(
     null,
@@ -1139,6 +1151,12 @@ const FormOffer = ({
         offer &&
         affiliateUrlOverride.offerId === offer._id
           ? affiliateUrlOverride.value
+          : null,
+      merchantDomains:
+        merchantDomainsOverride &&
+        offer &&
+        merchantDomainsOverride.offerId === offer._id
+          ? merchantDomainsOverride.value
           : null,
     });
     setTrackingSaveError(null);
@@ -1160,6 +1178,11 @@ const FormOffer = ({
       setAffiliateUrlOverride(
         trackingSnapshot.affiliateUrl !== null && offer
           ? { offerId: offer._id, value: trackingSnapshot.affiliateUrl }
+          : null,
+      );
+      setMerchantDomainsOverride(
+        trackingSnapshot.merchantDomains !== null && offer
+          ? { offerId: offer._id, value: trackingSnapshot.merchantDomains }
           : null,
       );
     }
@@ -1185,6 +1208,9 @@ const FormOffer = ({
       // value is empty, so an accidental blank never wipes it.
       const raw = affiliateUrlDraft.trim();
       if (raw) fd.append("tracking_link", raw);
+      if (merchantDomainsOverride !== null) {
+        fd.append("merchant_domains", merchantDomainsDraft);
+      }
       await client.patch(`/admin/update-offer/${form.id}`, fd, {
         headers: {
           "Content-Type": "multipart/form-data",
@@ -1203,6 +1229,7 @@ const FormOffer = ({
       // Clear the local raw-URL override so the field re-reads from the
       // now-refreshed offer.tracking_link after fetchOffers.
       setAffiliateUrlOverride(null);
+      setMerchantDomainsOverride(null);
       setDeeplinkOverride(null);
       setEditingTracking(false);
       fetchOffers();
@@ -4456,6 +4483,27 @@ const FormOffer = ({
                 </div>
                 <div>
                   <FieldLabel
+                    label="Merchant website domains"
+                    description="Reviewed advertiser hostnames for product links, separated by commas. Required for Accesstrade product-level tracking."
+                  />
+                  <Input
+                    type="text"
+                    name="offer_merchant_domains"
+                    placeholder="shopee.co.th, seller.shopee.co.th"
+                    value={merchantDomainsDraft}
+                    onChange={(e) =>
+                      setMerchantDomainsOverride(
+                        offer
+                          ? { offerId: offer._id, value: e.target.value }
+                          : null,
+                      )
+                    }
+                    disabled={isLoading}
+                    autoComplete="off"
+                  />
+                </div>
+                <div>
+                  <FieldLabel
                     label="GoGoCash app tracking link"
                     description="Auto-generated from partner data (affiliate network, advertiser store, rate) on save — no manual entry."
                   />
@@ -4515,6 +4563,14 @@ const FormOffer = ({
                       iconClassName="h-3.5 w-3.5"
                     />
                   </div>
+                </div>
+                <div>
+                  <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">
+                    Merchant website domains
+                  </p>
+                  <p className="mt-0.5 text-sm break-all text-gray-900 dark:text-gray-100">
+                    {merchantDomainsDraft.trim() ? merchantDomainsDraft : "—"}
+                  </p>
                 </div>
                 <div>
                   <p className="text-xs font-medium tracking-wide text-gray-500 uppercase dark:text-gray-400">

@@ -61,7 +61,10 @@ interface Mocks {
   manifestCollection: { findOne: jest.Mock; updateOne: jest.Mock };
   pointModel: jest.Mock;
   involveService: { getConversionAll: jest.Mock };
-  conversionIngestService: { upsertConversion: jest.Mock };
+  conversionIngestService: {
+    upsertConversion: jest.Mock;
+    upsertFromAuthoritativePull: jest.Mock;
+  };
   pointService: {
     getSpacialPointNextRound: jest.Mock;
     addPointsToUser: jest.Mock;
@@ -152,6 +155,9 @@ async function buildService(): Promise<{
     // on its NON-THROWING failures (quarantined / duplicate / stale), which the
     // receipt must report as not_upserted rather than counting as success.
     upsertConversion: jest.fn().mockResolvedValue({ conversion_id: 1 }),
+    upsertFromAuthoritativePull: jest
+      .fn()
+      .mockResolvedValue({ conversion_id: 1 }),
   };
   const pointService = {
     getSpacialPointNextRound: jest.fn(),
@@ -610,14 +616,14 @@ describe('TasksService', () => {
       await service.updateStatusConversionIsPending();
 
       expect(
-        mocks.conversionIngestService.upsertConversion,
+        mocks.conversionIngestService.upsertFromAuthoritativePull,
       ).toHaveBeenCalledTimes(2);
       expect(
-        mocks.conversionIngestService.upsertConversion,
-      ).toHaveBeenNthCalledWith(1, conversions[0]);
+        mocks.conversionIngestService.upsertFromAuthoritativePull,
+      ).toHaveBeenNthCalledWith(1, conversions[0], 'involve');
       expect(
-        mocks.conversionIngestService.upsertConversion,
-      ).toHaveBeenNthCalledWith(2, conversions[1]);
+        mocks.conversionIngestService.upsertFromAuthoritativePull,
+      ).toHaveBeenNthCalledWith(2, conversions[1], 'involve');
       expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
@@ -662,7 +668,7 @@ describe('TasksService', () => {
         mocks.involveService.getConversionAll.mock.calls.map((c) => c[0].page),
       ).toEqual([1, 2, 3]);
       expect(
-        mocks.conversionIngestService.upsertConversion,
+        mocks.conversionIngestService.upsertFromAuthoritativePull,
       ).toHaveBeenCalledTimes(3);
       expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
@@ -678,7 +684,7 @@ describe('TasksService', () => {
       await service.updateStatusConversionIsPending();
 
       expect(
-        mocks.conversionIngestService.upsertConversion,
+        mocks.conversionIngestService.upsertFromAuthoritativePull,
       ).not.toHaveBeenCalled();
       expect(mocks.conversionModel.findOneAndUpdate).not.toHaveBeenCalled();
     });

@@ -62,6 +62,13 @@ export interface AffiliateNetworkProvider {
   }): Promise<{ deeplink: string }>;
 
   /**
+   * Whether a safe provider response belongs to this network. Provider-owned
+   * redirect hosts do not always equal the catalog campaign URL, so this
+   * contract keeps the reviewed authority policy inside the adapter.
+   */
+  isTrustedTrackingLink(deeplink: string, offerTrackingLink: unknown): boolean;
+
+  /**
    * Live-refresh a single offer's commercial fields from the network and return
    * the patch to apply (commissions / tracking_link / commission_tracking), or
    * `null` when nothing changed. The caller persists the patch.

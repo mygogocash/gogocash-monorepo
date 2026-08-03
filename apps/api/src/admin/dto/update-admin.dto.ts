@@ -332,6 +332,17 @@ export class UpdateOfferAdminDto {
   tracking_link: string;
 
   /**
+   * Comma/newline-separated advertiser hostnames reviewed by an admin. These
+   * authorize product-level destinations for networks whose feed exposes only
+   * the provider redirect host (notably Accesstrade).
+   */
+  @ApiProperty({ required: false })
+  @IsString()
+  @IsOptional()
+  @MaxLength(4096)
+  merchant_domains?: string;
+
+  /**
    * Affiliate network for this brand line (`involve_asia`, `optimise`,
    * `accesstrade`). The admin has always submitted this on partner-info save;
    * until it was whitelisted here, `forbidNonWhitelisted` rejected the entire

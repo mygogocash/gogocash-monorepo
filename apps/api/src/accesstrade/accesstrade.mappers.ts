@@ -56,7 +56,6 @@ export function mapAccesstradeCampaignToOffer(
 
   const url = asString(item.url);
   if (url) {
-    offer.preview_url = url;
     offer.tracking_link = url;
   }
 

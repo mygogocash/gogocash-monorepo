@@ -3,6 +3,10 @@ import {
   AffiliateNetworkProvider,
   NetworkSource,
 } from 'src/affiliate/affiliate-provider.interface';
+import {
+  belongsToTrustedTrackingAuthority,
+  configuredTrackingAuthorities,
+} from 'src/affiliate/tracking-link-authority';
 import { AccesstradeService } from './accesstrade.service';
 
 /**
@@ -43,6 +47,18 @@ export class AccesstradeAffiliateProvider implements AffiliateNetworkProvider {
       targetUrl: req.targetUrl ?? '',
     });
     return { deeplink: (doc as { deeplink?: string } | null)?.deeplink ?? '' };
+  }
+
+  isTrustedTrackingLink(deeplink: string, offerTrackingLink: unknown): boolean {
+    return belongsToTrustedTrackingAuthority(deeplink, [
+      offerTrackingLink,
+      // Regional and shortened redirect authorities documented by AccessTrade.
+      'atth.me',
+      'accesstrade.in.th',
+      'accesstrade.co.id',
+      'asean-accesstrade.net',
+      ...configuredTrackingAuthorities(process.env.ACCESSTRADE_TRACKING_HOSTS),
+    ]);
   }
 
   async refreshOffer(

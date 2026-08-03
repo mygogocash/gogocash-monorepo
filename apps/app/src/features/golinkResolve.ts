@@ -24,8 +24,11 @@ export type GoLinkOfferLike = {
   logo_desktop?: string;
   disabled?: boolean;
   status?: string;
+  source?: "involve" | "optimise" | "manual" | "accesstrade";
   /** Involve Commission Xtra shop — pre-minted trackingLink + aff_sub, no mint. */
   isXtra?: boolean;
+  /** Exact Xtra row identity used by the server to resolve its shop link. */
+  xtraShopId?: number;
 };
 
 /** Display-safe row from GET /explore/shops (Involve Shopee Xtra). */
@@ -165,14 +168,22 @@ export function goLinkBrandToken(host: string): string | null {
     return null;
   }
   const twoLetterTail =
-    labels.length >= 3 && labels[labels.length - 1].length === 2 && labels[labels.length - 2].length <= 3;
-  const registrable = twoLetterTail ? labels[labels.length - 3] : labels[labels.length - 2];
+    labels.length >= 3 &&
+    labels[labels.length - 1].length === 2 &&
+    labels[labels.length - 2].length <= 3;
+  const registrable = twoLetterTail
+    ? labels[labels.length - 3]
+    : labels[labels.length - 2];
   return registrable && registrable.length >= 3 ? registrable : null;
 }
 
 function isCustomerVisible(offer: GoLinkOfferLike): boolean {
   const status = offer.status?.trim().toLowerCase();
-  return offer.disabled !== true && status !== "pending_review" && status !== "rejected";
+  return (
+    offer.disabled !== true &&
+    status !== "pending_review" &&
+    status !== "rejected"
+  );
 }
 
 export function matchGoLinkOffer(
@@ -192,7 +203,11 @@ export function matchGoLinkOffer(
     if (!isCustomerVisible(offer)) {
       return false;
     }
-    const haystack = [offer.offer_name_display, offer.offer_name, offer.lookup_value]
+    const haystack = [
+      offer.offer_name_display,
+      offer.offer_name,
+      offer.lookup_value,
+    ]
       .filter(Boolean)
       .join(" ")
       .toLowerCase();
@@ -215,7 +230,10 @@ export function matchGoLinkOffer(
  * param carrying the destination page, so the shopper lands on the exact
  * product they pasted while the click still attributes through the link.
  */
-export function buildGoLinkTrackingUrl(trackingLink: string, pastedUrl: string): string {
+export function buildGoLinkTrackingUrl(
+  trackingLink: string,
+  pastedUrl: string,
+): string {
   if (!trackingLink) {
     return trackingLink;
   }
@@ -324,5 +342,6 @@ export function mapXtraShopToGoLinkOffer(
     logo_mobile: parentOffer?.logo_mobile,
     logo_desktop: parentOffer?.logo_desktop,
     isXtra: true,
+    xtraShopId: row.shopId,
   };
 }

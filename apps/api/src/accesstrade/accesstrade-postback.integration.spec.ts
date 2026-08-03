@@ -12,7 +12,7 @@ describe('GET /accesstrade/postback (integration)', () => {
   const ORIGINAL_SECRET = process.env.ACCESSTRADE_POSTBACK_SECRET;
 
   const conversionIngestService = {
-    upsertConversion: jest.fn().mockResolvedValue(undefined),
+    upsertFromNetworkPostback: jest.fn().mockResolvedValue(undefined),
   };
 
   beforeEach(async () => {
@@ -51,7 +51,9 @@ describe('GET /accesstrade/postback (integration)', () => {
     expect(res.status).toBe(401);
     expect(res.body.message).toMatch(/temporarily unavailable/i);
     expect(res.body.message).not.toMatch(/postback secret|not configured/i);
-    expect(conversionIngestService.upsertConversion).not.toHaveBeenCalled();
+    expect(
+      conversionIngestService.upsertFromNetworkPostback,
+    ).not.toHaveBeenCalled();
   });
 
   it('returns 401 when token query param does not match', async () => {
@@ -63,7 +65,9 @@ describe('GET /accesstrade/postback (integration)', () => {
 
     expect(res.status).toBe(401);
     expect(res.body.message).toMatch(/invalid postback token/i);
-    expect(conversionIngestService.upsertConversion).not.toHaveBeenCalled();
+    expect(
+      conversionIngestService.upsertFromNetworkPostback,
+    ).not.toHaveBeenCalled();
   });
 
   it('returns 200 OK when token matches ACCESSTRADE_POSTBACK_SECRET', async () => {
@@ -75,13 +79,15 @@ describe('GET /accesstrade/postback (integration)', () => {
 
     expect(res.status).toBe(200);
     expect(res.text).toBe('OK');
-    expect(conversionIngestService.upsertConversion).toHaveBeenCalledWith(
+    expect(
+      conversionIngestService.upsertFromNetworkPostback,
+    ).toHaveBeenCalledWith(
       expect.objectContaining({
         provider_conversion_id: 'AT-1',
         source: 'accesstrade',
         raw: expect.not.objectContaining({ token: expect.anything() }),
       }),
-      { adapter: 'postback', authoritative: false },
+      'accesstrade',
     );
   });
 });

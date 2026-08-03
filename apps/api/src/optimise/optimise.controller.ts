@@ -30,10 +30,10 @@ export class OptimiseController {
   ): Promise<string> {
     const mapped = mapOptimiseConversionToConversionPayload(query);
     if (mapped) {
-      await this.conversionIngestService.upsertConversion(mapped, {
-        adapter: 'postback',
-        authoritative: false,
-      });
+      await this.conversionIngestService.upsertFromNetworkPostback(
+        mapped,
+        'optimise',
+      );
       return 'OK';
     }
     return 'SKIPPED';
@@ -49,10 +49,10 @@ export class OptimiseController {
     const payload = { ...query, ...body };
     const mapped = mapOptimiseConversionToConversionPayload(payload);
     if (mapped) {
-      await this.conversionIngestService.upsertConversion(mapped, {
-        adapter: 'postback',
-        authoritative: false,
-      });
+      await this.conversionIngestService.upsertFromNetworkPostback(
+        mapped,
+        'optimise',
+      );
       return 'OK';
     }
     return 'SKIPPED';

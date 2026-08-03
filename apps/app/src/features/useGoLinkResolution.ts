@@ -6,7 +6,7 @@ import {
   trackAffiliateLinkOpened,
 } from "@mobile/analytics/events";
 import {
-  appendUserAffSub,
+  activateManualTrackingLink,
   mintUserTrackingLink,
   registerXtraClick,
 } from "@mobile/api/affiliateDeeplink";
@@ -68,7 +68,10 @@ const EMPTY_PRODUCT_PREVIEW: GoLinkProductPreview = {
  * Commission Xtra shop (boosted rate + pre-minted trackingLink) over the
  * parent Shopee catalog offer.
  */
-export function useGoLinkResolution(open: boolean, href: string): {
+export function useGoLinkResolution(
+  open: boolean,
+  href: string,
+): {
   live: boolean;
   match: GoLinkResolutionState;
   productPreview: GoLinkProductPreview;
@@ -80,8 +83,9 @@ export function useGoLinkResolution(open: boolean, href: string): {
     offer: null,
     status: "loading",
   });
-  const [productPreview, setProductPreview] =
-    useState<GoLinkProductPreview>(EMPTY_PRODUCT_PREVIEW);
+  const [productPreview, setProductPreview] = useState<GoLinkProductPreview>(
+    EMPTY_PRODUCT_PREVIEW,
+  );
 
   useEffect(() => {
     if (!open || !href || !live) {
@@ -107,16 +111,16 @@ export function useGoLinkResolution(open: boolean, href: string): {
           `${env.apiUrl}/offer?${catalogParams.toString()}`,
           { headers: { Accept: "application/json" } },
         ).then(async (response) => {
-          const payload = (await response.json()) as { data?: GoLinkOfferLike[] };
+          const payload = (await response.json()) as {
+            data?: GoLinkOfferLike[];
+          };
           return payload?.data ?? [];
         });
 
-        let xtraPromise: Promise<GoLinkXtraShopRow | null> = Promise.resolve(null);
+        let xtraPromise: Promise<GoLinkXtraShopRow | null> =
+          Promise.resolve(null);
         const shopId = parseShopeeShopIdFromUrl(href);
-        if (
-          shopId &&
-          shouldLookupGoLinkXtraShop({ brandToken, region })
-        ) {
+        if (shopId && shouldLookupGoLinkXtraShop({ brandToken, region })) {
           const xtraParams = buildGoLinkXtraShopQuery({ shopId });
           xtraPromise = fetch(
             `${env.apiUrl}/explore/shops?${xtraParams.toString()}`,
@@ -132,7 +136,10 @@ export function useGoLinkResolution(open: boolean, href: string): {
             .catch(() => null);
         }
 
-        const [offers, xtraRow] = await Promise.all([catalogPromise, xtraPromise]);
+        const [offers, xtraRow] = await Promise.all([
+          catalogPromise,
+          xtraPromise,
+        ]);
         const parentOffer = matchGoLinkOffer(href, offers);
         const xtraOffer = xtraRow
           ? mapXtraShopToGoLinkOffer(xtraRow, parentOffer)
@@ -174,19 +181,15 @@ export function useGoLinkResolution(open: boolean, href: string): {
  * Catalog path: mint aff_sub via create-affiliate, then append the pasted
  * product URL as Involve's `url` param.
  *
- * Xtra path (#711): reuse the pre-minted shop trackingLink + appendUserAffSub
- * (no /deeplink/generate), register the click for postback attribution, then
- * append the product URL. Mint failures fall back to the raw tracking link —
- * losing attribution is bad, but losing the sale is worse.
+ * Xtra path (#711): reuse the pre-minted shop trackingLink after the server
+ * appends the authenticated member's aff_sub and records the matching receipt
+ * (no /deeplink/generate), durably register the click for postback attribution,
+ * then append the product URL. Every path is fail-closed: no receipt, no exit.
  */
 /**
- * What the member actually got, so a caller can disclose it.
- *
- * #1359 — this returned void, so nothing downstream could tell an attributed
- * click-out from an unattributed one, and the untracked fallback was therefore
- * silent: the member reaches the merchant, earns nothing, and is never told.
- * Shop Detail discloses the same outcome ("Continue without cashback"); this is
- * the seam that lets GoGoLink do the same. It does not change what gets opened.
+ * Whether a verified tracked link was opened. A false outcome now means the
+ * merchant was not opened, so callers can surface a retry without implying an
+ * unattributed purchase occurred.
  */
 export type GoLinkOpenOutcome = {
   /** False when the click-out carries no member identity — no cashback. */
@@ -201,7 +204,6 @@ export async function openGoLinkTracked(
   {
     apiUrl,
     requestIdentity,
-    userId,
   }: {
     apiUrl: string;
     requestIdentity: MobileSessionIdentity;
@@ -219,28 +221,71 @@ export async function openGoLinkTracked(
         requestIdentity,
       )
     ) {
-      throw new Error("The signed-in account changed during cashback activation.");
+      throw new Error(
+        "The signed-in account changed during cashback activation.",
+      );
     }
   };
 
-  if (offer.isXtra && offer.tracking_link) {
-    const attributed = appendUserAffSub(offer.tracking_link, userId);
-    // Fire-and-forget: never block the merchant redirect on bookkeeping.
-    // No accessToken snapshot: registerXtraClick re-reads auth via the shared
-    // client so an expired backend JWT cannot silently skip the evidence write.
-    void registerXtraClick({
+  if (offer.source === "manual") {
+    let fallbackReason: string | undefined;
+    const attributed = await activateManualTrackingLink({
       apiUrl,
       offerId: offer.offer_id,
       requestIdentity,
-    }).then((recorded) => {
-      if (!recorded) {
+      onFallback: (reason) => {
+        fallbackReason = reason;
         trackAffiliateLinkFailed(null, {
           brandId,
-          failureStage: "register",
-          failureReason: "xtra_click_registration_failed",
+          failureStage: "mint",
+          failureReason: reason,
         });
-      }
+      },
     });
+    if (!attributed) {
+      return {
+        attributed: false,
+        reason: fallbackReason ?? "manual_activation_failed",
+      };
+    }
+    const safeTarget = safeHttpUrl(
+      buildGoLinkTrackingUrl(attributed, pastedUrl),
+    );
+    if (!safeTarget) {
+      return { attributed: false, reason: "invalid_url" };
+    }
+    try {
+      await assertOwnerActive();
+      await Linking.openURL(safeTarget);
+      trackAffiliateLinkOpened(null, {
+        brandId,
+        openMethod: "external",
+        timeToOpenMs: Date.now() - openStartedAt,
+      });
+      return { attributed: true };
+    } catch {
+      return { attributed: false, reason: "open_failed" };
+    }
+  }
+
+  if (offer.isXtra && offer.tracking_link) {
+    const attributed = await registerXtraClick({
+      apiUrl,
+      offerId: offer.offer_id,
+      requestIdentity,
+      xtraShopId: offer.xtraShopId,
+    });
+    if (!attributed) {
+      trackAffiliateLinkFailed(null, {
+        brandId,
+        failureStage: "register",
+        failureReason: "xtra_click_registration_failed",
+      });
+      return {
+        attributed: false,
+        reason: "xtra_click_registration_failed",
+      };
+    }
     const target = buildGoLinkTrackingUrl(attributed, pastedUrl);
     const safeTarget = safeHttpUrl(target);
     if (!safeTarget) {
@@ -267,13 +312,10 @@ export async function openGoLinkTracked(
       });
       return { attributed: false, reason: "open_url_failed" };
     }
-    // The Xtra link carries aff_sub, so the click-out is attributed even though
-    // the click registration above is fire-and-forget.
+    // Both the aff_sub URL and its durable server receipt exist before opening.
     return { attributed: true };
   }
 
-  const fallback = buildGoLinkTrackingUrl(offer.tracking_link ?? "", pastedUrl);
-  let blockedOnTerms = false;
   let fallbackReason: string | undefined;
   const minted = await mintUserTrackingLink({
     apiUrl,
@@ -281,29 +323,14 @@ export async function openGoLinkTracked(
     merchantId: offer.merchant_id,
     offerId: offer.offer_id,
     requestIdentity,
+    source:
+      offer.source === "optimise" || offer.source === "accesstrade"
+        ? offer.source
+        : "involve",
     onFallback: (reason) => {
-      // #1359 — `fallback` is the SHARED partner link: `appendUserAffSub` only
-      // runs on the Xtra path above, so this URL carries no member identity and
-      // opening it credits GoGoCash as publisher and the member nothing.
-      //
-      // A 428 must not take that path. The shared client fires the gate
-      // re-check on this same status, but that re-render is async React state
-      // while this navigation is immediate, so stopping here is what actually
-      // keeps the member in the app to accept.
-      //
-      // Every other reason still opens the fallback. That is pre-existing
-      // behaviour, reported through the typed `affiliate_link_failed` event
-      // below rather than error tracking (the D9 telemetry design — see
-      // affiliate-clickout-analytics.test.ts, which asserts this path raises no
-      // handled exception). It is NOT disclosed to the member the way Shop
-      // Detail discloses it ("Continue without cashback"), because
-      // `openGoLinkTracked` returns void and has no failure surface to
-      // disclose through. Tracked separately; needs a UI decision, not a
-      // silent behaviour change here.
+      // The catalog tracking_link is publisher-shared. Any mint failure keeps
+      // the member inside GoGoCash; only a returned, validated user link opens.
       fallbackReason = reason;
-      if (reason === "terms_required") {
-        blockedOnTerms = true;
-      }
       trackAffiliateLinkFailed(null, {
         brandId,
         failureStage: "mint",
@@ -311,10 +338,10 @@ export async function openGoLinkTracked(
       });
     },
   });
-  if (!minted && blockedOnTerms) {
-    return { attributed: false, reason: "terms_required" };
+  if (!minted) {
+    return { attributed: false, reason: fallbackReason ?? "unknown" };
   }
-  const target = minted ? buildGoLinkTrackingUrl(minted, pastedUrl) : fallback;
+  const target = buildGoLinkTrackingUrl(minted, pastedUrl);
   const safeTarget = safeHttpUrl(target);
   if (!safeTarget) {
     trackAffiliateLinkFailed(null, {
@@ -340,10 +367,5 @@ export async function openGoLinkTracked(
     });
     return { attributed: false, reason: "open_url_failed" };
   }
-  // `minted` is the only path carrying this member's aff_sub. Without it the
-  // opened URL is the SHARED partner link: the sale happens, the cashback does
-  // not, and the caller needs to be able to say so.
-  return minted
-    ? { attributed: true }
-    : { attributed: false, reason: fallbackReason ?? "unknown" };
+  return { attributed: true };
 }

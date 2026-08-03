@@ -10,6 +10,7 @@ function fakeProvider(
     isEnabled: () => enabled,
     syncOffers: jest.fn(),
     mintTrackingLink: jest.fn(),
+    isTrustedTrackingLink: jest.fn(),
     refreshOffer: jest.fn(),
   };
 }

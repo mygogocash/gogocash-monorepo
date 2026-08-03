@@ -43,8 +43,7 @@ vi.mock("expo-router", async (importOriginal) => {
   };
 });
 
-// Keep the real (pure) appendUserAffSub so the #711 test asserts the actual
-// aff_sub URL; mock only the network-bound mint.
+// Keep the real pure helpers; mock only the network-bound mint/registration.
 vi.mock("@mobile/api/affiliateDeeplink", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("@mobile/api/affiliateDeeplink")>();
@@ -209,7 +208,7 @@ const shopSource = readFileSync(
 // unconditionally; default account data source is "fixtures" so the resource resolves to
 // "ready" and the screen renders its content) AND ToastProvider (the referral Share action
 // consumes useToast(), which throws without a provider — same as the offers render test).
-function renderScreen(props: { isXtra?: boolean } = {}) {
+function renderScreen(props: { isXtra?: boolean; xtraShopId?: number } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -239,7 +238,9 @@ describe("CustomerShopDetailScreen (render)", () => {
     );
     couponRedirectMocks.mintUserTrackingLink.mockReset();
     couponRedirectMocks.registerXtraClick.mockReset();
-    couponRedirectMocks.registerXtraClick.mockResolvedValue(true);
+    couponRedirectMocks.registerXtraClick.mockResolvedValue(
+      "https://invl.me/aff_m/shopee-xtra?aff_sub=user_id%3A6a49f3e6ce2e0da81d6dc375",
+    );
     couponRedirectMocks.mintUserTrackingLink.mockResolvedValue(
       "https://attributed.example/user-coupon-link",
     );
@@ -449,6 +450,41 @@ describe("CustomerShopDetailScreen (render)", () => {
     );
   });
 
+  it("requests a general mint when a coupon repeats the offer tracking link", () => {
+    merchantResourceState.data = {
+      _id: "merchant-catalog-coupon",
+      merchant_id: 7339,
+      offer_name: "Catalog Coupon Merchant",
+      offer_id: 339,
+      tracking_link: "https://tracking.example/campaign/339",
+    };
+    merchantResourceState.source = "backend";
+    couponResourceState.data = [
+      {
+        _id: "coupon-catalog-link",
+        name: "Catalog link deal",
+        code_enabled: false,
+        destination_url: "https://tracking.example/campaign/339",
+      },
+    ];
+    couponResourceState.status = "ready";
+    couponResourceState.source = "backend";
+    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use coupon Catalog link deal" }),
+    );
+
+    expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deeplink: "",
+        merchantId: 7339,
+        offerId: 339,
+      }),
+    );
+  });
+
   it("manual offer Shop Now uses the pre-minted activation path and never sends synthetic ids to Involve mint", async () => {
     merchantResourceState.data = {
       _id: "manual-lazada",
@@ -513,7 +549,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     };
     merchantResourceState.source = "backend";
 
-    renderScreen({ isXtra: true });
+    renderScreen({ isXtra: true, xtraShopId: 2422275 });
     fireEvent.click(
       screen.getByRole("button", { name: "Shop now at Manual Merchant" }),
     );
@@ -525,7 +561,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
   });
 
-  it("fails closed when Shop Now minting fails, then discloses an explicit unattributed continue", async () => {
+  it("fails closed when Shop Now minting fails and exposes no unattributed continue", async () => {
     couponRedirectMocks.mintUserTrackingLink.mockResolvedValue(null);
     merchantResourceState.data = {
       _id: "merchant-shop-now-fallback",
@@ -553,28 +589,18 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(
       couponRedirectMocks.mintUserTrackingLink.mock.calls[0]?.[0],
     ).not.toHaveProperty("accessToken");
-    await screen.findByText("Continue without cashback");
+    await screen.findByText("Cashback tracking unavailable");
     expect(openUrl).not.toHaveBeenCalled();
     expect(
       screen.getByText(
-        "Cashback tracking could not be activated. If you continue, this purchase will not earn GoGoCash cashback.",
+        "Cashback tracking could not be activated. Stay on GoGoCash and try again later.",
       ),
     ).toBeTruthy();
-
-    fireEvent.click(screen.getByText("Continue without cashback"));
-
-    await waitFor(() => {
-      expect(openUrl).toHaveBeenCalledWith(
-        "https://merchant.example/general-tracked",
-      );
-    });
-    expect(openUrl).toHaveBeenCalledTimes(1);
-    expect(openUrl).not.toHaveBeenCalledWith(
-      "https://www.google.com/search?q=Fallback%20Merchant",
-    );
+    expect(screen.queryByText("Continue without cashback")).toBeNull();
+    expect(screen.queryByText("Search on Google")).toBeNull();
   });
 
-  it("Shop Now > mint fail with no merchant URL > labels continue as Search on Google", async () => {
+  it("Shop Now > mint fail with no merchant URL > keeps the cashback CTA fail-closed", async () => {
     couponRedirectMocks.mintUserTrackingLink.mockResolvedValue(null);
     merchantResourceState.data = {
       _id: "merchant-search-only",
@@ -591,16 +617,10 @@ describe("CustomerShopDetailScreen (render)", () => {
       screen.getByRole("button", { name: "Shop now at Search Only Merchant" }),
     );
 
-    await screen.findByText("Search on Google");
+    await screen.findByText("Cashback tracking unavailable");
+    expect(screen.queryByText("Search on Google")).toBeNull();
     expect(screen.queryByText("Continue without cashback")).toBeNull();
     expect(openUrl).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByText("Search on Google"));
-    await waitFor(() => {
-      expect(openUrl).toHaveBeenCalledWith(
-        "https://www.google.com/search?q=Search%20Only%20Merchant",
-      );
-    });
   });
 
   it("Xtra 'Shop Now' opens the pre-minted trackingLink + aff_sub, never minting (#711 REQ-ATTR-1/2)", async () => {
@@ -618,7 +638,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     merchantResourceState.source = "backend";
     const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
 
-    renderScreen({ isXtra: true });
+    renderScreen({ isXtra: true, xtraShopId: 2422275 });
     fireEvent.click(
       screen.getByRole("button", { name: "Shop now at Shopee Xtra Store" }),
     );
@@ -627,8 +647,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     // / /deeplink/generate mint, so the 1,000-unique/30-day cap is untouched.
     expect(couponRedirectMocks.mintUserTrackingLink).not.toHaveBeenCalled();
 
-    // REQ-ATTR-2 AC: the outbound URL is the pre-minted trackingLink with the
-    // per-user aff_sub appended.
+    // REQ-ATTR-2 AC: the outbound URL is the server-returned member link.
     await waitFor(() => {
       expect(openUrl).toHaveBeenCalledWith(
         "https://invl.me/aff_m/shopee-xtra?aff_sub=user_id%3A6a49f3e6ce2e0da81d6dc375",
@@ -637,7 +656,34 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(openUrl).toHaveBeenCalledTimes(1);
   });
 
-  it("Xtra 'Shop Now' registers the click so the conversion is attributable, without blocking the redirect", async () => {
+  it("Xtra 'Shop Now' with no local account id opens the API-returned member link, never a guest link", async () => {
+    couponRedirectMocks.session.current = { access_token: "backend-jwt" };
+    couponRedirectMocks.registerXtraClick.mockResolvedValueOnce(
+      "https://invl.me/aff_m/shopee-xtra?aff_sub=user_id%3A68bf99fed9667685c1637607",
+    );
+    merchantResourceState.data = {
+      _id: "xtra-offer",
+      merchant_id: 7339,
+      offer_name: "Shopee Xtra Store",
+      offer_id: 339,
+      tracking_link: "https://invl.me/aff_m/shopee-xtra",
+    };
+    merchantResourceState.source = "backend";
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen({ isXtra: true, xtraShopId: 2422275 });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Shopee Xtra Store" }),
+    );
+
+    await waitFor(() => {
+      expect(openUrl).toHaveBeenCalledWith(
+        "https://invl.me/aff_m/shopee-xtra?aff_sub=user_id%3A68bf99fed9667685c1637607",
+      );
+    });
+  });
+
+  it("Xtra 'Shop Now' blocks the redirect until its durable click receipt exists", async () => {
     // The no-mint design leaves the API with no record of this click, and its
     // postback attribution gate quarantines conversions it cannot tie to one —
     // the member silently loses the cashback. This registration is the only
@@ -654,14 +700,10 @@ describe("CustomerShopDetailScreen (render)", () => {
       tracking_link: "https://invl.me/aff_m/shopee-xtra",
     };
     merchantResourceState.source = "backend";
-    // Never resolves: proves the redirect does not await the registration. A
-    // member must not wait on bookkeeping to reach the merchant.
-    couponRedirectMocks.registerXtraClick.mockReturnValue(
-      new Promise(() => {}),
-    );
+    couponRedirectMocks.registerXtraClick.mockResolvedValue(null);
     const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
 
-    renderScreen({ isXtra: true });
+    renderScreen({ isXtra: true, xtraShopId: 2422275 });
     fireEvent.click(
       screen.getByRole("button", { name: "Shop now at Shopee Xtra Store" }),
     );
@@ -669,14 +711,11 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(couponRedirectMocks.registerXtraClick).toHaveBeenCalledWith(
       expect.objectContaining({
         offerId: 339,
+        xtraShopId: 2422275,
       }),
     );
-    // Still opens even though the registration is hanging.
-    await waitFor(() => {
-      expect(openUrl).toHaveBeenCalledWith(
-        "https://invl.me/aff_m/shopee-xtra?aff_sub=user_id%3A6a49f3e6ce2e0da81d6dc375",
-      );
-    });
+    await screen.findByText("Cashback tracking unavailable");
+    expect(openUrl).not.toHaveBeenCalled();
   });
 
   it("shows the GoGoCash -> brand-partner logos on the redirect interstitial", () => {
@@ -804,7 +843,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     );
   });
 
-  it("continues only to the exact coupon destination after disclosed mint failure consent", async () => {
+  it("never opens the coupon destination after its tracking mint fails", async () => {
     couponRedirectMocks.mintUserTrackingLink.mockResolvedValue(null);
     merchantResourceState.data = {
       _id: "merchant-link-only",
@@ -832,16 +871,9 @@ describe("CustomerShopDetailScreen (render)", () => {
     fireEvent.click(
       screen.getByRole("button", { name: "Use coupon Link-only deal" }),
     );
-    await screen.findByText("Continue without cashback");
+    await screen.findByText("Cashback tracking unavailable");
     expect(openUrl).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByText("Continue without cashback"));
-
-    await waitFor(() => {
-      expect(openUrl).toHaveBeenCalledWith(
-        "https://tracking.example/exact?coupon=1",
-      );
-    });
-    expect(openUrl).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Continue without cashback")).toBeNull();
     expect(openUrl).not.toHaveBeenCalledWith(
       "https://merchant.example/general",
     );
@@ -1299,7 +1331,9 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     );
     couponRedirectMocks.mintUserTrackingLink.mockReset();
     couponRedirectMocks.registerXtraClick.mockReset();
-    couponRedirectMocks.registerXtraClick.mockResolvedValue(true);
+    couponRedirectMocks.registerXtraClick.mockResolvedValue(
+      "https://invl.me/aff_m/shopee-xtra?aff_sub=user_id%3A6a49f3e6ce2e0da81d6dc375",
+    );
     couponRedirectMocks.mintUserTrackingLink.mockResolvedValue(
       "https://attributed.example/user-shop-link",
     );
@@ -1433,7 +1467,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     });
   });
 
-  it("Shop Now > repeated taps during an HTTP mint failure > emits one typed failure and keeps the disclosed fallback", async () => {
+  it("Shop Now > repeated taps during an HTTP mint failure > emits one typed failure and keeps the redirect closed", async () => {
     couponRedirectMocks.mintUserTrackingLink.mockImplementation(
       ({ onFallback }: { onFallback?: (reason: string) => void }) => {
         onFallback?.("http_error");
@@ -1457,7 +1491,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     fireEvent.click(shopNow);
     fireEvent.click(shopNow);
 
-    await screen.findByText("Continue without cashback");
+    await screen.findByText("Cashback tracking unavailable");
 
     expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(1);
     expect(
@@ -1489,9 +1523,10 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     expect(openUrl).not.toHaveBeenCalled();
     expect(
       screen.getByText(
-        "Cashback tracking could not be activated. If you continue, this purchase will not earn GoGoCash cashback.",
+        "Cashback tracking could not be activated. Stay on GoGoCash and try again later.",
       ),
     ).toBeTruthy();
+    expect(screen.queryByText("Continue without cashback")).toBeNull();
   });
 
   it("Shop Now > server-error mint > handled exception records the HTTP status (#1215)", async () => {

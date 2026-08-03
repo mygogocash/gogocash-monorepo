@@ -68,6 +68,7 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
   }
 
@@ -85,7 +86,7 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
         await providerGate;
         return {
           data: {
-            data: { tracking_link: 'https://track.example/one-provider-call' },
+            data: { tracking_link: 'https://invol.co/one-provider-call' },
           },
         } as never;
       });
@@ -120,7 +121,7 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
       await expect(reservations.findOne({})).resolves.toMatchObject({
         status: 'committed',
         destination_url: destination,
-        tracked_deeplink: 'https://track.example/one-provider-call',
+        tracked_deeplink: 'https://invol.co/one-provider-call',
       });
     },
   );
@@ -141,7 +142,7 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
       offer_id: dto.offer_id,
       merchant_id: dto.merchant_id,
       user_id: userId,
-      deeplink: 'https://track.example/reconcile',
+      deeplink: 'https://invol.co/reconcile',
       source: 'involve',
       destination_url: identity.destination_url,
       destination_hash: identity.destination_hash,
@@ -154,7 +155,7 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
     );
     reservation.status = 'provider_succeeded';
     reservation.provider_succeeded_at = new Date();
-    reservation.tracked_deeplink = 'https://track.example/reconcile';
+    reservation.tracked_deeplink = 'https://invol.co/reconcile';
     delete reservation.expires_at;
     const reservations = connection.collection<AffiliateMintReservation>(
       AFFILIATE_MINT_RESERVATION_COLLECTION,
@@ -170,7 +171,7 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
       reservations.findOne({ _id: reservation._id }),
     ).resolves.toMatchObject({
       status: 'committed',
-      tracked_deeplink: 'https://track.example/reconcile',
+      tracked_deeplink: 'https://invol.co/reconcile',
       committed_at: expect.any(Date),
       expires_at: expect.any(Date),
     });
@@ -260,7 +261,7 @@ describeLocalMongo('Involve distributed mint reservation (local Mongo)', () => {
           status: 'provider_succeeded',
           provider_started_at: now,
           provider_succeeded_at: now,
-          tracked_deeplink: 'https://track.example/ttl',
+          tracked_deeplink: 'https://invol.co/ttl',
           expires_at: new Date(now.getTime() - 60_000),
         },
       ]);

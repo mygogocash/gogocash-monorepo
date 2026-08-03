@@ -1,6 +1,7 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getConnectionToken, getModelToken } from '@nestjs/mongoose';
 import {
+  BadRequestException,
   ConflictException,
   HttpException,
   InternalServerErrorException,
@@ -2333,6 +2334,39 @@ describe('AdminService', () => {
       const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
       expect(persisted.tracking_link).toBe('https://track.example/new');
     });
+
+    it('updateOffer > given reviewed merchant domains > normalizes and persists them', async () => {
+      offerModel.findById.mockReturnValue(makeQuery({ _id: offerId }));
+      offerModel.findByIdAndUpdate.mockReturnValue(makeQuery({ _id: offerId }));
+
+      await service.updateOffer(offerId, {
+        merchant_domains: [' WWW.Shopee.co.th ', 'seller.shopee.co.th'],
+      });
+
+      const persisted = offerModel.findByIdAndUpdate.mock.calls[0][1].$set;
+      expect(persisted.merchant_domains).toEqual([
+        'shopee.co.th',
+        'seller.shopee.co.th',
+      ]);
+    });
+
+    it.each([
+      'https://shopee.co.th/path',
+      'localhost',
+      'user@shopee.co.th',
+      '8.8.8.8',
+      '-bad.example',
+      'co.th',
+      'com.au',
+    ])(
+      'updateOffer > given unsafe merchant domain %s > rejects before persistence',
+      async (domain) => {
+        await expect(
+          service.updateOffer(offerId, { merchant_domains: [domain] }),
+        ).rejects.toThrow(BadRequestException);
+        expect(offerModel.findById).not.toHaveBeenCalled();
+      },
+    );
 
     // #1203 — Info from partner claims the GoGoCash app link regenerates on
     // save; without writing app_deeplink, read-only UI keeps a stale saved URL.

@@ -47,8 +47,8 @@ not runtime-load `@gogocash/contracts`).
 ## Live-flow requirements
 
 Resolution is skipped unless `accountDataSource === "backend"`. Minting needs an
-authenticated user; otherwise Shop Now silently falls back to the raw
-`tracking_link` and attribution cannot be proven.
+authenticated user. Cashback activation is fail-closed: the app never opens the
+merchant's raw/shared `tracking_link` when a user-owned link cannot be proven.
 
 Catalog fetch must **search by brand token** (`buildGoLinkCatalogQuery`), not
 scrape `GET /offer?limit=100&page=1`. Staging TH has 121 country-filtered
@@ -57,16 +57,20 @@ surfaces "This store isn't supported by GoGoLink yet."
 
 ### Client mint timeout (`affiliateDeeplink.ts`)
 
-`POST /involve/create-affiliate` can take tens of seconds when auth refresh +
+`POST /affiliate/tracking-link` can take tens of seconds when auth refresh +
 provider latency stack (API `PROVIDER_TIMEOUT_MS` is 10s each). The Shop Now
 overlay only covers ~2.5s. The client therefore caps the mint await at
 `DEFAULT_MINT_TIMEOUT_MS` (**2500**) and returns `null` with a
 `MintFallbackReason` (`timeout`, `missing_auth`, `rate_limited`, …).
 
-| Surface | On mint `null` |
-| --- | --- |
-| Shop Detail | Fail-closed — ask before opening an unattributed URL |
-| GoGoLink | Keeps its existing explicit product-link fallback |
+Both Shop Detail and GoGoLink remain inside GoGoCash on mint `null`. Shop Detail
+keeps its retry wall open; GoGoLink closes the result dialog and shows a retry
+toast. The request includes the catalog `source`, and the API validates the
+exact live `(source, offer_id, merchant_id)` tuple before dispatching through
+the affiliate provider registry. Product-targeted URLs must also match an
+authoritative merchant host. Accesstrade offers require an admin-reviewed
+`merchant_domains` value because its campaign feed exposes a provider redirect,
+not a trustworthy advertiser website.
 
 Do not raise the client timeout without also covering the overlay / UX wait.
 Lost attribution is measurable via the fallback reason — treat `timeout` /
@@ -77,10 +81,14 @@ Lost attribution is measurable via the fallback reason — treat `timeout` /
 For Shopee TH product URLs that embed `i.{shopId}.{itemId}` (or
 `/product/{shopId}/{itemId}`), resolution also queries
 `GET /explore/shops?shopId=<id>&country=Thailand`. A hit prefers that Involve
-Xtra shop: boosted `cashbackRate`, pre-minted `trackingLink`, Shop Now via
-`appendUserAffSub` + `registerXtraClick` (no `/deeplink/generate` mint). Misses
-fall through to the parent Shopee catalog offer. Short links without a shopId
-cannot hit Xtra until expanded.
+Xtra shop: boosted `cashbackRate`, pre-minted `trackingLink`, Shop Now via an
+awaited `registerXtraClick` (no `/deeplink/generate` mint). That authenticated
+endpoint writes the receipt and returns the exact server-decorated member link;
+the client does not construct `aff_sub`. The merchant opens only after the
+receipt write succeeds. Xtra rows without a
+parent offer id are hidden because the API has no server-registerable catalog
+identity for them. Misses fall through to the parent Shopee catalog offer.
+Short links without a shopId cannot hit Xtra until expanded.
 
 ## Surfaces
 

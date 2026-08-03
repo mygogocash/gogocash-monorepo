@@ -1,4 +1,3 @@
-import { GUEST_AFF_SUB_ID } from "@gogocash/contracts";
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import type { MobileSessionIdentity } from "@mobile/auth/session";
 
@@ -7,7 +6,7 @@ import type { MobileSessionIdentity } from "@mobile/auth/session";
  *
  * The offer's raw `tracking_link` carries NO user identity — a click through
  * it converts anonymously and the cashback cannot attribute to the buyer.
- * `POST /involve/create-affiliate` (the same endpoint production web uses)
+ * `POST /affiliate/tracking-link` dispatches to the offer's verified network and
  * mints a per-user link with `aff_sub=user_id:<mongoId>` baked in server-side;
  * Involve echoes aff_sub into conversion postbacks, which is how the API
  * credits the purchase to the user.
@@ -33,7 +32,7 @@ function credentialFreeHttpUrl(value: unknown): string | null {
   }
 }
 
-// A backend mint (POST /involve/create-affiliate) can chain auth + a 401 refresh
+// A backend mint (POST /affiliate/tracking-link) can chain auth + a 401 refresh
 // + a retried provider call (PROVIDER_TIMEOUT_MS = 10s each on the API), so it
 // may run for tens of seconds when the affiliate provider is slow or offline.
 // `openMerchantUrl` awaits this promise before opening the merchant, so with no
@@ -112,6 +111,8 @@ export type MintFallbackDetail = {
    */
   retryAfterSeconds?: number;
 };
+
+export type AffiliateNetworkSource = "involve" | "optimise" | "accesstrade";
 
 class MintTimeoutError extends Error {
   constructor() {
@@ -274,49 +275,11 @@ export function mintFallbackFingerprint(
 }
 
 /**
- * #711 REQ-ATTR-2 — append the per-user attribution sub-ID to a pre-minted
- * Involve `trackingLink` at click time.
- *
- * Involve Xtra shops ship a shared, already-minted `trackingLink`; reusing it
- * (instead of `POST /involve/create-affiliate` per user per shop) is what keeps
- * the 1,000-unique/30-day `/deeplink/generate` cap untouched (REQ-ATTR-1). The
- * shared link attributes to GoGoCash as publisher but carries no buyer identity,
- * so we append `aff_sub=user_id:<mongoId>` — the exact convention the server bakes
- * in on mint (involve.service `aff_sub: user_id:${user_id}`) and matches back from
- * the conversion postback's `aff_sub1`. The colon is percent-encoded (`%3A`) to
- * mirror the minted links; Involve URL-decodes it before matching.
- *
- * A logged-out user has no account to credit, so a missing/blank `userId` buckets
- * as `aff_sub=user_id:guest` (REQ-OPEN-3 decision, 2026-07-25): no real user has
- * the mongo `_id` "guest", so it can never mis-credit, while still distinguishing
- * guest-driven Xtra volume from truly-unattributed clicks in reporting. A blank
- * `trackingLink` yields "" (nothing to attribute).
- *
- * The sentinel comes from @gogocash/contracts because the API parses it back off
- * the conversion postback to pick a quarantine reason. Nothing in the app ->
- * Involve -> API round trip validates the string, so a rename here would not
- * fail anything — it would silently mis-file guest conversions.
- */
-export function appendUserAffSub(
-  trackingLink: string,
-  userId: string | null | undefined,
-): string {
-  const link = trackingLink.trim();
-  if (!link) return link;
-  const id = typeof userId === "string" ? userId.trim() : "";
-  const sub = id || GUEST_AFF_SUB_ID;
-  const separator = link.includes("?") ? "&" : "?";
-  return `${link}${separator}aff_sub=${encodeURIComponent(`user_id:${sub}`)}`;
-}
-
-/**
  * Bound on the click registration.
  *
- * Unlike DEFAULT_MINT_TIMEOUT_MS this does NOT gate the redirect — nothing awaits
- * this call — so it can be generous enough for a slow mobile network to succeed.
- * It exists so a request that never settles cannot stay pending forever: while it
- * hangs the caller's `.then` never runs, so a LOST attribution is never reported.
- * Aborting converts that silence into a `false` the caller can log.
+ * This gates the Xtra redirect because the server receipt is what makes the
+ * later conversion payable. The timeout keeps a stalled auth/network request
+ * from holding the activation overlay forever; null keeps the exit closed.
  */
 const DEFAULT_XTRA_CLICK_TIMEOUT_MS = 10_000;
 
@@ -327,9 +290,7 @@ const DEFAULT_XTRA_CLICK_TIMEOUT_MS = 10_000;
  * /deeplink/generate cap), so the API has no record that the click happened. Its
  * postback attribution gate reads a missing record as an unattributable claim
  * and quarantines the conversion, which costs the member their cashback. This
- * call supplies the missing evidence. It is NOT part of the redirect: callers
- * fire it alongside the navigation and never await it, because a member must
- * never wait on bookkeeping to reach the merchant.
+ * call supplies the missing evidence and must complete before navigation.
  *
  * Sends only `offer_id`. The owner is derived server-side from the bearer token —
  * a client-named user would let a caller pre-authorise attribution for someone
@@ -341,16 +302,17 @@ const DEFAULT_XTRA_CLICK_TIMEOUT_MS = 10_000;
  * that path 401s after the backend JWT expires while the UI still looks signed
  * in, which silently quarantines the member's cashback.
  *
- * Resolves `false` rather than throwing on any failure: this runs unawaited
- * during a navigation, so a rejection would surface as an unhandled crash on a
- * screen already going away. `false` means attribution may be lost, which is
- * worth reporting but never worth losing the sale over.
+ * Returns the server-decorated per-user link. The server derives both the
+ * receipt owner and `aff_sub` from the same verified bearer token, preventing
+ * legacy sessions without a local account id from opening a guest-attributed
+ * link beside a member-owned receipt. Returns null on failure.
  */
 export async function registerXtraClick({
   accessToken,
   apiUrl,
   fetchImpl,
   offerId,
+  xtraShopId,
   requestIdentity,
   timeoutMs = DEFAULT_XTRA_CLICK_TIMEOUT_MS,
 }: {
@@ -364,25 +326,27 @@ export async function registerXtraClick({
    */
   fetchImpl?: typeof fetch;
   offerId: number | undefined;
+  /** Exact Involve Xtra shop row whose pre-minted link must be opened. */
+  xtraShopId: number | undefined;
   requestIdentity?: MobileSessionIdentity;
   /** Abort and resolve false after this many ms so the request cannot hang forever. */
   timeoutMs?: number;
-}): Promise<boolean> {
+}): Promise<string | null> {
   // A logged-out click has no account to credit, so there is nothing to record —
   // the API buckets it as aff_sub=user_id:guest either way.
-  if (!offerId) return false;
+  if (!offerId || !xtraShopId) return null;
   // Explicit fetch injection retains deterministic unit coverage. Runtime
   // click-outs use getSharedMobileApiClient instead of a session snapshot, so
   // expired tokens receive the same retry/logout behavior as every other API.
-  if (fetchImpl && !accessToken) return false;
-  if (!fetchImpl && !requestIdentity) return false;
+  if (fetchImpl && !accessToken) return null;
+  if (!fetchImpl && !requestIdentity) return null;
 
   const controller = new AbortController();
   let abortTimer: ReturnType<typeof setTimeout> | undefined;
   try {
     const registration = fetchImpl
       ? fetchImpl(`${apiUrl}/involve/xtra-click`, {
-          body: JSON.stringify({ offer_id: offerId }),
+          body: JSON.stringify({ offer_id: offerId, shop_id: xtraShopId }),
           headers: {
             Accept: "application/json",
             Authorization: `Bearer ${accessToken}`,
@@ -390,22 +354,24 @@ export async function registerXtraClick({
           },
           method: "POST",
           signal: controller.signal,
-        }).then((response) => Boolean(response?.ok))
+        }).then(async (response) => {
+          if (!response?.ok) return null;
+          const body = (await response.json()) as { deeplink?: unknown };
+          return credentialFreeHttpUrl(body?.deeplink);
+        })
       : (async () => {
           const client = await getSharedMobileApiClient(apiUrl);
-          if (!client) return false;
-          await client.post(
+          if (!client) return null;
+          const body = await client.post<{ deeplink?: unknown }>(
             "/involve/xtra-click",
-            { offer_id: offerId },
+            { offer_id: offerId, shop_id: xtraShopId },
             undefined,
             {
               expectedSessionIdentity: requestIdentity,
               signal: controller.signal,
             },
           );
-          // The shared client throws ApiError on any non-2xx, so reaching here
-          // means the API accepted the evidence.
-          return true;
+          return credentialFreeHttpUrl(body?.deeplink);
         })();
 
     // Aborting the controller alone cannot bound this. On the shared-client path
@@ -426,7 +392,7 @@ export async function registerXtraClick({
     // Includes XtraClickTimeoutError and AbortError on timeout. Never rethrows:
     // this runs unawaited during a navigation, where an unhandled rejection
     // would crash a screen already going away.
-    return false;
+    return null;
   } finally {
     if (abortTimer) {
       clearTimeout(abortTimer);
@@ -576,6 +542,7 @@ export async function mintUserTrackingLink({
   offerId,
   onFallback,
   requestIdentity,
+  source = "involve",
   timeoutMs = DEFAULT_MINT_TIMEOUT_MS,
 }: {
   /** Required only with the injected raw-fetch test seam. Runtime uses shared auth. */
@@ -602,6 +569,8 @@ export async function mintUserTrackingLink({
     detail?: MintFallbackDetail,
   ) => void;
   requestIdentity?: MobileSessionIdentity;
+  /** Affiliate network owning the catalog row; numeric ids are network-scoped. */
+  source?: AffiliateNetworkSource;
   /** Abort the mint + return null after this many ms so the redirect never hangs. */
   timeoutMs?: number;
 }): Promise<string | null> {
@@ -629,9 +598,10 @@ export async function mintUserTrackingLink({
       deeplink,
       merchant_id: merchantId,
       offer_id: offerId,
+      source,
     };
     const mintRequest = fetchImpl
-      ? fetchImpl(`${apiUrl}/involve/create-affiliate`, {
+      ? fetchImpl(`${apiUrl}/affiliate/tracking-link`, {
           body: JSON.stringify(body),
           headers: {
             Accept: "application/json",
@@ -657,7 +627,7 @@ export async function mintUserTrackingLink({
             });
           }
           return client.post<{ deeplink?: string }>(
-            "/involve/create-affiliate",
+            "/affiliate/tracking-link",
             body,
             undefined,
             {

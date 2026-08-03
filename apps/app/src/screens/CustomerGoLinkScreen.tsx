@@ -223,16 +223,12 @@ export function CustomerGoLinkScreen({
       requestIdentity,
       userId: requestIdentity.accountId,
     });
-    // #1359 — an unattributed open still reaches the merchant, so the sale is
-    // intact, but the member earns nothing on it. Shop Detail says so out loud
-    // ("Continue without cashback"); this path used to say nothing at all.
-    //
-    // `terms_required` is excluded: nothing was opened, and the re-acceptance
-    // notice is already on screen saying the actionable thing. A second message
-    // would only compete with it.
+    // No verified link means nothing was opened. `terms_required` is excluded:
+    // the re-acceptance notice is already on screen saying the actionable thing.
+    // A second message would only compete with it.
     if (!outcome?.attributed && outcome?.reason !== "terms_required") {
       showToast(
-        "Cashback tracking could not be activated, so this purchase will not earn GoGoCash cashback.",
+        "Cashback tracking could not be activated. Please try again.",
         { durationMs: 6000 },
       );
     }
@@ -254,8 +250,7 @@ export function CustomerGoLinkScreen({
     enterTranslateY: 32,
     exitTranslateY: 40,
     onDismiss: dismissGoLink,
-  });
-
+});
   const handlePasteAndGo = () => {
     const nextGoLinkInput = goLinkInput.trim();
 

@@ -25,6 +25,7 @@ import {
   AFFILIATE_MINT_RESERVATION_TTL_INDEX,
 } from './schemas/affiliate-mint-reservation.schema';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
+import { InvolveShop } from 'src/involve-xtra/schemas/involve-shop.schema';
 
 // axios is the involve.asia HTTP seam — never let a test hit the network.
 jest.mock('axios');
@@ -166,6 +167,7 @@ describe('InvolveService', () => {
   let categoryModel: AnyMockMap;
   let conversionModel: AnyMockMap;
   let feeRateModel: AnyMockMap;
+  let involveShopModel: AnyMockMap;
   let reservationStore: Map<string, any>;
   let reservationCollection: ReturnType<typeof makeReservationCollection>;
   let categoryIntegrity: {
@@ -178,6 +180,14 @@ describe('InvolveService', () => {
     jest.clearAllMocks();
     process.env.INVOLVE_SECRET = 'secret-new';
     process.env.INVOLVE_SECRET_OLD = 'secret-old';
+    process.env.INVOLVE_TRACKING_HOSTS = [
+      'existing.example',
+      'existing-ai.example',
+      'involve.example',
+      'retry.example',
+      'track.example',
+      'tracked.example',
+    ].join(',');
 
     cache = { get: jest.fn(), set: jest.fn().mockResolvedValue(undefined) };
     offerModel = {
@@ -209,6 +219,7 @@ describe('InvolveService', () => {
     categoryModel = { updateOne: jest.fn().mockResolvedValue({}) };
     conversionModel = { aggregate: jest.fn() };
     feeRateModel = { findOne: jest.fn() };
+    involveShopModel = { findOne: jest.fn().mockReturnValue(query(null)) };
     categoryIntegrity = {
       withNormalWrite: jest.fn(({ enforced }) => enforced()),
       withInvolveCategoryAssignment: jest.fn((_category, writer) =>
@@ -230,6 +241,10 @@ describe('InvolveService', () => {
         { provide: getModelToken(Conversion.name), useValue: conversionModel },
         { provide: getModelToken(FeeRate.name), useValue: feeRateModel },
         {
+          provide: getModelToken(InvolveShop.name),
+          useValue: involveShopModel,
+        },
+        {
           provide: CategoryIntegrityService,
           useValue: categoryIntegrity,
         },
@@ -248,6 +263,7 @@ describe('InvolveService', () => {
       categoryModel as never,
       conversionModel as never,
       feeRateModel as never,
+      involveShopModel as never,
       {} as never,
     );
 
@@ -414,7 +430,7 @@ describe('InvolveService', () => {
         service.createDeeplinkMongo({
           offer_id: 10,
           merchant_id: 20,
-          deeplink: 'https://track/x',
+          deeplink: 'https://track.example/x',
           user_id: 'not-an-object-id',
         } as never),
       ).toThrow(BadRequestException);
@@ -431,7 +447,7 @@ describe('InvolveService', () => {
       const result = service.createDeeplinkMongo({
         offer_id: 10,
         merchant_id: 20,
-        deeplink: 'https://track/x',
+        deeplink: 'https://track.example/x',
         user_id: userId,
       } as never);
 
@@ -497,12 +513,14 @@ describe('InvolveService', () => {
       const user = { _id: new Types.ObjectId() };
       userModel.findOne.mockResolvedValue(user);
       deeplinkModel.collection.indexes.mockResolvedValue([destinationIndex()]);
-      deeplinkModel.findOne.mockResolvedValue({
+      const cached = {
+        _id: 'dl-existing',
         deeplink: 'https://existing.example/tracked',
         destination_url: 'https://merchant.example/deal?coupon=1',
         source: 'involve',
-      });
-      deeplinkModel.findOneAndUpdate.mockResolvedValue({ _id: 'dl-existing' });
+      };
+      deeplinkModel.findOne.mockResolvedValue(cached);
+      deeplinkModel.findOneAndUpdate.mockResolvedValue(cached);
 
       const result = await service.createAffiliate(
         {
@@ -513,7 +531,7 @@ describe('InvolveService', () => {
         user._id.toString(),
       );
 
-      expect(result).toEqual({ _id: 'dl-existing' });
+      expect(result).toEqual(cached);
       expect(deeplinkModel.findOne).toHaveBeenCalledWith(
         expect.objectContaining({
           destination_hash: expect.stringMatching(/^[a-f0-9]{64}$/),
@@ -684,7 +702,7 @@ describe('InvolveService', () => {
       deeplinkModel.findOne.mockResolvedValue(null);
       cache.get.mockResolvedValue('tok'); // token already cached
       mockedAxios.post.mockResolvedValue({
-        data: { data: { tracking_link: 'https://track/new' } },
+        data: { data: { tracking_link: 'https://track.example/new' } },
       });
       deeplinkModel.create.mockReturnValue({ _id: 'dl-new' });
 
@@ -695,7 +713,7 @@ describe('InvolveService', () => {
 
       expect(result).toEqual({ _id: 'dl-new' });
       const persisted = deeplinkModel.create.mock.calls[0][0];
-      expect(persisted.deeplink).toBe('https://track/new');
+      expect(persisted.deeplink).toBe('https://track.example/new');
       expect(persisted).toMatchObject({
         destination_url: '',
         source: 'involve',
@@ -736,27 +754,51 @@ describe('InvolveService', () => {
       expect(deeplinkModel.create).toHaveBeenCalledTimes(1);
     });
 
-    it('createAffiliate > given the provider returns a credentialed tracked URL > then rejects it and never persists', async () => {
+    it.each([
+      ['credentialed', 'https://user:secret@track.example/x'],
+      ['untrusted', 'https://attacker.example/x'],
+      ['private', 'http://127.0.0.1/internal'],
+    ])(
+      'createAffiliate > given the provider returns a %s tracked URL > then rejects it and never persists',
+      async (_label, trackingLink) => {
+        const user = { _id: new Types.ObjectId() };
+        userModel.findOne.mockResolvedValue(user);
+        deeplinkModel.findOne.mockResolvedValue(null);
+        cache.get.mockResolvedValue('tok');
+        mockedAxios.post.mockResolvedValue({
+          data: { data: { tracking_link: trackingLink } },
+        });
+
+        await expect(
+          service.createAffiliate(
+            {
+              offer_id: 11,
+              merchant_id: 22,
+              deeplink: 'https://merchant.example/exact',
+            } as never,
+            user._id.toString(),
+          ),
+        ).rejects.toBeInstanceOf(BadGatewayException);
+        expect(deeplinkModel.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('createAffiliate > rejects an untrusted cached link before touching or returning it', async () => {
       const user = { _id: new Types.ObjectId() };
       userModel.findOne.mockResolvedValue(user);
-      deeplinkModel.findOne.mockResolvedValue(null);
-      cache.get.mockResolvedValue('tok');
-      mockedAxios.post.mockResolvedValue({
-        data: {
-          data: { tracking_link: 'https://user:secret@track.example/x' },
-        },
+      deeplinkModel.findOne.mockResolvedValue({
+        deeplink: 'https://attacker.example/cached',
+        destination_url: '',
+        source: 'involve',
       });
 
       await expect(
         service.createAffiliate(
-          {
-            offer_id: 11,
-            merchant_id: 22,
-            deeplink: 'https://merchant.example/exact',
-          } as never,
+          { offer_id: 11, merchant_id: 22, deeplink: '' } as never,
           user._id.toString(),
         ),
       ).rejects.toBeInstanceOf(BadGatewayException);
+      expect(deeplinkModel.findOneAndUpdate).not.toHaveBeenCalled();
       expect(deeplinkModel.create).not.toHaveBeenCalled();
     });
   });
@@ -1987,7 +2029,7 @@ describe('InvolveService', () => {
       mockedAxios.post
         .mockResolvedValueOnce({ data: { data: { token: 'fresh-tok' } } }) // authenticate
         .mockResolvedValueOnce({
-          data: { data: { tracking_link: 'https://t' } },
+          data: { data: { tracking_link: 'https://track.example' } },
         }); // deeplink
 
       const result = await service.createDeeplinkInvolve({
@@ -1997,7 +2039,9 @@ describe('InvolveService', () => {
         user_id: 'u-123',
       } as never);
 
-      expect(result).toEqual({ data: { tracking_link: 'https://t/' } });
+      expect(result).toEqual({
+        data: { tracking_link: 'https://track.example/' },
+      });
       const deeplinkCall = mockedAxios.post.mock.calls[1];
       expect(deeplinkCall[0]).toBe(
         'https://api.involve.asia/api/deeplink/generate',
@@ -2049,7 +2093,7 @@ describe('InvolveService', () => {
         .mockRejectedValueOnce(err) // first deeplink attempt -> 401
         .mockResolvedValueOnce({ data: { data: { token: 't2' } } }) // signIn
         .mockResolvedValueOnce({
-          data: { data: { tracking_link: 'https://retry' } },
+          data: { data: { tracking_link: 'https://retry.example' } },
         }); // retry
 
       const result = await service.createDeeplinkInvolve({
@@ -2059,7 +2103,9 @@ describe('InvolveService', () => {
         user_id: 'u-9',
       } as never);
 
-      expect(result).toEqual({ data: { tracking_link: 'https://retry/' } });
+      expect(result).toEqual({
+        data: { tracking_link: 'https://retry.example/' },
+      });
     });
 
     it('createDeeplinkInvolve > given a non-401 error > then throws without retrying', async () => {
@@ -2410,18 +2456,26 @@ describe('InvolveService', () => {
   });
 
   describe('registerXtraClick', () => {
-    // Involve Xtra "Shop Now" reuses a shared pre-minted link and appends
-    // aff_sub client-side, never calling /deeplink/generate (#711 REQ-ATTR-1 —
+    // Involve Xtra "Shop Now" reuses a shared pre-minted link and receives its
+    // member aff_sub from this call, never calling /deeplink/generate (#711 REQ-ATTR-1 —
     // the 1,000-unique/30-day cap). That leaves no mint record, so the postback
     // attribution gate quarantined legitimate Xtra purchases as forgeries. This
     // records the click instead, which is what makes them attributable.
     const USER_HEX = '68bf99fed9667685c1637607';
 
     const involveOffer = {
+      _id: new Types.ObjectId('68bf99fed9667685c1637608'),
       source: 'involve',
       offer_id: 4242,
       merchant_id: 77,
       tracking_link: 'https://invol.co/aff_m?offer_id=4242',
+    };
+    const xtraShop = {
+      source: 'involve_shopeextra',
+      shopId: 909,
+      offerId: involveOffer._id,
+      active: true,
+      trackingLink: 'https://invol.co/xtra/shop-909?offer_id=4242',
     };
 
     beforeEach(() => {
@@ -2433,19 +2487,29 @@ describe('InvolveService', () => {
       offerModel.findOne.mockImplementation((filter: Record<string, unknown>) =>
         query(matchesMongoFilter(filter, involveOffer) ? involveOffer : null),
       );
+      involveShopModel.findOne.mockImplementation(
+        (filter: Record<string, unknown>) =>
+          query(matchesMongoFilter(filter, xtraShop) ? xtraShop : null),
+      );
       deeplinkModel.updateOne = jest
         .fn()
         .mockResolvedValue({ upsertedId: 'x' });
     });
 
     it('given an authenticated user and a known offer > records a click row under the Xtra click source', async () => {
-      await service.registerXtraClick(USER_HEX, 4242);
+      await expect(
+        service.registerXtraClick(USER_HEX, 4242, 909),
+      ).resolves.toEqual({
+        deeplink:
+          'https://invol.co/xtra/shop-909?offer_id=4242&aff_sub=user_id%3A68bf99fed9667685c1637607',
+      });
 
       const [filter, update, options] = deeplinkModel.updateOne.mock.calls[0];
       expect(filter).toEqual({
         source: XTRA_CLICK_SOURCE,
         user_id: new Types.ObjectId(USER_HEX),
         offer_id: 4242,
+        merchant_id: 77,
       });
       expect(update.$setOnInsert).toMatchObject({
         source: XTRA_CLICK_SOURCE,
@@ -2456,23 +2520,41 @@ describe('InvolveService', () => {
       expect(options).toEqual({ upsert: true });
     });
 
+    it.each([
+      ['untrusted', 'https://attacker.example/xtra'],
+      ['private', 'http://127.0.0.1/internal'],
+    ])(
+      'given an Xtra row with a %s tracking host > refuses the redirect and writes no receipt',
+      async (_label, trackingLink) => {
+        involveShopModel.findOne.mockReturnValue(
+          query({ ...xtraShop, trackingLink }),
+        );
+
+        await expect(
+          service.registerXtraClick(USER_HEX, 4242, 909),
+        ).rejects.toBeInstanceOf(BadGatewayException);
+        expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+      },
+    );
+
     it('never contacts Involve — the whole point is leaving the generate cap untouched', async () => {
-      await service.registerXtraClick(USER_HEX, 4242);
+      await service.registerXtraClick(USER_HEX, 4242, 909);
 
       expect(mockedAxios.post).not.toHaveBeenCalled();
       expect(mockedAxios.get).not.toHaveBeenCalled();
     });
 
-    it('stores the offer’s OWN tracking_link, never a client-supplied URL', async () => {
+    it('stores the exact Xtra row trackingLink, never the parent offer or a client-supplied URL', async () => {
       // The endpoint takes no URL from the caller. A client-controlled
       // `deeplink` would let an authenticated user persist an arbitrary
       // destination into the affiliate cache.
-      await service.registerXtraClick(USER_HEX, 4242);
+      await service.registerXtraClick(USER_HEX, 4242, 909);
 
       const [, update] = deeplinkModel.updateOne.mock.calls[0];
       expect(update.$setOnInsert.deeplink).toBe(
-        'https://invol.co/aff_m?offer_id=4242',
+        'https://invol.co/xtra/shop-909?offer_id=4242',
       );
+      expect(update.$setOnInsert.deeplink).not.toBe(involveOffer.tracking_link);
     });
 
     it('leaves destination_hash and destination_url unset so the row can never be served as a mint', async () => {
@@ -2480,7 +2562,7 @@ describe('InvolveService', () => {
       // but only for source 'involve'/absent — the distinct source is what keeps
       // these out. Assert the shape stays hashless so that reasoning holds if
       // anyone ever widens that predicate.
-      await service.registerXtraClick(USER_HEX, 4242);
+      await service.registerXtraClick(USER_HEX, 4242, 909);
 
       const [, update] = deeplinkModel.updateOne.mock.calls[0];
       expect(update.$setOnInsert.destination_hash).toBeUndefined();
@@ -2488,14 +2570,37 @@ describe('InvolveService', () => {
     });
 
     it('records repeat clicks without duplicating the row (upsert, appends click_date)', async () => {
-      await service.registerXtraClick(USER_HEX, 4242);
-      await service.registerXtraClick(USER_HEX, 4242);
+      await service.registerXtraClick(USER_HEX, 4242, 909);
+      await service.registerXtraClick(USER_HEX, 4242, 909);
 
       expect(deeplinkModel.updateOne).toHaveBeenCalledTimes(2);
       const [, update] = deeplinkModel.updateOne.mock.calls[1];
       // Every click is observable for attribution debugging, but the identity
       // row stays single so hasIssuedMint's existence check stays cheap.
       expect(update.$push.click_date).toBeInstanceOf(Date);
+    });
+
+    it('starts a new receipt identity when the catalog merchant changes', async () => {
+      await service.registerXtraClick(USER_HEX, 4242, 909);
+      offerModel.findOne.mockImplementation((filter: Record<string, unknown>) =>
+        query(
+          matchesMongoFilter(filter, { ...involveOffer, merchant_id: 88 })
+            ? { ...involveOffer, merchant_id: 88 }
+            : null,
+        ),
+      );
+
+      await service.registerXtraClick(USER_HEX, 4242, 909);
+
+      expect(deeplinkModel.updateOne.mock.calls[1][0]).toEqual({
+        source: XTRA_CLICK_SOURCE,
+        user_id: new Types.ObjectId(USER_HEX),
+        offer_id: 4242,
+        merchant_id: 88,
+      });
+      expect(
+        deeplinkModel.updateOne.mock.calls[1][1].$setOnInsert,
+      ).toMatchObject({ merchant_id: 88 });
     });
 
     it('given a numeric offer_id that exists only under ANOTHER network > throws and writes nothing', async () => {
@@ -2517,9 +2622,9 @@ describe('InvolveService', () => {
         query(matchesMongoFilter(filter, optimiseOffer) ? optimiseOffer : null),
       );
 
-      await expect(service.registerXtraClick(USER_HEX, 4242)).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        service.registerXtraClick(USER_HEX, 4242, 909),
+      ).rejects.toThrow(NotFoundException);
       expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
     });
 
@@ -2528,9 +2633,9 @@ describe('InvolveService', () => {
       // row for an offer_id that does not exist in our catalogue.
       offerModel.findOne.mockReturnValue(query(null));
 
-      await expect(service.registerXtraClick(USER_HEX, 999999)).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        service.registerXtraClick(USER_HEX, 999999, 909),
+      ).rejects.toThrow(NotFoundException);
       expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
     });
 
@@ -2546,18 +2651,61 @@ describe('InvolveService', () => {
         ),
       );
 
-      await expect(service.registerXtraClick(USER_HEX, 4242)).rejects.toThrow(
-        NotFoundException,
-      );
+      await expect(
+        service.registerXtraClick(USER_HEX, 4242, 909),
+      ).rejects.toThrow(NotFoundException);
       expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
     });
 
+    it.each([
+      ['pending_review', { status: 'pending_review' }],
+      ['rejected', { status: 'rejected' }],
+      ['partner unavailable', { partner_availability: 'unavailable' }],
+    ])(
+      'given a %s offer > refuses to create standard Xtra evidence',
+      async (_label, unavailableState) => {
+        const unavailableOffer = { ...involveOffer, ...unavailableState };
+        offerModel.findOne.mockImplementation(
+          (filter: Record<string, unknown>) =>
+            query(
+              matchesMongoFilter(filter, unavailableOffer)
+                ? unavailableOffer
+                : null,
+            ),
+        );
+
+        await expect(
+          service.registerXtraClick(USER_HEX, 4242, 909),
+        ).rejects.toThrow(NotFoundException);
+        expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+      },
+    );
+
     it('given a malformed user id > throws before touching the database', async () => {
       await expect(
-        service.registerXtraClick('not-an-object-id', 4242),
+        service.registerXtraClick('not-an-object-id', 4242, 909),
       ).rejects.toThrow(BadRequestException);
       expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
     });
+
+    it('given an unknown or expired Xtra shop row > refuses the click instead of falling back to the parent offer link', async () => {
+      involveShopModel.findOne.mockReturnValue(query(null));
+
+      await expect(
+        service.registerXtraClick(USER_HEX, 4242, 999),
+      ).rejects.toThrow(NotFoundException);
+      expect(deeplinkModel.updateOne).not.toHaveBeenCalled();
+    });
+
+    it.each([0, -1, Number.MAX_SAFE_INTEGER + 1])(
+      'rejects invalid Xtra shop id %p before touching Mongo',
+      async (shopId) => {
+        await expect(
+          service.registerXtraClick(USER_HEX, 4242, shopId),
+        ).rejects.toThrow(BadRequestException);
+        expect(offerModel.findOne).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe('getOfferAll', () => {

@@ -684,6 +684,8 @@ export interface Offer {
   preview_url: string;
   special_commissions: unknown[];
   tracking_link: string;
+  /** Admin-reviewed public advertiser hosts for product-level redirects. */
+  merchant_domains?: string[];
   tracking_type: string;
   validation_terms: number;
   /** Cashback tracking-period config ('auto' derives from validation_terms). */

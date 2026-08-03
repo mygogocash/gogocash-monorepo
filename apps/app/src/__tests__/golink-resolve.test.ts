@@ -219,6 +219,7 @@ describe("mapXtraShopToGoLinkOffer", () => {
       tracking_link: "https://invl.me/aff_m?offer_id=xtra-shop",
       commission_store: 71.47,
       isXtra: true,
+      xtraShopId: 2422275,
     });
   });
 

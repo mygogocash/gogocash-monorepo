@@ -40,7 +40,7 @@ describe("mapExploreShopsToDirectoryStores (REQ-APP-2)", () => {
       cashback: "1.5%",
       // #711 — resolved Xtra shops carry the `?xtra=1` marker so the shop-detail
       // screen reuses the pre-minted trackingLink + aff_sub (no mint, cap safe).
-      href: "/shop/offer-abc?xtra=1",
+      href: "/shop/offer-abc?xtra=1&xtraShopId=1001",
       id: "xtra-1001",
       isXtra: true,
       logoUri: "https://cf/alpha",
@@ -50,7 +50,7 @@ describe("mapExploreShopsToDirectoryStores (REQ-APP-2)", () => {
 
   // #711 / REQ-ATTR-1 — a resolved Xtra shop must route through the internal
   // shop-detail flow WITH the xtra marker, never mint a fresh per-user link.
-  it("resolved Xtra shop routes to /shop/{offerId}?xtra=1", () => {
+  it("resolved Xtra shop route preserves the exact shop row identity", () => {
     const stores = mapExploreShopsToDirectoryStores({
       data: [
         {
@@ -62,14 +62,12 @@ describe("mapExploreShopsToDirectoryStores (REQ-APP-2)", () => {
         },
       ],
     });
-    expect(stores[0].href).toBe("/shop/660f00000000000000000abc?xtra=1");
+    expect(stores[0].href).toBe(
+      "/shop/660f00000000000000000abc?xtra=1&xtraShopId=7",
+    );
   });
 
-  // #711 / REQ-ATTR-2 — an orphan shop (no parent Offer) must exit via the
-  // pre-minted affiliate trackingLink, never the raw shopLink (which carries no
-  // affiliate params → silently unattributed). With no user id (guest browse) the
-  // link buckets as user_id:guest per REQ-OPEN-3, still on the trackingLink.
-  it("orphan shop uses the pre-minted trackingLink (guest bucket), not the raw shopLink", () => {
+  it("omits an orphan shop because it has no server-registerable offer identity", () => {
     const stores = mapExploreShopsToDirectoryStores({
       data: [
         {
@@ -82,15 +80,10 @@ describe("mapExploreShopsToDirectoryStores (REQ-APP-2)", () => {
         },
       ],
     });
-    expect(stores[0].href).toBe(
-      "https://invl.me/orphan-tracked?aff_sub=user_id%3Aguest",
-    );
+    expect(stores).toEqual([]);
   });
 
-  // #711 / REQ-ATTR-2 — a logged-in user's orphan exit appends aff_sub=user_id:<id>
-  // to the pre-minted trackingLink (the click leaves the app directly, so there is
-  // no shop-detail screen to do it).
-  it("orphan shop appends aff_sub=user_id:<id> for a logged-in user", () => {
+  it("omits a signed-in orphan shop rather than exposing an unreceipted direct link", () => {
     const stores = mapExploreShopsToDirectoryStores(
       {
         data: [
@@ -105,9 +98,7 @@ describe("mapExploreShopsToDirectoryStores (REQ-APP-2)", () => {
       },
       "660f00000000000000000abc",
     );
-    expect(stores[0].href).toBe(
-      "https://invl.me/orphan-tracked?aff_sub=user_id%3A660f00000000000000000abc",
-    );
+    expect(stores).toEqual([]);
   });
 
   it("orphan raw shopLink fallback is never decorated with aff_sub (no affiliate params)", () => {
@@ -125,10 +116,10 @@ describe("mapExploreShopsToDirectoryStores (REQ-APP-2)", () => {
       },
       "660f00000000000000000abc",
     );
-    expect(stores[0].href).toBe("https://shopee.co.th/orphan");
+    expect(stores).toEqual([]);
   });
 
-  it("falls back to the raw shop link only when an orphan has no trackingLink", () => {
+  it("does not fall back to a raw shop link when an orphan has no trackingLink", () => {
     const stores = mapExploreShopsToDirectoryStores({
       data: [
         {
@@ -140,7 +131,7 @@ describe("mapExploreShopsToDirectoryStores (REQ-APP-2)", () => {
         },
       ],
     });
-    expect(stores[0].href).toBe("https://shopee.co.th/orphan");
+    expect(stores).toEqual([]);
   });
 
   it("skips rows with no name, no cashback, or no usable href; empty payload -> []", () => {

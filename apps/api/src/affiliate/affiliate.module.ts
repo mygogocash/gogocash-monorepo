@@ -7,6 +7,13 @@ import { AccesstradeAffiliateProvider } from 'src/accesstrade/accesstrade.provid
 import { AFFILIATE_PROVIDERS } from './affiliate-provider.interface';
 import { AffiliateProviderRegistry } from './affiliate-provider.registry';
 import { InvolveAffiliateProvider } from './involve.provider';
+import { MongooseModule } from '@nestjs/mongoose';
+import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
+import { User, UserSchema } from 'src/user/schemas/user.schema';
+import { JwtService } from '@nestjs/jwt';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { AffiliateController } from './affiliate.controller';
+import { AffiliateTrackingService } from './affiliate-tracking.service';
 
 /**
  * The affiliate provider seam.
@@ -21,7 +28,16 @@ import { InvolveAffiliateProvider } from './involve.provider';
  * network adapter.
  */
 @Module({
-  imports: [InvolveModule, OptimiseModule, AccesstradeModule],
+  imports: [
+    InvolveModule,
+    OptimiseModule,
+    AccesstradeModule,
+    MongooseModule.forFeature([
+      { name: Offer.name, schema: OfferSchema },
+      { name: User.name, schema: UserSchema },
+    ]),
+  ],
+  controllers: [AffiliateController],
   providers: [
     InvolveAffiliateProvider,
     OptimiseAffiliateProvider,
@@ -40,6 +56,9 @@ import { InvolveAffiliateProvider } from './involve.provider';
       ],
     },
     AffiliateProviderRegistry,
+    AffiliateTrackingService,
+    JwtService,
+    RateLimitGuard,
   ],
   exports: [AffiliateProviderRegistry],
 })

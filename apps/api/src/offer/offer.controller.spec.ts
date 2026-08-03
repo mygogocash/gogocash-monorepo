@@ -61,6 +61,10 @@ function createOfferServiceMock(): OfferServiceMock {
     findAllExtra: jest.fn().mockResolvedValue([]),
     listClaimBrandOptions: jest.fn().mockResolvedValue({ data: [] }),
     findOne: jest.fn().mockResolvedValue({ _id: 'offer-1' }),
+    findOneAdmin: jest.fn().mockResolvedValue({
+      _id: 'offer-1',
+      merchant_domains: ['merchant.example'],
+    }),
     getCategoryList: jest.fn().mockResolvedValue([]),
     findMyOffer: jest.fn().mockResolvedValue([]),
     writeJJsonToFile: jest.fn().mockResolvedValue({ written: true }),
@@ -382,6 +386,16 @@ describe('OfferController', () => {
       await controller.findOne('offer-7');
 
       expect(service.findOne).toHaveBeenCalledWith('offer-7');
+    });
+  });
+
+  describe('findOneAdmin', () => {
+    it('findOneAdmin > given an id path param > then forwards it to the full admin detail read', async () => {
+      await expect(controller.findOneAdmin('offer-7')).resolves.toEqual({
+        _id: 'offer-1',
+        merchant_domains: ['merchant.example'],
+      });
+      expect(service.findOneAdmin).toHaveBeenCalledWith('offer-7');
     });
   });
 

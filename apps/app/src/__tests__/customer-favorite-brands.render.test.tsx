@@ -16,6 +16,7 @@ vi.mock("@mobile/observability/client", () => ({
 }));
 
 import { FavoriteBrandsProvider } from "@mobile/account/FavoriteBrandsProvider";
+import { ToastProvider } from "@mobile/components/Toast";
 import { LocaleProvider } from "@mobile/i18n/LocaleProvider";
 import { CustomerFavoriteBrandsScreen } from "@mobile/screens/CustomerFavoriteBrandsScreen";
 import { CustomerHomeScreen } from "@mobile/screens/CustomerHomeScreen";
@@ -114,9 +115,13 @@ describe("CustomerFavoriteBrandsScreen (render)", () => {
         LocaleProvider,
         {},
         createElement(
-          FavoriteBrandsProvider,
+          ToastProvider,
           {},
-          createElement(QueryClientProvider, { client: queryClient }, children),
+          createElement(
+            FavoriteBrandsProvider,
+            {},
+            createElement(QueryClientProvider, { client: queryClient }, children),
+          ),
         ),
       );
 

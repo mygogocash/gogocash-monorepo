@@ -50,7 +50,6 @@ import {
 } from "@mobile/account/policyResource";
 import {
   activateManualTrackingLink,
-  appendUserAffSub,
   mintFallbackFingerprint,
   mintUserTrackingLink,
   registerXtraClick,
@@ -64,10 +63,6 @@ import {
   type TrackingPeriodStep,
 } from "@mobile/api/merchantMapper";
 import { getMobileEnv } from "@mobile/config/env";
-import {
-  resolveShopNowContinuePlan,
-  type ShopNowContinuePlan,
-} from "@mobile/features/shopNowContinuePlan";
 import {
   trackAffiliateLinkFailed,
   trackAffiliateLinkOpened,
@@ -169,15 +164,17 @@ type ShopDetail = Omit<
 };
 type TrackingStep = ShopDetail["trackingPeriod"][number];
 
-
 export function CustomerShopDetailScreen({
   shopId,
   isXtra = false,
+  xtraShopId,
 }: {
   shopId?: string;
   /** #711 — Involve Xtra shop: "Shop Now" reuses the pre-minted trackingLink +
    * aff_sub instead of minting a per-user link (keeps the generate cap untouched). */
   isXtra?: boolean;
+  /** Exact Involve row, distinct from the parent Offer id in `shopId`. */
+  xtraShopId?: number;
 }) {
   const styles = useThemedStyles(createShopDetailScreenStyles);
   const insets = useSafeAreaInsets();
@@ -192,9 +189,6 @@ export function CustomerShopDetailScreen({
   const showBottomNav = !isDesktop;
   const fixtureShop = webShopDetailGroceryGalaxy;
   const [redirecting, setRedirecting] = useState(false);
-  const [continuePlan, setContinuePlan] = useState<ShopNowContinuePlan>({
-    kind: "none",
-  });
   const [redirectFailed, setRedirectFailed] = useState(false);
   // #1251: whether the LAST mint failure is worth retrying. Kept separate from
   // `redirectFailed` because the wall is shown for every failure, but only a
@@ -271,8 +265,6 @@ export function CustomerShopDetailScreen({
   const clickoutOwnerRef = useRef<MobileSessionIdentity | null>(null);
   const mintedLinkRef = useRef<Promise<string | null> | null>(null);
   const clickoutInFlightRef = useRef(false);
-  const redirectFallbackRef = useRef<string | undefined>(undefined);
-  const allowSearchFallbackRef = useRef(true);
   // Guards a double-open when the awaited mint and an explicit fallback race.
   // Reset at the start of every redirect.
   const redirectOpenedRef = useRef(false);
@@ -332,13 +324,6 @@ export function CustomerShopDetailScreen({
       return;
     }
     if (!redirectOpenedRef.current) {
-      setContinuePlan(
-        resolveShopNowContinuePlan({
-          allowSearchFallback: allowSearchFallbackRef.current,
-          brand: shop.brand,
-          merchantFallbackUrl: redirectFallbackRef.current,
-        }),
-      );
       setRedirectFailed(true);
     }
   };
@@ -399,7 +384,6 @@ export function CustomerShopDetailScreen({
     setRedirectFailed(false);
     setFailureKind(null);
     retryRedirectRef.current = beginShopNowRedirect;
-    allowSearchFallbackRef.current = true;
     // Manual catalogue identity is authoritative over the route's query marker:
     // `?xtra=1` is client-controlled and must never route a synthetic manual id
     // into Xtra registration.
@@ -408,7 +392,6 @@ export function CustomerShopDetailScreen({
       // catalogue ids are synthetic, so sending them to Involve's mint API
       // returns 422. The dedicated endpoint decorates the stored link and
       // persists a per-click attribution receipt without a paid provider call.
-      redirectFallbackRef.current = shop.trackingUrl;
       mintedLinkRef.current = activateManualTrackingLink({
         apiUrl: getMobileEnv().apiUrl,
         offerId: shop.offerId,
@@ -424,38 +407,30 @@ export function CustomerShopDetailScreen({
     // 1,000-unique/30-day /deeplink/generate cap is never touched. Falls through to
     // the mint path only when the pre-minted link is missing.
     if (isXtra && shop.trackingUrl) {
-      const userId = requestIdentity.accountId ?? undefined;
-      const attributed = appendUserAffSub(shop.trackingUrl, userId);
-      // Because this path never mints, the API has no record of the click, and
-      // its postback attribution gate quarantines the resulting conversion as
-      // unattributable — the member silently loses the cashback. Register the
-      // click so the gate recognises it.
-      //
-      // NOT awaited, deliberately: the member must never wait on bookkeeping to
-      // reach the merchant, and the postback arrives long after this resolves.
-      // A failure only costs attribution, so it is reported, not surfaced.
-      // No accessToken snapshot: registerXtraClick re-reads auth via the shared
-      // client so an expired backend JWT cannot silently skip the evidence write.
-      void registerXtraClick({
+      // Xtra reuses a pre-minted URL, so this local receipt is the only durable
+      // proof tying a later conversion to this member. The API returns the
+      // tracked URL decorated from the same authenticated owner as the receipt.
+      mintedLinkRef.current = registerXtraClick({
         apiUrl: getMobileEnv().apiUrl,
         offerId: shop.offerId,
         requestIdentity,
-      }).then((recorded) => {
-        if (!recorded) {
+        xtraShopId,
+      }).then((attributed) => {
+        if (!attributed) {
           trackAffiliateLinkFailed(null, {
             brandId: shop.id,
             failureStage: "register",
             failureReason: "xtra_click_registration_failed",
           });
+          reportMintFallback("network_error");
+          return null;
         }
+        return attributed;
       });
-      redirectFallbackRef.current = attributed;
-      mintedLinkRef.current = Promise.resolve(attributed);
       setRedirecting(true);
       void openMerchantUrl();
       return;
     }
-    redirectFallbackRef.current = shop.trackingUrl;
     mintedLinkRef.current = mintUserTrackingLink({
       apiUrl: getMobileEnv().apiUrl,
       deeplink: "",
@@ -463,6 +438,10 @@ export function CustomerShopDetailScreen({
       offerId: shop.offerId,
       onFallback: reportMintFallback,
       requestIdentity,
+      source:
+        shop.source === "optimise" || shop.source === "accesstrade"
+          ? shop.source
+          : "involve",
     });
     setRedirecting(true);
     void openMerchantUrl();
@@ -486,15 +465,21 @@ export function CustomerShopDetailScreen({
     // Capture THIS coupon so a retry re-mints its destination, not the
     // shop-level link the member never chose.
     retryRedirectRef.current = () => beginCouponRedirect(coupon);
-    redirectFallbackRef.current = coupon.destinationUrl;
-    allowSearchFallbackRef.current = false;
     mintedLinkRef.current = mintUserTrackingLink({
       apiUrl: getMobileEnv().apiUrl,
-      deeplink: coupon.destinationUrl,
+      // The API currently exposes the offer's own provider tracking URL for a
+      // no-code coupon. Ask for a general user mint in that case; merchant
+      // product destinations still pass through the reviewed-host gate.
+      deeplink:
+        coupon.destinationUrl === shop.trackingUrl ? "" : coupon.destinationUrl,
       merchantId: shop.merchantId,
       offerId: shop.offerId,
       onFallback: reportMintFallback,
       requestIdentity,
+      source:
+        shop.source === "optimise" || shop.source === "accesstrade"
+          ? shop.source
+          : "involve",
     });
     setRedirecting(true);
     void openMerchantUrl();
@@ -525,7 +510,10 @@ export function CustomerShopDetailScreen({
       setPendingShopNowIntent(shop.id);
       // Preserve the Xtra marker so the post-login redirect still takes the
       // pre-minted trackingLink + aff_sub path rather than minting (#711).
-      const callback = isXtra ? `/shop/${shop.id}?xtra=1` : `/shop/${shop.id}`;
+      const callback =
+        isXtra && xtraShopId
+          ? `/shop/${shop.id}?xtra=1&xtraShopId=${encodeURIComponent(String(xtraShopId))}`
+          : `/shop/${shop.id}`;
       router.push(buildLoginRedirectWithCallback(callback) as never);
       return;
     }
@@ -558,7 +546,6 @@ export function CustomerShopDetailScreen({
     if (!retry) return;
     setRedirectFailed(false);
     setFailureKind(null);
-    setContinuePlan({ kind: "none" });
     clickoutInFlightRef.current = false;
     retry();
   };
@@ -567,7 +554,6 @@ export function CustomerShopDetailScreen({
     setRedirecting(false);
     setRedirectFailed(false);
     setFailureKind(null);
-    setContinuePlan({ kind: "none" });
     clickoutInFlightRef.current = false;
     if (activationStartedAtRef.current !== null) {
       trackCashbackActivationAbandoned(null, {
@@ -577,34 +563,6 @@ export function CustomerShopDetailScreen({
       });
     }
   };
-
-  const continueWithoutCashback = () => {
-    const plan = resolveShopNowContinuePlan({
-      allowSearchFallback: allowSearchFallbackRef.current,
-      brand: shop.brand,
-      merchantFallbackUrl: redirectFallbackRef.current,
-    });
-    if (plan.kind === "none") {
-      return;
-    }
-    if (activationStartedAtRef.current !== null) {
-      trackCashbackActivationAbandoned(null, {
-        brandId: shop.id,
-        lastStage:
-          plan.kind === "search"
-            ? "continued_with_search"
-            : "continued_without_cashback",
-        elapsedMs: Date.now() - activationStartedAtRef.current,
-      });
-    }
-    void openDestination(plan.url);
-  };
-
-  const continueLabel =
-    continuePlan.kind === "search"
-      ? "Search on Google"
-      : "Continue without cashback";
-  const showContinue = continuePlan.kind !== "none";
 
   useEffect(() => {
     if (!authReady || !isAuthed || merchantResource.status !== "ready") {
@@ -760,17 +718,14 @@ export function CustomerShopDetailScreen({
           <ShopRedirectOverlay
             failureKind={failureKind ?? "unrecoverable"}
             brand={shop.brand}
-            continueLabel={continueLabel}
             failed={redirectFailed}
             logoUri={shop.logoUri}
             onCancel={cancelFailedRedirect}
-            onContinueWithoutCashback={continueWithoutCashback}
             onRetry={
               failureKind && failureKind !== "unrecoverable"
                 ? retryFailedRedirect
                 : undefined
             }
-            showContinue={showContinue}
           />
         ) : null}
       </View>
@@ -811,19 +766,16 @@ export function CustomerShopDetailScreen({
       </View>
       {redirecting ? (
         <ShopRedirectOverlay
-            failureKind={failureKind ?? "unrecoverable"}
+          failureKind={failureKind ?? "unrecoverable"}
           brand={shop.brand}
-          continueLabel={continueLabel}
           failed={redirectFailed}
           logoUri={shop.logoUri}
           onCancel={cancelFailedRedirect}
-          onContinueWithoutCashback={continueWithoutCashback}
           onRetry={
-              failureKind && failureKind !== "unrecoverable"
-                ? retryFailedRedirect
-                : undefined
-            }
-          showContinue={showContinue}
+            failureKind && failureKind !== "unrecoverable"
+              ? retryFailedRedirect
+              : undefined
+          }
         />
       ) : null}
     </View>

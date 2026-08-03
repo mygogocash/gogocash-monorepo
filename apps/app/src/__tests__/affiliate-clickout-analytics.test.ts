@@ -25,12 +25,10 @@ vi.mock("react-native", () => ({
 
 const {
   activateManualTrackingLink,
-  appendUserAffSub,
   mintUserTrackingLink,
   registerXtraClick,
 } = vi.hoisted(() => ({
   activateManualTrackingLink: vi.fn(),
-  appendUserAffSub: vi.fn((link: string) => `${link}&aff_sub=user_id%3Aabc`),
   mintUserTrackingLink: vi.fn(),
   registerXtraClick: vi.fn(),
 }));
@@ -39,7 +37,6 @@ const captureHandledException = vi.hoisted(() => vi.fn());
 
 vi.mock("@mobile/api/affiliateDeeplink", () => ({
   activateManualTrackingLink,
-  appendUserAffSub,
   mintUserTrackingLink,
   registerXtraClick,
 }));
@@ -298,7 +295,9 @@ describe("openGoLinkTracked > D9 affiliate telemetry", () => {
     activateManualTrackingLink.mockReset();
     mintUserTrackingLink.mockReset();
     registerXtraClick.mockReset();
-    registerXtraClick.mockResolvedValue(true);
+    registerXtraClick.mockResolvedValue(
+      "https://invl.me/aff_m?offer_id=1&aff_sub=user_id%3Aaccount-a",
+    );
     captureHandledException.mockReset();
     vi.stubGlobal(
       "fetch",
@@ -357,15 +356,15 @@ describe("openGoLinkTracked > D9 affiliate telemetry", () => {
     await vi.waitFor(() => {
       expect(captureHandledException).not.toHaveBeenCalled();
     });
-    // Fallback open still succeeds with a valid https tracking_link.
+    // The shared publisher link is never opened without a user receipt.
     expect(
       capture.mock.calls.some((call) => call[0] === "affiliate_link_opened"),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("given Xtra click registration fails > emits typed affiliate_link_failed without a handled exception", async () => {
     const { capture } = makeAdapter();
-    registerXtraClick.mockResolvedValue(false);
+    registerXtraClick.mockResolvedValue(null);
 
     await openGoLinkTracked(
       {
@@ -389,7 +388,7 @@ describe("openGoLinkTracked > D9 affiliate telemetry", () => {
     expect(captureHandledException).not.toHaveBeenCalled();
   });
 
-  it("given invalid open target > emits affiliate_link_failed open/invalid_url", async () => {
+  it("given mint failure and an invalid shared fallback > never opens any target", async () => {
     const { capture } = makeAdapter();
     mintUserTrackingLink.mockResolvedValueOnce(null);
     const badOffer: GoLinkOfferLike = {
@@ -402,12 +401,7 @@ describe("openGoLinkTracked > D9 affiliate telemetry", () => {
 
     expect(openURL).not.toHaveBeenCalled();
     expect(
-      capture.mock.calls.some(
-        (call) =>
-          call[0] === "affiliate_link_failed" &&
-          call[1].failure_stage === "open" &&
-          call[1].failure_reason === "invalid_url",
-      ),
-    ).toBe(true);
+      capture.mock.calls.some((call) => call[0] === "affiliate_link_opened"),
+    ).toBe(false);
   });
 });

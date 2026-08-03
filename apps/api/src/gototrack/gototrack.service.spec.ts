@@ -106,7 +106,7 @@ function makeService() {
   const involveService = {
     createAffiliate: jest.fn(async () => ({
       _id: 'deeplink-1',
-      deeplink: 'https://track.gogocash.co/shopee',
+      deeplink: 'https://invol.co/shopee',
     })),
   };
   const analytics = {
@@ -646,9 +646,7 @@ describe('GototrackService detection and activation', () => {
     );
     // Base URL still resolves to the Involve-minted link — Phase D only
     // decorates, it doesn't re-mint.
-    expect(parsed.origin + parsed.pathname).toBe(
-      'https://track.gogocash.co/shopee',
-    );
+    expect(parsed.origin + parsed.pathname).toBe('https://invol.co/shopee');
 
     expect(detectionEventModel.findOne).toHaveBeenCalledWith({
       _id: new Types.ObjectId(TEST_DETECTION_EVENT_ID),
@@ -821,7 +819,7 @@ describe('GototrackService detection and activation', () => {
         _id: 'activation-existing',
         detection_event_id: '507f1f77bcf86cd799439012',
         user_id: '507f1f77bcf86cd799439011',
-        deeplink: 'https://track.gogocash.co/shopee?prior=1',
+        deeplink: 'https://invol.co/shopee?prior=1',
       }),
     );
 
@@ -838,12 +836,49 @@ describe('GototrackService detection and activation', () => {
     // pre-existed, so downstream conversion postbacks stay per-click.
     const parsed = new URL(result.deeplink);
     expect(parsed.searchParams.get('aff_sub2')).toBe('activation-existing');
-    expect(parsed.origin + parsed.pathname).toBe(
-      'https://track.gogocash.co/shopee',
-    );
+    expect(parsed.origin + parsed.pathname).toBe('https://invol.co/shopee');
     expect(involveService.createAffiliate).not.toHaveBeenCalled();
     expect(activationEventModel.create).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['untrusted', 'https://attacker.example/persisted'],
+    ['private', 'http://127.0.0.1/internal'],
+  ])(
+    'activation > given an idempotent row with a %s deeplink > rejects before returning it',
+    async (_label, deeplink) => {
+      const { activationEventModel, involveService, service } = makeService();
+      activationEventModel.findOne.mockReturnValueOnce(
+        makeQueryResult({
+          _id: 'activation-existing',
+          detection_event_id: TEST_DETECTION_EVENT_ID,
+          user_id: TEST_USER_ID,
+          deeplink,
+        }),
+      );
+
+      let caught: unknown;
+      try {
+        await service.activate(TEST_USER_ID, {
+          detectionEventId: TEST_DETECTION_EVENT_ID,
+          merchantId: 'merchant-shopee',
+          offerId: 101,
+          networkMerchantId: 201,
+          source: 'gototrack',
+        });
+      } catch (error) {
+        caught = error;
+      }
+
+      expect(caught).toBeInstanceOf(HttpException);
+      expect((caught as HttpException).getStatus()).toBe(502);
+      expect((caught as HttpException).getResponse()).toMatchObject({
+        code: 'GOTOTRACK_UNTRUSTED_TRACKING_LINK',
+      });
+      expect(involveService.createAffiliate).not.toHaveBeenCalled();
+      expect(activationEventModel.create).not.toHaveBeenCalled();
+    },
+  );
 
   it('activation > given detection event is mid-flight (empty deeplink) > then rejects with 409 in-flight', async () => {
     const { activationEventModel, involveService, service } = makeService();
@@ -1784,7 +1819,7 @@ describe('GototrackService activate — Phase D aff_sub2 per-click linkage', () 
     const { service, involveService } = buildServiceWithMerchant(MERCHANT);
     const activationEventModel = (service as any).activationEventModel;
     involveService.createAffiliate.mockResolvedValue({
-      deeplink: 'https://track.gogocash.co/shopee',
+      deeplink: 'https://invol.co/shopee',
     });
 
     // Bypass the "detection required" gate by directly exercising the

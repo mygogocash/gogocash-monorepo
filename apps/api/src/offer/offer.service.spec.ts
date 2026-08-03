@@ -460,7 +460,7 @@ describe('OfferService', () => {
       await service.findAll(1, 10, '', '');
 
       expect(query.select).toHaveBeenCalledWith(
-        '-tracking_period_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id',
+        '-tracking_period_mode -tracking_days -confirm_days -flow_type -tracking_subtitle -confirm_subtitle -provider_offer_id -provider_merchant_id -manual_policy_reserved_by_offer_id -merchant_domains',
       );
     });
 
@@ -1242,6 +1242,26 @@ describe('OfferService', () => {
           },
         }),
       );
+    });
+  });
+
+  describe('findOneAdmin (authenticated editor detail)', () => {
+    it('returns the saved merchant allowlist that the public detail intentionally omits', async () => {
+      const offerId = new Types.ObjectId().toHexString();
+      const adminOffer = {
+        _id: offerId,
+        offer_name: 'Shopee',
+        merchant_domains: ['shopee.co.th', 'seller.shopee.co.th'],
+      };
+      offerModel.findById.mockReturnValue(makeQuery(adminOffer));
+
+      await expect(service.findOneAdmin(offerId)).resolves.toEqual(adminOffer);
+      expect(offerModel.findById).toHaveBeenCalledWith(offerId);
+    });
+
+    it('rejects a malformed id without querying Mongo', async () => {
+      await expect(service.findOneAdmin('not-an-objectid')).resolves.toBeNull();
+      expect(offerModel.findById).not.toHaveBeenCalled();
     });
   });
 

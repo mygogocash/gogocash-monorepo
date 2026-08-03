@@ -303,13 +303,18 @@ describe('InvolveController', () => {
       const req = makeRequest({ user: { sub: 'firebase-uid-1' } } as never);
 
       await controller.registerXtraClick(
-        { offer_id: 4242, user_id: 'attacker-supplied' } as never,
+        {
+          offer_id: 4242,
+          shop_id: 909,
+          user_id: 'attacker-supplied',
+        } as never,
         req,
       );
 
       expect(involveService.registerXtraClick).toHaveBeenCalledWith(
         'firebase-uid-1',
         4242,
+        909,
       );
     });
 

@@ -4,7 +4,6 @@
  * already renders. Flag-gated at the call site; on an empty/error feed this
  * yields [] and the directory falls back to the existing offer path (REQ-APP-7).
  */
-import { appendUserAffSub } from "@mobile/api/affiliateDeeplink";
 import type { BrandDirectoryStore } from "@mobile/screens/discovery/discoveryTypes";
 
 // A single row from GET /explore/shops (display-safe projection, see ExploreService).
@@ -44,7 +43,7 @@ export function mapExploreShopsToDirectoryStores(
   /** Logged-in user's mongo `_id` — appends `aff_sub=user_id:<id>` to the orphan
    * direct-link exit for per-user attribution (#711 REQ-ATTR-2). Omitted for a
    * guest (REQ-OPEN-3 open) → the link stays publisher-attributed only. */
-  userId?: string | null,
+  _userId?: string | null,
 ): BrandDirectoryStore[] {
   const rows = Array.isArray(payload?.data) ? payload.data : [];
   const stores: BrandDirectoryStore[] = [];
@@ -64,16 +63,11 @@ export function mapExploreShopsToDirectoryStores(
     // (no shop-detail screen), so the per-user `aff_sub` is appended to the
     // affiliate `trackingLink` HERE. Fall back to `shopLink` only when no
     // trackingLink exists — aff_sub would be meaningless noise on a raw URL.
-    let href: string;
-    if (row.offerId) {
-      href = `/shop/${row.offerId}?xtra=1`;
-    } else {
-      const tracked = row.trackingLink?.trim();
-      href = tracked
-        ? appendUserAffSub(tracked, userId)
-        : (row.shopLink?.trim() || "");
-    }
-    if (!href) return;
+    // Orphan rows have no internal offer id, so the API cannot durably register
+    // their user-owned click. Hide them until the feed resolves a parent offer;
+    // exposing either trackingLink or shopLink would create an unreceipted exit.
+    if (!row.offerId) return;
+    const href = `/shop/${row.offerId}?xtra=1&xtraShopId=${encodeURIComponent(String(row.shopId))}`;
     stores.push({
       addedAt: "",
       brand: shopName,

@@ -24,24 +24,22 @@ describe("ShopRedirectOverlay failed mint disclosure (#1082)", () => {
   it("ShopRedirectOverlay > given mint still in progress > then shows the keep-open copy and no cashback bypass", () => {
     renderOverlay({ failed: false });
 
+    expect(screen.getByLabelText("Moving to Shopee")).toBeTruthy();
     expect(
-      screen.getByLabelText("Moving to Shopee"),
-    ).toBeTruthy();
-    expect(
-      screen.getByText("Securing your cashback tracking link. Please keep this page open."),
+      screen.getByText(
+        "Securing your cashback tracking link. Please keep this page open.",
+      ),
     ).toBeTruthy();
     expect(screen.queryByText("Continue without cashback")).toBeNull();
     expect(screen.queryByText("Stay on GoGoCash")).toBeNull();
   });
 
-  it("ShopRedirectOverlay > given mint failed > then requires an explicit continue-without-cashback acknowledgement", () => {
+  it("ShopRedirectOverlay > given mint failed > then offers no untracked cashback bypass", () => {
     const onCancel = vi.fn();
-    const onContinueWithoutCashback = vi.fn();
 
     renderOverlay({
       failed: true,
       onCancel,
-      onContinueWithoutCashback,
     });
 
     expect(
@@ -50,36 +48,20 @@ describe("ShopRedirectOverlay failed mint disclosure (#1082)", () => {
     expect(screen.getByText("Cashback tracking unavailable")).toBeTruthy();
     expect(
       screen.getByText(
-        "Cashback tracking could not be activated. If you continue, this purchase will not earn GoGoCash cashback.",
+        "Cashback tracking could not be activated. Stay on GoGoCash and try again later.",
       ),
     ).toBeTruthy();
 
     fireEvent.click(screen.getByText("Stay on GoGoCash"));
     expect(onCancel).toHaveBeenCalledTimes(1);
-    expect(onContinueWithoutCashback).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByText("Continue without cashback"));
-    expect(onContinueWithoutCashback).toHaveBeenCalledTimes(1);
-  });
-
-  it("ShopRedirectOverlay > given search-only continue > then labels the CTA as Search on Google", () => {
-    renderOverlay({
-      continueLabel: "Search on Google",
-      failed: true,
-      onCancel: vi.fn(),
-      onContinueWithoutCashback: vi.fn(),
-      showContinue: true,
-    });
-
-    expect(screen.getByText("Search on Google")).toBeTruthy();
     expect(screen.queryByText("Continue without cashback")).toBeNull();
+    expect(screen.queryByText("Search on Google")).toBeNull();
   });
 
   it("ShopRedirectOverlay > given no safe continue URL > then only offers Stay on GoGoCash", () => {
     renderOverlay({
       failed: true,
       onCancel: vi.fn(),
-      showContinue: false,
     });
 
     expect(screen.getByText("Stay on GoGoCash")).toBeTruthy();
@@ -98,7 +80,6 @@ describe("ShopRedirectOverlay failure copy is keyed on the failure, not the call
       failed: true,
       failureKind: "transient",
       onRetry: () => {},
-      onContinueWithoutCashback: () => {},
     });
 
     expect(screen.getByText(TIMEOUT_COPY)).toBeTruthy();
@@ -110,7 +91,6 @@ describe("ShopRedirectOverlay failure copy is keyed on the failure, not the call
       failed: true,
       failureKind: "provider",
       onRetry: () => {},
-      onContinueWithoutCashback: () => {},
     });
 
     expect(screen.getByText(PROVIDER_COPY)).toBeTruthy();
@@ -129,7 +109,6 @@ describe("ShopRedirectOverlay failure copy is keyed on the failure, not the call
       failed: true,
       failureKind: "unrecoverable",
       onRetry: () => {},
-      onContinueWithoutCashback: () => {},
     });
 
     expect(screen.getByText(UNRECOVERABLE_COPY)).toBeTruthy();
@@ -138,7 +117,7 @@ describe("ShopRedirectOverlay failure copy is keyed on the failure, not the call
   });
 
   it("defaults to the unrecoverable copy when no kind is supplied", () => {
-    renderOverlay({ failed: true, onContinueWithoutCashback: () => {} });
+    renderOverlay({ failed: true });
 
     expect(screen.getByText(UNRECOVERABLE_COPY)).toBeTruthy();
   });

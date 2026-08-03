@@ -38,6 +38,7 @@ import {
 } from 'src/gototrack/schemas/gototrack-activation-event.schema';
 import { ANALYTICS_SYSTEM_DISTINCT_ID } from 'src/withdraw/withdraw-analytics';
 import { QuestProvisionalScoreCoordinator } from 'src/quest-provisional-score/quest-provisional-score.coordinator';
+import { NetworkSource } from 'src/affiliate/affiliate-provider.interface';
 
 /**
  * Phase D — Involve echoes back the aff_sub2 we stamp on the click as the
@@ -166,7 +167,7 @@ export class ConversionIngestService {
   }
 
   /**
-   * True when we actually minted a tracking link for this (user, offer).
+   * True only when we minted the exact (source, user, offer, merchant) tuple.
    *
    * `source` must be matched as "'involve' OR absent": rows minted before the
    * `source` field was introduced (commit c6524b0d, 2026-07-13) have no
@@ -195,17 +196,145 @@ export class ConversionIngestService {
    * forged-attribution one. The two numbers were sized in separate tasks;
    * change one and check the other.
    */
-  async hasIssuedMint(userId: string, offerId: number): Promise<boolean> {
+  async hasIssuedMint(
+    userId: string,
+    offerId: number,
+    source: string = 'involve',
+    merchantId?: number,
+  ): Promise<boolean> {
+    if (!Number.isSafeInteger(merchantId) || Number(merchantId) <= 0) {
+      return false;
+    }
+    const sourceFilter =
+      source === 'involve'
+        ? {
+            $or: [
+              { source: 'involve' },
+              { source: { $exists: false } },
+              { source: XTRA_CLICK_SOURCE },
+            ],
+          }
+        : source === 'optimise' || source === 'accesstrade'
+          ? { source }
+          : null;
+    if (!sourceFilter) return false;
     const found = await this.deeplinkModel.exists({
-      $or: [
-        { source: 'involve' },
-        { source: { $exists: false } },
-        { source: XTRA_CLICK_SOURCE },
-      ],
+      ...sourceFilter,
       user_id: new Types.ObjectId(userId),
       offer_id: offerId,
+      merchant_id: merchantId,
     });
     return found !== null;
+  }
+
+  /**
+   * Provider reconciliation is authoritative for status and amounts, but never
+   * for ownership. Apply the same user-owned receipt gate as the real-time
+   * postback before an approved/pending row can reach the balance pipeline.
+   */
+  async upsertFromAuthoritativePull(
+    conversion: Record<string, unknown>,
+    trustedSource: NetworkSource,
+  ): Promise<Record<string, unknown> | null> {
+    return this.upsertWithAttributionReceipt(
+      conversion,
+      {
+        adapter: 'authoritative_pull',
+        authoritative: true,
+      },
+      trustedSource,
+    );
+  }
+
+  async upsertFromNetworkPostback(
+    conversion: Record<string, unknown>,
+    trustedSource: NetworkSource,
+  ): Promise<Record<string, unknown> | null> {
+    return this.upsertWithAttributionReceipt(
+      conversion,
+      {
+        adapter: 'postback',
+        authoritative: false,
+      },
+      trustedSource,
+    );
+  }
+
+  private async upsertWithAttributionReceipt(
+    conversion: Record<string, unknown>,
+    lifecycleOptions: ConversionLifecycleOptions,
+    trustedSource: NetworkSource,
+  ): Promise<Record<string, unknown> | null> {
+    // Provider feeds own commercial facts, never our ownership facts. Strip
+    // every internal attribution field before any linkage check so a pull or
+    // postback cannot self-assert `gototrack` / `shop_detail_manual` and turn a
+    // claimed aff_sub into a payable receipt.
+    const providerConversion = { ...conversion };
+    for (const field of INTERNAL_ATTRIBUTION_FIELDS) {
+      delete providerConversion[field];
+    }
+    // The authenticated controller or network-specific pull adapter owns this
+    // identity. A provider row may contain a source label for diagnostics, but
+    // it must never select another network's attribution receipt.
+    delete providerConversion.source;
+    const source = trustedSource;
+    const affSub =
+      typeof providerConversion.aff_sub1 === 'string'
+        ? providerConversion.aff_sub1
+        : undefined;
+    const claimedUserId = parseUserIdFromAffSub1(affSub);
+    const offerId = Number(providerConversion.offer_id);
+    const linked = (await this.applyActivationLinkage({
+      ...providerConversion,
+      source,
+    } as Record<string, unknown> & {
+      aff_sub1?: string;
+      aff_sub2?: string;
+      raw?: unknown;
+    })) as Record<string, unknown>;
+
+    let matched = false;
+    if (claimedUserId && Number.isSafeInteger(offerId) && offerId > 0) {
+      matched = await this.hasIssuedMint(
+        claimedUserId,
+        offerId,
+        source,
+        Number(providerConversion.merchant_id),
+      );
+      if (!matched) {
+        // Manual offers deliberately have no normal mint; their server-created
+        // activation receipt is the one allowed substitute. Ordinary
+        // GoGoTrack activations still require the exact source/user/offer/
+        // merchant mint receipt checked above.
+        matched = linked.attribution_source === MANUAL_OFFER_ACTIVATION_SOURCE;
+      }
+    }
+
+    const attributed = applyAttributionQuarantine(
+      linked,
+      matched,
+      claimedUserId === null
+        ? isGuestAffSub(affSub)
+          ? UNATTRIBUTED_GUEST_REASON
+          : UNATTRIBUTED_LINK_REASON
+        : UNMATCHED_ATTRIBUTION_REASON,
+    );
+    const guarded = applyPostbackIntegrityQuarantine(attributed);
+    const rawBase =
+      guarded.raw &&
+      typeof guarded.raw === 'object' &&
+      !Array.isArray(guarded.raw)
+        ? (guarded.raw as Record<string, unknown>)
+        : {};
+    const receipted =
+      matched && guarded.conversion_status !== QUARANTINE_STATUS
+        ? {
+            ...guarded,
+            raw: { ...rawBase, attribution_receipt_source: source },
+          }
+        : guarded;
+
+    return this.upsertConversion(receipted, lifecycleOptions);
   }
 
   /**
@@ -324,7 +453,12 @@ export class ConversionIngestService {
         // attribution already stored on this conversion.
         matched = manualIdentityMatches || persistedManualIdentityMatches;
       } else {
-        matched = await this.hasIssuedMint(claimedUserId, payload.offer_id);
+        matched = await this.hasIssuedMint(
+          claimedUserId,
+          payload.offer_id,
+          'involve',
+          merchantId,
+        );
         if (!matched) {
           matched = manualIdentityMatches || persistedManualIdentityMatches;
         }

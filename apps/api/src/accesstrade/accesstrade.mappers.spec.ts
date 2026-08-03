@@ -48,7 +48,6 @@ describe('mapAccesstradeCampaignToOffer', () => {
       offer_id: 42,
       merchant_id: 42,
       offer_name: 'Shopee TH',
-      preview_url: 'https://at.example/run_tracking.php?mcn={campaign}',
       tracking_link: 'https://at.example/run_tracking.php?mcn={campaign}',
       categories: 'Marketplace, Electronics',
       commissions: [{ CPA_SALES: '5%' }, { CPC: '2 THB' }],

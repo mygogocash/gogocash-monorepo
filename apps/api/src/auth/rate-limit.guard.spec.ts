@@ -179,6 +179,32 @@ describe('RateLimitGuard explicit-key bucketing', () => {
       guard.canActivate(makeContext(handlerA, '/route-a', '5.6.7.8')),
     ).toThrow(HttpException);
   });
+
+  it('shares an explicit-key budget across guard instances in one Nest application', () => {
+    const reflector = new Reflector();
+    const guardFromAffiliateModule = new RateLimitGuard(reflector);
+    const guardFromInvolveModule = new RateLimitGuard(reflector);
+    const options = {
+      windowMs: 60_000,
+      max: 1,
+      key: 'affiliate:tracking-link:cross-module-test',
+    };
+    const affiliateHandler = () => undefined;
+    const involveHandler = () => undefined;
+    Reflect.defineMetadata(RATE_LIMIT_KEY, options, affiliateHandler);
+    Reflect.defineMetadata(RATE_LIMIT_KEY, options, involveHandler);
+
+    expect(
+      guardFromAffiliateModule.canActivate(
+        makeContext(affiliateHandler, '/affiliate/tracking-link', '10.1.2.3'),
+      ),
+    ).toBe(true);
+    expect(() =>
+      guardFromInvolveModule.canActivate(
+        makeContext(involveHandler, '/involve/create-affiliate', '10.1.2.3'),
+      ),
+    ).toThrow(HttpException);
+  });
 });
 
 describe('RateLimitGuard authenticated-principal bucketing', () => {

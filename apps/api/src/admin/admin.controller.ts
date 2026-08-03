@@ -691,6 +691,13 @@ export class AdminController {
         updateAdminDto.tracking_link.toString() !== 'undefined'
           ? updateAdminDto.tracking_link
           : undefined,
+      merchant_domains:
+        updateAdminDto.merchant_domains !== undefined
+          ? updateAdminDto.merchant_domains
+              .split(/[,\n]/)
+              .map((value) => value.trim())
+              .filter(Boolean)
+          : undefined,
       // #1203 — Info from partner always posts these; dropping them here made
       // Affiliate brand name / network saves look green while Mongo stayed stale.
       affiliate_network_id:

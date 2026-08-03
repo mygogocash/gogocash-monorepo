@@ -21,7 +21,7 @@ describe('AccesstradeController', () => {
 
   beforeEach(async () => {
     ingestService = {
-      upsertConversion: jest.fn().mockResolvedValue(undefined),
+      upsertFromNetworkPostback: jest.fn().mockResolvedValue(undefined),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -73,14 +73,14 @@ describe('AccesstradeController', () => {
       uid: '66a1b2c3d4e5f67890123456',
     });
     expect(res).toBe('OK');
-    expect(ingestService.upsertConversion).toHaveBeenCalledWith(
+    expect(ingestService.upsertFromNetworkPostback).toHaveBeenCalledWith(
       expect.objectContaining({
         provider_conversion_id: 'AT-100',
         source: 'accesstrade',
         conversion_status: 'approved',
         aff_sub1: 'user_id:66a1b2c3d4e5f67890123456',
       }),
-      { adapter: 'postback', authoritative: false },
+      'accesstrade',
     );
   });
 
@@ -97,19 +97,19 @@ describe('AccesstradeController', () => {
       {},
     );
     expect(res).toBe('OK');
-    expect(ingestService.upsertConversion).toHaveBeenCalledWith(
+    expect(ingestService.upsertFromNetworkPostback).toHaveBeenCalledWith(
       expect.objectContaining({
         provider_conversion_id: 'AT-200',
         source: 'accesstrade',
         conversion_status: 'rejected',
       }),
-      { adapter: 'postback', authoritative: false },
+      'accesstrade',
     );
   });
 
   it('returns SKIPPED when payload is missing conversionId', async () => {
     const res = await controller.handleGetPostback({});
     expect(res).toBe('SKIPPED');
-    expect(ingestService.upsertConversion).not.toHaveBeenCalled();
+    expect(ingestService.upsertFromNetworkPostback).not.toHaveBeenCalled();
   });
 });

@@ -1,0 +1,138 @@
+import {
+  BadRequestException,
+  Injectable,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { Offer } from 'src/offer/schemas/offer.schema';
+import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
+
+import { AffiliateProviderRegistry } from './affiliate-provider.registry';
+import { CreateTrackingLinkDto } from './dto/create-tracking-link.dto';
+
+function normalizedHostname(value: string): string {
+  return new URL(value).hostname.toLowerCase().replace(/^www\./, '');
+}
+
+/** A product host may equal or be a subdomain of the catalog-owned host. */
+function belongsToAuthoritativeHost(
+  candidate: string,
+  authorities: readonly unknown[],
+): boolean {
+  const candidateHost = normalizedHostname(candidate);
+  return authorities.some((authoritative) => {
+    const safeAuthority = safeTrackingUrlOrNull(authoritative);
+    if (!safeAuthority) return false;
+    const authorityHost = normalizedHostname(safeAuthority);
+    return (
+      candidateHost === authorityHost ||
+      candidateHost.endsWith(`.${authorityHost}`)
+    );
+  });
+}
+
+function reviewedMerchantAuthorities(
+  source: CreateTrackingLinkDto['source'],
+  offer: Pick<Offer, 'merchant_domains' | 'preview_url'>,
+): string[] {
+  const configured = Array.isArray(offer.merchant_domains)
+    ? offer.merchant_domains.flatMap((value) => {
+        if (typeof value !== 'string') return [];
+        const domain = value
+          .trim()
+          .toLowerCase()
+          .replace(/^www\./, '');
+        if (!/^[a-z0-9.-]+$/.test(domain) || domain.includes('..')) return [];
+        const authority = safeTrackingUrlOrNull(`https://${domain}`);
+        return authority ? [authority] : [];
+      })
+    : [];
+  if (configured.length > 0) return configured;
+  // Accesstrade preview_url historically held its run_tracking endpoint, not
+  // the advertiser. Never trust that provider host as a merchant authority.
+  return source === 'accesstrade' ? [] : [offer.preview_url];
+}
+
+@Injectable()
+export class AffiliateTrackingService {
+  constructor(
+    @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
+    private readonly providers: AffiliateProviderRegistry,
+  ) {}
+
+  async mintForUser(
+    request: CreateTrackingLinkDto,
+    userId: string,
+  ): Promise<{ deeplink: string }> {
+    const targetUrl = request.deeplink.trim()
+      ? safeTrackingUrlOrNull(request.deeplink)
+      : undefined;
+    if (request.deeplink.trim() && !targetUrl) {
+      throw new BadRequestException(
+        'deeplink must be empty or a safe HTTP(S) URL',
+      );
+    }
+    const sourceFilter: Record<string, unknown> =
+      request.source === 'involve'
+        ? {
+            $or: [{ source: 'involve' }, { source: { $exists: false } }],
+          }
+        : { source: request.source };
+    const offer = await this.offerModel
+      .findOne({
+        ...sourceFilter,
+        offer_id: request.offer_id,
+        merchant_id: request.merchant_id,
+        disabled: { $ne: true },
+        status: { $nin: ['pending_review', 'rejected'] },
+        partner_availability: { $ne: 'unavailable' },
+      })
+      .select(
+        'source offer_id merchant_id preview_url tracking_link merchant_domains',
+      )
+      .lean();
+    if (!offer) {
+      throw new BadRequestException('Affiliate offer is not available');
+    }
+    const storedTrackingLink = safeTrackingUrlOrNull(offer.tracking_link);
+    // Current no-code coupons expose the catalog tracking link as their public
+    // destination. Treat that exact server-owned value as a general mint, not
+    // as a caller-selected merchant product URL (and never feed a provider
+    // redirect back into the provider as its own target).
+    const providerTargetUrl =
+      targetUrl && storedTrackingLink === targetUrl ? undefined : targetUrl;
+    if (
+      providerTargetUrl &&
+      !belongsToAuthoritativeHost(
+        providerTargetUrl,
+        reviewedMerchantAuthorities(request.source, offer),
+      )
+    ) {
+      throw new BadRequestException(
+        'deeplink host does not match the selected merchant',
+      );
+    }
+
+    const provider = this.providers.providerFor(request.source);
+    if (!provider || !provider.isEnabled()) {
+      throw new ServiceUnavailableException(
+        'Affiliate tracking is temporarily unavailable',
+      );
+    }
+
+    const minted = await provider.mintTrackingLink({
+      userId,
+      offerId: Number(offer.offer_id),
+      merchantId: Number(offer.merchant_id),
+      targetUrl: providerTargetUrl,
+    });
+    const safe = safeTrackingUrlOrNull(minted.deeplink);
+    if (!safe || !provider.isTrustedTrackingLink(safe, offer.tracking_link)) {
+      throw new ServiceUnavailableException(
+        'Affiliate provider returned an invalid tracking link',
+      );
+    }
+    return { deeplink: safe };
+  }
+}

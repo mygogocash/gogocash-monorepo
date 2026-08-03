@@ -62,6 +62,7 @@ describe('UpdateOfferAdminDto validation (integration)', () => {
       .field('lookup_value', 'shopee_th')
       .field('disabled', 'false')
       .field('extra_store', 'true')
+      .field('merchant_domains', 'shopee.co.th, seller.shopee.co.th')
       .field(
         'offer_display_tags',
         JSON.stringify({
@@ -77,6 +78,9 @@ describe('UpdateOfferAdminDto validation (integration)', () => {
     expect(response.body.body.lookup_value).toBe('shopee_th');
     expect(response.body.body.disabled).toBe('false');
     expect(response.body.body.extra_store).toBe('true');
+    expect(response.body.body.merchant_domains).toBe(
+      'shopee.co.th, seller.shopee.co.th',
+    );
     expect(response.body.body.offer_display_tags).toBe(
       JSON.stringify({
         brand_category_enabled: true,
