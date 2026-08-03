@@ -93,12 +93,17 @@ export function CustomerFavoriteBrandsScreen() {
             />
           ) : (
             <>
-              <RecentlyVisitedBrandsGrid brands={brands} />
+              {/* #1415 — the member's own saved list leads. This page is reached
+                  by tapping "Favorite Brands"; opening it on a suggestions grid
+                  buried the thing that was asked for below the fold, and the
+                  saved section is also where the empty state lives, so a member
+                  with nothing saved previously had to scroll to find out why. */}
               <FavoriteBrandsListPreview
                 brands={brands}
                 favoriteBrands={favoriteBrands}
                 favoriteIds={favoriteIds}
               />
+              <RecentlyVisitedBrandsGrid brands={brands} />
             </>
           )}
         </View>

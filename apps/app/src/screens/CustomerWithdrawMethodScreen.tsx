@@ -38,8 +38,14 @@ export function CustomerWithdrawMethodScreen() {
           (web parity: the SubPage topbar is md:hidden). */}
       {isDesktop ? null : <WithdrawMethodTopBar />}
       <View style={styles.content}>
+        {/* #1427 — Add Methods follows the cards it adds to.
+            It used to share a row with the heading, so the primary action for
+            this page sat above the list a member came to read, and on narrow
+            screens it squeezed the title. Below the grid it reads as "here are
+            your methods, add another". */}
         <WithdrawMethodHeader />
         <WithdrawMethodGrid />
+        <WithdrawMethodAddAction />
       </View>
     </WithdrawMethodSubPage>
   );
@@ -73,18 +79,25 @@ function WithdrawMethodTopBar() {
 
 function WithdrawMethodHeader() {
   const styles = useThemedStyles(createWithdrawMethodScreenStyles);
-  const { colors } = useTheme();
   const tc = useCopy();
   return (
     <View style={styles.headerRow}>
       <Text style={styles.heading}>{tc(webWithdrawMethodPage.heading)}</Text>
-      <Link asChild href="/method/create">
-        <MotionPressable pressScale={0.98} style={styles.addButton}>
-          <AddIcon color={colors.white} size={16} strokeWidth={typography.iconStrokeWidth} />
-          <Text style={styles.addButtonText}>{tc(webWithdrawMethodPage.addLabel)}</Text>
-        </MotionPressable>
-      </Link>
     </View>
+  );
+}
+
+function WithdrawMethodAddAction() {
+  const styles = useThemedStyles(createWithdrawMethodScreenStyles);
+  const { colors } = useTheme();
+  const tc = useCopy();
+  return (
+    <Link asChild href="/method/create">
+      <MotionPressable pressScale={0.98} style={styles.addButton}>
+        <AddIcon color={colors.white} size={16} strokeWidth={typography.iconStrokeWidth} />
+        <Text style={styles.addButtonText}>{tc(webWithdrawMethodPage.addLabel)}</Text>
+      </MotionPressable>
+    </Link>
   );
 }
 
@@ -224,6 +237,9 @@ function createWithdrawMethodScreenStyles(colors: ThemeColors) {
     justifyContent: "center",
     minWidth: 166,
     paddingHorizontal: 24,
+    // #1427 — below the grid it is its own row, so centre it rather than letting
+    // it stretch the full width of the surface.
+    alignSelf: "center",
   },
   addButtonText: {
     color: colors.white,

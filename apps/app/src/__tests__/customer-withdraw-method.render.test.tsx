@@ -37,6 +37,31 @@ describe("CustomerWithdrawMethodScreen (render)", () => {
     expect(screen.getByText("Add Methods")).toBeTruthy();
   });
 
+  /*
+   * #1427 — Add Methods follows the cards it adds to.
+   *
+   * It used to share a row with the heading, so the page's primary action sat
+   * above the list a member came to read, and on narrow screens it squeezed the
+   * title. Asserted by DOCUMENT POSITION: `getByText("Add Methods")` passed in
+   * the old placement too, so presence proves nothing here — only order does.
+   */
+  it("places Add Methods after the method cards, not beside the heading", () => {
+    render(createElement(CustomerWithdrawMethodScreen));
+    const heading = screen.getByText("My withdrawal methods");
+    const addButton = screen.getByText("Add Methods");
+    const firstMethod = screen.getByText("Kasikorn Bank", { exact: false });
+
+    // DOCUMENT_POSITION_FOLLOWING (4) — the node passed in comes later.
+    expect(
+      heading.compareDocumentPosition(addButton) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      firstMethod.compareDocumentPosition(addButton) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("renders both seeded payout methods' banks (text split by the ' · ' separator)", () => {
     render(createElement(CustomerWithdrawMethodScreen));
     expect(screen.getByText("Kasikorn Bank", { exact: false })).toBeTruthy();

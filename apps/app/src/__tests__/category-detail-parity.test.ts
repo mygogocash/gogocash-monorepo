@@ -301,4 +301,36 @@ describe("Category detail parity", () => {
     // ...and no longer the larger spacing.lg top padding.
     expect(screenFile).not.toContain("Math.max(spacing.lg, insets.top + spacing.lg)");
   });
+
+  /*
+   * #1416 — the tapped category is selected but can open off-screen.
+   *
+   * The chip row is a horizontal ScrollView that always started at scroll 0, so
+   * tapping a category far along the list (Health & Beauty, Travel) landed on
+   * its page with the row still showing "All" and the first few chips. That
+   * reads as "All is selected" even though `active` is derived correctly from
+   * the route param — the selection was never wrong, only invisible.
+   *
+   * NOTE for whoever picks up the rest of #1416: the "All chip is highlighted"
+   * half of that report does NOT reproduce from source. `active` compares the
+   * route param against each chip and the home tiles link to matching names, so
+   * the highlight is correct. The reporter most likely saw the SORT pill row,
+   * which also renders an "All" chip and does legitimately default to "all".
+   * Confirm against the screenshot before changing selection logic.
+   */
+  it("scrolls the active category chip into view on mobile (#1416)", () => {
+    const screenFile = fs.readFileSync(
+      path.join(mobileRoot, "src/screens/CustomerCategoryDetailScreen.tsx"),
+      "utf8"
+    );
+    // A ref on the row is what the fix needs; without it scrollTo is impossible.
+    expect(screenFile).toContain("ref={scrollRef}");
+    expect(screenFile).toContain("scrollRef.current?.scrollTo(");
+    // Offsets come from real layout, not an estimated chip width.
+    expect(screenFile).toContain("chipOffsets.current[category] = event.nativeEvent.layout.x");
+    // Desktop is a vertical list showing every chip, so it opts out.
+    expect(screenFile).toContain("if (isDesktop) return;");
+    // Re-runs when the route's category changes, not only on mount.
+    expect(screenFile).toContain("[activeCategory, isDesktop]");
+  });
 });

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "expo-router";
 import { CategoryGlyph } from "@mobile/components/CategoryGlyph";
 import {
@@ -315,6 +315,13 @@ export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: 
   );
 }
 
+/**
+ * #1416 — leave a sliver of the previous chip visible when scrolling the active
+ * one into view, so the row reads as scrollable rather than as if it begins at
+ * the selected category.
+ */
+const CATEGORY_CHIP_SCROLL_INSET = 12;
+
 function CategoryAside({
   activeCategory,
   categoryIconImages,
@@ -328,6 +335,32 @@ function CategoryAside({
 }) {
   const styles = useThemedStyles(createCategoryDetailScreenStyles);
   const tc = useCopy();
+  const scrollRef = useRef<ScrollView | null>(null);
+  const chipOffsets = useRef<Record<string, number>>({});
+
+  /*
+   * #1416 — the tapped category is selected but can open off-screen.
+   *
+   * The chip row is a horizontal ScrollView with no ref, so it always started at
+   * scroll 0. Tapping a category far along the list (Health & Beauty, Travel)
+   * landed on its page with the row still showing "All" and the first few chips
+   * — which reads as "All is selected" even though `active` is derived correctly
+   * from the route param. Scrolling the active chip into view is the missing
+   * half.
+   *
+   * Desktop is a vertical list that shows every chip at once, so it needs none
+   * of this.
+   */
+  useEffect(() => {
+    if (isDesktop) return;
+    const offset = chipOffsets.current[activeCategory];
+    if (offset === undefined) return;
+    scrollRef.current?.scrollTo({
+      animated: false,
+      x: Math.max(0, offset - CATEGORY_CHIP_SCROLL_INSET),
+    });
+  }, [activeCategory, isDesktop]);
+
   return (
     <View style={[styles.categoryAside, isDesktop ? styles.categoryAsideDesktop : null]}>
       <Text style={[styles.categoryHeading, isDesktop ? styles.categoryHeadingDesktop : null]}>
@@ -340,17 +373,24 @@ function CategoryAside({
           isDesktop ? styles.categoryNavDesktop : styles.categoryNavMobile,
         ]}
         horizontal={!isDesktop}
+        ref={scrollRef}
         showsHorizontalScrollIndicator={false}
       >
         {webCategoryExploreHealthBeauty.categories.map((category) => (
-          <CategoryNavItem
-            active={category === activeCategory}
-            category={category}
-            iconImageUrl={categoryIconImages?.[category]}
-            iconKey={categoryIconKeys?.[category]}
-            isDesktop={isDesktop}
+          <View
             key={category}
-          />
+            onLayout={(event) => {
+              chipOffsets.current[category] = event.nativeEvent.layout.x;
+            }}
+          >
+            <CategoryNavItem
+              active={category === activeCategory}
+              category={category}
+              iconImageUrl={categoryIconImages?.[category]}
+              iconKey={categoryIconKeys?.[category]}
+              isDesktop={isDesktop}
+            />
+          </View>
         ))}
       </ScrollView>
       {!isDesktop ? <View style={styles.mobileDivider} /> : null}

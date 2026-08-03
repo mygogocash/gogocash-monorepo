@@ -89,6 +89,28 @@ describe("CustomerFavoriteBrandsScreen (render)", () => {
     expect(screen.getByText("Orbit Airways")).toBeTruthy();
   });
 
+  /*
+   * #1415 — the member's own saved list leads.
+   *
+   * This page is reached by tapping "Favorite Brands"; opening it on a
+   * suggestions grid buried the thing that was asked for below the fold. The
+   * saved section is also where the empty state lives, so a member with nothing
+   * saved had to scroll to find out why.
+   *
+   * Asserted by DOCUMENT POSITION — both sections rendered before this change
+   * too, so only order can regress.
+   */
+  it("shows Your Favorite Brands above the suggestions grid", () => {
+    renderScreen();
+    const saved = screen.getByText("Your Favorite Brands");
+    const suggestions = screen.getByText("Recently Visited Brands");
+
+    expect(
+      saved.compareDocumentPosition(suggestions) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
   it("heart toggle saves a Recently Visited brand into the Favorites section", () => {
     renderScreen();
     // Pocket Pantry is in Recently Visited but NOT pre-saved → appears once.
