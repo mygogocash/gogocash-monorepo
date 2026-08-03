@@ -1,0 +1,14 @@
+# Build context for Dockerfile.web is apps/app, and that image does
+# `COPY dist /usr/share/nginx/html` — everything copied is served publicly.
+#
+# `expo export --source-maps` writes .map files next to the bundle so the
+# PostHog CLI can upload them (scripts/web-sourcemaps.mjs). Those maps contain
+# the full unminified source and must never reach the image. The publish script
+# deletes them and fails the build if any survive; this file is the independent
+# second barrier for anyone who builds the image without running it.
+*.map
+
+# Never ship local dependencies or secrets into the static image.
+node_modules
+.env
+.env.*

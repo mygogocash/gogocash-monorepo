@@ -24,6 +24,14 @@
 #   GCP_PROJECT_ID        gogocash-staging
 #   GCP_WIF_PROVIDER      projects/729804769570/locations/global/workloadIdentityPools/github-actions/providers/github
 #   GCP_SERVICE_ACCOUNT   github-actions-api@gogocash-staging.iam.gserviceaccount.com
+#   POSTHOG_PROJECT_ID    214303
+#
+# ─── Required GitHub secrets (staging environment) ───
+#   POSTHOG_CLI_API_KEY   Personal API key with `error_tracking:write` +
+#                         `organization:read` scopes. Used to upload web
+#                         sourcemaps so error-tracking stack traces resolve.
+#                         If unset the deploy still succeeds; the upload step
+#                         logs a warning and traces stay minified.
 #
 # ─── No Secret Manager secrets ───
 #   The web export is a static bundle. EXPO_PUBLIC_* values are baked at export
@@ -71,6 +79,8 @@ jobs:
       - name: Expo Web export (static dist)
         # Produces apps/app/dist with index.html + _expo/static + assets.
         # EXPO_PUBLIC_* are inlined into the bundle at export time.
+        # `--source-maps` also emits .map files for the PostHog upload step
+        # below, which deletes them again before the image is built.
         env:
           EXPO_PUBLIC_API_URL: https://api-staging.gogocash.co
           EXPO_PUBLIC_APP_ENV: staging
@@ -81,6 +91,20 @@ jobs:
           EXPO_PUBLIC_FIREBASE_PROJECT_ID: ${{ secrets.EXPO_PUBLIC_FIREBASE_PROJECT_ID }}
           EXPO_PUBLIC_FIREBASE_APP_ID: ${{ secrets.EXPO_PUBLIC_FIREBASE_APP_ID }}
         run: npm run export:web -w @gogocash/mobile
+
+      - name: Upload sourcemaps to PostHog, then strip them from the bundle
+        # Injects chunk IDs, uploads the symbol set, and DELETES every .map from
+        # apps/app/dist before the image is built. Without this, web stack traces
+        # in error tracking stay minified ("Could not find sourcemap for source
+        # url", GH #1374). The script fails the job if any .map survives —
+        # Dockerfile.web copies dist/ into a publicly served nginx root.
+        # If POSTHOG_CLI_API_KEY is absent it logs a warning and skips only the
+        # upload; the strip and the guard always run.
+        env:
+          POSTHOG_CLI_API_KEY: ${{ secrets.POSTHOG_CLI_API_KEY }}
+          POSTHOG_CLI_HOST: https://us.posthog.com
+          POSTHOG_CLI_PROJECT_ID: ${{ vars.POSTHOG_PROJECT_ID }}
+        run: npm run publish:web-sourcemaps -w @gogocash/mobile
 
       - name: Authenticate to Google Cloud (WIF)
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
