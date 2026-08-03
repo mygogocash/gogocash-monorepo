@@ -27,6 +27,33 @@ describe("legal reacceptance gate operations", () => {
     expect(source).not.toContain("CustomerRouteState");
   });
 
+  // #1398 — a member who dismissed the reminder then hit the 428 mint wall had
+  // no way back to it: `dismissedRevision` short-circuits to children and only
+  // a session change cleared it. The gate now also listens for an explicit
+  // member request to see the prompt. It must stay non-modal (asserted above) —
+  // re-opening a notice is not permission to block the app.
+  it("can re-open a dismissed notice when the member explicitly asks for it", () => {
+    // Asserted as the whole subscription body, not as two loose substrings:
+    // `setDismissedRevision(null)` already appears in the session-identity
+    // effect, so matching it alone would pass with the wiring absent.
+    expect(source).toContain(
+      "subscribeLegalAcceptancePrompt(() => {\n      setPromptRequested(true);\n      setDismissedRevision(null);\n      retry();\n    });",
+    );
+    expect(source).toContain("unsubscribePrompt()");
+  });
+
+  // #1398 — the member-requested prompt is the one path where the gate's
+  // silent `error` fallthrough is wrong: the mint wall is already gone, so
+  // resolving to `children` alone means the member tapped a remedy and saw
+  // nothing at all. Reached only when `promptRequested` is set, which only the
+  // prompt channel does, so the automatic paths stay silent (#1359).
+  it("answers a member-requested prompt it cannot produce instead of failing silent", () => {
+    expect(source).toContain(
+      'if (gateApplies && promptRequested && state.kind === "error") {',
+    );
+    expect(source).toContain('testID="legal-prompt-unavailable-notice"');
+  });
+
   it("retains exact-revision acceptance and server-side error observability", () => {
     expect(source).toContain("canAcceptTermsRevision");
     expect(source).toContain("acceptCurrentTerms");

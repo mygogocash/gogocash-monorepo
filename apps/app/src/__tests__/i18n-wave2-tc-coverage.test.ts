@@ -6,26 +6,32 @@ import { describe, expect, it } from "vitest";
 
 import { translateCopy } from "@mobile/i18n/messages";
 import { readHomeSources } from "../test-support/homeSource";
+import { extractTcLiterals } from "../test-support/i18nSource";
 
-// Source-of-truth coverage for the parallel-wrapped wave-2 screens: extract every static string literal
-// passed to tc("...") / tc('...') directly from each screen's source, and assert it resolves to Thai.
-// Because the literals come from the REAL screen files (not a hand-maintained list), this catches both
-// missed strings and any overlay `en` value that does not match the screen verbatim — the failure mode
-// that would otherwise show English silently in Thai mode.
-const screensDir = resolve(dirname(fileURLToPath(import.meta.url)), "../screens");
+// Source-of-truth coverage for the parallel-wrapped wave-2 render sites: extract every static string
+// literal passed to tc("...") / tc('...') directly from each file's source, and assert it resolves to
+// Thai. Because the literals come from the REAL files (not a hand-maintained list), this catches both
+// missed strings and any overlay `en` value that does not match the render site verbatim — the failure
+// mode that would otherwise show English silently in Thai mode.
+const srcRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const mobileRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 
-const WAVE2_SCREENS = [
-  "CustomerProfileDetailScreen.tsx",
-  "CustomerAccountSetupScreen.tsx",
-  "CustomerQuestScreen.tsx",
-  "CustomerMoneyActionScreen.tsx",
-  "CustomerGoGoTrackScreen.tsx",
-  "CustomerGoLinkScreen.tsx",
-  "CustomerCategoryDetailScreen.tsx",
+// Paths relative to `src`, not bare screen filenames. Member-facing copy is not a screens-only
+// concern — `ShopRedirectOverlay` is a component and carries the entire Shop Now interstitial —
+// and a screens-only list quietly had no place to put it (#1398).
+const WAVE2_SOURCES = [
+  "screens/CustomerProfileDetailScreen.tsx",
+  "screens/CustomerAccountSetupScreen.tsx",
+  "screens/CustomerQuestScreen.tsx",
+  "screens/CustomerMoneyActionScreen.tsx",
+  "screens/CustomerGoGoTrackScreen.tsx",
+  "screens/CustomerGoLinkScreen.tsx",
+  "screens/CustomerCategoryDetailScreen.tsx",
   // secondary-copy pass
-  "CustomerHomeScreen.tsx",
-  "CustomerDiscoveryScreen.tsx",
+  "screens/CustomerHomeScreen.tsx",
+  "screens/CustomerDiscoveryScreen.tsx",
+  // components
+  "components/ShopRedirectOverlay.tsx",
 ];
 
 // Literals intentionally left in English: brand/product proper-nouns, tier names, and embedded-data
@@ -35,34 +41,13 @@ const ENGLISH_ALLOWLIST = new Set<string>([
   "GoGoTrack", // brand proper noun — renders identically in en/th (like GoGoPass)
 ]);
 
-function extractTcLiterals(source: string): string[] {
-  const out = new Set<string>();
-  // tc("...") and tc('...') — double/single quoted, allowing escaped quotes; skips tc(varName)/tc(`tmpl`).
-  const re = /\btc\(\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')\s*\)/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(source)) !== null) {
-    try {
-      // m[1] is a JS string literal (double or single quoted) — JSON-normalize to its value.
-      const raw = m[1];
-      const value =
-        raw[0] === "'"
-          ? raw.slice(1, -1).replace(/\\'/g, "'").replace(/\\\\/g, "\\")
-          : JSON.parse(raw);
-      if (typeof value === "string" && value.trim().length > 0) out.add(value);
-    } catch {
-      // ignore unparseable matches
-    }
-  }
-  return [...out];
-}
-
 describe("i18n wave-2 tc() literal coverage (source-of-truth)", () => {
-  for (const file of WAVE2_SCREENS) {
+  for (const file of WAVE2_SOURCES) {
     it(`every tc() literal in ${file} resolves to Thai`, () => {
       const source =
-        file === "CustomerHomeScreen.tsx"
+        file === "screens/CustomerHomeScreen.tsx"
           ? readHomeSources(mobileRoot)
-          : readFileSync(resolve(screensDir, file), "utf8");
+          : readFileSync(resolve(srcRoot, file), "utf8");
       const literals = extractTcLiterals(source);
       // Note: prop/constant-wrapped screens (e.g. AccountSetup, GoGoTrack) expose few/no inline tc("...")
       // literals — their copy is bare string props rendered via tc(prop). Those are covered by the

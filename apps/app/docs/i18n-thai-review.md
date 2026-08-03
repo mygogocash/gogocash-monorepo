@@ -2,16 +2,41 @@
 
 > **AUTO-GENERATED — do not hand-edit.** Run `npm run gen:i18n-review` to regenerate from the overlay.
 
-These 334 strings are **mobile-only** copy with no web-catalog equivalent. Their Thai was **machine-authored** during the Phase 3 i18n pass and needs a native-speaker review. To correct one, edit its value in `src/messages/mobile-overlay.th.json` (match the key), then re-run the generator.
+These 585 strings are **mobile-only** copy with no web-catalog equivalent. Their Thai was **machine-authored** during the Phase 3 i18n pass and needs a native-speaker review. To correct one, edit its value in `src/messages/mobile-overlay.th.json` (match the key), then re-run the generator.
 
 | ✔ | Key | English | Thai (machine-authored) |
 | --- | --- | --- | --- |
+| ☐ | `authLegalConsentJoiner` | and | และ |
+| ☐ | `mobileCouponMinimumSpend` | Minimum spend | ยอดซื้อขั้นต่ำ |
+| ☐ | `mobileCouponValidFrom` | Valid from | ใช้ได้ตั้งแต่ |
+| ☐ | `mobileCouponValidUntil` | Valid until | ใช้ได้ถึง |
+| ☐ | `mobileCouponEligibility` | Eligibility | สิทธิ์การใช้งาน |
+| ☐ | `mobileCouponMaximumDiscount` | Maximum discount | ส่วนลดสูงสุด |
+| ☐ | `mobileCouponUsesPerUser` | uses per user | ครั้งต่อผู้ใช้ |
+| ☐ | `mobileCouponOneUsePerUser` | One use per user | ใช้ได้ 1 ครั้งต่อผู้ใช้ |
+| ☐ | `mobileCouponRemaining` | remaining | คงเหลือ |
+| ☐ | `mobileCouponCopyCode` | Copy code | คัดลอกรหัส |
+| ☐ | `mobileCouponUse` | Use coupon | ใช้คูปอง |
+| ☐ | `mobileCouponLinkUnavailable` | Coupon link unavailable | ลิงก์คูปองไม่พร้อมใช้งาน |
+| ☐ | `mobileCouponCodeUnavailable` | Coupon code unavailable | รหัสคูปองไม่พร้อมใช้งาน |
+| ☐ | `mobileCouponReadTermsFor` | Read terms & conditions for | อ่านข้อกำหนดและเงื่อนไขสำหรับ |
+| ☐ | `mobileCouponHideTerms` | Hide terms & conditions | ซ่อนข้อกำหนดและเงื่อนไข |
+| ☐ | `mobileCouponReadTerms` | Read terms & conditions | อ่านข้อกำหนดและเงื่อนไข |
+| ☐ | `goLinkSoonBadge` | Soon | เร็วๆ นี้ |
 | ☐ | `mobileReferralLoadingActivity` | Loading referral activity… | กำลังโหลดกิจกรรมการแนะนำเพื่อน… |
 | ☐ | `mobileMissingOrdersImageAdded` | 1 image added | เพิ่มรูปแล้ว 1 รูป |
 | ☐ | `mobileStateEmptyTitle` | No activity yet | ยังไม่มีความเคลื่อนไหว |
 | ☐ | `mobileStateEmptyBody` | Nothing is available here yet. | ยังไม่มีข้อมูลที่นี่ในขณะนี้ |
 | ☐ | `mobileStateErrorTitle` | We could not load this page | เราไม่สามารถโหลดหน้านี้ได้ |
 | ☐ | `mobileStateErrorBody` | Something went wrong. Please try again. | เกิดข้อผิดพลาดบางอย่าง กรุณาลองใหม่อีกครั้ง |
+| ☐ | `mobileErrorRequestFailed` | Could not complete your request. Please try again. | ไม่สามารถดำเนินการคำขอได้ กรุณาลองใหม่อีกครั้ง |
+| ☐ | `mobileErrorWithdrawalFailed` | Could not complete withdrawal. Please try again. | ไม่สามารถถอนเงินได้ กรุณาลองใหม่อีกครั้ง |
+| ☐ | `mobileErrorCashbackActivationFailed` | Could not activate cashback. Please try again. | ไม่สามารถเปิดใช้งานแคชแบ็กได้ กรุณาลองใหม่อีกครั้ง |
+| ☐ | `mobileErrorLoadCatalogFailed` | Could not load catalog. Please try again. | ไม่สามารถโหลดแคตตาล็อกได้ กรุณาลองใหม่อีกครั้ง |
+| ☐ | `mobileWithdrawMinimum` | Minimum withdrawal is {min} THB. | ยอดถอนขั้นต่ำคือ {min} THB |
+| ☐ | `mobileCatalogProductNotFound` | We couldn't find this product. It may no longer be available. | เราไม่พบสินค้านี้ อาจไม่มีให้บริการแล้ว |
+| ☐ | `mobileMembershipCheckoutUnavailable` | Online checkout isn't available right now. Please try again later. | การชำระเงินออนไลน์ไม่พร้อมใช้งานในขณะนี้ กรุณาลองใหม่ภายหลัง |
+| ☐ | `mobileSocialLinkTryAnother` | Try another option or check back later. | ลองใช้ตัวเลือกอื่นหรือกลับมาตรวจสอบใหม่ภายหลัง |
 | ☐ | `mobileStateLoadingTitle` | Loading GoGoCash | กำลังโหลด GoGoCash |
 | ☐ | `mobileStateLoadingBody` | Preparing your GoGoCash experience. | กำลังเตรียมประสบการณ์ GoGoCash ของคุณ |
 | ☐ | `mobileStateOfflineTitle` | You are offline | คุณออฟไลน์อยู่ |
@@ -28,7 +53,7 @@ These 334 strings are **mobile-only** copy with no web-catalog equivalent. Their
 | ☐ | `mobileResourceErrorBody` | GoGoCash could not load your {label}. | GoGoCash ไม่สามารถโหลด{label}ของคุณได้ |
 | ☐ | `mobileResourceOfflineBody` | Reconnect to the internet, then reload your {label}. | เชื่อมต่ออินเทอร์เน็ตอีกครั้ง แล้วโหลด{label}ของคุณใหม่ |
 | ☐ | `mobileResourceDisabledTitle` | Account data unavailable | ข้อมูลบัญชีไม่พร้อมใช้งาน |
-| ☐ | `mobileResourceDisabledBody` | Backend account data is disabled for this environment. | ข้อมูลบัญชีจากระบบหลังบ้านถูกปิดใช้งานสำหรับสภาพแวดล้อมนี้ |
+| ☐ | `mobileResourceDisabledBody` | Your account details aren't available right now. Please try again later or contact support. | รายละเอียดบัญชีของคุณไม่พร้อมใช้งานในขณะนี้ กรุณาลองใหม่ภายหลังหรือติดต่อฝ่ายสนับสนุน |
 | ☐ | `mobileResourceRetry` | Try again | ลองอีกครั้ง |
 | ☐ | `mobileResourceLabelBilling` | billing | การเรียกเก็บเงิน |
 | ☐ | `mobileResourceLabelReferralActivity` | referral activity | กิจกรรมการแนะนำเพื่อน |
@@ -61,17 +86,17 @@ These 334 strings are **mobile-only** copy with no web-catalog equivalent. Their
 | ☐ | `mobileMembershipPerkBoostBody` | GoGoQuest and My Rating Score earn a 20% lift. | GoGoQuest และ My Rating Score รับเพิ่ม 20% |
 | ☐ | `mobileMembershipPerkSupportTitle` | Priority support | การสนับสนุนแบบเร่งด่วน |
 | ☐ | `mobileMembershipPerkSupportBody` | Member requests move through the support queue first. | คำขอของสมาชิกจะได้รับการดำเนินการในคิวสนับสนุนก่อน |
-| ☐ | `mobileCreditScorePointsToTrusted` | 40 more points to Trusted 💜 | อีก 40 คะแนนสู่ระดับ Trusted 💜 |
+| ☐ | `mobileCreditScorePointsToTrusted` | 41 more points to Silver | อีก 41 คะแนนสู่ระดับ Silver |
+| ☐ | `mobileCreditScoreProgressTitle` | Bronze → Silver → Gold → Platinum | ระดับ Bronze → Silver → Gold → Platinum |
 | ☐ | `mobileCreditScoreSpendSub` | ฿0 this month | ฿0 เดือนนี้ |
 | ☐ | `mobileCreditScoreTxnSub` | 0 transactions this month | 0 รายการเดือนนี้ |
 | ☐ | `mobileCreditScoreBenefitCashback` | Cashback on every purchase | เงินคืนทุกการซื้อ |
 | ☐ | `mobileCreditScoreBenefitPayout` | Standard payout (2–5 days) | การจ่ายเงินมาตรฐาน (2–5 วัน) |
 | ☐ | `mobileCreditScoreBenefitAllQuests` | Access to all GoGo Quests | เข้าถึง GoGo Quests ทั้งหมด |
 | ☐ | `mobileCreditScoreBenefitExclusiveQuests` | Access to Exclusive Quests | เข้าถึงเควสต์พิเศษ |
-| ☐ | `mobileCreditScoreBenefitFreePass` | Free GoGoPass for 12 months | GoGoPass ฟรี 12 เดือน |
-| ☐ | `mobileCreditScoreBenefitFreePassNote` | Unlock when you stay Trusted for 3 consecutive months | ปลดล็อกเมื่ออยู่ระดับ Trusted ครบ 3 เดือนติดต่อกัน |
-| ☐ | `mobileCreditScoreBenefitMicroCredit` | Micro-credit access | การเข้าถึงสินเชื่อรายย่อย |
-| ☐ | `mobileCreditScoreBoostTitle` | You're 40 points from Trusted! | คุณเหลืออีก 40 คะแนนถึงระดับ Trusted! |
+| ☐ | `mobileCreditScoreBenefitFreePass` | Exclusive offers | ข้อเสนอพิเศษ |
+| ☐ | `mobileCreditScoreBenefitFreePassNote` | Unlock when you reach Gold | ปลดล็อกเมื่อถึงระดับ Gold |
+| ☐ | `mobileCreditScoreBoostTitle` | You're 41 points from Silver! | คุณเหลืออีก 41 คะแนนถึงระดับ Silver! |
 | ☐ | `mobileCreditScoreMonth` | Month | เดือน |
 | ☐ | `mobileCreditScoreInProgress` | In progress | กำลังดำเนินการ |
 | ☐ | `mobileCreditScoreLocked` | Locked | ล็อกอยู่ |
@@ -95,7 +120,7 @@ These 334 strings are **mobile-only** copy with no web-catalog equivalent. Their
 | ☐ | `mobileAuthCbPending` | Signing you in | กำลังเข้าสู่ระบบ |
 | ☐ | `mobileAuthCbSuccessBody` | Your Firebase session was saved. Redirecting to GoGoCash. | บันทึกเซสชัน Firebase ของคุณแล้ว กำลังเปลี่ยนเส้นทางไปยัง GoGoCash |
 | ☐ | `mobileAuthCbMissingBody` | Open the latest sign-in link and try again. | เปิดลิงก์เข้าสู่ระบบล่าสุดแล้วลองอีกครั้ง |
-| ☐ | `mobileAuthCbErrorBody` | GoGoCash could not complete the secure token handoff. | GoGoCash ไม่สามารถดำเนินการส่งต่อโทเค็นที่ปลอดภัยได้ |
+| ☐ | `mobileAuthCbErrorBody` | We couldn't finish signing you in. Open the latest sign-in link and try again. | เราไม่สามารถเข้าสู่ระบบให้คุณเสร็จสมบูรณ์ได้ เปิดลิงก์เข้าสู่ระบบล่าสุดแล้วลองอีกครั้ง |
 | ☐ | `mobileAuthCbPendingBody` | Saving your Firebase token and preparing your GoGoCash session. | กำลังบันทึกโทเค็น Firebase และเตรียมเซสชัน GoGoCash ของคุณ |
 | ☐ | `mobileAuthCbBackToSignIn` | Back to sign in | กลับไปหน้าเข้าสู่ระบบ |
 | ☐ | `mobileLinkCashbackSignInRef` | MyCashback sign in reference | ข้อมูลอ้างอิงการเข้าสู่ระบบ MyCashback |
@@ -109,15 +134,26 @@ These 334 strings are **mobile-only** copy with no web-catalog equivalent. Their
 | ☐ | `mobileProfileOffersEmptyBody` | Activate cashback offers to see your personal offer links here. | เปิดใช้งานข้อเสนอเงินคืนเพื่อดูลิงก์ข้อเสนอส่วนตัวของคุณที่นี่ |
 | ☐ | `mobileProfileOffersEmptyTitle` | No activated offers yet | ยังไม่มีข้อเสนอที่เปิดใช้งาน |
 | ☐ | `mobileProfileOffersBody` | Activated cashback offers from your GoGoCash account, including each deeplink and created date. | ข้อเสนอเงินคืนที่เปิดใช้งานจากบัญชี GoGoCash ของคุณ พร้อมลิงก์ดีพลิงก์และวันที่สร้างของแต่ละรายการ |
-| ☐ | `mobilePhoneChangeTitle` | Change Your Phone Number | เปลี่ยนหมายเลขโทรศัพท์ของคุณ |
-| ☐ | `mobilePhoneChangeBody` | To keep your account secure, please enter current mobile phone number linked to your account before updating your phone number. | เพื่อความปลอดภัยของบัญชี กรุณากรอกหมายเลขโทรศัพท์มือถือปัจจุบันที่ผูกกับบัญชีของคุณก่อนอัปเดตหมายเลขโทรศัพท์ |
+| ☐ | `mobilePhoneChangeTitle` | Link Your Phone Number | ผูกหมายเลขโทรศัพท์ของคุณ |
+| ☐ | `mobilePhoneChangeBody` | Add a verified phone number to this account. Your current sign-in method will stay connected. | เพิ่มหมายเลขโทรศัพท์ที่ยืนยันแล้วให้กับบัญชีนี้ วิธีเข้าสู่ระบบปัจจุบันของคุณจะยังคงเชื่อมต่ออยู่ |
 | ☐ | `mobilePhoneNumberLabel` | Mobile Number | หมายเลขโทรศัพท์มือถือ |
 | ☐ | `mobilePhoneThailand` | Thailand (TH) | ประเทศไทย (TH) |
-| ☐ | `mobilePhoneVerifyBody` | To keep your account secure, enter the mobile phone number linked to your account. | เพื่อความปลอดภัยของบัญชี กรุณากรอกหมายเลขโทรศัพท์มือถือที่ผูกกับบัญชีของคุณ |
+| ☐ | `mobilePhoneVerifyBody` | Enter a Thai mobile number that you own. | กรอกหมายเลขโทรศัพท์มือถือไทยที่คุณเป็นเจ้าของ |
 | ☐ | `mobilePhoneInvalid` | Invalid phone number | หมายเลขโทรศัพท์ไม่ถูกต้อง |
 | ☐ | `mobilePhoneSendCodeBody` | We will send a verification code to confirm your number. | เราจะส่งรหัสยืนยันเพื่อยืนยันหมายเลขของคุณ |
-| ☐ | `mobilePhoneEnterCurrent` | Enter Current Phone Number | กรอกหมายเลขโทรศัพท์ปัจจุบัน |
-| ☐ | `mobilePhoneResendWait` | Please wait for 1 minute before requesting another code. | กรุณารอ 1 นาทีก่อนขอรหัสใหม่อีกครั้ง |
+| ☐ | `mobilePhoneEnterCurrent` | Enter the code we sent | กรอกรหัสที่เราส่งให้ |
+| ☐ | `mobilePhoneResendWait` | Didn't receive a code? Go back and request a new one. | ไม่ได้รับรหัสใช่ไหม ย้อนกลับไปแล้วขอรหัสใหม่ |
+| ☐ | `mobilePhoneSending` | Sending... | กำลังส่ง... |
+| ☐ | `mobilePhoneLinking` | Linking... | กำลังผูก... |
+| ☐ | `mobilePhoneStartAgain` | Start again | เริ่มใหม่ |
+| ☐ | `mobilePhoneAttemptExpired` | This verification attempt expired. Start phone verification again. | การยืนยันนี้หมดอายุแล้ว เริ่มยืนยันหมายเลขโทรศัพท์อีกครั้ง |
+| ☐ | `mobilePhoneCodeSent` | We sent a verification code to {phone}. | เราได้ส่งรหัสยืนยันไปที่ {phone} แล้ว |
+| ☐ | `mobilePhoneCodeInvalid` | That code is invalid or expired. Check the code or request a new one. | รหัสไม่ถูกต้องหรือหมดอายุ ตรวจสอบรหัสหรือขอรหัสใหม่ |
+| ☐ | `mobilePhoneAlreadyLinked` | This phone number is already linked to another account. Keep using your original sign-in method or contact support. | หมายเลขโทรศัพท์นี้ผูกกับบัญชีอื่นแล้ว โปรดใช้วิธีเข้าสู่ระบบเดิมต่อไปหรือติดต่อฝ่ายช่วยเหลือ |
+| ☐ | `mobilePhoneLinkRejected` | We couldn't link this phone to your account. Keep using your original sign-in method and try again, or contact support. | เราไม่สามารถผูกหมายเลขโทรศัพท์นี้กับบัญชีของคุณได้ โปรดใช้วิธีเข้าสู่ระบบเดิมต่อไปแล้วลองอีกครั้ง หรือติดต่อฝ่ายช่วยเหลือ |
+| ☐ | `mobilePhoneSessionExpired` | Your sign-in session expired. Sign in again with your original method, then return to Profile > Verify Phone. | เซสชันการเข้าสู่ระบบหมดอายุ โปรดเข้าสู่ระบบอีกครั้งด้วยวิธีเดิม แล้วกลับไปที่โปรไฟล์ > ยืนยันโทรศัพท์ |
+| ☐ | `mobilePhoneLinkFailed` | We couldn't finish linking your phone. Please try again. Your original sign-in still works. | เราไม่สามารถผูกหมายเลขโทรศัพท์ให้เสร็จได้ โปรดลองอีกครั้ง วิธีเข้าสู่ระบบเดิมของคุณยังคงใช้งานได้ |
+| ☐ | `mobilePhoneNativeUnavailable` | Phone verification isn't available in this app build yet. Open GoGoCash in your web browser to link your number. | การยืนยันหมายเลขโทรศัพท์ยังไม่พร้อมใช้งานในแอปเวอร์ชันนี้ เปิด GoGoCash ในเว็บเบราว์เซอร์เพื่อผูกหมายเลขของคุณ |
 | ☐ | `mobileW2_83` | Name / Username | ชื่อ / ชื่อผู้ใช้ |
 | ☐ | `mobileW2_84` | Username | ชื่อผู้ใช้ |
 | ☐ | `mobileW2_85` | Identification Type | ประเภทเอกสารยืนยันตัวตน |
@@ -135,7 +171,7 @@ These 334 strings are **mobile-only** copy with no web-catalog equivalent. Their
 | ☐ | `mobileW2_97` | Passport must be between 7 and 15 alphanumeric characters. | หนังสือเดินทางต้องมีตัวอักษรและตัวเลข 7 ถึง 15 ตัว |
 | ☐ | `mobileW2_98` | Address must be at least 10 characters. | ที่อยู่ต้องมีอย่างน้อย 10 ตัวอักษร |
 | ☐ | `mobileW2_99` | Zip Code must be exactly 5 digits. | รหัสไปรษณีย์ต้องมี 5 หลักพอดี |
-| ☐ | `mobileW2_100` | Birthdate must be in YYYY-MM-DD format. | วันเกิดต้องอยู่ในรูปแบบ YYYY-MM-DD |
+| ☐ | `mobileW2_100` | Birthdate must be in DD-MM-YYYY format. | วันเกิดต้องอยู่ในรูปแบบ DD-MM-YYYY |
 | ☐ | `mobileW2_101` | Personal information updated successfully! | อัปเดตข้อมูลส่วนตัวสำเร็จแล้ว! |
 | ☐ | `mobileW2_102` | Explore brands | สำรวจแบรนด์ |
 | ☐ | `mobileW2_103` | Save merchants you visit often and return to their cashback offers quickly. | บันทึกร้านค้าที่คุณไปบ่อย เพื่อกลับมาที่ข้อเสนอแคชแบ็กได้อย่างรวดเร็ว |
@@ -331,6 +367,8 @@ These 334 strings are **mobile-only** copy with no web-catalog equivalent. Their
 | ☐ | `mobileW2_293` | Home & Living | บ้านและการอยู่อาศัย |
 | ☐ | `mobileW2_294` | Marketplace | มาร์เก็ตเพลส |
 | ☐ | `mobileW2_295` | Top-up / Recharge | เติมเงิน / เติมเครดิต |
+| ☐ | `mobileW2_296` | MiniPay (Crypto) | MiniPay (คริปโต) |
+| ☐ | `mobileW2_297` | 0x… MiniPay wallet address | 0x… ที่อยู่กระเป๋า MiniPay |
 | ☐ | `mobileSec_296` | Close search suggestions | ปิดคำแนะนำการค้นหา |
 | ☐ | `mobileSec_297` | GoGoLink desktop banner | แบนเนอร์ GoGoLink บนเดสก์ท็อป |
 | ☐ | `mobileSec_298` | Category navigation | การนำทางหมวดหมู่ |
@@ -340,7 +378,224 @@ These 334 strings are **mobile-only** copy with no web-catalog equivalent. Their
 | ☐ | `mobileSec_302` | Next page | หน้าถัดไป |
 | ☐ | `mobileSec_303` | Category | หมวดหมู่ |
 | ☐ | `mobileSec_304` | Browse this collection | ดูคอลเลกชันนี้ |
+| ☐ | `mobileSec_305` | Brands | แบรนด์ |
+| ☐ | `mobileGgs_1` | Grant usage access | อนุญาตการเข้าถึงการใช้งาน |
+| ☐ | `mobileGgs_2` | Usage access granted | อนุญาตการเข้าถึงการใช้งานแล้ว |
+| ☐ | `mobileGgs_3` | Usage access not granted yet | ยังไม่ได้อนุญาตการเข้าถึงการใช้งาน |
+| ☐ | `mobileGgs_4` | Usage access is only available on Android | การเข้าถึงการใช้งานใช้ได้เฉพาะบน Android เท่านั้น |
+| ☐ | `mobileGgs_5` | Cashback available | มีเงินคืนรออยู่ |
+| ☐ | `mobileGgs_6` | Activate cashback before you keep shopping | เปิดใช้งานเงินคืนก่อนช้อปต่อ |
+| ☐ | `mobileGgs_7` | Activate cashback | เปิดใช้งานเงินคืน |
+| ☐ | `mobileHomeSaveBrand` | Save brand | บันทึกแบรนด์ |
+| ☐ | `mobileHomeRemoveSavedBrand` | Remove from saved brands | ลบออกจากแบรนด์ที่บันทึกไว้ |
+| ☐ | `mobileGoLinkStepCopy` | Copy link | คัดลอกลิงก์ |
+| ☐ | `mobileGoLinkStepPaste` | Paste here | วางที่นี่ |
+| ☐ | `mobileGoLinkStepShop` | Shop & earn | ช้อปและรับเงินคืน |
+| ☐ | `mobileGoLinkTagline` | Easy to earn cashback by just copy, paste & shop! | รับเงินคืนง่ายๆ เพียงคัดลอก วาง แล้วช้อป! |
+| ☐ | `mobileAppearanceTitle` | Appearance | การแสดงผล |
+| ☐ | `mobileAppearanceHelper` | System follows your phone or browser setting. | โหมดระบบจะตามการตั้งค่าของโทรศัพท์หรือเบราว์เซอร์ของคุณ |
+| ☐ | `mobileAppearanceSystem` | System default | ตามระบบ |
+| ☐ | `mobileAppearanceLight` | Light | สว่าง |
+| ☐ | `mobileAppearanceDark` | Dark | มืด |
+| ☐ | `mobileHomeGreetingHi` | Hi! | สวัสดี! |
+| ☐ | `mobileHomeGoLinkSubcopy` | Earn cashback with GoGoLink | รับเงินคืนด้วย GoGoLink |
+| ☐ | `mobileHomeGoLinkLead` | Easy to earn cashback by just | รับเงินคืนง่ายๆ แค่ |
+| ☐ | `mobileSearchLoading` | Searching brands and shops… | กำลังค้นหาแบรนด์และร้านค้า… |
+| ☐ | `mobileSearchUnavailable` | Search is temporarily unavailable. Try again in a moment. | การค้นหาไม่พร้อมใช้งานชั่วคราว โปรดลองอีกครั้งในอีกสักครู่ |
+| ☐ | `mobileProfileAvatarUploadHint` | Upload a profile photo | อัปโหลดรูปโปรไฟล์ |
+| ☐ | `mobileProfileAvatarAltShort` | Avatar | รูปโปรไฟล์ |
+| ☐ | `mobileProfileAvatarUploading` | Uploading… | กำลังอัปโหลด… |
+| ☐ | `mobileProfileAvatarChangePhoto` | Change photo | เปลี่ยนรูป |
+| ☐ | `mobileProfileAvatarWebOnly` | Photo upload isn't available in the app yet. You can update your photo on the GoGoCash website. | การอัปโหลดรูปยังไม่พร้อมใช้งานในแอป คุณสามารถอัปเดตรูปของคุณได้บนเว็บไซต์ GoGoCash |
+| ☐ | `mobileRegionBannerShowingDealsFor` | Showing deals for | แสดงดีลสำหรับ |
+| ☐ | `mobileRegionBannerChange` | Change | เปลี่ยน |
+| ☐ | `mobileRegionBannerDismissAria` | Dismiss region notice | ปิดการแจ้งเตือนประเทศ |
+| ☐ | `mobileSettingsLanguageCountryTitle` | Language & Country | ภาษาและประเทศ |
+| ☐ | `mobileSettingsLanguageCountryHelper` | Choose your language and the country you shop in. | เลือกภาษาและประเทศที่คุณช้อปปิ้ง |
+| ☐ | `mobileSettingsChangeCountryAria` | Change country | เปลี่ยนประเทศ |
+| ☐ | `mobileLocaleRegionButtonAria` | Language and region | ภาษาและภูมิภาค |
+| ☐ | `mobileLocaleRegionSheetCloseAria` | Close language and region | ปิดตัวเลือกภาษาและภูมิภาค |
+| ☐ | `mobileLocaleRegionSheetAria` | Choose language and region | เลือกภาษาและภูมิภาค |
+| ☐ | `mobileDeletionScheduledToast` | Deletion scheduled. Your account will be permanently removed in 30 days. | กำหนดการลบเรียบร้อย บัญชีของคุณจะถูกลบถาวรภายใน 30 วัน |
+| ☐ | `mobileDeletionConfirmTap` | Tap again to permanently delete | แตะอีกครั้งเพื่อลบถาวร |
+| ☐ | `mobileShopNoteHeader` | NOTE | หมายเหตุ |
+| ☐ | `mobileShopTrackingWithin30Day` | within 30 day | ภายใน 30 วัน |
+| ☐ | `mobileShopReferralBonusTitle` | 10% Cashback Bonus | โบนัสเงินคืน 10% |
+| ☐ | `mobileShopDealsEmptyTitle` | No deals available right now | ยังไม่มีดีลในขณะนี้ |
+| ☐ | `mobileShopDealsEmptySubtitle` | Please favorite us to stay updated on great deals | กดถูกใจร้านนี้เพื่อไม่พลาดดีลเด็ด |
+| ☐ | `mobileShopEmptyTitle` | No merchant details yet | ยังไม่มีข้อมูลร้านค้า |
+| ☐ | `mobileShopEmptyBody` | This merchant does not have active cashback details yet. | ร้านค้านี้ยังไม่มีข้อมูลเงินคืนที่ใช้งานอยู่ |
+| ☐ | `mobileShopLiveDisclaimer` | Cashback rates, tracking windows, exclusions, and availability can change. Final approval remains subject to the merchant and partner network. | อัตราเงินคืน ระยะเวลาติดตาม ข้อยกเว้น และเงื่อนไขอาจเปลี่ยนแปลงได้ การอนุมัติขั้นสุดท้ายขึ้นอยู่กับร้านค้าและเครือข่ายพันธมิตร |
+| ☐ | `mobileShopLiveTrackedNote` | Cashback is tracked through GoGoCash after you open the merchant link and complete an eligible order. | ระบบจะติดตามเงินคืนผ่าน GoGoCash หลังจากคุณเปิดลิงก์ร้านค้าและทำรายการสั่งซื้อที่เข้าเงื่อนไข |
+| ☐ | `mobileAuthAlreadyHaveAccount` | Already have an account | มีบัญชีอยู่แล้ว |
+| ☐ | `mobileAuthEmailPasswordIncorrect` | Email or password is incorrect. Check them and try again. | อีเมลหรือรหัสผ่านไม่ถูกต้อง กรุณาตรวจสอบแล้วลองใหม่อีกครั้ง |
+| ☐ | `mobileAuthEmailInUse` | That email already has an account. Sign in instead. | อีเมลนี้มีบัญชีอยู่แล้ว กรุณาเข้าสู่ระบบแทน |
+| ☐ | `mobileAuthPasswordTooShort` | Password must be at least 6 characters. | รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร |
+| ☐ | `mobileAuthEmailInvalid` | That email doesn't look valid. Check it and try again. | อีเมลไม่ถูกต้อง กรุณาตรวจสอบแล้วลองใหม่อีกครั้ง |
+| ☐ | `mobileAuthRateLimited` | Too many attempts. Please try again later. | พยายามหลายครั้งเกินไป โปรดลองอีกครั้งภายหลัง |
+| ☐ | `mobileAuthSmsUnavailable` | We can't send SMS codes right now. Please try again later or sign in with email. | ขณะนี้ระบบไม่สามารถส่งรหัส SMS ได้ กรุณาลองใหม่ภายหลัง หรือเข้าสู่ระบบด้วยอีเมล |
+| ☐ | `mobileAuthSecurityCheckFailed` | Security check failed. Please close and reopen the app, then try again. | การตรวจสอบความปลอดภัยล้มเหลว กรุณาปิดแล้วเปิดแอปใหม่ จากนั้นลองอีกครั้ง |
+| ☐ | `mobileAuthPhoneInvalid` | That phone number doesn't look valid. Check it and try again. | หมายเลขโทรศัพท์ไม่ถูกต้อง กรุณาตรวจสอบแล้วลองใหม่อีกครั้ง |
+| ☐ | `mobileAuthPhoneUnlinked` | We can't sign you in with this phone number yet. Sign in with the method you used when creating your account, then link your phone from Profile > Verify Phone. | ยังไม่สามารถเข้าสู่ระบบด้วยหมายเลขโทรศัพท์นี้ได้ โปรดเข้าสู่ระบบด้วยวิธีที่คุณใช้สร้างบัญชี จากนั้นผูกหมายเลขโทรศัพท์ที่ โปรไฟล์ > ยืนยันโทรศัพท์ |
+| ☐ | `mobileAuthSignInUnavailable` | Sign-in is temporarily unavailable. Please try again later. | ไม่สามารถเข้าสู่ระบบได้ชั่วคราว กรุณาลองใหม่ภายหลัง |
+| ☐ | `mobileAuthSocialWebOnly` | Social sign-in isn't available in the app yet. Open GoGoCash in your web browser to continue. | การเข้าสู่ระบบผ่านโซเชียลยังไม่พร้อมใช้งานในแอป เปิด GoGoCash ในเว็บเบราว์เซอร์ของคุณเพื่อดำเนินการต่อ |
+| ☐ | `mobileAuthUseEmailInstead` | Use email instead | ใช้อีเมลแทน |
+| ☐ | `mobileAuthOtherWaysSignIn` | Other ways to sign in | วิธีอื่นในการเข้าสู่ระบบ |
+| ☐ | `mobileAuthOtherWaysSignUp` | Other ways to sign up | วิธีอื่นในการสมัคร |
+| ☐ | `mobileGoGoTrackSaveFailed` | Could not save GoGoTrack settings. Please try again. | ไม่สามารถบันทึกการตั้งค่า GoGoTrack ได้ กรุณาลองใหม่อีกครั้ง |
+| ☐ | `mobileBrandsEmptyTitle` | No brands match those filters. | ไม่พบแบรนด์ที่ตรงกับตัวกรอง |
+| ☐ | `mobileBrandsEmptyBody` | Try another search or category. | ลองค้นหาหรือเลือกหมวดหมู่อื่น |
+| ☐ | `mobileShopsEmptyTitle` | No shops match those filters. | ไม่พบร้านค้าที่ตรงกับตัวกรอง |
+| ☐ | `mobileShopsEmptyBody` | Try another search, category, or shop type. | ลองค้นหา เลือกหมวดหมู่ หรือประเภทร้านอื่น |
+| ☐ | `mobileCategoriesEmptyTitle` | No categories match that search. | ไม่พบหมวดหมู่ที่ตรงกับการค้นหา |
+| ☐ | `mobileCategoriesEmptyBody` | Try another category name. | ลองใช้ชื่อหมวดหมู่อื่น |
+| ☐ | `mobilePromoTrendingBrands` | Trending Brands | แบรนด์มาแรง |
+| ☐ | `mobilePromoTravelDeals` | Travel Deals are Here! | ดีลท่องเที่ยวมาแล้ว! |
+| ☐ | `mobilePromoMakeupMustHave` | Makeup Must Have! | เมคอัพที่ต้องมี! |
+| ☐ | `mobileRegionThailand` | Thailand | ประเทศไทย |
+| ☐ | `mobileRegionSingapore` | Singapore | สิงคโปร์ |
+| ☐ | `mobileRegionMalaysia` | Malaysia | มาเลเซีย |
+| ☐ | `mobileRegionIndonesia` | Indonesia | อินโดนีเซีย |
+| ☐ | `mobileRegionPhilippines` | Philippines | ฟิลิปปินส์ |
+| ☐ | `mobileRegionVietnam` | Vietnam | เวียดนาม |
+| ☐ | `mobileRegionTaiwan` | Taiwan | ไต้หวัน |
+| ☐ | `mobileRegionJapan` | Japan | ญี่ปุ่น |
+| ☐ | `mobileRegionChina` | China | จีน |
+| ☐ | `mobileRegionSoutheastAsia` | Southeast Asia | เอเชียตะวันออกเฉียงใต้ |
+| ☐ | `mobileGoLinkChecking` | Checking store… | กำลังตรวจสอบร้านค้า… |
+| ☐ | `mobileGoLinkUnsupportedStore` | This store isn't supported by GoGoLink yet. | GoGoLink ยังไม่รองรับร้านค้านี้ |
+| ☐ | `mobileGoLinkRealRateNote` | Cashback rate shown is the store's current maximum. Final approval depends on the store and offer terms. | อัตราเงินคืนที่แสดงคืออัตราสูงสุดปัจจุบันของร้านค้า การอนุมัติขั้นสุดท้ายขึ้นอยู่กับร้านค้าและเงื่อนไขของข้อเสนอ |
+| ☐ | `mobileSearchPlaceholder` | Search brands | ค้นหาแบรนด์ |
+| ☐ | `mobileSearchTrendingHeading` | Trending searches | การค้นหายอดนิยม |
+| ☐ | `mobileSearchPopularSubtitle` | Hand-picked stores with standout cashback. | ร้านค้าคัดสรรพร้อมดีลเงินคืนเด่น |
+| ☐ | `mobileSearchSuggestionsHeading` | Popular brands | แบรนด์ยอดนิยม |
+| ☐ | `mobileSearchSuggestionsSubtitle` | Explore standout cashback offers. | เลือกดูข้อเสนอเงินคืนที่โดดเด่น |
+| ☐ | `mobileSearchRecentHeading` | Recent searches | การค้นหาล่าสุด |
+| ☐ | `mobileSearchClearAll` | Clear all | ล้างทั้งหมด |
+| ☐ | `mobileSearchClearRecentA11y` | Clear recent searches | ล้างการค้นหาล่าสุด |
+| ☐ | `mobileCashbackUpTo` | Cashback up to | เงินคืนสูงสุด |
+| ☐ | `mobileTrackingSubtitleFollowingMonth` | from the following month | ตั้งแต่เดือนถัดไป |
+| ☐ | `mobileTrackingSubtitleAfterValidation` | after validation | หลังการตรวจสอบ |
+| ☐ | `mobileTrackingStepTrackingAndConfirm` | Tracking and confirm | ติดตามและยืนยัน |
+| ☐ | `mobileQuestProgressLoading` | Loading quest progress… | กำลังโหลดความคืบหน้าภารกิจ… |
+| ☐ | `mobileQuestProgressLoadFailed` | We couldn’t load your quest progress. | ไม่สามารถโหลดความคืบหน้าภารกิจของคุณได้ |
+| ☐ | `mobileQuestTasksLoading` | Loading quest tasks… | กำลังโหลดภารกิจ… |
+| ☐ | `mobileQuestTasksLoadFailed` | We couldn’t load quest tasks. | ไม่สามารถโหลดภารกิจได้ |
+| ☐ | `mobileQuestTasksEmpty` | No active quest tasks right now. | ขณะนี้ไม่มีภารกิจที่กำลังใช้งาน |
+| ☐ | `mobileWithdrawCouponCodeRequired` | Enter a coupon code. | กรุณากรอกรหัสคูปอง |
+| ☐ | `mobileWithdrawAmountRequiredForCoupon` | Enter a withdrawal amount first. | กรุณากรอกจำนวนเงินที่ต้องการถอนก่อน |
+| ☐ | `mobileWithdrawValidAmountRequiredForCoupon` | Enter a valid withdrawal amount first. | กรุณากรอกจำนวนเงินถอนที่ถูกต้องก่อน |
+| ☐ | `mobileWithdrawCouponAmountChanged` | Amount changed — re-apply your coupon code. | จำนวนเงินเปลี่ยนแปลง กรุณาใช้รหัสคูปองอีกครั้ง |
+| ☐ | `mobileWithdrawCouponMethodChanged` | Withdrawal method changed — re-apply your coupon code. | วิธีถอนเงินเปลี่ยนแปลง กรุณาใช้รหัสคูปองอีกครั้ง |
+| ☐ | `mobileWithdrawSuccessBank` | Cashback withdrawal of {amount} THB to {bank} submitted successfully! | ส่งคำขอถอนแคชแบ็ก {amount} THB ไปยัง {bank} สำเร็จแล้ว! |
+| ☐ | `mobileWithdrawSuccessMiniPay` | Cashback withdrawal of {amount} {currency} to MiniPay submitted successfully! | ส่งคำขอถอนแคชแบ็ก {amount} {currency} ไปยัง MiniPay สำเร็จแล้ว! |
+| ☐ | `mobileHomeCatalogEmptyTitle` | Nothing to explore yet | ยังไม่มีแบรนด์ให้สำรวจ |
+| ☐ | `mobileHomeCatalogEmptyBody` | No partner brands are available right now. | ขณะนี้ยังไม่มีแบรนด์พาร์ทเนอร์ |
+| ☐ | `mobileNavExploreBrand` | Explore Brand | เลือกชมแบรนด์ |
+| ☐ | `mobileNavExploreShops` | Explore Shops | เลือกชมร้านค้า |
+| ☐ | `mobileNavExploreProducts` | Explore Products | เลือกชมสินค้า |
+| ☐ | `mobileExpireIn` | Expire in | หมดอายุใน |
+| ☐ | `mobileDaysPlural` | days | วัน |
+| ☐ | `mobileProductRateViewMore` | View more | ดูเพิ่มเติม |
+| ☐ | `mobileProductRateViewLess` | View less | ย่อ |
+| ☐ | `mobileShopDetailMaxCap` | Max cap | เพดานสูงสุด |
+| ☐ | `mobileShopDetailExploreMoreBrands` | Explore more brands | สำรวจแบรนด์เพิ่มเติม |
+| ☐ | `mobileShopDetailExploreMoreShops` | Explore more Shops | สำรวจร้านค้าเพิ่มเติม |
+| ☐ | `mobileShopDetailExploreMoreDeals` | Explore more Deals | สำรวจดีลเพิ่มเติม |
+| ☐ | `mobileShopDetailDealVoucherCaption` | Voucher | คูปอง |
+| ☐ | `mobileAgeVerifyChecking` | Checking your age verification… | กำลังตรวจสอบการยืนยันอายุของคุณ… |
+| ☐ | `mobileAgeVerifyAlreadyVerified` | Your age is already verified. You will not be asked again. | ยืนยันอายุของคุณเรียบร้อยแล้ว เราจะไม่ถามอีก |
+| ☐ | `mobileAgeVerifySaving` | Saving your verification… | กำลังบันทึกการยืนยันของคุณ… |
+| ☐ | `mobileAgeVerifySaveFailed` | We could not save your verification. Please try again. | ไม่สามารถบันทึกการยืนยันของคุณได้ กรุณาลองอีกครั้ง |
+| ☐ | `mobileAgeVerifyStoredBirthdateLabel` | Verified birth date | วันเกิดที่ยืนยันแล้ว |
+| ☐ | `mobileQuestShopTopBrands` | Shop Top Brands | ช้อปแบรนด์ยอดนิยม |
+| ☐ | `mobileQuestTabHowToScore` | How to score! | วิธีได้คะแนน! |
+| ☐ | `mobileQuestTabTask` | Task | ภารกิจ |
+| ☐ | `mobileSocialLinkLinkedToast` | Account linked. | เชื่อมต่อบัญชีแล้ว |
+| ☐ | `mobileSocialLinkUnlinkedToast` | Account unlinked. | ยกเลิกการเชื่อมต่อบัญชีแล้ว |
+| ☐ | `mobileSocialLinkLinking` | Linking… | กำลังเชื่อมต่อ… |
+| ☐ | `mobileSocialLinkUnlinking` | Unlinking… | กำลังยกเลิกการเชื่อมต่อ… |
+| ☐ | `mobileSocialLinkBackToProfile` | Back to profile | กลับไปที่โปรไฟล์ |
+| ☐ | `mobileSocialLinkErrIdentityTaken` | This account is already linked to another GoGoCash profile. Sign in with that profile, or unlink it there first. | บัญชีนี้เชื่อมต่อกับโปรไฟล์ GoGoCash อื่นอยู่แล้ว กรุณาเข้าสู่ระบบด้วยโปรไฟล์นั้น หรือยกเลิกการเชื่อมต่อที่โปรไฟล์นั้นก่อน |
+| ☐ | `mobileSocialLinkErrDifferentAccount` | A different account for this provider is already linked. Unlink it first, then try again. | มีบัญชีอื่นของผู้ให้บริการนี้เชื่อมต่ออยู่แล้ว กรุณายกเลิกการเชื่อมต่อก่อน แล้วลองอีกครั้ง |
+| ☐ | `mobileSocialLinkErrLastMethod` | This is the only way you can sign in, so it cannot be unlinked. Add another sign-in method first. | นี่เป็นวิธีเดียวที่คุณใช้เข้าสู่ระบบได้ จึงยกเลิกการเชื่อมต่อไม่ได้ กรุณาเพิ่มวิธีเข้าสู่ระบบอื่นก่อน |
+| ☐ | `mobileSocialLinkErrPrimaryMethod` | This is how your account signs in, so it cannot be unlinked. Add another sign-in method first. | นี่เป็นวิธีที่บัญชีของคุณใช้เข้าสู่ระบบ จึงยกเลิกการเชื่อมต่อไม่ได้ กรุณาเพิ่มวิธีเข้าสู่ระบบอื่นก่อน |
+| ☐ | `mobileSocialLinkErrNotLinked` | That account is not linked to your profile. | บัญชีนั้นไม่ได้เชื่อมต่อกับโปรไฟล์ของคุณ |
+| ☐ | `mobileSocialLinkErrProviderMismatch` | That sign-in method doesn't match this option. Please use the matching option. | วิธีเข้าสู่ระบบนั้นไม่ตรงกับตัวเลือกนี้ กรุณาใช้ตัวเลือกที่ตรงกัน |
+| ☐ | `mobileSocialLinkErrNotConfigured` | This sign-in method isn't available in this build yet. Try another option. | วิธีเข้าสู่ระบบนี้ยังไม่พร้อมใช้งานในเวอร์ชันนี้ กรุณาลองตัวเลือกอื่น |
+| ☐ | `mobileSocialLinkErrUnavailable` | This sign-in method is temporarily unavailable. Please try again. | วิธีเข้าสู่ระบบนี้ใช้งานไม่ได้ชั่วคราว กรุณาลองอีกครั้ง |
+| ☐ | `mobileSocialLinkErrSessionExpired` | Your session expired. Sign in again, then link your account. | เซสชันของคุณหมดอายุ กรุณาเข้าสู่ระบบอีกครั้ง แล้วเชื่อมต่อบัญชีของคุณ |
+| ☐ | `mobileSocialLinkErrUnsupported` | Account linking is available on the GoGoCash website for now. Open your profile there to link this account. | การเชื่อมต่อบัญชีใช้งานได้บนเว็บไซต์ GoGoCash ในขณะนี้ กรุณาเปิดโปรไฟล์ของคุณที่นั่นเพื่อเชื่อมต่อบัญชีนี้ |
+| ☐ | `mobileSocialLinkGenericFailure` | We couldn't finish that just now. Please try again. | เราไม่สามารถดำเนินการให้เสร็จได้ในขณะนี้ กรุณาลองอีกครั้ง |
+| ☐ | `mobileLineLinkPendingTitle` | Linking your LINE account | กำลังเชื่อมต่อบัญชี LINE ของคุณ |
+| ☐ | `mobileLineLinkPendingBody` | Attaching your LINE account to your GoGoCash profile. | กำลังเชื่อมบัญชี LINE ของคุณเข้ากับโปรไฟล์ GoGoCash |
+| ☐ | `mobileLineLinkSuccessTitle` | LINE account linked | เชื่อมต่อบัญชี LINE แล้ว |
+| ☐ | `mobileLineLinkSuccessBody` | Your LINE account is linked. Redirecting now. | บัญชี LINE ของคุณเชื่อมต่อแล้ว กำลังนำคุณไปต่อ |
+| ☐ | `mobileLineLinkFailedTitle` | Could not link LINE | ไม่สามารถเชื่อมต่อ LINE ได้ |
+| ☐ | `mobileLineLinkFailedBody` | We couldn't link your LINE account. Please try again from your profile. | เราไม่สามารถเชื่อมต่อบัญชี LINE ของคุณได้ กรุณาลองอีกครั้งจากโปรไฟล์ของคุณ |
+| ☐ | `mobileLineLinkErrorBody` | Something went wrong. Please try again from your profile. | เกิดข้อผิดพลาดบางอย่าง กรุณาลองอีกครั้งจากโปรไฟล์ของคุณ |
+| ☐ | `mobileLineLinkExpiredTitle` | LINE linking expired | การเชื่อมต่อ LINE หมดอายุ |
+| ☐ | `mobileLineLinkExpiredBody` | Your LINE session expired. Start linking again from your profile. | เซสชัน LINE ของคุณหมดอายุ กรุณาเริ่มการเชื่อมต่อใหม่จากโปรไฟล์ของคุณ |
+| ☐ | `mobileCreditScoreHeroLabel` | Your Rating Score | คะแนนเรตติ้งของคุณ |
+| ☐ | `mobileCreditScoreLockedLabel` | Unlock at Silver | ปลดล็อกเมื่อถึง Silver |
+| ☐ | `mobileCreditScoreStreakTitle` | Rating streak | สตรีคเรตติ้ง |
+| ☐ | `mobileCreditScoreStreakSubtitle` | Hold Silver or higher for 3 months in a row | รักษาระดับ Silver ขึ้นไปให้ครบ 3 เดือนติด |
+| ☐ | `authAgeAttestationLabel` | I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law. | ข้าพเจ้ายืนยันว่ามีอายุไม่ต่ำกว่า 20 ปีบริบูรณ์ และมีความสามารถตามกฎหมายไทยในการเข้าทำสัญญาที่มีผลผูกพัน |
+| ☐ | `mobileQuestProvisionalPoints` | Provisional Quest points | คะแนนเควสต์ชั่วคราว |
+| ☐ | `mobileQuestProvisionalPointsHelp` | Includes tracked purchases while pending. Rejected, reversed, or corrected purchases may change your points. Withdrawable cashback still requires approval. | รวมรายการซื้อที่ติดตามได้แม้ยังรอดำเนินการ คะแนนอาจเปลี่ยนแปลงเมื่อรายการถูกปฏิเสธ ย้อนกลับ หรือแก้ไข ส่วนแคชแบ็กที่ถอนได้ยังต้องรอการอนุมัติ |
+| ☐ | `mobileQuestRecordedPoints` | Recorded Quest points | คะแนนเควสต์ที่บันทึกแล้ว |
+| ☐ | `mobileQuestRecordedPointsHelp` | This Quest score is frozen and no longer changes. | คะแนนเควสต์นี้ถูกล็อกแล้วและจะไม่เปลี่ยนแปลงอีก |
+| ☐ | `mobileQuestSignInForRank` | Sign in to see your Quest points and rank. | เข้าสู่ระบบเพื่อดูคะแนนและอันดับเควสต์ของคุณ |
+| ☐ | `mobileQuestRankingLoading` | Loading live Quest ranking | กำลังโหลดอันดับเควสต์ล่าสุด |
+| ☐ | `mobileQuestRankingLoadFailed` | We couldn’t load the live Quest ranking. | เราไม่สามารถโหลดอันดับเควสต์ล่าสุดได้ |
+| ☐ | `mobileQuestRankingDelayed` | Live score update is delayed. Your last confirmed view is still shown. | การอัปเดตคะแนนล่าสุดล่าช้า ระบบยังแสดงข้อมูลที่ยืนยันครั้งล่าสุดของคุณ |
+| ☐ | `mobileQuestRankingUpdating` | Updating live Quest points… | กำลังอัปเดตคะแนนเควสต์ล่าสุด… |
+| ☐ | `mobileQuestRankingEmpty` | No points recorded in this Quest yet. | ยังไม่มีคะแนนในเควสต์นี้ |
+| ☐ | `mobileClaimBrandNoMatch` | No brands match your search. | ไม่พบแบรนด์ที่ตรงกับการค้นหา |
+| ☐ | `mobileClaimBrandNotLive` | No longer live | ไม่ให้บริการแล้ว |
+| ☐ | `mobileShopNowSearchOnGoogle` | Search on Google | ค้นหาบน Google |
+| ☐ | `mobileShopNowContinueWithoutCashback` | Continue without cashback | ไปต่อโดยไม่รับแคชแบ็ก |
+| ☐ | `mobilePayoutAccountDigitsOnly` | Account number must contain digits only. | เลขที่บัญชีต้องประกอบด้วยตัวเลขเท่านั้น |
+| ☐ | `mobilePayoutMethodDuplicate` | This withdrawal method is already saved. Edit the existing method or use a different account. | ช่องทางรับเงินนี้ถูกบันทึกไว้แล้ว แก้ไขช่องทางเดิมหรือใช้บัญชีอื่น |
+| ☐ | `mobileMyCashbackBalanceLabel` | MyCashback balance | ยอดเงินคงเหลือจาก MyCashback |
+| ☐ | `mobileMyCashbackConditionalBalanceHint` | Subject to withdrawal conditions | เป็นไปตามเงื่อนไขการถอนเงิน |
+| ☐ | `mobileMyCashbackWithdrawalConditionsTitle` | MyCashback withdrawal conditions | เงื่อนไขในการถอนยอดเงินจาก MyCashback |
+| ☐ | `mobileMyCashbackWithdrawalConditionAvailable` | Have at least 50 THB available in GoGoCash. | มียอดเงินคงเหลือใน GoGoCash อย่างน้อย 50 บาท |
+| ☐ | `mobileMyCashbackWithdrawalConditionMinimums` | Withdraw at least 25 THB from each balance; the MyCashback amount cannot exceed the GoGoCash amount. | ถอนจากแต่ละยอดอย่างน้อย 25 บาท โดยยอด MyCashback ต้องไม่มากกว่ายอด GoGoCash |
+| ☐ | `mobileMyCashbackWithdrawalConditionCoverage` | The available GoGoCash balance must cover the MyCashback amount, and the GoGoCash withdrawal must cover the fee. | ยอดคงเหลือ GoGoCash ต้องครอบคลุมยอด MyCashback และยอดถอนจาก GoGoCash ต้องเพียงพอสำหรับค่าธรรมเนียม |
+| ☐ | `mobileLegalTermsUpdateTitle` | Terms of Service updated | อัปเดตข้อกำหนดการให้บริการแล้ว |
+| ☐ | `mobileLegalTermsUpdateBody` | Terms version {version} is available for review. You can continue using GoGoCash and accept when ready. | ข้อกำหนดเวอร์ชัน {version} พร้อมให้ตรวจสอบ คุณสามารถใช้ GoGoCash ต่อและยอมรับเมื่อพร้อม |
+| ☐ | `mobileLegalReadTerms` | Read Terms of Service | อ่านข้อกำหนดการให้บริการ |
+| ☐ | `mobileLegalReadPrivacy` | Read Privacy Notice | อ่านประกาศความเป็นส่วนตัว |
+| ☐ | `mobileLegalUnavailable` | Acceptance is temporarily unavailable. You can continue and review the document later. | ไม่สามารถบันทึกการยอมรับได้ชั่วคราว คุณยังใช้งานต่อและกลับมาอ่านเอกสารภายหลังได้ |
+| ☐ | `mobileLegalAcceptFailed` | We could not record your acceptance. You can keep using GoGoCash and try again later. | เราไม่สามารถบันทึกการยอมรับของคุณได้ คุณยังใช้ GoGoCash ต่อและลองใหม่ภายหลังได้ |
+| ☐ | `mobileLegalDecisionFailed` | We could not record your choice. Please try again. | เราไม่สามารถบันทึกตัวเลือกของคุณได้ กรุณาลองอีกครั้ง |
+| ☐ | `mobileLegalAccepting` | Recording acceptance… | กำลังบันทึกการยอมรับ… |
+| ☐ | `mobileLegalAcceptNow` | Accept now | ยอมรับตอนนี้ |
+| ☐ | `mobileLegalDeclining` | Recording choice… | กำลังบันทึกตัวเลือก… |
+| ☐ | `mobileLegalNotNow` | Not now | ไว้ภายหลัง |
+| ☐ | `mobileLegalPromptUnavailableTitle` | We could not open the Terms | เราเปิดข้อกำหนดให้ไม่ได้ |
+| ☐ | `mobileLegalPromptUnavailableBody` | Something went wrong loading the Terms of Service. Try again, or open them from the Terms page. | เกิดข้อผิดพลาดขณะโหลดข้อกำหนดการให้บริการ ลองอีกครั้ง หรือเปิดจากหน้าข้อกำหนด |
+| ☐ | `mobileWalletSummaryTitle` | Your wallet | กระเป๋าเงินของคุณ |
+| ☐ | `mobileWalletSummarySubtitle` | Where your cashback stands right now — what is still clearing, what was not approved, and what has already been paid out. | สถานะเงินคืนของคุณตอนนี้ — รายการที่กำลังรอตรวจสอบ รายการที่ไม่ได้รับอนุมัติ และยอดที่จ่ายออกไปแล้ว |
+| ☐ | `mobileWalletMetricTotalEarned` | Total earned cashback | เงินคืนสะสมทั้งหมด |
+| ☐ | `mobileWalletMetricMyCashback` | MyCashback | ยอด MyCashback |
+| ☐ | `mobileWalletMetricTotalWithdrawn` | Total withdrawn | ถอนออกไปแล้วทั้งหมด |
+| ☐ | `mobileWalletMetricPendingHint` | Confirmed by the store, still clearing with the partner network. | ร้านค้ายืนยันแล้ว อยู่ระหว่างตรวจสอบกับเครือข่ายพันธมิตร |
+| ☐ | `mobileWalletMetricRejectedHint` | Orders the partner network did not approve for cashback. | คำสั่งซื้อที่เครือข่ายพันธมิตรไม่อนุมัติให้รับเงินคืน |
+| ☐ | `mobileShopRedirectMovingHeading` | Moving to {brand} . . . | กำลังไปที่ {brand} . . . |
+| ☐ | `mobileShopRedirectMovingA11y` | Moving to {brand} | กำลังไปที่ {brand} |
+| ☐ | `mobileShopRedirectPartnerLogoA11y` | {brand} logo | โลโก้ {brand} |
+| ☐ | `mobileShopRedirectSecuring` | Securing your cashback tracking link. Please keep this page open. | กำลังเตรียมลิงก์ติดตามแคชแบ็กของคุณ กรุณาเปิดหน้านี้ค้างไว้ |
+| ☐ | `mobileShopRedirectPromptUnavailableToast` | We could not open the Terms right now. Please try again in a moment. | ตอนนี้เราเปิดข้อกำหนดให้ไม่ได้ กรุณาลองใหม่อีกสักครู่ |
+| ☐ | `mobileShopRedirectConsentTitle` | Accept the updated Terms | ยอมรับข้อกำหนดฉบับอัปเดต |
+| ☐ | `mobileShopRedirectConsentBody` | Cashback tracking needs the updated Terms of Service accepted first. Review and accept now, then start this shopping trip again. | การติดตามแคชแบ็กต้องยอมรับข้อกำหนดการให้บริการฉบับอัปเดตก่อน ตรวจสอบและยอมรับได้ตอนนี้ แล้วเริ่มการช้อปนี้อีกครั้ง |
+| ☐ | `mobileShopRedirectConsentCta` | Review Terms now | ตรวจสอบข้อกำหนดตอนนี้ |
+| ☐ | `mobileShopRedirectConsentA11y` | Accept the updated Terms to shop {brand} | ยอมรับข้อกำหนดฉบับอัปเดตเพื่อช้อปที่ {brand} |
+| ☐ | `mobileShopRedirectFailureTitle` | Cashback tracking unavailable | ไม่สามารถเปิดการติดตามแคชแบ็กได้ |
+| ☐ | `mobileShopRedirectFailureA11y` | Cashback tracking unavailable for {brand} | ไม่สามารถเปิดการติดตามแคชแบ็กสำหรับ {brand} ได้ |
+| ☐ | `mobileShopRedirectFailureTransient` | Cashback tracking did not activate in time. Trying again usually works. | เปิดการติดตามแคชแบ็กไม่ทันเวลา ลองอีกครั้งมักจะสำเร็จ |
+| ☐ | `mobileShopRedirectFailureProvider` | Cashback tracking is temporarily unavailable for this shop. Please try again shortly. | การติดตามแคชแบ็กของร้านนี้ไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่อีกสักครู่ |
+| ☐ | `mobileShopRedirectFailureUnrecoverable` | Cashback tracking could not be activated. Stay on GoGoCash and try again later. | ไม่สามารถเปิดการติดตามแคชแบ็กได้ อยู่กับ GoGoCash แล้วลองใหม่ภายหลัง |
+| ☐ | `mobileShopRedirectStay` | Stay on GoGoCash | อยู่กับ GoGoCash ต่อ |
 
----
-
-**Related:** Copy renders through `tc()` on themed screens — appearance does not change ICU keys. Theme docs: [dark-mode.md](./dark-mode.md).

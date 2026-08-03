@@ -39,10 +39,87 @@ export type LegalAcceptanceApi = {
 const VERSION_RE = /^\d+\.\d+(?:\.\d+)?$/;
 const SHA256_RE = /^[a-f0-9]{64}$/;
 
+/**
+ * Non-PII description of an acceptance-status payload, attached to every parse
+ * failure. Production web ships without sourcemaps, so a residual parse defect
+ * would otherwise surface as a minified frame naming nothing. Booleans only —
+ * no raw version, hash, or timestamp ever leaves the device here.
+ */
+export type TermsAcceptanceShape = {
+  accepted_present: boolean;
+  accepted_version_valid: boolean;
+  accepted_sha_present: boolean;
+  accepted_sha_valid: boolean;
+  accepted_at_present: boolean;
+  accepted_at_valid: boolean;
+  current_present: boolean;
+  current_version_valid: boolean;
+  grandfathered: boolean | null;
+  required: boolean | null;
+};
+
+export class TermsAcceptanceParseError extends Error {
+  readonly shape: TermsAcceptanceShape;
+
+  constructor(message: string, shape: TermsAcceptanceShape) {
+    super(message);
+    this.name = "TermsAcceptanceParseError";
+    this.shape = shape;
+  }
+}
+
 function object(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
+}
+
+function isVersion(value: unknown): boolean {
+  return typeof value === "string" && VERSION_RE.test(value);
+}
+
+function isSha256(value: unknown): boolean {
+  return typeof value === "string" && SHA256_RE.test(value);
+}
+
+function isTimestamp(value: unknown): boolean {
+  return typeof value === "string" && !Number.isNaN(Date.parse(value));
+}
+
+function describeTermsAcceptanceShape(value: unknown): TermsAcceptanceShape {
+  const source = object(value);
+  const accepted = object(source?.accepted);
+  const current = object(source?.current);
+  return {
+    accepted_present: accepted !== null,
+    accepted_version_valid: isVersion(accepted?.version),
+    accepted_sha_present:
+      accepted !== null &&
+      accepted.contentSha256 !== null &&
+      accepted.contentSha256 !== undefined,
+    accepted_sha_valid: isSha256(accepted?.contentSha256),
+    accepted_at_present:
+      accepted !== null &&
+      accepted.acceptedAt !== null &&
+      accepted.acceptedAt !== undefined,
+    accepted_at_valid: isTimestamp(accepted?.acceptedAt),
+    current_present: current !== null,
+    current_version_valid: isVersion(current?.version),
+    grandfathered:
+      typeof source?.grandfathered === "boolean" ? source.grandfathered : null,
+    required: typeof source?.required === "boolean" ? source.required : null,
+  };
+}
+
+/**
+ * Flattened diagnostic properties for `captureHandledException`. Returns an
+ * empty object for anything that is not a parse failure so call sites can
+ * spread it unconditionally.
+ */
+export function termsAcceptanceParseContext(
+  error: unknown,
+): Partial<TermsAcceptanceShape> {
+  return error instanceof TermsAcceptanceParseError ? { ...error.shape } : {};
 }
 
 function revision(value: unknown): TermsRevision | null {
@@ -73,6 +150,19 @@ function revision(value: unknown): TermsRevision | null {
 export function parseTermsAcceptanceStatus(
   value: unknown,
 ): TermsAcceptanceStatus {
+  try {
+    return readTermsAcceptanceStatus(value);
+  } catch (error) {
+    // #1373 / #1390 — every parse failure carries the payload's shape so a
+    // residual defect names its cause even in a minified web bundle.
+    throw new TermsAcceptanceParseError(
+      error instanceof Error ? error.message : String(error),
+      describeTermsAcceptanceShape(value),
+    );
+  }
+}
+
+function readTermsAcceptanceStatus(value: unknown): TermsAcceptanceStatus {
   const source = object(value);
   if (
     !source ||
@@ -91,20 +181,25 @@ export function parseTermsAcceptanceStatus(
     const version = acceptedSource.version;
     const contentSha256 = acceptedSource.contentSha256;
     const acceptedAt = acceptedSource.acceptedAt;
-    const completeEvidence =
-      typeof contentSha256 === "string" &&
-      SHA256_RE.test(contentSha256) &&
-      typeof acceptedAt === "string" &&
-      !Number.isNaN(Date.parse(acceptedAt));
-    const grandfatheredEvidence =
-      source.grandfathered === true &&
-      source.required === false &&
-      contentSha256 === null &&
-      acceptedAt === null;
+    // #1373 — `accepted` is a HISTORICAL record frozen at whenever the user
+    // last accepted; `grandfathered` is a LIVE verdict about today's revision.
+    // Validating one against the other was a category error: the API emits
+    // `accepted` whenever `terms_version_accepted` is set, with a null hash and
+    // null timestamp for any acceptance predating hash capture, while it only
+    // reports `grandfathered: true` for the exact `2.2 -> 2.2` case. A legacy
+    // 2.1 acceptance therefore satisfied neither branch and threw. Validate
+    // each field's own shape instead — nullable hash, nullable timestamp.
+    const shaOk =
+      contentSha256 === null ||
+      (typeof contentSha256 === "string" && SHA256_RE.test(contentSha256));
+    const acceptedAtOk =
+      acceptedAt === null ||
+      (typeof acceptedAt === "string" && !Number.isNaN(Date.parse(acceptedAt)));
     if (
       typeof version !== "string" ||
       !VERSION_RE.test(version) ||
-      (!completeEvidence && !grandfatheredEvidence)
+      !shaOk ||
+      !acceptedAtOk
     ) {
       throw new Error("Accepted terms revision is invalid.");
     }
@@ -117,6 +212,9 @@ export function parseTermsAcceptanceStatus(
   return {
     accepted,
     current,
+    // The re-acceptance gate keys off `required` alone, and `required` is
+    // computed server-side and passed straight through here. Loosening the
+    // `accepted` shape cannot let a user past the gate.
     grandfathered: source.grandfathered,
     required: source.required,
   };

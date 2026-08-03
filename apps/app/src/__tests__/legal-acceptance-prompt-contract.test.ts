@@ -1,0 +1,122 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it } from "vitest";
+
+const srcRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const read = (rel: string) => readFileSync(resolve(srcRoot, rel), "utf8");
+
+/** Every non-test `.ts`/`.tsx` under `apps/app/src`, as `src`-relative paths. */
+function listSourceFiles(dir = srcRoot, prefix = ""): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      if (entry.name === "node_modules" || entry.name === "__tests__") continue;
+      out.push(...listSourceFiles(join(dir, entry.name), rel));
+      continue;
+    }
+    if (!/\.tsx?$/.test(entry.name)) continue;
+    if (/\.(test|spec)\.tsx?$/.test(entry.name)) continue;
+    out.push(rel);
+  }
+  return out;
+}
+
+/** `src`-relative paths of every non-test file mentioning `needle`. */
+function filesMentioning(needle: string): string[] {
+  return listSourceFiles()
+    .filter((rel) => read(rel).includes(needle))
+    .sort();
+}
+
+// The channel's own module. Excluded from the caller sets below because it
+// declares them; everything else that names them is a call site.
+const CHANNEL_MODULE = "legal/legalAcceptanceRecheck.ts";
+
+/**
+ * #1398 — the two legal-acceptance channels answer different questions, and the
+ * difference is only enforceable at the call sites.
+ *
+ *  - `requestLegalAcceptanceRecheck` = "acceptance may have just become
+ *    required". Automatic. The API client fires it on every authenticated 428.
+ *  - `requestLegalAcceptancePrompt` = "the member asked to see the Terms
+ *    prompt". Member-initiated ONLY, because it is the one thing allowed to
+ *    clear the dismissal #1361 deliberately made sticky.
+ *
+ * Wiring the prompt channel into the client's 428 handler would look like a
+ * one-line improvement and would quietly revert #1361 into a reminder that
+ * re-opens on every guarded request. This is the cheapest permanent fence.
+ */
+describe("legal acceptance prompt channel is member-initiated only (#1398)", () => {
+  const clientSource = read("api/client.ts");
+
+  it("the API client never fires the prompt channel from its 428 path", () => {
+    expect(clientSource).not.toContain("requestLegalAcceptancePrompt");
+  });
+
+  it("the API client still fires the automatic recheck channel on a 428", () => {
+    expect(clientSource).toContain("requestLegalAcceptanceRecheck()");
+    expect(clientSource).toContain("response.status === 428 && token");
+  });
+
+  /*
+   * A glob over the whole of `apps/app/src`, not a list of files to check.
+   *
+   * The previous shape scanned four named modules for the call, so a new
+   * automatic caller added in ANY other file passed the suite. That is the one
+   * mistake this test exists to catch: `requestLegalAcceptancePrompt` is a
+   * module-level broadcast that unconditionally runs `setDismissedRevision(null)`,
+   * so a single stray caller anywhere degrades #1361's sticky dismissal into a
+   * nag on every screen — with no type error and no runtime symptom in en/dev.
+   *
+   * Exact-set equality, so it fails closed: a new caller is a failure until
+   * somebody adds it here deliberately and justifies why it is member-initiated.
+   */
+  it("the only caller in the whole app is the member-tapped mint-wall handler", () => {
+    const callers = filesMentioning("requestLegalAcceptancePrompt").filter(
+      (rel) => rel !== CHANNEL_MODULE,
+    );
+
+    expect(callers).toEqual(["screens/CustomerShopDetailScreen.tsx"]);
+  });
+
+  /*
+   * The other half of the set: exactly one subscriber, the gate itself. A second
+   * subscriber would be a second thing clearing dismissals on a member tap, and
+   * the count is the only place that is visible.
+   */
+  it("the only subscriber in the whole app is the legal gate", () => {
+    const subscribers = filesMentioning("subscribeLegalAcceptancePrompt").filter(
+      (rel) => rel !== CHANNEL_MODULE,
+    );
+
+    expect(subscribers).toEqual(["legal/LegalReacceptanceGate.tsx"]);
+  });
+
+  /*
+   * Guards the guard. `filesMentioning` walking the wrong root, or a glob that
+   * silently matches nothing, would make every assertion above vacuously true
+   * against an empty set.
+   */
+  it("the source walk actually reaches the app's modules", () => {
+    const files = listSourceFiles();
+
+    expect(files.length).toBeGreaterThan(200);
+    expect(files).toContain("api/client.ts");
+    expect(files).toContain("screens/CustomerShopDetailScreen.tsx");
+    expect(files).toContain("legal/LegalReacceptanceGate.tsx");
+  });
+
+  /*
+   * #1398 — the remedy tap must branch on the channel's reach. Firing and
+   * tearing the wall down regardless is what left a member with an unmounted
+   * gate tapping a button and observing nothing at all.
+   */
+  it("the caller keeps the wall up when nothing took the request", () => {
+    const shopDetail = read("screens/CustomerShopDetailScreen.tsx");
+
+    expect(shopDetail).toContain("if (requestLegalAcceptancePrompt() === 0)");
+  });
+});

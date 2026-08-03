@@ -24,10 +24,14 @@ import {
   fetchTermsAcceptanceStatus,
   isLegalReacceptanceAllowedPath,
   recordCurrentTermsDecline,
+  termsAcceptanceParseContext,
   type LegalAcceptanceApi,
   type TermsAcceptanceStatus,
 } from "./legalAcceptance";
-import { subscribeLegalAcceptanceRecheck } from "./legalAcceptanceRecheck";
+import {
+  subscribeLegalAcceptancePrompt,
+  subscribeLegalAcceptanceRecheck,
+} from "./legalAcceptanceRecheck";
 import { useRuntimeLegalDocument } from "./useRuntimeLegalDocument";
 
 type GateState =
@@ -57,6 +61,11 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
   const [dismissedRevision, setDismissedRevision] = useState<string | null>(
     null,
   );
+  // #1398 — set only by the prompt channel, i.e. only by a member who tapped a
+  // remedy button and is now waiting for the Terms to appear. It exists so the
+  // gate can tell that member when it cannot deliver, instead of resolving to
+  // `error` and rendering nothing but `children`.
+  const [promptRequested, setPromptRequested] = useState(false);
   const [api, setApi] = useState<LegalAcceptanceApi | null>(null);
   const termsDocument = useRuntimeLegalDocument("terms-of-service");
   const sessionUserId = session?._id ?? "";
@@ -75,7 +84,16 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
     setAcceptError(false);
     setDeclineError(false);
     setDismissedRevision(null);
+    setPromptRequested(false);
   }, [sessionIdentity]);
+
+  // A member's pending "show me the Terms" request is answered the moment the
+  // status resolves: either the notice below renders it, or acceptance is no
+  // longer required and there is nothing to show. Either way the request is
+  // spent, so a later unrelated fetch error must not resurrect the warning.
+  useEffect(() => {
+    if (state.kind === "ready") setPromptRequested(false);
+  }, [state.kind]);
 
   useEffect(() => {
     if (!isAuthed || !backendAcceptanceEnabled) return;
@@ -90,10 +108,22 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
     // later. Matters most on Expo web, where the AppState transition above does
     // not fire the way it does on native and the poll is the only recovery.
     const unsubscribeRecheck = subscribeLegalAcceptanceRecheck(retry);
+    // #1398 — the recheck above cannot reach a member who already tapped "Not
+    // now": `required` is still true, so control falls to the dismissal
+    // short-circuit below and the notice stays hidden. That is #1361 working as
+    // designed, until the member hits the 428 mint wall, which offers no way
+    // back. This channel is the only thing that clears the dismissal, and it
+    // fires only when the member explicitly asks for the prompt.
+    const unsubscribePrompt = subscribeLegalAcceptancePrompt(() => {
+      setPromptRequested(true);
+      setDismissedRevision(null);
+      retry();
+    });
     return () => {
       clearInterval(interval);
       subscription.remove();
       unsubscribeRecheck();
+      unsubscribePrompt();
     };
   }, [backendAcceptanceEnabled, isAuthed, retry]);
 
@@ -121,6 +151,10 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
       captureHandledException(error, {
         feature: "legal-reacceptance",
         step: "acceptance-status",
+        // #1373 — prod web has no sourcemaps, so the minified frame names
+        // nothing. These booleans say which field of the payload was rejected
+        // without carrying any acceptance value off the device.
+        ...termsAcceptanceParseContext(error),
       });
       if (!active) return;
       // Global navigation must not depend on legal-service availability. The
@@ -133,13 +167,36 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
     };
   }, [backendAcceptanceEnabled, generation, isAuthed, sessionIdentity]);
 
-  if (
-    !isAuthed ||
-    !backendAcceptanceEnabled ||
-    isLegalReacceptanceAllowedPath(pathname) ||
-    state.kind !== "ready" ||
-    !state.status.required
-  ) {
+  const gateApplies =
+    isAuthed &&
+    backendAcceptanceEnabled &&
+    !isLegalReacceptanceAllowedPath(pathname);
+
+  /*
+   * #1398 — the member asked for the Terms prompt and the status refetch that
+   * would produce it failed.
+   *
+   * Falling through to `children` here is the same dead end the mint wall's
+   * remedy button exists to remove, one layer down: the wall is already gone by
+   * the time this resolves, so the member would have tapped "Review Terms now"
+   * and observed nothing at all — no notice, no wall, no explanation. The
+   * silent `error` fallthrough is correct for the automatic paths (global
+   * navigation must not depend on legal-service availability, #1359) and wrong
+   * for this one, because here somebody is waiting on an answer.
+   */
+  if (gateApplies && promptRequested && state.kind === "error") {
+    return (
+      <>
+        {children}
+        <TermsPromptUnavailableNotice
+          onDismiss={() => setPromptRequested(false)}
+          onRetry={retry}
+        />
+      </>
+    );
+  }
+
+  if (!gateApplies || state.kind !== "ready" || !state.status.required) {
     return <>{children}</>;
   }
 
@@ -184,6 +241,7 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
               captureHandledException(error, {
                 feature: "legal-reacceptance",
                 step: "record-acceptance",
+                ...termsAcceptanceParseContext(error),
               });
               if (operationIsCurrent()) setAcceptError(true);
             })
@@ -223,6 +281,62 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
         version={current.version}
       />
     </>
+  );
+}
+
+/**
+ * #1398 — the honest answer when a member-requested Terms prompt cannot be
+ * produced. Deliberately NOT the acceptance notice: there is no resolved
+ * revision to accept here, so offering an Accept button would build a second
+ * dead end. It offers the re-check that failed, the document itself, and a way
+ * out. Non-blocking like its sibling — it shares `noticeLayer`, whose
+ * `pointerEvents: box-none` leaves the rest of the screen usable.
+ */
+function TermsPromptUnavailableNotice({
+  onDismiss,
+  onRetry,
+}: {
+  onDismiss(): void;
+  onRetry(): void;
+}) {
+  const styles = useThemedStyles(createStyles);
+  const tc = useCopy();
+  return (
+    <View style={styles.noticeLayer}>
+      <View
+        accessibilityRole="alert"
+        style={styles.card}
+        testID="legal-prompt-unavailable-notice"
+      >
+        <Text style={styles.title}>{tc("We could not open the Terms")}</Text>
+        <Text style={styles.body}>
+          {tc(
+            "Something went wrong loading the Terms of Service. Try again, or open them from the Terms page.",
+          )}
+        </Text>
+        <View style={styles.links}>
+          <Link href="/terms-of-service" style={styles.link}>
+            {tc("Read Terms of Service")}
+          </Link>
+        </View>
+        <View style={styles.actions}>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onRetry}
+            style={styles.button}
+          >
+            <Text style={styles.buttonText}>{tc("Try again")}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={onDismiss}
+            style={styles.dismissButton}
+          >
+            <Text style={styles.dismissButtonText}>{tc("Dismiss")}</Text>
+          </Pressable>
+        </View>
+      </View>
+    </View>
   );
 }
 

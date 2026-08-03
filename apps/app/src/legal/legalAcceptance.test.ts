@@ -8,6 +8,8 @@ import {
   isLegalReacceptanceAllowedPath,
   parseTermsAcceptanceStatus,
   recordCurrentTermsDecline,
+  TermsAcceptanceParseError,
+  termsAcceptanceParseContext,
 } from "./legalAcceptance";
 
 const requiredStatus = {
@@ -57,7 +59,14 @@ describe("terms reacceptance contract", () => {
     ).toThrow();
   });
 
-  it("accepts null legacy evidence only for a grandfathered 2.2 account", () => {
+  // #1373 — this case used to assert that null legacy evidence parsed ONLY
+  // when the live verdict was `grandfathered: true, required: false`. That
+  // expectation encoded the defect: `accepted` is a historical record frozen at
+  // the user's last acceptance, while `grandfathered` is a live verdict about
+  // today's revision, so coupling them made a legacy account unparseable the
+  // moment a new Terms revision shipped. The `grandfathered: false` half of the
+  // old assertion is now the regression case immediately below.
+  it("accepts null legacy evidence regardless of the live grandfathering verdict", () => {
     const grandfathered = {
       required: false,
       grandfathered: true,
@@ -69,9 +78,87 @@ describe("terms reacceptance contract", () => {
       },
     };
     expect(parseTermsAcceptanceStatus(grandfathered)).toEqual(grandfathered);
+  });
+
+  // #1373 / #1390 — a user who accepted Terms 2.1 before hash capture and never
+  // re-accepted gets `{version:'2.1', contentSha256:null, acceptedAt:null}` with
+  // `grandfathered:false, required:true`. This threw on every app boot, which
+  // crashed the very screen that offers acceptance, so `required` never cleared
+  // and the API kept refusing mints with a 428 (#1390).
+  it("parses a legacy hashless acceptance that a newer revision has superseded", () => {
+    const legacy = {
+      required: true,
+      grandfathered: false,
+      current: requiredStatus.current,
+      accepted: {
+        version: "2.1",
+        contentSha256: null,
+        acceptedAt: null,
+      },
+    };
+    expect(parseTermsAcceptanceStatus(legacy)).toEqual(legacy);
+    // The gate keys off `required` alone, so the notice still engages.
+    expect(parseTermsAcceptanceStatus(legacy).required).toBe(true);
+  });
+
+  it("parses a legacy acceptance that stored a timestamp but no hash", () => {
+    const partial = {
+      required: true,
+      grandfathered: false,
+      current: requiredStatus.current,
+      accepted: {
+        version: "2.1",
+        contentSha256: null,
+        acceptedAt: "2026-07-01T00:00:00.000Z",
+      },
+    };
+    expect(parseTermsAcceptanceStatus(partial)).toEqual(partial);
+  });
+
+  it.each([
+    ["a non-numeric version", { version: "two-point-one" }],
+    ["a non-hex hash", { contentSha256: "z".repeat(64) }],
+    ["a truncated hash", { contentSha256: "a".repeat(63) }],
+    ["an unparseable timestamp", { acceptedAt: "not-a-date" }],
+    ["a missing hash key", { contentSha256: undefined }],
+    ["a missing timestamp key", { acceptedAt: undefined }],
+  ])("still rejects %s", (_label, override) => {
     expect(() =>
-      parseTermsAcceptanceStatus({ ...grandfathered, grandfathered: false }),
+      parseTermsAcceptanceStatus({
+        ...requiredStatus,
+        accepted: { ...requiredStatus.accepted, ...override },
+      }),
     ).toThrow("Accepted terms revision is invalid.");
+  });
+
+  it("attaches non-PII shape diagnostics to a parse failure", () => {
+    let thrown: unknown;
+    try {
+      parseTermsAcceptanceStatus({
+        ...requiredStatus,
+        accepted: { ...requiredStatus.accepted, contentSha256: "z".repeat(64) },
+      });
+    } catch (error) {
+      thrown = error;
+    }
+    expect(thrown).toBeInstanceOf(TermsAcceptanceParseError);
+    expect(termsAcceptanceParseContext(thrown)).toEqual({
+      accepted_present: true,
+      accepted_version_valid: true,
+      accepted_sha_present: true,
+      accepted_sha_valid: false,
+      accepted_at_present: true,
+      accepted_at_valid: true,
+      current_present: true,
+      current_version_valid: true,
+      grandfathered: false,
+      required: true,
+    });
+    // No acceptance value may ride along with the diagnostics.
+    const serialized = JSON.stringify(termsAcceptanceParseContext(thrown));
+    expect(serialized).not.toContain("z".repeat(64));
+    expect(serialized).not.toContain("2.2");
+    expect(termsAcceptanceParseContext(new Error("unrelated"))).toEqual({});
   });
 
   it("uses the authenticated canonical endpoints and exact acceptance body", async () => {

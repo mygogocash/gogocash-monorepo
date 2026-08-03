@@ -3,6 +3,22 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { runAuthProviderLifecycle } from "@mobile/auth/authProviderLifecycle";
 import { clearLineAuthState } from "@mobile/auth/lineLogin";
 
+// react-native resolves to react-native-web here, which pins Platform.OS to
+// "web". Keep that default so the web cases below are unchanged, and let the
+// native case flip it.
+const platformState = { OS: "web" as "web" | "ios" | "android" };
+
+vi.mock("react-native", async () => {
+  const actual =
+    await vi.importActual<typeof import("react-native")>("react-native");
+  return {
+    ...actual,
+    get Platform() {
+      return { ...actual.Platform, OS: platformState.OS };
+    },
+  };
+});
+
 function createMemoryStorage(): Storage {
   const values = new Map<string, string>();
   return {
@@ -24,6 +40,7 @@ function createMemoryStorage(): Storage {
 describe("clearLineAuthState — logout must let the user switch LINE accounts", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    platformState.OS = "web";
   });
 
   it("revokes the LIFF session when the SDK is already on the page", async () => {
@@ -127,6 +144,30 @@ describe("clearLineAuthState — logout must let the user switch LINE accounts",
       sessionStorage.getItem("gogocash.line.auth.returnHref.v1"),
     ).toBeNull();
     expect(sessionStorage.getItem("gogocash.line.link.owner.v1")).toBeNull();
+  });
+
+  it("is a no-op on native, where React Native defines window but no DOM storage", async () => {
+    // `typeof window === "undefined"` is not a platform check: RN's
+    // setUpGlobals does `global.window = global`, so window EXISTS on device
+    // and the web teardown ran there, threw on the absent
+    // sessionStorage/localStorage, and failed every native logout (#1307).
+    // LINE login is web-only, so native holds no LIFF state to clear.
+    platformState.OS = "ios";
+    vi.stubGlobal("window", { navigator: { product: "ReactNative" } });
+
+    await expect(clearLineAuthState()).resolves.toBeUndefined();
+  });
+
+  it("still reports unusable web storage — the native skip is not a blanket catch", async () => {
+    // Companion to the native case above: on web the same storage-less window
+    // must keep failing loudly, so a blocked/partitioned browser store can
+    // never be mistaken for a completed LINE teardown.
+    platformState.OS = "web";
+    vi.stubGlobal("window", {});
+
+    await expect(clearLineAuthState()).rejects.toThrow(
+      "Could not fully clear LINE auth state.",
+    );
   });
 });
 
