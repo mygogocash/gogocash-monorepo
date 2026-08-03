@@ -3,14 +3,17 @@ import {
   type PropsWithChildren,
   useCallback,
   useEffect,
+  useRef,
   useState,
 } from "react";
 import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { getSharedMobileApiClient } from "@mobile/api/sharedClient";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
+import { resolveMobileSessionIdentity } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
+import { useCopy } from "@mobile/i18n/useCopy";
 import { captureHandledException } from "@mobile/observability/client";
 import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -20,6 +23,7 @@ import {
   canAcceptTermsRevision,
   fetchTermsAcceptanceStatus,
   isLegalReacceptanceAllowedPath,
+  recordCurrentTermsDecline,
   type LegalAcceptanceApi,
   type TermsAcceptanceStatus,
 } from "./legalAcceptance";
@@ -48,20 +52,30 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
   const [generation, setGeneration] = useState(0);
   const [accepting, setAccepting] = useState(false);
   const [acceptError, setAcceptError] = useState(false);
+  const [declining, setDeclining] = useState(false);
+  const [declineError, setDeclineError] = useState(false);
   const [dismissedRevision, setDismissedRevision] = useState<string | null>(
     null,
   );
   const [api, setApi] = useState<LegalAcceptanceApi | null>(null);
   const termsDocument = useRuntimeLegalDocument("terms-of-service");
   const sessionUserId = session?._id ?? "";
+  const requestIdentity = resolveMobileSessionIdentity(session);
   const sessionIdentity = `${sessionUserId}:${session?.access_token ?? ""}`;
+  const activeSessionIdentityRef = useRef(sessionIdentity);
+  const decisionGenerationRef = useRef(0);
+  activeSessionIdentityRef.current = sessionIdentity;
 
   const retry = useCallback(() => setGeneration((value) => value + 1), []);
 
   useEffect(() => {
+    decisionGenerationRef.current += 1;
+    setAccepting(false);
+    setDeclining(false);
     setAcceptError(false);
+    setDeclineError(false);
     setDismissedRevision(null);
-  }, [sessionUserId]);
+  }, [sessionIdentity]);
 
   useEffect(() => {
     if (!isAuthed || !backendAcceptanceEnabled) return;
@@ -94,7 +108,10 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
     void (async () => {
       const client = await getSharedMobileApiClient(getMobileEnv().apiUrl);
       if (!client) throw new Error("Authenticated API client is unavailable.");
-      const status = await fetchTermsAcceptanceStatus(client);
+      const status = await fetchTermsAcceptanceStatus(
+        client,
+        requestIdentity ?? undefined,
+      );
       if (active) {
         setAcceptError(false);
         setApi(client);
@@ -135,6 +152,7 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
     state.status,
     termsDocument.document,
   );
+  const recordingDecision = accepting || declining;
   return (
     <>
       {children}
@@ -142,25 +160,66 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
         acceptError={acceptError}
         accepting={accepting}
         canAccept={canAccept}
+        declineError={declineError}
+        declining={declining}
         onAccept={() => {
-          if (!api || accepting || !canAccept) return;
+          if (!api || recordingDecision || !canAccept) return;
+          if (!requestIdentity) return;
+          const operationGeneration = decisionGenerationRef.current;
+          const operationIdentity = sessionIdentity;
+          const operationIsCurrent = () =>
+            decisionGenerationRef.current === operationGeneration &&
+            activeSessionIdentityRef.current === operationIdentity;
           setAcceptError(false);
+          setDeclineError(false);
           setAccepting(true);
           void acceptCurrentTerms(api, {
             contentSha256: current.contentSha256,
             version: current.version,
-          })
-            .then((status) => setState({ kind: "ready", status }))
+          }, requestIdentity)
+            .then((status) => {
+              if (operationIsCurrent()) setState({ kind: "ready", status });
+            })
             .catch((error) => {
               captureHandledException(error, {
                 feature: "legal-reacceptance",
                 step: "record-acceptance",
               });
-              setAcceptError(true);
+              if (operationIsCurrent()) setAcceptError(true);
             })
-            .finally(() => setAccepting(false));
+            .finally(() => {
+              if (operationIsCurrent()) setAccepting(false);
+            });
         }}
-        onDismiss={() => setDismissedRevision(revisionKey)}
+        onDismiss={() => {
+          if (!api || recordingDecision) return;
+          if (!requestIdentity) return;
+          const operationGeneration = decisionGenerationRef.current;
+          const operationIdentity = sessionIdentity;
+          const operationIsCurrent = () =>
+            decisionGenerationRef.current === operationGeneration &&
+            activeSessionIdentityRef.current === operationIdentity;
+          setAcceptError(false);
+          setDeclineError(false);
+          setDeclining(true);
+          void recordCurrentTermsDecline(api, {
+            contentSha256: current.contentSha256,
+            version: current.version,
+          }, requestIdentity)
+            .then(() => {
+              if (operationIsCurrent()) setDismissedRevision(revisionKey);
+            })
+            .catch((error) => {
+              captureHandledException(error, {
+                feature: "legal-reacceptance",
+                step: "record-decline",
+              });
+              if (operationIsCurrent()) setDeclineError(true);
+            })
+            .finally(() => {
+              if (operationIsCurrent()) setDeclining(false);
+            });
+        }}
         version={current.version}
       />
     </>
@@ -171,6 +230,8 @@ function TermsUpdateNotice({
   acceptError,
   accepting,
   canAccept,
+  declineError,
+  declining,
   onAccept,
   onDismiss,
   version,
@@ -178,11 +239,14 @@ function TermsUpdateNotice({
   acceptError: boolean;
   accepting: boolean;
   canAccept: boolean;
+  declineError: boolean;
+  declining: boolean;
   onAccept(): void;
   onDismiss(): void;
   version: string;
 }) {
   const styles = useThemedStyles(createStyles);
+  const tc = useCopy();
   return (
     <View style={styles.noticeLayer}>
       <View
@@ -190,50 +254,67 @@ function TermsUpdateNotice({
         style={styles.card}
         testID="legal-reacceptance-notice"
       >
-        <Text style={styles.title}>Terms of Service updated</Text>
+        <Text style={styles.title}>{tc("Terms of Service updated")}</Text>
         <Text style={styles.body}>
-          {`Terms version ${version} is available for review. You can continue using GoGoCash and accept when ready.`}
+          {tc(
+            "Terms version {version} is available for review. You can continue using GoGoCash and accept when ready.",
+          ).replace("{version}", version)}
         </Text>
         <View style={styles.links}>
           <Link href="/terms-of-service" style={styles.link}>
-            Read Terms of Service
+            {tc("Read Terms of Service")}
           </Link>
           <Link href="/privacy-notice" style={styles.link}>
-            Read Privacy Notice
+            {tc("Read Privacy Notice")}
           </Link>
         </View>
         {!canAccept ? (
           <Text accessibilityRole="alert" style={styles.warning}>
-            Acceptance is temporarily unavailable. You can continue and review
-            the document later.
+            {tc(
+              "Acceptance is temporarily unavailable. You can continue and review the document later.",
+            )}
           </Text>
         ) : null}
         {acceptError ? (
           <Text accessibilityRole="alert" style={styles.warning}>
-            We could not record your acceptance. You can keep using GoGoCash and
-            try again later.
+            {tc(
+              "We could not record your acceptance. You can keep using GoGoCash and try again later.",
+            )}
+          </Text>
+        ) : null}
+        {declineError ? (
+          <Text accessibilityRole="alert" style={styles.warning}>
+            {tc("We could not record your choice. Please try again.")}
           </Text>
         ) : null}
         <View style={styles.actions}>
           <Pressable
             accessibilityRole="button"
-            disabled={accepting || !canAccept}
+            disabled={accepting || declining || !canAccept}
             onPress={onAccept}
             style={[
               styles.button,
-              accepting || !canAccept ? styles.buttonDisabled : null,
+              accepting || declining || !canAccept
+                ? styles.buttonDisabled
+                : null,
             ]}
           >
             <Text style={styles.buttonText}>
-              {accepting ? "Recording acceptance…" : "Accept now"}
+              {accepting ? tc("Recording acceptance…") : tc("Accept now")}
             </Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
+            disabled={accepting || declining}
             onPress={onDismiss}
-            style={styles.dismissButton}
+            style={[
+              styles.dismissButton,
+              accepting || declining ? styles.buttonDisabled : null,
+            ]}
           >
-            <Text style={styles.dismissButtonText}>Not now</Text>
+            <Text style={styles.dismissButtonText}>
+              {declining ? tc("Recording choice…") : tc("Not now")}
+            </Text>
           </Pressable>
         </View>
       </View>

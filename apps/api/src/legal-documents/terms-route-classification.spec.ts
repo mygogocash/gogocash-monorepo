@@ -82,5 +82,11 @@ describe('authenticated customer Terms route inventory', () => {
         LegalDocumentController.prototype.accept,
       ),
     ).toBe('essential');
+    expect(
+      Reflect.getMetadata(
+        TERMS_ACCESS_KEY,
+        LegalDocumentController.prototype.decline,
+      ),
+    ).toBe('essential');
   });
 });

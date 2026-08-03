@@ -26,6 +26,7 @@ import type {
   CancelLegalVersionDto,
   CreateLegalDocumentDto,
   CreateNextLegalDraftDto,
+  DeclineTermsDto,
   UpdateLegalDraftDto,
   PublishLegalDraftDto,
 } from './dto/legal-document.dto';
@@ -37,6 +38,7 @@ import {
 import { LegalDocument } from './schemas/legal-document.schema';
 import { LegalDocumentRevision } from './schemas/legal-document-revision.schema';
 import { TermsAcceptance } from './schemas/terms-acceptance.schema';
+import { TermsDecision } from './schemas/terms-decision.schema';
 
 const LEGAL_VERSION_PATTERN = /^\d+\.\d+(?:\.\d+)?$/;
 const LEGAL_VERSION_MAX_LENGTH = 32;
@@ -258,6 +260,8 @@ export class LegalDocumentService {
     private readonly revisionModel: Model<LegalDocumentRevision>,
     @InjectModel(TermsAcceptance.name)
     private readonly acceptanceModel: Model<TermsAcceptance>,
+    @InjectModel(TermsDecision.name)
+    private readonly decisionModel: Model<TermsDecision>,
     @InjectModel(User.name) private readonly userModel: Model<User>,
     @InjectConnection() private readonly connection: Connection,
     private readonly activity: AdminActivityService,
@@ -809,17 +813,7 @@ export class LegalDocumentService {
     if (!Types.ObjectId.isValid(userId))
       throw new BadRequestException('Invalid user id');
     const current = await this.currentTermsTarget();
-    if (
-      dto.version !== current.version ||
-      dto.contentSha256 !== current.contentSha256
-    ) {
-      throw new ConflictException({
-        code: 'TERMS_VERSION_STALE',
-        message:
-          'The Terms changed. Review the current version before accepting.',
-        current,
-      });
-    }
+    this.assertCurrentTermsDecision(current, dto);
     const now = new Date();
     const session = await this.connection.startSession();
     try {
@@ -850,11 +844,61 @@ export class LegalDocumentService {
           },
           { upsert: true, session },
         );
+        await this.decisionModel.create(
+          [
+            {
+              user_id: new Types.ObjectId(userId),
+              version: current.version,
+              content_sha256: current.contentSha256,
+              decision: 'accepted',
+              decided_at: now,
+              source: 'reauthentication_notice',
+            },
+          ],
+          { session },
+        );
       });
     } finally {
       await session.endSession();
     }
     return this.acceptanceStatus(userId);
+  }
+
+  async declineTerms(userId: string, dto: DeclineTermsDto) {
+    if (!Types.ObjectId.isValid(userId))
+      throw new BadRequestException('Invalid user id');
+    const current = await this.currentTermsTarget();
+    this.assertCurrentTermsDecision(current, dto);
+    const user = await this.userModel.exists({ _id: userId });
+    if (!user) throw new NotFoundException('User not found');
+    await this.decisionModel.create([
+      {
+        user_id: new Types.ObjectId(userId),
+        version: current.version,
+        content_sha256: current.contentSha256,
+        decision: 'not_now',
+        decided_at: new Date(),
+        source: 'reauthentication_notice',
+      },
+    ]);
+    return { recorded: true as const };
+  }
+
+  private assertCurrentTermsDecision(
+    current: { contentSha256: string; version: string },
+    supplied: { contentSha256: string; version: string },
+  ): void {
+    if (
+      supplied.version === current.version &&
+      supplied.contentSha256 === current.contentSha256
+    ) {
+      return;
+    }
+    throw new ConflictException({
+      code: 'TERMS_VERSION_STALE',
+      message: 'The Terms changed. Review the current version before deciding.',
+      current,
+    });
   }
 
   private async findCurrentRow(slug: string, now: Date) {

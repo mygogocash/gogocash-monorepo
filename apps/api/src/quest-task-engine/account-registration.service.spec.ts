@@ -19,6 +19,7 @@ describe('AccountRegistrationService', () => {
       topologyError?: Error;
       pointWriteError?: Error;
       acceptanceWriteError?: Error;
+      decisionWriteError?: Error;
       transactionError?: Error & { code?: number; codeName?: string };
     } = {},
   ) {
@@ -85,6 +86,11 @@ describe('AccountRegistrationService', () => {
         : jest.fn().mockResolvedValue({}),
       deleteOne: jest.fn().mockResolvedValue({ deletedCount: 1 }),
     };
+    const termsDecisionModel = {
+      create: options.decisionWriteError
+        ? jest.fn().mockRejectedValue(options.decisionWriteError)
+        : jest.fn().mockResolvedValue([]),
+    };
     const service = new AccountRegistrationService(
       connection as never,
       userModel as never,
@@ -92,6 +98,7 @@ describe('AccountRegistrationService', () => {
       accountTransitionModel as never,
       outboxModel as never,
       termsAcceptanceModel as never,
+      termsDecisionModel as never,
       topology as never,
       revisionFence as never,
     );
@@ -104,6 +111,7 @@ describe('AccountRegistrationService', () => {
       accountTransitionModel,
       outboxModel,
       termsAcceptanceModel,
+      termsDecisionModel,
       topology,
       revisionFence,
     };
@@ -182,6 +190,18 @@ describe('AccountRegistrationService', () => {
           source_type: 'account_registration',
           source_event_id: `account:${refereeId.toHexString()}:created:v1`,
           status: 'pending',
+        }),
+      ],
+      { session: mocks.session },
+    );
+    expect(mocks.termsDecisionModel.create).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          user_id: refereeId,
+          version: '2.2',
+          content_sha256: 'a'.repeat(64),
+          decision: 'accepted',
+          source: 'registration',
         }),
       ],
       { session: mocks.session },
@@ -283,6 +303,7 @@ describe('AccountRegistrationService', () => {
       expect.anything(),
       expect.objectContaining({ upsert: true, session: mocks.session }),
     );
+    expect(mocks.termsDecisionModel.create).not.toHaveBeenCalled();
   });
 
   it('rejects missing Terms evidence before any user mutation', async () => {
@@ -326,7 +347,33 @@ describe('AccountRegistrationService', () => {
     expect(mocks.session.endSession).toHaveBeenCalledTimes(1);
   });
 
-  it('falls back only when transactions are unsupported and preserves user plus ledger', async () => {
+  it('keeps registration and both Terms audit writes in one rollback boundary', async () => {
+    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'false' };
+    const mocks = makeService({
+      decisionWriteError: new Error('decision ledger unavailable'),
+    });
+
+    await expect(mocks.service.registerVerified(input())).rejects.toThrow(
+      'decision ledger unavailable',
+    );
+    expect(mocks.userModel.findOneAndUpdate).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ session: mocks.session }),
+    );
+    expect(mocks.termsAcceptanceModel.updateOne).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      expect.objectContaining({ session: mocks.session }),
+    );
+    expect(mocks.termsDecisionModel.create).toHaveBeenCalledWith(
+      expect.anything(),
+      { session: mocks.session },
+    );
+    expect(mocks.session.withTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves standalone-compatible registration outside production', async () => {
     process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'false' };
     const unsupported = Object.assign(
       new Error(
@@ -339,75 +386,44 @@ describe('AccountRegistrationService', () => {
     await expect(
       mocks.service.registerVerified({ ...input(), referral_id: undefined }),
     ).resolves.toMatchObject({ created: true });
+    expect(mocks.userModel.create).toHaveBeenCalledTimes(1);
     expect(mocks.termsAcceptanceModel.updateOne).toHaveBeenCalledWith(
       expect.objectContaining({ version: '2.2' }),
       expect.anything(),
       { upsert: true },
     );
-    expect(mocks.userModel.create).toHaveBeenCalledTimes(1);
-    expect(mocks.termsAcceptanceModel.deleteOne).not.toHaveBeenCalled();
+    expect(mocks.termsDecisionModel.create).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          user_id: refereeId,
+          decision: 'accepted',
+          source: 'registration',
+        }),
+      ],
+      undefined,
+    );
   });
 
-  it('does not create a fallback user when acceptance persistence fails', async () => {
-    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'false' };
-    const unsupported = Object.assign(new Error('transactions unsupported'), {
-      code: 20,
-      codeName: 'IllegalOperation',
-    });
-    const mocks = makeService({
-      transactionError: unsupported,
-      acceptanceWriteError: new Error('ledger unavailable'),
-    });
-
-    await expect(
-      mocks.service.registerVerified({ ...input(), referral_id: undefined }),
-    ).rejects.toThrow('ledger unavailable');
-    expect(mocks.userModel.create).not.toHaveBeenCalled();
-    expect(mocks.termsAcceptanceModel.deleteOne).not.toHaveBeenCalled();
-  });
-
-  it('cleans only its orphan ledger and reconciles the concurrent winner', async () => {
-    process.env = { ...originalEnv, QUEST_TASK_V2_ENABLED: 'false' };
-    const unsupported = Object.assign(new Error('transactions unsupported'), {
-      code: 20,
-      codeName: 'IllegalOperation',
-    });
-    const mocks = makeService({ transactionError: unsupported });
-    const winnerId = new Types.ObjectId();
-    const winner = {
-      _id: winnerId,
-      id_firebase: 'firebase-new',
-      terms_version_accepted: '2.2',
-      terms_content_sha256_accepted: 'a'.repeat(64),
-      terms_accepted_at: new Date('2026-08-02T00:00:00.000Z'),
+  it('fails closed on unsupported production topology instead of creating an unaudited user', async () => {
+    process.env = {
+      ...originalEnv,
+      NODE_ENV: 'production',
+      QUEST_TASK_V2_ENABLED: 'false',
     };
-    let identityReads = 0;
-    mocks.userModel.findOne.mockImplementation(async (filter) => {
-      if (filter._id) return null;
-      identityReads += 1;
-      return identityReads === 1 ? null : winner;
-    });
-    mocks.userModel.create.mockRejectedValue(
-      Object.assign(new Error('duplicate identity'), { code: 11000 }),
+    const unsupported = Object.assign(
+      new Error(
+        'Transaction numbers are only allowed on a replica set member or mongos',
+      ),
+      { code: 20, codeName: 'IllegalOperation' },
     );
+    const mocks = makeService({ transactionError: unsupported });
 
     await expect(
       mocks.service.registerVerified({ ...input(), referral_id: undefined }),
-    ).resolves.toEqual({ user: winner, created: false });
-    const orphanUserId = mocks.termsAcceptanceModel.updateOne.mock.calls[0][0]
-      .user_id as Types.ObjectId;
-    expect(orphanUserId.equals(winnerId)).toBe(false);
-    expect(mocks.termsAcceptanceModel.deleteOne).toHaveBeenCalledWith({
-      user_id: orphanUserId,
-      version: '2.2',
-      content_sha256: 'a'.repeat(64),
-      source: 'registration',
-    });
-    expect(mocks.termsAcceptanceModel.updateOne).toHaveBeenLastCalledWith(
-      expect.objectContaining({ user_id: winnerId }),
-      expect.anything(),
-      { upsert: true },
-    );
+    ).rejects.toMatchObject({ status: 503 });
+    expect(mocks.userModel.create).not.toHaveBeenCalled();
+    expect(mocks.termsAcceptanceModel.updateOne).not.toHaveBeenCalled();
+    expect(mocks.termsDecisionModel.create).not.toHaveBeenCalled();
   });
 
   it('does not enter compensating fallback for arbitrary transaction errors', async () => {

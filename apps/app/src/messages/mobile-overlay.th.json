@@ -555,5 +555,16 @@
   "mobileMyCashbackWithdrawalConditionsTitle": "เงื่อนไขในการถอนยอดเงินจาก MyCashback",
   "mobileMyCashbackWithdrawalConditionAvailable": "มียอดเงินคงเหลือใน GoGoCash อย่างน้อย 50 บาท",
   "mobileMyCashbackWithdrawalConditionMinimums": "ถอนจากแต่ละยอดอย่างน้อย 25 บาท โดยยอด MyCashback ต้องไม่มากกว่ายอด GoGoCash",
-  "mobileMyCashbackWithdrawalConditionCoverage": "ยอดคงเหลือ GoGoCash ต้องครอบคลุมยอด MyCashback และยอดถอนจาก GoGoCash ต้องเพียงพอสำหรับค่าธรรมเนียม"
+  "mobileMyCashbackWithdrawalConditionCoverage": "ยอดคงเหลือ GoGoCash ต้องครอบคลุมยอด MyCashback และยอดถอนจาก GoGoCash ต้องเพียงพอสำหรับค่าธรรมเนียม",
+  "mobileLegalTermsUpdateTitle": "อัปเดตข้อกำหนดการให้บริการแล้ว",
+  "mobileLegalTermsUpdateBody": "ข้อกำหนดเวอร์ชัน {version} พร้อมให้ตรวจสอบ คุณสามารถใช้ GoGoCash ต่อและยอมรับเมื่อพร้อม",
+  "mobileLegalReadTerms": "อ่านข้อกำหนดการให้บริการ",
+  "mobileLegalReadPrivacy": "อ่านประกาศความเป็นส่วนตัว",
+  "mobileLegalUnavailable": "ไม่สามารถบันทึกการยอมรับได้ชั่วคราว คุณยังใช้งานต่อและกลับมาอ่านเอกสารภายหลังได้",
+  "mobileLegalAcceptFailed": "เราไม่สามารถบันทึกการยอมรับของคุณได้ คุณยังใช้ GoGoCash ต่อและลองใหม่ภายหลังได้",
+  "mobileLegalDecisionFailed": "เราไม่สามารถบันทึกตัวเลือกของคุณได้ กรุณาลองอีกครั้ง",
+  "mobileLegalAccepting": "กำลังบันทึกการยอมรับ…",
+  "mobileLegalAcceptNow": "ยอมรับตอนนี้",
+  "mobileLegalDeclining": "กำลังบันทึกตัวเลือก…",
+  "mobileLegalNotNow": "ไว้ภายหลัง"
 }

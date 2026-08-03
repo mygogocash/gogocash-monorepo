@@ -163,6 +163,27 @@ function makeService(options?: {
     user_id: USER_ID,
     enabled: true,
   });
+  const termsAcceptanceModel = makeFindLean([
+    {
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(USER_ID),
+      version: '2.2',
+      content_sha256: 'a'.repeat(64),
+      accepted_at: new Date('2026-08-02T00:00:00.000Z'),
+      source: 'registration',
+    },
+  ]);
+  const termsDecisionModel = makeFindLean([
+    {
+      _id: new Types.ObjectId(),
+      user_id: new Types.ObjectId(USER_ID),
+      version: '2.2',
+      content_sha256: 'a'.repeat(64),
+      decision: 'not_now',
+      decided_at: new Date('2026-08-03T00:00:00.000Z'),
+      source: 'reauthentication_notice',
+    },
+  ]);
 
   const service = new PdpaGatherService(
     userModel as never,
@@ -177,6 +198,8 @@ function makeService(options?: {
     affiliateMintReservationModel as never,
     gototrackActivationEventModel as never,
     gototrackSettingsModel as never,
+    termsAcceptanceModel as never,
+    termsDecisionModel as never,
   );
 
   return {
@@ -193,6 +216,8 @@ function makeService(options?: {
     affiliateMintReservationModel,
     gototrackActivationEventModel,
     gototrackSettingsModel,
+    termsAcceptanceModel,
+    termsDecisionModel,
   };
 }
 
@@ -212,6 +237,8 @@ describe('PdpaGatherService', () => {
       affiliateMintReservationModel,
       gototrackActivationEventModel,
       gototrackSettingsModel,
+      termsAcceptanceModel,
+      termsDecisionModel,
     } = makeService();
 
     const bundle = await service.gatherForUser(USER_ID);
@@ -248,6 +275,8 @@ describe('PdpaGatherService', () => {
     expect(gototrackSettingsModel.findOne).toHaveBeenCalledWith({
       user_id: USER_ID,
     });
+    expect(termsAcceptanceModel.find).toHaveBeenCalledWith({ user_id: oid });
+    expect(termsDecisionModel.find).toHaveBeenCalledWith({ user_id: oid });
 
     expect(bundle.profile.email).toBe('seeker@example.com');
     expect(bundle.profile).not.toHaveProperty('withdraw_lock_seq');
@@ -335,6 +364,25 @@ describe('PdpaGatherService', () => {
       'provider_merchant_id',
     );
     expect(bundle.gototrackSettings?.enabled).toBe(true);
+    expect(bundle.termsAcceptances).toEqual([
+      {
+        version: '2.2',
+        contentSha256: 'a'.repeat(64),
+        acceptedAt: new Date('2026-08-02T00:00:00.000Z'),
+        source: 'registration',
+      },
+    ]);
+    expect(bundle.termsDecisions).toEqual([
+      {
+        version: '2.2',
+        contentSha256: 'a'.repeat(64),
+        decision: 'not_now',
+        decidedAt: new Date('2026-08-03T00:00:00.000Z'),
+        source: 'reauthentication_notice',
+      },
+    ]);
+    expect(bundle.termsAcceptances[0]).not.toHaveProperty('user_id');
+    expect(bundle.termsDecisions[0]).not.toHaveProperty('user_id');
     // Quests have no user key — never gathered.
     expect(bundle).not.toHaveProperty('quests');
   });

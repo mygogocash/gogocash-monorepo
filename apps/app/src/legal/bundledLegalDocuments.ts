@@ -2,6 +2,8 @@ import { currentPrivacyNoticeMarkdown } from "./currentPrivacyNoticeMarkdown";
 import { currentTermsOfServiceMarkdown } from "./currentTermsOfServiceMarkdown";
 import { sha256Hex, type RuntimeLegalDocument } from "./runtimeLegalDocuments";
 
+const CURRENT_LEGAL_EFFECTIVE_AT = "2026-08-01T17:00:00.000Z";
+
 function bundled(
   slug: string,
   type: RuntimeLegalDocument["type"],
@@ -11,9 +13,9 @@ function bundled(
 ): RuntimeLegalDocument {
   return {
     contentSha256: sha256Hex(markdown),
-    effectiveAt: "2026-08-02T00:00:00.000Z",
+    effectiveAt: CURRENT_LEGAL_EFFECTIVE_AT,
     markdown,
-    publishedAt: "2026-08-02T00:00:00.000Z",
+    publishedAt: CURRENT_LEGAL_EFFECTIVE_AT,
     slug,
     title,
     type,

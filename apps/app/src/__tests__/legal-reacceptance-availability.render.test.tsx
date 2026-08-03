@@ -3,12 +3,14 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@mobile/api/client";
+import { bundledLegalDocuments } from "@mobile/legal/bundledLegalDocuments";
 import type { RuntimeLegalDocument } from "@mobile/legal/runtimeLegalDocuments";
 
 const mocks = vi.hoisted(() => ({
   captureHandledException: vi.fn(),
   get: vi.fn(),
   post: vi.fn(),
+  session: { _id: "u1", access_token: "t1" },
   termsDocument: null as RuntimeLegalDocument | null,
 }));
 
@@ -17,7 +19,7 @@ vi.mock("@mobile/auth/useAuthGuardSession", () => ({
 }));
 
 vi.mock("@mobile/auth/useMobileSessionSnapshot", () => ({
-  useMobileSessionSnapshot: () => ({ _id: "u1", access_token: "t1" }),
+  useMobileSessionSnapshot: () => mocks.session,
 }));
 
 vi.mock("@mobile/config/env", () => ({
@@ -54,20 +56,16 @@ vi.mock("expo-router", () => ({
 
 import { LegalReacceptanceGate } from "@mobile/legal/LegalReacceptanceGate";
 
-const current = {
-  version: "2.3",
-  contentSha256: "a".repeat(64),
-  effectiveAt: "2026-09-01T00:00:00.000Z",
-};
+const current = bundledLegalDocuments["terms-of-service"];
 
 const requiredStatus = {
   required: true,
   grandfathered: false,
   current,
   accepted: {
-    version: "2.2",
+    version: "2.1",
     contentSha256: "b".repeat(64),
-    acceptedAt: "2026-08-01T00:00:00.000Z",
+    acceptedAt: "2026-07-01T00:00:00.000Z",
   },
 };
 
@@ -82,12 +80,7 @@ const acceptedStatus = {
   },
 };
 
-const matchingDocument: RuntimeLegalDocument = {
-  ...current,
-  markdown: "# Terms of Service\n\n# เงื่อนไขการใช้งาน",
-  publishedAt: "2026-09-01T00:00:00.000Z",
-  slug: "terms-of-service",
-};
+const matchingDocument: RuntimeLegalDocument = current;
 
 const renderGate = () =>
   render(
@@ -103,6 +96,7 @@ describe("LegalReacceptanceGate availability handling", () => {
     mocks.captureHandledException.mockReset();
     mocks.get.mockReset();
     mocks.post.mockReset();
+    mocks.session = { _id: "u1", access_token: "t1" };
     mocks.termsDocument = null;
   });
 
@@ -140,6 +134,7 @@ describe("LegalReacceptanceGate availability handling", () => {
 
   it("shows a dismissible notice without inventing acceptance evidence", async () => {
     mocks.get.mockResolvedValue(requiredStatus);
+    mocks.post.mockResolvedValue({ recorded: true });
 
     renderGate();
 
@@ -163,9 +158,23 @@ describe("LegalReacceptanceGate availability handling", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Not now" }));
 
-    expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull();
+    await waitFor(() =>
+      expect(mocks.post).toHaveBeenCalledWith(
+        "/legal-documents/terms/declines",
+        {
+          contentSha256: current.contentSha256,
+          version: current.version,
+        },
+        undefined,
+        {
+          expectedSessionIdentity: { accessToken: "t1", accountId: "u1" },
+        },
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull(),
+    );
     expect(screen.getByTestId("app-content")).toBeTruthy();
-    expect(mocks.post).not.toHaveBeenCalled();
   });
 
   it("records only the exact loaded revision while keeping the app mounted", async () => {
@@ -179,6 +188,9 @@ describe("LegalReacceptanceGate availability handling", () => {
       name: "Accept now",
     });
     expect(acceptButton.getAttribute("aria-disabled")).not.toBe("true");
+    expect(
+      screen.queryByText(/Acceptance is temporarily unavailable/),
+    ).toBeNull();
     fireEvent.click(acceptButton);
 
     await waitFor(() =>
@@ -188,12 +200,34 @@ describe("LegalReacceptanceGate availability handling", () => {
           contentSha256: current.contentSha256,
           version: current.version,
         },
+        undefined,
+        {
+          expectedSessionIdentity: { accessToken: "t1", accountId: "u1" },
+        },
       ),
     );
     await waitFor(() =>
       expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull(),
     );
     expect(screen.getByTestId("app-content")).toBeTruthy();
+  });
+
+  it("keeps the reminder open when the decline decision cannot be recorded", async () => {
+    const error = new ApiError("Service Unavailable", 503);
+    mocks.termsDocument = matchingDocument;
+    mocks.get.mockResolvedValue(requiredStatus);
+    mocks.post.mockRejectedValue(error);
+
+    renderGate();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Not now" }));
+
+    await screen.findByText(/We could not record your choice/);
+    expect(screen.getByTestId("legal-reacceptance-notice")).toBeTruthy();
+    expect(mocks.captureHandledException).toHaveBeenCalledWith(error, {
+      feature: "legal-reacceptance",
+      step: "record-decline",
+    });
   });
 
   it("keeps the app and reminder usable when recording acceptance fails", async () => {
@@ -213,5 +247,37 @@ describe("LegalReacceptanceGate availability handling", () => {
       feature: "legal-reacceptance",
       step: "record-acceptance",
     });
+  });
+
+  it("ignores a previous session's acceptance completion", async () => {
+    let resolveAcceptance!: (value: typeof acceptedStatus) => void;
+    mocks.termsDocument = matchingDocument;
+    mocks.get.mockResolvedValue(requiredStatus);
+    mocks.post.mockReturnValue(
+      new Promise<typeof acceptedStatus>((resolve) => {
+        resolveAcceptance = resolve;
+      }),
+    );
+    const rendered = renderGate();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Accept now" }));
+    mocks.session = { _id: "u2", access_token: "t2" };
+    rendered.rerender(
+      createElement(
+        LegalReacceptanceGate,
+        null,
+        createElement("span", { "data-testid": "app-content" }, "app"),
+      ),
+    );
+    await screen.findByTestId("legal-reacceptance-notice");
+
+    resolveAcceptance(acceptedStatus);
+
+    await waitFor(() =>
+      expect(screen.getByTestId("legal-reacceptance-notice")).toBeTruthy(),
+    );
+    expect(
+      screen.getByRole("button", { name: "Accept now" }).getAttribute("aria-disabled"),
+    ).not.toBe("true");
   });
 });

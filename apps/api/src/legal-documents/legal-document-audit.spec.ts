@@ -56,6 +56,7 @@ describe('legal draft transactional audit', () => {
       revisionModel as never,
       {} as never,
       {} as never,
+      {} as never,
       connection as never,
       activity as never,
     );
@@ -106,6 +107,7 @@ describe('legal draft transactional audit', () => {
     const service = new LegalDocumentService(
       documentModel as never,
       revisionModel as never,
+      {} as never,
       {} as never,
       {} as never,
       connection as never,

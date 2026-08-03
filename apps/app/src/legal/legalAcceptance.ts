@@ -1,4 +1,6 @@
 import { normalizePathname } from "@mobile/auth/routeGuard";
+import type { MobileApiRequestOptions } from "@mobile/api/client";
+import type { MobileSessionIdentity } from "@mobile/auth/session";
 import {
   canonicalizeLegalTimestamp,
   type RuntimeLegalDocument,
@@ -22,8 +24,16 @@ export type TermsAcceptanceStatus = {
 };
 
 export type LegalAcceptanceApi = {
-  get<T = unknown>(path: string): Promise<T>;
-  post<T = unknown>(path: string, body: unknown): Promise<T>;
+  get<T = unknown>(
+    path: string,
+    requestOptions?: MobileApiRequestOptions,
+  ): Promise<T>;
+  post<T = unknown>(
+    path: string,
+    body: unknown,
+    headers?: Record<string, string>,
+    requestOptions?: MobileApiRequestOptions,
+  ): Promise<T>;
 };
 
 const VERSION_RE = /^\d+\.\d+(?:\.\d+)?$/;
@@ -114,22 +124,59 @@ export function parseTermsAcceptanceStatus(
 
 export async function fetchTermsAcceptanceStatus(
   api: LegalAcceptanceApi,
+  expectedSessionIdentity?: MobileSessionIdentity,
 ): Promise<TermsAcceptanceStatus> {
   return parseTermsAcceptanceStatus(
-    await api.get("/legal-documents/terms/acceptance-status"),
+    await api.get(
+      "/legal-documents/terms/acceptance-status",
+      expectedSessionIdentity ? { expectedSessionIdentity } : undefined,
+    ),
   );
 }
 
 export async function acceptCurrentTerms(
   api: LegalAcceptanceApi,
   input: { contentSha256: string; version: string },
+  expectedSessionIdentity?: MobileSessionIdentity,
 ): Promise<TermsAcceptanceStatus> {
-  if (!VERSION_RE.test(input.version) || !SHA256_RE.test(input.contentSha256)) {
-    throw new Error("Terms acceptance payload is invalid.");
-  }
+  assertTermsDecisionInput(input);
   return parseTermsAcceptanceStatus(
-    await api.post("/legal-documents/terms/acceptances", input),
+    await api.post(
+      "/legal-documents/terms/acceptances",
+      input,
+      undefined,
+      expectedSessionIdentity ? { expectedSessionIdentity } : undefined,
+    ),
   );
+}
+
+export async function recordCurrentTermsDecline(
+  api: LegalAcceptanceApi,
+  input: { contentSha256: string; version: string },
+  expectedSessionIdentity?: MobileSessionIdentity,
+): Promise<{ recorded: true }> {
+  assertTermsDecisionInput(input);
+  const response = object(
+    await api.post(
+      "/legal-documents/terms/declines",
+      input,
+      undefined,
+      expectedSessionIdentity ? { expectedSessionIdentity } : undefined,
+    ),
+  );
+  if (response?.recorded !== true) {
+    throw new Error("Terms decline receipt is invalid.");
+  }
+  return { recorded: true };
+}
+
+function assertTermsDecisionInput(input: {
+  contentSha256: string;
+  version: string;
+}): void {
+  if (!VERSION_RE.test(input.version) || !SHA256_RE.test(input.contentSha256)) {
+    throw new Error("Terms decision payload is invalid.");
+  }
 }
 
 export function isLegalReacceptanceAllowedPath(pathname: string): boolean {

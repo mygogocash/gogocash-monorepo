@@ -94,3 +94,8 @@ export class AcceptTermsDto {
   @IsString() @Matches(VERSION_PATTERN) version!: string;
   @IsString() @Matches(SHA256_PATTERN) contentSha256!: string;
 }
+
+export class DeclineTermsDto {
+  @IsString() @Matches(VERSION_PATTERN) version!: string;
+  @IsString() @Matches(SHA256_PATTERN) contentSha256!: string;
+}

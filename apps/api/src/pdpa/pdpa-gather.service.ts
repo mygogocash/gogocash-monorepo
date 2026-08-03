@@ -20,6 +20,8 @@ import {
 import { UserMyCashback } from 'src/user/schemas/user-my-cashback.schema';
 import { Withdraw } from 'src/withdraw/schemas/withdraw.schema';
 import { WithdrawMethod } from 'src/withdraw/schemas/withdrawMethod.schema';
+import { TermsAcceptance } from 'src/legal-documents/schemas/terms-acceptance.schema';
+import { TermsDecision } from 'src/legal-documents/schemas/terms-decision.schema';
 
 /** Explicit allowlist — never dump the full User document (lock seq, etc.). */
 const PROFILE_EXPORT_FIELDS = [
@@ -99,6 +101,8 @@ export type PdpaDataBundle = {
   affiliateMintReservations: Record<string, unknown>[];
   manualOfferActivations: Record<string, unknown>[];
   gototrackSettings: Record<string, unknown> | null;
+  termsAcceptances: Record<string, unknown>[];
+  termsDecisions: Record<string, unknown>[];
 };
 
 @Injectable()
@@ -124,6 +128,10 @@ export class PdpaGatherService {
     private readonly gototrackActivationEventModel: Model<GototrackActivationEvent>,
     @InjectModel(GototrackUserSettings.name)
     private readonly gototrackSettingsModel: Model<GototrackUserSettings>,
+    @InjectModel(TermsAcceptance.name)
+    private readonly termsAcceptanceModel: Model<TermsAcceptance>,
+    @InjectModel(TermsDecision.name)
+    private readonly termsDecisionModel: Model<TermsDecision>,
   ) {}
 
   async gatherForUser(userId: string): Promise<PdpaDataBundle> {
@@ -158,6 +166,8 @@ export class PdpaGatherService {
       affiliateMintReservations,
       manualOfferActivations,
       gototrackSettings,
+      termsAcceptances,
+      termsDecisions,
     ] = await Promise.all([
       this.findMyCashbacks(user as unknown as MyCashbackLinkableUser),
       this.withdrawMethodModel.find({ user_id: oid }).lean(),
@@ -175,6 +185,8 @@ export class PdpaGatherService {
         })
         .lean(),
       this.gototrackSettingsModel.findOne({ user_id: userId }).lean(),
+      this.termsAcceptanceModel.find({ user_id: oid }).lean(),
+      this.termsDecisionModel.find({ user_id: oid }).lean(),
     ]);
 
     return {
@@ -201,6 +213,35 @@ export class PdpaGatherService {
       ),
       gototrackSettings:
         (gototrackSettings as unknown as Record<string, unknown>) ?? null,
+      termsAcceptances: termsAcceptances.map((row) =>
+        this.pickTermsAcceptance(row as unknown as Record<string, unknown>),
+      ),
+      termsDecisions: termsDecisions.map((row) =>
+        this.pickTermsDecision(row as unknown as Record<string, unknown>),
+      ),
+    };
+  }
+
+  private pickTermsAcceptance(
+    acceptance: Record<string, unknown>,
+  ): Record<string, unknown> {
+    return {
+      version: acceptance.version,
+      contentSha256: acceptance.content_sha256,
+      acceptedAt: acceptance.accepted_at,
+      source: acceptance.source,
+    };
+  }
+
+  private pickTermsDecision(
+    decision: Record<string, unknown>,
+  ): Record<string, unknown> {
+    return {
+      version: decision.version,
+      contentSha256: decision.content_sha256,
+      decision: decision.decision,
+      decidedAt: decision.decided_at,
+      source: decision.source,
     };
   }
 

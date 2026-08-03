@@ -43,3 +43,16 @@ so the next cron retries (same pattern as Firebase delete failure).
 
 Anonymous `c:` consent-keyed rows are not joinable to an account and are out of
 scope for this purge path.
+
+## Terms acceptance and decision history
+
+PDPA data exports include the subject's minimized `termsAcceptances` evidence
+and append-only `termsDecisions` timeline. Internal Mongo row ids and the
+duplicated `user_id` join key are omitted from the exported records.
+
+The account-anonymization workflow retains these rows as pseudonymous contract
+evidence for legal-claims accountability. It erases the direct identifiers on
+the linked `User` record but does not rewrite or delete the immutable legal
+timeline. Any future expiry or erasure policy for this evidence requires a
+separately approved retention change; it must not be implemented as an ordinary
+model update or delete.

@@ -33,4 +33,12 @@ describe("legal reacceptance gate operations", () => {
     expect(source).toContain('step: "acceptance-status"');
     expect(source).toContain('step: "record-acceptance"');
   });
+
+  it("localizes decision progress and failure states", () => {
+    expect(source).toContain("const tc = useCopy()");
+    expect(source).toContain('tc("Recording choice…")');
+    expect(source).toContain(
+      'tc("We could not record your choice. Please try again.")',
+    );
+  });
 });

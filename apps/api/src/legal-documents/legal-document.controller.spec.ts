@@ -4,8 +4,10 @@ import { LegalDocumentController } from './legal-document.controller';
 import { AuthAdminGuard } from 'src/admin/jwt-auth-admin.guard';
 import { RolesGuard } from 'src/admin/roles.guard';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
+import { RATE_LIMIT_KEY, RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { TermsAcceptanceGuard } from './terms-acceptance.guard';
 import { ROLES_KEY } from 'src/admin/roles.decorator';
+import { TERMS_DECISION_RATE_LIMIT } from './terms-decision-rate-limit';
 
 describe('legal document route security contract', () => {
   it('keeps public content reads anonymous', () => {
@@ -23,13 +25,35 @@ describe('legal document route security contract', () => {
     ).toBeUndefined();
   });
 
-  it('protects acceptance endpoints with Firebase auth before Terms guard', () => {
+  it('protects acceptance status with Firebase auth before Terms guard', () => {
     expect(
       Reflect.getMetadata(
         GUARDS_METADATA,
         LegalDocumentController.prototype.acceptanceStatus,
       ),
     ).toEqual([FirebaseAuthGuard, TermsAcceptanceGuard]);
+  });
+
+  it('shares one authenticated write budget across accept and decline', () => {
+    for (const handler of [
+      LegalDocumentController.prototype.accept,
+      LegalDocumentController.prototype.decline,
+    ]) {
+      expect(Reflect.getMetadata(GUARDS_METADATA, handler)).toEqual([
+        FirebaseAuthGuard,
+        TermsAcceptanceGuard,
+        RateLimitGuard,
+      ]);
+      expect(Reflect.getMetadata(RATE_LIMIT_KEY, handler)).toEqual(
+        TERMS_DECISION_RATE_LIMIT,
+      );
+    }
+    expect(TERMS_DECISION_RATE_LIMIT).toEqual({
+      windowMs: 60 * 60_000,
+      max: 30,
+      key: 'legal:terms-decision-write',
+      authenticatedPrincipal: { maxPerClient: 300 },
+    });
   });
 
   it('protects the full admin surface with auth and RBAC', () => {

@@ -13,10 +13,13 @@ import { ApiBearerAuth, ApiSecurity, ApiTags } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { createHash } from 'node:crypto';
 import { FirebaseAuthGuard } from 'src/auth/firebase-auth.guard';
-import { AcceptTermsDto } from './dto/legal-document.dto';
+import { RateLimit } from 'src/auth/rate-limit.decorator';
+import { RateLimitGuard } from 'src/auth/rate-limit.guard';
+import { AcceptTermsDto, DeclineTermsDto } from './dto/legal-document.dto';
 import { LegalDocumentService } from './legal-document.service';
 import { TermsAcceptanceGuard } from './terms-acceptance.guard';
 import { TermsAccess } from './terms-access.decorator';
+import { TERMS_DECISION_RATE_LIMIT } from './terms-decision-rate-limit';
 
 @ApiTags('Legal Documents')
 @Controller('legal-documents')
@@ -78,13 +81,25 @@ export class LegalDocumentController {
   }
 
   @Post('terms/acceptances')
-  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard)
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit(TERMS_DECISION_RATE_LIMIT)
   @TermsAccess('essential')
   @ApiSecurity('access-token')
   @ApiBearerAuth()
   accept(@Req() request: Request, @Body() dto: AcceptTermsDto) {
     const user = (request as Request & { user?: { sub?: string } }).user;
     return this.service.acceptTerms(String(user?.sub ?? ''), dto);
+  }
+
+  @Post('terms/declines')
+  @UseGuards(FirebaseAuthGuard, TermsAcceptanceGuard, RateLimitGuard)
+  @RateLimit(TERMS_DECISION_RATE_LIMIT)
+  @TermsAccess('essential')
+  @ApiSecurity('access-token')
+  @ApiBearerAuth()
+  decline(@Req() request: Request, @Body() dto: DeclineTermsDto) {
+    const user = (request as Request & { user?: { sub?: string } }).user;
+    return this.service.declineTerms(String(user?.sub ?? ''), dto);
   }
 
   private setContentHeaders(

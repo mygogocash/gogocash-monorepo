@@ -1,9 +1,17 @@
 import { describe, expect, it } from "vitest";
 import { parseLegalMarkdown } from "@mobile/legal/legalMarkdown";
+import { bundledLegalDocuments } from "@mobile/legal/bundledLegalDocuments";
 import { currentPrivacyNoticeMarkdown } from "@mobile/legal/currentPrivacyNoticeMarkdown";
 import { currentTermsOfServiceMarkdown } from "@mobile/legal/currentTermsOfServiceMarkdown";
 
 describe("full landing-page terms markdown", () => {
+  it("matches the effective instant published by the live legal API", () => {
+    expect(bundledLegalDocuments["terms-of-service"]).toMatchObject({
+      effectiveAt: "2026-08-01T17:00:00.000Z",
+      publishedAt: "2026-08-01T17:00:00.000Z",
+    });
+  });
+
   it("parses without crashing and yields a plausible block count", () => {
     const blocks = parseLegalMarkdown(currentTermsOfServiceMarkdown);
     // 375 lines with ~50 sections should produce well over 100 blocks

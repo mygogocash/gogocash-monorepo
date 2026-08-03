@@ -4,6 +4,7 @@ import {
   BadRequestException,
   ConflictException,
   Injectable,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectConnection, InjectModel } from '@nestjs/mongoose';
 import {
@@ -18,6 +19,7 @@ import { assertSamePointLedgerEffect } from 'src/point/point-ledger-idempotency'
 import { User, UserDocument } from 'src/user/schemas/user.schema';
 import { toIso2Server } from 'src/utils/country';
 import { TermsAcceptance } from 'src/legal-documents/schemas/terms-acceptance.schema';
+import { TermsDecision } from 'src/legal-documents/schemas/terms-decision.schema';
 
 import {
   assertRegistrationSourceEnabled,
@@ -92,6 +94,8 @@ export class AccountRegistrationService {
     private readonly outboxModel: Model<QuestOutboxDocument>,
     @InjectModel(TermsAcceptance.name)
     private readonly termsAcceptanceModel: Model<TermsAcceptance>,
+    @InjectModel(TermsDecision.name)
+    private readonly termsDecisionModel: Model<TermsDecision>,
     private readonly transactions: QuestTaskTransactionService,
     private readonly revisionFence: QuestRevisionFenceService,
   ) {}
@@ -161,6 +165,7 @@ export class AccountRegistrationService {
             existing._id,
             existing.toObject() as unknown as Record<string, unknown>,
             session,
+            false,
           );
           result = { user: existing, created: false };
           return;
@@ -184,6 +189,7 @@ export class AccountRegistrationService {
           userId,
           input.user,
           session,
+          true,
         );
 
         let referralReconciliationRequired = false;
@@ -338,6 +344,7 @@ export class AccountRegistrationService {
               ? (existing as any).toObject()
               : (existing as unknown as Record<string, unknown>),
             session,
+            false,
           );
           result = { user: existing, created: false };
           return;
@@ -368,6 +375,7 @@ export class AccountRegistrationService {
           new Types.ObjectId(String(user._id)),
           input.user,
           session,
+          new Types.ObjectId(String(user._id)).equals(requestedId),
         );
         if (
           referrerId &&
@@ -385,10 +393,18 @@ export class AccountRegistrationService {
             userId: new Types.ObjectId(String(user._id)),
           };
         }
-        result = { user: user as UserDocument, created: true };
+        result = {
+          user: user as UserDocument,
+          created: new Types.ObjectId(String(user._id)).equals(requestedId),
+        };
       });
     } catch (error) {
       if (!this.isTransactionUnsupportedTopology(error)) throw error;
+      if (process.env.NODE_ENV === 'production') {
+        throw new ServiceUnavailableException(
+          'Registration requires transactional Terms audit storage.',
+        );
+      }
       return await this.registerLegacyCompensating(input);
     } finally {
       await session.endSession();
@@ -433,6 +449,8 @@ export class AccountRegistrationService {
         typeof (existing as any).toObject === 'function'
           ? (existing as any).toObject()
           : (existing as unknown as Record<string, unknown>),
+        undefined,
+        false,
       );
       return { user: existing, created: false };
     }
@@ -445,7 +463,12 @@ export class AccountRegistrationService {
       input.referral_id,
       requestedId,
     );
-    await this.recordRegistrationTermsAcceptance(requestedId, input.user);
+    await this.recordRegistrationTermsAcceptance(
+      requestedId,
+      input.user,
+      undefined,
+      false,
+    );
     const userDocument = {
       ...input.user,
       _id: requestedId,
@@ -477,11 +500,14 @@ export class AccountRegistrationService {
           typeof (winner as any).toObject === 'function'
             ? (winner as any).toObject()
             : (winner as unknown as Record<string, unknown>),
+          undefined,
+          false,
         );
         return { user: winner, created: false };
       }
     }
 
+    await this.appendRegistrationTermsDecision(requestedId, input.user);
     await this.applyLegacyReferralBestEffort(input, referrerId, user);
     return { user, created: true };
   }
@@ -551,14 +577,16 @@ export class AccountRegistrationService {
         { upsert: true },
       );
     } catch {
-      // Standalone compatibility keeps referral settlement best effort.
+      // Compatibility while task-v2 is off: referral settlement remains
+      // best effort after user and Terms evidence persistence.
     }
   }
 
   private async recordRegistrationTermsAcceptance(
     userId: Types.ObjectId,
     user: Record<string, unknown>,
-    session?: ClientSession,
+    session: ClientSession | undefined,
+    appendDecision: boolean,
   ): Promise<void> {
     const version = user.terms_version_accepted;
     const contentSha256 = user.terms_content_sha256_accepted;
@@ -578,6 +606,32 @@ export class AccountRegistrationService {
       { user_id: userId, version, content_sha256: contentSha256 },
       { $setOnInsert: { accepted_at: acceptedAt, source: 'registration' } },
       { upsert: true, ...(session ? { session } : {}) },
+    );
+    if (appendDecision) {
+      await this.appendRegistrationTermsDecision(userId, user, session);
+    }
+  }
+
+  private async appendRegistrationTermsDecision(
+    userId: Types.ObjectId,
+    user: Record<string, unknown>,
+    session?: ClientSession,
+  ): Promise<void> {
+    const version = user.terms_version_accepted as string;
+    const contentSha256 = user.terms_content_sha256_accepted as string;
+    const acceptedAt = user.terms_accepted_at as Date;
+    await this.termsDecisionModel.create(
+      [
+        {
+          user_id: userId,
+          version,
+          content_sha256: contentSha256,
+          decision: 'accepted',
+          decided_at: acceptedAt,
+          source: 'registration',
+        },
+      ],
+      session ? { session } : undefined,
     );
   }
 

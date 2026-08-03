@@ -228,6 +228,8 @@ export class PdpaExportService {
       ['deeplinks', bundle.deeplinks.length],
       ['affiliateMintReservations', bundle.affiliateMintReservations.length],
       ['manualOfferActivations', bundle.manualOfferActivations.length],
+      ['termsAcceptances', bundle.termsAcceptances.length],
+      ['termsDecisions', bundle.termsDecisions.length],
     ] as const;
     const rows = counts.map(([k, n]) => `<li>${k}: ${n}</li>`).join('');
     return `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${title}</title></head><body><h1>${title}</h1><ul>${rows}</ul><p>Full records are in data.json.</p></body></html>`;

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import type { MobileSessionIdentity } from "@mobile/auth/session";
 
 import {
   acceptCurrentTerms,
@@ -6,6 +7,7 @@ import {
   fetchTermsAcceptanceStatus,
   isLegalReacceptanceAllowedPath,
   parseTermsAcceptanceStatus,
+  recordCurrentTermsDecline,
 } from "./legalAcceptance";
 
 const requiredStatus = {
@@ -73,26 +75,53 @@ describe("terms reacceptance contract", () => {
   });
 
   it("uses the authenticated canonical endpoints and exact acceptance body", async () => {
+    const expectedSessionIdentity: MobileSessionIdentity = {
+      accessToken: "token-1",
+      accountId: "user-1",
+    };
     const get = vi.fn().mockResolvedValue(requiredStatus);
     const post = vi
       .fn()
       .mockResolvedValue({ ...requiredStatus, required: false });
     await expect(
-      fetchTermsAcceptanceStatus({ get, post }),
+      fetchTermsAcceptanceStatus({ get, post }, expectedSessionIdentity),
     ).resolves.toMatchObject({ required: true });
     await expect(
       acceptCurrentTerms(
         { get, post },
         { version: "2.3", contentSha256: "a".repeat(64) },
+        expectedSessionIdentity,
       ),
     ).resolves.toMatchObject({ required: false });
-    expect(get).toHaveBeenCalledWith(
-      "/legal-documents/terms/acceptance-status",
-    );
-    expect(post).toHaveBeenCalledWith("/legal-documents/terms/acceptances", {
-      version: "2.3",
-      contentSha256: "a".repeat(64),
+    expect(get).toHaveBeenCalledWith("/legal-documents/terms/acceptance-status", {
+      expectedSessionIdentity,
     });
+    expect(post).toHaveBeenCalledWith(
+      "/legal-documents/terms/acceptances",
+      {
+        version: "2.3",
+        contentSha256: "a".repeat(64),
+      },
+      undefined,
+      { expectedSessionIdentity },
+    );
+    post.mockResolvedValueOnce({ recorded: true });
+    await expect(
+      recordCurrentTermsDecline(
+        { get, post },
+        { version: "2.3", contentSha256: "a".repeat(64) },
+        expectedSessionIdentity,
+      ),
+    ).resolves.toEqual({ recorded: true });
+    expect(post).toHaveBeenCalledWith(
+      "/legal-documents/terms/declines",
+      {
+        version: "2.3",
+        contentSha256: "a".repeat(64),
+      },
+      undefined,
+      { expectedSessionIdentity },
+    );
   });
 });
 

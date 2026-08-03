@@ -34,6 +34,14 @@ import {
 } from 'src/user/schemas/user-my-cashback.schema';
 import { Withdraw, WithdrawSchema } from 'src/withdraw/schemas/withdraw.schema';
 import {
+  TermsAcceptance,
+  TermsAcceptanceSchema,
+} from 'src/legal-documents/schemas/terms-acceptance.schema';
+import {
+  TermsDecision,
+  TermsDecisionSchema,
+} from 'src/legal-documents/schemas/terms-decision.schema';
+import {
   WithdrawMethod,
   WithdrawMethodSchema,
 } from 'src/withdraw/schemas/withdrawMethod.schema';
@@ -78,6 +86,8 @@ import {
         schema: GototrackActivationEventSchema,
       },
       { name: GototrackUserSettings.name, schema: GototrackUserSettingsSchema },
+      { name: TermsAcceptance.name, schema: TermsAcceptanceSchema },
+      { name: TermsDecision.name, schema: TermsDecisionSchema },
     ]),
   ],
   controllers: [PdpaController],

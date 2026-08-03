@@ -151,6 +151,7 @@ describe('legal document content boundary', () => {
       {} as never,
       {} as never,
       {} as never,
+      {} as never,
     );
     jest.spyOn(service, 'currentTermsTarget').mockResolvedValue({
       version: '2.3',
@@ -187,6 +188,7 @@ describe('legal document content boundary', () => {
     const service = new LegalDocumentService(
       {} as never,
       revisionModel as never,
+      {} as never,
       {} as never,
       {} as never,
       {} as never,
@@ -239,6 +241,7 @@ describe('legal document content boundary', () => {
     const service = new LegalDocumentService(
       {} as never,
       revisionModel as never,
+      {} as never,
       {} as never,
       userModel as never,
       {} as never,

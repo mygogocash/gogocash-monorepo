@@ -555,5 +555,16 @@
   "mobileMyCashbackWithdrawalConditionsTitle": "MyCashback withdrawal conditions",
   "mobileMyCashbackWithdrawalConditionAvailable": "Have at least 50 THB available in GoGoCash.",
   "mobileMyCashbackWithdrawalConditionMinimums": "Withdraw at least 25 THB from each balance; the MyCashback amount cannot exceed the GoGoCash amount.",
-  "mobileMyCashbackWithdrawalConditionCoverage": "The available GoGoCash balance must cover the MyCashback amount, and the GoGoCash withdrawal must cover the fee."
+  "mobileMyCashbackWithdrawalConditionCoverage": "The available GoGoCash balance must cover the MyCashback amount, and the GoGoCash withdrawal must cover the fee.",
+  "mobileLegalTermsUpdateTitle": "Terms of Service updated",
+  "mobileLegalTermsUpdateBody": "Terms version {version} is available for review. You can continue using GoGoCash and accept when ready.",
+  "mobileLegalReadTerms": "Read Terms of Service",
+  "mobileLegalReadPrivacy": "Read Privacy Notice",
+  "mobileLegalUnavailable": "Acceptance is temporarily unavailable. You can continue and review the document later.",
+  "mobileLegalAcceptFailed": "We could not record your acceptance. You can keep using GoGoCash and try again later.",
+  "mobileLegalDecisionFailed": "We could not record your choice. Please try again.",
+  "mobileLegalAccepting": "Recording acceptance…",
+  "mobileLegalAcceptNow": "Accept now",
+  "mobileLegalDeclining": "Recording choice…",
+  "mobileLegalNotNow": "Not now"
 }
