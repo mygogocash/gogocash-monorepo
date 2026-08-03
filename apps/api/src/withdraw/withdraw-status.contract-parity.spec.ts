@@ -85,16 +85,56 @@ describe('withdraw status downstream consumers agree with the source of truth', 
   });
 
   it.each([...WITHDRAW_SETTLED_STATUSES])(
-    'isAllowedWithdrawStatusTransition > given a stored %s row > then the row is recognised rather than frozen',
+    'isAllowedWithdrawStatusTransition > given a stored %s row > then its current status is a recognised source',
     (settled) => {
-      // Not "any transition is allowed" — only that the row is not rejected for
-      // the mere fact that its CURRENT status is unrecognised. A frozen row is
-      // one support can neither settle nor reject, which is how a customer
-      // complaint becomes permanently unresolvable.
+      // Scope note, because an earlier version of this test over-claimed.
+      //
+      // This asserts ONE thing: the transition table recognises the row's
+      // current status, so it is not refused merely for being spelled in a way
+      // the table never heard of. It does NOT assert that an operator can
+      // actually complete the change end to end.
+      //
+      // `updateRequestWithdraw` layers two further gates on top that this test
+      // cannot see: the row must have `method === 'bank_transfer'`
+      // (admin.service.ts), and any move to `approved` requires payout evidence
+      // (`slipFile || existing.slip_file`). A historic `completed` row will
+      // usually have no slip, so normalising it still needs an operator to
+      // attach evidence — see the module comment in restore-withdraw-fee-coupon.ts.
+      //
+      // That is deliberate and not a gap worth closing here: after #1351 a
+      // `completed` row is READ correctly everywhere (reserved against the
+      // balance, settled in both wallets, counted in both totals), so nothing
+      // about it is harmful. Only the spelling is untidy, and a spelling fix
+      // belongs in a backfill, not in an evidence-bypassing operator click.
       const anyTransitionAllowed = [...WITHDRAW_ADMIN_SETTABLE_STATUSES].some(
         (next) => isAllowedWithdrawStatusTransition(settled, next),
       );
       expect(anyTransitionAllowed).toBe(true);
     },
   );
+
+  it('isAllowedWithdrawStatusTransition > given a genuinely unknown stored status > then it is still refused', () => {
+    // The widening in #1351 must not become "accept anything": an unrecognised
+    // status is a data-quality signal, and silently allowing operators to move
+    // such a row would paper over whatever wrote it.
+    for (const next of WITHDRAW_ADMIN_SETTABLE_STATUSES) {
+      expect(isAllowedWithdrawStatusTransition('some_new_state', next)).toBe(
+        false,
+      );
+    }
+  });
+
+  it('isAllowedWithdrawStatusTransition > given a legacy completed row > then it may only be normalised to approved, never released', () => {
+    // Releasing a settled row to `rejected` would return its reservation to the
+    // balance — money that already left, made withdrawable a second time.
+    expect(isAllowedWithdrawStatusTransition('completed', 'approved')).toBe(
+      true,
+    );
+    expect(isAllowedWithdrawStatusTransition('completed', 'rejected')).toBe(
+      false,
+    );
+    expect(isAllowedWithdrawStatusTransition('completed', 'pending')).toBe(
+      false,
+    );
+  });
 });

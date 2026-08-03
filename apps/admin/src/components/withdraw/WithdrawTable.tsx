@@ -16,6 +16,7 @@ import { devError } from "@/lib/devConsole";
 import {
   WITHDRAW_STATUS_FILTER_OPTIONS,
   hasInvalidWithdrawStatusParam,
+  isSettledWithdrawStatus,
   parseWithdrawStatusFilter,
   withdrawPathWithStatus,
 } from "@/lib/withdrawStatusFilter";
@@ -188,13 +189,20 @@ export default function WithdrawTable() {
   const hasPrevPage = pagination.page > 1;
 
   const statusBadgeClass = (status: string) => {
-    const s = (status || "").toLowerCase();
-    if (s === "approved")
+    const s = (status || "").trim().toLowerCase();
+    // #1351: `approved` and `paid` are both settled payouts, and `completed` is
+    // the legacy spelling of the same thing. Only `approved` was green here, so
+    // a correctly settled mark-paid payout rendered in the gray unknown-status
+    // badge, sitting next to green rows — it read to an operator as "something
+    // is wrong with this row" when nothing was.
+    if (isSettledWithdrawStatus(s))
       return "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200";
     if (s === "pending")
       return "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200";
     if (s === "rejected")
       return "bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-200";
+    // Genuinely unrecognised values keep the neutral badge: an unknown status
+    // must never borrow the colour of a settled payout.
     return "bg-gray-100 text-gray-800 dark:bg-gray-700 dark:text-gray-200";
   };
 

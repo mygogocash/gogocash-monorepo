@@ -9,17 +9,23 @@ import {
 } from "./withdrawStatusFilter";
 
 describe("parseWithdrawStatusFilter", () => {
-  it("accepts pending / approved / rejected (case-insensitive)", () => {
+  it("accepts pending / approved / paid / rejected (case-insensitive)", () => {
     expect(parseWithdrawStatusFilter("pending")).toBe("pending");
     expect(parseWithdrawStatusFilter("APPROVED")).toBe("approved");
     expect(parseWithdrawStatusFilter(" Rejected ")).toBe("rejected");
+    // #1351: `paid` is a live terminal state written by mark-paid. It was
+    // previously rejected here, so ops could not list the day's manual payouts
+    // and the rows carried the unrecognised-status badge.
+    expect(parseWithdrawStatusFilter("paid")).toBe("paid");
   });
 
   it("rejects unknown or empty values", () => {
     expect(parseWithdrawStatusFilter("")).toBeUndefined();
     expect(parseWithdrawStatusFilter(null)).toBeUndefined();
     expect(parseWithdrawStatusFilter("all")).toBeUndefined();
-    expect(parseWithdrawStatusFilter("paid")).toBeUndefined();
+    // `completed` is a legacy data-quality artefact, not a browsable state:
+    // read as settled everywhere, but deliberately not offered as a filter.
+    expect(parseWithdrawStatusFilter("completed")).toBeUndefined();
   });
 });
 
@@ -54,7 +60,8 @@ describe("hasInvalidWithdrawStatusParam", () => {
     expect(hasInvalidWithdrawStatusParam(null)).toBe(false);
     expect(hasInvalidWithdrawStatusParam("")).toBe(false);
     expect(hasInvalidWithdrawStatusParam("pending")).toBe(false);
-    expect(hasInvalidWithdrawStatusParam("paid")).toBe(true);
+    expect(hasInvalidWithdrawStatusParam("paid")).toBe(false);
+    expect(hasInvalidWithdrawStatusParam("nonsense")).toBe(true);
   });
 });
 
@@ -64,6 +71,7 @@ describe("WITHDRAW_STATUS_FILTER_OPTIONS", () => {
       "",
       "pending",
       "approved",
+      "paid",
       "rejected",
     ]);
   });

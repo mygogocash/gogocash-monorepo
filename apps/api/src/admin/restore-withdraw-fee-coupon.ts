@@ -34,6 +34,18 @@ const ALLOWED_WITHDRAW_STATUS_TRANSITIONS: Record<
   // supported vocabulary without changing what it means. Rejecting is
   // deliberately absent: the money already left, and releasing its reservation
   // would make it withdrawable a second time.
+  //
+  // NOTE — this unblocks the transition table, not the whole flow.
+  // `updateRequestWithdraw` additionally requires `method === 'bank_transfer'`
+  // and, for any move to `approved`, payout evidence
+  // (`slipFile || existing.slip_file`). A historic `completed` row usually has
+  // no slip, so an operator still needs to attach evidence to normalise it.
+  //
+  // That gate was left in place on purpose. After #1351 a `completed` row is
+  // READ correctly everywhere — reserved against the balance, settled in both
+  // the customer wallet and admin totals — so it is no longer harmful, only
+  // untidy. Bypassing an evidence guard on the money path to fix tidiness is a
+  // bad trade; if these rows need normalising in bulk, that is a backfill.
   completed: ['approved'],
   rejected: ['rejected'],
 };

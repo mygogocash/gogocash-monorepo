@@ -45,6 +45,18 @@ import { WITHDRAW_RESERVED_STATUSES } from 'src/withdraw/withdraw-status';
  * a status this list omits would be money the balance already treats as spent
  * but the backfill would treat as absent.
  */
+/**
+ * #1351 — now sourced from `withdraw-status.ts` instead of being re-declared,
+ * so it cannot drift from the deduction filters it is supposed to mirror.
+ *
+ * BEHAVIOUR CHANGE, called out because this feeds an operational audit tool:
+ * the set gained `completed`, so `buildSettledMyCashbackWithdrawPipeline` now
+ * matches legacy rows carrying that spelling. The #810 backfill will therefore
+ * surface conflicts it previously missed. That is the conservative direction —
+ * it can only block more attributions, never approve one it would have
+ * rejected before — but a dry run will report different counts than it did
+ * prior to this change, and that difference is expected rather than a defect.
+ */
 export const SETTLED_WITHDRAW_STATUSES = WITHDRAW_RESERVED_STATUSES;
 
 /**
