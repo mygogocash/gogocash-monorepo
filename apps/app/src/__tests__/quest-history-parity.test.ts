@@ -65,10 +65,16 @@ describe("Quest History parity", () => {
     expect(questScreen).toContain("if (history)");
     expect(questScreen).toContain("<QuestHistoryView />");
 
-    // each minimal-slice section is surfaced via the fixture
-    expect(questScreen).toContain("webQuestHistory.heroTitle");
-    expect(questScreen).toContain("webQuestHistory.planTitle");
-    expect(questScreen).toContain("webQuestHistory.planSteps");
+    // each minimal-slice section is surfaced via the fixture.
+    //
+    // #1345 removed the green intro hero — heroKicker / heroTitle / pageIntro
+    // and the "Plan your next round" card (planTitle / planSteps). Those
+    // assertions used to live here and are deliberately gone: the copy was
+    // accurate but it turned a quick status screen into an instruction page and
+    // pushed `currentCampaign` below the fold. Do not restore them; the quest
+    // hub already carries that explainer.
+    expect(questScreen).not.toContain("webQuestHistory.heroTitle");
+    expect(questScreen).not.toContain("webQuestHistory.planSteps");
     expect(questScreen).toContain("webQuestHistory.currentCampaign");
     expect(questScreen).toContain("webQuestHistory.yourScoreLabel");
     expect(questScreen).toContain("webQuestHistory.monthlySection");

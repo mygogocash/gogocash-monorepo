@@ -1177,49 +1177,15 @@ function QuestHistoryView() {
 
   return (
     <View style={styles.historyView}>
-      {/* Hero + plan card */}
-      <View style={styles.historyHero}>
-        <Text style={styles.historyKicker}>
-          {tc(webQuestHistory.heroKicker)}
-        </Text>
-        <Text style={styles.historyHeroTitle}>
-          {tc(webQuestHistory.heroTitle)}
-        </Text>
-        <Text style={styles.historyIntro}>{tc(webQuestHistory.pageIntro)}</Text>
-        <View style={styles.historyPlanCard}>
-          <Text style={styles.historyPlanTitle}>
-            {tc(webQuestHistory.planTitle)}
-          </Text>
-          {webQuestHistory.planSteps.map((step, index) => (
-            <View key={step} style={styles.historyPlanStepRow}>
-              <Text style={styles.historyPlanStepNumber}>{index + 1}.</Text>
-              <Text style={styles.historyPlanStepText}>{tc(step)}</Text>
-            </View>
-          ))}
-          <View style={styles.historyPlanCtaRow}>
-            <Link asChild href="/quest">
-              <MotionPressable
-                pressScale={0.98}
-                style={styles.historyPlanCtaSecondary}
-              >
-                <Text style={styles.historyPlanCtaSecondaryText}>
-                  {tc(webQuestHistory.viewQuestHubShort)}
-                </Text>
-              </MotionPressable>
-            </Link>
-            <Link asChild href="/brand">
-              <MotionPressable
-                pressScale={0.98}
-                style={styles.historyPlanCtaPrimary}
-              >
-                <Text style={styles.historyPlanCtaPrimaryText}>
-                  {tc("Brands")}
-                </Text>
-              </MotionPressable>
-            </Link>
-          </View>
-        </View>
-      </View>
+      {/* #1345 — the green `historyHero` (kicker + title + intro + "Plan your
+          next round" card with Quest/Brands CTAs) used to sit here. The copy was
+          accurate but it turned a quick status screen into an instruction page
+          and pushed "This quest round" — the thing users actually come for —
+          well below the fold. Removed rather than shrunk: the quest hub already
+          carries the explainer, so this was a second telling of it.
+
+          The two CTAs it held are not lost: /quest is the bottom-nav Quest tab
+          and /brand is reachable from home. */}
 
       {/* This round — campaign card from live window + my-rank */}
       <View style={styles.historySection}>
@@ -1334,103 +1300,6 @@ function createQuestScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
     historyView: {
       gap: spacing.xl,
-    },
-    historyHero: {
-      backgroundColor: colors.primarySoft,
-      borderColor: colors.border,
-      borderRadius: radii.lg,
-      borderWidth: 1,
-      gap: spacing.md,
-      padding: spacing.lg,
-    },
-    historyKicker: {
-      color: colors.primaryDark,
-      fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: "600",
-      letterSpacing: 1,
-      textTransform: "uppercase",
-    },
-    historyHeroTitle: {
-      color: colors.accent,
-      fontFamily: typography.family,
-      fontSize: typography.title,
-      fontWeight: "700",
-      lineHeight: 28,
-    },
-    historyIntro: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.body,
-      lineHeight: 22,
-    },
-    historyPlanCard: {
-      backgroundColor: colors.card,
-      borderColor: colors.border,
-      borderRadius: radii.md,
-      borderWidth: 1,
-      gap: spacing.sm,
-      padding: spacing.md,
-    },
-    historyPlanTitle: {
-      color: colors.ink,
-      fontFamily: typography.family,
-      fontSize: typography.body,
-      fontWeight: "600",
-    },
-    historyPlanStepRow: {
-      flexDirection: "row",
-      gap: spacing.xs,
-    },
-    historyPlanStepNumber: {
-      color: colors.primaryDark,
-      fontFamily: typography.family,
-      fontSize: typography.body,
-      fontWeight: "700",
-    },
-    historyPlanStepText: {
-      color: colors.muted,
-      flex: 1,
-      fontFamily: typography.family,
-      fontSize: typography.body,
-      lineHeight: 21,
-    },
-    historyPlanCtaRow: {
-      flexDirection: "row",
-      gap: spacing.sm,
-      marginTop: spacing.xs,
-    },
-    historyPlanCtaSecondary: {
-      alignItems: "center",
-      backgroundColor: colors.card,
-      borderColor: colors.primaryDark,
-      borderRadius: radii.chip,
-      borderWidth: 1,
-      flex: 1,
-      justifyContent: "center",
-      minHeight: 44,
-      paddingHorizontal: spacing.md,
-    },
-    historyPlanCtaSecondaryText: {
-      color: colors.primaryDark,
-      fontFamily: typography.family,
-      fontSize: typography.body,
-      fontWeight: "600",
-    },
-    historyPlanCtaPrimary: {
-      alignItems: "center",
-      backgroundColor: colors.primaryDark,
-      borderRadius: radii.chip,
-      flex: 1,
-      justifyContent: "center",
-      minHeight: 44,
-      paddingHorizontal: spacing.md,
-    },
-    historyPlanCtaPrimaryText: {
-      color: colors.white,
-      fontFamily: typography.family,
-      fontSize: typography.body,
-      fontWeight: "600",
     },
     historySection: {
       gap: spacing.sm,
