@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   requestLegalAcceptancePrompt,
@@ -6,6 +6,17 @@ import {
   subscribeLegalAcceptancePrompt,
   subscribeLegalAcceptanceRecheck,
 } from "@mobile/legal/legalAcceptanceRecheck";
+import { captureHandledException } from "@mobile/observability/client";
+
+vi.mock("@mobile/observability/client", () => ({
+  captureHandledException: vi.fn(),
+}));
+
+const captured = vi.mocked(captureHandledException);
+
+beforeEach(() => {
+  captured.mockClear();
+});
 
 /**
  * #1359 — `LegalReacceptanceGate` re-checks acceptance on a 60s interval and on
@@ -69,6 +80,29 @@ describe("legal acceptance recheck channel", () => {
     unsubBad();
     unsubGood();
   });
+
+  /*
+   * Isolation is not the same as silence. Swallowing the throw keeps the other
+   * subscribers running, which is right, but an unreported sink means a
+   * subscriber can be dead in production for a whole legal transition and the
+   * only symptom is members who never see the Terms.
+   */
+  it("given a listener that throws > reports it instead of swallowing it", () => {
+    const unsubBad = subscribeLegalAcceptanceRecheck(() => {
+      throw new Error("recheck listener blew up");
+    });
+
+    requestLegalAcceptanceRecheck();
+
+    expect(captured).toHaveBeenCalledTimes(1);
+    const [error, context] = captured.mock.calls[0];
+    expect((error as Error).message).toBe("recheck listener blew up");
+    expect(context).toMatchObject({
+      feature: "legal-reacceptance",
+      channel: "recheck",
+    });
+    unsubBad();
+  });
 });
 
 /**
@@ -125,6 +159,60 @@ describe("legal acceptance prompt channel", () => {
     expect(healthy).toHaveBeenCalledTimes(1);
     unsubBad();
     unsubGood();
+  });
+
+  it("given a listener that throws > reports it instead of swallowing it", () => {
+    const unsubBad = subscribeLegalAcceptancePrompt(() => {
+      throw new Error("prompt listener blew up");
+    });
+
+    requestLegalAcceptancePrompt();
+
+    expect(captured).toHaveBeenCalledTimes(1);
+    const [error, context] = captured.mock.calls[0];
+    expect((error as Error).message).toBe("prompt listener blew up");
+    expect(context).toMatchObject({
+      feature: "legal-reacceptance",
+      channel: "prompt",
+    });
+    unsubBad();
+  });
+
+  /*
+   * #1398 — the caller is a member who just tapped a remedy button and whose
+   * only other affordance (the mint wall) is about to be torn down. "Nobody is
+   * listening" and "the Terms are on their way" have to be distinguishable, or
+   * the tap resolves to nothing on screen at all.
+   */
+  describe("reports how far the request actually reached", () => {
+    it("returns 0 when no gate is mounted", () => {
+      expect(requestLegalAcceptancePrompt()).toBe(0);
+    });
+
+    it("returns the number of subscribers that took it", () => {
+      const unsubFirst = subscribeLegalAcceptancePrompt(vi.fn());
+      const unsubSecond = subscribeLegalAcceptancePrompt(vi.fn());
+
+      expect(requestLegalAcceptancePrompt()).toBe(2);
+
+      unsubFirst();
+      unsubSecond();
+    });
+
+    // A subscriber that threw did not take the request, so it must not be
+    // counted as reach — otherwise a single broken gate reads as success and
+    // the caller tears its wall down for a prompt that will never appear.
+    it("does not count a subscriber that threw", () => {
+      const unsubBad = subscribeLegalAcceptancePrompt(() => {
+        throw new Error("listener blew up");
+      });
+      const unsubGood = subscribeLegalAcceptancePrompt(vi.fn());
+
+      expect(requestLegalAcceptancePrompt()).toBe(1);
+
+      unsubBad();
+      unsubGood();
+    });
   });
 
   /*

@@ -105,6 +105,17 @@ export function ShopRedirectOverlay({
     }).start();
   }, [fade]);
 
+  /*
+   * The interstitial heading paints the brand in the partner green, so it needs
+   * its own nested <Text> and cannot be one tc() call. Splitting the TRANSLATED
+   * template on the placeholder keeps that styling and still lets Thai put the
+   * brand where its grammar wants it — hard-coding a "Moving to " prefix around
+   * `{brand}` would have pinned English word order into every locale.
+   */
+  const [movingToPrefix, movingToSuffix = ""] = tc(
+    "Moving to {brand} . . .",
+  ).split("{brand}");
+
   return (
     <Animated.View
       accessibilityLabel={
@@ -114,7 +125,7 @@ export function ShopRedirectOverlay({
                 ? "Accept the updated Terms to shop {brand}"
                 : "Cashback tracking unavailable for {brand}",
             ).replace("{brand}", brand)
-          : `Moving to ${brand}`
+          : tc("Moving to {brand}").replace("{brand}", brand)
       }
       accessibilityRole="alert"
       style={[styles.overlay, { opacity: fade }]}
@@ -133,7 +144,7 @@ export function ShopRedirectOverlay({
           </Text>
           {logoUri ? (
             <Image
-              accessibilityLabel={`${brand} logo`}
+              accessibilityLabel={tc("{brand} logo").replace("{brand}", brand)}
               resizeMode="contain"
               source={{ uri: logoUri }}
               style={styles.partnerLogo}
@@ -210,13 +221,17 @@ export function ShopRedirectOverlay({
         ) : (
           <>
             <Text style={styles.heading}>
-              Moving to <Text style={styles.brand}>{brand}</Text> . . .
+              {movingToPrefix}
+              <Text style={styles.brand}>{brand}</Text>
+              {movingToSuffix}
             </Text>
             <View style={styles.spinnerWrap}>
               <ActivityIndicator color={REDIRECT_BRAND_GREEN} size="large" />
             </View>
             <Text style={styles.fallback}>
-              Securing your cashback tracking link. Please keep this page open.
+              {tc(
+                "Securing your cashback tracking link. Please keep this page open.",
+              )}
             </Text>
           </>
         )}

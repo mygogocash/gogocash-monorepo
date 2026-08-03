@@ -574,6 +574,8 @@ These 585 strings are **mobile-only** copy with no web-catalog equivalent. Their
 | ☐ | `mobileLegalAcceptNow` | Accept now | ยอมรับตอนนี้ |
 | ☐ | `mobileLegalDeclining` | Recording choice… | กำลังบันทึกตัวเลือก… |
 | ☐ | `mobileLegalNotNow` | Not now | ไว้ภายหลัง |
+| ☐ | `mobileLegalPromptUnavailableTitle` | We could not open the Terms | เราเปิดข้อกำหนดให้ไม่ได้ |
+| ☐ | `mobileLegalPromptUnavailableBody` | Something went wrong loading the Terms of Service. Try again, or open them from the Terms page. | เกิดข้อผิดพลาดขณะโหลดข้อกำหนดการให้บริการ ลองอีกครั้ง หรือเปิดจากหน้าข้อกำหนด |
 | ☐ | `mobileWalletSummaryTitle` | Your wallet | กระเป๋าเงินของคุณ |
 | ☐ | `mobileWalletSummarySubtitle` | Where your cashback stands right now — what is still clearing, what was not approved, and what has already been paid out. | สถานะเงินคืนของคุณตอนนี้ — รายการที่กำลังรอตรวจสอบ รายการที่ไม่ได้รับอนุมัติ และยอดที่จ่ายออกไปแล้ว |
 | ☐ | `mobileWalletMetricTotalEarned` | Total earned cashback | เงินคืนสะสมทั้งหมด |
@@ -581,6 +583,11 @@ These 585 strings are **mobile-only** copy with no web-catalog equivalent. Their
 | ☐ | `mobileWalletMetricTotalWithdrawn` | Total withdrawn | ถอนออกไปแล้วทั้งหมด |
 | ☐ | `mobileWalletMetricPendingHint` | Confirmed by the store, still clearing with the partner network. | ร้านค้ายืนยันแล้ว อยู่ระหว่างตรวจสอบกับเครือข่ายพันธมิตร |
 | ☐ | `mobileWalletMetricRejectedHint` | Orders the partner network did not approve for cashback. | คำสั่งซื้อที่เครือข่ายพันธมิตรไม่อนุมัติให้รับเงินคืน |
+| ☐ | `mobileShopRedirectMovingHeading` | Moving to {brand} . . . | กำลังไปที่ {brand} . . . |
+| ☐ | `mobileShopRedirectMovingA11y` | Moving to {brand} | กำลังไปที่ {brand} |
+| ☐ | `mobileShopRedirectPartnerLogoA11y` | {brand} logo | โลโก้ {brand} |
+| ☐ | `mobileShopRedirectSecuring` | Securing your cashback tracking link. Please keep this page open. | กำลังเตรียมลิงก์ติดตามแคชแบ็กของคุณ กรุณาเปิดหน้านี้ค้างไว้ |
+| ☐ | `mobileShopRedirectPromptUnavailableToast` | We could not open the Terms right now. Please try again in a moment. | ตอนนี้เราเปิดข้อกำหนดให้ไม่ได้ กรุณาลองใหม่อีกสักครู่ |
 | ☐ | `mobileShopRedirectConsentTitle` | Accept the updated Terms | ยอมรับข้อกำหนดฉบับอัปเดต |
 | ☐ | `mobileShopRedirectConsentBody` | Cashback tracking needs the updated Terms of Service accepted first. Review and accept now, then start this shopping trip again. | การติดตามแคชแบ็กต้องยอมรับข้อกำหนดการให้บริการฉบับอัปเดตก่อน ตรวจสอบและยอมรับได้ตอนนี้ แล้วเริ่มการช้อปนี้อีกครั้ง |
 | ☐ | `mobileShopRedirectConsentCta` | Review Terms now | ตรวจสอบข้อกำหนดตอนนี้ |

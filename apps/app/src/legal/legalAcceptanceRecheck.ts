@@ -1,3 +1,5 @@
+import { captureHandledException } from "@mobile/observability/client";
+
 /**
  * #1359 — a one-way "acceptance may have just become required" signal.
  *
@@ -19,6 +21,41 @@
  * its own `generation` counter, and rebuilding that as a query would rewrite
  * the logout, error, and grandfathering paths that already work.
  */
+
+/**
+ * Notify every listener in `set`, isolating per-listener faults.
+ *
+ * Returns how many listeners accepted the notification without throwing —
+ * i.e. how many are actually carrying the request forward. A caller that gets
+ * `0` knows nothing is going to happen and must say so rather than assume a
+ * remedy is on its way.
+ *
+ * Iterates a copy so a listener that unsubscribes mid-notification cannot skip
+ * its neighbours. A throw is contained but never silent: these are the two
+ * remedy paths out of a wall the member cannot otherwise leave, so a broken
+ * subscriber has to reach diagnostics even though there is no recovery to
+ * attempt inline.
+ */
+function notifyIsolated(
+  set: ReadonlySet<() => void>,
+  channel: "recheck" | "prompt",
+): number {
+  let notified = 0;
+  for (const listener of [...set]) {
+    try {
+      listener();
+      notified += 1;
+    } catch (error) {
+      captureHandledException(error, {
+        feature: "legal-reacceptance",
+        step: "notify-listener",
+        channel,
+      });
+    }
+  }
+  return notified;
+}
+
 export type LegalAcceptanceRecheckListener = () => void;
 
 const listeners = new Set<LegalAcceptanceRecheckListener>();
@@ -36,19 +73,11 @@ export function subscribeLegalAcceptanceRecheck(
 /**
  * Ask every subscriber to re-check acceptance now.
  *
- * Iterates a copy so a listener that unsubscribes during notification cannot
- * skip its neighbours, and isolates throws: this is the remedy path, so one
- * faulty subscriber must not be able to restore the dead end it removes.
+ * Fires automatically from the API client's 428 path, where there is no member
+ * waiting on a specific answer, so the notified count is informational only.
  */
-export function requestLegalAcceptanceRecheck(): void {
-  for (const listener of [...listeners]) {
-    try {
-      listener();
-    } catch {
-      // A subscriber's fault is not a reason to withhold the re-check from the
-      // rest. Intentionally swallowed: there is no recovery to attempt here.
-    }
-  }
+export function requestLegalAcceptanceRecheck(): number {
+  return notifyIsolated(listeners, "recheck");
 }
 
 /**
@@ -93,18 +122,18 @@ export function subscribeLegalAcceptancePrompt(
 /**
  * The member asked to see the Terms prompt now. Member-initiated only.
  *
- * Same copy-iterate + per-listener isolation as the recheck channel, for the
- * same documented reason: this is the remedy path out of a wall the member
- * cannot otherwise leave, so one faulty subscriber must not restore the dead
- * end it removes.
+ * Returns how many subscribers took the request. **Callers must branch on it.**
+ * A member tapped a remedy button; if the answer is `0` — no gate mounted, or
+ * every subscriber threw — then nothing is going to appear, and a caller that
+ * tears its own wall down anyway leaves the member staring at the screen they
+ * were trying to escape. That is the dead end #1398 exists to remove, so the
+ * channel reports its reach instead of pretending every fire lands.
+ *
+ * A non-zero count means "a gate accepted the request", NOT "the prompt is on
+ * screen": presentation is one async status refetch away, and that refetch can
+ * fail. The gate owns that half — see its `promptRequested` handling, which
+ * surfaces its own error state rather than falling back to silence.
  */
-export function requestLegalAcceptancePrompt(): void {
-  for (const listener of [...promptListeners]) {
-    try {
-      listener();
-    } catch {
-      // A subscriber's fault is not a reason to withhold the prompt from the
-      // rest. Intentionally swallowed: there is no recovery to attempt here.
-    }
-  }
+export function requestLegalAcceptancePrompt(): number {
+  return notifyIsolated(promptListeners, "prompt");
 }

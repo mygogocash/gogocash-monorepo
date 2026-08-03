@@ -222,6 +222,90 @@ describe("LegalReacceptanceGate availability handling", () => {
   });
 
   /*
+   * #1398 — the dead end one layer down.
+   *
+   * A member tapped "Review Terms now" on the mint wall; the wall came down and
+   * the gate took the request. If the status refetch then fails, the gate's
+   * `error` state renders nothing but `children` — so the member tapped a
+   * remedy and observed no notice, no wall and no explanation: exactly the
+   * dead-end class this work exists to remove. Silence is the right answer for
+   * the automatic paths (#1359: navigation must not depend on legal-service
+   * availability) and the wrong one here, because somebody is waiting.
+   */
+  it("tells the member when a prompt they asked for cannot be produced", async () => {
+    mocks.get.mockRejectedValue(new ApiError("Service Unavailable", 503));
+
+    renderGate();
+
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTestId("legal-prompt-unavailable-notice")).toBeNull();
+
+    act(() => {
+      requestLegalAcceptancePrompt();
+    });
+
+    await screen.findByTestId("legal-prompt-unavailable-notice");
+    // Non-blocking, like every other legal surface: the app stays usable.
+    expect(screen.getByTestId("app-content")).toBeTruthy();
+    // No Accept button: no revision resolved, so offering one would build a
+    // second dead end. It offers the re-check and the document instead.
+    expect(screen.queryByRole("button", { name: "Accept now" })).toBeNull();
+    expect(
+      screen
+        .getByRole("link", { name: "Read Terms of Service" })
+        .getAttribute("href"),
+    ).toBe("/terms-of-service");
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(3));
+
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("legal-prompt-unavailable-notice")).toBeNull(),
+    );
+  });
+
+  // The same failure with nobody waiting on it stays silent. An automatic
+  // recheck fires from the API client on every 428; surfacing a warning there
+  // would put a legal-service outage in front of every member on every screen.
+  it("stays silent when an automatic recheck hits the same failure", async () => {
+    mocks.get.mockRejectedValue(new ApiError("Service Unavailable", 503));
+
+    renderGate();
+
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(1));
+
+    act(() => {
+      requestLegalAcceptanceRecheck();
+    });
+
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId("legal-prompt-unavailable-notice")).toBeNull();
+    expect(screen.getByTestId("app-content")).toBeTruthy();
+  });
+
+  // When the refetch succeeds the real remedy renders and the warning must not.
+  it("shows the acceptance notice, not the warning, when the prompt succeeds", async () => {
+    mocks.termsDocument = matchingDocument;
+    mocks.get.mockResolvedValue(requiredStatus);
+    mocks.post.mockResolvedValue({ recorded: true });
+
+    renderGate();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Not now" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull(),
+    );
+
+    act(() => {
+      requestLegalAcceptancePrompt();
+    });
+
+    await screen.findByTestId("legal-reacceptance-notice");
+    expect(screen.queryByTestId("legal-prompt-unavailable-notice")).toBeNull();
+  });
+
+  /*
    * The negative twin, and the guard on #1361. The recheck channel fires
    * automatically from the API client on EVERY 428 — if it could also clear the
    * dismissal, the notice would re-appear on every guarded request and the

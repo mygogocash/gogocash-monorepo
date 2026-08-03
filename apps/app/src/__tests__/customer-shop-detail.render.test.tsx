@@ -1339,6 +1339,10 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     await writeGranularConsent({ product_analytics: true });
 
     legalPromptMocks.requestLegalAcceptancePrompt.mockReset();
+    // Default: a mounted gate takes the request. The channel returns its reach
+    // (#1398) and the screen branches on it, so a bare vi.fn() returning
+    // undefined would silently exercise neither branch honestly.
+    legalPromptMocks.requestLegalAcceptancePrompt.mockReturnValue(1);
     couponRedirectMocks.auth.isAuthed = true;
     couponRedirectMocks.auth.ready = true;
     couponRedirectMocks.session.current = { access_token: "backend-jwt" };
@@ -1906,4 +1910,103 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       expect(screen.queryByText("Accept the updated Terms")).toBeNull(),
     );
   });
+
+  /*
+   * #1398 — the remedy and the give-up have to be countable apart.
+   *
+   * #1398 was found because 18 click-outs were blocked; the whole case for this
+   * wall is that the number falls. Both exits used to file
+   * `cashback_activation_abandoned` with `last_stage: "mint_failed"`, so after
+   * shipping, the member who took the remedy and the member who quit were the
+   * same row and nothing could prove the wall converts.
+   */
+  it("Shop Now > 428 consent gate > the remedy tap is distinguishable from giving up (#1398)", async () => {
+    await renderConsentWall();
+
+    fireEvent.click(screen.getByRole("button", { name: "Review Terms now" }));
+
+    const abandoned = capture.mock.calls.filter(
+      (call) => call[0] === "cashback_activation_abandoned",
+    );
+    expect(abandoned).toHaveLength(1);
+    expect(abandoned[0]?.[1]).toMatchObject({
+      brand_id: "merchant-terms-gate",
+      last_stage: "mint_failed_terms_review",
+    });
+    // The give-up stage must NOT be what the remedy files, or the two exits
+    // stay indistinguishable in the funnel.
+    expect(abandoned[0]?.[1]).not.toMatchObject({ last_stage: "mint_failed" });
+  });
+
+  it("Shop Now > 428 consent gate > 'Stay on GoGoCash' still files the give-up stage", async () => {
+    await renderConsentWall();
+
+    fireEvent.click(screen.getByRole("button", { name: "Stay on GoGoCash" }));
+
+    const abandoned = capture.mock.calls.filter(
+      (call) => call[0] === "cashback_activation_abandoned",
+    );
+    expect(abandoned).toHaveLength(1);
+    expect(abandoned[0]?.[1]).toMatchObject({ last_stage: "mint_failed" });
+  });
+
+  /*
+   * #1398 — the dead end, one layer down. `requestLegalAcceptancePrompt` is a
+   * broadcast; if no gate is mounted it reaches nobody. Tearing the wall down
+   * regardless left the member having tapped a remedy and observing NOTHING:
+   * no notice, no wall, no toast. The wall must survive a request that went
+   * nowhere, and the member must be told why.
+   */
+  it("Shop Now > 428 consent gate > keeps the wall and says so when nothing takes the request (#1398)", async () => {
+    legalPromptMocks.requestLegalAcceptancePrompt.mockReturnValue(0);
+    await renderConsentWall();
+
+    fireEvent.click(screen.getByRole("button", { name: "Review Terms now" }));
+
+    expect(
+      screen.getByText(
+        "We could not open the Terms right now. Please try again in a moment.",
+      ),
+    ).toBeTruthy();
+    // The wall is the only thing on screen naming the cause — it stays.
+    expect(screen.getByText("Accept the updated Terms")).toBeTruthy();
+    // Nothing was abandoned: the member is still standing in front of the wall.
+    expect(
+      capture.mock.calls.some(
+        (call) => call[0] === "cashback_activation_abandoned",
+      ),
+    ).toBe(false);
+  });
+
+  /** Drive Shop Now into a 428 consent wall and wait for it to render. */
+  async function renderConsentWall() {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (reason: string, detail?: unknown) => void;
+      }) => {
+        onFallback?.("terms_required", {
+          status: 428,
+          code: "TERMS_REACCEPTANCE_REQUIRED",
+        });
+        return null;
+      },
+    );
+    merchantResourceState.data = {
+      _id: "merchant-terms-gate",
+      merchant_id: 7339,
+      offer_name: "Consent Gate Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Consent Gate Merchant" }),
+    );
+    await screen.findByText("Accept the updated Terms");
+  }
 });

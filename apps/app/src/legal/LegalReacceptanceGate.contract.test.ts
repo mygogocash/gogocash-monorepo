@@ -37,9 +37,21 @@ describe("legal reacceptance gate operations", () => {
     // `setDismissedRevision(null)` already appears in the session-identity
     // effect, so matching it alone would pass with the wiring absent.
     expect(source).toContain(
-      "subscribeLegalAcceptancePrompt(() => {\n      setDismissedRevision(null);\n      retry();\n    });",
+      "subscribeLegalAcceptancePrompt(() => {\n      setPromptRequested(true);\n      setDismissedRevision(null);\n      retry();\n    });",
     );
     expect(source).toContain("unsubscribePrompt()");
+  });
+
+  // #1398 — the member-requested prompt is the one path where the gate's
+  // silent `error` fallthrough is wrong: the mint wall is already gone, so
+  // resolving to `children` alone means the member tapped a remedy and saw
+  // nothing at all. Reached only when `promptRequested` is set, which only the
+  // prompt channel does, so the automatic paths stay silent (#1359).
+  it("answers a member-requested prompt it cannot produce instead of failing silent", () => {
+    expect(source).toContain(
+      'if (gateApplies && promptRequested && state.kind === "error") {',
+    );
+    expect(source).toContain('testID="legal-prompt-unavailable-notice"');
   });
 
   it("retains exact-revision acceptance and server-side error observability", () => {
