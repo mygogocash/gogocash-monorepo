@@ -142,7 +142,7 @@ const EVENT_PAYLOAD_KEYS: Record<EventName, EventPayloadKeyList> = {
   conversion_recorded: ["brand_id", "offer_id", "network", "amount_band", "commission_band", "currency", "status", "source", "has_user", "days_click_to_conversion", "ingest_mode", "occurred_at", "conversion_id_hash", "affiliate_click_id_hash"],
   conversion_status_changed: ["from_status", "to_status", "days_in_previous_status", "reason", "amount_band", "ingest_mode", "occurred_at", "conversion_id_hash"],
   conversion_rejected: ["brand_id", "network", "rejection_reason", "amount_band"],
-  conversion_orphaned: ["network", "reason"],
+  conversion_orphaned: ["network", "reason", "offer_id", "merchant_id", "amount_band"],
   missing_conversion_reported: ["brand_id", "days_since_purchase", "has_receipt"],
   points_granted: ["points", "reason", "source", "balance_band_after"],
   points_clawed_back: ["points", "reason", "source"],
