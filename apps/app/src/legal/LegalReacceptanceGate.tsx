@@ -24,6 +24,7 @@ import {
   fetchTermsAcceptanceStatus,
   isLegalReacceptanceAllowedPath,
   recordCurrentTermsDecline,
+  termsAcceptanceParseContext,
   type LegalAcceptanceApi,
   type TermsAcceptanceStatus,
 } from "./legalAcceptance";
@@ -121,6 +122,10 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
       captureHandledException(error, {
         feature: "legal-reacceptance",
         step: "acceptance-status",
+        // #1373 — prod web has no sourcemaps, so the minified frame names
+        // nothing. These booleans say which field of the payload was rejected
+        // without carrying any acceptance value off the device.
+        ...termsAcceptanceParseContext(error),
       });
       if (!active) return;
       // Global navigation must not depend on legal-service availability. The
@@ -184,6 +189,7 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
               captureHandledException(error, {
                 feature: "legal-reacceptance",
                 step: "record-acceptance",
+                ...termsAcceptanceParseContext(error),
               });
               if (operationIsCurrent()) setAcceptError(true);
             })

@@ -212,6 +212,77 @@ describe("LegalReacceptanceGate availability handling", () => {
     expect(screen.getByTestId("app-content")).toBeTruthy();
   });
 
+  // #1373 / #1390 — a legacy 2.1 acceptance carries no hash and no timestamp.
+  // The client used to throw on that payload, dropping the gate into its error
+  // state, which hid the only surface that can clear `required`. The API then
+  // kept refusing mints with a 428 (`affiliate_mint_fallback:terms_required`).
+  it("offers acceptance to a legacy hashless account instead of failing closed", async () => {
+    mocks.termsDocument = matchingDocument;
+    mocks.get.mockResolvedValue({
+      required: true,
+      grandfathered: false,
+      current,
+      accepted: { version: "2.1", contentSha256: null, acceptedAt: null },
+    });
+    mocks.post.mockResolvedValue(acceptedStatus);
+
+    renderGate();
+
+    const acceptButton = await screen.findByRole("button", {
+      name: "Accept now",
+    });
+    expect(acceptButton.getAttribute("aria-disabled")).not.toBe("true");
+    expect(mocks.captureHandledException).not.toHaveBeenCalled();
+
+    fireEvent.click(acceptButton);
+
+    await waitFor(() =>
+      expect(mocks.post).toHaveBeenCalledWith(
+        "/legal-documents/terms/acceptances",
+        { contentSha256: current.contentSha256, version: current.version },
+        undefined,
+        { expectedSessionIdentity: { accessToken: "t1", accountId: "u1" } },
+      ),
+    );
+    await waitFor(() =>
+      expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull(),
+    );
+  });
+
+  it("reports the rejected field of a malformed acceptance payload", async () => {
+    mocks.get.mockResolvedValue({
+      required: true,
+      grandfathered: false,
+      current,
+      accepted: {
+        version: "2.1",
+        contentSha256: "z".repeat(64),
+        acceptedAt: null,
+      },
+    });
+
+    renderGate();
+
+    expect(screen.getByTestId("app-content")).toBeTruthy();
+    await waitFor(() =>
+      expect(mocks.captureHandledException).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "Accepted terms revision is invalid.",
+        }),
+        expect.objectContaining({
+          feature: "legal-reacceptance",
+          step: "acceptance-status",
+          accepted_sha_present: true,
+          accepted_sha_valid: false,
+          accepted_at_present: false,
+          accepted_version_valid: true,
+          required: true,
+          grandfathered: false,
+        }),
+      ),
+    );
+  });
+
   it("keeps the reminder open when the decline decision cannot be recorded", async () => {
     const error = new ApiError("Service Unavailable", 503);
     mocks.termsDocument = matchingDocument;
