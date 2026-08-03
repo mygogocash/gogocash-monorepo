@@ -9,6 +9,7 @@ import {
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Types } from 'mongoose';
+import { MISSING_ORDER_CLAIM_MAX_AGE_DAYS } from './offer.service';
 import { OfferService } from './offer.service';
 import { Offer } from './schemas/offer.schema';
 import { Brand } from 'src/brand/schemas/brand.schema';
@@ -55,6 +56,26 @@ function makeQuery(result: unknown) {
   q.exec = jest.fn().mockResolvedValue(result);
   q.lean = jest.fn().mockResolvedValue(result);
   return q;
+}
+
+/**
+ * #1433 — a purchase date inside the claim window, computed rather than pinned.
+ *
+ * These fixtures used absolute dates ('2026-01-01'), which silently aged past
+ * the 90-day window the service now enforces and started failing tests that
+ * have nothing to do with date policy. Relative keeps them honest.
+ */
+const RECENT_PURCHASE_DATE_ISO = new Date(
+  Date.now() - 7 * 24 * 60 * 60 * 1000,
+).toISOString();
+
+/**
+ * Computed ONCE at module load, not per call: tests use this both as the input
+ * and as the expected persisted value, and a fresh `Date.now()` per call
+ * differs by milliseconds between the two.
+ */
+function recentPurchaseDateIso(): string {
+  return RECENT_PURCHASE_DATE_ISO;
 }
 
 describe('OfferService', () => {
@@ -3301,7 +3322,7 @@ describe('OfferService', () => {
     const payload = {
       offer_id: offerId,
       orderId: 'ORD-1',
-      purchaseDate: '2026-01-01',
+      purchaseDate: recentPurchaseDateIso(),
       note: 'missing cashback',
       amount: '1200',
     };
@@ -3355,7 +3376,7 @@ describe('OfferService', () => {
         orderId: 'ORD-1',
         orderAmount: 1200,
         currency: 'THB',
-        purchaseDate: '2026-01-01T00:00:00.000Z',
+        purchaseDate: recentPurchaseDateIso(),
         remarks: 'missing cashback',
         status: 'pending',
         submittedDate: '2026-01-02T03:04:05.000Z',
@@ -3380,7 +3401,7 @@ describe('OfferService', () => {
         },
         evidence_refs: [],
         order_id: 'ORD-1',
-        purchase_date: new Date('2026-01-01T00:00:00.000Z'),
+        purchase_date: new Date(recentPurchaseDateIso()),
         remarks: 'missing cashback',
         order_amount: 1200,
         currency: 'THB',
@@ -3491,6 +3512,54 @@ describe('OfferService', () => {
       expect(offerModel.findById).not.toHaveBeenCalled();
       expect(storedMediaService.upload).not.toHaveBeenCalled();
       expect(save).not.toHaveBeenCalled();
+    });
+
+    /*
+     * #1433 — the claim window is enforced HERE, not only in the picker.
+     *
+     * The date field used to open on 1 Jan BE 2543 (2000 CE) with no floor, and
+     * this endpoint accepted whatever it was sent, so a claim could be filed for
+     * a purchase decades past the point where partner-network conversion data
+     * still exists to check it against. A client-only cap would leave that door
+     * open to any direct caller.
+     */
+    it('#1433 > saveMissingOrder > given a purchase older than the claim window > then rejects before lookup or upload', async () => {
+      const { save } = wireMissionOrderCtor();
+      const tooOld = new Date(
+        Date.now() - (MISSING_ORDER_CLAIM_MAX_AGE_DAYS + 1) * 24 * 60 * 60 * 1000,
+      ).toISOString();
+
+      await expect(
+        service.saveMissingOrder(userId, { ...payload, purchaseDate: tooOld }, []),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(offerModel.findById).not.toHaveBeenCalled();
+      expect(storedMediaService.upload).not.toHaveBeenCalled();
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it('#1433 > saveMissingOrder > given a future purchase date > then rejects it too', async () => {
+      const { save } = wireMissionOrderCtor();
+      const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+
+      await expect(
+        service.saveMissingOrder(userId, { ...payload, purchaseDate: tomorrow }, []),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      expect(save).not.toHaveBeenCalled();
+    });
+
+    it('#1433 > saveMissingOrder > given a purchase just inside the window > then it is accepted', async () => {
+      const { save } = wireMissionOrderCtor();
+      const justInside = new Date(
+        Date.now() - (MISSING_ORDER_CLAIM_MAX_AGE_DAYS - 1) * 24 * 60 * 60 * 1000,
+      ).toISOString();
+
+      await expect(
+        service.saveMissingOrder(userId, { ...payload, purchaseDate: justInside }, []),
+      ).resolves.toBeDefined();
+
+      expect(save).toHaveBeenCalledTimes(1);
     });
   });
 

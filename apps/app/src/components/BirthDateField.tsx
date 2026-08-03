@@ -5,10 +5,20 @@ import { dmyToIso, isoToDmy } from "@mobile/lib/birthdate";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { typography } from "@mobile/theme/tokens";
 
+/**
+ * Local-calendar ISO date for `<input type="date">`.
+ *
+ * Deliberately not `toISOString()`: that converts to UTC first, so for a member
+ * in Bangkok (UTC+7) any time before 07:00 local yields yesterday's date — the
+ * min/max bound would be a day out for the first seven hours of every day.
+ */
+function dateToIso(value: Date): string {
+  const pad = (part: number) => String(part).padStart(2, "0");
+  return `${value.getFullYear()}-${pad(value.getMonth() + 1)}-${pad(value.getDate())}`;
+}
+
 function todayIso(): string {
-  const now = new Date();
-  const pad = (value: number) => String(value).padStart(2, "0");
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+  return dateToIso(new Date());
 }
 
 /**
@@ -23,8 +33,13 @@ export function BirthDateField({
   value,
   onChange,
   accessibilityLabel,
+  // `defaultDate` is intentionally not destructured here: an empty
+  // <input type="date"> already opens its calendar on today, which is exactly
+  // what that prop achieves on native (#1433). Accepting it in the shared
+  // contract keeps one prop list across both platforms.
   editable = true,
   maxToday = true,
+  minDate,
   onFocus,
   onBlur,
   testID,
@@ -43,6 +58,13 @@ export function BirthDateField({
       data-testid={testID}
       disabled={!editable}
       max={maxToday ? todayIso() : undefined}
+      /*
+        #1433 — `minDate` becomes the input's floor. `defaultDate` has no web
+        counterpart and needs none: an empty <input type="date"> already opens
+        its calendar on today, which is what that prop exists to achieve on
+        native.
+      */
+      min={minDate ? dateToIso(minDate) : undefined}
       onBlur={onBlur}
       onChange={handleChange}
       onFocus={onFocus}

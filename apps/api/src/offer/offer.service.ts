@@ -102,6 +102,16 @@ const ACTIVE_OFFER_FILTER = {
 };
 const EMPTY_BRAND_PRESENTATION = {} as Brand;
 
+/**
+ * #1433 — how far back a missing-order claim may reach, in days.
+ *
+ * Mirrors MISSING_ORDER_CLAIM_MAX_AGE_DAYS in
+ * apps/app/src/lib/missingOrdersClaimWindow.ts. Declared separately rather than
+ * imported, because apps/api does not depend on apps/app; both sides are pinned
+ * by tests so the picker's floor and the server's refusal cannot drift apart.
+ */
+export const MISSING_ORDER_CLAIM_MAX_AGE_DAYS = 90;
+
 // #498 — Top Brands rail always shows at least this many; short admin curation
 // is auto-filled with the highest-conversion brands.
 const MIN_TOP_BRANDS = 10;
@@ -2284,6 +2294,26 @@ export class OfferService implements OnApplicationBootstrap {
     ) {
       throw new BadRequestException(
         'Order ID, purchase date, and amount must be valid.',
+      );
+    }
+    /*
+     * #1433 — the claim window, enforced here and not only in the picker.
+     *
+     * The client caps its date picker at the same span, but a client-only cap
+     * is cosmetic: this endpoint accepts whatever it is sent. Beyond the window
+     * the partner-network conversion data a claim would be checked against no
+     * longer exists, so accepting one only promises the member an answer nobody
+     * can produce. Future dates are refused for the same reason the picker will
+     * not offer them — a purchase that has not happened is a typo or a probe,
+     * not a missing order.
+     */
+    const claimAgeMs = Date.now() - purchaseDate.getTime();
+    if (
+      claimAgeMs < 0 ||
+      claimAgeMs > MISSING_ORDER_CLAIM_MAX_AGE_DAYS * 24 * 60 * 60 * 1000
+    ) {
+      throw new BadRequestException(
+        `Purchase date must be within the last ${MISSING_ORDER_CLAIM_MAX_AGE_DAYS} days.`,
       );
     }
     if (files && files.length > 0) {

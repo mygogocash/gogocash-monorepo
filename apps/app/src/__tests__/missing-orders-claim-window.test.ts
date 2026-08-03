@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  MISSING_ORDER_CLAIM_MAX_AGE_DAYS,
+  earliestClaimablePurchaseDate,
+  isClaimablePurchaseDate,
+} from "@mobile/lib/missingOrdersClaimWindow";
+
+/*
+ * #1433 — the Missing Orders purchase-date picker opened on 1 Jan BE 2543,
+ * roughly 26 years ago, and nothing stopped a claim being filed for it.
+ *
+ * The Buddhist-era calendar was NOT the cause: 1 Jan 2000 CE *is* 1 Jan 2543
+ * BE, so the Thai locale was rendering a Gregorian default correctly. The
+ * default came from the shared BirthDateField (`DEFAULT_DOB = 2000-01-01`),
+ * which Missing Orders reuses verbatim — a sensible starting point for a date
+ * of birth and a terrible one for a purchase made in the last few weeks.
+ *
+ * The window lives here so the picker's floor and the claim's validity are the
+ * same number rather than two that can drift.
+ */
+describe("missing orders claim window (#1433)", () => {
+  const NOW = new Date("2026-08-03T12:00:00.000Z");
+
+  it("#1433 > given the claim window > then it is a documented number of days", () => {
+    expect(MISSING_ORDER_CLAIM_MAX_AGE_DAYS).toBe(90);
+  });
+
+  it("#1433 > given today > then the earliest claimable purchase is the window ago", () => {
+    const earliest = earliestClaimablePurchaseDate(NOW);
+    const days = Math.round(
+      (NOW.getTime() - earliest.getTime()) / (24 * 60 * 60 * 1000),
+    );
+
+    expect(days).toBe(MISSING_ORDER_CLAIM_MAX_AGE_DAYS);
+  });
+
+  it("#1433 > given a recent purchase > then it is claimable", () => {
+    const yesterday = new Date(NOW.getTime() - 24 * 60 * 60 * 1000);
+    expect(isClaimablePurchaseDate(yesterday, NOW)).toBe(true);
+    expect(isClaimablePurchaseDate(NOW, NOW)).toBe(true);
+  });
+
+  it("#1433 > given the 1 Jan 2543 BE default > then it is refused", () => {
+    // 2543 BE === 2000 CE — the exact date the picker used to open on.
+    expect(isClaimablePurchaseDate(new Date(2000, 0, 1), NOW)).toBe(false);
+  });
+
+  it("#1433 > given a purchase just outside the window > then it is refused", () => {
+    const tooOld = new Date(
+      NOW.getTime() - (MISSING_ORDER_CLAIM_MAX_AGE_DAYS + 1) * 24 * 60 * 60 * 1000,
+    );
+    expect(isClaimablePurchaseDate(tooOld, NOW)).toBe(false);
+  });
+
+  /*
+   * A future purchase date is not a missing order, it is a typo or a probe.
+   * The picker already caps at today via `maxToday`; the predicate has to agree
+   * or the server would accept what the UI refuses to offer.
+   */
+  it("#1433 > given a future purchase date > then it is refused", () => {
+    const tomorrow = new Date(NOW.getTime() + 24 * 60 * 60 * 1000);
+    expect(isClaimablePurchaseDate(tomorrow, NOW)).toBe(false);
+  });
+
+  it("#1433 > given an unparseable date > then it is refused rather than defaulting open", () => {
+    expect(isClaimablePurchaseDate(new Date("nonsense"), NOW)).toBe(false);
+  });
+});

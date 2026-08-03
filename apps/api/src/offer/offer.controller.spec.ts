@@ -482,7 +482,7 @@ describe('OfferController', () => {
       const body = {
         offer_id: 'offer-1',
         orderId: 'ORD-1',
-        purchaseDate: '2026-06-01',
+        purchaseDate: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
         note: 'missing cashback',
         amount: '199',
       } as SaveMissingOrderDto;

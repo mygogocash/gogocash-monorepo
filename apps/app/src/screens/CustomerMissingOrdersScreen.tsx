@@ -54,6 +54,7 @@ import {
 } from "@mobile/auth/session";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { getMobileEnv } from "@mobile/config/env";
+import { earliestClaimablePurchaseDate } from "@mobile/lib/missingOrdersClaimWindow";
 import { BirthDateField } from "@mobile/components/BirthDateField";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
 import { ContactSupportSection } from "@mobile/components/ContactSupportSection";
@@ -944,9 +945,19 @@ function MissingOrdersDateField({
         >
           {labelText}
         </Text>
+        {/*
+          #1433 — a PURCHASE date, not a birthdate. This shares the component
+          with the profile and age-verification screens, whose 2000-01-01
+          default meant this picker opened ~26 years ago (1 Jan BE 2543 in the
+          Thai calendar) and the member had to page forward through hundreds of
+          months. Opens on today and refuses anything outside the claim window
+          the API enforces on submission.
+        */}
         <BirthDateField
           accessibilityLabel={tc(label)}
+          defaultDate={new Date()}
           maxToday
+          minDate={earliestClaimablePurchaseDate()}
           onBlur={() => setFocused(false)}
           onChange={onChange}
           onFocus={() => setFocused(true)}

@@ -10,6 +10,9 @@ import type { ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { typography } from "@mobile/theme/tokens";
 
+// Birthdate-shaped default, kept for the profile and age-verification screens
+// that this component was written for. Callers with a different notion of "a
+// sensible starting point" pass `defaultDate` (#1433).
 const DEFAULT_DOB = new Date(2000, 0, 1);
 
 /**
@@ -21,15 +24,17 @@ export function BirthDateField({
   value,
   onChange,
   accessibilityLabel,
+  defaultDate,
   editable = true,
   maxToday = true,
+  minDate,
   onFocus,
   onBlur,
   testID,
 }: BirthDateFieldProps) {
   const styles = useThemedStyles(createBirthDateFieldNativeStyles);
   const [open, setOpen] = useState(false);
-  const selected = parseDmyDate(value) ?? DEFAULT_DOB;
+  const selected = parseDmyDate(value) ?? defaultDate ?? DEFAULT_DOB;
 
   const handleChange = useCallback(
     (event: DateTimePickerEvent, date?: Date) => {
@@ -60,6 +65,7 @@ export function BirthDateField({
       {open ? (
         <DateTimePicker
           maximumDate={maxToday ? new Date() : undefined}
+          minimumDate={minDate}
           mode="date"
           onChange={handleChange}
           value={selected}
