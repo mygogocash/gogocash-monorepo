@@ -6,6 +6,7 @@ import {
   Check as CheckIcon,
   ChevronDown as ChevronDownIcon,
   ChevronLeft as ChevronLeftIcon,
+  ChevronRight as ChevronRightIcon,
   Copy as CopyIcon,
   ExternalLink as ExternalLinkIcon,
   Headphones as HeadphonesIcon,
@@ -31,6 +32,10 @@ import walletNoDataImage from "../../assets/wallet-no-data.png";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { trackWalletViewed } from "@mobile/analytics/events";
 import { WalletSkeleton } from "@mobile/components/Skeleton";
+import {
+  paginateWalletTransactions,
+  WALLET_TX_PAGE_SIZE,
+} from "@mobile/wallet/transactionPagination";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { resolveWalletSummaryAccessibilityLabel } from "@mobile/account/myCashbackSurfaces";
 import { useLinkedMyCashbackAvailableTHB } from "@mobile/account/useProfileWalletAmount";
@@ -233,6 +238,7 @@ export function CustomerWalletScreen() {
 // Date Range filter is demonstrable. Tabs 0/1/2 = All / Earning / Withdraw (webWalletTransactionTabs order).
 
 const WALLET_TX_DAY_MS = 86400000;
+
 const WALLET_TX_BASE_TS = 1774656000000; // ~Mar 28, 2026 — anchor for the Date Range presets.
 
 const WALLET_TX_ROWS: readonly WalletTxRow[] = [
@@ -307,6 +313,7 @@ function WalletTransactions({
   const [statusFilter, setStatusFilter] = useState<"all" | WalletTxStatus>("all");
   const [dateDays, setDateDays] = useState<number>(0);
   const [openFilter, setOpenFilter] = useState<"date" | "status" | null>(null);
+  const [page, setPage] = useState(1);
 
   // Date-window anchor: newest row (live data) rather than the mock's fixed base.
   const maxTs = allRows.length ? Math.max(...allRows.map((row) => row.ts)) : Date.now();
@@ -326,6 +333,26 @@ function WalletTransactions({
     }
     return true;
   });
+
+  // Paging is DERIVED, never just stored (#1340). `rows` is recomputed from the
+  // tab + search + status + date filters on every render, so a filter that
+  // shrinks the result set below the current page would otherwise render an
+  // empty page until an effect corrected it. Clamping here makes that state
+  // unrepresentable; the filter handlers additionally send the shopper back to
+  // page 1, which is what they expect after changing a filter.
+  const { pageCount, pageRows, safePage } = paginateWalletTransactions(rows, page);
+  const showPagination = rows.length > WALLET_TX_PAGE_SIZE;
+
+  // Every filter mutation funnels through here so no caller can forget to
+  // reset the page — the class of bug that leaves a shopper on page 3 of a
+  // one-page result.
+  const applyFilter = (mutate: () => void) => {
+    mutate();
+    setPage(1);
+  };
+  const goToPage = (next: number) => {
+    setPage(Math.min(Math.max(next, 1), pageCount));
+  };
 
   // Status + Date Range are tap-to-open dropdowns (web parity: a real <Select>). The pill
   // shows the current choice; tapping opens a menu of options to pick from.
@@ -362,7 +389,7 @@ function WalletTransactions({
               accessibilityState={{ selected }}
               hoverLift={false}
               key={tab}
-              onPress={() => setActiveTab(index)}
+              onPress={() => applyFilter(() => setActiveTab(index))}
               pressScale={0.98}
               style={[styles.tabButton, selected ? styles.tabButtonActive : null]}
             >
@@ -380,7 +407,7 @@ function WalletTransactions({
         <View style={styles.searchPill}>
           <SearchIcon color={colors.muted} size={18} strokeWidth={typography.iconStrokeWidth} />
           <TextInput
-            onChangeText={setSearch}
+            onChangeText={(next) => applyFilter(() => setSearch(next))}
             placeholder={tc("Search")}
             placeholderTextColor={colors.muted}
             style={styles.searchInput}
@@ -414,7 +441,7 @@ function WalletTransactions({
           </View>
         ) : (
           <View style={styles.txList}>
-            {rows.map((row) => (
+            {pageRows.map((row) => (
               <View key={row.id} style={styles.txRow}>
                 <View style={styles.txLeft}>
                   <Text numberOfLines={1} style={styles.txBrand}>
@@ -450,6 +477,54 @@ function WalletTransactions({
           </View>
         )}
       </ScrollView>
+      {/* Outside the list ScrollView on purpose: the controls must not scroll
+          away, and AccountPageShell already pads bottomNavClearance so they
+          clear the iOS bottom nav and home indicator (#1340). */}
+      {showPagination ? (
+        <View accessibilityRole="toolbar" style={styles.txPagination}>
+          <MotionPressable
+            accessibilityLabel={tc("Previous page")}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: safePage <= 1 }}
+            disabled={safePage <= 1}
+            hoverLift={false}
+            onPress={() => goToPage(safePage - 1)}
+            pressScale={0.98}
+            style={[
+              styles.txPageButton,
+              safePage <= 1 ? styles.txPageButtonDisabled : null,
+            ]}
+          >
+            <ChevronLeftIcon
+              color={safePage <= 1 ? colors.muted : colors.ink}
+              size={18}
+              strokeWidth={typography.iconStrokeWidth}
+            />
+          </MotionPressable>
+          <Text style={styles.txPageLabel}>
+            {`${tc("Page")} ${safePage} / ${pageCount}`}
+          </Text>
+          <MotionPressable
+            accessibilityLabel={tc("Next page")}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: safePage >= pageCount }}
+            disabled={safePage >= pageCount}
+            hoverLift={false}
+            onPress={() => goToPage(safePage + 1)}
+            pressScale={0.98}
+            style={[
+              styles.txPageButton,
+              safePage >= pageCount ? styles.txPageButtonDisabled : null,
+            ]}
+          >
+            <ChevronRightIcon
+              color={safePage >= pageCount ? colors.muted : colors.ink}
+              size={18}
+              strokeWidth={typography.iconStrokeWidth}
+            />
+          </MotionPressable>
+        </View>
+      ) : null}
       <Modal
         animationType="fade"
         onRequestClose={() => setOpenFilter(null)}
@@ -474,7 +549,7 @@ function WalletTransactions({
                     key={opt.value}
                     label={opt.label}
                     onSelect={() => {
-                      setStatusFilter(opt.value);
+                      applyFilter(() => setStatusFilter(opt.value));
                       setOpenFilter(null);
                     }}
                     selected={statusFilter === opt.value}
@@ -485,7 +560,7 @@ function WalletTransactions({
                     key={opt.value}
                     label={opt.label}
                     onSelect={() => {
-                      setDateDays(opt.value);
+                      applyFilter(() => setDateDays(opt.value));
                       setOpenFilter(null);
                     }}
                     selected={dateDays === opt.value}
@@ -1535,6 +1610,38 @@ function createWalletScreenStyles(colors: ThemeColors) {
   },
   tableScrollContent: {
     flexGrow: 1,
+  },
+  // #1340 pagination controls. 44pt minimum touch targets — these are the only
+  // way to reach older transactions, so they follow the same hit-target floor
+  // as every other primary control.
+  txPagination: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.md,
+    justifyContent: "center",
+    paddingTop: spacing.md,
+  },
+  txPageButton: {
+    alignItems: "center",
+    backgroundColor: colors.fieldMuted,
+    borderColor: colors.border,
+    borderRadius: radii.chip,
+    borderWidth: 1,
+    justifyContent: "center",
+    minHeight: 44,
+    minWidth: 44,
+  },
+  txPageButtonDisabled: {
+    opacity: 0.45,
+  },
+  txPageLabel: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: typography.caption,
+    fontWeight: "600",
+    lineHeight: typography.captionLineHeight,
+    minWidth: 88,
+    textAlign: "center",
   },
   emptyWallet: {
     alignItems: "center",

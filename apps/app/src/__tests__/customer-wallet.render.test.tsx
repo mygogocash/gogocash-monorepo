@@ -382,4 +382,15 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
     // #964/#1196 — list-check load/error blocks the summary shell (not empty illustration).
     expect(walletSource).toContain('resourceLabel={blockingWallet ? "wallet" : "wallet transactions"}');
   });
+
+  // #1340 — pagination must be conditional. The fixture set is well under one
+  // page, so mounting proves the control stays out of the way for the common
+  // case (a shopper with a short history) instead of rendering a dead
+  // "Page 1 / 1" toolbar under every list.
+  it("wallet transactions > given fewer rows than one page > then no pagination toolbar is rendered", () => {
+    renderScreen();
+
+    expect(screen.queryByLabelText("Next page")).toBeNull();
+    expect(screen.queryByLabelText("Previous page")).toBeNull();
+  });
 });
