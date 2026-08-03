@@ -38,6 +38,7 @@
     "hooks:install": "node scripts/setup-git-hooks.mjs",
     "secret-scan": "gitleaks dir . --config .gitleaks.toml --redact --no-banner",
     "security:probe:cloudflare-image-sources": "node scripts/probe-cloudflare-image-sources.mjs",
+    "publish:email-assets": "node scripts/publish-email-assets.mjs",
     "typecheck": "turbo run typecheck",
     "check": "npm run typecheck && npm run lint:ci -w gogocash-api && npm run lint:ci -w gogocash-admin",
     "test": "turbo run test",
