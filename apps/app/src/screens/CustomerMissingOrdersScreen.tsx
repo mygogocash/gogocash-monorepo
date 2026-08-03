@@ -53,6 +53,7 @@ import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot"
 import { getMobileEnv } from "@mobile/config/env";
 import { BirthDateField } from "@mobile/components/BirthDateField";
 import { KeyboardAwareScreen } from "@mobile/components/KeyboardAwareScreen";
+import { ContactSupportSection } from "@mobile/components/ContactSupportSection";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
@@ -529,19 +530,15 @@ function MissingOrdersFormPanel() {
 
       {/* Footer mirrors the web: a top-bordered action row with the LINE help button +
           the green pill submit, right-aligned on desktop and stacked full-width on mobile. */}
+      {/* #1343 — support is the fallback, so it sits above the action row as the
+          shared secondary section instead of a bordered button competing with
+          Submit claim. The old "Get help on LINE" button also had NO onPress —
+          it looked tappable and did nothing; ContactSupportSection opens LINE. */}
+      <ContactSupportSection />
+
       <View
         style={[styles.formFooter, isDesktop ? styles.formFooterDesktop : null]}
       >
-        <MotionPressable pressScale={0.98} style={styles.lineButton}>
-          <SupportIcon
-            color="#06C755"
-            size={18}
-            strokeWidth={typography.iconStrokeWidth}
-          />
-          <Text style={styles.lineButtonText}>
-            {tc(webMissingOrdersPage.supportActionLabel)}
-          </Text>
-        </MotionPressable>
         <MotionPressable
           onPress={handleSubmit}
           pressScale={0.98}
@@ -1345,24 +1342,6 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     },
     disabledButtonText: {
       color: colors.muted,
-    },
-    lineButton: {
-      alignItems: "center",
-      backgroundColor: colors.card,
-      borderColor: "#06C755",
-      borderRadius: radii.md,
-      borderWidth: 1.5,
-      flexDirection: "row",
-      gap: 8,
-      justifyContent: "center",
-      minHeight: 44,
-      paddingHorizontal: 18,
-    },
-    lineButtonText: {
-      color: "#06C755",
-      fontFamily: typography.family,
-      fontSize: 14,
-      fontWeight: "600",
     },
     sectionStack: {
       gap: 16,

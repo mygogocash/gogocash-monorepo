@@ -79,19 +79,23 @@ describe("Account hub route parity", () => {
     expect(walletFile).toContain("showTitle={false}");
     expect(walletFile).toContain("AccountPageShell");
     expect(walletFile).toContain("WalletHeader");
-    expect(walletFile).toContain("WalletSupportBanner");
+    // #1343 — the bespoke WalletSupportBanner is gone. Wallet and Missing Orders
+    // now render the shared ContactSupportSection, and on wallet it follows the
+    // self-service content instead of heading the page.
+    expect(walletFile).not.toContain("WalletSupportBanner");
+    expect(walletFile).toContain("ContactSupportSection");
     expect(walletFile).toContain("WalletCashbackSummary");
     expect(walletFile).toContain("WalletMetricCard");
     expect(walletFile).toContain("webWalletAccessibleSummary");
-    expect(walletFile).toContain("webWalletSupportBanner");
     expect(walletFile).toContain("webWalletCashbackSummary");
     expect(walletFile).toContain("Search");
     expect(walletFile).toContain("Date Range");
     expect(walletFile).toContain("Status");
     expect(designFile).toContain("It's been a while since your last wallet visit.");
     expect(walletFile).toContain("AccountWalletHeroCard");
+    // Support now sits AFTER the transactions list, not between the hero and it.
     expect(walletFile).toMatch(
-      /<AccountWalletHeroCard[\s\S]*?<WalletSupportBanner/,
+      /<WalletTransactions[\s\S]*?<ContactSupportSection/,
     );
     expect(walletFile).not.toContain("CashbackSummaryBreakdown");
     expect(walletFile).not.toContain('["All", "Earning", "Withdraw"]');

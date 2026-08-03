@@ -161,6 +161,8 @@ describe("Expo motion interaction parity", () => {
       expect(file).not.toContain("Pressable,");
       expect(file).not.toContain("<Pressable");
     }
-    expect(walletFile).toContain("https://lin.ee/7om5sAr");
+    // #1343 — support is the shared ContactSupportSection now; the LINE href
+    // lives with it (sourced from webLineOfficialFab), not inline in the screen.
+    expect(walletFile).toContain("ContactSupportSection");
   });
 });

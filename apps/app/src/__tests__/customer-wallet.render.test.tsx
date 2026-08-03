@@ -339,15 +339,27 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
     expect(walletSource).toMatch(/tabButtonText: \{[^}]*fontWeight: "400"/);
   });
 
-  it("compacts the LINE support contact card on mobile so the title fits one line", () => {
-    // At phone width the desktop-sized card (48px badge, 18px bold title,
-    // 72px min-height, 16px gaps) squeezed the Thai title
-    // "ติดต่อฝ่ายสนับสนุน" onto two lines. Mobile gets a compact variant —
-    // smaller badge/type/gaps — so the title fits on one line.
-    expect(walletSource).toMatch(/WalletSupportBanner compact=\{!isDesktop\}/);
-    expect(walletSource).toMatch(/supportContactCardCompact:[\s\S]*?minHeight: 60/);
-    expect(walletSource).toMatch(/lineBadgeCompact:[\s\S]*?height: 40/);
-    expect(walletSource).toMatch(/supportContactTitleCompact:[\s\S]*?fontSize: 15/);
+  it("keeps the support title on one line so the Thai label cannot wrap", () => {
+    // The original bug: at phone width the desktop-sized card (48px badge, 18px
+    // bold title, 16px gaps) squeezed the Thai title "ติดต่อฝ่ายสนับสนุน" onto
+    // two lines, and the fix was a mobile-only compact variant of that card.
+    //
+    // #1343 replaced the card with the shared ContactSupportSection: one
+    // full-width row, a 20px icon instead of a 48px badge, and a 14px title
+    // pinned to a single line. The wrap is prevented by construction now, at
+    // every width, so there is no compact variant to assert.
+    const supportSource = readFileSync(
+      resolve(
+        dirname(fileURLToPath(import.meta.url)),
+        "../components/ContactSupportSection.tsx"
+      ),
+      "utf8"
+    );
+
+    expect(walletSource).toContain("ContactSupportSection");
+    expect(walletSource).not.toContain("WalletSupportBanner");
+    expect(supportSource).toMatch(/numberOfLines=\{1\}[\s\S]*?styles\.title/);
+    expect(supportSource).toMatch(/title:[\s\S]*?fontSize: 14/);
   });
 
   it("has state-driven transaction tabs + mock rows (all cases) + working Search/Status/Date filters", () => {

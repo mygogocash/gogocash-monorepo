@@ -1418,6 +1418,17 @@ export const webCookieConsentBanner = {
   openEventName: "gc:open-consent-banner",
 } as const;
 
+/**
+ * #1343 — the single Contact Support contract. Wallet and Missing Orders had
+ * their own copy objects (webWalletSupportBanner's line1/line2/title/subtitle
+ * and missingOrders.supportActionLabel); both now read this one so the two
+ * surfaces cannot drift apart again.
+ */
+export const webContactSupport = {
+  title: "Contact Support",
+  subtitle: "Chat with us on LINE",
+} as const;
+
 export const webLineOfficialFab = {
   href: "https://lin.ee/7om5sAr",
   label: "LINE Official Account",

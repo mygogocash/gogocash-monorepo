@@ -7,8 +7,6 @@ import {
   ChevronDown as ChevronDownIcon,
   ChevronLeft as ChevronLeftIcon,
   Copy as CopyIcon,
-  ExternalLink as ExternalLinkIcon,
-  Headphones as HeadphonesIcon,
   HelpCircle as HelpCircleIcon,
   Hourglass as HourglassIcon,
   Search as SearchIcon,
@@ -61,6 +59,7 @@ import {
   AccountPageShell,
   AccountWalletHeroCard,
 } from "@mobile/components/AccountPageShell";
+import { ContactSupportSection } from "@mobile/components/ContactSupportSection";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -74,7 +73,6 @@ import {
   webWalletAccessibleSummary,
   webWalletCashbackSummary,
   webWalletEmptyState,
-  webWalletSupportBanner,
   webWalletTransactionTabs,
 } from "@mobile/design/webDesignParity";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
@@ -181,7 +179,7 @@ export function CustomerWalletScreen() {
     return (
       <AccountPageShell activeRouteId="wallet" showProfileRail showTitle={false} title={tc("My Wallet")}>
         {isDesktop ? null : <WalletHeader />}
-        {walletShellWhileLoading ? <WalletSupportBanner compact={!isDesktop} /> : null}
+        {walletShellWhileLoading ? <ContactSupportSection /> : null}
         <CustomerAccountResourceState
           embedded
           loadingSkeleton={<WalletSkeleton />}
@@ -208,7 +206,6 @@ export function CustomerWalletScreen() {
           userId={walletIdentity.userId}
         />
       )}
-      <WalletSupportBanner compact={!isDesktop} />
       <WalletCashbackSummary compact={!isDesktop} liveMetrics={liveMetrics} />
       <WalletTransactions
         rows={txRows}
@@ -217,6 +214,9 @@ export function CustomerWalletScreen() {
           txResource.retry();
         }}
       />
+      {/* #1343 — support follows the self-service content instead of heading the
+          page. It used to be the first thing above the cashback overview. */}
+      <ContactSupportSection />
     </AccountPageShell>
   );
 }
@@ -577,58 +577,6 @@ function WalletHeader() {
   );
 }
 
-function WalletSupportBanner({ compact }: { compact: boolean }) {
-  const styles = useThemedStyles(createWalletScreenStyles);
-  const { colors } = useTheme();
-  const tc = useCopy();
-  return (
-    <View style={styles.supportBanner}>
-      <HeadphonesIcon color={colors.ink} size={32} strokeWidth={typography.iconStrokeWidth} />
-      <View style={styles.supportCopy}>
-        <Text style={styles.supportLine}>{tc(webWalletSupportBanner.line1)}</Text>
-        <Text style={styles.supportLine}>{tc(webWalletSupportBanner.line2)}</Text>
-      </View>
-      <Link asChild href="https://lin.ee/7om5sAr">
-        <MotionPressable
-          pressScale={0.98}
-          style={StyleSheet.flatten([
-            styles.supportContactCard,
-            compact ? styles.supportContactCardCompact : null,
-          ])}
-        >
-          <View style={[styles.lineBadge, compact ? styles.lineBadgeCompact : null]}>
-            <Text style={styles.lineBadgeText}>LINE</Text>
-          </View>
-          <View style={styles.supportContactCopy}>
-            <Text
-              numberOfLines={compact ? 1 : undefined}
-              style={[
-                styles.supportContactTitle,
-                compact ? styles.supportContactTitleCompact : null,
-              ]}
-            >
-              {tc(webWalletSupportBanner.title)}
-            </Text>
-            <Text
-              style={[
-                styles.supportContactSubtitle,
-                compact ? styles.supportContactSubtitleCompact : null,
-              ]}
-            >
-              {tc(webWalletSupportBanner.subtitle)}
-            </Text>
-          </View>
-          <ExternalLinkIcon
-            color="#7EA3CA"
-            size={compact ? 18 : 20}
-            strokeWidth={typography.iconStrokeWidth}
-          />
-        </MotionPressable>
-      </Link>
-    </View>
-  );
-}
-
 // #1158 — help lines match the four wallet metric rows.
 const cashbackHelpLines = [
   "Total accumulated cashback from all confirmed transactions.",
@@ -929,85 +877,6 @@ function createWalletScreenStyles(colors: ThemeColors) {
     fontFamily: typography.family,
     fontSize: 22,
     fontWeight: "700",
-  },
-  supportBanner: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: radii.lg,
-    borderWidth: 1,
-    boxShadow: shadows.cardCss,
-    gap: spacing.md,
-    padding: spacing.lg,
-  },
-  supportCopy: {
-    gap: spacing.xs,
-  },
-  supportLine: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 18,
-    lineHeight: 28,
-  },
-  supportContactCard: {
-    alignItems: "center",
-    backgroundColor: colors.background,
-    borderColor: colors.border,
-    borderRadius: radii.md,
-    borderWidth: 1,
-    boxShadow: "0 4px 14px rgba(16, 53, 34, 0.06)",
-    flexDirection: "row",
-    gap: spacing.md,
-    minHeight: 72,
-    paddingHorizontal: spacing.md,
-  },
-  // Mobile: tighter badge/type/gaps so the Thai title fits on one line.
-  supportContactCardCompact: {
-    gap: spacing.sm,
-    minHeight: 60,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.sm,
-  },
-  lineBadge: {
-    alignItems: "center",
-    backgroundColor: pickThemed(colors, "#D5F4EF", colors.primarySoft),
-    borderRadius: radii.sm,
-    height: 48,
-    justifyContent: "center",
-    width: 48,
-  },
-  lineBadgeCompact: {
-    flexShrink: 0,
-    height: 40,
-    width: 40,
-  },
-  lineBadgeText: {
-    color: "#06C755",
-    fontFamily: typography.family,
-    fontSize: 13,
-    fontWeight: "800",
-  },
-  supportContactCopy: {
-    flex: 1,
-    gap: 2,
-  },
-  supportContactTitle: {
-    color: pickThemed(colors, "#1B3854", colors.ink),
-    fontFamily: typography.family,
-    fontSize: 18,
-    fontWeight: "700",
-  },
-  supportContactTitleCompact: {
-    fontSize: 15,
-    lineHeight: 20,
-  },
-  supportContactSubtitle: {
-    color: pickThemed(colors, "#6E88A5", colors.muted),
-    fontFamily: typography.family,
-    fontSize: typography.body,
-  },
-  supportContactSubtitleCompact: {
-    fontSize: 12,
-    lineHeight: 16,
   },
   cashbackSummaryCard: {
     backgroundColor: colors.card,

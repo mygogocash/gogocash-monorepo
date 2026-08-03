@@ -384,7 +384,10 @@ const frontendFlowContracts: FrontendFlowContract[] = [
   },
   {
     appFile: "app/wallet.tsx",
-    expectedLinks: ["/profile", "https://lin.ee/7om5sAr"],
+    // #1343 — LINE support is reached through the shared ContactSupportSection,
+    // which sources the href from webLineOfficialFab rather than repeating the
+    // URL. Asserting the constant keeps one source of truth for that link.
+    expectedLinks: ["/profile", "webLineOfficialFab"],
     landmarks: [
       "webWalletCashbackSummary",
       "webWalletTransactionTabs",
@@ -392,7 +395,12 @@ const frontendFlowContracts: FrontendFlowContract[] = [
     ],
     routeId: "wallet",
     routeMarkers: ["CustomerWalletScreen"],
-    screenFiles: ["src/screens/CustomerWalletScreen.tsx"],
+    // #1343 — the LINE support link moved out of the screen into the shared
+    // ContactSupportSection the wallet renders, so the flow's UI now spans both.
+    screenFiles: [
+      "src/screens/CustomerWalletScreen.tsx",
+      "src/components/ContactSupportSection.tsx",
+    ],
     userFlow:
       "Customer views wallet support, cashback summary, transaction tabs, and empty transaction state.",
   },
