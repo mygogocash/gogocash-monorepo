@@ -10,6 +10,14 @@ const merchantEndpointTemplate = "/offer/${merchantId}";
 /** Initial home brand-catalog page size — keep modest to shorten first paint payload. */
 export const BRAND_CATALOG_PAGE_LIMIT = 20;
 
+/**
+ * Saved-brands page size. Generous on purpose: this list is the member's own
+ * favorites and truncating it is the #1414 defect in a new costume — a saved
+ * brand past the cut would silently vanish from the one screen that exists to
+ * show it.
+ */
+export const FAVORITE_BRANDS_PAGE_LIMIT = 100;
+
 export function shouldFetchCustomerAccountResourceFromBackend({
   accountDataSource,
   apiUrl,
@@ -81,6 +89,13 @@ export function resolveCustomerAccountResourceEndpoint({
 
   if (resourceId === "catalog") {
     return appendCountryQueryParam("/offer?limit=4&page=1", regionCode);
+  }
+
+  // GH #1414 — the member's saved brands come from their own favorites, never
+  // from a slice of the catalog. Not country-scoped: a brand you saved stays
+  // yours to see regardless of the region filter applied to discovery.
+  if (resourceId === "favoriteBrands") {
+    return `/offer/favorite/1/${FAVORITE_BRANDS_PAGE_LIMIT}`;
   }
 
   if (resourceId === "brandCatalog") {

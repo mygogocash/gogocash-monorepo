@@ -1663,6 +1663,12 @@ export class OfferService implements OnApplicationBootstrap {
 
     const data = await this.favoriteOfferModel
       .find(filter)
+      // GH #1414 — the client renders favorite rows with the same card as the
+      // catalog, so the projection has to carry every field that card reads.
+      // Without `status`/`disabled` a hidden offer would still render, and
+      // without the category/tag fields the card silently degrades to "Others"
+      // with no Grab Coupon pill — a visible mismatch against the same brand
+      // shown anywhere else.
       .populate('offer_id', [
         'offer_name',
         'offer_id',
@@ -1671,6 +1677,12 @@ export class OfferService implements OnApplicationBootstrap {
         'logo_mobile',
         'commissions',
         'offer_name_display',
+        'offer_display_tags',
+        'categories',
+        'countries',
+        'is_global',
+        'status',
+        'disabled',
       ])
       .skip((page - 1) * limit)
       .limit(limit)

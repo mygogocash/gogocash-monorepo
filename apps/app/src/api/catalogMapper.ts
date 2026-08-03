@@ -69,6 +69,47 @@ export function isCustomerVisibleOffer({
   );
 }
 
+/**
+ * `GET /offer/favorite/{page}/{limit}` returns favorite *rows*, each wrapping the
+ * populated offer under `offer_id`, rather than the flat envelope `/offer`
+ * returns. Unwrap to that envelope so favorites render through exactly the same
+ * mapper as every other brand card.
+ *
+ * GH #1414 — the Favorite Brands screen used to derive its saved list by
+ * intersecting the member's favorite ids with `/offer?limit=4&page=1`, so a
+ * favorite outside the first four catalog rows rendered the empty state while the
+ * heart stayed correctly filled everywhere else. The favorites payload already
+ * carries everything the card needs; nothing has to be looked up against a page
+ * of the catalog.
+ */
+export function mapFavoriteOffersToCatalogBrands(payload: unknown): CatalogBrand[] {
+  if (typeof payload !== "object" || payload === null) {
+    return [];
+  }
+  const rows = (payload as { data?: unknown }).data;
+  if (!Array.isArray(rows)) {
+    return [];
+  }
+
+  const offers = rows.flatMap((row) => {
+    const offer = (row as { offer_id?: unknown } | null)?.offer_id;
+    // A string id means the row was never populated — there is nothing to render
+    // and inventing a placeholder card would be worse than omitting it.
+    if (typeof offer !== "object" || offer === null) {
+      return [];
+    }
+    return [offer as OfferListResponse["data"][number]];
+  });
+
+  return mapOffersToCatalogBrands({
+    data: offers,
+    limit: offers.length,
+    page: 1,
+    total: offers.length,
+    totalPages: 1,
+  });
+}
+
 export function mapOffersToCatalogBrands(response: OfferListResponse): CatalogBrand[] {
   return response.data.flatMap((offer) => {
     if (!isCustomerVisibleOffer(offer)) {

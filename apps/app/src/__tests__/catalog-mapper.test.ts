@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { mapOffersToCatalogBrands } from "@mobile/api/catalogMapper";
+import {
+  mapFavoriteOffersToCatalogBrands,
+  mapOffersToCatalogBrands,
+} from "@mobile/api/catalogMapper";
 import { isOfferListResponse } from "@mobile/api/catalogTypes";
 import type { OfferListResponse } from "@mobile/api/catalogTypes";
 
@@ -319,6 +322,79 @@ describe("catalog mapper > mapOffersToCatalogBrands", () => {
     });
 
     expect(mapped.map((brand) => brand.name)).toEqual(["Klook Travel", "Mystery Shop - CPS"]);
+  });
+});
+
+/*
+ * GH #1414 — the Favorite Brands screen derived its saved list by intersecting
+ * the member's favorite ids with `/offer?limit=4&page=1`. Any brand outside those
+ * four catalog rows rendered the empty state while its heart stayed filled
+ * everywhere else in the app. These pin the replacement: favorites are read from
+ * their own payload, which already carries everything the card needs.
+ */
+describe("catalog mapper > mapFavoriteOffersToCatalogBrands", () => {
+  it("renders a favorite that is nowhere near the first catalog page", () => {
+    const mapped = mapFavoriteOffersToCatalogBrands({
+      data: [
+        {
+          _id: "fav-row-1",
+          offer_id: {
+            _id: "shopee-offer",
+            offer_name: "Shopee",
+            offer_name_display: "Shopee TH",
+            commissions: [{ commission_percentage: "5" }],
+          },
+        },
+      ],
+    });
+
+    expect(mapped).toHaveLength(1);
+    expect(mapped[0]?.id).toBe("shopee-offer");
+    expect(mapped[0]?.name).toBe("Shopee TH");
+    // The card links by offer id, exactly as a catalog row does.
+    expect(mapped[0]?.href).toBe("/shop/shopee-offer");
+  });
+
+  it("drops rows the API left unpopulated instead of inventing a placeholder card", () => {
+    const mapped = mapFavoriteOffersToCatalogBrands({
+      data: [
+        { _id: "row-a", offer_id: "raw-id-only" },
+        { _id: "row-b", offer_id: null },
+        { _id: "row-c" },
+        {
+          _id: "row-d",
+          offer_id: { _id: "real", offer_name: "Real Brand" },
+        },
+      ],
+    });
+
+    expect(mapped.map((brand) => brand.name)).toEqual(["Real Brand"]);
+  });
+
+  it("still applies catalog visibility rules to favorited offers", () => {
+    const mapped = mapFavoriteOffersToCatalogBrands({
+      data: [
+        {
+          offer_id: {
+            _id: "hidden",
+            offer_name: "Rejected Brand",
+            status: "rejected",
+          },
+        },
+        {
+          offer_id: { _id: "shown", offer_name: "Live Brand" },
+        },
+      ],
+    });
+
+    expect(mapped.map((brand) => brand.name)).toEqual(["Live Brand"]);
+  });
+
+  it("returns nothing for a payload that is not the favorites envelope", () => {
+    expect(mapFavoriteOffersToCatalogBrands(null)).toEqual([]);
+    expect(mapFavoriteOffersToCatalogBrands("nope")).toEqual([]);
+    expect(mapFavoriteOffersToCatalogBrands({})).toEqual([]);
+    expect(mapFavoriteOffersToCatalogBrands({ data: "not-an-array" })).toEqual([]);
   });
 });
 

@@ -11,7 +11,10 @@ import { AccountPageShell } from "@mobile/components/AccountPageShell";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
 import { BrandCard } from "@mobile/components/BrandCard";
 import { FavoriteBrandsHero } from "@mobile/components/FavoriteBrandsHero";
-import { mapOffersToCatalogBrands } from "@mobile/api/catalogMapper";
+import {
+  mapFavoriteOffersToCatalogBrands,
+  mapOffersToCatalogBrands,
+} from "@mobile/api/catalogMapper";
 import { isOfferListResponse } from "@mobile/api/catalogTypes";
 import type { OfferListResponse } from "@mobile/api/catalogTypes";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -75,6 +78,27 @@ export function CustomerFavoriteBrandsScreen() {
       ? catalogResource.data
       : webFavoriteBrandsPage.recentBrands;
 
+  /*
+   * GH #1414 — the saved list is its own resource, not a filter over the
+   * suggestions above it. It used to be `brands.filter(b => favoriteIds.includes(b.id))`
+   * where `brands` is `/offer?limit=4&page=1`, so only a favorite that happened
+   * to sit in the first four catalog rows could ever render; everything else
+   * showed the empty state while its heart stayed filled everywhere in the app.
+   *
+   * `favoriteIds` from the provider still drives the heart state — it is the
+   * optimistic write path — but it is no longer what decides whether a row is
+   * drawn.
+   */
+  const favoritesResource = useCustomerAccountResource<readonly FavoriteBrand[], unknown>({
+    fixtureData: webFavoriteBrandsPage.recentBrands.filter((brand) =>
+      favoriteIds.includes(brand.id),
+    ),
+    resourceId: "favoriteBrands",
+  });
+  const savedBrands: readonly FavoriteBrand[] = Array.isArray(favoritesResource.data)
+    ? favoritesResource.data
+    : mapFavoriteOffersToCatalogBrands(favoritesResource.data);
+
   return (
     <FavoriteBrandsSubPage>
       <View style={styles.favoriteShell}>
@@ -94,7 +118,7 @@ export function CustomerFavoriteBrandsScreen() {
           ) : (
             <>
               <RecentlyVisitedBrandsGrid brands={brands} />
-              <FavoriteBrandsListPreview brands={brands} favoriteIds={favoriteIds} />
+              <FavoriteBrandsListPreview savedBrands={savedBrands} />
             </>
           )}
         </View>
@@ -142,18 +166,15 @@ function RecentlyVisitedBrandsGrid({ brands }: { brands: readonly FavoriteBrand[
 }
 
 function FavoriteBrandsListPreview({
-  brands,
-  favoriteIds,
+  savedBrands,
 }: {
-  brands: readonly FavoriteBrand[];
-  favoriteIds: readonly string[];
+  savedBrands: readonly FavoriteBrand[];
 }) {
   const styles = useThemedStyles(createFavoriteBrandsScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  const savedBrands = brands.filter((brand) => favoriteIds.includes(brand.id));
 
   return (
     <View style={styles.section}>

@@ -18,6 +18,21 @@ describe("customer account resource > region-aware endpoints", () => {
     );
   });
 
+  /*
+   * GH #1414 — the saved-brands list is the member's own favorites, so it must
+   * come from the favorites endpoint and must not be region-scoped: a brand you
+   * saved stays yours to see whatever discovery filter is applied. Pinned here
+   * because the defect being fixed was precisely a saved list sourced from a
+   * four-row slice of the catalog.
+   */
+  it("favoriteBrands > then reads the member's own favorites, unscoped by region", () => {
+    for (const regionCode of ["TH", "TW", "SEA"] as const) {
+      expect(
+        resolveCustomerAccountResourceEndpoint({ resourceId: "favoriteBrands", regionCode }),
+      ).toBe("/offer/favorite/1/100");
+    }
+  });
+
   it("brandCatalog > given Southeast Asia region > then omits country for client-side filtering", () => {
     expect(resolveCustomerAccountResourceEndpoint({ resourceId: "brandCatalog", regionCode: "SEA" })).toBe(
       "/offer?limit=20&page=1",
