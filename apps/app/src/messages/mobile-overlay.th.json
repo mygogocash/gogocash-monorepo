@@ -413,6 +413,8 @@
   "mobileDeletionConfirmTap": "แตะอีกครั้งเพื่อลบถาวร",
   "mobileDeletionConfirmWordLabel": "พิมพ์ DELETE เพื่อยืนยัน",
   "mobileDeletionConfirmAction": "ลบบัญชีของฉันอย่างถาวร",
+  "mobileProfileEmailLabel": "อีเมล",
+  "mobileProfilePhoneLabel": "หมายเลขโทรศัพท์",
   "mobileShopNoteHeader": "หมายเหตุ",
   "mobileShopTrackingWithin30Day": "ภายใน 30 วัน",
   "mobileShopReferralBonusTitle": "โบนัสเงินคืน 10%",

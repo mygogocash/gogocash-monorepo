@@ -297,7 +297,18 @@ function BottomNavIcon({
       ? colors.primaryDark
       : colors.muted;
 
-  if (name === "profile" && active) {
+  /*
+   * #1409 — the Profile tab shows the member's photo on EVERY route.
+   *
+   * This used to read `name === "profile" && active`, so the avatar appeared
+   * only on the Profile screen and every other tab fell back to the generic
+   * person icon — which reads as having been signed out. `avatarUrl` is passed
+   * on every tab from the shared session snapshot, and `ProfileAvatarImage`
+   * owns the bundled fallback for a member with no photo, so there was never a
+   * data reason for the `active` half of that gate. Active/inactive is a
+   * styling distinction, not a reason to swap the component.
+   */
+  if (name === "profile") {
     return (
       <ProfileAvatarImage
         accessibilityLabel="Profile avatar"

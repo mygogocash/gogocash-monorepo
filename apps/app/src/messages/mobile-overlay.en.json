@@ -413,6 +413,8 @@
   "mobileDeletionConfirmTap": "Tap again to permanently delete",
   "mobileDeletionConfirmWordLabel": "Type DELETE to confirm",
   "mobileDeletionConfirmAction": "Permanently delete my account",
+  "mobileProfileEmailLabel": "Email",
+  "mobileProfilePhoneLabel": "Phone Number",
   "mobileShopNoteHeader": "NOTE",
   "mobileShopTrackingWithin30Day": "within 30 day",
   "mobileShopReferralBonusTitle": "10% Cashback Bonus",

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, TextInput, useWindowDimensions, View } from "react-native";
 import {
   AlertCircle as AlertIcon,
@@ -798,18 +798,24 @@ function ProfilePersonalInformationPanel({
             <ProfileReadOnlyRow label={tc("City")} value={city} />
             <ProfileReadOnlyRow label={tc("Zip Code")} value={zip} />
             {/* Linking stays reachable: navigation, not editing. */}
-            <View style={styles.readOnlyRow}>
-              <Link asChild href="/profile/info">
-                <Text style={styles.linkText}>{tc("Link Email")}</Text>
-              </Link>
-              <Text style={email ? styles.readOnlyValue : styles.readOnlyValueEmpty}>{email || EMPTY_VALUE_DASH}</Text>
-            </View>
-            <View style={styles.readOnlyRow}>
-              <Link asChild href="/profile/verify-phone">
-                <Text style={styles.linkText}>{tc("Link Phone Number")}</Text>
-              </Link>
-              <Text style={phone ? styles.readOnlyValue : styles.readOnlyValueEmpty}>{phone || EMPTY_VALUE_DASH}</Text>
-            </View>
+            <ProfileReadOnlyRow
+              action={
+                <Link asChild href="/profile/info">
+                  <Text style={styles.linkText}>{tc("Link Email")}</Text>
+                </Link>
+              }
+              label={tc("Email")}
+              value={email}
+            />
+            <ProfileReadOnlyRow
+              action={
+                <Link asChild href="/profile/verify-phone">
+                  <Text style={styles.linkText}>{tc("Link Phone Number")}</Text>
+                </Link>
+              }
+              label={tc("Phone Number")}
+              value={phone}
+            />
             <ProfileReadOnlyRow label={tc("Gender")} value={gender} />
             <ProfileReadOnlyRow label={tc("Birthdate")} value={birthdate} />
           </View>
@@ -829,11 +835,31 @@ function ProfilePersonalInformationPanel({
 const EMPTY_VALUE_DASH = "\u2014";
 
 /** #1339 — borderless read-only row. Anything that looks like a form field belongs in the edit branch. */
-function ProfileReadOnlyRow({ label, value }: { label: string; value: string }) {
+/**
+ * #1424 — every row carries its title, including the two with an action.
+ *
+ * Email and Phone Number used to be hand-rolled copies of this markup in which
+ * the LABEL SLOT held the navigation link instead of a title, so those two rows
+ * alone had no "Email" / "Phone Number" heading and broke the pattern the other
+ * nine follow. An optional action keeps both the title and the link, and means
+ * there is one row component rather than a bespoke variant that can drift.
+ */
+function ProfileReadOnlyRow({
+  action,
+  label,
+  value,
+}: {
+  action?: ReactNode;
+  label: string;
+  value: string;
+}) {
   const styles = useThemedStyles(createProfileInfoPanelStyles);
   return (
     <View style={styles.readOnlyRow}>
-      <Text style={styles.readOnlyLabel}>{label}</Text>
+      <View style={styles.readOnlyLabelRow}>
+        <Text style={styles.readOnlyLabel}>{label}</Text>
+        {action}
+      </View>
       <Text style={value ? styles.readOnlyValue : styles.readOnlyValueEmpty}>{value || EMPTY_VALUE_DASH}</Text>
     </View>
   );
@@ -1442,6 +1468,13 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
   },
   readOnlyRow: {
     gap: 4,
+  },
+  // #1424 — title on the left, optional action on the right, sharing one line
+  // so the value below stays the row's only full-width element.
+  readOnlyLabelRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
   },
   readOnlyLabel: {
     color: colors.muted,
