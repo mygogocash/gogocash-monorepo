@@ -4,9 +4,10 @@ export class ApiError extends Error {
   constructor(
     message: string,
     public readonly status: number,
-    public readonly code?: string
+    public readonly code?: string,
+    options?: { cause?: unknown }
   ) {
-    super(message);
+    super(message, options);
     this.name = "ApiError";
   }
 }
@@ -89,53 +90,59 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       init.body = JSON.stringify(body);
     }
 
+    // Only the transport itself is NETWORK_ERROR. Everything after it is our
+    // own logic — relabelling those failures as connectivity problems shows
+    // the user an offline screen and buries the real defect.
+    let response: Response;
+    let responseBody: unknown;
+
     try {
-      const response = await fetchImpl(buildUrl(baseUrl, path), init);
-      const responseBody = await parseResponseBody(response);
-
-      if (!response.ok) {
-        const errorMessage =
-          responseBody && typeof responseBody === "object" && "message" in responseBody
-            ? String(responseBody.message)
-            : `Request failed with status ${response.status}`;
-
-        if (
-          response.status === 401 &&
-          !isAuthRetry &&
-          preferredUsed &&
-          sessionToken &&
-          sessionToken !== token
-        ) {
-          return executeRequest<TResponse>({
-            body,
-            customHeaders,
-            isAuthRetry: true,
-            method,
-            path,
-            preferredUsed: false,
-            sessionToken,
-            token: sessionToken,
-          });
-        }
-
-        // Only an authenticated request 401-ing means the stored session is
-        // bad; a public endpoint's 401 must never force-logout the user.
-        if (response.status === 401 && token) {
-          await options.sessionStore.clearSession();
-          options.onUnauthorized?.();
-        }
-
-        throw new ApiError(errorMessage, response.status);
-      }
-
-      return responseBody as TResponse;
+      response = await fetchImpl(buildUrl(baseUrl, path), init);
+      responseBody = await parseResponseBody(response);
     } catch (error) {
       if (error instanceof ApiError) {
         throw error;
       }
 
-      throw new ApiError("Network request failed", 0, "NETWORK_ERROR");
+      throw new ApiError("Network request failed", 0, "NETWORK_ERROR", { cause: error });
     }
+
+    if (!response.ok) {
+      const errorMessage =
+        responseBody && typeof responseBody === "object" && "message" in responseBody
+          ? String(responseBody.message)
+          : `Request failed with status ${response.status}`;
+
+      if (
+        response.status === 401 &&
+        !isAuthRetry &&
+        preferredUsed &&
+        sessionToken &&
+        sessionToken !== token
+      ) {
+        return executeRequest<TResponse>({
+          body,
+          customHeaders,
+          isAuthRetry: true,
+          method,
+          path,
+          preferredUsed: false,
+          sessionToken,
+          token: sessionToken,
+        });
+      }
+
+      // Only an authenticated request 401-ing means the stored session is
+      // bad; a public endpoint's 401 must never force-logout the user.
+      if (response.status === 401 && token) {
+        await options.sessionStore.clearSession();
+        options.onUnauthorized?.();
+      }
+
+      throw new ApiError(errorMessage, response.status);
+    }
+
+    return responseBody as TResponse;
   }
 
   return {
@@ -176,36 +183,39 @@ async function requestFormData<TResponse>(
     headers.Authorization = `Bearer ${token}`;
   }
 
+  let response: Response;
+  let responseBody: unknown;
+
   try {
-    const response = await fetchImpl(buildUrl(baseUrl, path), {
+    response = await fetchImpl(buildUrl(baseUrl, path), {
       body: formData,
       headers,
       method: "POST",
     });
-    const responseBody = await parseResponseBody(response);
-
-    if (!response.ok) {
-      const errorMessage =
-        responseBody && typeof responseBody === "object" && "message" in responseBody
-          ? String(responseBody.message)
-          : `Request failed with status ${response.status}`;
-
-      if (response.status === 401 && token) {
-        await options.sessionStore.clearSession();
-        options.onUnauthorized?.();
-      }
-
-      throw new ApiError(errorMessage, response.status);
-    }
-
-    return responseBody as TResponse;
+    responseBody = await parseResponseBody(response);
   } catch (error) {
     if (error instanceof ApiError) {
       throw error;
     }
 
-    throw new ApiError("Network request failed", 0, "NETWORK_ERROR");
+    throw new ApiError("Network request failed", 0, "NETWORK_ERROR", { cause: error });
   }
+
+  if (!response.ok) {
+    const errorMessage =
+      responseBody && typeof responseBody === "object" && "message" in responseBody
+        ? String(responseBody.message)
+        : `Request failed with status ${response.status}`;
+
+    if (response.status === 401 && token) {
+      await options.sessionStore.clearSession();
+      options.onUnauthorized?.();
+    }
+
+    throw new ApiError(errorMessage, response.status);
+  }
+
+  return responseBody as TResponse;
 }
 
 function normalizeBaseUrl(baseUrl: string): string {

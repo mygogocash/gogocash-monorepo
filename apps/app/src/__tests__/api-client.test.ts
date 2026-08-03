@@ -103,6 +103,89 @@ describe("GoGoCash mobile API client", () => {
     });
   });
 
+  it("mobile api client > given fetch rejects > then the NETWORK_ERROR keeps the original cause", async () => {
+    const transportFailure = new TypeError("Load failed");
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn(async () => {
+        throw transportFailure;
+      }),
+      sessionStore: createSessionStore(null),
+    });
+
+    // Without the cause the error report is undiagnosable — which is exactly
+    // how "ApiError: Network request failed" reaches error tracking with no
+    // clue whether the device was offline or the request was malformed.
+    await expect(client.get("/offers")).rejects.toMatchObject({
+      code: "NETWORK_ERROR",
+      status: 0,
+      cause: transportFailure,
+    });
+  });
+
+  it("mobile api client > given the session store fails while clearing a 401 > then the failure is not disguised as a network error", async () => {
+    const keychainFailure = new Error("secure store unavailable");
+    const sessionStore = createSessionStore("expired-token");
+    sessionStore.clearSession = vi.fn(async () => {
+      throw keychainFailure;
+    });
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn(async () => Response.json({ message: "expired" }, { status: 401 })),
+      sessionStore,
+    });
+
+    // A secure-store bug is not connectivity: relabelling it NETWORK_ERROR
+    // makes the app show an offline screen and hides the real defect.
+    await expect(client.get("/profile")).rejects.toBe(keychainFailure);
+  });
+
+  it("mobile api client > given the unauthorized callback throws > then the failure is not disguised as a network error", async () => {
+    const callbackFailure = new Error("router unmounted");
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn(async () => Response.json({ message: "expired" }, { status: 401 })),
+      onUnauthorized: vi.fn(() => {
+        throw callbackFailure;
+      }),
+      sessionStore: createSessionStore("expired-token"),
+    });
+
+    await expect(client.get("/profile")).rejects.toBe(callbackFailure);
+  });
+
+  it("mobile api client > given a form-data upload whose session store fails on 401 > then the failure is not disguised as a network error", async () => {
+    const keychainFailure = new Error("secure store unavailable");
+    const sessionStore = createSessionStore("expired-token");
+    sessionStore.clearSession = vi.fn(async () => {
+      throw keychainFailure;
+    });
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn(async () => Response.json({ message: "expired" }, { status: 401 })),
+      sessionStore,
+    });
+
+    await expect(client.postFormData("/receipts", new FormData())).rejects.toBe(keychainFailure);
+  });
+
+  it("mobile api client > given a form-data upload whose fetch rejects > then the NETWORK_ERROR keeps the original cause", async () => {
+    const transportFailure = new TypeError("Load failed");
+    const client = createMobileApiClient({
+      baseUrl: "https://api-staging.gogocash.co",
+      fetchImpl: vi.fn(async () => {
+        throw transportFailure;
+      }),
+      sessionStore: createSessionStore(null),
+    });
+
+    await expect(client.postFormData("/receipts", new FormData())).rejects.toMatchObject({
+      code: "NETWORK_ERROR",
+      status: 0,
+      cause: transportFailure,
+    });
+  });
+
   it("mobile api client > given server failure > then throws typed ApiError", async () => {
     const client = createMobileApiClient({
       baseUrl: "https://api-staging.gogocash.co",
