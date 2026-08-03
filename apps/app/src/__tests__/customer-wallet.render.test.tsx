@@ -73,6 +73,18 @@ describe("CustomerWalletScreen (render)", () => {
     expect(screen.getByText("Glow Theory")).toBeTruthy();
   });
 
+  // #1347 renamed every summary label, and the card derived its testID by
+  // comparing against the OLD label — so `wallet-metric-mycashback` stopped
+  // being emitted and e2e/wallet-layout.spec.ts went red. Nothing in the gated
+  // suites noticed, because these anchors were only ever read by Playwright,
+  // which the pre-push hook does not run. They are asserted here now.
+  it("emits the locale-invariant anchors for both withdrawable cards", () => {
+    renderScreen();
+
+    expect(screen.getByTestId("wallet-metric-gogocash")).toBeTruthy();
+    expect(screen.getByTestId("wallet-metric-mycashback")).toBeTruthy();
+  });
+
   it("renders the Wallet reference card with username, masked user ID, and copy action", () => {
     renderScreen();
 

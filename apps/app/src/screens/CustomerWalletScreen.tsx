@@ -45,6 +45,12 @@ import {
 } from "@mobile/account/walletMetricRow";
 import { isWalletSummaryShellBlocking } from "@mobile/account/walletSummaryGate";
 import {
+  isWithdrawableGoGoCashMetric,
+  resolveWalletMetricTestID,
+  walletMetricUsesHourglassIcon,
+  walletMetricUsesWalletIcon,
+} from "@mobile/account/walletMetricIdentity";
+import {
   resolveWalletHeroMoney,
   resolveWalletIdentity,
 } from "@mobile/account/walletIdentity";
@@ -773,15 +779,13 @@ function WalletMetricCard({
   const styles = useThemedStyles(createWalletScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
-  // Icon selection keys off the raw English label (a stable discriminant), not the translated copy.
-  const Icon =
-    metric.label === "Total Accumulated" || metric.label === "Total Cashback"
-      ? WalletCardsIcon
-      : metric.label === "Withdrawable — GoGoCash" ||
-          metric.label === "Withdrawable — MyCashback" ||
-          metric.label === "Pending Cashback"
-        ? HourglassIcon
-        : BanknoteIcon;
+  // Keyed on metricId, never on the label: #1347 renamed every label and these
+  // branches silently stopped matching (see walletMetricIdentity).
+  const Icon = walletMetricUsesWalletIcon(metric.metricId)
+    ? WalletCardsIcon
+    : walletMetricUsesHourglassIcon(metric.metricId)
+      ? HourglassIcon
+      : BanknoteIcon;
 
   // #1226 — the card that says "you can withdraw now" had no way to act on it;
   // the only Withdraw affordances were the hero panel and the account dropdown.
@@ -791,14 +795,9 @@ function WalletMetricCard({
   // from the fee doc (`resolveWithdrawFeeAndMin`), so duplicating a threshold
   // here would be a second, drifting copy of a money rule.
   const showWithdrawCta =
-    metric.label === "Withdrawable — GoGoCash" &&
+    isWithdrawableGoGoCashMetric(metric.metricId) &&
     (metric.amountTHB === undefined || metric.amountTHB > 0);
-  const metricTestID =
-    metric.label === "Withdrawable — GoGoCash"
-      ? "wallet-metric-gogocash"
-      : metric.label === "Withdrawable — MyCashback"
-        ? "wallet-metric-mycashback"
-        : undefined;
+  const metricTestID = resolveWalletMetricTestID(metric.metricId);
 
   const metricContent = (
     <>

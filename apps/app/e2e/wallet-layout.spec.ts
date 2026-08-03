@@ -86,7 +86,7 @@ test.describe("wallet withdraw responsive layout", () => {
 
   test("keeps the Withdraw CTA inside its card without colliding with MyCashback", async ({
     page,
-  }, testInfo) => {
+  }) => {
     await page.goto("/wallet", { waitUntil: "domcontentloaded" });
 
     const gogocashCard = page.getByTestId("wallet-metric-gogocash");
@@ -102,25 +102,50 @@ test.describe("wallet withdraw responsive layout", () => {
       requiredBox(withdrawCta, "Withdraw CTA"),
     ]);
 
+    // The bug this test exists for: the CTA used to spill past the bottom edge
+    // of the card it belongs to.
     expect(withdrawBox.y + withdrawBox.height).toBeLessThanOrEqual(
       gogocashBox.y + gogocashBox.height + 1,
     );
+    expect(withdrawBox.x).toBeGreaterThanOrEqual(gogocashBox.x - 1);
+    expect(withdrawBox.x + withdrawBox.width).toBeLessThanOrEqual(
+      gogocashBox.x + gogocashBox.width + 1,
+    );
 
-    const viewportWidth = page.viewportSize()?.width ?? 0;
-    if (viewportWidth < 1024) {
-      expect(myCashbackBox.y).toBeGreaterThanOrEqual(
-        gogocashBox.y + gogocashBox.height + 9,
-      );
+    // ...and the second half: the two withdrawable cards must not overlap,
+    // whichever way the row happens to be arranged.
+    //
+    // This assertion used to branch on a 1024px viewport and require the cards
+    // SIDE BY SIDE above it. That encoded a card count, not a rule: #1347
+    // re-sectioned the summary from four metrics to six, so the row now carries
+    // five secondary cards, and the #1226 anti-cramping guard
+    // (`walletMetricRowIsCramped`) correctly stacks them rather than squeezing
+    // each under WALLET_METRIC_MIN_CARD_WIDTH and breaking labels mid-word.
+    // Desktop stacking is the guard working, so the spec asserts the invariant
+    // — no overlap, readable width — instead of one particular arrangement.
+    const disjointHorizontally =
+      myCashbackBox.x >= gogocashBox.x + gogocashBox.width - 1 ||
+      gogocashBox.x >= myCashbackBox.x + myCashbackBox.width - 1;
+    const disjointVertically =
+      myCashbackBox.y >= gogocashBox.y + gogocashBox.height - 1 ||
+      gogocashBox.y >= myCashbackBox.y + myCashbackBox.height - 1;
+    expect(
+      disjointHorizontally || disjointVertically,
+      "withdrawable cards must not overlap",
+    ).toBe(true);
+
+    // Neither card may fall under the width floor that #1226 established, at
+    // any viewport — that floor is the whole point of the stacking fallback.
+    const MIN_CARD_WIDTH = 170;
+    expect(gogocashBox.width).toBeGreaterThanOrEqual(MIN_CARD_WIDTH);
+    expect(myCashbackBox.width).toBeGreaterThanOrEqual(MIN_CARD_WIDTH);
+
+    // Stacked cards share a left edge and a width; a row shares a top edge.
+    if (disjointVertically) {
       expect(myCashbackBox.x).toBeCloseTo(gogocashBox.x, 0);
       expect(myCashbackBox.width).toBeCloseTo(gogocashBox.width, 0);
-      return;
+    } else {
+      expect(myCashbackBox.y).toBeCloseTo(gogocashBox.y, 0);
     }
-
-    expect(myCashbackBox.x).toBeGreaterThanOrEqual(
-      gogocashBox.x + gogocashBox.width + 9,
-    );
-    expect(myCashbackBox.y).toBeCloseTo(gogocashBox.y, 0);
-    expect(myCashbackBox.height).toBeCloseTo(gogocashBox.height, 0);
-    expect(testInfo.project.name).toContain("desktop");
   });
 });
