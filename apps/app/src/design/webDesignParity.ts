@@ -940,37 +940,65 @@ export const webWalletSupportBanner = {
 export const webWalletAccessibleSummary =
   "Wallet — Cashback Summary Total Cashback Available: 3,180.24. Last Updated: 28 Mar 2026 07:00.";
 
+// #1347 — re-sectioned around the six finance sections the wallet page needs.
+// `metricId` is the live-wiring key: mapCheckWithdrawToWalletMetrics used to
+// resolve amounts by ARRAY INDEX, so row order was load-bearing on a money
+// surface. Keys make order presentation-only.
+//
+// `primary` stays on totalEarned: resolveWalletHeroMoney picks the primary
+// metric for the hero card's headline balance, so moving that flag would change
+// the number at the top of My Wallet.
 export const webWalletCashbackSummary = {
-  title: "Cashback overview",
+  title: "Your wallet",
   subtitle:
-    "A clear breakdown of confirmed cashback, balances available to withdraw, and payouts already sent.",
+    "Where your cashback stands right now — what is still clearing, what was not approved, and what has already been paid out.",
   metrics: [
     {
-      label: "Total Accumulated",
+      label: "Total earned cashback",
       hint: "Lifetime cashback confirmed from your GoGoCash purchases.",
       amount: "3,504.60",
       currency: "THB",
+      metricId: "totalEarned",
       primary: true,
+    },
+    {
+      label: "Pending",
+      hint: "Confirmed by the store, still clearing with the partner network.",
+      amount: "0.00",
+      currency: "THB",
+      metricId: "pending",
+      primary: false,
+    },
+    {
+      label: "Rejected",
+      hint: "Orders the partner network did not approve for cashback.",
+      amount: "0.00",
+      currency: "THB",
+      metricId: "rejected",
+      primary: false,
     },
     {
       label: "Withdrawable — GoGoCash",
       hint: "Approved GoGoCash balance you can withdraw now.",
       amount: "633.60",
       currency: "THB",
+      metricId: "gogocashWithdrawable",
       primary: false,
     },
     {
-      label: "Withdrawable — MyCashback",
+      label: "MyCashback",
       hint: "Linked MyCashback balance you can withdraw with the toggle.",
       amount: "0.00",
       currency: "THB",
+      metricId: "myCashback",
       primary: false,
     },
     {
-      label: "Already Withdrawn",
+      label: "Total withdrawn",
       hint: "Already sent to your bank or crypto wallet.",
       amount: "0.00",
       currency: "THB",
+      metricId: "totalWithdrawn",
       primary: false,
     },
   ],

@@ -11,6 +11,7 @@ const fixtureMetrics = [
     currency: "THB",
     hint: "tracking",
     label: "Total Accumulated",
+    metricId: "totalEarned" as const,
     primary: true,
   },
   {
@@ -18,6 +19,7 @@ const fixtureMetrics = [
     currency: "THB",
     hint: "gogocash",
     label: "Withdrawable — GoGoCash",
+    metricId: "gogocashWithdrawable" as const,
     primary: false,
   },
   {
@@ -25,6 +27,7 @@ const fixtureMetrics = [
     currency: "THB",
     hint: "mcb",
     label: "Withdrawable — MyCashback",
+    metricId: "myCashback" as const,
     primary: false,
   },
   {
@@ -32,6 +35,7 @@ const fixtureMetrics = [
     currency: "THB",
     hint: "sent",
     label: "Already Withdrawn",
+    metricId: "totalWithdrawn" as const,
     primary: false,
   },
 ] as const;
@@ -145,6 +149,9 @@ describe("resolveWalletListCheckMetricExtras", () => {
     expect(extras).toEqual({
       approvedAmountTHB: 0,
       pendingAmountTHB: 0,
+      // #1347 — rejected is published on the same terms as approved/pending:
+      // always present once list-check resolves, including 0.
+      rejectedAmountTHB: 0,
       withdrawnAmountTHB: 0,
     });
   });
@@ -166,6 +173,7 @@ describe("mapCheckWithdrawToWalletMetrics", () => {
     expect(metrics[0]).toMatchObject({
       currency: "THB",
       label: "Total Accumulated",
+    metricId: "totalEarned" as const,
       primary: true,
     });
   });

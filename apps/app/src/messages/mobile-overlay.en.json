@@ -566,5 +566,12 @@
   "mobileLegalAccepting": "Recording acceptance…",
   "mobileLegalAcceptNow": "Accept now",
   "mobileLegalDeclining": "Recording choice…",
-  "mobileLegalNotNow": "Not now"
+  "mobileLegalNotNow": "Not now",
+  "mobileWalletSummaryTitle": "Your wallet",
+  "mobileWalletSummarySubtitle": "Where your cashback stands right now — what is still clearing, what was not approved, and what has already been paid out.",
+  "mobileWalletMetricTotalEarned": "Total earned cashback",
+  "mobileWalletMetricMyCashback": "MyCashback",
+  "mobileWalletMetricTotalWithdrawn": "Total withdrawn",
+  "mobileWalletMetricPendingHint": "Confirmed by the store, still clearing with the partner network.",
+  "mobileWalletMetricRejectedHint": "Orders the partner network did not approve for cashback."
 }

@@ -3,6 +3,24 @@ import { isListCheckResponse } from "@mobile/api/walletTransactions";
 
 // Matches the wallet summary fixture's metric rows (label/hint/currency are
 // design copy; only amounts go live).
+/**
+ * #1347 — stable identity for a wallet summary row.
+ *
+ * The metrics used to be wired by ARRAY INDEX (`index === 0` -> total
+ * accumulated, `index === 1` -> withdrawable, ...) with a label regex only as a
+ * fallback. That made the row order load-bearing on a money surface: inserting
+ * Pending above Total Accumulated would have kept index 0 pointing at the
+ * lifetime figure while the row now read "Pending" — real money under the wrong
+ * label. Rows are keyed now, so order is presentation only.
+ */
+export type WalletMetricId =
+  | "gogocashWithdrawable"
+  | "myCashback"
+  | "pending"
+  | "rejected"
+  | "totalEarned"
+  | "totalWithdrawn";
+
 export type WalletMetricView = {
   amount: string;
   /**
@@ -15,6 +33,7 @@ export type WalletMetricView = {
   currency: string;
   hint: string;
   label: string;
+  metricId?: WalletMetricId;
   primary: boolean;
 };
 
@@ -31,6 +50,12 @@ export type WalletMetricExtras = {
   approvedAmountTHB?: number;
   /** Pending earning cashback converted to THB (from list-check). */
   pendingAmountTHB?: number;
+  /**
+   * #1347 — rejected/failed/cancelled conversion cashback in THB. Derived from
+   * the SAME `totalsByStatusAndCurrency` rows as approved and pending, so it is
+   * measured money rather than an inferred remainder.
+   */
+  rejectedAmountTHB?: number;
   /** Approved/paid withdrawals converted to THB (from list-check). */
   withdrawnAmountTHB?: number;
   /** #1158 — linked MyCashback withdrawable THB (POST /withdraw/check-my-cashback). */
@@ -70,11 +95,20 @@ function isApprovedConversionStatus(status: string): boolean {
   return s === "approved" || s === "paid";
 }
 
+/**
+ * #1347 — the statuses `isPendingConversionStatus` deliberately excludes. Same
+ * vocabulary, single source, so the two can never disagree about a status.
+ */
+function isRejectedConversionStatus(status: string): boolean {
+  const s = status.trim().toLowerCase();
+  return s === "rejected" || s === "failed" || s === "cancelled";
+}
+
 /** Same vocabulary as wallet tx rows — pending = not success and not failed. */
 function isPendingConversionStatus(status: string): boolean {
   const s = status.trim().toLowerCase();
   if (isApprovedConversionStatus(s)) return false;
-  if (s === "rejected" || s === "failed" || s === "cancelled") return false;
+  if (isRejectedConversionStatus(s)) return false;
   return true;
 }
 
@@ -93,11 +127,16 @@ export function resolveWalletListCheckMetricExtras(
 
   let pendingAmountTHB = 0;
   let approvedAmountTHB = 0;
+  let rejectedAmountTHB = 0;
   for (const row of rows) {
     if (row == null || typeof row !== "object" || Array.isArray(row)) continue;
     const status = typeof row.status === "string" ? row.status : "";
     if (isApprovedConversionStatus(status)) {
       approvedAmountTHB += num(row.totalTHB);
+      continue;
+    }
+    if (isRejectedConversionStatus(status)) {
+      rejectedAmountTHB += num(row.totalTHB);
       continue;
     }
     if (!isPendingConversionStatus(status)) continue;
@@ -118,6 +157,7 @@ export function resolveWalletListCheckMetricExtras(
   return {
     approvedAmountTHB,
     pendingAmountTHB,
+    rejectedAmountTHB,
     withdrawnAmountTHB,
   };
 }
@@ -153,23 +193,20 @@ export function mapCheckWithdrawToWalletMetrics(
       ? extras.myCashbackWithdrawableTHB
       : 0;
 
-  return fixtureMetrics.map((metric, index) => {
-    let amountTHB = 0;
-    if (index === 0 || /total\s*(cashback|accumulated)/i.test(metric.label)) {
-      amountTHB = totalAccumulated;
-    } else if (
-      index === 1 ||
-      /withdrawable.*gogocash|pending\s*cashback/i.test(metric.label)
-    ) {
-      amountTHB = gogocashWithdrawable;
-    } else if (index === 2 || /withdrawable.*mycashback/i.test(metric.label)) {
-      amountTHB = myCashbackWithdrawable;
-    } else if (
-      index === 3 ||
-      /withdrawn|already\s*withdrawn/i.test(metric.label)
-    ) {
-      amountTHB = withdrawn;
-    }
+  // #1347 — keyed, not positional. `metricId` is required for live wiring; a
+  // row without one resolves to 0 rather than silently inheriting whatever the
+  // old index branch would have handed it.
+  const byId: Record<WalletMetricId, number> = {
+    gogocashWithdrawable,
+    myCashback: myCashbackWithdrawable,
+    pending: extras.pendingAmountTHB ?? 0,
+    rejected: extras.rejectedAmountTHB ?? 0,
+    totalEarned: totalAccumulated,
+    totalWithdrawn: withdrawn,
+  };
+
+  return fixtureMetrics.map((metric) => {
+    const amountTHB = metric.metricId ? byId[metric.metricId] : 0;
 
     return {
       amount: formatThb(amountTHB),
@@ -177,6 +214,7 @@ export function mapCheckWithdrawToWalletMetrics(
       currency: metric.currency,
       hint: metric.hint,
       label: metric.label,
+      metricId: metric.metricId,
       primary: metric.primary,
     };
   });

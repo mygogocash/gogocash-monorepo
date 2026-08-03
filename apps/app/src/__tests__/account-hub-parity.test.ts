@@ -60,7 +60,14 @@ describe("Account hub route parity", () => {
     expect(designFile).toContain("Total Cashback Available: 3,180.24");
     expect(designFile).toContain("Last Updated: 28 Mar 2026 07:00");
     expect(designFile).toContain("webWalletCashbackSummary");
-    expect(designFile).toContain("A clear breakdown of confirmed cashback");
+    // #1347 — the summary was re-sectioned around the six finance sections, so
+    // the old "Cashback overview" title/subtitle are gone. Assert the new
+    // contract instead: the section IDs are what wire money to labels now.
+    expect(designFile).toContain('metricId: "totalEarned"');
+    expect(designFile).toContain('metricId: "pending"');
+    expect(designFile).toContain('metricId: "rejected"');
+    expect(designFile).toContain('metricId: "myCashback"');
+    expect(designFile).toContain('metricId: "totalWithdrawn"');
     expect(designFile).toContain("Lifetime cashback confirmed");
     expect(designFile).toContain("3,504.60");
     expect(designFile).toContain("633.60");

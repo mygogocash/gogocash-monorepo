@@ -566,5 +566,12 @@
   "mobileLegalAccepting": "กำลังบันทึกการยอมรับ…",
   "mobileLegalAcceptNow": "ยอมรับตอนนี้",
   "mobileLegalDeclining": "กำลังบันทึกตัวเลือก…",
-  "mobileLegalNotNow": "ไว้ภายหลัง"
+  "mobileLegalNotNow": "ไว้ภายหลัง",
+  "mobileWalletSummaryTitle": "กระเป๋าเงินของคุณ",
+  "mobileWalletSummarySubtitle": "สถานะเงินคืนของคุณตอนนี้ — รายการที่กำลังรอตรวจสอบ รายการที่ไม่ได้รับอนุมัติ และยอดที่จ่ายออกไปแล้ว",
+  "mobileWalletMetricTotalEarned": "เงินคืนสะสมทั้งหมด",
+  "mobileWalletMetricMyCashback": "ยอด MyCashback",
+  "mobileWalletMetricTotalWithdrawn": "ถอนออกไปแล้วทั้งหมด",
+  "mobileWalletMetricPendingHint": "ร้านค้ายืนยันแล้ว อยู่ระหว่างตรวจสอบกับเครือข่ายพันธมิตร",
+  "mobileWalletMetricRejectedHint": "คำสั่งซื้อที่เครือข่ายพันธมิตรไม่อนุมัติให้รับเงินคืน"
 }
