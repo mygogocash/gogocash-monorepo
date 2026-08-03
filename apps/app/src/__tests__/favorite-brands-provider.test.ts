@@ -31,9 +31,38 @@ describe("FavoriteBrandsProvider auth gating", () => {
   });
 });
 
-describe("fetchFavoriteOfferIds auth gating", () => {
-  it("fetchFavoriteOfferIds > given no usable session > then returns an empty list without calling the API", async () => {
+describe("fetchFavoriteOffers auth gating", () => {
+  /*
+   * #1414 widened the fetch to return brand rows alongside the ids, so the
+   * no-session bail now returns `empty` ({ ids: [], brands: [] }) rather than
+   * the bare `[]` this used to grep for. The literal was never the contract —
+   * the contract is that the session check happens BEFORE the request and
+   * short-circuits it, which is what is asserted now.
+   */
+  it("fetchFavoriteOffers > given no usable session > then returns an empty list without calling the API", () => {
     expect(favoriteResourceSource).toContain("hasUsableMobileSessionToken");
-    expect(favoriteResourceSource).toContain("return [];");
+
+    const guardIndex = favoriteResourceSource.indexOf(
+      "if (!hasUsableMobileSessionToken(",
+    );
+    // Anchor on the GET specifically — a bare "/offer/favorite/" also matches
+    // the doc comment and the toggle POST, both of which precede the guard.
+    const requestIndex = favoriteResourceSource.indexOf(
+      "`/offer/favorite/${page}/${limit}`",
+    );
+    expect(guardIndex).toBeGreaterThan(-1);
+    // The guard must precede the request, or the bail is decorative.
+    expect(guardIndex).toBeLessThan(requestIndex);
+
+    const guardBody = favoriteResourceSource.slice(guardIndex, requestIndex);
+    expect(guardBody).toContain("return empty;");
+  });
+
+  it("fetchFavoriteOffers > given a settled fetch > then ids and brands come from ONE request (#1414)", () => {
+    // The heart state and the favorites list disagreeing is the whole bug; a
+    // second endpoint for the list would let them drift again.
+    expect(favoriteResourceSource.match(/\/offer\/favorite\/\$\{page\}/g) ?? [])
+      .toHaveLength(1);
+    expect(favoriteResourceSource).toContain("mapFavoriteOffersToBrands(response)");
   });
 });

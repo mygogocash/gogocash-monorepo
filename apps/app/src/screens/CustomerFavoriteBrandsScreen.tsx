@@ -60,7 +60,7 @@ export function CustomerFavoriteBrandsScreen() {
   const tc = useCopy();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  const { favoriteIds } = useFavoriteBrands();
+  const { favoriteBrands, favoriteIds } = useFavoriteBrands();
 
   // Fixtures mode (default) renders the parity rows synchronously; backend mode
   // pulls the live public catalog (GET /offer) and maps it into the same row shape —
@@ -94,7 +94,11 @@ export function CustomerFavoriteBrandsScreen() {
           ) : (
             <>
               <RecentlyVisitedBrandsGrid brands={brands} />
-              <FavoriteBrandsListPreview brands={brands} favoriteIds={favoriteIds} />
+              <FavoriteBrandsListPreview
+                brands={brands}
+                favoriteBrands={favoriteBrands}
+                favoriteIds={favoriteIds}
+              />
             </>
           )}
         </View>
@@ -143,9 +147,11 @@ function RecentlyVisitedBrandsGrid({ brands }: { brands: readonly FavoriteBrand[
 
 function FavoriteBrandsListPreview({
   brands,
+  favoriteBrands,
   favoriteIds,
 }: {
   brands: readonly FavoriteBrand[];
+  favoriteBrands: readonly FavoriteBrand[] | null;
   favoriteIds: readonly string[];
 }) {
   const styles = useThemedStyles(createFavoriteBrandsScreenStyles);
@@ -153,7 +159,20 @@ function FavoriteBrandsListPreview({
   const tc = useCopy();
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  const savedBrands = brands.filter((brand) => favoriteIds.includes(brand.id));
+  /*
+   * #1414 — prefer the server's own favorites list.
+   *
+   * This used to be only the `brands.filter(...)` below, where `brands` is the
+   * `catalog` resource — `GET /offer?limit=4&page=1`. A saved brand rendered
+   * only if it happened to sit in those four rows, so an admin-curated Top
+   * Brand like Shopee never appeared and the member saw "No saved brands yet"
+   * over a brand they had just hearted.
+   *
+   * The intersection survives as the FIXTURES path only: with no backend there
+   * is nothing to ask, and the parity fixtures share ids with the demo rows.
+   */
+  const savedBrands =
+    favoriteBrands ?? brands.filter((brand) => favoriteIds.includes(brand.id));
 
   return (
     <View style={styles.section}>

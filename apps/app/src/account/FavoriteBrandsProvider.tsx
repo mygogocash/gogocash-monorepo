@@ -9,7 +9,11 @@ import {
   type PropsWithChildren,
 } from "react";
 
-import { fetchFavoriteOfferIds, toggleFavoriteOffer } from "@mobile/account/favoriteResource";
+import {
+  fetchFavoriteOffers,
+  toggleFavoriteOffer,
+} from "@mobile/account/favoriteResource";
+import type { CatalogBrand } from "@mobile/api/catalogMapper";
 import {
   trackFavoriteAdded,
   trackFavoriteRemoved,
@@ -29,6 +33,12 @@ export const INITIAL_FAVORITE_OFFER_IDS = [
 
 type FavoriteBrandsContextValue = {
   readonly favoriteIds: readonly string[];
+  /**
+   * #1414 — the member's favorites as brand rows, straight from
+   * `GET /offer/favorite/...`. `null` in fixtures mode, where there is no
+   * backend to ask and the screen keeps its parity-fixture behaviour.
+   */
+  readonly favoriteBrands: readonly CatalogBrand[] | null;
   isFavorite: (id: string) => boolean;
   toggleFavorite: (id: string, options?: { sourceSection?: string }) => void;
 };
@@ -71,6 +81,12 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
   const [favoriteIds, setFavoriteIds] = useState<readonly string[]>(() =>
     env.accountDataSource === "backend" ? [] : [...INITIAL_FAVORITE_OFFER_IDS],
   );
+  // #1414 — the favorites list itself, as returned by the server. Stays null
+  // until a backend fetch settles, which is what tells the screen to keep its
+  // fixtures behaviour rather than render an empty list it cannot populate.
+  const [favoriteBrands, setFavoriteBrands] = useState<
+    readonly CatalogBrand[] | null
+  >(null);
   // Mirror committed favorites so toggleFavorite reads the latest set without depending
   // on `favoriteIds` (which would re-create the callback on every favorites change).
   const favoriteIdsRef = useRef(favoriteIds);
@@ -106,12 +122,16 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
     initialFetchInFlightRef.current = true;
     pendingTogglesRef.current.clear();
 
-    const settle = (serverIds: readonly string[]) => {
+    const settle = (
+      serverIds: readonly string[],
+      serverBrands: readonly CatalogBrand[] | null = null,
+    ) => {
       // Ignore a fetch superseded by a later effect run (deps changed / logged out).
       if (cancelled || fetchEpoch !== favoritesFetchEpochRef.current) {
         return;
       }
       setFavoriteIds(mergePendingFavoriteToggles(serverIds, pendingTogglesRef.current));
+      setFavoriteBrands(serverBrands);
       pendingTogglesRef.current.clear();
       initialFetchInFlightRef.current = false;
     };
@@ -124,12 +144,12 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
       };
     }
 
-    void fetchFavoriteOfferIds({
+    void fetchFavoriteOffers({
       apiUrl: env.apiUrl,
       requestIdentity,
     })
-      .then((ids) => settle(ids))
-      .catch(() => settle([]));
+      .then(({ ids, brands }) => settle(ids, brands))
+      .catch(() => settle([], []));
 
     return () => {
       cancelled = true;
@@ -203,8 +223,8 @@ export function FavoriteBrandsProvider({ children }: PropsWithChildren) {
   );
 
   const value = useMemo(
-    () => ({ favoriteIds, isFavorite, toggleFavorite }),
-    [favoriteIds, isFavorite, toggleFavorite],
+    () => ({ favoriteBrands, favoriteIds, isFavorite, toggleFavorite }),
+    [favoriteBrands, favoriteIds, isFavorite, toggleFavorite],
   );
 
   return (

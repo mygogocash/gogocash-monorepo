@@ -1,13 +1,13 @@
 import { act, createElement } from "react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
-const fetchFavoriteOfferIds = vi.fn();
+const fetchFavoriteOffers = vi.fn();
 const toggleFavoriteOffer = vi.fn();
 
 let isAuthed = true;
 
 vi.mock("@mobile/account/favoriteResource", () => ({
-  fetchFavoriteOfferIds: (...args: unknown[]) => fetchFavoriteOfferIds(...args),
+  fetchFavoriteOffers: (...args: unknown[]) => fetchFavoriteOffers(...args),
   toggleFavoriteOffer: (...args: unknown[]) => toggleFavoriteOffer(...args),
 }));
 
@@ -68,7 +68,7 @@ async function renderFavoriteBrandsProvider() {
 describe("FavoriteBrandsProvider stale fetch guard", () => {
   beforeEach(() => {
     isAuthed = true;
-    fetchFavoriteOfferIds.mockReset();
+    fetchFavoriteOffers.mockReset();
     toggleFavoriteOffer.mockReset();
     toggleFavoriteOffer.mockResolvedValue(undefined);
     vi.resetModules();
@@ -79,10 +79,13 @@ describe("FavoriteBrandsProvider stale fetch guard", () => {
     // resolving server favorites were dropped and the user's existing favorites vanished.
     // The optimistic toggle must be MERGED onto the fetched set, not replace it.
     let resolveFetch: ((ids: string[]) => void) | null = null;
-    fetchFavoriteOfferIds.mockImplementation(
+    fetchFavoriteOffers.mockImplementation(
       () =>
-        new Promise<string[]>((resolve) => {
-          resolveFetch = resolve;
+        // #1414 — the fetch now returns the favorites list alongside the ids.
+        // The resolver still takes ids so these tests keep asserting exactly
+        // what they did before: how a slow fetch merges with optimistic state.
+        new Promise<{ ids: string[]; brands: never[] }>((resolve) => {
+          resolveFetch = (ids: string[]) => resolve({ ids, brands: [] });
         }),
     );
 
@@ -107,10 +110,13 @@ describe("FavoriteBrandsProvider stale fetch guard", () => {
 
   it("FavoriteBrandsProvider > given a slow favorites fetch > when session logs out > then ignores the stale snapshot", async () => {
     let resolveFetch: ((ids: string[]) => void) | null = null;
-    fetchFavoriteOfferIds.mockImplementation(
+    fetchFavoriteOffers.mockImplementation(
       () =>
-        new Promise<string[]>((resolve) => {
-          resolveFetch = resolve;
+        // #1414 — the fetch now returns the favorites list alongside the ids.
+        // The resolver still takes ids so these tests keep asserting exactly
+        // what they did before: how a slow fetch merges with optimistic state.
+        new Promise<{ ids: string[]; brands: never[] }>((resolve) => {
+          resolveFetch = (ids: string[]) => resolve({ ids, brands: [] });
         }),
     );
 
