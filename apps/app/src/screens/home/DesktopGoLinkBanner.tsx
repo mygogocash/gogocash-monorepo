@@ -7,6 +7,7 @@ import {
   Link2 as LinkIcon,
   ShoppingBag as ShoppingBagIcon,
 } from "@mobile/theme/icons";
+import { readFromClipboard } from "@mobile/lib/clipboard";
 import { webGoLinkFeature } from "@mobile/design/webDesignParity";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -35,14 +36,20 @@ export function DesktopGoLinkBanner({
   const tc = useCopy();
 
   // Coming-soon: the box stays visible but every interaction is a no-op.
-  const handlePasteAndGo = () => {
+  const handlePasteAndGo = async () => {
     if (comingSoon) {
       return;
     }
 
-    const nextGoLinkInput = goLinkInput.trim();
+    // #1413 — same contract as the GoGoLink sheet: the link comes from the
+    // clipboard, so this field can be display-only too. Leaving one of the two
+    // inputs editable would give the member a keyboard on the home banner and
+    // not in the sheet, for the same task.
+    const clipboardText = await readFromClipboard();
+    const nextGoLinkInput = (clipboardText ?? goLinkInput).trim();
 
     setGoLinkError("");
+    setGoLinkInput(nextGoLinkInput);
 
     if (!nextGoLinkInput) {
       setGoLinkError(webGoLinkFeature.emptyError);
@@ -195,15 +202,9 @@ export function DesktopGoLinkBanner({
                 accessibilityLabel={tc(webGoLinkFeature.inputLabel)}
                 autoCapitalize="none"
                 autoCorrect={false}
-                editable={!comingSoon}
+                // #1413 — display-only; the link arrives via Paste and Go.
+                editable={false}
                 inputMode="url"
-                onChangeText={(nextValue) => {
-                  setGoLinkInput(nextValue);
-                  if (goLinkError) {
-                    setGoLinkError("");
-                  }
-                }}
-                onSubmitEditing={handlePasteAndGo}
                 placeholder={tc(webGoLinkFeature.inputPlaceholder)}
                 placeholderTextColor={pickThemed(colors, "rgba(92, 114, 107, 0.55)", colors.muted)}
                 returnKeyType="go"

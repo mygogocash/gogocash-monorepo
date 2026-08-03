@@ -1,5 +1,5 @@
 import { createElement, useMemo } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
@@ -154,26 +154,46 @@ describe("GoLink enabled (home paste box)", () => {
   });
   afterEach(() => vi.unstubAllEnvs());
 
-  it("home header > given enabled > then 'Coming soon' is absent and the input is editable", () => {
+  /*
+   * #1413 — this asserted `input.readOnly === false`. That expectation was the
+   * defect: an editable field raises a keyboard that covers the GoGoLink sheet
+   * with no Done key, no tap-outside dismiss and no swipe-down. Nobody types a
+   * product URL by hand — it always comes from the clipboard — so the field is
+   * display-only now and the keyboard trap is gone rather than escapable.
+   */
+  it("home header > given enabled > then 'Coming soon' is absent and the input is display-only", () => {
     render(
       createElement(HomeHeaderHarness, { onGuideline: vi.fn(), onResult: vi.fn() }),
     );
     expect(screen.queryByText("Coming soon")).toBeNull();
     const input = screen.getByLabelText(webGoLinkFeature.inputLabel) as HTMLInputElement;
-    expect(input.readOnly).toBe(false);
+    expect(input.readOnly).toBe(true);
+    // Still a field the member can read the pasted link back from.
+    expect(input.placeholder).toBe(webGoLinkFeature.inputPlaceholder);
   });
 
-  it("home header > given enabled > then Paste and Go calls onResult with the pasted URL", () => {
+  /*
+   * #1413 — the source of truth moved from typed state to the clipboard, so
+   * this drives the clipboard rather than `fireEvent.change`. Typing was never
+   * how members used this; it was only how the test reached the handler.
+   */
+  it("home header > given enabled > then Paste and Go reads the clipboard and calls onResult with it", async () => {
     const onResult = vi.fn();
-    render(
-      createElement(HomeHeaderHarness, { onGuideline: vi.fn(), onResult }),
-    );
-    const input = screen.getByLabelText(webGoLinkFeature.inputLabel);
-    fireEvent.change(input, { target: { value: "https://shopee.co.th/product/1" } });
+    const readText = vi.fn().mockResolvedValue("https://shopee.co.th/product/1");
+    Object.defineProperty(globalThis.navigator, "clipboard", {
+      configurable: true,
+      value: { readText },
+    });
+
+    render(createElement(HomeHeaderHarness, { onGuideline: vi.fn(), onResult }));
 
     const action = findButton(screen.getByText(webGoLinkFeature.ctaLabel));
     expect(action?.getAttribute("aria-disabled")).not.toBe("true");
     fireEvent.click(action as HTMLElement);
-    expect(onResult).toHaveBeenCalledWith("https://shopee.co.th/product/1");
+
+    await waitFor(() => {
+      expect(onResult).toHaveBeenCalledWith("https://shopee.co.th/product/1");
+    });
+    expect(readText).toHaveBeenCalledTimes(1);
   });
 });

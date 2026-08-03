@@ -39,6 +39,7 @@ import {
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { haptics } from "@mobile/lib/haptics";
+import { readFromClipboard } from "@mobile/lib/clipboard";
 import { getGoLinkSourceHost, isValidGoLinkUrl } from "@mobile/features/golink";
 import { type GoLinkOfferLike } from "@mobile/features/golinkResolve";
 import {
@@ -192,9 +193,11 @@ export function CustomerGoLinkScreen({
   const isHomeSheet = presentation === "homeSheet";
   const [goLinkInput, setGoLinkInput] = useState("");
   const [goLinkError, setGoLinkError] = useState("");
-  // Swap the resting border for a brand-green focus ring (and suppress the orange OS-accent UA
-  // outline on web). One flag suffices: there is a single editable input on this screen.
-  const [isInputFocused, setInputFocused] = useState(false);
+  // #1413 — the link field is display-only now, so it never takes focus and
+  // the brand-green focus ring has nothing left to react to. Kept as a constant
+  // rather than deleted so `styles.inputShellFocused` and its parity test keep
+  // a single referenced owner if the field ever becomes editable again.
+  const isInputFocused = false;
   const [goLinkResultOpen, setGoLinkResultOpen] = useState(false);
   const [goLinkResultHref, setGoLinkResultHref] = useState("");
   const [guidelineOpen, setGuidelineOpen] = useState(false);
@@ -292,8 +295,20 @@ export function CustomerGoLinkScreen({
     exitTranslateY: 40,
     onDismiss: dismissGoLink,
 });
-  const handlePasteAndGo = () => {
-    const nextGoLinkInput = goLinkInput.trim();
+  /*
+   * #1413 — the link comes from the CLIPBOARD, not from typing.
+   *
+   * This used to read `goLinkInput`, which only `onChangeText` populated, so
+   * the member had to paste into the field themselves — which meant the field
+   * had to stay editable, which raised a keyboard that covers this sheet and
+   * cannot be dismissed. Reading the clipboard here is what lets the field
+   * become display-only, removing the trap rather than adding an escape from
+   * it. Falls back to whatever is already in the box so a link put there by a
+   * previous read (or by the OS paste menu on web) still works.
+   */
+  const handlePasteAndGo = async () => {
+    const clipboardText = await readFromClipboard();
+    const nextGoLinkInput = (clipboardText ?? goLinkInput).trim();
 
     setGoLinkResultOpen(false);
     setGoLinkError("");
@@ -302,6 +317,8 @@ export function CustomerGoLinkScreen({
       setGoLinkError(webGoLinkFeature.emptyError);
       return;
     }
+
+    setGoLinkInput(nextGoLinkInput);
 
     if (!isValidGoLinkUrl(nextGoLinkInput)) {
       setGoLinkError(webGoLinkFeature.invalidUrlError);
@@ -417,16 +434,15 @@ export function CustomerGoLinkScreen({
                         accessibilityLabel={tc(webGoLinkFeature.inputLabel)}
                         autoCapitalize="none"
                         autoCorrect={false}
+                        /*
+                          #1413 — display-only. Nobody types a product URL by
+                          hand; it always arrives via Paste and Go. Editable, it
+                          raised a keyboard that covered this sheet with no Done
+                          key, no tap-outside dismiss and no swipe-down — the
+                          member's only way out was leaving the tab.
+                        */
+                        editable={false}
                         inputMode="url"
-                        onBlur={() => setInputFocused(false)}
-                        onChangeText={(nextValue) => {
-                          setGoLinkInput(nextValue);
-                          if (goLinkError) {
-                            setGoLinkError("");
-                          }
-                        }}
-                        onFocus={() => setInputFocused(true)}
-                        onSubmitEditing={handlePasteAndGo}
                         placeholder={tc(webGoLinkFeature.inputPlaceholder)}
                         placeholderTextColor={colors.muted}
                         returnKeyType="go"
@@ -637,6 +653,13 @@ export function GoLinkResultDialog({
     showProductPreview && productPreview.price?.trim() ? productPreview.price.trim() : null;
   const showShopActions = !live || matchedOffer !== null;
   const [termsPanelOpen, setTermsPanelOpen] = useState(false);
+  /*
+   * #1411 — the success strip's cross was `onPress={() => undefined}`: a
+   * control that looked like a close button and did nothing, so tapping it read
+   * as the app being unresponsive. Local to this dialog on purpose — the parent
+   * mounts it conditionally, so the flag resets on every open for free.
+   */
+  const [successBarDismissed, setSuccessBarDismissed] = useState(false);
   const { contentTranslateY, isClosing, overlayOpacity, runExitAnimation } =
     useDismissableOverlayMotion({ onDismiss: onClose });
 
@@ -846,6 +869,7 @@ export function GoLinkResultDialog({
 
             {showShopActions ? (
               <>
+                {successBarDismissed ? null : (
                 <View style={styles.successBar}>
                   <CheckCircleIcon
                     color={colors.primary}
@@ -857,13 +881,14 @@ export function GoLinkResultDialog({
                     accessibilityLabel={tc("Dismiss success message")}
                     accessibilityRole="button"
                     hitSlop={10}
-                    onPress={() => undefined}
+                    onPress={() => setSuccessBarDismissed(true)}
                     pressScale={motion.scale.subtlePress}
                     style={styles.successDismissButton}
                   >
                     <CloseIcon color="rgba(255, 255, 255, 0.85)" size={16} />
                   </MotionPressable>
                 </View>
+                )}
 
                 <MotionPressable
                   accessibilityRole="button"
