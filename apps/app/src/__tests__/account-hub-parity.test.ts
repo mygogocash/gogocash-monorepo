@@ -89,7 +89,10 @@ describe("Account hub route parity", () => {
     expect(walletFile).toContain("Date Range");
     expect(walletFile).toContain("Status");
     expect(designFile).toContain("It's been a while since your last wallet visit.");
-    expect(walletFile).not.toContain("AccountWalletHeroCard");
+    expect(walletFile).toContain("AccountWalletHeroCard");
+    expect(walletFile).toMatch(
+      /<AccountWalletHeroCard[\s\S]*?<WalletSupportBanner/,
+    );
     expect(walletFile).not.toContain("CashbackSummaryBreakdown");
     expect(walletFile).not.toContain('["All", "Earning", "Withdraw"]');
     expect(walletFile).not.toContain("Available cashback appears here after partner validation.");

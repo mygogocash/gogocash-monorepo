@@ -101,9 +101,9 @@ function createStyles() {
     iconButton: {
       alignItems: "center",
       borderRadius: 6,
-      height: 24,
+      height: 44,
       justifyContent: "center",
-      width: 24,
+      width: 44,
     },
   });
 }

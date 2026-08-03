@@ -43,6 +43,18 @@ describe("AccountWalletHeroCard masked user id (render)", () => {
     expect(screen.queryByText("demo-user-id")).toBeNull();
   });
 
+  it("gives both compact identity controls a 44px mobile touch target", () => {
+    renderHero();
+
+    const revealStyle = getComputedStyle(screen.getByLabelText("Show User ID"));
+    const copyStyle = getComputedStyle(screen.getByLabelText("Copy User ID"));
+
+    expect(revealStyle.height).toBe("44px");
+    expect(revealStyle.width).toBe("44px");
+    expect(copyStyle.height).toBe("44px");
+    expect(copyStyle.width).toBe("44px");
+  });
+
   it("reveals the full user id when the eye control is pressed", () => {
     renderHero();
     fireEvent.click(screen.getByLabelText("Show User ID"));

@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 
 // CustomerWalletScreen pulls in AccountPageShell -> CustomerDesktopHeader ->
@@ -71,6 +71,40 @@ describe("CustomerWalletScreen (render)", () => {
     // The transactions area now mounts with mock rows on the default "All" tab — a row brand
     // proves it mounted (the empty-state copy still lives in source for the filtered-to-zero case).
     expect(screen.getByText("Glow Theory")).toBeTruthy();
+  });
+
+  it("renders the Wallet reference card with username, masked user ID, and copy action", () => {
+    renderScreen();
+
+    expect(screen.getByText("Mock User")).toBeTruthy();
+    expect(screen.getByText("***0001")).toBeTruthy();
+    expect(screen.getByLabelText("Copy User ID")).toBeTruthy();
+    expect(screen.queryByText("mock-user-0001")).toBeNull();
+  });
+
+  it("copies the real user ID while leaving the masked value visible", async () => {
+    const originalClipboard = globalThis.navigator.clipboard;
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(globalThis.navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    try {
+      renderScreen();
+      fireEvent.click(screen.getByLabelText("Copy User ID"));
+
+      await waitFor(() => {
+        expect(writeText).toHaveBeenCalledWith("mock-user-0001");
+      });
+      expect(screen.getByText("***0001")).toBeTruthy();
+      expect(screen.queryByText("mock-user-0001")).toBeNull();
+    } finally {
+      Object.defineProperty(globalThis.navigator, "clipboard", {
+        configurable: true,
+        value: originalClipboard,
+      });
+    }
   });
 
   it("help icon toggles an explanation panel for the four cashback metrics", () => {

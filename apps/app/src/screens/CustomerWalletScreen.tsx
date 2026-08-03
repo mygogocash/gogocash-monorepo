@@ -39,6 +39,10 @@ import {
   walletMetricRowIsCramped,
 } from "@mobile/account/walletMetricRow";
 import { isWalletSummaryShellBlocking } from "@mobile/account/walletSummaryGate";
+import {
+  resolveWalletHeroMoney,
+  resolveWalletIdentity,
+} from "@mobile/account/walletIdentity";
 import { getMobileEnv } from "@mobile/config/env";
 import {
   mapCheckWithdrawToWalletMetrics,
@@ -53,14 +57,20 @@ import {
   type WalletTxStatus,
 } from "@mobile/api/walletTransactions";
 import { isCheckWithdrawResponse, isWalletResourceBlocking } from "@mobile/api/walletTypes";
-import { AccountPageShell } from "@mobile/components/AccountPageShell";
+import {
+  AccountPageShell,
+  AccountWalletHeroCard,
+} from "@mobile/components/AccountPageShell";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { copyToClipboard } from "@mobile/lib/clipboard";
 import { haptics } from "@mobile/lib/haptics";
+import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
+import { useSyncProfileSessionFields } from "@mobile/hooks/useSyncProfileSessionFields";
 import {
   mobileShellLayout,
+  webProfileWalletSummary,
   webWalletAccessibleSummary,
   webWalletCashbackSummary,
   webWalletEmptyState,
@@ -81,6 +91,16 @@ export function CustomerWalletScreen() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const accountDataSource = getMobileEnv().accountDataSource;
+  const session = useMobileSessionSnapshot();
+  const profileResource = useCustomerAccountResource({
+    enabled: !isDesktop,
+    fixtureData: webProfileWalletSummary,
+    resourceId: "profile",
+  });
+  useSyncProfileSessionFields(
+    profileResource.data,
+    profileResource.requestIdentity,
+  );
   const walletResource = useCustomerAccountResource({
     fixtureData: webWalletCashbackSummary,
     resourceId: "wallet",
@@ -118,6 +138,14 @@ export function CustomerWalletScreen() {
           metricExtras,
         )
       : null;
+  const walletIdentity = resolveWalletIdentity({
+    profile: profileResource.data,
+    session,
+  });
+  const walletHeroMoney = resolveWalletHeroMoney(
+    accountDataSource,
+    liveMetrics,
+  );
 
   // #1196 — hold the summary until list-check is ready so Total Accumulated
   // never paints withdrawable net, then flips when aggregates arrive.
@@ -168,6 +196,18 @@ export function CustomerWalletScreen() {
     <AccountPageShell activeRouteId="wallet" showProfileRail showTitle={false} title={tc("My Wallet")}>
       {/* Mobile-only back link + title — on desktop the persistent sidebar replaces it (web parity). */}
       {isDesktop ? null : <WalletHeader />}
+      {isDesktop ? null : (
+        <AccountWalletHeroCard
+          amount={walletHeroMoney.amount}
+          avatarUrl={walletIdentity.avatarUrl}
+          currency={walletHeroMoney.currency}
+          lastUpdated={walletIdentity.lastUpdated}
+          maskedId={walletIdentity.maskedId}
+          tier={walletIdentity.tier}
+          title={walletIdentity.username}
+          userId={walletIdentity.userId}
+        />
+      )}
       <WalletSupportBanner compact={!isDesktop} />
       <WalletCashbackSummary compact={!isDesktop} liveMetrics={liveMetrics} />
       <WalletTransactions
