@@ -98,7 +98,12 @@ describe("CustomerProfileScreen (render)", () => {
     expect(screen.getAllByText("Log Out").length).toBeGreaterThan(0);
     expect(screen.getByText("Invite your Friends")).toBeTruthy();
     expect(screen.getByText("Copy Link")).toBeTruthy();
-    expect(screen.getAllByText("Terms of Service")).toHaveLength(1);
+    // #1344 — the legal rows are no longer peers in this menu. One parent row
+    // fronts them; the four destinations live inside it on /legal-terms.
+    expect(screen.getByText("GoGoCash Terms and Conditions")).toBeTruthy();
+    expect(screen.queryByText("Terms of Service")).toBeNull();
+    expect(screen.queryByText("Privacy Notice")).toBeNull();
+    expect(screen.queryByText("Consent Preferences")).toBeNull();
     expect(screen.queryByText("Terms of Use")).toBeNull();
   });
 });

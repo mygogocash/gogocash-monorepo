@@ -11,6 +11,11 @@ import type { LegalDocumentSummary } from "./runtimeLegalDocuments";
 type LegalLocale = "en" | "th";
 type NavigationItem = {
   activePrefix?: string;
+  /**
+   * #1344 — a grouped row is active for ANY of its children's routes, which a
+   * single prefix cannot express. Only the legal group sets this today.
+   */
+  activePrefixes?: readonly string[];
   external?: true;
   href: string;
   label: string;
@@ -109,11 +114,84 @@ export function mergeLegalFooterSections(
   });
 }
 
+/** #1344 — the single profile row that now fronts every legal destination. */
+export const LEGAL_GROUP_HREF = "/legal-terms";
+export const LEGAL_GROUP_LABEL = "GoGoCash Terms and Conditions";
+
+/**
+ * Legal rows are not a fixed list: `mergeLegalProfileMenuItems` appends every
+ * published document whose index marks `navigation.profile`, so the set grows
+ * whenever legal publishes something. Membership is therefore decided by route
+ * shape, not by matching four hard-coded labels — a new document lands inside
+ * the group automatically instead of reappearing as a loose top-level row.
+ */
+function isLegalNavigationItem(item: NavigationItem): boolean {
+  if (item.external === true) {
+    return false;
+  }
+  return (
+    item.href === "/privacy-center" ||
+    item.href === "/legal" ||
+    item.href.startsWith("/legal/") ||
+    CANONICAL_LEGAL_HREFS.has(item.href)
+  );
+}
+
+/**
+ * Collapse the legal rows into one parent, keeping the position the first legal
+ * row occupied so the surrounding menu order is untouched. Returns the children
+ * too — the group page renders exactly what was removed from the menu, so the
+ * two can never drift.
+ */
+export function groupLegalProfileMenuItems(
+  items: readonly NavigationItem[],
+): { children: NavigationItem[]; items: NavigationItem[] } {
+  const children = items.filter(isLegalNavigationItem);
+  if (children.length === 0) {
+    return { children, items: items.map((item) => ({ ...item })) };
+  }
+
+  const rest = items.filter((item) => !isLegalNavigationItem(item));
+  // Everything before the first legal row is non-legal, so its index in the
+  // original list is also its index in `rest`.
+  const insertAt = items.findIndex(isLegalNavigationItem);
+  const parent: NavigationItem = {
+    activePrefix: LEGAL_GROUP_HREF,
+    activePrefixes: [
+      LEGAL_GROUP_HREF,
+      ...children.map((child) => child.activePrefix ?? child.href),
+    ],
+    href: LEGAL_GROUP_HREF,
+    label: LEGAL_GROUP_LABEL,
+  };
+
+  return {
+    children,
+    items: [...rest.slice(0, insertAt), parent, ...rest.slice(insertAt)],
+  };
+}
+
 export function useLegalProfileMenuItems(): NavigationItem[] {
   const { locale } = useLocale();
   const documents = useLegalDocumentIndex();
   return useMemo(
-    () => mergeLegalProfileMenuItems(profileHubMenuItems, documents, locale),
+    () =>
+      groupLegalProfileMenuItems(
+        mergeLegalProfileMenuItems(profileHubMenuItems, documents, locale),
+      ).items,
+    [documents, locale],
+  );
+}
+
+/** The rows shown inside `GoGoCash Terms and Conditions`. */
+export function useLegalGroupChildren(): NavigationItem[] {
+  const { locale } = useLocale();
+  const documents = useLegalDocumentIndex();
+  return useMemo(
+    () =>
+      groupLegalProfileMenuItems(
+        mergeLegalProfileMenuItems(profileHubMenuItems, documents, locale),
+      ).children,
     [documents, locale],
   );
 }

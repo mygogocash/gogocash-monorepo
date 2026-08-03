@@ -26,6 +26,8 @@ const PROFILE_MENU_ICONS: Record<string, ProfileMenuIcon> = {
   "Connect with GoGoCash": GlobeIcon,
   "Consent Preferences": ShieldCheckIcon,
   "Favorite Brands": HeartIcon,
+  // #1344 — parent row fronting every legal destination.
+  "GoGoCash Terms and Conditions": FileTextIcon,
   "GoGoQuest History": QuestIcon,
   GoGoTrack: ShieldCheckIcon,
   "Help Center": HelpIcon,

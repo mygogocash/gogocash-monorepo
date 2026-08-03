@@ -10,6 +10,9 @@
 type ProfileMenuItemLike = {
   href: string;
   activePrefix?: string;
+  // #1344 — a grouped row (GoGoCash Terms and Conditions) must highlight while
+  // the user is on ANY of its children, which one prefix cannot express.
+  activePrefixes?: readonly string[];
   external?: boolean;
 };
 
@@ -141,6 +144,10 @@ export function isProfileMenuItemActive(
 ): boolean {
   if (item.external || !pathname) {
     return false;
+  }
+
+  if (item.activePrefixes?.length) {
+    return item.activePrefixes.some((prefix) => matchesPrefix(pathname, prefix));
   }
 
   const prefix = item.activePrefix ?? item.href;
