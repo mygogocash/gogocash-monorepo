@@ -5,6 +5,7 @@ import {
   createAvailableSessionStore,
   mobileSessionStorageKey,
   subscribeMobileSessionChange,
+  summarizeTeardownCauses,
   type MobileSession,
 } from "@mobile/auth/session";
 import { hasUsableMobileSessionToken } from "@mobile/auth/sessionValidity";
@@ -77,9 +78,11 @@ export function useAuthGuardSession(): AuthGuardSession {
               expectedAccessToken: session.access_token,
             });
           } catch (error) {
+            const causes = summarizeTeardownCauses(error);
             captureHandledException(error, {
               feature: "auth-session",
               step: "stale-session-teardown",
+              ...(causes ? { causes } : {}),
             });
           }
         }

@@ -188,6 +188,37 @@ export function didClearAuthoritativeMobileSession(error: unknown): boolean {
   return error instanceof MobileSessionTeardownError && error.sessionCleared;
 }
 
+/**
+ * Flatten a teardown error's causes into strings safe to attach to telemetry.
+ *
+ * `AggregateError.errors` is a non-enumerable own property, so neither Sentry
+ * nor PostHog serialises it — a report carries only the generic parent message
+ * and a partial logout is undiagnosable in production. Teardown touches four
+ * providers (Firebase sign-out, the Firebase id-token cache, the GoGoTrack
+ * monitor, LINE/LIFF); without this the operator sees four candidates and no
+ * way to tell which one broke.
+ *
+ * This lives beside MobileSessionTeardownError rather than in one caller
+ * because three separate paths report it — explicit logout, the 401 teardown in
+ * the shared API client, and the stale-session sweep in the auth guard — and a
+ * flattener that only one of them remembers to call reproduces the exact blind
+ * spot it exists to remove.
+ *
+ * Returns undefined rather than an empty array so a non-aggregate error keeps
+ * its existing context shape exactly.
+ */
+export function summarizeTeardownCauses(
+  error: unknown,
+): readonly string[] | undefined {
+  if (!(error instanceof AggregateError) || !Array.isArray(error.errors)) {
+    return undefined;
+  }
+  const causes = error.errors.map((cause) =>
+    cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
+  );
+  return causes.length > 0 ? causes : undefined;
+}
+
 type MobileSessionChangeListener = () => void;
 const mobileSessionChangeListeners = new Set<MobileSessionChangeListener>();
 let sessionStoreMutationTail: Promise<void> = Promise.resolve();

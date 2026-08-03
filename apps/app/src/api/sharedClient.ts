@@ -1,5 +1,8 @@
 import { getSharedSessionStore } from "@mobile/auth/sharedSessionStore";
-import { clearMobileAppSession } from "@mobile/auth/session";
+import {
+  clearMobileAppSession,
+  summarizeTeardownCauses,
+} from "@mobile/auth/session";
 import { getOrCreateConsentId } from "@mobile/pdpa/cookieConsentStorage";
 import { createMobileApiClient } from "./client";
 
@@ -28,9 +31,11 @@ async function invalidateSharedMobileSession(
     try {
       const { captureHandledException } =
         await import("@mobile/observability/client");
+      const causes = summarizeTeardownCauses(error);
       captureHandledException(error, {
         feature: "auth-session",
         step: "unauthorized-teardown",
+        ...(causes ? { causes } : {}),
       });
     } catch {
       // Diagnostics must never replace the original teardown failure returned

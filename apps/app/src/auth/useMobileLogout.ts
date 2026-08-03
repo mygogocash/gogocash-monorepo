@@ -6,6 +6,7 @@ import { trackLogout } from "@mobile/analytics/events";
 import {
   clearMobileAppSession,
   didClearAuthoritativeMobileSession,
+  summarizeTeardownCauses,
 } from "@mobile/auth/session";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -25,28 +26,6 @@ export type MobileLogoutOptions = {
   /** Atomically refuse teardown when a newer credential owns the session. */
   expectedAccessToken?: string;
 };
-
-/**
- * clearMobileAppSession reports provider-teardown failures as a
- * MobileSessionTeardownError (an AggregateError) whose `.errors` name the
- * provider that actually broke — Firebase sign-out, the Firebase id-token
- * cache, the GoGoTrack monitor, or LINE/LIFF. Neither Sentry nor PostHog
- * serialises AggregateError.errors, so telemetry only ever carried the generic
- * parent message and a partial logout was undiagnosable in production.
- * Flatten the causes into the handled-exception context.
- *
- * Returns undefined rather than an empty array so a non-aggregate error keeps
- * its existing context shape exactly.
- */
-function summarizeTeardownCauses(error: unknown): readonly string[] | undefined {
-  if (!(error instanceof AggregateError) || !Array.isArray(error.errors)) {
-    return undefined;
-  }
-  const causes = error.errors.map((cause) =>
-    cause instanceof Error ? `${cause.name}: ${cause.message}` : String(cause),
-  );
-  return causes.length > 0 ? causes : undefined;
-}
 
 export function useMobileLogout(): {
   logout: (options?: MobileLogoutOptions) => Promise<void>;

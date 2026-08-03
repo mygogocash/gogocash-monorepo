@@ -16,7 +16,12 @@ vi.mock("expo-router", () => ({
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({ clear: queryClear }),
 }));
-vi.mock("@mobile/auth/session", () => ({
+// summarizeTeardownCauses moved into this module (#1444) so all three teardown
+// report sites share one flattener. Spread the real module rather than stubbing
+// it: the "names the failing providers" assertion below is only worth anything
+// if it exercises the actual flattening, not a duplicate written to satisfy it.
+vi.mock("@mobile/auth/session", async (importActual) => ({
+  ...(await importActual<typeof import("@mobile/auth/session")>()),
   clearMobileAppSession,
   didClearAuthoritativeMobileSession: (error: unknown) =>
     Boolean(
