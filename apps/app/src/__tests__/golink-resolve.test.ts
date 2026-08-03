@@ -257,6 +257,61 @@ describe("buildGoLinkTrackingUrl", () => {
   it("returns an empty tracking link unchanged (caller decides the fallback)", () => {
     expect(buildGoLinkTrackingUrl("", "https://a.b/c")).toBe("");
   });
+
+  /*
+   * #1410 — the case every test above omits, and the whole bug.
+   *
+   * Real Involve `aff_m` links ALREADY carry a `url=` pointing at the store
+   * root; the synthetic bases used above do not, which is why CI stayed green
+   * while members landed on the Shopee homepage. Appending a second `url=`
+   * produces `…&url=<store root>&url=<product>`, and the repo documents the
+   * provider rule that breaks, in `gototrack.service.ts:168-170`:
+   *
+   *   "Involve only echoes the FIRST occurrence of a repeated param, so a
+   *    duplicate would silently misattribute every click."
+   *
+   * So the member is sent to whatever the first `url=` says — the store root.
+   */
+  it("#1410 > given a tracking link that already carries url= > then the pasted product REPLACES it", () => {
+    const built = buildGoLinkTrackingUrl(
+      "https://invl.me/aff_m?offer_id=577&aff_id=13972&source=ia_api_shopeextra&url=https%3A%2F%2Fshopee.co.th",
+      "https://shopee.co.th/product-i.989284521.50957026716",
+    );
+
+    const params = new URL(built).searchParams;
+    // Exactly one `url`, or Involve reads the store root and ignores ours.
+    expect(params.getAll("url")).toHaveLength(1);
+    expect(params.get("url")).toBe(
+      "https://shopee.co.th/product-i.989284521.50957026716",
+    );
+    // The affiliate identity must survive — replacing the destination must not
+    // drop the params that make the click payable.
+    expect(params.get("offer_id")).toBe("577");
+    expect(params.get("aff_id")).toBe("13972");
+    expect(params.get("source")).toBe("ia_api_shopeextra");
+  });
+
+  it("#1410 > given a shortened pasted link > then it is still what the member is sent to", () => {
+    const built = buildGoLinkTrackingUrl(
+      "https://invol.co/aff_m?offer_id=1024&url=https%3A%2F%2Fshopee.co.th",
+      "https://s.shopee.co.th/3LPkLZg1iP",
+    );
+
+    const params = new URL(built).searchParams;
+    expect(params.getAll("url")).toHaveLength(1);
+    expect(params.get("url")).toBe("https://s.shopee.co.th/3LPkLZg1iP");
+  });
+
+  /*
+   * A tracking link that is not a parseable absolute URL must still get the
+   * destination appended rather than throwing — the click-out is a money path
+   * and a malformed provider link should degrade, not crash.
+   */
+  it("#1410 > given an unparseable tracking link > then it degrades to appending", () => {
+    expect(buildGoLinkTrackingUrl("not a url", "https://a.b/c")).toBe(
+      "not a url?url=https%3A%2F%2Fa.b%2Fc",
+    );
+  });
 });
 
 describe("GoGoLink live wiring (source signals)", () => {

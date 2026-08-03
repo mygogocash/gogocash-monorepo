@@ -229,6 +229,27 @@ export function matchGoLinkOffer(
  * Product-targeted tracking link: Involve `aff_m` links accept a `url` query
  * param carrying the destination page, so the shopper lands on the exact
  * product they pasted while the click still attributes through the link.
+ *
+ * #1410 — this must SET the param, never append it.
+ *
+ * Real Involve links already arrive carrying a `url=` pointing at the store
+ * root — both the Xtra `tracking_link` and the minted `deeplink` do. The
+ * previous string concatenation therefore emitted
+ * `…&url=<store root>&url=<product>`, and the provider resolves that to the
+ * store root, because — as this repo already documents at
+ * `apps/api/src/gototrack/gototrack.service.ts:168-170` —
+ *
+ *   "Involve only echoes the FIRST occurrence of a repeated param, so a
+ *    duplicate would silently misattribute every click."
+ *
+ * So a member who pasted a product link was reliably dropped on the shop
+ * homepage. Every unit test fed a synthetic base with no pre-existing `url=`,
+ * which is exactly how it survived CI.
+ *
+ * Mirrors `withActivationSubId` in `gototrack.service.ts`, including its
+ * degrade-don't-throw fallback: a provider link that is not a parseable
+ * absolute URL still gets a destination appended rather than crashing a
+ * click-out on the money path.
  */
 export function buildGoLinkTrackingUrl(
   trackingLink: string,
@@ -237,8 +258,14 @@ export function buildGoLinkTrackingUrl(
   if (!trackingLink) {
     return trackingLink;
   }
-  const separator = trackingLink.includes("?") ? "&" : "?";
-  return `${trackingLink}${separator}url=${encodeURIComponent(pastedUrl)}`;
+  try {
+    const url = new URL(trackingLink);
+    url.searchParams.set("url", pastedUrl);
+    return url.toString();
+  } catch {
+    const separator = trackingLink.includes("?") ? "&" : "?";
+    return `${trackingLink}${separator}url=${encodeURIComponent(pastedUrl)}`;
+  }
 }
 
 /**
