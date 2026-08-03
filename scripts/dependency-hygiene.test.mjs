@@ -416,3 +416,151 @@ test("lockfile > exact optional-dependency pins agree with the tree (#790)", () 
     "a package pins an optional dependency to an exact version the tree does not provide — npm will SILENTLY skip that subtree, so the binary goes missing only at runtime in the --ignore-scripts api image. Regenerate the affected subtree with npm instead of editing package-lock.json by hand (see #785, #788, #790)",
   );
 });
+
+// THE ROOT TYPESCRIPT ALIAS PAIR — load-bearing, and easy to mistake for a typo.
+//
+// The root manifest carries two aliases instead of a plain `typescript` entry:
+//
+//   "typescript":         "npm:@typescript/typescript6@6.0.2"  // JS compiler
+//   "@typescript/native": "npm:typescript@7.0.2"               // native Go port
+//
+// This is the upstream-sanctioned "run side by side with TypeScript 6.0" layout,
+// not a mistake. TypeScript 7 is the native Go port: its `lib/` has no
+// `typescript.js`, so the JS Compiler API is absent from that package entirely.
+// `@typescript-eslint` still needs that API and hard-refuses the native port —
+// `@typescript-eslint/parser` throws at MODULE LOAD, before linting a single
+// file, on `ts.versionMajorMinor` major >= 7:
+//
+//   Error: typescript-eslint does not support TS 7.0.
+//     at node_modules/@typescript-eslint/parser/dist/index.js:49
+//
+// Its parser / project-service / tsconfig-utils / typescript-estree are hoisted
+// at the REPO ROOT only — no workspace carries a nested copy — so they resolve
+// `typescript` through the root alias. They also peer-require `>=4.8.4 <6.1.0`,
+// which 7.x does not satisfy. The alias does: it installs
+// `@typescript/typescript6`, a thin wrapper that re-exports `@typescript/old`
+// (real typescript 6.0.3) and still ships `lib/typescript.js`.
+//
+// Blast radius: `gogocash-admin`'s `lint:ci` runs `lint:react-contract`, the
+// repo's only ESLint config (apps/admin/eslint.react-contract.config.mjs, which
+// loads @typescript-eslint/parser), so "cleaning up" the alias to a plain
+// `"typescript": "^7"` takes down `npm run check`. Note it is NOT type-aware
+// lint — that config sets no `project`/`projectService`; merely importing the
+// parser is enough to throw. `gogocash-api`'s `lint:ci` is oxlint + prettier and
+// is unaffected, which is part of what makes the breakage confusing: every
+// per-workspace `tsc --noEmit` also keeps working, since api/app/contracts pin
+// their own TS 7 and admin pins 5.9.3 (see
+// apps/admin/src/lib/next-typescript-compat.test.ts). One task in the graph
+// fails, with an error that reads like an unrelated ESLint bug.
+//
+// The pair arrived undocumented in 6b4e5c68a alongside an `apps/cms` workspace
+// that no longer exists in the tree. These tests are its documentation.
+// Upstream tracks TS >=7.1 support in typescript-eslint#10940.
+
+// Deliberately narrow: only the `>=A <B` comparator shape typescript-eslint
+// publishes. Anything richer (||, ^, ~, x-ranges) fails loudly so this contract
+// gets re-read rather than silently weakened by a wider range slipping through.
+function parseSimpleRange(range) {
+  const comparators = range
+    .trim()
+    .split(/\s+/)
+    .map((token) => {
+      const match = /^(>=|<=|>|<)(\d+\.\d+\.\d+)$/.exec(token);
+      assert.ok(
+        match,
+        `unsupported comparator ${JSON.stringify(token)} in range ${JSON.stringify(range)} — widen parseSimpleRange deliberately`,
+      );
+      return { operator: match[1], bound: match[2] };
+    });
+  assert.ok(comparators.length > 0, `empty peer range ${JSON.stringify(range)}`);
+  return comparators;
+}
+
+function satisfiesSimpleRange(version, range) {
+  return parseSimpleRange(range).every(({ operator, bound }) => {
+    const cmp = compareVersions(version, bound);
+    if (operator === ">=") return cmp >= 0;
+    if (operator === ">") return cmp > 0;
+    if (operator === "<=") return cmp <= 0;
+    return cmp < 0;
+  });
+}
+
+function rootTypeScriptEslintPeers() {
+  return Object.entries(lock.packages ?? {})
+    .filter(([path]) => /^node_modules\/@typescript-eslint\/[^/]+$/.test(path))
+    .filter(([, meta]) => typeof meta?.peerDependencies?.typescript === "string")
+    .map(([path, meta]) => ({
+      path,
+      range: meta.peerDependencies.typescript,
+    }));
+}
+
+test("manifest > typescript > the root alias pair stays intact", () => {
+  assert.match(
+    manifest.devDependencies?.typescript ?? "",
+    /^npm:@typescript\/typescript6@/,
+    "root `typescript` must stay on the @typescript/typescript6 alias — root-hoisted @typescript-eslint resolves `typescript` here and throws `typescript-eslint does not support TS 7.0.` on the native port, breaking gogocash-admin's lint:react-contract",
+  );
+  assert.match(
+    manifest.devDependencies?.["@typescript/native"] ?? "",
+    /^npm:typescript@7\./,
+    "the native Go compiler must stay reachable under the @typescript/native name — moving real typescript back onto the plain `typescript` specifier is what breaks root-hoisted lint",
+  );
+});
+
+test("lockfile > typescript > the hoisted copy is the JS compiler, not the native port", () => {
+  const hoisted = lock.packages?.["node_modules/typescript"];
+  assert.ok(hoisted, "the root tree must hoist a `typescript` copy");
+  assert.match(
+    hoisted.resolved ?? "",
+    /\/@typescript\/typescript6\/-\//,
+    "node_modules/typescript must resolve to the @typescript/typescript6 tarball",
+  );
+  assert.equal(
+    parseVersion(hoisted.version)[0],
+    6,
+    "the hoisted typescript alias must stay on the 6.x line that @typescript-eslint peer-accepts",
+  );
+
+  const native = lock.packages?.["node_modules/@typescript/native"];
+  assert.ok(native, "the native TS 7 compiler must stay installed");
+  assert.match(
+    native.resolved ?? "",
+    /\/typescript\/-\/typescript-7\./,
+    "node_modules/@typescript/native must resolve to the real typescript 7 tarball",
+  );
+});
+
+// The pins above are shape checks; this is the invariant they exist to protect.
+// It reads the peer ranges straight out of the lockfile, so a @typescript-eslint
+// bump that moves the goalposts is caught here rather than at lint time.
+test("lockfile > typescript > the hoisted copy satisfies every root @typescript-eslint peer range", () => {
+  const hoistedVersion = lock.packages?.["node_modules/typescript"]?.version;
+  const nativeVersion =
+    lock.packages?.["node_modules/@typescript/native"]?.version;
+  const peers = rootTypeScriptEslintPeers();
+
+  assert.ok(
+    peers.length > 0,
+    "expected root-hoisted @typescript-eslint packages with a `typescript` peer — if they are gone or fully nested per workspace, this whole contract can be revisited",
+  );
+
+  const unsatisfied = peers
+    .filter(({ range }) => !satisfiesSimpleRange(hoistedVersion, range))
+    .map(({ path, range }) => ({ path, range, hoisted: hoistedVersion }));
+  assert.deepEqual(
+    unsatisfied,
+    [],
+    "the root `typescript` alias no longer satisfies a root-hoisted @typescript-eslint peer range — gogocash-admin's lint:react-contract will fail as soon as it imports @typescript-eslint/parser",
+  );
+
+  const nativeWouldSatisfy = peers
+    .filter(({ range }) => satisfiesSimpleRange(nativeVersion, range))
+    .map(({ path, range }) => ({ path, range, native: nativeVersion }));
+  assert.deepEqual(
+    nativeWouldSatisfy,
+    [],
+    `@typescript-eslint now peer-accepts the native TypeScript ${nativeVersion} (see typescript-eslint#10940). That is the signal to re-check whether its parser still throws on TS major >= 7 — once it does not, the root alias pair can finally be collapsed back to a plain \`typescript\` entry and these tests deleted`,
+  );
+});

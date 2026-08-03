@@ -40,6 +40,14 @@ import {
   useGoLinkResolution,
 } from "@mobile/features/useGoLinkResolution";
 import {
+  goLinkConsentWallBrand,
+  goLinkFailureRemedy,
+} from "@mobile/features/goLinkFailureRemedy";
+import { type GoLinkOfferLike } from "@mobile/features/golinkResolve";
+import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
+import { ShopRedirectOverlay } from "@mobile/components/ShopRedirectOverlay";
+import { resolvePublicOfferLogo } from "@mobile/api/offerLogo";
+import {
   resolveHomeLandingRails,
   resolveLiveBrandCards,
 } from "@mobile/account/brandCatalogResource";
@@ -118,6 +126,12 @@ export function CustomerHomeScreen() {
   const desktopFooterHorizontalOffset = getDesktopShellOffset(width);
   const [desktopGoLinkGuidelineOpen, setDesktopGoLinkGuidelineOpen] = useState(false);
   const [desktopGoLinkResultHref, setDesktopGoLinkResultHref] = useState("");
+  // #1390 — the offer whose click-out hit a 428 Terms gate, or null. The result
+  // dialog is already torn down when the mint answers, so the wall needs the
+  // offer itself to name the merchant.
+  const [consentWallOffer, setConsentWallOffer] = useState<GoLinkOfferLike | null>(
+    null,
+  );
   // The home hero card renders the same result dialog as the /golink screen —
   // it MUST carry the live resolution wiring too (regression: unwired, it fell
   // back to the fixtures demo product in backend mode).
@@ -217,13 +231,39 @@ export function CustomerHomeScreen() {
       requestIdentity,
       userId: requestIdentity.accountId,
     }).then((outcome) => {
-      if (!outcome?.attributed && outcome?.reason !== "terms_required") {
+      // #1390 — see `goLinkFailureRemedy`. Excluding `terms_required` from the
+      // toast assumed the re-acceptance notice was on screen; for a member who
+      // tapped "Not now" it is not, and this hero was the quietest dead end in
+      // the app: dialog closed, nothing opened, nothing said.
+      const remedy = goLinkFailureRemedy(outcome);
+      if (remedy === "consent") {
+        setConsentWallOffer(offer);
+        return;
+      }
+      if (remedy === "notice") {
         showToast("Cashback tracking could not be activated. Please try again.", {
           durationMs: 6000,
         });
       }
     });
   }, [desktopGoLinkResultHref, goLinkMatch.offer, isAuthed, liveGoLink, router, showToast]);
+
+  /**
+   * #1390 — "Review Terms now" on the consent wall. Same order as Shop Detail's
+   * `reviewTermsForFailedRedirect`: present first, tear down only once a gate
+   * has taken the request, so a broadcast that reaches nobody leaves the cause
+   * on screen instead of resolving to silence.
+   */
+  const reviewTermsForConsentWall = useCallback(() => {
+    if (requestLegalAcceptancePrompt() === 0) {
+      showToast(
+        tc("We could not open the Terms right now. Please try again in a moment."),
+        { durationMs: 6000 },
+      );
+      return;
+    }
+    setConsentWallOffer(null);
+  }, [showToast, tc]);
 
   useEffect(() => {
     goLinkToggleProgress.stopAnimation();
@@ -397,6 +437,20 @@ export function CustomerHomeScreen() {
               productPreview={goLinkProductPreview}
             />
           ) : null}
+          {/* #1390 — mounted in BOTH return branches, for the same reason the
+              mobile branch's comment gives about the dialogs: a wall rendered
+              in only one branch is a `consentWallOffer` that shows nothing on
+              the other, which is the silence this fix exists to remove. */}
+          {consentWallOffer ? (
+            <ShopRedirectOverlay
+              brand={goLinkConsentWallBrand(consentWallOffer)}
+              failed
+              failureKind="consent"
+              logoUri={resolvePublicOfferLogo(consentWallOffer)}
+              onCancel={() => setConsentWallOffer(null)}
+              onReviewTerms={reviewTermsForConsentWall}
+            />
+          ) : null}
           <AppOpenPopupModal />
           <CustomerCookieConsentBanner isDesktop />
           <CustomerLineOfficialFab />
@@ -519,6 +573,19 @@ export function CustomerHomeScreen() {
             />
           ) : null}
         </View>
+        {/* #1390 — the mobile branch's copy of the consent wall. Outside the
+            phoneFrame <View> so it covers the whole screen the way it does on
+            Shop Detail, rather than being clipped to the capped frame. */}
+        {consentWallOffer ? (
+          <ShopRedirectOverlay
+            brand={goLinkConsentWallBrand(consentWallOffer)}
+            failed
+            failureKind="consent"
+            logoUri={resolvePublicOfferLogo(consentWallOffer)}
+            onCancel={() => setConsentWallOffer(null)}
+            onReviewTerms={reviewTermsForConsentWall}
+          />
+        ) : null}
         <AppOpenPopupModal />
         <CustomerCookieConsentBanner isDesktop={false} />
       </View>

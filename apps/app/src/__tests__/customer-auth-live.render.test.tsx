@@ -693,6 +693,38 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     expect(screen.queryByText(/verification code is incorrect/i)).toBeNull();
     expect(exchangeFirebaseIdToken).not.toHaveBeenCalled();
     expect(captureHandledException).not.toHaveBeenCalled();
+    // GH #1157: the copy names Resend as the remedy, so Resend must be tappable
+    // right away instead of staying gated behind the 59s countdown.
+    expectButtonDisabled(
+      screen.getByRole("button", { name: "Resend ?" }),
+      false,
+    );
+  });
+
+  it("backend mode > given the app was backgrounded past the countdown > Resend unlocks on the first tick back (GH #1157)", async () => {
+    vi.useFakeTimers();
+    sendPhoneOtp.mockResolvedValueOnce({ confirm: vi.fn(), id: "first" });
+
+    render(createElement(CustomerAuthScreen, { mode: "login" }));
+    submitPhone();
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const resendButton = screen.getByRole("button", { name: "Resend ?" });
+    expectButtonDisabled(resendButton, true);
+
+    // Reading the SMS suspends the JS thread: the wall clock moves but no
+    // timeout fires. A tick-counting countdown would still report ~59s left.
+    act(() => {
+      vi.setSystemTime(Date.now() + 60_000);
+    });
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+
+    expectButtonDisabled(resendButton, false);
+    expect(screen.getByText("00:00")).toBeTruthy();
   });
 
   it("backend mode > given SMS autofill pastes 6 digits > confirms without tapping Next", async () => {
@@ -794,7 +826,7 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     ],
     [
       "service-unavailable",
-      "Sign-in is temporarily unavailable. Please try again.",
+      "Sign-in is temporarily unavailable. Please try again later.",
     ],
   ] as const)(
     "#332 > given a %s exchange failure > shows its distinct recovery copy",

@@ -6,15 +6,15 @@ import {
   Check as CheckIcon,
   ChevronDown as ChevronDownIcon,
   ChevronLeft as ChevronLeftIcon,
-  ChevronRight as ChevronRightIcon,
   Copy as CopyIcon,
   HelpCircle as HelpCircleIcon,
   Hourglass as HourglassIcon,
   Search as SearchIcon,
   WalletCards as WalletCardsIcon,
 } from "@mobile/theme/icons";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import {
+  findNodeHandle,
   Image,
   Modal,
   RefreshControl,
@@ -32,8 +32,10 @@ import { trackWalletViewed } from "@mobile/analytics/events";
 import { WalletSkeleton } from "@mobile/components/Skeleton";
 import {
   paginateWalletTransactions,
-  WALLET_TX_PAGE_SIZE,
+  shouldShowWalletPagination,
 } from "@mobile/wallet/transactionPagination";
+import { WalletTransactionPagination } from "@mobile/wallet/WalletTransactionPagination";
+import { scrollWalletListIntoView } from "@mobile/wallet/walletListFocus";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { resolveWalletSummaryAccessibilityLabel } from "@mobile/account/myCashbackSurfaces";
 import { useLinkedMyCashbackAvailableTHB } from "@mobile/account/useProfileWalletAmount";
@@ -164,6 +166,9 @@ export function CustomerWalletScreen() {
   // wallet_viewed (PH-2.4): fire once per mount, only after metrics resolve —
   // banded amounts only, never the raw THB figures over the wire as event props.
   const walletViewedFiredRef = useRef(false);
+  // The shell owns the page ScrollView; the transactions list needs it to send
+  // a paging shopper back to the top of the listing area on native (#1420).
+  const pageScrollRef = useRef<ScrollView>(null);
   useEffect(() => {
     if (walletViewedFiredRef.current) return;
     if (walletSummaryBlocking || !liveMetrics) return;
@@ -196,7 +201,13 @@ export function CustomerWalletScreen() {
   }
 
   return (
-    <AccountPageShell activeRouteId="wallet" showProfileRail showTitle={false} title={tc("My Wallet")}>
+    <AccountPageShell
+      activeRouteId="wallet"
+      scrollRef={pageScrollRef}
+      showProfileRail
+      showTitle={false}
+      title={tc("My Wallet")}
+    >
       {/* Mobile-only back link + title — on desktop the persistent sidebar replaces it (web parity). */}
       {isDesktop ? null : <WalletHeader />}
       {isDesktop ? null : (
@@ -213,6 +224,7 @@ export function CustomerWalletScreen() {
       )}
       <WalletCashbackSummary compact={!isDesktop} liveMetrics={liveMetrics} />
       <WalletTransactions
+        pageScrollRef={pageScrollRef}
         rows={txRows}
         onRefresh={() => {
           walletResource.retry();
@@ -298,16 +310,20 @@ function WalletTxIdentifierSlots({
   );
 }
 
-function WalletTransactions({
+export function WalletTransactions({
+  pageScrollRef,
   rows: allRows,
   onRefresh,
 }: {
+  /** The shell's page ScrollView — the native scroll-to-top target (#1420). */
+  pageScrollRef?: RefObject<ScrollView | null>;
   rows: readonly WalletTxRow[];
   onRefresh: () => void;
 }) {
   const styles = useThemedStyles(createWalletScreenStyles);
   const { colors } = useTheme();
   const tc = useCopy();
+  const listAnchorRef = useRef<View>(null);
   const [activeTab, setActiveTab] = useState(0);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | WalletTxStatus>("all");
@@ -341,7 +357,9 @@ function WalletTransactions({
   // unrepresentable; the filter handlers additionally send the shopper back to
   // page 1, which is what they expect after changing a filter.
   const { pageCount, pageRows, safePage } = paginateWalletTransactions(rows, page);
-  const showPagination = rows.length > WALLET_TX_PAGE_SIZE;
+  // Empty and single-page results hide the controls rather than render a dead
+  // "Page 1 of 1" toolbar at both ends of a short list (#1420).
+  const showPagination = shouldShowWalletPagination(rows.length);
 
   // Every filter mutation funnels through here so no caller can forget to
   // reset the page — the class of bug that leaves a shopper on page 3 of a
@@ -350,8 +368,30 @@ function WalletTransactions({
     mutate();
     setPage(1);
   };
+
+  // Paging from the BOTTOM toolbar would otherwise drop the shopper at row 15
+  // of the new page, which reads as "nothing happened" (#1420). Web scrolls the
+  // anchor into view; native measures it against the shell's page ScrollView.
+  const scrollListToTop = useCallback(() => {
+    scrollWalletListIntoView(() => {
+      const scroll = pageScrollRef?.current;
+      const anchor = listAnchorRef.current;
+      if (!scroll || !anchor) return;
+      const scrollHandle = findNodeHandle(scroll);
+      if (!scrollHandle) return;
+      anchor.measureLayout(
+        scrollHandle,
+        (_x, y) => {
+          scroll.scrollTo({ animated: true, y: Math.max(0, y - 16) });
+        },
+        () => undefined,
+      );
+    });
+  }, [pageScrollRef]);
+
   const goToPage = (next: number) => {
     setPage(Math.min(Math.max(next, 1), pageCount));
+    scrollListToTop();
   };
 
   // Status + Date Range are tap-to-open dropdowns (web parity: a real <Select>). The pill
@@ -417,6 +457,19 @@ function WalletTransactions({
         <FilterPill icon="calendar" label={datePillLabel} onPress={() => setOpenFilter("date")} />
         <FilterPill icon="status" label={statusPillLabel} onPress={() => setOpenFilter("status")} />
       </View>
+      {/* Order is tabs → filters → pagination → rows → pagination (#1420). The
+          top control sits BELOW the filters so changing a filter and changing a
+          page read as the same column of decisions. */}
+      {showPagination ? (
+        <WalletTransactionPagination
+          anchorRef={listAnchorRef}
+          onChangePage={goToPage}
+          page={safePage}
+          pageCount={pageCount}
+          placement="top"
+          total={rows.length}
+        />
+      ) : null}
       <ScrollView
         contentContainerStyle={styles.tableScrollContent}
         refreshControl={
@@ -481,49 +534,13 @@ function WalletTransactions({
           away, and AccountPageShell already pads bottomNavClearance so they
           clear the iOS bottom nav and home indicator (#1340). */}
       {showPagination ? (
-        <View accessibilityRole="toolbar" style={styles.txPagination}>
-          <MotionPressable
-            accessibilityLabel={tc("Previous page")}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: safePage <= 1 }}
-            disabled={safePage <= 1}
-            hoverLift={false}
-            onPress={() => goToPage(safePage - 1)}
-            pressScale={0.98}
-            style={[
-              styles.txPageButton,
-              safePage <= 1 ? styles.txPageButtonDisabled : null,
-            ]}
-          >
-            <ChevronLeftIcon
-              color={safePage <= 1 ? colors.muted : colors.ink}
-              size={18}
-              strokeWidth={typography.iconStrokeWidth}
-            />
-          </MotionPressable>
-          <Text style={styles.txPageLabel}>
-            {`${tc("Page")} ${safePage} / ${pageCount}`}
-          </Text>
-          <MotionPressable
-            accessibilityLabel={tc("Next page")}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: safePage >= pageCount }}
-            disabled={safePage >= pageCount}
-            hoverLift={false}
-            onPress={() => goToPage(safePage + 1)}
-            pressScale={0.98}
-            style={[
-              styles.txPageButton,
-              safePage >= pageCount ? styles.txPageButtonDisabled : null,
-            ]}
-          >
-            <ChevronRightIcon
-              color={safePage >= pageCount ? colors.muted : colors.ink}
-              size={18}
-              strokeWidth={typography.iconStrokeWidth}
-            />
-          </MotionPressable>
-        </View>
+        <WalletTransactionPagination
+          onChangePage={goToPage}
+          page={safePage}
+          pageCount={pageCount}
+          placement="bottom"
+          total={rows.length}
+        />
       ) : null}
       <Modal
         animationType="fade"
@@ -1480,38 +1497,8 @@ function createWalletScreenStyles(colors: ThemeColors) {
   tableScrollContent: {
     flexGrow: 1,
   },
-  // #1340 pagination controls. 44pt minimum touch targets — these are the only
-  // way to reach older transactions, so they follow the same hit-target floor
-  // as every other primary control.
-  txPagination: {
-    alignItems: "center",
-    flexDirection: "row",
-    gap: spacing.md,
-    justifyContent: "center",
-    paddingTop: spacing.md,
-  },
-  txPageButton: {
-    alignItems: "center",
-    backgroundColor: colors.fieldMuted,
-    borderColor: colors.border,
-    borderRadius: radii.chip,
-    borderWidth: 1,
-    justifyContent: "center",
-    minHeight: 44,
-    minWidth: 44,
-  },
-  txPageButtonDisabled: {
-    opacity: 0.45,
-  },
-  txPageLabel: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: typography.caption,
-    fontWeight: "600",
-    lineHeight: typography.captionLineHeight,
-    minWidth: 88,
-    textAlign: "center",
-  },
+  // #1340/#1420 pagination controls live in @mobile/wallet/WalletTransactionPagination —
+  // the toolbar renders at BOTH ends of the list, so its styles belong with it.
   emptyWallet: {
     alignItems: "center",
     backgroundColor: colors.card,

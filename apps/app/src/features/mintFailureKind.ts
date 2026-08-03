@@ -11,8 +11,15 @@ import type { MintFallbackReason } from "@mobile/api/affiliateDeeplink";
  *
  * Naming the kind separates the two questions the UI actually has: what do we
  * tell the member, and may they retry.
+ *
+ * `consent` is the third answer to the first question (#1398). A 428 consent
+ * gate is not retryable — that verdict from #1359 stands — but it is also not
+ * unrecoverable: the member can clear it right now by accepting the current
+ * Terms. Collapsing it into `unrecoverable` told them to give up on a wall they
+ * hold the key to.
  */
-export type MintFailureKind = "transient" | "provider" | "unrecoverable";
+export type MintFailureKind =
+  "transient" | "provider" | "unrecoverable" | "consent";
 
 /**
  * A 503 from the mint is not a transient server error.
@@ -34,10 +41,6 @@ const UNRECOVERABLE_REASONS: ReadonlySet<MintFallbackReason> =
     "missing_auth",
     "missing_ids",
     "unauthorized",
-    // #1359 — a 428 consent gate clears only when the member accepts the
-    // current Terms. Retrying the mint reproduces it exactly, so it belongs
-    // here rather than in the trailing `provider` branch.
-    "terms_required",
     "invalid_url",
     "http_error",
   ]);
@@ -46,19 +49,54 @@ export function mintFailureKind(
   reason: MintFallbackReason,
   status?: number,
 ): MintFailureKind {
+  // #1398 — `terms_required` moved out of UNRECOVERABLE_REASONS above, but its
+  // CLASSIFICATION did not move: #1359 established that a 428 consent gate
+  // reproduces identically on retry, and `isRetryableMintFailure` still answers
+  // false for it. Only the copy channel changed. The member is not stuck — they
+  // clear this by accepting the current Terms — so the wall must say that
+  // instead of "try again later", which is why it needs a kind of its own.
+  if (reason === "terms_required") return "consent";
   if (UNRECOVERABLE_REASONS.has(reason)) return "unrecoverable";
   if (reason === "timeout" || reason === "network_error") return "transient";
   if (reason === "server_error") {
-    return status === UNRECOVERABLE_SERVER_STATUS ? "unrecoverable" : "provider";
+    return status === UNRECOVERABLE_SERVER_STATUS
+      ? "unrecoverable"
+      : "provider";
   }
   // `rate_limited` — self-heals inside the guard's window.
   return "provider";
 }
+
+/**
+ * The kinds a retry can actually help — a POSITIVE allowlist, deliberately.
+ *
+ * This used to read `!== "unrecoverable"`. Adding `consent` (#1398) to the union
+ * under that shape would have silently flipped
+ * `isRetryableMintFailure("terms_required")` to true and re-offered the retry
+ * button #1359 removed, because the negation only ever knew about one kind. A
+ * set makes every kind added from here on non-retryable until someone opts it in
+ * on purpose.
+ */
+const RETRYABLE_KINDS: ReadonlySet<MintFailureKind> = new Set<MintFailureKind>([
+  "transient",
+  "provider",
+]);
 
 /** Whether to offer a retry at all. */
 export function isRetryableMintFailure(
   reason: MintFallbackReason,
   status?: number,
 ): boolean {
-  return mintFailureKind(reason, status) !== "unrecoverable";
+  return RETRYABLE_KINDS.has(mintFailureKind(reason, status));
+}
+
+/**
+ * The same verdict for a kind already classified — so the screen's overlay
+ * mounts ask this instead of hand-writing the kind comparison at each call
+ * site. Two copies of `!== "unrecoverable"` is how those sites drift apart.
+ */
+export function isRetryableMintFailureKind(
+  kind: MintFailureKind | null,
+): boolean {
+  return kind !== null && RETRYABLE_KINDS.has(kind);
 }

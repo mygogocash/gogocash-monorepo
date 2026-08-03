@@ -98,9 +98,11 @@ import { ShopCashbackTipsPanel } from "@mobile/components/shop/ShopCashbackTipsP
 import { ShopCouponDeals } from "@mobile/components/shop/ShopCouponDeals";
 import { ShopRedirectOverlay } from "@mobile/components/ShopRedirectOverlay";
 import {
+  isRetryableMintFailureKind,
   mintFailureKind,
   type MintFailureKind,
 } from "@mobile/features/mintFailureKind";
+import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
 import { Skeleton, SkeletonText } from "@mobile/components/Skeleton";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -443,9 +445,19 @@ export function CustomerShopDetailScreen({
       // Xtra reuses a pre-minted URL, so this local receipt is the only durable
       // proof tying a later conversion to this member. The API returns the
       // tracked URL decorated from the same authenticated owner as the receipt.
+      // #1390 — this branch used to pass no `onFallback` and report a flat
+      // `network_error` for every failure. That classes `transient`, so an Xtra
+      // member behind a 428 Terms gate was told "Trying again usually works"
+      // above a button that re-fired the same refusal forever, while the
+      // consent wall sat unreachable behind `failureKind === "consent"`.
+      let xtraFallbackReported = false;
       mintedLinkRef.current = registerXtraClick({
         apiUrl: getMobileEnv().apiUrl,
         offerId: shop.offerId,
+        onFallback: (reason, detail) => {
+          xtraFallbackReported = true;
+          reportMintFallback(reason, detail);
+        },
         requestIdentity,
         xtraShopId,
       }).then((attributed) => {
@@ -455,7 +467,12 @@ export function CustomerShopDetailScreen({
             failureStage: "register",
             failureReason: "xtra_click_registration_failed",
           });
-          reportMintFallback("network_error");
+          // Kept as the floor for the returns that name no cause — a missing
+          // offer/shop id, or a deeplink that failed URL validation. Guarded
+          // because `reportMintFallback` sets the failure kind and the last
+          // writer wins: firing it unconditionally would relabel the consent
+          // gate `onFallback` just classified back to a retryable transient.
+          if (!xtraFallbackReported) reportMintFallback("network_error");
           return null;
         }
         return attributed;
@@ -583,7 +600,18 @@ export function CustomerShopDetailScreen({
     retry();
   };
 
-  const cancelFailedRedirect = () => {
+  /**
+   * Close the mint wall and file why this activation attempt ended.
+   *
+   * `lastStage` is the ONLY thing that distinguishes the two ways out of the
+   * wall, and #1398 turns on being able to count them apart: the whole point of
+   * the consent remedy is that the ~18 blocked click-outs convert instead of
+   * being abandoned, and a shared `mint_failed` makes the member who took the
+   * remedy and the member who gave up the same row in the funnel. Same event
+   * (this attempt really is over either way — the member must re-tap Shop Now
+   * after accepting), distinguishing property.
+   */
+  const finishFailedRedirect = (lastStage: string) => {
     setRedirecting(false);
     setRedirectFailed(false);
     setFailureKind(null);
@@ -591,10 +619,50 @@ export function CustomerShopDetailScreen({
     if (activationStartedAtRef.current !== null) {
       trackCashbackActivationAbandoned(null, {
         brandId: shop.id,
-        lastStage: "mint_failed",
+        lastStage,
         elapsedMs: Date.now() - activationStartedAtRef.current,
       });
     }
+  };
+
+  const cancelFailedRedirect = () => finishFailedRedirect("mint_failed");
+
+  /**
+   * #1398 — the member tapped "Review Terms now" on a 428 consent wall.
+   *
+   * Asks the gate to present FIRST and only tears the wall down once at least
+   * one gate has taken the request. The old order — teardown, then a
+   * fire-and-forget broadcast — could not tell the difference between "the
+   * Terms are on their way" and "nothing is listening", and unconditionally
+   * removed the only thing on screen explaining the block. A member whose gate
+   * was unmounted tapped a remedy and watched the screen go back to normal with
+   * no notice, no wall, and no toast: the exact dead end this PR removes,
+   * rebuilt one layer down. When the channel reports zero reach the wall stays
+   * up, so the cause is still on screen, and the toast says why the remedy did
+   * not open.
+   *
+   * Ordering within this handler is safe: both calls land in the same React
+   * batch, so the teardown is still committed before the gate's notice paints —
+   * which it has to be, because the overlay is zIndex 100 against the notice
+   * layer's 80 and on react-native-web nothing between them opens a stacking
+   * context. The teardown also releases `clickoutInFlightRef`, without which
+   * the post-acceptance Shop Now re-tap is swallowed by the in-flight guard in
+   * `beginShopNowRedirect`.
+   *
+   * The gate owns the other half of the promise: a request it accepts but
+   * cannot present (status refetch failed) surfaces its own notice rather than
+   * resolving to silence.
+   */
+  const reviewTermsForFailedRedirect = () => {
+    if (requestLegalAcceptancePrompt() === 0) {
+      toast.show(
+        tc(
+          "We could not open the Terms right now. Please try again in a moment.",
+        ),
+      );
+      return;
+    }
+    finishFailedRedirect("mint_failed_terms_review");
   };
 
   /**
@@ -609,6 +677,12 @@ export function CustomerShopDetailScreen({
    *
    * A non-bfcache back navigation remounts the component with initial state and
    * needs nothing; only the persisted restore does.
+   *
+   * Deliberately resets the same fields as `finishFailedRedirect` without
+   * calling it: a bfcache restore is not an abandonment. Firing
+   * `cashback_activation_abandoned` here would file a funnel row for a member
+   * who already left for the merchant and came back, and #1398 turned on being
+   * able to read `lastStage` honestly.
    */
   useEffect(() => {
     if (Platform.OS !== "web") return;
@@ -783,10 +857,11 @@ export function CustomerShopDetailScreen({
             logoUri={shop.logoUri}
             onCancel={cancelFailedRedirect}
             onRetry={
-              failureKind && failureKind !== "unrecoverable"
+              isRetryableMintFailureKind(failureKind)
                 ? retryFailedRedirect
                 : undefined
             }
+            onReviewTerms={reviewTermsForFailedRedirect}
           />
         ) : null}
       </View>
@@ -833,10 +908,11 @@ export function CustomerShopDetailScreen({
           logoUri={shop.logoUri}
           onCancel={cancelFailedRedirect}
           onRetry={
-            failureKind && failureKind !== "unrecoverable"
+            isRetryableMintFailureKind(failureKind)
               ? retryFailedRedirect
               : undefined
           }
+          onReviewTerms={reviewTermsForFailedRedirect}
         />
       ) : null}
     </View>

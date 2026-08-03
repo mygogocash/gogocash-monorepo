@@ -710,6 +710,60 @@ describe("registerXtraClick", () => {
     });
   });
 
+  /*
+   * #1390 — the Xtra branch was the last mint path with no `onFallback`. Its
+   * bare `catch { return null }` swallowed the ApiError, so `status` never
+   * reached `fallbackReasonForStatus` and the ONLY thing Shop Detail could say
+   * was its hardcoded "network_error". `mintFailureKind` maps that to
+   * "transient", which is retryable — so an Involve Xtra member behind a Terms
+   * gate got "Trying again usually works" above a Try again button that
+   * re-fired the same 428 forever, on the very screen #1402 fixed.
+   *
+   * Mirrors the manual-activation table above deliberately: these three mint
+   * paths share Shop Detail's fingerprint emitter, so they must classify a
+   * status identically or the wall's copy depends on which branch was taken.
+   */
+  it.each([
+    [401, "unauthorized"],
+    [428, "terms_required"],
+    [429, "rate_limited"],
+    [503, "server_error"],
+  ])(
+    "#1390 > given Xtra click registration HTTP %i > reports %s with the status attached",
+    async (status, expectedReason) => {
+      const calls: Array<{ reason: string; status?: number }> = [];
+      sharedClientMocks.post.mockRejectedValue(
+        Object.assign(new Error(`HTTP ${status}`), { status }),
+      );
+
+      await registerXtraClick({
+        apiUrl: BASE_CLICK.apiUrl,
+        offerId: BASE_CLICK.offerId,
+        xtraShopId: BASE_CLICK.xtraShopId,
+        onFallback: (reason, detail) =>
+          calls.push({ reason, status: detail?.status }),
+        requestIdentity: REQUEST_IDENTITY,
+      });
+
+      expect(calls).toEqual([{ reason: expectedReason, status }]);
+    },
+  );
+
+  it("#1390 > given a successful Xtra click registration > reports no fallback", async () => {
+    const onFallback = vi.fn();
+    sharedClientMocks.post.mockResolvedValue({ deeplink: SERVER_XTRA_LINK });
+
+    await registerXtraClick({
+      apiUrl: BASE_CLICK.apiUrl,
+      offerId: BASE_CLICK.offerId,
+      xtraShopId: BASE_CLICK.xtraShopId,
+      onFallback,
+      requestIdentity: REQUEST_IDENTITY,
+    });
+
+    expect(onFallback).not.toHaveBeenCalled();
+  });
+
   it("posts only the offer and exact Xtra shop ids — the user and URL are server-derived", async () => {
     const fetchImpl = vi.fn().mockResolvedValue({
       json: async () => ({ deeplink: SERVER_XTRA_LINK }),

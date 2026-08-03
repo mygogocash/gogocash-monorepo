@@ -3,11 +3,14 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { translateCopy } from "@mobile/i18n/messages";
+import { authSendErrorMessages } from "@mobile/i18n/toastMessages";
 import {
+  webAuthPage,
   webBrowseShortcuts,
   webDesktopHeaderNavItems,
   webLocaleRegionPanel,
 } from "@mobile/design/webDesignParity";
+import { extractStringRecordValues } from "../test-support/i18nSource";
 
 const read = (rel: string) => readFileSync(resolve(__dirname, "..", rel), "utf8");
 
@@ -75,6 +78,28 @@ describe("Thai locale sweep — catalog coverage", () => {
     ]);
   });
 
+  // GH #1157 closed-beta report: a Thai tester saw the expired-code error in
+  // English because `expiredAria` shipped with no catalog entry while its sibling
+  // `errorAria` had one. Every branch of getOtpFailureCopy is pinned here so the
+  // next unkeyed addition fails the suite instead of a member's sign-in.
+  it("phone OTP failure copy translates (GH #1157)", () => {
+    expectAllTranslatedToThai([
+      webAuthPage.otp.errorAria,
+      webAuthPage.otp.expiredAria,
+      webAuthPage.otp.label,
+      webAuthPage.otp.intro,
+      webAuthPage.otp.next,
+      webAuthPage.otp.resend,
+      webAuthPage.otp.sentTo,
+      webAuthPage.otp.changeNumber,
+      authSendErrorMessages.unlinkedPhone,
+      "This account is disabled. Contact support.",
+      "We couldn't verify this sign-in. Please sign in again.",
+      "Sign-in is temporarily unavailable. Please try again later.",
+      "We couldn't finish signing you in. Please try again.",
+    ]);
+  });
+
   it("error-copy sweep additions translate (fix/app-error-copy)", () => {
     expectAllTranslatedToThai([
       // Parameterized withdraw minimum — template keeps the {min} placeholder so tc() reverse-
@@ -99,6 +124,37 @@ describe("Thai locale sweep — catalog coverage", () => {
       "Travel Deals are Here!",
       "Makeup Must Have!",
     ]);
+  });
+
+  /*
+   * #1398 — the Shop Now interstitial was a greenfield i18n site: every failure
+   * sentence was a bare English literal with no useCopy import in the file. The
+   * consent wall is the one a member is most likely to be reading in Thai (it
+   * exists because the Terms changed).
+   *
+   * The overlay's `tc("…")` literals are covered from source by
+   * i18n-wave2-tc-coverage. This case covers what that extractor structurally
+   * cannot see: `FAILURE_DISCLOSURE` is rendered as
+   * `tc(FAILURE_DISCLOSURE[failureKind])`, so not one of its four sentences
+   * appears as a tc() literal anywhere. They are read out of the real component
+   * rather than restated here — a hand-copied list would keep passing while a
+   * renamed sentence dropped its Thai and the member read English (#500).
+   */
+  it("shop redirect failure disclosures translate, including the consent remedy", () => {
+    const disclosures = extractStringRecordValues(
+      read("components/ShopRedirectOverlay.tsx"),
+      "FAILURE_DISCLOSURE",
+    );
+
+    // One sentence per MintFailureKind. Pinning the count keeps a future
+    // variant from being added with English-only copy: the record is the
+    // union's exhaustiveness site, so tsc forces the entry to exist and this
+    // forces it into the catalogs.
+    expect(disclosures).toHaveLength(4);
+    expect(
+      disclosures.some((sentence) => /Terms of Service/.test(sentence)),
+    ).toBe(true);
+    expectAllTranslatedToThai(disclosures);
   });
 
   it("region labels translate (the header banner shows them)", () => {
@@ -145,6 +201,31 @@ describe("Thai locale sweep — render sites are tc()-wrapped", () => {
 
   it("the region banner translates the country label", () => {
     expect(read("screens/home/DetectedRegionBanner.tsx")).toContain("tc(option.label)");
+  });
+
+  /*
+   * #1398 — the interstitial's loading branch and its two a11y labels were the
+   * last bare English literals in the file, so a Thai member read English while
+   * the link minted and Thai only once it failed.
+   *
+   * Asserted as wraps, not as catalog values: unwrapping a literal deletes it
+   * from every value-based sweep at the same time, so the catalog-side check
+   * would keep passing while the render site went back to English.
+   */
+  it("the shop redirect interstitial wraps its loading copy and a11y labels", () => {
+    const s = read("components/ShopRedirectOverlay.tsx");
+
+    // Regex, not toContain: prettier wraps a long tc() call across lines, so a
+    // literal substring would pin formatting rather than the wrap itself.
+    expect(s).toMatch(/tc\(\s*"Moving to \{brand\} \. \. \."/);
+    expect(s).toMatch(/tc\(\s*"Moving to \{brand\}"/);
+    expect(s).toMatch(/tc\(\s*"\{brand\} logo"/);
+    expect(s).toMatch(
+      /tc\(\s*"Securing your cashback tracking link\. Please keep this page open\."/,
+    );
+    // The template literals these replaced never reach a catalog.
+    expect(s).not.toContain("`Moving to ${brand}`");
+    expect(s).not.toContain("`${brand} logo`");
   });
 
   it("BrandCard wraps the coupon chip and directories wrap the search pill", () => {

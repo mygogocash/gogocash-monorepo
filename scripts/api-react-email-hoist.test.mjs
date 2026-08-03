@@ -51,5 +51,8 @@ test("admin package.json > keeps FullCalendar on v6 (v7 needs temporal-polyfill)
   );
   assert.match(String(pkg.dependencies["@fullcalendar/core"]), /^[\^~]?6\./);
   assert.match(String(pkg.dependencies["@fullcalendar/react"]), /^[\^~]?6\./);
-  assert.match(String(pkg.dependencies.apexcharts), /^[\^~]?5\./);
+  // apexcharts moved to v6 in #1400 (npm-major group). The pin stays — a major
+  // bump here should be a deliberate edit, not a silent one — but it tracks the
+  // version main actually ships.
+  assert.match(String(pkg.dependencies.apexcharts), /^[\^~]?6\./);
 });

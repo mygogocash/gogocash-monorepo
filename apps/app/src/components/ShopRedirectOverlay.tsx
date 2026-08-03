@@ -12,6 +12,7 @@ import {
 import logoMarkImage from "../../assets/nav/logo.png";
 import { motion } from "@mobile/theme/motion";
 import type { MintFailureKind } from "@mobile/features/mintFailureKind";
+import { useCopy } from "@mobile/i18n/useCopy";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, typography } from "@mobile/theme/tokens";
@@ -35,6 +36,11 @@ const REDIRECT_BRAND_GREEN = "#00B14F";
  *
  * Defaults to the unrecoverable wording: the honest thing to say when the
  * caller has not established that a retry can help.
+ *
+ * A total `Record<MintFailureKind, string>` on purpose: this is the ONLY
+ * compiler-enforced exhaustiveness site for the union, so a new kind cannot be
+ * added without deciding what the member is told. Do not convert it to a lookup
+ * by key — that would trade the only `tsc` guard for a runtime miss.
  */
 const FAILURE_DISCLOSURE: Record<MintFailureKind, string> = {
   transient:
@@ -43,6 +49,13 @@ const FAILURE_DISCLOSURE: Record<MintFailureKind, string> = {
     "Cashback tracking is temporarily unavailable for this shop. Please try again shortly.",
   unrecoverable:
     "Cashback tracking could not be activated. Stay on GoGoCash and try again later.",
+  // #1398 — names the cause and a remedy the member can perform right now.
+  // Deliberately no "try again later": the wall is theirs to clear. "Review",
+  // not "Accept", because the re-opened notice renders Accept disabled when the
+  // runtime Terms document has not resolved the byte-exact revision, and
+  // promising acceptance there would just build a second dead end.
+  consent:
+    "Cashback tracking needs the updated Terms of Service accepted first. Review and accept now, then start this shopping trip again.",
 };
 
 export function ShopRedirectOverlay({
@@ -52,6 +65,7 @@ export function ShopRedirectOverlay({
   logoUri,
   onCancel,
   onRetry,
+  onReviewTerms,
 }: {
   brand: string;
   /** A failed mint stays closed until the member explicitly chooses a path. */
@@ -71,8 +85,15 @@ export function ShopRedirectOverlay({
    * recovery that cannot happen and bury the honest continue path.
    */
   onRetry?: () => void;
+  /**
+   * Offered ONLY for a `consent` failure (#1398). Distinct from `onRetry` on
+   * purpose: re-running the mint walks straight back into the same 428, so the
+   * remedy is to surface the Terms prompt, not to try harder.
+   */
+  onReviewTerms?: () => void;
 }) {
   const styles = useThemedStyles(createShopRedirectOverlayStyles);
+  const tc = useCopy();
   const fade = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -84,12 +105,27 @@ export function ShopRedirectOverlay({
     }).start();
   }, [fade]);
 
+  /*
+   * The interstitial heading paints the brand in the partner green, so it needs
+   * its own nested <Text> and cannot be one tc() call. Splitting the TRANSLATED
+   * template on the placeholder keeps that styling and still lets Thai put the
+   * brand where its grammar wants it — hard-coding a "Moving to " prefix around
+   * `{brand}` would have pinned English word order into every locale.
+   */
+  const [movingToPrefix, movingToSuffix = ""] = tc(
+    "Moving to {brand} . . .",
+  ).split("{brand}");
+
   return (
     <Animated.View
       accessibilityLabel={
         failed
-          ? `Cashback tracking unavailable for ${brand}`
-          : `Moving to ${brand}`
+          ? tc(
+              failureKind === "consent"
+                ? "Accept the updated Terms to shop {brand}"
+                : "Cashback tracking unavailable for {brand}",
+            ).replace("{brand}", brand)
+          : tc("Moving to {brand}").replace("{brand}", brand)
       }
       accessibilityRole="alert"
       style={[styles.overlay, { opacity: fade }]}
@@ -108,7 +144,7 @@ export function ShopRedirectOverlay({
           </Text>
           {logoUri ? (
             <Image
-              accessibilityLabel={`${brand} logo`}
+              accessibilityLabel={tc("{brand} logo").replace("{brand}", brand)}
               resizeMode="contain"
               source={{ uri: logoUri }}
               style={styles.partnerLogo}
@@ -127,11 +163,35 @@ export function ShopRedirectOverlay({
         </View>
         {failed ? (
           <>
-            <Text style={styles.heading}>Cashback tracking unavailable</Text>
+            <Text style={styles.heading}>
+              {tc(
+                failureKind === "consent"
+                  ? "Accept the updated Terms"
+                  : "Cashback tracking unavailable",
+              )}
+            </Text>
             <Text style={styles.failureDisclosure}>
-              {FAILURE_DISCLOSURE[failureKind]}
+              {tc(FAILURE_DISCLOSURE[failureKind])}
             </Text>
             <View style={styles.failureActions}>
+              {/*
+                #1398 — the consent remedy leads, and it is the only primary on
+                a consent wall: `onRetry` is undefined there (a 428 is not
+                retryable), so exactly one filled button ever renders. Gated on
+                the kind as well as the callback so a caller that passes it
+                unconditionally cannot offer "Review Terms" for a 503.
+              */}
+              {onReviewTerms && failureKind === "consent" ? (
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={onReviewTerms}
+                  style={[styles.failureButton, styles.retryButton]}
+                >
+                  <Text style={styles.retryButtonText}>
+                    {tc("Review Terms now")}
+                  </Text>
+                </Pressable>
+              ) : null}
               {/*
                 Retry leads on purpose (#1251). The mint the client abandoned
                 completes server-side and is cached, so this is usually a
@@ -144,7 +204,7 @@ export function ShopRedirectOverlay({
                   onPress={onRetry}
                   style={[styles.failureButton, styles.retryButton]}
                 >
-                  <Text style={styles.retryButtonText}>Try again</Text>
+                  <Text style={styles.retryButtonText}>{tc("Try again")}</Text>
                 </Pressable>
               ) : null}
               <Pressable
@@ -152,20 +212,26 @@ export function ShopRedirectOverlay({
                 onPress={onCancel}
                 style={[styles.failureButton, styles.cancelButton]}
               >
-                <Text style={styles.cancelButtonText}>Stay on GoGoCash</Text>
+                <Text style={styles.cancelButtonText}>
+                  {tc("Stay on GoGoCash")}
+                </Text>
               </Pressable>
             </View>
           </>
         ) : (
           <>
             <Text style={styles.heading}>
-              Moving to <Text style={styles.brand}>{brand}</Text> . . .
+              {movingToPrefix}
+              <Text style={styles.brand}>{brand}</Text>
+              {movingToSuffix}
             </Text>
             <View style={styles.spinnerWrap}>
               <ActivityIndicator color={REDIRECT_BRAND_GREEN} size="large" />
             </View>
             <Text style={styles.fallback}>
-              Securing your cashback tracking link. Please keep this page open.
+              {tc(
+                "Securing your cashback tracking link. Please keep this page open.",
+              )}
             </Text>
           </>
         )}

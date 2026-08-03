@@ -47,6 +47,12 @@ import {
   type GoLinkResolutionState,
 } from "@mobile/features/useGoLinkResolution";
 import {
+  goLinkConsentWallBrand,
+  goLinkFailureRemedy,
+} from "@mobile/features/goLinkFailureRemedy";
+import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
+import { ShopRedirectOverlay } from "@mobile/components/ShopRedirectOverlay";
+import {
   hasGoLinkProductPreview,
   type GoLinkProductPreview,
 } from "@mobile/api/golinkPreview";
@@ -192,6 +198,12 @@ export function CustomerGoLinkScreen({
   const [goLinkResultOpen, setGoLinkResultOpen] = useState(false);
   const [goLinkResultHref, setGoLinkResultHref] = useState("");
   const [guidelineOpen, setGuidelineOpen] = useState(false);
+  // #1390 — the offer whose click-out hit a 428 Terms gate, or null. Holding the
+  // offer rather than a boolean is what lets the wall name the merchant; the
+  // result dialog has already been torn down by the time the mint answers.
+  const [consentWallOffer, setConsentWallOffer] = useState<GoLinkOfferLike | null>(
+    null,
+  );
   // Live merchant resolution for the pasted link (backend mode only): fixtures
   // mode keeps the design-parity demo product + fixture Shop Now route. The
   // hook is shared with the home hero card so every dialog caller resolves.
@@ -223,15 +235,44 @@ export function CustomerGoLinkScreen({
       requestIdentity,
       userId: requestIdentity.accountId,
     });
-    // No verified link means nothing was opened. `terms_required` is excluded:
-    // the re-acceptance notice is already on screen saying the actionable thing.
-    // A second message would only compete with it.
-    if (!outcome?.attributed && outcome?.reason !== "terms_required") {
+    // #1390 — this used to exclude `terms_required` from the toast on the
+    // grounds that "the re-acceptance notice is already on screen saying the
+    // actionable thing". It is not, for the member who tapped "Not now":
+    // `LegalReacceptanceGate` short-circuits on the dismissal, so the exclusion
+    // turned the one recoverable failure into the only silent one. The consent
+    // wall now carries that sentence itself.
+    const remedy = goLinkFailureRemedy(outcome);
+    if (remedy === "consent") {
+      setConsentWallOffer(offer);
+      return;
+    }
+    if (remedy === "notice") {
       showToast(
         "Cashback tracking could not be activated. Please try again.",
         { durationMs: 6000 },
       );
     }
+  };
+
+  /**
+   * #1390 — the member tapped "Review Terms now" on the consent wall.
+   *
+   * Mirrors `reviewTermsForFailedRedirect` in `CustomerShopDetailScreen`,
+   * including the ordering that matters: ask the gate to present FIRST and only
+   * tear the wall down once a gate has taken the request. Tearing down first
+   * cannot tell "the Terms are on their way" from "nothing is listening", and
+   * would remove the only thing on screen explaining the block — rebuilding the
+   * dead end one layer down.
+   */
+  const reviewTermsForConsentWall = () => {
+    if (requestLegalAcceptancePrompt() === 0) {
+      showToast(
+        tc("We could not open the Terms right now. Please try again in a moment."),
+        { durationMs: 6000 },
+      );
+      return;
+    }
+    setConsentWallOffer(null);
   };
   const dismissGoLink = useCallback(() => {
     if (onClose) {
@@ -450,6 +491,22 @@ export function CustomerGoLinkScreen({
             void openGoLinkTrackedUrl(offer, pastedUrl);
           }}
           productPreview={goLinkProductPreview}
+        />
+      ) : null}
+      {/*
+        #1390 — the same wall Shop Detail shows for a 428, mounted here because
+        GoGoLink had none. No `onRetry`: #1359 established that a consent gate
+        reproduces identically on retry, so the only control that can help is
+        the one that re-opens the Terms.
+      */}
+      {consentWallOffer ? (
+        <ShopRedirectOverlay
+          brand={goLinkConsentWallBrand(consentWallOffer)}
+          failed
+          failureKind="consent"
+          logoUri={resolvePublicOfferLogo(consentWallOffer)}
+          onCancel={() => setConsentWallOffer(null)}
+          onReviewTerms={reviewTermsForConsentWall}
         />
       ) : null}
     </View>

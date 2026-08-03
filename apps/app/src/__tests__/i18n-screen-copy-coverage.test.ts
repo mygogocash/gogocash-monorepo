@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { translateCopy } from "@mobile/i18n/messages";
 import {
+  formatWalletPageSummary,
+  WALLET_TX_PAGE_SUMMARY_TEMPLATE,
+} from "@mobile/wallet/transactionPagination";
+import {
   profileHubMenuItems,
   webCreditScorePage,
   webFavoriteBrandsPage,
@@ -52,7 +56,26 @@ describe("i18n screen copy coverage — CustomerWalletScreen", () => {
       "No wallet activity yet",
       "Your cashback wallet does not have any backend activity yet.",
       "Wallet empty state illustration",
+      // #1420 transaction pagination. The old label composed `tc("Page")` with
+      // digits, and "Page" has no catalog entry — Thai silently read "Page 2 / 14".
+      "Previous page",
+      "Next page",
+      "Transaction pages",
+      WALLET_TX_PAGE_SUMMARY_TEMPLATE,
     ]);
+  });
+
+  it("keeps every placeholder in the Thai pagination summary (#1420)", () => {
+    // A translation that drops {total} would render a summary with no total —
+    // exactly the "how much is there" gap the issue is about.
+    const thai = translateCopy(WALLET_TX_PAGE_SUMMARY_TEMPLATE, "th");
+
+    for (const token of ["{page}", "{pageCount}", "{total}"]) {
+      expect(thai).toContain(token);
+    }
+    expect(
+      formatWalletPageSummary(thai, { page: 2, pageCount: 14, total: 203 }),
+    ).not.toMatch(/\{(page|pageCount|total)\}/);
   });
 });
 

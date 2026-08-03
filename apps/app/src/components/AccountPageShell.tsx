@@ -9,7 +9,7 @@ import {
   LogOut as LogOutIcon,
   WalletCards as WalletCardsIcon,
 } from "@mobile/theme/icons";
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 import {
   ScrollView,
   StyleSheet,
@@ -69,6 +69,7 @@ export function AccountPageShell({
   activeRouteId,
   children,
   overlay,
+  scrollRef,
   showProfileRail = false,
   showTitle = true,
   tabletContentMode = "capped",
@@ -85,6 +86,13 @@ export function AccountPageShell({
    * that must cover the viewport belongs here, not in `children`.
    */
   overlay?: ReactNode;
+  /**
+   * Handle on the page ScrollView the shell owns. A child that needs to move
+   * the page — e.g. the wallet returning a paging shopper to the top of the
+   * transaction list (#1420) — cannot reach it any other way on native, where
+   * there is no DOM to scrollIntoView.
+   */
+  scrollRef?: RefObject<ScrollView | null>;
   showProfileRail?: boolean;
   showTitle?: boolean;
   /**
@@ -172,6 +180,7 @@ export function AccountPageShell({
               paddingTop: Math.max(spacing.md, insets.top + spacing.md),
             },
           ]}
+          ref={scrollRef}
           showsVerticalScrollIndicator={false}
         >
           {useProfileSurface ? (

@@ -49,6 +49,23 @@ vi.mock("expo-router", async (importOriginal) => {
   };
 });
 
+// #1398 — the mint wall's "Review Terms now" asks the legal gate to present via
+// a module channel. Spy on that seam while keeping the rest of the module real
+// (the API client imports `requestLegalAcceptanceRecheck` from it).
+const legalPromptMocks = vi.hoisted(() => ({
+  requestLegalAcceptancePrompt: vi.fn(),
+}));
+vi.mock("@mobile/legal/legalAcceptanceRecheck", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@mobile/legal/legalAcceptanceRecheck")
+    >();
+  return {
+    ...actual,
+    requestLegalAcceptancePrompt: legalPromptMocks.requestLegalAcceptancePrompt,
+  };
+});
+
 // Keep the real pure helpers; mock only the network-bound mint/registration.
 vi.mock("@mobile/api/affiliateDeeplink", async (importOriginal) => {
   const actual =
@@ -1386,6 +1403,11 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     );
     await writeGranularConsent({ product_analytics: true });
 
+    legalPromptMocks.requestLegalAcceptancePrompt.mockReset();
+    // Default: a mounted gate takes the request. The channel returns its reach
+    // (#1398) and the screen branches on it, so a bare vi.fn() returning
+    // undefined would silently exercise neither branch honestly.
+    legalPromptMocks.requestLegalAcceptancePrompt.mockReturnValue(1);
     couponRedirectMocks.auth.isAuthed = true;
     couponRedirectMocks.auth.ready = true;
     couponRedirectMocks.session.current = { access_token: "backend-jwt" };
@@ -1894,6 +1916,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
+
   // ---------------------------------------------------------------------------
   // #1405 — web click-out must be fail-closed-safe against WebKit transient
   // activation loss. The suite runs on react-native-web + happy-dom, i.e. the
@@ -1976,17 +1999,30 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
   // quarantines it and the member loses the cashback (#711, #1215, #1398). So
   // for EVERY mint failure the member must not reach the merchant, and there
   // must be no artefact (no pre-opened tab, no pending navigation) to clean up.
+  //
+  // The heading is carried per row rather than shared. #1398 landed after this
+  // matrix was written and split the wall in two: a 428 consent gate now renders
+  // "Accept the updated Terms", not "Cashback tracking unavailable". A single
+  // shared heading would have to be loosened to a regex that matches both, which
+  // would stop this matrix noticing if a consent gate ever regressed to the
+  // give-up wall — the #1398 defect exactly. Pinning it per row keeps the
+  // fail-closed assertion AND asserts the member is told the right thing.
   const mintFailures: ReadonlyArray<
-    readonly [label: string, reason: string, status: number | undefined]
+    readonly [
+      label: string,
+      reason: string,
+      status: number | undefined,
+      heading: string,
+    ]
   > = [
-    ["server error", "server_error", 500],
-    ["timeout", "timeout", undefined],
-    ["terms gate 428", "terms_required", 428],
+    ["server error", "server_error", 500, "Cashback tracking unavailable"],
+    ["timeout", "timeout", undefined, "Cashback tracking unavailable"],
+    ["terms gate 428", "terms_required", 428, "Accept the updated Terms"],
   ];
 
   it.each(mintFailures)(
     "#1405 > fail-closed > %s never navigates and never reports an open",
-    async (_label, reason, status) => {
+    async (_label, reason, status, heading) => {
       couponRedirectMocks.mintUserTrackingLink.mockImplementation(
         async ({
           onFallback,
@@ -2003,7 +2039,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       renderScreen();
       clickShopNow("Closed Merchant");
 
-      await screen.findByText("Cashback tracking unavailable");
+      await screen.findByText(heading);
       expect(navigate).not.toHaveBeenCalled();
       expect(windowOpen).not.toHaveBeenCalled();
       expect(
@@ -2174,4 +2210,169 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       screen.getByRole("alert", { name: "Moving to Pending Merchant" }),
     ).toBeTruthy();
   });
+
+  /*
+   * #1398 — the defect. A member with a pending Terms revision gets 428
+   * TERMS_REACCEPTANCE_REQUIRED from the mint. That is correctly not retryable
+   * (#1359), but it used to render as `unrecoverable`: "Stay on GoGoCash and try
+   * again later" — which is false. The member holds the key. And if they had
+   * already dismissed the non-blocking reminder (#1361), nothing on this screen
+   * could hand it back to them: a soft-lock out of every click-out.
+   *
+   * The wall must name the cause, offer the remedy, and still refuse the retry.
+   */
+  it("Shop Now > 428 consent gate > offers the Terms remedy instead of a dead end (#1398)", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (reason: string, detail?: unknown) => void;
+      }) => {
+        onFallback?.("terms_required", {
+          status: 428,
+          code: "TERMS_REACCEPTANCE_REQUIRED",
+        });
+        return null;
+      },
+    );
+    merchantResourceState.data = {
+      _id: "merchant-terms-gate",
+      merchant_id: 7339,
+      offer_name: "Consent Gate Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    // #1405 ported the merchant-open seam on web from react-native-web's
+    // window.open to location.assign. Spying the old seam here would leave the
+    // fail-closed assertion below passing vacuously — nothing calls it on web.
+    const navigate = webNavigationSpy();
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Consent Gate Merchant" }),
+    );
+
+    await screen.findByText("Accept the updated Terms");
+    expect(screen.getByText(/updated Terms of Service/)).toBeTruthy();
+    expect(screen.queryByText(/try again later/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    // Still fail-closed: no untracked merchant bypass on a consent wall.
+    // Both seams, because a consent wall must open the merchant through
+    // neither the same-tab navigation nor a popup.
+    expect(navigate).not.toHaveBeenCalled();
+    expect(windowOpen).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Review Terms now" }));
+
+    expect(legalPromptMocks.requestLegalAcceptancePrompt).toHaveBeenCalledTimes(
+      1,
+    );
+    // The wall must come down BEFORE the gate presents. The overlay is zIndex
+    // 100 and the notice layer is 80, and on react-native-web nothing between
+    // them opens a stacking context — a surviving overlay would paint over the
+    // very remedy the member just asked for.
+    await waitFor(() =>
+      expect(screen.queryByText("Accept the updated Terms")).toBeNull(),
+    );
+  });
+
+  /*
+   * #1398 — the remedy and the give-up have to be countable apart.
+   *
+   * #1398 was found because 18 click-outs were blocked; the whole case for this
+   * wall is that the number falls. Both exits used to file
+   * `cashback_activation_abandoned` with `last_stage: "mint_failed"`, so after
+   * shipping, the member who took the remedy and the member who quit were the
+   * same row and nothing could prove the wall converts.
+   */
+  it("Shop Now > 428 consent gate > the remedy tap is distinguishable from giving up (#1398)", async () => {
+    await renderConsentWall();
+
+    fireEvent.click(screen.getByRole("button", { name: "Review Terms now" }));
+
+    const abandoned = capture.mock.calls.filter(
+      (call) => call[0] === "cashback_activation_abandoned",
+    );
+    expect(abandoned).toHaveLength(1);
+    expect(abandoned[0]?.[1]).toMatchObject({
+      brand_id: "merchant-terms-gate",
+      last_stage: "mint_failed_terms_review",
+    });
+    // The give-up stage must NOT be what the remedy files, or the two exits
+    // stay indistinguishable in the funnel.
+    expect(abandoned[0]?.[1]).not.toMatchObject({ last_stage: "mint_failed" });
+  });
+
+  it("Shop Now > 428 consent gate > 'Stay on GoGoCash' still files the give-up stage", async () => {
+    await renderConsentWall();
+
+    fireEvent.click(screen.getByRole("button", { name: "Stay on GoGoCash" }));
+
+    const abandoned = capture.mock.calls.filter(
+      (call) => call[0] === "cashback_activation_abandoned",
+    );
+    expect(abandoned).toHaveLength(1);
+    expect(abandoned[0]?.[1]).toMatchObject({ last_stage: "mint_failed" });
+  });
+
+  /*
+   * #1398 — the dead end, one layer down. `requestLegalAcceptancePrompt` is a
+   * broadcast; if no gate is mounted it reaches nobody. Tearing the wall down
+   * regardless left the member having tapped a remedy and observing NOTHING:
+   * no notice, no wall, no toast. The wall must survive a request that went
+   * nowhere, and the member must be told why.
+   */
+  it("Shop Now > 428 consent gate > keeps the wall and says so when nothing takes the request (#1398)", async () => {
+    legalPromptMocks.requestLegalAcceptancePrompt.mockReturnValue(0);
+    await renderConsentWall();
+
+    fireEvent.click(screen.getByRole("button", { name: "Review Terms now" }));
+
+    expect(
+      screen.getByText(
+        "We could not open the Terms right now. Please try again in a moment.",
+      ),
+    ).toBeTruthy();
+    // The wall is the only thing on screen naming the cause — it stays.
+    expect(screen.getByText("Accept the updated Terms")).toBeTruthy();
+    // Nothing was abandoned: the member is still standing in front of the wall.
+    expect(
+      capture.mock.calls.some(
+        (call) => call[0] === "cashback_activation_abandoned",
+      ),
+    ).toBe(false);
+  });
+
+  /** Drive Shop Now into a 428 consent wall and wait for it to render. */
+  async function renderConsentWall() {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (reason: string, detail?: unknown) => void;
+      }) => {
+        onFallback?.("terms_required", {
+          status: 428,
+          code: "TERMS_REACCEPTANCE_REQUIRED",
+        });
+        return null;
+      },
+    );
+    merchantResourceState.data = {
+      _id: "merchant-terms-gate",
+      merchant_id: 7339,
+      offer_name: "Consent Gate Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    webNavigationSpy();
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Consent Gate Merchant" }),
+    );
+    await screen.findByText("Accept the updated Terms");
+  }
 });

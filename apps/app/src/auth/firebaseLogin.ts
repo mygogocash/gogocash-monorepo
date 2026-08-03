@@ -46,8 +46,11 @@ const firebaseLoginExchangeMessages: Record<
     "We couldn't verify this sign-in. Please sign in again.",
   "phone-link-required":
     "This verified phone number must be linked to an existing account.",
+  // Same wording as the screen copy for this kind and as the
+  // `mobileAuthSignInUnavailable` catalog value — a near-miss would translate on
+  // one surface and fall back to English on the other.
   "service-unavailable":
-    "Sign-in is temporarily unavailable. Please try again.",
+    "Sign-in is temporarily unavailable. Please try again later.",
   unknown: "We couldn't finish signing you in. Please try again.",
 };
 
