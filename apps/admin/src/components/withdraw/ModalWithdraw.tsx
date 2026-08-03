@@ -14,6 +14,7 @@ import type { WithdrawList } from "@/types/withdraw";
 import { useState } from "react";
 import client from "@/lib/axios/client";
 import { devError } from "@/lib/devConsole";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import { isDirty } from "@/lib/isDirty";
 import { resolveBankPayoutAmount } from "@/lib/withdrawBankPayout";
 interface DataWithdrawsModal {
@@ -74,6 +75,17 @@ const ModalWithdraw = ({
       })
       .catch((err) => {
         setIsLoading(false);
+        // #1351: this used to be `devError` alone, which is a no-op outside
+        // development. Every server-side money guard lands here — illegal status
+        // transition (409), payout evidence required before approval (409),
+        // evidence immutable (409), concurrent edit (409), wallet frozen (403),
+        // settlement kill-switch (503) — so in production a refused approval was
+        // indistinguishable from a successful one: the modal simply stopped.
+        // The operator believed the payout was approved and moved on, which is
+        // how a withdrawal silently stays unpaid.
+        toast.error(
+          getApiErrorMessage(err, "Could not update the withdrawal request."),
+        );
         devError("Failed to update withdraw request:", err);
       });
   };

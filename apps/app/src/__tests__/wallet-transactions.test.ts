@@ -231,6 +231,43 @@ describe("mapListCheckToWalletTxRows", () => {
     expect(rows.map((r) => r.status)).toEqual(["success", "pending", "failed", "success"]);
   });
 
+  // #1351. Every status assertion above is on a CONVERSION. Withdrawal rows go
+  // through the same mapStatus but nothing pinned them, which is how the legacy
+  // `completed` spelling — a payout that actually left — kept rendering as a
+  // yellow "Pending" pill to the customer indefinitely, while admin showed it
+  // settled. A withdrawal status must never render LESS settled than it is.
+  describe("withdrawal row status (#1351)", () => {
+    it.each([
+      ["approved", "success"],
+      ["paid", "success"],
+      ["completed", "success"],
+      ["  PAID  ", "success"],
+      ["pending", "pending"],
+      [" Pending ", "pending"],
+      ["rejected", "failed"],
+    ])(
+      "mapListCheckToWalletTxRows > given a withdrawal stored as %s > then the wallet row reads %s",
+      (stored, expected) => {
+        const [row] = mapListCheckToWalletTxRows({
+          allConversions: [],
+          withdrawList: [wd({ status: stored })],
+        });
+        expect(row.kind).toBe("withdraw");
+        expect(row.status).toBe(expected);
+      },
+    );
+
+    it("mapListCheckToWalletTxRows > given an unrecognised withdrawal status > then it stays pending rather than claiming success", () => {
+      // The safe default direction: never tell a customer money arrived on the
+      // strength of a status we do not understand.
+      const [row] = mapListCheckToWalletTxRows({
+        allConversions: [],
+        withdrawList: [wd({ status: "some_new_state" })],
+      });
+      expect(row.status).toBe("pending");
+    });
+  });
+
   it("sorts earnings and withdrawals together, newest first", () => {
     const rows = mapListCheckToWalletTxRows({
       allConversions: [conv({ conversion_id: 9, datetime_conversion: "2026-03-10" })],

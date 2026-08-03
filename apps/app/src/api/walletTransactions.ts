@@ -124,7 +124,12 @@ function mapStatus(raw: string): WalletTxStatus {
   // "  PAID  " would otherwise fall through to "pending" and a settled row
   // would render as still-processing.
   const s = raw.trim().toLowerCase();
-  if (s === "approved" || s === "paid") return "success";
+  // `completed` is the legacy withdrawal spelling of a settled payout — the
+  // value apps/api's withdraw schema documented for years (#1351). Without it a
+  // withdrawal whose money actually left rendered as a "Pending" pill forever
+  // while admin reported it settled. Unknown values still fall through to
+  // "pending": never claim a payout arrived on a status we do not understand.
+  if (s === "approved" || s === "paid" || s === "completed") return "success";
   if (s === "rejected" || s === "failed" || s === "cancelled") return "failed";
   return "pending";
 }

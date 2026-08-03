@@ -31,6 +31,7 @@ import {
   type PayoutMethodTab,
 } from "@mobile/api/backendIntegrationScope";
 import { ApiError } from "@mobile/api/client";
+import { isStaleWithdrawCommandError } from "@mobile/withdraw/staleWithdrawCommand";
 import {
   trackWithdrawBlocked,
   trackWithdrawFailed,
@@ -1310,6 +1311,26 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
               .replace("{bank}", selectedMethod.bankName),
           );
         } catch (error) {
+          // #1351: our stored idempotency key is bound to a withdrawal the
+          // server has already settled, so it can never be replayed again. Drop
+          // it here — the key is keyed by the withdrawal EFFECT, so keeping it
+          // would make every future withdrawal of this same amount to this same
+          // account fail with the same conflict, permanently. Clearing lets the
+          // next attempt mint a fresh key and go through.
+          const staleCommand = withdrawCommandRef.current;
+          if (isStaleWithdrawCommandError(error) && staleCommand) {
+            // The ref is assigned immediately before the request, so on a 409
+            // it is always the command the server just refused.
+            await clearPendingWithdrawCommand(
+              staleCommand.userScope,
+              staleCommand.effectFingerprint,
+              staleCommand.key,
+            ).catch(() => {
+              // Best effort: a storage failure must not mask the API error the
+              // customer needs to see below.
+            });
+            withdrawCommandRef.current = null;
+          }
           haptics.error();
           trackWithdrawFailed(null, {
             failureReason: mapWithdrawClientFailure(error),

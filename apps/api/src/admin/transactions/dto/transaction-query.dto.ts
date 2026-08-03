@@ -36,7 +36,10 @@ export class TransactionQueryDto {
 
   @ApiPropertyOptional({
     description:
-      'Filter by status (e.g. pending, approved, completed, rejected)',
+      'Filter by status. Withdrawals: pending, approved, paid, rejected. ' +
+      'Conversions: pending, approved, rejected. ' +
+      '"completed" was documented here but no withdrawal path has ever ' +
+      'produced it, so filtering on it silently returned nothing (#1351).',
   })
   @IsOptional()
   @IsString()

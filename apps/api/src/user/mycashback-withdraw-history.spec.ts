@@ -7,6 +7,7 @@ import {
   indexSettledMyCashbackWithdraws,
   type SettledMyCashbackWithdrawRow,
 } from './mycashback-withdraw-history';
+import { WITHDRAW_RESERVED_STATUSES } from 'src/withdraw/withdraw-status';
 
 const USER_A = 'user-a';
 const USER_B = 'user-b';
@@ -33,11 +34,21 @@ describe('SETTLED_WITHDRAW_STATUSES', () => {
     // rows with these statuses from the MyCashback balance. A status this list
     // omits is money the balance already treats as spent while the backfill
     // treats it as absent — the two must not drift apart.
-    expect([...SETTLED_WITHDRAW_STATUSES]).toEqual([
+    //
+    // #1351: the list is no longer spelled out here. Both sides now read the
+    // same `WITHDRAW_RESERVED_STATUSES`, which is what makes drift impossible
+    // rather than merely tested for. `completed` joined the set because a
+    // legacy row carrying it matched no deduction filter, so its already-paid
+    // amount was offered back to the customer as withdrawable.
+    expect([...SETTLED_WITHDRAW_STATUSES].sort()).toEqual([
       'approved',
-      'pending',
+      'completed',
       'paid',
+      'pending',
     ]);
+    expect([...SETTLED_WITHDRAW_STATUSES].sort()).toEqual(
+      [...WITHDRAW_RESERVED_STATUSES].sort(),
+    );
   });
 });
 
@@ -46,7 +57,7 @@ describe('buildSettledMyCashbackWithdrawPipeline', () => {
     const pipeline = buildSettledMyCashbackWithdrawPipeline();
     expect(pipeline[0]).toEqual({
       $match: {
-        status: { $in: ['approved', 'pending', 'paid'] },
+        status: { $in: [...SETTLED_WITHDRAW_STATUSES] },
         'mycashback_id.0': { $exists: true },
       },
     });

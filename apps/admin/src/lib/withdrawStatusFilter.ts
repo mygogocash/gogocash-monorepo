@@ -1,7 +1,19 @@
-/** Status values the withdraw list filter + dashboard deep-links share. */
+/**
+ * Status values the withdraw list filter + dashboard deep-links share.
+ *
+ * `paid` was missing until #1351 even though it is a live terminal payout state
+ * written by `PATCH /withdraw/:id/mark-paid`. Ops had no way to list the day's
+ * manual payouts, and because the value was unknown to this parser the rows
+ * carried the unrecognised-status badge — a correctly settled payout looked to
+ * an operator exactly like a rejected one.
+ *
+ * The legacy `completed` spelling is deliberately NOT offered as a filter: it is
+ * a data-quality artefact to be normalised, not a state to browse by.
+ */
 export const WITHDRAW_STATUS_FILTERS = [
   "pending",
   "approved",
+  "paid",
   "rejected",
 ] as const;
 
@@ -10,6 +22,7 @@ export type WithdrawStatusFilter = (typeof WITHDRAW_STATUS_FILTERS)[number];
 const STATUS_LABEL: Record<WithdrawStatusFilter, string> = {
   pending: "Pending",
   approved: "Approved",
+  paid: "Paid",
   rejected: "Rejected",
 };
 
@@ -26,14 +39,34 @@ export function parseWithdrawStatusFilter(
   value: string | null | undefined,
 ): WithdrawStatusFilter | undefined {
   const normalized = value?.trim().toLowerCase();
-  if (
-    normalized === "pending" ||
-    normalized === "approved" ||
-    normalized === "rejected"
-  ) {
-    return normalized;
-  }
-  return undefined;
+  return WITHDRAW_STATUS_FILTERS.includes(normalized as WithdrawStatusFilter)
+    ? (normalized as WithdrawStatusFilter)
+    : undefined;
+}
+
+/**
+ * Statuses meaning the payout actually left GoGoCash. Mirrors
+ * `WITHDRAW_SETTLED_STATUSES` in apps/api/src/withdraw/withdraw-status.ts.
+ *
+ * Wider than `WITHDRAW_STATUS_FILTERS` on purpose: `completed` must be READ as
+ * settled (legacy rows carry it) but must not be offered as a browsable filter.
+ */
+const SETTLED_WITHDRAW_STATUSES = ["approved", "paid", "completed"] as const;
+
+/**
+ * True when a withdrawal's money has been sent.
+ *
+ * #1351: the "Total Withdrawn" tile matched `status === "approved"` exactly, so
+ * a member settled through mark-paid (`paid`) showed 0.00 THB. That is the exact
+ * figure support checks when a customer reports a missing payout, so the tile
+ * confirmed the complaint instead of refuting it. Trims and lowercases for the
+ * same reason the customer app does — legacy rows carry padded/mixed-case values.
+ */
+export function isSettledWithdrawStatus(status: unknown): boolean {
+  const normalized = String(status ?? "")
+    .trim()
+    .toLowerCase();
+  return (SETTLED_WITHDRAW_STATUSES as readonly string[]).includes(normalized);
 }
 
 /** Dashboard / KPI deep-link into Withdraw Management with an optional status filter. */

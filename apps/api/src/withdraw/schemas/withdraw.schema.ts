@@ -26,8 +26,26 @@ export class Withdraw {
   @Prop({ required: true, type: Number })
   percent_fee: number;
 
+  /**
+   * `pending | approved | paid | rejected`, plus the legacy `completed` on rows
+   * written years ago. See `withdraw-status.ts` — that module, not this comment,
+   * is the source of truth, and every money-path predicate reads it.
+   *
+   * This comment used to read "pending, completed, rejected", a vocabulary no
+   * runtime path has produced for a long time (#1351). It was not harmless: it
+   * is the canonical description of the collection, so a reconciliation script
+   * or manual fix written from it would stamp `completed` onto live rows —
+   * a value that matched no balance-deduction filter (so the amount was offered
+   * back to the customer as withdrawable) while the admin dashboard
+   * simultaneously counted it as paid out.
+   *
+   * Deliberately left as an unconstrained `string` rather than gaining a Mongoose
+   * `enum`: an enum would reject writes to EXISTING legacy rows, turning a
+   * read-side reporting problem into a write-side outage on the money path.
+   * Validation lives at the API boundary instead (`WITHDRAW_ADMIN_STATUSES`).
+   */
   @Prop({ required: true })
-  status: string; // pending, completed, rejected
+  status: string;
 
   @Prop({ required: true })
   method: string; // metamask, coinbase, bank etc.

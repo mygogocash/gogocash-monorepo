@@ -31,6 +31,7 @@ import {
   resolveCashbackRequest,
 } from "@/lib/api/adminModulesApi";
 import { pendingExtraCashbackRequests } from "@/lib/cashbackRequests";
+import { isSettledWithdrawStatus } from "@/lib/withdrawStatusFilter";
 import { totalEarnedCashback } from "@/lib/cashbackTotals";
 import NoData from "@/components/common/NoData";
 import CashbackApprovalNotice from "@/components/wallet/CashbackApprovalNotice";
@@ -1633,7 +1634,7 @@ const WithdrawDetail = () => {
                   </div>
                   <p className="mt-1 text-base font-semibold text-gray-900 dark:text-white">
                     {withdrawDetail?.withdrawList
-                      ?.filter((w) => w.status === "approved")
+                      ?.filter((w) => isSettledWithdrawStatus(w.status))
                       .reduce((sum, w) => sum + (w.amount_net ?? 0), 0)
                       .toFixed(2) ?? "0"}{" "}
                     THB

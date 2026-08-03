@@ -34,6 +34,13 @@ import {
   assertWithdrawalSettlementsEnabled,
 } from './withdraw-gate';
 import { canonicalConversionStatus } from 'src/common/conversion-status';
+import {
+  isPendingWithdrawStatus,
+  isSettledWithdrawStatus,
+  reservedWithdrawStatusMongoMatch,
+  settledWithdrawStatusMongoMatch,
+} from './withdraw-status';
+import { decideWithdrawCommandReplay } from './withdraw-command-replay';
 import { assertMiniPayEnabled } from 'src/common/minipay-gate';
 import {
   hasWithdrawCurrencyPrecision,
@@ -778,7 +785,7 @@ export class WithdrawService {
           this.withdrawModel
             .find({
               user_id: new Types.ObjectId(authenticatedUserId),
-              status: { $in: ['pending', 'approved', 'paid'] },
+              status: reservedWithdrawStatusMongoMatch(),
               conversion_id: { $ne: [] },
             })
             .select('conversion_id')
@@ -1135,7 +1142,7 @@ export class WithdrawService {
     const withdrawList = await this.withdrawModel
       .find({
         user_id: new Types.ObjectId(user._id),
-        status: { $in: ['pending', 'approved', 'paid'] },
+        status: reservedWithdrawStatusMongoMatch(),
       })
       .lean();
 
@@ -1334,10 +1341,12 @@ export class WithdrawService {
           .find({
             user_id: new Types.ObjectId(user._id),
             mycashback_id: [],
-            // 'paid' MUST stay in the deduction set: once markWithdrawPaid flips a
-            // withdrawal to 'paid', dropping it here re-credits the balance and
-            // allows a second withdrawal of the same funds (double-withdraw).
-            status: { $in: ['pending', 'approved', 'paid'] },
+            // Every settled spelling MUST stay in the deduction set: once a
+            // withdrawal reaches 'approved'/'paid' (or carries the legacy
+            // 'completed'), dropping it here re-credits the balance and allows a
+            // second withdrawal of the same funds (double-withdraw). The set is
+            // owned by withdraw-status.ts so it cannot drift per call site.
+            status: reservedWithdrawStatusMongoMatch(),
           })
           .lean(),
         this.walletAdjustmentModel
@@ -2016,8 +2025,15 @@ export class WithdrawService {
         };
       }),
     );
+    // #1351: was `item.status === 'approved'` exactly. `paid` is a live
+    // terminal payout state (markWithdrawPaid writes it), so a settled
+    // withdrawal fell into NEITHER this bucket nor the pending one below — the
+    // customer's wallet row said "Success" while the "Already Withdrawn" tile
+    // fed by this sum said 0. The shared predicate also folds in the legacy
+    // `completed` spelling and tolerates padded/mixed-case stored values, which
+    // the customer-app mapper already did (walletTransactions.ts#mapStatus).
     const withdrawSumByCurrencyApproved = withdrawList
-      ?.filter((item) => item.status === 'approved')
+      ?.filter((item) => isSettledWithdrawStatus(item.status))
       .reduce(
         (acc, withdraw) => {
           // Uppercase the group key: the branches below match 'USD' | 'USDT' |
@@ -2038,8 +2054,11 @@ export class WithdrawService {
         },
         {} as Record<string, { netAmount: number; count: number }>,
       );
+    // Canonicalised for the same reason as the settled bucket above: a padded
+    // ' Pending ' row rendered as pending to the customer but contributed 0 to
+    // this total.
     const withdrawSumByCurrencyPending = withdrawList
-      .filter((item) => item.status === 'pending')
+      .filter((item) => isPendingWithdrawStatus(item.status))
       .reduce(
         (acc, withdraw) => {
           // Uppercase the group key: the branches below match 'USD' | 'USDT' |
@@ -2433,7 +2452,7 @@ export class WithdrawService {
           $in: myCashbackObjectIds,
         },
         // 'paid' included so settled MyCashback withdrawals stay deducted.
-        status: { $in: ['approved', 'pending', 'paid'] },
+        status: reservedWithdrawStatusMongoMatch(),
         // #810 — a companion an operator has voided stops settling. `null`
         // matches BOTH null and a missing field in Mongo, so every row written
         // before this field existed still settles and nothing changes for them.
@@ -3008,7 +3027,7 @@ export class WithdrawService {
         const reservedConversions = await this.withdrawModel
           .findOne({
             user_id: new Types.ObjectId(user._id),
-            status: { $in: ['pending', 'approved', 'paid'] },
+            status: reservedWithdrawStatusMongoMatch(),
             conversion_id: { $in: normalizedConversionIds },
           })
           .session(session)
@@ -4286,12 +4305,22 @@ export class WithdrawService {
           .session(session)
           .exec();
         if (existingCommand) {
-          if (
-            existingCommand.idempotency_effect_hash !== idempotencyEffectHash
-          ) {
-            throw new ConflictException(
-              'This Idempotency-Key is already bound to a different withdrawal.',
-            );
+          // #1351. The supplied-key lookup above is unbounded by design (the
+          // unique index makes a second row with this key un-insertable, so the
+          // row must still be found) — which means it can surface a command
+          // that has ALREADY been paid. Replaying that as a fresh success is
+          // what let a customer submit a withdrawal and receive nothing.
+          const decision = decideWithdrawCommandReplay({
+            storedEffectHash: existingCommand.idempotency_effect_hash,
+            incomingEffectHash: idempotencyEffectHash,
+            storedStatus: existingCommand.status,
+          });
+          if (decision.kind === 'conflict') {
+            throw new ConflictException({
+              statusCode: 409,
+              code: decision.code,
+              message: decision.message,
+            });
           }
           return { record: existingCommand, replayed: true };
         }
@@ -4574,6 +4603,11 @@ export class WithdrawService {
       this.withdrawModel.countDocuments(query),
     ]);
     const totalAmount = data.reduce((acc, item) => acc + item.amount_net, 0);
+    // #1351: `approved` counted only the literal 'approved', so a member whose
+    // withdrawal was settled through mark-paid ('paid') — or a legacy
+    // 'completed' row — saw every counter read 0 while the row itself was
+    // listed. Counting the whole settled set keeps the summary and the list
+    // describing the same withdrawals.
     const dataall = {
       pending: await this.withdrawModel.countDocuments({
         user_id: new Types.ObjectId(user._id),
@@ -4581,7 +4615,7 @@ export class WithdrawService {
       }),
       approved: await this.withdrawModel.countDocuments({
         user_id: new Types.ObjectId(user._id),
-        status: 'approved',
+        status: settledWithdrawStatusMongoMatch(),
       }),
       rejected: await this.withdrawModel.countDocuments({
         user_id: new Types.ObjectId(user._id),

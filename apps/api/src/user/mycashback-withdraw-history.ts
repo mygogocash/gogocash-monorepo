@@ -37,6 +37,7 @@
  */
 
 import type { MyCashbackClaim } from './mycashback-backfill-claims';
+import { WITHDRAW_RESERVED_STATUSES } from 'src/withdraw/withdraw-status';
 
 /**
  * The statuses that mean money has moved, or is committed to. Mirrors the filter
@@ -44,11 +45,7 @@ import type { MyCashbackClaim } from './mycashback-backfill-claims';
  * a status this list omits would be money the balance already treats as spent
  * but the backfill would treat as absent.
  */
-export const SETTLED_WITHDRAW_STATUSES = [
-  'approved',
-  'pending',
-  'paid',
-] as const;
+export const SETTLED_WITHDRAW_STATUSES = WITHDRAW_RESERVED_STATUSES;
 
 /**
  * One `(user, account, currency)` bundle of settled withdraw rows.

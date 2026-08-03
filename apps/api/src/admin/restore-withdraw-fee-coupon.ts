@@ -1,14 +1,26 @@
-export const WITHDRAW_ADMIN_STATUSES = [
-  'pending',
-  'approved',
-  'paid',
-  'rejected',
-] as const;
+import {
+  WITHDRAW_ADMIN_SETTABLE_STATUSES,
+  WITHDRAW_KNOWN_STATUSES,
+  canonicalWithdrawStatus,
+  type WithdrawAdminSettableStatus,
+  type WithdrawKnownStatus,
+} from 'src/withdraw/withdraw-status';
 
-export type WithdrawAdminStatus = (typeof WITHDRAW_ADMIN_STATUSES)[number];
+/** What an admin may set a withdrawal TO. Also the `@IsIn` for the DTO. */
+export const WITHDRAW_ADMIN_STATUSES = WITHDRAW_ADMIN_SETTABLE_STATUSES;
 
+export type WithdrawAdminStatus = WithdrawAdminSettableStatus;
+
+/**
+ * Keyed by the row's CURRENT status, which is a wider domain than what an admin
+ * may set (#1351). Previously both sides shared one four-value list, so a row
+ * carrying the legacy `completed` spelling — the value the schema comment
+ * documented for years — failed the membership check below and every transition
+ * was refused with a 409. Support could neither settle nor reject it, so a
+ * customer complaint about that row was permanently unresolvable.
+ */
 const ALLOWED_WITHDRAW_STATUS_TRANSITIONS: Record<
-  WithdrawAdminStatus,
+  WithdrawKnownStatus,
   readonly WithdrawAdminStatus[]
 > = {
   pending: ['pending', 'approved', 'rejected'],
@@ -17,6 +29,12 @@ const ALLOWED_WITHDRAW_STATUS_TRANSITIONS: Record<
   // a direct status flip that would make already-paid funds withdrawable again.
   approved: ['approved'],
   paid: ['paid'],
+  // Legacy spelling of a settled payout. The ONLY move offered is normalising
+  // it onto the canonical settled value, so support can bring the row into the
+  // supported vocabulary without changing what it means. Rejecting is
+  // deliberately absent: the money already left, and releasing its reservation
+  // would make it withdrawable a second time.
+  completed: ['approved'],
   rejected: ['rejected'],
 };
 
@@ -25,12 +43,12 @@ export function isAllowedWithdrawStatusTransition(
   previousStatus: string,
   nextStatus: WithdrawAdminStatus,
 ): boolean {
-  const previous = String(previousStatus).trim().toLowerCase();
-  if (!WITHDRAW_ADMIN_STATUSES.includes(previous as WithdrawAdminStatus)) {
+  const previous = canonicalWithdrawStatus(previousStatus);
+  if (!WITHDRAW_KNOWN_STATUSES.includes(previous as WithdrawKnownStatus)) {
     return false;
   }
   return ALLOWED_WITHDRAW_STATUS_TRANSITIONS[
-    previous as WithdrawAdminStatus
+    previous as WithdrawKnownStatus
   ].includes(nextStatus);
 }
 
