@@ -80,8 +80,28 @@ describe("WithdrawTable status URL sync", () => {
     expect(mocks.getWithdraws).not.toHaveBeenCalled();
   });
 
-  it("given invalid ?status=paid > then strips it from the URL", async () => {
+  // #1351: `paid` used to be stripped here as invalid, which is why ops could
+  // not deep-link or filter to the day's manual payouts. It is a live terminal
+  // state written by mark-paid, so it is now a first-class filter and must
+  // survive in the URL.
+  it("given ?status=paid > then it is preserved as a valid filter", async () => {
     mocks.searchParams = new URLSearchParams("status=paid&method=web3");
+    render(<WithdrawTable />);
+
+    await waitFor(() => {
+      expect(mocks.getWithdraws).toHaveBeenCalledTimes(1);
+    });
+    expect(mocks.getWithdraws).toHaveBeenCalledWith(
+      expect.objectContaining({ status: "paid", page: 1 }),
+    );
+    expect(screen.getByLabelText(/^status$/i)).toHaveValue("paid");
+    expect(mocks.replace).not.toHaveBeenCalled();
+  });
+
+  it("given a genuinely unknown ?status > then strips it from the URL", async () => {
+    // The stripping behaviour itself must survive the widening — an
+    // unrecognised status is still not a browsable filter.
+    mocks.searchParams = new URLSearchParams("status=nonsense&method=web3");
     render(<WithdrawTable />);
 
     await waitFor(() => {

@@ -2,6 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { Types } from 'mongoose';
 import * as helper from 'src/utils/helper';
 import { WithdrawService } from './withdraw.service';
+import { WITHDRAW_RESERVED_STATUSES } from './withdraw-status';
 
 jest.mock('src/utils/helper', () => ({
   ...jest.requireActual('src/utils/helper'),
@@ -228,7 +229,11 @@ describe('WithdrawService.checkWithdrawMyCashback', () => {
       ];
       expect(query).toEqual({
         mycashback_id: { $in: [cashbackId] },
-        status: { $in: ['approved', 'pending', 'paid'] },
+        // #1351 — sourced from `withdraw-status.ts` rather than spelled out, so
+        // this predicate cannot drift from the other deduction filters. The set
+        // gained `completed`: a legacy row carrying that spelling matched none
+        // of them, so its already-paid amount was offered back as withdrawable.
+        status: { $in: [...WITHDRAW_RESERVED_STATUSES] },
         // #810 — voided companions stop settling. `null` matches null AND a
         // missing field, so rows written before the field existed are unaffected.
         mycashback_voided_at: null,
