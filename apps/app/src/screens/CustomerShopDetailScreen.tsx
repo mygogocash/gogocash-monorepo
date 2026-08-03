@@ -412,9 +412,19 @@ export function CustomerShopDetailScreen({
       // Xtra reuses a pre-minted URL, so this local receipt is the only durable
       // proof tying a later conversion to this member. The API returns the
       // tracked URL decorated from the same authenticated owner as the receipt.
+      // #1390 — this branch used to pass no `onFallback` and report a flat
+      // `network_error` for every failure. That classes `transient`, so an Xtra
+      // member behind a 428 Terms gate was told "Trying again usually works"
+      // above a button that re-fired the same refusal forever, while the
+      // consent wall sat unreachable behind `failureKind === "consent"`.
+      let xtraFallbackReported = false;
       mintedLinkRef.current = registerXtraClick({
         apiUrl: getMobileEnv().apiUrl,
         offerId: shop.offerId,
+        onFallback: (reason, detail) => {
+          xtraFallbackReported = true;
+          reportMintFallback(reason, detail);
+        },
         requestIdentity,
         xtraShopId,
       }).then((attributed) => {
@@ -424,7 +434,12 @@ export function CustomerShopDetailScreen({
             failureStage: "register",
             failureReason: "xtra_click_registration_failed",
           });
-          reportMintFallback("network_error");
+          // Kept as the floor for the returns that name no cause — a missing
+          // offer/shop id, or a deeplink that failed URL validation. Guarded
+          // because `reportMintFallback` sets the failure kind and the last
+          // writer wins: firing it unconditionally would relabel the consent
+          // gate `onFallback` just classified back to a retryable transient.
+          if (!xtraFallbackReported) reportMintFallback("network_error");
           return null;
         }
         return attributed;

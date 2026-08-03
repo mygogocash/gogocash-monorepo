@@ -74,12 +74,28 @@ describe("legal acceptance prompt channel is member-initiated only (#1398)", () 
    * Exact-set equality, so it fails closed: a new caller is a failure until
    * somebody adds it here deliberately and justifies why it is member-initiated.
    */
-  it("the only caller in the whole app is the member-tapped mint-wall handler", () => {
+  it("every caller in the whole app is a member-tapped consent-wall handler", () => {
     const callers = filesMentioning("requestLegalAcceptancePrompt").filter(
       (rel) => rel !== CHANNEL_MODULE,
     );
 
-    expect(callers).toEqual(["screens/CustomerShopDetailScreen.tsx"]);
+    /*
+     * #1390 added the two GoGoLink screens, and they belong here for exactly the
+     * reason the fence demands: both fire ONLY from `onReviewTerms` on a
+     * `ShopRedirectOverlay` the member is looking at — the same "Review Terms
+     * now" tap Shop Detail already had, on the paths #1402 did not cover.
+     * Neither fires from a 428, a mount, an effect, or a poll.
+     *
+     * The set stays exact. A caller added without a member tap behind it is
+     * still the failure this test exists to catch, and three entries make that
+     * easier to slip past than one — so the justification above has to be
+     * extended, not the list quietly appended to.
+     */
+    expect(callers).toEqual([
+      "screens/CustomerGoLinkScreen.tsx",
+      "screens/CustomerHomeScreen.tsx",
+      "screens/CustomerShopDetailScreen.tsx",
+    ]);
   });
 
   /*

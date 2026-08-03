@@ -312,6 +312,7 @@ export async function registerXtraClick({
   apiUrl,
   fetchImpl,
   offerId,
+  onFallback,
   xtraShopId,
   requestIdentity,
   timeoutMs = DEFAULT_XTRA_CLICK_TIMEOUT_MS,
@@ -319,6 +320,21 @@ export async function registerXtraClick({
   /** Required only with the injected raw-fetch test seam. Runtime uses shared auth. */
   accessToken?: string;
   apiUrl: string;
+  /**
+   * #1390 — why this exists, given the function already returns null.
+   *
+   * "Null" is not a cause. Without it the only thing Shop Detail could report
+   * for an Xtra click-out was its hardcoded `network_error`, which
+   * `mintFailureKind` classes `transient` — retryable. A member behind a 428
+   * Terms gate therefore got "Trying again usually works" over a Try again
+   * button that re-fired the same refusal forever, on the same screen #1402
+   * gave a consent wall. The two sibling mint paths have carried this since
+   * #1215; this branch was simply never given one.
+   */
+  onFallback?: (
+    reason: MintFallbackReason,
+    detail?: MintFallbackDetail,
+  ) => void;
   /**
    * Unit-test/legacy seam. Production callers omit this so requests flow through
    * the shared authenticated client (fresh session read, one auth retry, and
@@ -388,10 +404,31 @@ export async function registerXtraClick({
     });
 
     return await Promise.race([registration, timeout]);
-  } catch {
-    // Includes XtraClickTimeoutError and AbortError on timeout. Never rethrows:
-    // this runs unawaited during a navigation, where an unhandled rejection
-    // would crash a screen already going away.
+  } catch (error) {
+    // #1390 — classify before discarding. Deliberately the same ladder as
+    // `activateManualTrackingLink`: all three mint paths feed one
+    // `reportMintFallback`, so a status that classified differently here would
+    // make the member's wall depend on which branch the shop happened to take.
+    const status = readHttpStatus(error);
+    if (status !== null) {
+      const code = readApiErrorCode(error);
+      const { bucket, retryAfterSeconds } = readMintRateLimitMeta(error);
+      onFallback?.(fallbackReasonForStatus(status), {
+        status,
+        ...(code ? { code } : {}),
+        ...(bucket ? { bucket } : {}),
+        ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+      });
+    } else if (
+      error instanceof XtraClickTimeoutError ||
+      (error as { name?: string })?.name === "AbortError"
+    ) {
+      onFallback?.("timeout");
+    } else {
+      onFallback?.("network_error");
+    }
+    // Still never rethrows: this runs unawaited during a navigation, where an
+    // unhandled rejection would crash a screen already going away.
     return null;
   } finally {
     if (abortTimer) {
