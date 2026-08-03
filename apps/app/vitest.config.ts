@@ -5,8 +5,16 @@ export default defineConfig({
   root: __dirname,
   test: {
     environment: "node",
+    // Most of this suite is fast source/unit work, but a few evidence-bundle
+    // tests shell out and legitimately run for seconds. Vitest's 5s default
+    // left no headroom: `gototrack-preflight-evidence` was observed failing at
+    // 5496ms against it, and which test crosses the line depends on machine
+    // load rather than on any defect. See vitest.render.config.ts for the same
+    // reasoning on the render suite.
+    hookTimeout: 30_000,
     include: ["src/**/*.test.ts"],
     setupFiles: ["./vitest.setup.ts"],
+    testTimeout: 30_000,
   },
   resolve: {
     alias: [

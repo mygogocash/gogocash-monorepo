@@ -28,8 +28,20 @@ export default defineConfig({
       EXPO_PUBLIC_ACCOUNT_DATA_SOURCE: "fixtures",
     },
     environment: "happy-dom",
+    // Vitest defaults to a 5s test budget. These tests MOUNT whole screens of a
+    // ~5.8k-module app, so 5s leaves almost no headroom: on a machine that is
+    // also running Metro and an iOS simulator — the normal state for a mobile
+    // dev — tests land either side of the line and a *different* handful fails
+    // every run. That reads as "flaky tests" and blocks `pre-push`, but nothing
+    // is actually broken; the budget is just too tight to absorb scheduling
+    // noise. Observed: a suite failing at 5496ms against the 5000ms default.
+    //
+    // A genuinely hung test still fails — just later. This buys headroom, it
+    // does not mask a hang.
+    hookTimeout: 30_000,
     include: ["src/**/*.render.test.tsx"],
     setupFiles: ["./vitest.render.setup.ts"],
+    testTimeout: 30_000,
   },
   resolve: {
     alias: [
