@@ -1673,6 +1673,22 @@ export class OfferService implements OnApplicationBootstrap {
 
     const data = await this.favoriteOfferModel
       .find(filter)
+      /*
+       * #1414 follow-up — this projection is a contract with the client's shared
+       * brand card, not a private optimisation.
+       *
+       * Since #1447 the app renders favorites through `mapOffersToCatalogBrands`,
+       * the same mapper the catalog uses. That mapper gates on
+       * `isCustomerVisibleOffer({ disabled, status })` — and with neither field
+       * selected the gate cannot fail, so a brand that has since been disabled or
+       * rejected still renders as a live card on the one screen a member curated
+       * by hand. `categories` and `offer_display_tags` are the same story in a
+       * quieter key: without them every favorite reads "Others" and never shows
+       * the Grab Coupon pill, so the same brand looks different here than
+       * anywhere else in the app.
+       *
+       * Keep this list aligned with what CatalogBrand reads.
+       */
       .populate('offer_id', [
         'offer_name',
         'offer_id',
@@ -1681,6 +1697,12 @@ export class OfferService implements OnApplicationBootstrap {
         'logo_mobile',
         'commissions',
         'offer_name_display',
+        'offer_display_tags',
+        'categories',
+        'countries',
+        'is_global',
+        'status',
+        'disabled',
       ])
       .skip((page - 1) * limit)
       .limit(limit)
