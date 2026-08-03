@@ -70,15 +70,52 @@ describe("Quest History parity", () => {
     // #1345 removed the green intro hero — heroKicker / heroTitle / pageIntro
     // and the "Plan your next round" card (planTitle / planSteps). Those
     // assertions used to live here and are deliberately gone: the copy was
-    // accurate but it turned a quick status screen into an instruction page and
-    // pushed `currentCampaign` below the fold. Do not restore them; the quest
-    // hub already carries that explainer.
+    // accurate but it turned a quick status screen into an instruction page.
+    // Do not restore them; the quest hub already carries that explainer.
     expect(questScreen).not.toContain("webQuestHistory.heroTitle");
     expect(questScreen).not.toContain("webQuestHistory.planSteps");
-    expect(questScreen).toContain("webQuestHistory.currentCampaign");
-    expect(questScreen).toContain("webQuestHistory.yourScoreLabel");
+    /*
+     * #1417 removed the "This quest round" section that #1345 had promoted. It
+     * restated the period and score the leaderboard already shows for its own
+     * round option, so the page told a member the same thing twice before
+     * reaching the ranking they opened it for. The leaderboard now leads, and it
+     * carries the days-left badge that was the section's only unique content.
+     */
+    expect(questScreen).not.toContain("webQuestHistory.currentCampaign");
+    expect(questScreen).not.toContain("webQuestHistory.yourScoreLabel");
+    expect(questScreen).not.toContain("webQuestHistory.roundShopHint");
     expect(questScreen).toContain("webQuestHistory.monthlySection");
     expect(questScreen).toContain("webQuestHistory.rewardsSection");
+  });
+
+  /*
+   * #1417 — ranking leads the history view.
+   *
+   * Asserted by ORDER, because presence alone passed before this change too:
+   * the leaderboard was always rendered, just last, under a section that
+   * restated what it already showed. Position is the whole fix, so position is
+   * what has to be pinned.
+   */
+  it("quest history > then the leaderboard leads, above monthly points and bonuses", () => {
+    const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+    const leaderboard = questScreen.indexOf("<QuestHistoryLeaderboard />");
+    const monthly = questScreen.indexOf("webQuestHistory.monthlySection");
+    const rewards = questScreen.indexOf("webQuestHistory.rewardsSection");
+
+    expect(leaderboard).toBeGreaterThan(-1);
+    expect(leaderboard).toBeLessThan(monthly);
+    expect(monthly).toBeLessThan(rewards);
+  });
+
+  /*
+   * The days-left badge was the only content unique to the deleted round card,
+   * so it moved into the leaderboard heading rather than being dropped.
+   */
+  it("quest history > then the round's days-left badge survives in the leaderboard heading", () => {
+    const questScreen = readMobileFile("src/screens/CustomerQuestScreen.tsx");
+    expect(questScreen).toContain("historyLeaderboardHeading");
+    expect(questScreen).toContain("roundDaysLeft");
+    expect(questScreen).toContain("styles.historyDaysLeftBadge");
   });
 
   it("quest history > given the desktop sub-page > then it adds the leaderboard section without fabricated insight", () => {
@@ -104,12 +141,16 @@ describe("Quest History parity", () => {
     expect(questScreen).not.toContain("QUEST_HISTORY_MOCK");
     expect(questScreen).not.toContain("March 1 – March 31, 2026");
     expect(questScreen).not.toContain("March top-10 bonus");
-    // Campaign period/score come from the live window + my-rank hooks.
+    // Round period/score still come from the live window + my-rank hooks — but
+    // since #1417 only the leaderboard reads them, so there is one source for
+    // the round instead of two components fetching and formatting it apart.
     expect(questScreen).toContain("useQuestWindow()");
-    expect(questScreen).toContain("useMyQuestRank(questWindow, {");
-    expect(questScreen).toContain("formatQuestPeriodRange");
+    expect(questScreen).toContain("useMyQuestRank(");
     expect(questScreen).toContain("formatQuestDaysLeft");
-    expect(questScreen).toContain("webQuestHistory.periodPending");
+    // periodPending / scoreFootnote went with the removed round card; signInHint
+    // stays because the monthly section still has a signed-out state.
+    expect(questScreen).not.toContain("webQuestHistory.periodPending");
+    expect(questScreen).not.toContain("webQuestHistory.scoreFootnote");
     expect(questScreen).toContain("webQuestHistory.signInHint");
     // Monthly bars from get-my-point-sum-all-month; empty when there is nothing real.
     expect(questScreen).toContain("useMyQuestPointSumMonths");

@@ -37,7 +37,6 @@ import { Skeleton } from "@mobile/components/Skeleton";
 import { ExploreOtherShopsSection } from "@mobile/screens/ExploreOtherShopsSection";
 import { useLoginState } from "@mobile/analytics/useLoginState";
 import type { MobileSessionIdentity } from "@mobile/auth/session";
-import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
 import { getMobileEnv } from "@mobile/config/env";
 import {
   getAccountShellFrameMetrics,
@@ -52,7 +51,6 @@ import { haptics } from "@mobile/lib/haptics";
 import {
   QUEST_HISTORY_ROUND_PERIOD_ID,
   formatQuestDaysLeft,
-  formatQuestPeriodRange,
   questHistoryPeriodOptions,
 } from "@mobile/quest/questHistoryPeriods";
 import { resolveQuestMediaSources } from "@mobile/quest/questMedia";
@@ -1002,9 +1000,26 @@ function QuestHistoryLeaderboard() {
     void Promise.all([leaderboard.retry(), myRank.retry()]);
   };
 
+  /*
+   * #1417 — the days-left badge is the one piece of "This quest round" that was
+   * not already on screen twice, so it moves here with the section rather than
+   * being deleted alongside it. Derived from this component's own round window,
+   * so the badge cannot drift from the period the picker is showing.
+   */
+  const roundDaysLeft = roundWindow
+    ? formatQuestDaysLeft(roundWindow.endPath, new Date())
+    : null;
+
   return (
     <View style={styles.historySection}>
-      <Text style={styles.historySectionTitle}>{tc("How shoppers rank")}</Text>
+      <View style={styles.historyLeaderboardHeading}>
+        <Text style={styles.historySectionTitle}>{tc("How shoppers rank")}</Text>
+        {roundDaysLeft ? (
+          <View style={styles.historyDaysLeftBadge}>
+            <Text style={styles.historyDaysLeftText}>{tc(roundDaysLeft)}</Text>
+          </View>
+        ) : null}
+      </View>
       <Text style={styles.historySectionHint}>
         {tc(
           "See how your score compares for the period you picked. Names are shortened to protect privacy. Tap View on a row to see that shopper’s points and rewards for the same dates.",
@@ -1142,24 +1157,14 @@ function QuestPlayerSummaryDialog({
 function QuestHistoryView() {
   const styles = useThemedStyles(createQuestScreenStyles);
   const tc = useCopy();
-  const auth = useAuthGuardSession();
-  const { window: questWindow } = useQuestWindow();
-  const myRank = useMyQuestRank(questWindow, {
-    scoring: questWindow?.scoring,
-  });
-  const scoring = questWindow?.scoring ?? myRank.scoring;
+  /*
+   * #1417 — the round window, my-rank and their derived period/score/days-left
+   * strings all belonged to the deleted "This quest round" section. Every one of
+   * them is still on screen, but read from QuestHistoryLeaderboard's own window
+   * so there is a single source for the round rather than two components
+   * fetching it and formatting it independently.
+   */
   const monthly = useMyQuestPointSumMonths();
-
-  const periodRange = questWindow ? formatQuestPeriodRange(questWindow) : "";
-  const daysLeft = questWindow
-    ? formatQuestDaysLeft(questWindow.endPath, new Date())
-    : null;
-  const scoreValue =
-    myRank.status === "ready"
-      ? myRank.data.pointsValue
-      : myRank.status === "loading"
-        ? "—"
-        : null;
   const monthlyRows = monthly.rows;
   const monthlyMax = Math.max(0, ...monthlyRows.map((row) => row.points));
   const showMonthlyBars =
@@ -1187,55 +1192,11 @@ function QuestHistoryView() {
           The two CTAs it held are not lost: /quest is the bottom-nav Quest tab
           and /brand is reachable from home. */}
 
-      {/* This round — campaign card from live window + my-rank */}
-      <View style={styles.historySection}>
-        <Text style={styles.historySectionTitle}>
-          {tc(webQuestHistory.currentCampaign)}
-        </Text>
-        <Text style={styles.historySectionHint}>
-          {tc(webQuestHistory.roundShopHint)}
-        </Text>
-        <View style={styles.historyCampaignCard}>
-          <View style={styles.historyCampaignColumn}>
-            <Text style={styles.historyCampaignLabel}>
-              {tc(webQuestHistory.periodLabel)}
-            </Text>
-            <Text style={styles.historyCampaignPeriod}>
-              {periodRange || tc(webQuestHistory.periodPending)}
-            </Text>
-            {daysLeft ? (
-              <View style={styles.historyDaysLeftBadge}>
-                <Text style={styles.historyDaysLeftText}>{tc(daysLeft)}</Text>
-              </View>
-            ) : null}
-          </View>
-          <View style={styles.historyScoreCard}>
-            <Text style={styles.historyCampaignLabel}>
-              {tc(
-                scoring?.state === "live"
-                  ? "Provisional Quest points"
-                  : scoring?.state === "frozen"
-                    ? "Recorded Quest points"
-                    : webQuestHistory.yourScoreLabel,
-              )}
-            </Text>
-            {!auth.isAuthed ? (
-              <Text style={styles.historyScoreFootnote}>
-                {tc(webQuestHistory.signInHint)}
-              </Text>
-            ) : (
-              <>
-                <Text style={styles.historyScoreValue}>
-                  {scoreValue ?? "—"}
-                </Text>
-                <Text style={styles.historyScoreFootnote}>
-                  {tc(webQuestHistory.scoreFootnote)}
-                </Text>
-              </>
-            )}
-          </View>
-        </View>
-      </View>
+      {/* #1417 — "How shoppers rank" leads. The section above it used to be
+          "This quest round", which restated the period and score the leaderboard
+          already shows for its own round option; ranking is what members open
+          this view for. */}
+      <QuestHistoryLeaderboard />
 
       {/* Your points by month — GET /point/get-my-point-sum-all-month */}
       <View style={styles.historySection}>
@@ -1290,8 +1251,6 @@ function QuestHistoryView() {
         </View>
       </View>
 
-      {/* How shoppers rank — leaderboard + period picker */}
-      <QuestHistoryLeaderboard />
     </View>
   );
 }
@@ -1356,6 +1315,14 @@ function createQuestScreenStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: typography.caption,
       lineHeight: 16,
+    },
+    // #1417 — title and the round's days-left badge share a row now that this is
+    // the leading section.
+    historyLeaderboardHeading: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.sm,
+      justifyContent: "space-between",
     },
     historyDaysLeftBadge: {
       alignSelf: "flex-start",
