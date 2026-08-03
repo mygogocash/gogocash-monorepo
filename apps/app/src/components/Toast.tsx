@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
 
+import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import {
   ToastContext,
@@ -124,7 +125,11 @@ function createToastStyles(colors: ThemeColors) {
     overlay: {
       bottom: 0,
       left: 0,
-      paddingBottom: spacing.xl,
+      // #1421 — clear the bottom nav rather than guessing with a spacing token.
+      // `spacing.xl` put the pill underneath it, so a "Copied to clipboard"
+      // confirmation could land behind the tab bar on exactly the screens that
+      // raise one (wallet, referral, shop detail, profile).
+      paddingBottom: mobileShellLayout.bottomNavClearance,
       paddingHorizontal: spacing.lg,
       // Non-interactive overlay — kept in style (not the deprecated prop) so touches pass
       // through to the app content below. Cross-platform in RN 0.85 + react-native-web 0.21.
@@ -136,6 +141,19 @@ function createToastStyles(colors: ThemeColors) {
     },
     toast: {
       alignSelf: "center",
+      /*
+       * #1421 — an INVERSE surface, and it has to be built as a pair.
+       *
+       * `ink` is the theme's primary *text* colour, so using it as a background
+       * flips with the theme: it is #3B3B3B in light mode and #E8ECEA in dark.
+       * Paired with a hardcoded white label that made the dark-mode toast
+       * near-white text on a near-white pill — the "low contrast" in the report.
+       *
+       * Pairing `ink` with `background` keeps the inversion but makes it
+       * deliberate: dark pill / light text in light mode, light pill / dark text
+       * in dark mode. Contrast holds in both by construction rather than by a
+       * colour that happens to work in one theme.
+       */
       backgroundColor: colors.ink,
       borderRadius: radii.md,
       maxWidth: 480,
@@ -146,7 +164,8 @@ function createToastStyles(colors: ThemeColors) {
       boxShadow: shadows.cardCss,
     },
     text: {
-      color: colors.white,
+      // The other half of the inverse pair above — never a fixed white.
+      color: colors.background,
       fontFamily: typography.family,
       fontSize: typography.body,
       fontWeight: typography.actionWeight,
