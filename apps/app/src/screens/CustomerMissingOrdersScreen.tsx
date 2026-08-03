@@ -6,7 +6,6 @@ import {
   ChevronDown as ChevronDownIcon,
   ChevronLeft as ChevronLeftIcon,
   CircleHelp as HelpIcon,
-  Eye as EyeIcon,
   ImagePlus as ImageIcon,
   MessageCircle as SupportIcon,
   Search as SearchIcon,
@@ -83,8 +82,11 @@ const attachmentRequiredMessage = attachmentField?.helper ?? "";
 const MISSING_ORDER_REQUIRED_FIELDS_MESSAGE =
   "User ID, Brand, Order ID, Amount, and Purchase date are required.";
 
-const [purchaseSection, accountSection, extraSection] =
-  webMissingOrdersPage.sections;
+// #1434 — the middle entry is the retired "Your GoGoCash account" section. The
+// descriptor stays in webDesignParity (shared, parallel-owned, and removing an
+// array element would shift every index after it); the screen simply no longer
+// renders it.
+const [purchaseSection, , extraSection] = webMissingOrdersPage.sections;
 
 // Preset stores for the "Store or marketplace" dropdown (web parity: a real <Select>).
 const MISSING_ORDERS_SHOPS = [
@@ -437,7 +439,7 @@ function MissingOrdersFormPanel() {
       </View>
 
       <View style={styles.sectionStack}>
-        <MissingOrdersFormSection section={purchaseSection}>
+        <MissingOrdersFormSection divided={false} section={purchaseSection}>
           {env.accountDataSource === "backend" &&
           catalogStateResource.status !== "ready" ? (
             <CustomerAccountResourceState
@@ -489,16 +491,13 @@ function MissingOrdersFormPanel() {
             value={purchaseDate}
           />
         </MissingOrdersFormSection>
-        <MissingOrdersFormSection section={accountSection}>
-          <MissingOrdersUserIdField
-            helper={accountSection.fields[0].helper}
-            label={accountSection.fields[0].label}
-            userId={
-              profileUserId ||
-              (liveBackend ? "Unavailable" : MISSING_ORDERS_USER_ID)
-            }
-          />
-        </MissingOrdersFormSection>
+        {/* #1434 — the "Your GoGoCash account" section is gone. It was a
+            read-only echo of an id the member cannot change and did not need to
+            check: the claim is attached to the logged-in account server-side and
+            the field was never part of the submit payload. Showing it asked the
+            member to verify our own bookkeeping mid-form. `profileUserId` is
+            still required to submit (see handleSubmit) — only the display is
+            removed. */}
         <MissingOrdersFormSection section={extraSection}>
           <MissingOrdersTextField
             helper={extraSection.fields[0].helper}
@@ -543,14 +542,8 @@ function MissingOrdersFormPanel() {
         </Text>
       ) : null}
 
-      {/* Footer mirrors the web: a top-bordered action row with the LINE help button +
-          the green pill submit, right-aligned on desktop and stacked full-width on mobile. */}
-      {/* #1343 — support is the fallback, so it sits above the action row as the
-          shared secondary section instead of a bordered button competing with
-          Submit claim. The old "Get help on LINE" button also had NO onPress —
-          it looked tappable and did nothing; ContactSupportSection opens LINE. */}
-      <ContactSupportSection />
-
+      {/* Footer mirrors the web: a top-bordered action row with the green pill
+          submit, right-aligned on desktop and stacked full-width on mobile. */}
       <View
         style={[styles.formFooter, isDesktop ? styles.formFooterDesktop : null]}
       >
@@ -569,6 +562,14 @@ function MissingOrdersFormPanel() {
           </Text>
         </MotionPressable>
       </View>
+
+      {/* #1435 — support belongs AFTER the submission, not inside it.
+          #1343 already moved it off a bordered button that competed with Submit
+          claim (that button also had no onPress and did nothing); this finishes
+          the same thought by taking it out of the flow entirely. A member
+          reading top-to-bottom now reaches Submit claim as the last thing in the
+          form, and finds the LINE fallback only once submitting is behind them. */}
+      <ContactSupportSection />
 
       {shopOpen ? (
         <Modal
@@ -721,15 +722,22 @@ function MissingOrdersFormPanel() {
 
 function MissingOrdersFormSection({
   children,
+  divided = true,
   section,
 }: {
   children: ReactNode;
+  /**
+   * #1432 — sections are separated by a rule, not by their own card. The first
+   * one on the page opens without a divider so the page does not start with a
+   * stray line under the form header.
+   */
+  divided?: boolean;
   section: MissingOrdersSection;
 }) {
   const styles = useThemedStyles(createMissingOrdersScreenStyles);
   const tc = useCopy();
   return (
-    <View style={styles.formSection}>
+    <View style={[styles.formSection, divided ? styles.formSectionDivided : null]}>
       <View style={styles.sectionHeader}>
         <Text style={styles.sectionTitle}>{tc(section.title)}</Text>
         <Text style={styles.sectionHelp}>{tc(section.help)}</Text>
@@ -800,47 +808,6 @@ function MissingOrdersTextField({
           ]}
           value={value}
         />
-      </View>
-      <Text style={styles.fieldHelper}>{tc(helper)}</Text>
-    </View>
-  );
-}
-
-// User ID is read-only + masked; the eye toggle reveals/hides the real id (web parity).
-function MissingOrdersUserIdField({
-  helper,
-  label,
-  userId,
-}: {
-  helper: string;
-  label: string;
-  userId: string;
-}) {
-  const styles = useThemedStyles(createMissingOrdersScreenStyles);
-  const { colors } = useTheme();
-  const tc = useCopy();
-  const [revealed, setRevealed] = useState(false);
-  return (
-    <View style={styles.fieldGroup}>
-      <View style={styles.inputBox}>
-        <Text style={styles.floatLabel}>{tc(label)}</Text>
-        <Text style={styles.fieldInput}>{revealed ? userId : "******"}</Text>
-        <Pressable
-          accessibilityLabel={
-            revealed ? tc("Hide user ID") : tc("Show user ID")
-          }
-          accessibilityRole="button"
-          accessibilityState={{ selected: revealed }}
-          hitSlop={8}
-          onPress={() => setRevealed((value) => !value)}
-          style={styles.eyeButton}
-        >
-          <EyeIcon
-            color={revealed ? colors.primaryDark : colors.muted}
-            size={20}
-            strokeWidth={typography.iconStrokeWidth}
-          />
-        </Pressable>
       </View>
       <Text style={styles.fieldHelper}>{tc(helper)}</Text>
     </View>
@@ -1314,11 +1281,15 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       paddingHorizontal: 18,
       paddingTop: 24,
     },
+    /*
+     * #1432 — layout only, no chrome.
+     *
+     * This used to repeat `surface` exactly (same card colour, same 1px border,
+     * same 24 radius) one level inside it, so the form read as a card drawn on
+     * an identical card. Dropping the frame removes a whole nesting level
+     * without moving a single field.
+     */
     formPanel: {
-      backgroundColor: colors.card,
-      borderColor: colors.border,
-      borderRadius: 24,
-      borderWidth: 1,
       gap: 18,
       padding: 16,
     },
@@ -1371,13 +1342,19 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
     sectionStack: {
       gap: 16,
     },
+    /*
+     * #1432 — a group, not a frame. The fill + border + radius made this a third
+     * card (surface > formPanel > formSection > field box). Sections now read as
+     * groups separated by a rule, which leaves exactly one container and one
+     * nested element: the surface and the field boxes.
+     */
     formSection: {
-      backgroundColor: colors.fieldMuted,
-      borderColor: colors.border,
-      borderRadius: radii.md,
-      borderWidth: 1,
       gap: 14,
-      padding: 14,
+    },
+    formSectionDivided: {
+      borderTopColor: colors.border,
+      borderTopWidth: 1,
+      paddingTop: 18,
     },
     sectionHeader: {
       gap: 5,

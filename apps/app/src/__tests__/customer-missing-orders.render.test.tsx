@@ -216,14 +216,21 @@ describe("CustomerMissingOrdersScreen (render)", () => {
     expect(screen.getByDisplayValue("GC-2026-0001")).toBeTruthy();
   });
 
-  it("user id is masked with an eye toggle that reveals it (web parity)", () => {
+  /*
+   * #1434 — the masked user-id row and its eye toggle are gone.
+   *
+   * It echoed an id the member cannot change and did not need to check: the
+   * claim is attached to the logged-in account server-side, and the field was
+   * never part of the submit payload. Asserted as an absence so the block cannot
+   * quietly return, and so a reader sees this was removed on purpose rather than
+   * lost in a refactor.
+   */
+  it("does not show the account user id block", () => {
     renderMissingOrders();
-    // Masked by default; the real id is hidden.
-    expect(screen.getByText("******")).toBeTruthy();
+    expect(screen.queryByText("******")).toBeNull();
     expect(screen.queryByText("mock-user-001")).toBeNull();
-    // Tap the eye to reveal the user id.
-    fireEvent.click(screen.getByLabelText("Show user ID"));
-    expect(screen.getByText("mock-user-001")).toBeTruthy();
+    expect(screen.queryByLabelText("Show user ID")).toBeNull();
+    expect(screen.queryByLabelText("Hide user ID")).toBeNull();
   });
 
   it("submitting with no screenshot shows the required-attachment validation error", () => {
@@ -433,13 +440,53 @@ describe("CustomerMissingOrdersScreen — Wave B foundations adopted (source sig
     expect(missingOrdersSource).toContain("MissingOrdersTextField");
     expect(missingOrdersSource).toContain("MissingOrdersSelectField");
     expect(missingOrdersSource).toContain("MissingOrdersDateField");
-    expect(missingOrdersSource).toContain("MissingOrdersUserIdField");
+    // #1434 — MissingOrdersUserIdField was deleted with the account section, so
+    // the component must NOT come back as an outlined input.
+    expect(missingOrdersSource).not.toContain("MissingOrdersUserIdField");
     expect(missingOrdersSource).toContain("BirthDateField");
     expect(missingOrdersSource).toContain("MISSING_ORDERS_SHOPS");
     expect(missingOrdersSource).toContain("floatLabel");
     // The old icon-chip display rows are gone.
     expect(missingOrdersSource).not.toContain("renderFieldIcon");
     expect(missingOrdersSource).not.toContain("fieldIcon:");
+  });
+
+  /*
+   * #1435 — Contact Support sits AFTER the submit footer, not inside the form.
+   *
+   * #1343 had already moved it off a bordered button that competed with Submit
+   * claim (that button also had no onPress at all); this finishes the thought by
+   * taking it out of the submission flow. Asserted by ORDER rather than by
+   * presence, because both placements contain the same element — only the
+   * position is the fix.
+   */
+  it("puts Contact Support after the submit action, not between the form and Submit claim", () => {
+    const footerIndex = missingOrdersSource.indexOf("styles.formFooter,");
+    const supportIndex = missingOrdersSource.indexOf("<ContactSupportSection />");
+
+    expect(footerIndex).toBeGreaterThan(-1);
+    expect(supportIndex).toBeGreaterThan(footerIndex);
+  });
+
+  /*
+   * #1432 — at most one container plus one nested element.
+   *
+   * The form used to be a card (`surface`) holding a card (`formPanel`, with the
+   * same colour, border and radius) holding a card (`formSection`) holding the
+   * field boxes. `formPanel` is now layout-only and sections are separated by a
+   * rule, so the visible frames are the surface and the field boxes.
+   */
+  it("separates form sections with a divider instead of nesting another card", () => {
+    expect(missingOrdersSource).toContain("formSectionDivided");
+    expect(missingOrdersSource).toContain("borderTopWidth: 1");
+    // formPanel keeps its spacing but no longer draws a frame of its own.
+    const formPanelStyle = missingOrdersSource.slice(
+      missingOrdersSource.indexOf("formPanel: {"),
+      missingOrdersSource.indexOf("},", missingOrdersSource.indexOf("formPanel: {")),
+    );
+    expect(formPanelStyle).not.toContain("borderWidth");
+    expect(formPanelStyle).not.toContain("backgroundColor");
+    expect(formPanelStyle).toContain("gap");
   });
 
   it("store dropdown anchors under the field, Add images opens a real picker, submit shows the success modal", () => {
