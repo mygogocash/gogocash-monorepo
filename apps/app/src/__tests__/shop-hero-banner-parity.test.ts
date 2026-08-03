@@ -2,6 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
+import { radii } from "@mobile/theme/tokens";
+
 const screenSource = readFileSync(
   resolve(__dirname, "../screens/CustomerShopDetailScreen.tsx"),
   "utf8",
@@ -63,5 +65,19 @@ describe("shop hero summary card overlap", () => {
   it("never pins the overlap to a fixed pixel value", () => {
     // A bare number here is px in React Native and reintroduces the regression.
     expect(summaryCardStyleBlock()).not.toMatch(/marginTop:\s*-?[\d.]+\s*,/);
+  });
+
+  // #1332 — the cover shipped at 24 and the intro card at 32, which read as a
+  // heavily rounded hero with a pill under it rather than the reference's
+  // compact card. They must round together: a mismatch between the two is what
+  // makes them look like separate objects instead of one composition.
+  it("rounds the cover and intro card together at the 8px reference radius", () => {
+    expect(heroBannerStyleBlock()).toMatch(/borderRadius:\s*radii\.sm/);
+    expect(summaryCardStyleBlock()).toMatch(/borderRadius:\s*radii\.sm/);
+    expect(radii.sm).toBe(8);
+
+    // Literals drift independently of the scale; the token cannot.
+    expect(heroBannerStyleBlock()).not.toMatch(/borderRadius:\s*\d+/);
+    expect(summaryCardStyleBlock()).not.toMatch(/borderRadius:\s*\d+/);
   });
 });

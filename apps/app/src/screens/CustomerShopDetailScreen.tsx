@@ -1531,7 +1531,10 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       // hard on both sides. Pinned by shop-hero-banner-parity.test.ts.
       aspectRatio: 1200 / 410,
       backgroundColor: "#D9D9D9",
-      borderRadius: 24,
+      // #1332 — reference composition is a compact 8px card, not a heavily
+      // rounded hero. radii.sm IS 8; using the token keeps it moving with the
+      // scale instead of drifting as a literal.
+      borderRadius: radii.sm,
       overflow: "hidden",
       position: "relative",
       width: "100%",
@@ -1543,7 +1546,9 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     summaryCard: {
       alignItems: "stretch",
       backgroundColor: colors.card,
-      borderRadius: 32,
+      // #1332 — matches the banner's 8px so the two read as one composition
+      // rather than a pill floating under a rounded hero.
+      borderRadius: radii.sm,
       boxShadow: "0 4px 20px rgba(0,0,0,0.12)",
       flexDirection: "column",
       gap: 12,
