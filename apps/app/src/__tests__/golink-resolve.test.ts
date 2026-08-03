@@ -259,27 +259,26 @@ describe("buildGoLinkTrackingUrl", () => {
   });
 
   /*
-   * #1410 — the case every test above omits, and the whole bug.
+   * #1410 — these pin the function's SHAPE, not a user-visible fix.
    *
-   * Real Involve `aff_m` links ALREADY carry a `url=` pointing at the store
-   * root; the synthetic bases used above do not, which is why CI stayed green
-   * while members landed on the Shopee homepage. Appending a second `url=`
-   * produces `…&url=<store root>&url=<product>`, and the repo documents the
-   * provider rule that breaks, in `gototrack.service.ts:168-170`:
+   * They were added believing a duplicate `url=` was why members landed on the
+   * shop homepage. That was wrong: measurement against production links showed
+   * the provider ignores `url` entirely — with it, without it, short link or
+   * full product, every variant resolves to the same fixed destination across
+   * three offers on three networks. See buildGoLinkTrackingUrl's comment.
    *
-   *   "Involve only echoes the FIRST occurrence of a repeated param, so a
-   *    duplicate would silently misattribute every click."
-   *
-   * So the member is sent to whatever the first `url=` says — the store root.
+   * Kept because emitting one param instead of two is still correct, and
+   * because a future network that DOES read `url` must not inherit a duplicate.
+   * But nothing here proves a member reaches a product.
    */
-  it("#1410 > given a tracking link that already carries url= > then the pasted product REPLACES it", () => {
+  it("#1410 > given a tracking link that already carries url= > then the param is set once, not duplicated", () => {
     const built = buildGoLinkTrackingUrl(
       "https://invl.me/aff_m?offer_id=577&aff_id=13972&source=ia_api_shopeextra&url=https%3A%2F%2Fshopee.co.th",
       "https://shopee.co.th/product-i.989284521.50957026716",
     );
 
     const params = new URL(built).searchParams;
-    // Exactly one `url`, or Involve reads the store root and ignores ours.
+    // Exactly one `url` — shape only; the provider reads neither.
     expect(params.getAll("url")).toHaveLength(1);
     expect(params.get("url")).toBe(
       "https://shopee.co.th/product-i.989284521.50957026716",
@@ -291,7 +290,7 @@ describe("buildGoLinkTrackingUrl", () => {
     expect(params.get("source")).toBe("ia_api_shopeextra");
   });
 
-  it("#1410 > given a shortened pasted link > then it is still what the member is sent to", () => {
+  it("#1410 > given a shortened pasted link > then it survives into the single param", () => {
     const built = buildGoLinkTrackingUrl(
       "https://invol.co/aff_m?offer_id=1024&url=https%3A%2F%2Fshopee.co.th",
       "https://s.shopee.co.th/3LPkLZg1iP",

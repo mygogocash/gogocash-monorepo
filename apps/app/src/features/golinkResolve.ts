@@ -226,30 +226,37 @@ export function matchGoLinkOffer(
 }
 
 /**
- * Product-targeted tracking link: Involve `aff_m` links accept a `url` query
- * param carrying the destination page, so the shopper lands on the exact
- * product they pasted while the click still attributes through the link.
+ * Sets a `url` destination param on a provider tracking link.
  *
- * #1410 — this must SET the param, never append it.
+ * ⚠️ #1410 — THE PROVIDER IGNORES THIS PARAM. This function does not target a
+ * product and never has. Do not add call sites expecting it to.
  *
- * Real Involve links already arrive carrying a `url=` pointing at the store
- * root — both the Xtra `tracking_link` and the minted `deeplink` do. The
- * previous string concatenation therefore emitted
- * `…&url=<store root>&url=<product>`, and the provider resolves that to the
- * store root, because — as this repo already documents at
- * `apps/api/src/gototrack/gototrack.service.ts:168-170` —
+ * The previous comment here claimed Involve `aff_m` links accept `url` as a
+ * destination, and #1447 claimed a DUPLICATE `url` was why members landed on
+ * the shop homepage. Both were wrong. Measured against production links —
+ * first-hop `Location` only, no click-through — every variant resolves to the
+ * same fixed destination:
  *
- *   "Involve only echoes the FIRST occurrence of a repeated param, so a
- *    duplicate would silently misattribute every click."
+ *   offer 103876 (Shopee TH, source=ia_api_offer)
+ *     no url= / url=<short link> / url=<full product>  -> s.shopee.co.th/10wmkUG26e
+ *   offer 103876 (source=ia_api_shopeextra)
+ *     no url= / url=<shop root>  / url=<full product>  -> s.shopee.co.th/10wmkUG26e
+ *   offer 103941 (Supersports)   -> a.supersports.co.th/r/nMbLp   (with and without)
+ *   offer 103976 (Oppo)          -> oppoth.pxf.io/c/363646/…      (with and without)
  *
- * So a member who pasted a product link was reliably dropped on the shop
- * homepage. Every unit test fed a synthetic base with no pre-existing `url=`,
- * which is exactly how it survived CI.
+ * Three offers, three networks, three destination hosts, identical with and
+ * without the param. The `withActivationSubId` first-occurrence rule that #1447
+ * cited is real, but it governs `aff_sub2`, which the provider DOES read — it
+ * does not imply anything about `url`.
  *
- * Mirrors `withActivationSubId` in `gototrack.service.ts`, including its
- * degrade-don't-throw fallback: a provider link that is not a parseable
- * absolute URL still gets a destination appended rather than crashing a
- * click-out on the money path.
+ * The only mechanism that targets a destination is the mint: the API posts
+ * `deeplink` to `/deeplink/generate` (`involve.service.ts:1918`) and the
+ * provider bakes it into the returned `tracking_link`. A param appended
+ * afterwards cannot change where an already-minted link goes.
+ *
+ * Kept rather than deleted only so this evidence has somewhere to live and the
+ * next person does not re-derive it. `set` over concatenation still stands on
+ * its own: it cannot emit a duplicate param.
  */
 export function buildGoLinkTrackingUrl(
   trackingLink: string,
