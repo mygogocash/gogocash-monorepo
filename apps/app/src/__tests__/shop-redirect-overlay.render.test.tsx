@@ -70,11 +70,11 @@ describe("ShopRedirectOverlay failed mint disclosure (#1082)", () => {
   });
 });
 
-describe("ShopRedirectOverlay failure copy is keyed on the failure, not the callback", () => {
-  const TIMEOUT_COPY = /did not activate in time/i;
-  const PROVIDER_COPY = /temporarily unavailable for this shop/i;
-  const UNRECOVERABLE_COPY = /could not be activated/i;
+const TIMEOUT_COPY = /did not activate in time/i;
+const PROVIDER_COPY = /temporarily unavailable for this shop/i;
+const UNRECOVERABLE_COPY = /could not be activated/i;
 
+describe("ShopRedirectOverlay failure copy is keyed on the failure, not the callback", () => {
   it("says 'did not activate in time' only for a transient failure", () => {
     renderOverlay({
       failed: true,
@@ -120,5 +120,84 @@ describe("ShopRedirectOverlay failure copy is keyed on the failure, not the call
     renderOverlay({ failed: true });
 
     expect(screen.getByText(UNRECOVERABLE_COPY)).toBeTruthy();
+  });
+});
+
+/*
+ * #1398. A 428 `TERMS_REACCEPTANCE_REQUIRED` used to classify as
+ * `unrecoverable`, so the wall read "Stay on GoGoCash and try again later" —
+ * false for a gate the member clears themselves by accepting the Terms, and a
+ * dead end for anyone who had already dismissed the non-blocking reminder.
+ *
+ * The consent kind exists to carry a different sentence and a third button. It
+ * must NOT bring back the retry: #1359's verdict is that retrying a 428
+ * reproduces it exactly.
+ */
+describe("ShopRedirectOverlay consent gate (#1398)", () => {
+  const CONSENT_COPY = /updated Terms of Service/;
+  const GIVE_UP_COPY = /try again later/i;
+
+  it("names the Terms as the cause and offers a way to review them, not a retry", () => {
+    const onReviewTerms = vi.fn();
+
+    renderOverlay({
+      failed: true,
+      failureKind: "consent",
+      onCancel: vi.fn(),
+      onReviewTerms,
+    });
+
+    expect(screen.queryByText(GIVE_UP_COPY)).toBeNull();
+    expect(screen.getByText(CONSENT_COPY)).toBeTruthy();
+    expect(screen.getByText("Accept the updated Terms")).toBeTruthy();
+    expect(
+      screen.getByLabelText("Accept the updated Terms to shop Shopee"),
+    ).toBeTruthy();
+
+    const cta = screen.getByRole("button", { name: /review terms now/i });
+    expect(cta).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+
+    fireEvent.click(cta);
+    expect(onReviewTerms).toHaveBeenCalledTimes(1);
+    // The member must still be able to walk away without forfeiting anything.
+    expect(screen.getByText("Stay on GoGoCash")).toBeTruthy();
+  });
+
+  // Same decoupling #1251 pinned for the other kinds: the sentence follows the
+  // failure, never which callbacks a caller happened to pass.
+  it("keeps the consent copy even if a caller also passes onRetry", () => {
+    renderOverlay({
+      failed: true,
+      failureKind: "consent",
+      onRetry: vi.fn(),
+      onReviewTerms: vi.fn(),
+    });
+
+    expect(screen.getByText(CONSENT_COPY)).toBeTruthy();
+    expect(screen.queryByText(TIMEOUT_COPY)).toBeNull();
+    expect(screen.queryByText(PROVIDER_COPY)).toBeNull();
+    expect(screen.queryByText(UNRECOVERABLE_COPY)).toBeNull();
+    expect(
+      screen.getByRole("button", { name: /review terms now/i }),
+    ).toBeTruthy();
+  });
+
+  // The callback alone must not conjure the CTA: a screen that passes it on
+  // every mount would otherwise offer "Review Terms now" for a 503.
+  it("shows no consent CTA for a failure that is not a consent gate", () => {
+    renderOverlay({
+      failed: true,
+      failureKind: "unrecoverable",
+      onReviewTerms: vi.fn(),
+    });
+
+    expect(
+      screen.queryByRole("button", { name: /review terms now/i }),
+    ).toBeNull();
+    expect(screen.getByText(UNRECOVERABLE_COPY)).toBeTruthy();
+    expect(
+      screen.getByLabelText("Cashback tracking unavailable for Shopee"),
+    ).toBeTruthy();
   });
 });

@@ -43,6 +43,23 @@ vi.mock("expo-router", async (importOriginal) => {
   };
 });
 
+// #1398 — the mint wall's "Review Terms now" asks the legal gate to present via
+// a module channel. Spy on that seam while keeping the rest of the module real
+// (the API client imports `requestLegalAcceptanceRecheck` from it).
+const legalPromptMocks = vi.hoisted(() => ({
+  requestLegalAcceptancePrompt: vi.fn(),
+}));
+vi.mock("@mobile/legal/legalAcceptanceRecheck", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@mobile/legal/legalAcceptanceRecheck")
+    >();
+  return {
+    ...actual,
+    requestLegalAcceptancePrompt: legalPromptMocks.requestLegalAcceptancePrompt,
+  };
+});
+
 // Keep the real pure helpers; mock only the network-bound mint/registration.
 vi.mock("@mobile/api/affiliateDeeplink", async (importOriginal) => {
   const actual =
@@ -1321,6 +1338,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     );
     await writeGranularConsent({ product_analytics: true });
 
+    legalPromptMocks.requestLegalAcceptancePrompt.mockReset();
     couponRedirectMocks.auth.isAuthed = true;
     couponRedirectMocks.auth.ready = true;
     couponRedirectMocks.session.current = { access_token: "backend-jwt" };
@@ -1827,5 +1845,65 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
 
     await screen.findByText("Cashback tracking unavailable");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  /*
+   * #1398 — the defect. A member with a pending Terms revision gets 428
+   * TERMS_REACCEPTANCE_REQUIRED from the mint. That is correctly not retryable
+   * (#1359), but it used to render as `unrecoverable`: "Stay on GoGoCash and try
+   * again later" — which is false. The member holds the key. And if they had
+   * already dismissed the non-blocking reminder (#1361), nothing on this screen
+   * could hand it back to them: a soft-lock out of every click-out.
+   *
+   * The wall must name the cause, offer the remedy, and still refuse the retry.
+   */
+  it("Shop Now > 428 consent gate > offers the Terms remedy instead of a dead end (#1398)", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      async ({
+        onFallback,
+      }: {
+        onFallback?: (reason: string, detail?: unknown) => void;
+      }) => {
+        onFallback?.("terms_required", {
+          status: 428,
+          code: "TERMS_REACCEPTANCE_REQUIRED",
+        });
+        return null;
+      },
+    );
+    merchantResourceState.data = {
+      _id: "merchant-terms-gate",
+      merchant_id: 7339,
+      offer_name: "Consent Gate Merchant",
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+    const openURL = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Shop now at Consent Gate Merchant" }),
+    );
+
+    await screen.findByText("Accept the updated Terms");
+    expect(screen.getByText(/updated Terms of Service/)).toBeTruthy();
+    expect(screen.queryByText(/try again later/i)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    // Still fail-closed: no untracked merchant bypass on a consent wall.
+    expect(openURL).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Review Terms now" }));
+
+    expect(legalPromptMocks.requestLegalAcceptancePrompt).toHaveBeenCalledTimes(
+      1,
+    );
+    // The wall must come down BEFORE the gate presents. The overlay is zIndex
+    // 100 and the notice layer is 80, and on react-native-web nothing between
+    // them opens a stacking context — a surviving overlay would paint over the
+    // very remedy the member just asked for.
+    await waitFor(() =>
+      expect(screen.queryByText("Accept the updated Terms")).toBeNull(),
+    );
   });
 });

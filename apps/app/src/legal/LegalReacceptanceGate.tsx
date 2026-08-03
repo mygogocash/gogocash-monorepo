@@ -28,7 +28,10 @@ import {
   type LegalAcceptanceApi,
   type TermsAcceptanceStatus,
 } from "./legalAcceptance";
-import { subscribeLegalAcceptanceRecheck } from "./legalAcceptanceRecheck";
+import {
+  subscribeLegalAcceptancePrompt,
+  subscribeLegalAcceptanceRecheck,
+} from "./legalAcceptanceRecheck";
 import { useRuntimeLegalDocument } from "./useRuntimeLegalDocument";
 
 type GateState =
@@ -91,10 +94,21 @@ export function LegalReacceptanceGate({ children }: PropsWithChildren) {
     // later. Matters most on Expo web, where the AppState transition above does
     // not fire the way it does on native and the poll is the only recovery.
     const unsubscribeRecheck = subscribeLegalAcceptanceRecheck(retry);
+    // #1398 — the recheck above cannot reach a member who already tapped "Not
+    // now": `required` is still true, so control falls to the dismissal
+    // short-circuit below and the notice stays hidden. That is #1361 working as
+    // designed, until the member hits the 428 mint wall, which offers no way
+    // back. This channel is the only thing that clears the dismissal, and it
+    // fires only when the member explicitly asks for the prompt.
+    const unsubscribePrompt = subscribeLegalAcceptancePrompt(() => {
+      setDismissedRevision(null);
+      retry();
+    });
     return () => {
       clearInterval(interval);
       subscription.remove();
       unsubscribeRecheck();
+      unsubscribePrompt();
     };
   }, [backendAcceptanceEnabled, isAuthed, retry]);
 

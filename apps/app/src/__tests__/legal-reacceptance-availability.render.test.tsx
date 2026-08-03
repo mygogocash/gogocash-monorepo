@@ -1,5 +1,11 @@
 import { createElement, type ReactNode } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError } from "@mobile/api/client";
@@ -55,6 +61,10 @@ vi.mock("expo-router", () => ({
 }));
 
 import { LegalReacceptanceGate } from "@mobile/legal/LegalReacceptanceGate";
+import {
+  requestLegalAcceptancePrompt,
+  requestLegalAcceptanceRecheck,
+} from "@mobile/legal/legalAcceptanceRecheck";
 
 const current = bundledLegalDocuments["terms-of-service"];
 
@@ -174,6 +184,67 @@ describe("LegalReacceptanceGate availability handling", () => {
     await waitFor(() =>
       expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull(),
     );
+    expect(screen.getByTestId("app-content")).toBeTruthy();
+  });
+
+  /*
+   * #1398 — the soft-lock. #1361 made the reminder dismissible, which is right:
+   * a Terms update must not block the app. But a member who dismissed it and
+   * then tapped Shop Now hit a 428 wall whose only copy was "try again later",
+   * with no route back to the prompt they had waved away.
+   *
+   * `requestLegalAcceptancePrompt` is that route, and it is member-initiated
+   * only.
+   */
+  it("re-opens a dismissed notice when the member asks for the Terms prompt", async () => {
+    mocks.termsDocument = matchingDocument;
+    mocks.get.mockResolvedValue(requiredStatus);
+    mocks.post.mockResolvedValue({ recorded: true });
+
+    renderGate();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Not now" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull(),
+    );
+
+    act(() => {
+      requestLegalAcceptancePrompt();
+    });
+
+    await waitFor(() =>
+      expect(screen.getByTestId("legal-reacceptance-notice")).toBeTruthy(),
+    );
+    // Re-opening is not permission to block: the app stays mounted underneath,
+    // and the accept/decline UI is still the notice's, not a second surface.
+    expect(screen.getByTestId("app-content")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Accept now" })).toBeTruthy();
+  });
+
+  /*
+   * The negative twin, and the guard on #1361. The recheck channel fires
+   * automatically from the API client on EVERY 428 — if it could also clear the
+   * dismissal, the notice would re-appear on every guarded request and the
+   * non-blocking reminder would become a nag.
+   */
+  it("leaves a dismissed notice dismissed for an automatic acceptance recheck", async () => {
+    mocks.termsDocument = matchingDocument;
+    mocks.get.mockResolvedValue(requiredStatus);
+    mocks.post.mockResolvedValue({ recorded: true });
+
+    renderGate();
+
+    fireEvent.click(await screen.findByRole("button", { name: "Not now" }));
+    await waitFor(() =>
+      expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull(),
+    );
+
+    act(() => {
+      requestLegalAcceptanceRecheck();
+    });
+
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId("legal-reacceptance-notice")).toBeNull();
     expect(screen.getByTestId("app-content")).toBeTruthy();
   });
 
@@ -348,7 +419,9 @@ describe("LegalReacceptanceGate availability handling", () => {
       expect(screen.getByTestId("legal-reacceptance-notice")).toBeTruthy(),
     );
     expect(
-      screen.getByRole("button", { name: "Accept now" }).getAttribute("aria-disabled"),
+      screen
+        .getByRole("button", { name: "Accept now" })
+        .getAttribute("aria-disabled"),
     ).not.toBe("true");
   });
 });

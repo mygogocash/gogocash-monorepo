@@ -101,6 +101,27 @@ describe("Thai locale sweep — catalog coverage", () => {
     ]);
   });
 
+  // #1398 — the Shop Now interstitial was a greenfield i18n site: every failure
+  // sentence was a bare English literal with no useCopy import in the file. The
+  // consent wall is the one a member is most likely to be reading in Thai (it
+  // exists because the Terms changed), so its copy is pinned here rather than
+  // left to the next sweep.
+  it("shop redirect failure copy translates, including the consent remedy", () => {
+    expectAllTranslatedToThai([
+      "Cashback tracking needs the updated Terms of Service accepted first. Review and accept now, then start this shopping trip again.",
+      "Accept the updated Terms",
+      "Review Terms now",
+      "Accept the updated Terms to shop {brand}",
+      "Cashback tracking unavailable",
+      "Cashback tracking unavailable for {brand}",
+      "Cashback tracking did not activate in time. Trying again usually works.",
+      "Cashback tracking is temporarily unavailable for this shop. Please try again shortly.",
+      "Cashback tracking could not be activated. Stay on GoGoCash and try again later.",
+      "Stay on GoGoCash",
+      "Try again",
+    ]);
+  });
+
   it("region labels translate (the header banner shows them)", () => {
     expectAllTranslatedToThai(webLocaleRegionPanel.regions.map((r) => r.label));
   });

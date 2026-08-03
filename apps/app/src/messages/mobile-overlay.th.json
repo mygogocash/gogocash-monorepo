@@ -573,5 +573,15 @@
   "mobileWalletMetricMyCashback": "ยอด MyCashback",
   "mobileWalletMetricTotalWithdrawn": "ถอนออกไปแล้วทั้งหมด",
   "mobileWalletMetricPendingHint": "ร้านค้ายืนยันแล้ว อยู่ระหว่างตรวจสอบกับเครือข่ายพันธมิตร",
-  "mobileWalletMetricRejectedHint": "คำสั่งซื้อที่เครือข่ายพันธมิตรไม่อนุมัติให้รับเงินคืน"
+  "mobileWalletMetricRejectedHint": "คำสั่งซื้อที่เครือข่ายพันธมิตรไม่อนุมัติให้รับเงินคืน",
+  "mobileShopRedirectConsentTitle": "ยอมรับข้อกำหนดฉบับอัปเดต",
+  "mobileShopRedirectConsentBody": "การติดตามแคชแบ็กต้องยอมรับข้อกำหนดการให้บริการฉบับอัปเดตก่อน ตรวจสอบและยอมรับได้ตอนนี้ แล้วเริ่มการช้อปนี้อีกครั้ง",
+  "mobileShopRedirectConsentCta": "ตรวจสอบข้อกำหนดตอนนี้",
+  "mobileShopRedirectConsentA11y": "ยอมรับข้อกำหนดฉบับอัปเดตเพื่อช้อปที่ {brand}",
+  "mobileShopRedirectFailureTitle": "ไม่สามารถเปิดการติดตามแคชแบ็กได้",
+  "mobileShopRedirectFailureA11y": "ไม่สามารถเปิดการติดตามแคชแบ็กสำหรับ {brand} ได้",
+  "mobileShopRedirectFailureTransient": "เปิดการติดตามแคชแบ็กไม่ทันเวลา ลองอีกครั้งมักจะสำเร็จ",
+  "mobileShopRedirectFailureProvider": "การติดตามแคชแบ็กของร้านนี้ไม่พร้อมใช้งานชั่วคราว กรุณาลองใหม่อีกสักครู่",
+  "mobileShopRedirectFailureUnrecoverable": "ไม่สามารถเปิดการติดตามแคชแบ็กได้ อยู่กับ GoGoCash แล้วลองใหม่ภายหลัง",
+  "mobileShopRedirectStay": "อยู่กับ GoGoCash ต่อ"
 }

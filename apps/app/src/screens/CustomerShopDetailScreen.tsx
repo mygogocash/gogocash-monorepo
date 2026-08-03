@@ -99,9 +99,11 @@ import { ShopCashbackTipsPanel } from "@mobile/components/shop/ShopCashbackTipsP
 import { ShopCouponDeals } from "@mobile/components/shop/ShopCouponDeals";
 import { ShopRedirectOverlay } from "@mobile/components/ShopRedirectOverlay";
 import {
+  isRetryableMintFailureKind,
   mintFailureKind,
   type MintFailureKind,
 } from "@mobile/features/mintFailureKind";
+import { requestLegalAcceptancePrompt } from "@mobile/legal/legalAcceptanceRecheck";
 import { Skeleton, SkeletonText } from "@mobile/components/Skeleton";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -564,6 +566,23 @@ export function CustomerShopDetailScreen({
     }
   };
 
+  /**
+   * #1398 — the member tapped "Review Terms now" on a 428 consent wall.
+   *
+   * Tears the wall down FIRST, then asks the gate to present. The order is
+   * load-bearing: the overlay is zIndex 100 and the gate's notice layer is
+   * zIndex 80, and on react-native-web neither wrapper above them creates a
+   * stacking context — so an overlay left standing paints over the notice the
+   * member was just sent to find. Reusing the cancel teardown also files the
+   * `mint_failed` abandonment event and releases `clickoutInFlightRef`, without
+   * which the post-acceptance Shop Now re-tap is swallowed by the in-flight
+   * guard in `beginShopNowRedirect`.
+   */
+  const reviewTermsForFailedRedirect = () => {
+    cancelFailedRedirect();
+    requestLegalAcceptancePrompt();
+  };
+
   useEffect(() => {
     if (!authReady || !isAuthed || merchantResource.status !== "ready") {
       return;
@@ -722,10 +741,11 @@ export function CustomerShopDetailScreen({
             logoUri={shop.logoUri}
             onCancel={cancelFailedRedirect}
             onRetry={
-              failureKind && failureKind !== "unrecoverable"
+              isRetryableMintFailureKind(failureKind)
                 ? retryFailedRedirect
                 : undefined
             }
+            onReviewTerms={reviewTermsForFailedRedirect}
           />
         ) : null}
       </View>
@@ -772,10 +792,11 @@ export function CustomerShopDetailScreen({
           logoUri={shop.logoUri}
           onCancel={cancelFailedRedirect}
           onRetry={
-            failureKind && failureKind !== "unrecoverable"
+            isRetryableMintFailureKind(failureKind)
               ? retryFailedRedirect
               : undefined
           }
+          onReviewTerms={reviewTermsForFailedRedirect}
         />
       ) : null}
     </View>
