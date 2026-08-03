@@ -18,6 +18,23 @@ type ClaimBrandOptionsResponse = { data?: readonly MissingOrderBrandOption[] };
  * /offer/claim-brands` returns every brand, live or not, in name order, so the
  * whole list is here and typing filters it locally with no round trip.
  */
+/**
+ * #1342 — order claim brand options live-first.
+ *
+ * Deliberately a SORT and never a filter. A missing-order claim is filed
+ * against a PAST purchase, so a brand that has since gone dark is still
+ * claimable — dropping those is the regression #1093 fixed when Shopee and
+ * Lazada vanished from this form. The reported problem was delisted entries
+ * sitting among live ones, which ordering solves at no cost to anyone's claim.
+ *
+ * `Array.prototype.sort` is stable, so each group keeps the API's name order.
+ */
+export function sortClaimBrandOptionsLiveFirst<T extends { live: boolean }>(
+  options: readonly T[],
+): T[] {
+  return [...options].sort((a, b) => Number(b.live) - Number(a.live));
+}
+
 export function useClaimBrandOptions(enabled: boolean) {
   const env = getMobileEnv();
   const { region } = useLocale();

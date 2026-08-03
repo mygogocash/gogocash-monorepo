@@ -40,7 +40,10 @@ import {
 } from "@mobile/account/missingOrderResource";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { CustomerAccountResourceState } from "@mobile/account/CustomerAccountResourceState";
-import { useClaimBrandOptions } from "@mobile/account/useClaimBrandOptions";
+import {
+  sortClaimBrandOptionsLiveFirst,
+  useClaimBrandOptions,
+} from "@mobile/account/useClaimBrandOptions";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { isUserProfileResponse } from "@mobile/api/profileTypes";
 import { ApiError } from "@mobile/api/client";
@@ -224,12 +227,23 @@ function MissingOrdersFormPanel() {
   }, [liveBackend, profileResource.data]);
   const shopOptions = useMemo(() => {
     if (liveBackend) {
+      // #1342 — live brands first, delisted ones after, each group keeping the
+      // API's name order.
+      //
+      // Deliberately a SORT, not a filter. A claim is filed against a PAST
+      // purchase, so a brand that has since gone dark is still claimable —
+      // removing those is the regression #1093 fixed when Shopee and Lazada
+      // vanished from this form. The reported confusion was delisted entries
+      // sitting among live ones, and ordering fixes that without costing anyone
+      // a claim. The "No longer live" badge still marks them.
       return browseResource.status === "ready" && browseResource.brands
-        ? browseResource.brands.map((option) => ({
-            label: option.brand,
-            live: option.live,
-            offerId: option.id,
-          }))
+        ? sortClaimBrandOptionsLiveFirst(
+            browseResource.brands.map((option) => ({
+              label: option.brand,
+              live: option.live,
+              offerId: option.id,
+            })),
+          )
         : [];
     }
 
