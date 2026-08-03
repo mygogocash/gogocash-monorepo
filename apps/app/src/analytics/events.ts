@@ -248,7 +248,7 @@ export function trackAffiliateLinkOpened(
   _client: MobileAnalyticsClient | null | undefined,
   args: {
     brandId: string;
-    openMethod: "inapp_browser" | "external" | "app_deeplink";
+    openMethod: "inapp_browser" | "external" | "app_deeplink" | "web_same_tab";
     timeToOpenMs?: number;
   },
 ): void {

@@ -137,6 +137,15 @@ const affiliate_link_opened = {
   time_to_open_ms: 200,
 } satisfies EventPayloadMap["affiliate_link_opened"];
 
+// #1405 — the web click-out navigates the current tab instead of opening a
+// popup iOS Safari blocks. Pinned here so the union widening cannot be reverted
+// without a compile failure.
+const affiliate_link_opened_web = {
+  brand_id: "shop-1",
+  open_method: "web_same_tab",
+  time_to_open_ms: 200,
+} satisfies EventPayloadMap["affiliate_link_opened"];
+
 const affiliate_link_failed = {
   brand_id: "shop-1",
   failure_stage: "mint",
@@ -227,6 +236,7 @@ void [
   cashback_activation_abandoned,
   affiliate_deeplink_generated,
   affiliate_link_opened,
+  affiliate_link_opened_web,
   affiliate_link_failed,
   exception,
   api_request_failed,

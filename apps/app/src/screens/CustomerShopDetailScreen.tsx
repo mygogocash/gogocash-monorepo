@@ -13,7 +13,6 @@ import {
 } from "@mobile/theme/icons";
 import {
   Image,
-  Linking,
   Platform,
   RefreshControl,
   ScrollView,
@@ -106,6 +105,7 @@ import { Skeleton, SkeletonText } from "@mobile/components/Skeleton";
 import { useToast } from "@mobile/hooks/useToast";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { haptics } from "@mobile/lib/haptics";
+import { openTrackedDestination } from "@mobile/lib/openTrackedDestination";
 import {
   getDesktopShellOffset,
   getResponsiveHomeLayoutMetrics,
@@ -271,7 +271,11 @@ export function CustomerShopDetailScreen({
   // Activation funnel timing for D9 affiliate click-out telemetry.
   const activationStartedAtRef = useRef<number | null>(null);
 
-  // Open one already-resolved destination exactly once + hide the overlay.
+  // Navigate to one already-resolved, already-minted destination exactly once.
+  // Reached only with a non-null mint receipt (`openMerchantUrl` below), so the
+  // fail-closed invariant holds by construction: no navigation primitive is
+  // invoked anywhere else, and nothing is pre-opened that a mint failure would
+  // have to clean up.
   const openDestination = async (destination: string | null) => {
     if (redirectOpenedRef.current) return;
     if (!destination) return;
@@ -291,28 +295,57 @@ export function CustomerShopDetailScreen({
       return;
     }
     redirectOpenedRef.current = true;
-    setRedirecting(false);
     setRedirectFailed(false);
     const timeToOpenMs =
       activationStartedAtRef.current == null
         ? undefined
         : Date.now() - activationStartedAtRef.current;
-    try {
-      await Linking.openURL(destination);
+    // The ONLY navigation primitive on this path. It never calls window.open:
+    // WebKit revoked transient activation across the awaited mint above, so a
+    // popup here is blocked ~100% of the time on iOS Safari — and window.open
+    // reports that by returning null rather than throwing, which is why the old
+    // `catch` was structurally unreachable and a blocked member was recorded as
+    // a successful click-out (#1405). See lib/openTrackedDestination.ts.
+    const outcome = await openTrackedDestination(destination);
+    if (outcome.ok) {
+      // #1405 — on web the navigation replaces THIS document, so the overlay
+      // stays mounted through it ("Moving to {brand} . . ."): tearing it down
+      // here would flash the shop page for the whole merchant TTFB. Native
+      // hands off to another app and the member returns to this screen, so it
+      // still hides. Either way the hide moved BEHIND the navigation, so an
+      // open failure now renders the wall instead of an event into a dismissed
+      // overlay.
+      if (Platform.OS !== "web") {
+        setRedirecting(false);
+      }
       trackAffiliateLinkOpened(null, {
         brandId: shop.id,
-        openMethod: "external",
+        openMethod: outcome.method,
         timeToOpenMs,
       });
-    } catch {
-      trackAffiliateLinkFailed(null, {
-        brandId: shop.id,
-        failureStage: "open",
-        failureReason: "open_url_failed",
-      });
-    } finally {
       clickoutInFlightRef.current = false;
+      return;
     }
+    // Genuinely reachable now, on both platforms: a native openURL rejection or
+    // a web location.assign throw. Show the same fail-closed wall a mint
+    // failure shows and HOLD the single-flight guard — `retryFailedRedirect` is
+    // the sole releaser, exactly as on the mint-failure path.
+    setRedirectFailed(true);
+    setFailureKind("transient");
+    redirectOpenedRef.current = false;
+    trackAffiliateLinkFailed(null, {
+      brandId: shop.id,
+      failureStage: "open",
+      failureReason: outcome.reason,
+    });
+    // An open-stage failure on a money path must reach error tracking, not only
+    // the funnel — same precedent as reportMintFallback below.
+    const openFingerprint = `affiliate_open_failed:${outcome.reason}`;
+    captureHandledException(new Error(openFingerprint), {
+      offerId: shop.offerId,
+      merchantId: shop.merchantId,
+      $exception_fingerprint: openFingerprint,
+    });
   };
 
   // Redirect the moment the mint resolves. A failed/slow mint holds the overlay
@@ -563,6 +596,34 @@ export function CustomerShopDetailScreen({
       });
     }
   };
+
+  /**
+   * bfcache safety net for the web same-tab click-out (#1405).
+   *
+   * The overlay now stays mounted THROUGH the navigation, so an iOS Safari
+   * Back that restores this document from the back/forward cache restores it
+   * with `redirecting === true` and `redirectOpenedRef.current === true` — a
+   * permanently stuck "Moving to {brand} . . ." that swallows every later tap
+   * (`openDestination` returns immediately on the double-open guard, and
+   * `clickoutInFlightRef` is still held on the failure paths).
+   *
+   * A non-bfcache back navigation remounts the component with initial state and
+   * needs nothing; only the persisted restore does.
+   */
+  useEffect(() => {
+    if (Platform.OS !== "web") return;
+    if (typeof window === "undefined" || !window.addEventListener) return;
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (!event.persisted) return;
+      setRedirecting(false);
+      setRedirectFailed(false);
+      setFailureKind(null);
+      redirectOpenedRef.current = false;
+      clickoutInFlightRef.current = false;
+    };
+    window.addEventListener("pageshow", handlePageShow);
+    return () => window.removeEventListener("pageshow", handlePageShow);
+  }, []);
 
   useEffect(() => {
     if (!authReady || !isAuthed || merchantResource.status !== "ready") {

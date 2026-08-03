@@ -7,9 +7,7 @@
  * PDPA-safe amount bands (`consent.ts`, `bands.ts`).
  */
 
-export type {
-  ConsentPurpose,
-} from "./consent.ts";
+export type { ConsentPurpose } from "./consent.ts";
 export {
   CONSENT_PURPOSES,
   LEGACY_PURPOSE_CODE_MAP,
@@ -24,10 +22,7 @@ export {
   queryLengthBand,
   referrerCohortBand,
 } from "./bands.ts";
-export type {
-  ProjectionSide,
-  ProjectEventPayloadOptions,
-} from "./project.ts";
+export type { ProjectionSide, ProjectEventPayloadOptions } from "./project.ts";
 export {
   ALLOWED_SUPER_PROP_KEYS,
   ALWAYS_ALLOWED_EXTRA_KEYS,
@@ -389,7 +384,13 @@ export interface AffiliateDeeplinkGeneratedProps {
 
 export interface AffiliateLinkOpenedProps {
   brand_id: string;
-  open_method: "inapp_browser" | "external" | "app_deeplink";
+  /**
+   * `web_same_tab` (#1405): the web click-out navigates the current tab via
+   * `location.assign` instead of `window.open`, which iOS Safari blocks once
+   * transient activation is lost across the awaited mint. `external` now means
+   * a native `Linking.openURL` only.
+   */
+  open_method: "inapp_browser" | "external" | "app_deeplink" | "web_same_tab";
   time_to_open_ms?: number;
   // Phase B telemetry — GoGoTrack activation call sites reuse this event so
   // the affiliate funnel is one hop, not two. Optional so pre-existing
@@ -711,7 +712,6 @@ export interface SubscriptionProps {
   price_band?: string;
   cancel_reason?: string;
 }
-
 
 export interface AppAppStateProps {
   session_duration_s?: number;

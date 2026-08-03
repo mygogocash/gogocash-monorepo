@@ -4,7 +4,13 @@ import { fileURLToPath } from "node:url";
 
 import { createElement } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Linking } from "react-native";
 
@@ -170,6 +176,7 @@ import { ShopCouponDeals } from "@mobile/components/shop/ShopCouponDeals";
 import {
   peekPendingShopNowIntent,
   resetPendingShopNowIntentForTests,
+  setPendingShopNowIntent,
 } from "@mobile/auth/shopNowIntent";
 import { getMobileEnv } from "@mobile/config/env";
 import {
@@ -208,6 +215,36 @@ const shopSource = readFileSync(
 // unconditionally; default account data source is "fixtures" so the resource resolves to
 // "ready" and the screen renders its content) AND ToastProvider (the referral Share action
 // consumes useToast(), which throws without a provider — same as the offers render test).
+/**
+ * #1405 — the web click-out no longer goes through `Linking.openURL`.
+ *
+ * On web that is react-native-web's `window.open(url, target, 'noopener')`, and
+ * iOS Safari blocks it because the awaited server mint consumes the tap's
+ * transient activation. `window.open` signals a block by returning null rather
+ * than throwing, so `openURL` RESOLVED and every blocked member was recorded as
+ * a successful `affiliate_link_opened`. The screen now navigates THIS tab via
+ * `location.assign`, which needs no activation at all.
+ *
+ * So every `vi.spyOn(Linking, "openURL")` seam below became this spy. The old
+ * expectation ("openURL was called with the minted link") was not wrong about
+ * intent, it was wrong about what it proved on web: it passed for a member who
+ * never left the page. Asserting the navigation itself is what the fix pins.
+ */
+function createNavigationSpy() {
+  return vi.spyOn(window.location, "assign").mockImplementation(() => {});
+}
+let webNavigation: ReturnType<typeof createNavigationSpy> | null = null;
+let windowOpen: ReturnType<typeof createWindowOpenSpy> | null = null;
+
+function createWindowOpenSpy() {
+  return vi.spyOn(window, "open").mockImplementation(() => null);
+}
+
+function webNavigationSpy() {
+  if (!webNavigation) throw new Error("navigation spy not installed");
+  return webNavigation;
+}
+
 function renderScreen(props: { isXtra?: boolean; xtraShopId?: number } = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -228,6 +265,12 @@ function renderScreen(props: { isXtra?: boolean; xtraShopId?: number } = {}) {
 describe("CustomerShopDetailScreen (render)", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    // Installed for EVERY test, not just the ones that assert on it: without a
+    // stub a real happy-dom top-level navigation would fire mid-suite. The
+    // window.open stub is the anti-regression lock — nothing on this path may
+    // reintroduce a popup.
+    webNavigation = createNavigationSpy();
+    windowOpen = createWindowOpenSpy();
     couponRedirectMocks.auth.isAuthed = true;
     couponRedirectMocks.auth.ready = true;
     couponRedirectMocks.session.current = { access_token: "backend-jwt" };
@@ -412,7 +455,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     ];
     couponResourceState.status = "ready";
     couponResourceState.source = "backend";
-    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    const openUrl = webNavigationSpy();
 
     renderScreen();
     fireEvent.click(
@@ -469,7 +512,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     ];
     couponResourceState.status = "ready";
     couponResourceState.source = "backend";
-    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    webNavigationSpy();
 
     renderScreen();
     fireEvent.click(
@@ -495,7 +538,7 @@ describe("CustomerShopDetailScreen (render)", () => {
       tracking_link: "https://invl.me/manual-lazada",
     };
     merchantResourceState.source = "backend";
-    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    const openUrl = webNavigationSpy();
 
     renderScreen();
     fireEvent.click(
@@ -571,7 +614,7 @@ describe("CustomerShopDetailScreen (render)", () => {
       tracking_link: "https://merchant.example/general-tracked",
     };
     merchantResourceState.source = "backend";
-    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    const openUrl = webNavigationSpy();
 
     renderScreen();
     fireEvent.click(
@@ -610,7 +653,7 @@ describe("CustomerShopDetailScreen (render)", () => {
       // No tracking_link — continue must not hide Google behind "without cashback".
     };
     merchantResourceState.source = "backend";
-    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    const openUrl = webNavigationSpy();
 
     renderScreen();
     fireEvent.click(
@@ -636,7 +679,7 @@ describe("CustomerShopDetailScreen (render)", () => {
       tracking_link: "https://invl.me/aff_m/shopee-xtra",
     };
     merchantResourceState.source = "backend";
-    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    const openUrl = webNavigationSpy();
 
     renderScreen({ isXtra: true, xtraShopId: 2422275 });
     fireEvent.click(
@@ -669,7 +712,7 @@ describe("CustomerShopDetailScreen (render)", () => {
       tracking_link: "https://invl.me/aff_m/shopee-xtra",
     };
     merchantResourceState.source = "backend";
-    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    const openUrl = webNavigationSpy();
 
     renderScreen({ isXtra: true, xtraShopId: 2422275 });
     fireEvent.click(
@@ -701,7 +744,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     };
     merchantResourceState.source = "backend";
     couponRedirectMocks.registerXtraClick.mockResolvedValue(null);
-    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    const openUrl = webNavigationSpy();
 
     renderScreen({ isXtra: true, xtraShopId: 2422275 });
     fireEvent.click(
@@ -756,7 +799,7 @@ describe("CustomerShopDetailScreen (render)", () => {
       tracking_link: "https://merchant.example/raw-tracked",
     };
     merchantResourceState.source = "backend";
-    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    const openUrl = webNavigationSpy();
 
     renderScreen();
     fireEvent.click(
@@ -794,7 +837,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     ];
     couponResourceState.status = "ready";
     couponResourceState.source = "backend";
-    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    const openUrl = webNavigationSpy();
 
     const loggedOutRender = renderScreen();
     fireEvent.click(
@@ -865,7 +908,7 @@ describe("CustomerShopDetailScreen (render)", () => {
     ];
     couponResourceState.status = "ready";
     couponResourceState.source = "backend";
-    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    const openUrl = webNavigationSpy();
 
     renderScreen();
     fireEvent.click(
@@ -1299,6 +1342,24 @@ describe("CustomerShopDetailScreen — Wave B foundations adopted (source signal
     expect(shopSource).toContain("<BrandCard");
     expect(shopSource).not.toContain("relatedCashbackCaption");
   });
+
+  it("#1405 > the click-out owns no navigation primitive of its own", () => {
+    // openTrackedDestination is the single seam, so the platform decision (web
+    // location.assign vs native Linking.openURL) lives in one unit-tested file
+    // and cannot drift back into this screen.
+    expect(shopSource).toContain("await openTrackedDestination(destination)");
+    // Call sites, not the prose above them.
+    expect(shopSource).not.toContain("window.open(");
+    expect(shopSource).not.toContain("Linking.openURL(");
+  });
+
+  it("#1405 > open_method is forwarded from the helper, not hardcoded per branch", () => {
+    // This is what keeps native reporting "external" and web "web_same_tab"
+    // without a second platform branch here: the helper's own unit test pins
+    // each value, this pins that the screen does not override them.
+    expect(shopSource).toContain("openMethod: outcome.method");
+    expect(shopSource).not.toContain('openMethod: "external"');
+  });
 });
 
 describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
@@ -1306,6 +1367,10 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
 
   beforeEach(async () => {
     vi.restoreAllMocks();
+    // #1405 — same-tab navigation seam + the popup anti-regression lock; see
+    // createNavigationSpy above.
+    webNavigation = createNavigationSpy();
+    windowOpen = createWindowOpenSpy();
     capture.mockReset();
     _resetConsentCacheForTesting();
     _resetAnalyticsAmbientForTesting();
@@ -1360,7 +1425,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       tracking_link: "https://merchant.example/general-tracked",
     };
     merchantResourceState.source = "backend";
-    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    webNavigationSpy();
 
     renderScreen();
     fireEvent.click(
@@ -1407,7 +1472,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       tracking_link: "https://merchant.example/general-tracked",
     };
     merchantResourceState.source = "backend";
-    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    const openUrl = webNavigationSpy();
 
     renderScreen();
     fireEvent.click(
@@ -1448,7 +1513,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       tracking_link: "https://merchant.example/general-tracked",
     };
     merchantResourceState.source = "backend";
-    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    webNavigationSpy();
 
     renderScreen();
     fireEvent.click(
@@ -1482,7 +1547,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       tracking_link: "https://merchant.example/general-tracked",
     };
     merchantResourceState.source = "backend";
-    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    const openUrl = webNavigationSpy();
 
     renderScreen();
     const shopNow = screen.getByRole("button", {
@@ -1550,7 +1615,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       tracking_link: "https://merchant.example/general-tracked",
     };
     merchantResourceState.source = "backend";
-    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    webNavigationSpy();
 
     renderScreen();
     fireEvent.click(
@@ -1609,7 +1674,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
         tracking_link: "https://merchant.example/general-tracked",
       };
       merchantResourceState.source = "backend";
-      vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+      webNavigationSpy();
 
       renderScreen();
       fireEvent.click(
@@ -1671,7 +1736,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       tracking_link: "https://merchant.example/general-tracked",
     };
     merchantResourceState.source = "backend";
-    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    webNavigationSpy();
 
     renderScreen();
     fireEvent.click(
@@ -1725,7 +1790,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       tracking_link: "https://merchant.example/general-tracked",
     };
     merchantResourceState.source = "backend";
-    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    webNavigationSpy();
 
     renderScreen();
     fireEvent.click(
@@ -1777,7 +1842,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       tracking_link: "https://merchant.example/general-tracked",
     };
     merchantResourceState.source = "backend";
-    const openURL = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    const openURL = webNavigationSpy();
 
     renderScreen();
     fireEvent.click(
@@ -1818,7 +1883,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
       tracking_link: "https://merchant.example/general-tracked",
     };
     merchantResourceState.source = "backend";
-    vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+    webNavigationSpy();
 
     renderScreen();
     fireEvent.click(
@@ -1827,5 +1892,286 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
 
     await screen.findByText("Cashback tracking unavailable");
     expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+  });
+
+  // ---------------------------------------------------------------------------
+  // #1405 — web click-out must be fail-closed-safe against WebKit transient
+  // activation loss. The suite runs on react-native-web + happy-dom, i.e. the
+  // exact platform branch the defect lived on.
+  // ---------------------------------------------------------------------------
+
+  const MINTED = "https://attributed.example/user-shop-link";
+
+  function mountMerchant(name: string, id: string) {
+    merchantResourceState.data = {
+      _id: id,
+      merchant_id: 7339,
+      offer_name: name,
+      offer_id: 339,
+      tracking_link: "https://merchant.example/general-tracked",
+    };
+    merchantResourceState.source = "backend";
+  }
+
+  function clickShopNow(name: string) {
+    fireEvent.click(
+      screen.getByRole("button", { name: `Shop now at ${name}` }),
+    );
+  }
+
+  it("#1405 > web click-out navigates THIS tab and never attempts a popup", async () => {
+    mountMerchant("Same Tab Merchant", "merchant-same-tab");
+    const navigate = webNavigationSpy();
+    const openUrl = vi.spyOn(Linking, "openURL").mockResolvedValue(true);
+
+    renderScreen();
+    clickShopNow("Same Tab Merchant");
+
+    await waitFor(() => {
+      expect(navigate).toHaveBeenCalledWith(MINTED);
+    });
+    // THE anti-regression lock. window.open is what iOS Safari blocks after the
+    // awaited mint, and it reports a block by returning null instead of
+    // throwing — which is why the old catch could never see it. Nothing on this
+    // path may reintroduce it.
+    expect(windowOpen).not.toHaveBeenCalled();
+    // react-native-web's Linking.openURL IS that window.open on web.
+    expect(openUrl).not.toHaveBeenCalled();
+  });
+
+  it("#1405 > web success emits open_method web_same_tab exactly once, never external", async () => {
+    mountMerchant("Method Merchant", "merchant-open-method");
+    webNavigationSpy();
+
+    renderScreen();
+    clickShopNow("Method Merchant");
+
+    await waitFor(() => {
+      expect(
+        capture.mock.calls.some((call) => call[0] === "affiliate_link_opened"),
+      ).toBe(true);
+    });
+    const opened = capture.mock.calls.filter(
+      (call) => call[0] === "affiliate_link_opened",
+    );
+    expect(opened).toHaveLength(1);
+    expect(opened[0][1]).toMatchObject({
+      brand_id: "merchant-open-method",
+      open_method: "web_same_tab",
+    });
+    // `external` now means a native Linking.openURL only. If a web click-out
+    // ever emits it again, the funnel is back to counting blocked popups as
+    // successful activations.
+    expect(
+      capture.mock.calls.some(
+        (call) =>
+          call[0] === "affiliate_link_opened" &&
+          call[1].open_method === "external",
+      ),
+    ).toBe(false);
+  });
+
+  // Fail-closed matrix. The server-side mint receipt is what makes a later
+  // conversion payable — without it the API's postback attribution gate
+  // quarantines it and the member loses the cashback (#711, #1215, #1398). So
+  // for EVERY mint failure the member must not reach the merchant, and there
+  // must be no artefact (no pre-opened tab, no pending navigation) to clean up.
+  const mintFailures: ReadonlyArray<
+    readonly [label: string, reason: string, status: number | undefined]
+  > = [
+    ["server error", "server_error", 500],
+    ["timeout", "timeout", undefined],
+    ["terms gate 428", "terms_required", 428],
+  ];
+
+  it.each(mintFailures)(
+    "#1405 > fail-closed > %s never navigates and never reports an open",
+    async (_label, reason, status) => {
+      couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+        async ({
+          onFallback,
+        }: {
+          onFallback?: (reason: string, detail?: { status?: number }) => void;
+        }) => {
+          onFallback?.(reason, status === undefined ? undefined : { status });
+          return null;
+        },
+      );
+      mountMerchant("Closed Merchant", "merchant-fail-closed");
+      const navigate = webNavigationSpy();
+
+      renderScreen();
+      clickShopNow("Closed Merchant");
+
+      await screen.findByText("Cashback tracking unavailable");
+      expect(navigate).not.toHaveBeenCalled();
+      expect(windowOpen).not.toHaveBeenCalled();
+      expect(
+        capture.mock.calls.some(
+          (call) =>
+            call[0] === "affiliate_link_failed" &&
+            call[1].failure_stage === "mint" &&
+            call[1].failure_reason === reason,
+        ),
+      ).toBe(true);
+      expect(
+        capture.mock.calls.some((call) => call[0] === "affiliate_link_opened"),
+      ).toBe(false);
+    },
+  );
+
+  it("#1405 > fail-closed > a failed Xtra click registration never navigates", async () => {
+    couponRedirectMocks.registerXtraClick.mockResolvedValue(null);
+    merchantResourceState.data = {
+      _id: "merchant-xtra-fail-closed",
+      merchant_id: 7339,
+      offer_name: "Xtra Closed Merchant",
+      offer_id: 339,
+      tracking_link: "https://invl.me/aff_m/shopee-xtra",
+    };
+    merchantResourceState.source = "backend";
+    const navigate = webNavigationSpy();
+
+    renderScreen({ isXtra: true, xtraShopId: 2422275 });
+    clickShopNow("Xtra Closed Merchant");
+
+    await screen.findByText("Cashback tracking unavailable");
+    expect(navigate).not.toHaveBeenCalled();
+    expect(windowOpen).not.toHaveBeenCalled();
+    expect(
+      capture.mock.calls.some(
+        (call) =>
+          call[0] === "affiliate_link_failed" &&
+          call[1].failure_stage === "register",
+      ),
+    ).toBe(true);
+    expect(
+      capture.mock.calls.some((call) => call[0] === "affiliate_link_opened"),
+    ).toBe(false);
+  });
+
+  it("#1405 > a failed navigation raises the wall, holds single-flight, and Try again recovers", async () => {
+    mountMerchant("Blocked Nav Merchant", "merchant-open-failed");
+    const navigate = webNavigationSpy();
+    navigate.mockImplementationOnce(() => {
+      throw new Error("SecurityError: sandboxed top-level navigation");
+    });
+
+    renderScreen();
+    clickShopNow("Blocked Nav Merchant");
+
+    // Open-stage failure is genuinely reachable now — the old catch could not
+    // fire on web at all, which is why 30 days of telemetry had zero of these.
+    await waitFor(() => {
+      expect(
+        capture.mock.calls.some(
+          (call) =>
+            call[0] === "affiliate_link_failed" &&
+            call[1].failure_stage === "open" &&
+            call[1].failure_reason === "open_url_failed",
+        ),
+      ).toBe(true);
+    });
+    await screen.findByText("Cashback tracking unavailable");
+    // Money-path failure must reach error tracking, not only the funnel.
+    expect(captureHandledException).toHaveBeenCalledWith(
+      expect.objectContaining({
+        message: "affiliate_open_failed:open_url_failed",
+      }),
+      expect.objectContaining({
+        merchantId: 7339,
+        offerId: 339,
+        $exception_fingerprint: "affiliate_open_failed:open_url_failed",
+      }),
+    );
+
+    // clickoutInFlightRef is still HELD: a second CTA tap must be a no-op.
+    const mintCallsBeforeRetry =
+      couponRedirectMocks.mintUserTrackingLink.mock.calls.length;
+    clickShopNow("Blocked Nav Merchant");
+    expect(couponRedirectMocks.mintUserTrackingLink).toHaveBeenCalledTimes(
+      mintCallsBeforeRetry,
+    );
+
+    // "transient" => Try again is offered, and it is the sole releaser.
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
+    await waitFor(() => {
+      expect(navigate).toHaveBeenCalledWith(MINTED);
+    });
+  });
+
+  it("#1405 > post-login resume navigates with no gesture at all", async () => {
+    // Option A (pre-open a tab in the tap handler) was structurally unfixable
+    // here: a window.open from an effect is blocked in EVERY browser. Same-tab
+    // navigation needs no transient activation, so this path just works.
+    mountMerchant("Resume Merchant", "merchant-resume");
+    const navigate = webNavigationSpy();
+    setPendingShopNowIntent("merchant-resume");
+
+    renderScreen();
+
+    await waitFor(() => {
+      expect(navigate).toHaveBeenCalledWith(MINTED);
+    });
+    expect(windowOpen).not.toHaveBeenCalled();
+  });
+
+  it("#1405 > a bfcache restore clears the overlay so the next click-out still works", async () => {
+    mountMerchant("Bfcache Merchant", "merchant-bfcache");
+    const navigate = webNavigationSpy();
+
+    renderScreen();
+    clickShopNow("Bfcache Merchant");
+
+    await waitFor(() => {
+      expect(navigate).toHaveBeenCalledWith(MINTED);
+    });
+    // The overlay deliberately stays mounted THROUGH the navigation so the
+    // member sees "Moving to ..." rather than a flash of the shop page.
+    expect(
+      screen.getByRole("alert", { name: "Moving to Bfcache Merchant" }),
+    ).toBeTruthy();
+
+    // iOS Safari Back restores this exact document, overlay state included.
+    // Without the pageshow reset that is a permanently stuck overlay that
+    // swallows every later tap.
+    const pageshow = new Event("pageshow");
+    Object.defineProperty(pageshow, "persisted", { value: true });
+    act(() => {
+      window.dispatchEvent(pageshow);
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("alert", { name: "Moving to Bfcache Merchant" }),
+      ).toBeNull();
+    });
+
+    navigate.mockClear();
+    clickShopNow("Bfcache Merchant");
+    await waitFor(() => {
+      expect(navigate).toHaveBeenCalledWith(MINTED);
+    });
+  });
+
+  it("#1405 > a non-persisted pageshow leaves an in-flight redirect alone", async () => {
+    couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+      () => new Promise<string>(() => {}),
+    );
+    mountMerchant("Pending Merchant", "merchant-pending");
+
+    renderScreen();
+    clickShopNow("Pending Merchant");
+    await screen.findByRole("alert", { name: "Moving to Pending Merchant" });
+
+    const pageshow = new Event("pageshow");
+    Object.defineProperty(pageshow, "persisted", { value: false });
+    act(() => {
+      window.dispatchEvent(pageshow);
+    });
+
+    expect(
+      screen.getByRole("alert", { name: "Moving to Pending Merchant" }),
+    ).toBeTruthy();
   });
 });
