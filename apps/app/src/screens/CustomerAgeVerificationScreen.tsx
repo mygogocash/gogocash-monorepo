@@ -2,6 +2,7 @@ import { Link } from "expo-router";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ChevronLeft as ChevronLeftIcon,
+  Check as CheckIcon,
   ShieldCheck as ShieldCheckIcon,
 } from "@mobile/theme/icons";
 import { useMemo, useRef, useState } from "react";
@@ -22,7 +23,6 @@ import { haptics } from "@mobile/lib/haptics";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import {
-  premiumOutlineButtonDisabledStyle,
   premiumOutlineButtonStyle,
   premiumOutlineButtonTextStyle,
 } from "@mobile/theme/premiumPanelCard";
@@ -211,36 +211,58 @@ export function CustomerAgeVerificationScreen() {
               <Text style={styles.title}>{tc(pdpaAgeVerifyTitle)}</Text>
               <Text style={styles.body}>{tc(pdpaAgeVerifyBody)}</Text>
             </View>
-            <View style={styles.formRow}>
-              <View style={styles.inputWrap}>
-                <Text style={styles.inputLabel}>{tc(pdpaAgeVerifyPlaceholder)}</Text>
-                <View style={[styles.input, isInputFocused ? styles.inputFocused : null]}>
-                  <BirthDateField
-                    accessibilityLabel={tc(pdpaAgeVerifyPlaceholder)}
-                    editable={!isVerified && formReady}
-                    onBlur={() => setInputFocused(false)}
-                    onChange={setBirthDate}
-                    onFocus={() => setInputFocused(true)}
-                    value={fieldValue}
-                  />
+            {/* #1425 — once verified this is a fact, not a task.
+                It used to keep rendering the whole form: a disabled birth-date
+                input and a disabled button relabelled "Verification complete",
+                which reads as an action you failed to complete rather than one
+                already done. Verified members now get a status row; the form is
+                only built while there is still something to submit. Both strings
+                are already keyed with Thai, so no new copy. */}
+            {isVerified ? (
+              <View accessibilityRole="summary" style={styles.verifiedStatus}>
+                <CheckIcon
+                  color={colors.primaryDark}
+                  size={20}
+                  strokeWidth={typography.iconStrokeWidth}
+                />
+                <View style={styles.verifiedCopy}>
+                  <Text style={styles.verifiedTitle}>
+                    {tc(pdpaAgeVerifySuccess)}
+                  </Text>
+                  {fieldValue ? (
+                    <Text style={styles.storedBirthdate}>
+                      {`${tc(pdpaAgeVerifyStoredBirthdateLabel)}: ${fieldValue}`}
+                    </Text>
+                  ) : null}
                 </View>
               </View>
-              {isVerified && fieldValue ? (
-                <Text style={styles.storedBirthdate}>
-                  {`${tc(pdpaAgeVerifyStoredBirthdateLabel)}: ${fieldValue}`}
-                </Text>
-              ) : null}
-              <Pressable
-                accessibilityRole="button"
-                disabled={isVerified || status === "saving" || !formReady}
-                onPress={submit}
-                style={[styles.submitButton, isVerified ? styles.submitButtonSuccess : null]}
-              >
-                <Text style={styles.submitText}>
-                  {tc(isVerified ? pdpaAgeVerifySuccess : pdpaAgeVerifySubmit)}
-                </Text>
-              </Pressable>
-            </View>
+            ) : (
+              <View style={styles.formRow}>
+                <View style={styles.inputWrap}>
+                  <Text style={styles.inputLabel}>{tc(pdpaAgeVerifyPlaceholder)}</Text>
+                  <View style={[styles.input, isInputFocused ? styles.inputFocused : null]}>
+                    <BirthDateField
+                      accessibilityLabel={tc(pdpaAgeVerifyPlaceholder)}
+                      editable={formReady}
+                      onBlur={() => setInputFocused(false)}
+                      onChange={setBirthDate}
+                      onFocus={() => setInputFocused(true)}
+                      value={fieldValue}
+                    />
+                  </View>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={status === "saving" || !formReady}
+                  onPress={submit}
+                  style={styles.submitButton}
+                >
+                  <Text style={styles.submitText}>
+                    {tc(pdpaAgeVerifySubmit)}
+                  </Text>
+                </Pressable>
+              </View>
+            )}
             <Text
               accessibilityLiveRegion="polite"
               style={[
@@ -344,8 +366,24 @@ function createAgeVerificationScreenStyles(colors: ThemeColors) {
     borderColor: colors.primary,
   },
   submitButton: premiumOutlineButtonStyle(colors),
-  submitButtonSuccess: premiumOutlineButtonDisabledStyle(colors),
   submitText: premiumOutlineButtonTextStyle(colors),
+  // #1425 — the verified state reads as a status, not a disabled form control.
+  verifiedStatus: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  verifiedCopy: {
+    flex: 1,
+    gap: 2,
+  },
+  verifiedTitle: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 15,
+    fontWeight: "600",
+    lineHeight: 20,
+  },
   storedBirthdate: {
     color: colors.ink,
     fontFamily: typography.family,

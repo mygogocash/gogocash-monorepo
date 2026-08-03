@@ -34,30 +34,41 @@ export function LanguageRegionSection() {
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>{tc("Language & Country")}</Text>
       <Text style={styles.helper}>{tc("Choose your language and the country you shop in.")}</Text>
-      <View style={styles.languageRow}>
-        {webLocaleRegionPanel.languages.map((language) => (
+      {/* #1428 — the section header named both settings at once and neither
+          control said which it was, so the flag list and the flag row read as one
+          ambiguous group. Both labels are already in the catalogs with Thai
+          ("Language" -> ภาษา, "Country" -> ประเทศ), so this needs no new copy. */}
+      <View style={styles.settingGroup}>
+        <Text style={styles.settingLabel}>{tc("Language")}</Text>
+        <View style={styles.languageRow}>
+          {webLocaleRegionPanel.languages.map((language) => (
           <LocaleOption
             flag={language.flag}
             key={language.code}
             label={language.label}
             selected={locale === language.code}
-            onPress={() => setLocale(language.code)}
-          />
-        ))}
+              onPress={() => setLocale(language.code)}
+            />
+          ))}
+        </View>
       </View>
-      <MotionPressable
-        accessibilityLabel={tc("Change country")}
-        accessibilityRole="button"
-        onPress={() => setSheetOpen(true)}
-        pressScale={motion.scale.subtlePress}
-        style={styles.countryRow}
-      >
-        <Text style={styles.countryFlag}>{active?.flag ?? ""}</Text>
-        <Text numberOfLines={1} style={styles.countryLabel}>
-          {active?.label ?? region}
-        </Text>
-        <ChevronRight color={colors.muted} size={18} strokeWidth={1.75} />
-      </MotionPressable>
+
+      <View style={styles.settingGroup}>
+        <Text style={styles.settingLabel}>{tc("Country")}</Text>
+        <MotionPressable
+          accessibilityLabel={tc("Change country")}
+          accessibilityRole="button"
+          onPress={() => setSheetOpen(true)}
+          pressScale={motion.scale.subtlePress}
+          style={styles.countryRow}
+        >
+          <Text style={styles.countryFlag}>{active?.flag ?? ""}</Text>
+          <Text numberOfLines={1} style={styles.countryLabel}>
+            {active?.label ?? region}
+          </Text>
+          <ChevronRight color={colors.muted} size={18} strokeWidth={1.75} />
+        </MotionPressable>
+      </View>
 
       {sheetOpen ? <CustomerLocaleRegionSheet onClose={() => setSheetOpen(false)} /> : null}
     </View>
@@ -81,6 +92,18 @@ function createStyles(colors: ThemeColors) {
       fontFamily: typography.family,
       fontSize: 14,
       lineHeight: 20,
+    },
+    // #1428 — each control gets its own labelled group, so the two settings read
+    // as two settings rather than one "Language & Country" blob.
+    settingGroup: {
+      gap: spacing.xs,
+    },
+    settingLabel: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 13,
+      fontWeight: "600",
+      lineHeight: 18,
     },
     languageRow: {
       gap: 2,

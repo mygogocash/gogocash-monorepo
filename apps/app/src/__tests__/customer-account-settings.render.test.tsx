@@ -418,6 +418,22 @@ describe("CustomerAccountSettingsScreen — Wave B foundations deliberately not 
       );
     });
 
+    /*
+     * #1428 — the header named both settings at once and neither control said
+     * which it was, so the flag list and the flag row read as one ambiguous
+     * group. Both labels were already in the catalogs with Thai, so this is a
+     * labelling fix, not new copy.
+     */
+    it("labels the language control and the country control separately", () => {
+      globalThis.localStorage?.clear();
+      renderScreen();
+
+      expect(screen.getByText("Language")).toBeTruthy();
+      expect(screen.getByText("Country")).toBeTruthy();
+      // The section header stays — the sub-labels sit under it, not instead of it.
+      expect(screen.getByText("Language & Country")).toBeTruthy();
+    });
+
     it("given a tap on ไทย > then the Thai locale persists", () => {
       globalThis.localStorage?.clear();
       renderScreen();

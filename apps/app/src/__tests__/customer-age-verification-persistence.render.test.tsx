@@ -78,12 +78,19 @@ describe("CustomerAgeVerificationScreen (persisted verification)", () => {
         "Your age is already verified. You will not be asked again.",
       ),
     ).toBeTruthy();
-    // The stored date is shown back to the user, read-only.
-    const input = screen.getByLabelText("Birth date") as HTMLInputElement;
-    expect(input.value).toBe("1990-01-01");
-    expect(input.disabled).toBe(true);
-    // The submit control is already in its terminal state — no second verification is asked for.
+    /*
+     * #1425 — a completed verification is a status, not a form.
+     *
+     * This used to assert a DISABLED "Birth date" input plus a disabled button
+     * relabelled "Verification complete", which reads as an action the member
+     * failed to finish. The form is no longer built once verified, so the
+     * assertions move to what the member should now see: the outcome and the
+     * date it was based on.
+     */
     expect(screen.getByText("Verification complete")).toBeTruthy();
+    expect(screen.getByText(/Verified birth date: /)).toBeTruthy();
+    // No form controls remain — nothing to re-submit, nothing to disable.
+    expect(screen.queryByLabelText("Birth date")).toBeNull();
     expect(screen.queryByText("Verify")).toBeNull();
   });
 
