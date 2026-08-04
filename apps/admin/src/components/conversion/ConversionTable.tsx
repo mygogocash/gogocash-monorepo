@@ -31,6 +31,9 @@ export default function ConversionTable() {
   );
   const actionsDropdownRef = useRef<HTMLDivElement>(null);
 
+  // Retained as the display vocabulary after the status <select> was removed
+  // (see the table cell below). Still the single place a stored status is
+  // turned into operator-facing text.
   const STATUS_OPTIONS = [
     { value: "pending", label: "Pending" },
     { value: "approved", label: "Approved" },
@@ -39,6 +42,22 @@ export default function ConversionTable() {
     { value: "yet to consume", label: "Yet to consumed" },
     { value: "invalid", label: "Invalid" },
   ];
+
+  /**
+   * Operator-facing text for a stored status.
+   *
+   * Canonicalises first so a legacy "paid"/"Paid" row reads "Approved" rather
+   * than falling through. An UNKNOWN status is shown verbatim rather than
+   * blanked — `quarantined` is a real stored value that no option covers, and
+   * hiding it is how 362 of them stayed invisible.
+   */
+  const conversionStatusLabel = (status: string | undefined | null): string => {
+    if (!status) return "—";
+    const canonical = canonicalConversionStatus(status);
+    return (
+      STATUS_OPTIONS.find((opt) => opt.value === canonical)?.label ?? status
+    );
+  };
 
   const [pagination, setPagination] = useState({
     page: 1,
@@ -161,24 +180,21 @@ export default function ConversionTable() {
     }
   };
 
-  const handleStatusChange = async (
-    conversionId: number,
-    newStatus: string,
-  ) => {
+  /**
+   * Re-fetch one conversion from the affiliate network.
+   *
+   * This is what PATCH /admin/update-conversion/:id has always done — the
+   * handler takes no @Body(), so the { conversion_status } this used to send
+   * was discarded. Named and labelled for the real behaviour now; no body is
+   * sent, so nothing can look like it is being set.
+   */
+  const handleResyncFromProvider = async (conversionId: number) => {
     setUpdatingStatusId(conversionId);
     try {
-      await client.patch(
-        `/admin/update-conversion/${conversionId}`,
-        { conversion_status: newStatus },
-        {
-          headers: {
-            "Content-Type": "application/json",
-          },
-        },
-      );
+      await client.patch(`/admin/update-conversion/${conversionId}`);
       fetchOffers();
     } catch (err) {
-      devError("Failed to update conversion status:", err);
+      devError("Failed to re-sync conversion from provider:", err);
     } finally {
       setUpdatingStatusId(null);
     }
@@ -636,31 +652,48 @@ export default function ConversionTable() {
                           {list.adv_sub4} <br /> {list.adv_sub5}
                         </div>
                       </td>
+                      {/*
+                        This was a status <select>. It did not set the status.
+
+                        `handleStatusChange` PATCHes { conversion_status } to
+                        /admin/update-conversion/:id, but that handler takes no
+                        @Body() (admin.controller.ts) — the body is discarded and
+                        the endpoint runs `syncConversionByConversionId`, a
+                        provider re-pull. The API README names it correctly: a
+                        "manual conversion sync trigger".
+
+                        So picking "Approved" showed a spinner, refreshed the
+                        list, and left the row exactly as the provider reported
+                        it — while reading to the operator as a completed
+                        approval. On a row quarantined for attribution the
+                        re-pull re-quarantines it, so the control was at its most
+                        convincing precisely where it was most wrong.
+
+                        Deliberately NOT fixed by making the endpoint honour the
+                        body: a member's balance is an aggregation over rows with
+                        status approved/paid, so that would turn this dropdown
+                        into a pay-a-member control. Whether an operator may
+                        approve an unattributed conversion — and thus pay
+                        cashback the network never credited us for — is a
+                        money-path decision, not a missing decorator.
+                      */}
                       <td className="px-6 py-4 whitespace-nowrap">
-                        <select
-                          // Canonical so a legacy "paid"/"Paid" row preselects
-                          // the Approved option instead of rendering blank —
-                          // blank invites an admin to overwrite a settled status.
-                          value={canonicalConversionStatus(
-                            list.conversion_status,
-                          )}
-                          onClick={(e) => e.stopPropagation()}
+                        <span className="text-sm text-gray-800 dark:text-gray-200">
+                          {conversionStatusLabel(list.conversion_status)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleResyncFromProvider(list.conversion_id);
+                          }}
                           onMouseDown={(e) => e.stopPropagation()}
-                          onChange={(e) =>
-                            handleStatusChange(
-                              list.conversion_id,
-                              e.target.value,
-                            )
-                          }
                           disabled={updatingStatusId === list.conversion_id}
-                          className="focus:ring-brand-500/20 dark:focus:ring-brand-400/20 min-w-[120px] rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm text-gray-800 focus:ring-2 focus:outline-none disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+                          title="Re-fetch this conversion from the affiliate network. Does not change the status directly."
+                          className="ml-3 rounded-lg border border-gray-200 px-2 py-1 text-xs text-gray-600 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-600 dark:text-gray-300 dark:hover:bg-gray-800"
                         >
-                          {STATUS_OPTIONS.map((opt) => (
-                            <option key={opt.value} value={opt.value}>
-                              {opt.label}
-                            </option>
-                          ))}
-                        </select>
+                          Re-sync
+                        </button>
                         {updatingStatusId === list.conversion_id && (
                           <span className="border-t-brand-500 dark:border-t-brand-400 ml-2 inline-block h-4 w-4 animate-spin rounded-full border-2 border-gray-300 dark:border-gray-600" />
                         )}

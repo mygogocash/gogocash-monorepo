@@ -1,0 +1,77 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+import { describe, expect, it } from "vitest";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const tableSource = readFileSync(
+  resolve(here, "../ConversionTable.tsx"),
+  "utf8",
+);
+const controllerSource = readFileSync(
+  resolve(here, "../../../../../api/src/admin/admin.controller.ts"),
+  "utf8",
+);
+
+/*
+ * The conversion table used to render a status <select> whose onChange PATCHed
+ * { conversion_status } to /admin/update-conversion/:id.
+ *
+ * That endpoint takes no @Body(). The body was discarded and the handler ran
+ * `syncConversionByConversionId` — a provider re-pull, which the API README
+ * names correctly as a "manual conversion sync trigger". So choosing "Approved"
+ * showed a spinner, refreshed the list, and left the row exactly as the network
+ * reported it, while reading to the operator as a completed approval. On a row
+ * quarantined for attribution the re-pull re-quarantines it — the control was
+ * most convincing precisely where it was most wrong.
+ *
+ * These tests pin the two halves of the honesty fix. They are source
+ * assertions rather than render tests on purpose: the defect was a mismatch
+ * between what the client SENDS and what the server READS, which no rendering
+ * of either side alone can catch.
+ */
+describe("conversion status control honesty", () => {
+  it("the table never sends a status body to the sync endpoint", () => {
+    const patchCall = tableSource.slice(
+      tableSource.indexOf("/admin/update-conversion/"),
+    );
+    // The PATCH must carry no payload — a body here is discarded server-side,
+    // so sending one can only mislead the next reader.
+    expect(patchCall.slice(0, 200)).not.toContain("conversion_status");
+  });
+
+  it("the table renders no control that claims to set a status", () => {
+    // Invocation, not mention: the cell keeps a comment naming the old handler
+    // so the history survives in the file where it happened.
+    expect(tableSource).not.toMatch(/handleStatusChange\s*\(/);
+    expect(tableSource).not.toMatch(/const\s+handleStatusChange/);
+    // STATUS_OPTIONS may still be READ for labels, but never rendered as
+    // selectable <option>s — that mapping was the deceptive control itself.
+    // (Matching on "<select … STATUS_OPTIONS" instead would trip on the
+    // comments that explain this change, which is why it is pinned to the map.)
+    expect(tableSource).not.toMatch(/STATUS_OPTIONS\.map\s*\(/);
+  });
+
+  it("the status is still shown, including values no option covers", () => {
+    // `quarantined` is a real stored value with no matching option. Blanking it
+    // is how 362 quarantined conversions stayed invisible to operators.
+    expect(tableSource).toContain("conversionStatusLabel");
+    expect(tableSource).toMatch(/\?\?\s*status/);
+  });
+
+  /*
+   * The guard on the other side. If someone later adds @Body() to make the
+   * dropdown "work", they turn this screen into a pay-a-member control: a
+   * balance is an aggregation over rows with status approved/paid, so approving
+   * an unattributed conversion pays cashback the network never credited us for.
+   * That is a money-path decision, and this test exists to make it a deliberate
+   * one rather than a one-line fix.
+   */
+  it("the sync endpoint still takes no body — adding one is a money-path decision", () => {
+    const handler = controllerSource.slice(
+      controllerSource.indexOf("@Patch('update-conversion/:id')"),
+    );
+    expect(handler.slice(0, 300)).not.toContain("@Body(");
+  });
+});
