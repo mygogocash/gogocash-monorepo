@@ -28,6 +28,7 @@ import {
   resolveProfileCashbackTotalTHB,
 } from "@mobile/account/resolveProfileWalletAmount";
 import { useLinkedMyCashbackAccountRows } from "@mobile/account/useLinkedMyCashbackAccountRows";
+import { useStoredAgeVerification } from "@mobile/account/useStoredAgeVerification";
 import {
   useLinkedMyCashbackAvailableTHB,
   useProfileWalletAmount,
@@ -92,7 +93,21 @@ export function ProfileInfoPanel({ session }: { session: MobileSession }) {
   const [city] = useState("");
   const [zip, setZip] = useState("");
   const [gender] = useState("");
+  // The birth date the member already gave age verification, read back off
+  // GET /user/profile. Without this the row below renders the empty-value dash
+  // for everyone — the field has been on this page all along with nothing in it.
+  //
+  // Adopted through an effect for the same reason `username` is: the profile
+  // read lands AFTER mount with no remount, so a useState initializer would
+  // freeze at "" forever (#411). Keyed on the resolved value, so entering or
+  // leaving edit mode never reverts what the member just typed.
+  const { verifiedBirthdate } = useStoredAgeVerification();
   const [birthdate, setBirthdate] = useState("");
+  useEffect(() => {
+    if (verifiedBirthdate) {
+      setBirthdate(verifiedBirthdate);
+    }
+  }, [verifiedBirthdate]);
   // Baseline captured when entering edit — dirty/empty scope for #958 saves.
   const [editBaseline, setEditBaseline] = useState<ProfileEditableFields>({
     username: "",
