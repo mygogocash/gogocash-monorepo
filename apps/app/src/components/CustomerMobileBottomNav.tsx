@@ -345,7 +345,9 @@ function createBottomNavStyles(colors: ThemeColors) {
       boxShadow: shadows.bottomNavCss,
       flexDirection: "row",
       justifyContent: "space-between",
-      minHeight: 86,
+      // Single source of truth: the toast measures this to clear the nav
+      // (getToastBottomClearance). Two copies of 86 would drift apart.
+      minHeight: mobileShellLayout.bottomNavMinHeight,
       paddingHorizontal: spacing.sm,
     },
     bottomNavItem: {

@@ -7,8 +7,9 @@ import {
   useState,
 } from "react";
 import { Animated, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { mobileShellLayout } from "@mobile/design/webDesignParity";
+import { getToastBottomClearance } from "@mobile/design/webDesignParity";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import {
   ToastContext,
@@ -39,6 +40,9 @@ type ToastViewProps = {
 // motion is on it appears instantly (no slide/fade), per A1.
 function ToastView({ message, toastKey }: ToastViewProps) {
   const reducedMotion = useReducedMotion();
+  // The nav's occupied height is inset-dependent (#1456), so the space the
+  // toast must clear is too. Read it live instead of baking in a constant.
+  const insets = useSafeAreaInsets();
   const styles = useThemedStyles(createToastStyles);
   const opacity = useRef(new Animated.Value(reducedMotion ? 1 : 0)).current;
   const translateY = useRef(new Animated.Value(reducedMotion ? 0 : 12)).current;
@@ -64,7 +68,12 @@ function ToastView({ message, toastKey }: ToastViewProps) {
   }, [reducedMotion, toastKey]);
 
   return (
-    <View style={styles.overlay}>
+    <View
+      style={[
+        styles.overlay,
+        { paddingBottom: getToastBottomClearance(insets.bottom) },
+      ]}
+    >
       <Animated.View
         accessibilityLiveRegion="polite"
         accessibilityRole="alert"
@@ -125,11 +134,9 @@ function createToastStyles(colors: ThemeColors) {
     overlay: {
       bottom: 0,
       left: 0,
-      // #1421 — clear the bottom nav rather than guessing with a spacing token.
-      // `spacing.xl` put the pill underneath it, so a "Copied to clipboard"
-      // confirmation could land behind the tab bar on exactly the screens that
-      // raise one (wallet, referral, shop detail, profile).
-      paddingBottom: mobileShellLayout.bottomNavClearance,
+      // #1421 — bottom clearance is applied INLINE by the component, not here:
+      // it depends on the device safe-area inset, which a static StyleSheet
+      // cannot see. See getToastBottomClearance.
       paddingHorizontal: spacing.lg,
       // Non-interactive overlay — kept in style (not the deprecated prop) so touches pass
       // through to the app content below. Cross-platform in RN 0.85 + react-native-web 0.21.

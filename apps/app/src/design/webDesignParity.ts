@@ -135,6 +135,10 @@ export const mobileShellLayout = {
   // Keep the floating nav pill equally inset from both sides and from the
   // usable bottom edge above the platform safe area (#1334).
   bottomNavEdgeGap: 16,
+  // The floating pill's own height. Lives here rather than only in
+  // CustomerMobileBottomNav's stylesheet because anything that must sit ABOVE
+  // the nav (the toast) has to measure it, and two copies of 86 drift apart.
+  bottomNavMinHeight: 86,
   bottomNavClearance: 108,
   // Wallet FAB sits ~32px above the pill (#992). Auth social grid needs that
   // overhang plus a full mobile social-button row so Facebook/LINE stay tappable
@@ -172,6 +176,39 @@ export function getBottomNavEdgeInsets(bottomInset: number): {
     paddingBottom: Math.max(edgeGap, bottomInset),
     paddingHorizontal: edgeGap,
   };
+}
+
+/**
+ * Bottom padding for anything that must float ABOVE the nav pill — today the
+ * toast overlay.
+ *
+ * The nav does not occupy a fixed height. It is `bottomNavMinHeight` plus the
+ * inset-dependent padding from `getBottomNavEdgeInsets`, so measured from the
+ * physical bottom edge it fills `86 + max(16, inset)`. A static clearance
+ * cannot be correct for more than one class of device:
+ *
+ * | bottom inset | nav occupies | static 108 |
+ * | ---          | ---          | ---        |
+ * | 0  (3-button / older)      | 102 | fits |
+ * | 24 (Android gesture nav)   | 110 | 2pt UNDER the nav  |
+ * | 34 (iPhone home indicator) | 120 | 12pt UNDER the nav |
+ *
+ * `bottomNavClearance` stays the floor so devices with no inset render exactly
+ * as before — only the ones that were broken move. The 6pt breathing room is
+ * the gap 108 already implied at inset 0 (108 - 86 - 16), kept so the toast
+ * does not visibly jump on those devices.
+ *
+ * NOTE: this clears the nav PILL. The emphasized Wallet item overhangs it by
+ * ~32pt (`bottomNavItemEmphasized`, marginTop: -32); that is deliberately NOT
+ * added here. Lifting every toast another 32pt is a visual decision, not a bug
+ * fix — see the #1421 discussion.
+ */
+export function getToastBottomClearance(bottomInset: number): number {
+  const occupied =
+    mobileShellLayout.bottomNavMinHeight +
+    Math.max(mobileShellLayout.bottomNavEdgeGap, bottomInset);
+
+  return Math.max(mobileShellLayout.bottomNavClearance, occupied + 6);
 }
 
 function roundLayoutValue(value: number) {

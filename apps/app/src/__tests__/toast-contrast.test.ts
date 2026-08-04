@@ -66,7 +66,14 @@ describe("toast contrast (#1421)", () => {
   it("lifts the pill clear of the bottom navigation", () => {
     // The other half of the report — the pill could land behind the tab bar on
     // the very screens that raise one.
-    expect(toastSource).toContain(
+    //
+    // This originally pinned the static `mobileShellLayout.bottomNavClearance`.
+    // That constant turned out to BE the remaining defect rather than the fix:
+    // the nav occupies `86 + max(16, inset)`, so 108 sat under it on every
+    // device with a home indicator. Clearance is derived from the live inset
+    // now — see getToastBottomClearance and toast-safe-area-clearance.test.ts.
+    expect(toastSource).toContain("getToastBottomClearance(insets.bottom)");
+    expect(toastSource).not.toContain(
       "paddingBottom: mobileShellLayout.bottomNavClearance",
     );
   });
