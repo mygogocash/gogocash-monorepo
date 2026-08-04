@@ -81,6 +81,7 @@ import { legacySocialPayoutKey } from 'src/tasks/legacy-reward-identity';
 import { MembershipTier } from 'src/admin/membership/schemas/membership-tier.schema';
 import { QuestEconomicMutationPolicy } from './quest-economic-mutation-policy.service';
 import { activeQuestFilter } from './quest-active-filter';
+import { questCoveringRangeFilter } from './quest-range-containment';
 import {
   QUEST_DIRECT_CREATE_DISABLED,
   isQuestRevisionWorkflowEnabled,
@@ -741,6 +742,16 @@ export class PointService {
       );
     }
 
+    if (!coveringQuest) {
+      // A miss here is usually a date seam, not an absent quest: the route
+      // carries Bangkok day strings and this path degrades to the legacy
+      // aggregation, which serves a different number than the quest's own
+      // scoring projection. Say it out loud — the fallback used to be silent.
+      this.logger.warn(
+        `quest_leaderboard_covering_quest_miss start=${startDate} end=${endDate}`,
+      );
+    }
+
     let filter = {};
     if (userId) {
       filter = {
@@ -1091,14 +1102,8 @@ export class PointService {
     startDate: string,
     endDate: string,
   ) {
-    const start = new Date(startDate);
-    const end = new Date(endDate);
     return this.questModel
-      .findOne({
-        publication_status: { $ne: 'draft' },
-        start_date: { $lte: start },
-        end_date: { $gte: end },
-      })
+      .findOne(questCoveringRangeFilter(startDate, endDate))
       .sort({ start_date: -1, _id: -1 })
       .lean();
   }

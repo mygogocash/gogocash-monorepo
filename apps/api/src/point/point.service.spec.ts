@@ -2050,10 +2050,15 @@ describe('PointService', () => {
           }
         ).getQuestExtraPointTasksForRange('2026-07-01', '2026-07-31'),
       ).resolves.toEqual([]);
+      // Bangkok day bounds rather than UTC midnight — see
+      // quest-range-containment.ts. Quest.timezone is pinned to 'Asia/Bangkok'
+      // (UTC+7), so 1 Jul closes at 16:59:59.999Z and 31 Jul opens at
+      // 2026-07-30T17:00:00.000Z. Parsing these as UTC missed a quest stored at
+      // Bangkok-local midnight by seven hours.
       expect(questModel.findOne).toHaveBeenCalledWith({
         publication_status: { $ne: 'draft' },
-        start_date: { $lte: new Date('2026-07-01') },
-        end_date: { $gte: new Date('2026-07-31') },
+        start_date: { $lte: new Date('2026-07-01T16:59:59.999Z') },
+        end_date: { $gte: new Date('2026-07-30T17:00:00.000Z') },
       });
       expect(offerModel.find).not.toHaveBeenCalled();
     });

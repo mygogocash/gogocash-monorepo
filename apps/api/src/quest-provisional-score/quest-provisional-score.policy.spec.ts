@@ -136,6 +136,32 @@ describe('quest provisional score policy', () => {
     expect(requalified).toMatchObject({ delta: 125, epoch: 2 });
   });
 
+  /*
+   * Pending amounts move DOWN as well as up, and the downward direction is the
+   * one a member notices: they booked a 10,000 THB hotel, the merchant revised
+   * it to 6,000, and their rank falls without them doing anything wrong.
+   *
+   * The product decision is that points track the latest amount in both
+   * directions. Existing coverage above only exercises a correction upward
+   * (100 -> 125) and a full removal, so this fences the downward case
+   * explicitly rather than inferring it from the upward one.
+   */
+  it('given a pending amount revised down > then the score follows it down', () => {
+    const scoring = {
+      score_active: true,
+      frozen_score: 10_000,
+      epoch: 1,
+      source_payload_hash: 'booking-at-10k',
+    };
+
+    expect(deriveQuestScoreTransition(scoring, true, 6_000)).toEqual({
+      delta: -4_000,
+      epoch: 1,
+      next_active: true,
+      next_frozen_score: 6_000,
+    });
+  });
+
   it('floors THB-normalized sale amounts', () => {
     expect(scoreFromFx(10.99, 35.5)).toBe(390);
     expect(scoreFromFx(0, 35.5)).toBeNull();

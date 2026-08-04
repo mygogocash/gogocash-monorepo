@@ -1,0 +1,61 @@
+/**
+ * Which published quest covers a requested leaderboard date range.
+ *
+ * The customer-facing leaderboard routes are addressed by two date STRINGS the
+ * client computes and passes in the URL (`/point/check-points/:startDate/:endDate`),
+ * not by a quest id. The server re-derives the quest by containment. When that
+ * lookup misses, `getQuestRankListOfPoint` falls through to the legacy
+ * aggregation — silently — which serves a different number than the quest's own
+ * scoring projection.
+ *
+ * Extracted from `PointService.findPublishedQuestCoveringRange` so the
+ * containment rule is testable on its own, following the same pure-query-builder
+ * shape as `quest-active-filter.ts`.
+ */
+
+/** Asia/Bangkok is UTC+7 year-round — Thailand observes no DST. */
+const BANGKOK_UTC_OFFSET_MS = 7 * 60 * 60 * 1000;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Returned as Record<string, any> to match `activeQuestFilter` and to stay
+// assignable to Mongoose's FilterQuery overloads — a precise structural type
+// here fails to resolve against findOne().
+export function questCoveringRangeFilter(
+  startDate: string,
+  endDate: string,
+): Record<string, any> {
+  const startBounds = bangkokDayBounds(startDate);
+  const endBounds = bangkokDayBounds(endDate);
+  return {
+    publication_status: { $ne: 'draft' },
+    // Widen to the Bangkok day boundary at each end so a quest stored as
+    // Bangkok-local midnight and one stored as UTC midnight both match the same
+    // requested day. A quest on a genuinely different day still does not.
+    start_date: { $lte: startBounds ? startBounds.end : new Date(startDate) },
+    end_date: { $gte: endBounds ? endBounds.start : new Date(endDate) },
+  };
+}
+
+/**
+ * The Bangkok calendar day a `YYYY-MM-DD` route segment denotes, as the UTC
+ * instants that open and close it.
+ *
+ * Callers pass a plain day string — the app builds it with
+ * `formatBangkokQuestDate` and the admin path with `formatQuestDate`, both of
+ * which emit `YYYY-MM-DD`. An unparseable value yields null so the caller can
+ * keep the previous no-match behaviour rather than inventing a range.
+ */
+function bangkokDayBounds(value: string): { start: Date; end: Date } | null {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const utcMidnight = Date.UTC(
+    parsed.getUTCFullYear(),
+    parsed.getUTCMonth(),
+    parsed.getUTCDate(),
+  );
+  return {
+    start: new Date(utcMidnight - BANGKOK_UTC_OFFSET_MS),
+    end: new Date(utcMidnight + DAY_MS - BANGKOK_UTC_OFFSET_MS - 1),
+  };
+}
