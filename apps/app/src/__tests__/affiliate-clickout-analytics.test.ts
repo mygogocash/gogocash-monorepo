@@ -299,6 +299,10 @@ describe("openGoLinkTracked > D9 affiliate telemetry", () => {
       "https://invl.me/aff_m?offer_id=1&aff_sub=user_id%3Aaccount-a",
     );
     captureHandledException.mockReset();
+    // #1464 — under Platform.OS 'web' the click-out navigates the current tab,
+    // so the helper needs a navigable window. Without one it correctly reports
+    // open_url_failed, which is a real outcome and not what this case is about.
+    vi.stubGlobal("window", { location: { assign: vi.fn() } });
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -330,7 +334,13 @@ describe("openGoLinkTracked > D9 affiliate telemetry", () => {
     );
     expect(opened?.[1]).toMatchObject({
       brand_id: "offer-mongo-1",
-      open_method: "external",
+      // #1464 — this harness runs under Platform.OS 'web', where the click-out
+      // now navigates the current tab. It previously asserted "external", which
+      // was the HARDCODED literal the three call sites passed regardless of how
+      // the navigation actually happened — so the funnel could not distinguish
+      // a real popup open from a blocked one. open_method is the outcome's own
+      // value now, which is what makes the fix measurable.
+      open_method: "web_same_tab",
     });
   });
 

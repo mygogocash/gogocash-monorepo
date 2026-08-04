@@ -1,10 +1,15 @@
 import { useEffect, useState } from "react";
-import { Linking } from "react-native";
 
 import {
   trackAffiliateLinkFailed,
   trackAffiliateLinkOpened,
 } from "@mobile/analytics/events";
+// #1464 — the one navigation primitive on the click-out money path. On web it
+// navigates the CURRENT TAB, because Linking.openURL is a window.open whose
+// null return (blocked popup) is discarded, so a member who never reached the
+// merchant was recorded as an attributed open. Shop Detail moved to this in
+// #1405; these three paths were left behind.
+import { openTrackedDestination } from "@mobile/lib/openTrackedDestination";
 import {
   activateManualTrackingLink,
   mintUserTrackingLink,
@@ -256,16 +261,28 @@ export async function openGoLinkTracked(
     }
     try {
       await assertOwnerActive();
-      await Linking.openURL(safeTarget);
-      trackAffiliateLinkOpened(null, {
-        brandId,
-        openMethod: "external",
-        timeToOpenMs: Date.now() - openStartedAt,
-      });
-      return { attributed: true };
     } catch {
-      return { attributed: false, reason: "open_failed" };
+      // A mid-flight account switch, not a navigation failure. It was reported
+      // as open_failed because it shared the try below.
+      return { attributed: false, reason: "owner_changed" };
     }
+
+    const outcome = await openTrackedDestination(safeTarget);
+    if (!outcome.ok) {
+      // This path previously emitted NOTHING on failure, unlike the two below.
+      trackAffiliateLinkFailed(null, {
+        brandId,
+        failureStage: "open",
+        failureReason: outcome.reason,
+      });
+      return { attributed: false, reason: outcome.reason };
+    }
+    trackAffiliateLinkOpened(null, {
+      brandId,
+      openMethod: outcome.method,
+      timeToOpenMs: Date.now() - openStartedAt,
+    });
+    return { attributed: true };
   }
 
   if (offer.isXtra && offer.tracking_link) {
@@ -298,20 +315,29 @@ export async function openGoLinkTracked(
     }
     try {
       await assertOwnerActive();
-      await Linking.openURL(safeTarget);
-      trackAffiliateLinkOpened(null, {
-        brandId,
-        openMethod: "external",
-        timeToOpenMs: Date.now() - openStartedAt,
-      });
     } catch {
       trackAffiliateLinkFailed(null, {
         brandId,
         failureStage: "open",
-        failureReason: "open_url_failed",
+        failureReason: "owner_changed",
       });
-      return { attributed: false, reason: "open_url_failed" };
+      return { attributed: false, reason: "owner_changed" };
     }
+
+    const outcome = await openTrackedDestination(safeTarget);
+    if (!outcome.ok) {
+      trackAffiliateLinkFailed(null, {
+        brandId,
+        failureStage: "open",
+        failureReason: outcome.reason,
+      });
+      return { attributed: false, reason: outcome.reason };
+    }
+    trackAffiliateLinkOpened(null, {
+      brandId,
+      openMethod: outcome.method,
+      timeToOpenMs: Date.now() - openStartedAt,
+    });
     // Both the aff_sub URL and its durable server receipt exist before opening.
     return { attributed: true };
   }
@@ -353,19 +379,28 @@ export async function openGoLinkTracked(
   }
   try {
     await assertOwnerActive();
-    await Linking.openURL(safeTarget);
-    trackAffiliateLinkOpened(null, {
-      brandId,
-      openMethod: "external",
-      timeToOpenMs: Date.now() - openStartedAt,
-    });
   } catch {
     trackAffiliateLinkFailed(null, {
       brandId,
       failureStage: "open",
-      failureReason: "open_url_failed",
+      failureReason: "owner_changed",
     });
-    return { attributed: false, reason: "open_url_failed" };
+    return { attributed: false, reason: "owner_changed" };
   }
+
+  const outcome = await openTrackedDestination(safeTarget);
+  if (!outcome.ok) {
+    trackAffiliateLinkFailed(null, {
+      brandId,
+      failureStage: "open",
+      failureReason: outcome.reason,
+    });
+    return { attributed: false, reason: outcome.reason };
+  }
+  trackAffiliateLinkOpened(null, {
+    brandId,
+    openMethod: outcome.method,
+    timeToOpenMs: Date.now() - openStartedAt,
+  });
   return { attributed: true };
 }

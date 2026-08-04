@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("expo-constants", () => ({
   default: {
@@ -68,7 +68,61 @@ const CALL_ARGS = {
   userId: "660f0000abc",
 };
 
+const navigate = vi.fn();
+
+/*
+ * #1464 — on web the click-out navigates the CURRENT TAB via
+ * openTrackedDestination, so the observable is window.location.assign, not
+ * Linking.openURL. openURL assertions are kept where they mean "no navigation
+ * happened at all" — those still hold, and now also prove we did not regress to
+ * the popup path.
+ */
+beforeEach(() => {
+  navigate.mockClear();
+  openURL.mockClear();
+  Object.defineProperty(globalThis, "window", {
+    configurable: true,
+    value: { location: { assign: navigate } },
+    writable: true,
+  });
+});
+
 describe("openGoLinkTracked", () => {
+  /*
+   * #1464 — all three GoGoLink click-out paths still call Linking.openURL.
+   *
+   * On web that is `window.open(url, target, 'noopener')`, whose return value
+   * is DISCARDED. window.open returns null for a blocked popup; it does not
+   * throw. So openURL RESOLVES, the catch never runs, and a member who never
+   * reached the merchant is recorded as a successful affiliate_link_opened —
+   * with no toast, no wall and no retry.
+   *
+   * WebKit only grants window.open inside the synchronous gesture handler, and
+   * every click-out here opens AFTER an awaited server mint, so on iOS Safari
+   * the popup is blocked essentially always.
+   *
+   * #1405 fixed exactly this for Shop Detail via openTrackedDestination, which
+   * navigates the CURRENT TAB on web. GoGoLink was never migrated.
+   */
+  it("given a web click-out > then navigates the current tab and never calls Linking.openURL", async () => {
+    const offer: GoLinkOfferLike = {
+      tracking_link: "https://invl.me/aff_m?offer_id=7",
+      merchant_id: 1,
+      offer_id: 7,
+    };
+    mintUserTrackingLink.mockResolvedValueOnce(
+      "https://invl.me/aff_m?offer_id=7&aff_sub=user_id%3A660f0000abc",
+    );
+
+    const result = await openGoLinkTracked(offer, PASTED_URL, CALL_ARGS);
+
+    expect(navigate).toHaveBeenCalledTimes(1);
+    // The regression this replaces: openURL RESOLVED for a blocked popup, so
+    // the member was recorded as attributed without ever reaching the merchant.
+    expect(openURL).not.toHaveBeenCalled();
+    expect(result.attributed).toBe(true);
+  });
+
   it("given a mint timeout and an intent:// fallback tracking_link > then Linking.openURL is never called", async () => {
     openURL.mockClear();
     mintUserTrackingLink.mockResolvedValueOnce(null);
@@ -132,7 +186,7 @@ describe("openGoLinkTracked", () => {
       requestIdentity: CALL_ARGS.requestIdentity,
       xtraShopId: 2422275,
     });
-    expect(openURL).toHaveBeenCalledWith(
+    expect(navigate).toHaveBeenCalledWith(
       `https://invl.me/aff_m?offer_id=xtra&aff_sub=user_id%3A660f0000abc&url=${encodeURIComponent(PASTED_URL)}`,
     );
   });
@@ -158,7 +212,7 @@ describe("openGoLinkTracked", () => {
       },
     );
 
-    expect(openURL).toHaveBeenCalledWith(
+    expect(navigate).toHaveBeenCalledWith(
       `https://invl.me/aff_m?offer_id=xtra&aff_sub=user_id%3A68bf99fed9667685c1637607&url=${encodeURIComponent(PASTED_URL)}`,
     );
   });
@@ -198,7 +252,7 @@ describe("openGoLinkTracked", () => {
       CALL_ARGS,
     );
 
-    expect(openURL).toHaveBeenCalledWith(
+    expect(navigate).toHaveBeenCalledWith(
       `https://invl.me/manual?aff_sub=user_id%3A660f0000abc&url=${encodeURIComponent(PASTED_URL)}`,
     );
   });
@@ -306,7 +360,7 @@ describe("openGoLinkTracked > outcome", () => {
     );
 
     expect(outcome).toEqual({ attributed: true });
-    expect(openURL).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledTimes(1);
   });
 
   it("given a mint failure > reports it unattributed without opening, with the reason", async () => {
