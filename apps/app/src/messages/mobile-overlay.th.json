@@ -600,5 +600,9 @@
   "mobileShopRedirectFailureUnrecoverable": "ไม่สามารถเปิดการติดตามแคชแบ็กได้ อยู่กับ GoGoCash แล้วลองใหม่ภายหลัง",
   "mobileShopRedirectStay": "อยู่กับ GoGoCash ต่อ",
   "mobileWalletTxPaginationToolbar": "หน้ารายการธุรกรรม",
-  "mobileWalletTxPageSummary": "หน้า {page} จาก {pageCount} · {total} รายการ"
+  "mobileWalletTxPageSummary": "หน้า {page} จาก {pageCount} · {total} รายการ",
+  "mobileRatingLoading": "กำลังโหลดคะแนนเรตติ้งของคุณ…",
+  "mobileRatingErrorTitle": "ไม่สามารถโหลดคะแนนเรตติ้งของคุณได้",
+  "mobileRatingErrorBody": "คะแนนของคุณยังอยู่ครบ — นี่เป็นปัญหาการเชื่อมต่อ ไม่ใช่การเปลี่ยนแปลงคะแนน",
+  "mobileRatingRetry": "ลองอีกครั้ง"
 }

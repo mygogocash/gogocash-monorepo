@@ -32,11 +32,11 @@ export function CustomerCreditScoreScreen() {
   const styles = useThemedStyles(createCreditScoreScreenStyles);
   const { width } = useWindowDimensions();
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
-  const { viewModel } = useUserRating();
+  const { viewModel, status, retry } = useUserRating();
 
-  // Hidden pre-launch: block direct-URL access when the flag is off (mirrors
-  // CustomerGoGoTrackScreen / CustomerMembershipScreen). Route stays registered
-  // so re-enabling is a pure flag flip.
+  // Direct-URL guard for the rollout flag (mirrors CustomerGoGoTrackScreen /
+  // CustomerMembershipScreen). The flag is default-ON and this screen has
+  // shipped (#959 Phase 4) — only the literal "0" hides it.
   if (!isCreditScoreEnabled()) {
     return <Redirect href="/profile" />;
   }
@@ -49,15 +49,68 @@ export function CustomerCreditScoreScreen() {
         {isDesktop ? null : <CreditScoreTopBar />}
         {/* Web parity: the page is a centered column capped at max-w-2xl (672px) on desktop. */}
         <View style={[styles.content, isDesktop ? styles.contentDesktop : null]}>
-          <CreditScoreHero />
-          <CreditScoreProgressCard />
-          <CreditScoreBreakdown />
-          <CreditScoreBenefits />
-          <CreditScoreStreakCard />
-          <CreditScoreBoostCard />
+          {/*
+            `viewModel` falls back to the webCreditScorePage design-parity DEMO
+            (score 160, Bronze, "Email verified"/"Phone verified") whenever the
+            request has no data — see mapRatingToViewModel. Rendering the cards
+            while loading or after an error therefore shows a stranger's score
+            and unearned verification ticks as the member's own. Branch before
+            the cards so demo data can only reach the screen in `idle`, which IS
+            the intended demo mode (no session / non-backend account source).
+          */}
+          {status === "loading" ? (
+            <CreditScoreLoadingState />
+          ) : status === "error" ? (
+            <CreditScoreErrorState onRetry={retry} />
+          ) : (
+            <>
+              <CreditScoreHero />
+              <CreditScoreProgressCard />
+              <CreditScoreBreakdown />
+              <CreditScoreBenefits />
+              <CreditScoreStreakCard />
+              <CreditScoreBoostCard />
+            </>
+          )}
         </View>
       </CreditScoreSubPage>
     </RatingViewContext.Provider>
+  );
+}
+
+function CreditScoreLoadingState() {
+  const styles = useThemedStyles(createCreditScoreScreenStyles);
+  const tc = useCopy();
+  // Both a11y props on purpose, not a duplicate: accessibilityRole="progressbar"
+  // is what VoiceOver/TalkBack read on native, and role="status" is the ARIA
+  // live region react-native-web emits for the web build.
+  return (
+    <View accessibilityRole="progressbar" role="status" style={styles.stateBlock}>
+      <Text style={styles.stateTitle}>{tc("Loading your rating score…")}</Text>
+    </View>
+  );
+}
+
+function CreditScoreErrorState({ onRetry }: { onRetry: () => void }) {
+  const styles = useThemedStyles(createCreditScoreScreenStyles);
+  const tc = useCopy();
+  return (
+    <View role="alert" style={styles.stateBlock}>
+      <Text style={styles.stateTitle}>{tc("We could not load your rating score")}</Text>
+      <Text style={styles.stateBody}>
+        {tc("Your points are safe — this was a connection problem, not a change to your score.")}
+      </Text>
+      <Pressable
+        onPress={() => {
+          haptics.impact();
+          onRetry();
+        }}
+        role="button"
+        style={styles.stateButton}
+      >
+        <Text style={styles.stateButtonText}>{tc("Try again")}</Text>
+      </Pressable>
+    </View>
   );
 }
 
@@ -782,6 +835,47 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
     minHeight: 48,
   },
   boostButtonText: {
+    color: colors.white,
+    fontFamily: typography.family,
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  // Loading / error states. Deliberately plain rather than a shimmering
+  // skeleton of the real cards: a skeleton shaped like a score is one render
+  // bug away from looking like a score, which is the defect being fixed.
+  stateBlock: {
+    alignItems: "center",
+    backgroundColor: colors.card,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    padding: 24,
+  },
+  stateTitle: {
+    color: colors.ink,
+    fontFamily: typography.family,
+    fontSize: 16,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  stateBody: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: 14,
+    lineHeight: 21,
+    marginTop: spacing.sm,
+    textAlign: "center",
+  },
+  stateButton: {
+    alignItems: "center",
+    backgroundColor: colors.primaryDark,
+    borderRadius: 12,
+    justifyContent: "center",
+    marginTop: spacing.md,
+    minHeight: 48,
+    paddingHorizontal: 28,
+  },
+  stateButtonText: {
     color: colors.white,
     fontFamily: typography.family,
     fontSize: 15,

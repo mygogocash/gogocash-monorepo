@@ -600,5 +600,9 @@
   "mobileShopRedirectFailureUnrecoverable": "Cashback tracking could not be activated. Stay on GoGoCash and try again later.",
   "mobileShopRedirectStay": "Stay on GoGoCash",
   "mobileWalletTxPaginationToolbar": "Transaction pages",
-  "mobileWalletTxPageSummary": "Page {page} of {pageCount} · {total} transactions"
+  "mobileWalletTxPageSummary": "Page {page} of {pageCount} · {total} transactions",
+  "mobileRatingLoading": "Loading your rating score…",
+  "mobileRatingErrorTitle": "We could not load your rating score",
+  "mobileRatingErrorBody": "Your points are safe — this was a connection problem, not a change to your score.",
+  "mobileRatingRetry": "Try again"
 }
