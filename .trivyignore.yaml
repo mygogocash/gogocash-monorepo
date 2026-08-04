@@ -25,3 +25,40 @@ vulnerabilities:
 
       Expires 2026-08-08, two days after the patched versions age in. Replace
       this entry with the override bump then — do not extend it.
+
+  - id: CVE-2026-18446
+    purls:
+      - "pkg:npm/fast-uri@3.1.4"
+    expired_at: 2026-08-08
+    statement: >-
+      Security/CTO temporary exception, same shape and same deadline as the
+      CVE-2026-69152 entry above.
+
+      The patched release 3.1.5 was published 2026-07-31. The root .npmrc sets
+      min-release-age=7, so it becomes resolvable on 2026-08-07. Pulling a
+      four-day-old package would mean weakening that supply-chain control to
+      fix a URI-parsing bug, which is the wrong trade — the same reasoning
+      applied to brace-expansion above.
+
+      Reachability, verified against package-lock.json rather than assumed:
+      fast-uri has exactly one dependent, ajv, and ajv is NOT dev-only here.
+      Its single production path into a shipped artifact is
+      packages/gototrack-mcp -> @modelcontextprotocol/sdk -> ajv -> fast-uri,
+      where ajv uses fast-uri to resolve JSON Schema $id/$ref URIs. Those
+      schema documents are authored in this repo, not supplied by members. The
+      remaining ajv dependents in the tree (eslint, exegesis, firebase-tools)
+      are dev.
+
+      Residual risk accepted: this is narrower than "build tooling only" — the
+      code does ship inside gototrack-mcp. The acceptance rests on the inputs
+      being our own schema documents, not on the package being absent from
+      production.
+
+      The companion advisory found in the same scan, CVE-2026-69192 in
+      ip-address, is deliberately NOT waived: its fix (10.3.1, published
+      2026-07-25) had already cleared min-release-age, so it was pinned via a
+      root override instead. Waive only what the release-age hold actually
+      blocks.
+
+      Expires 2026-08-08, one day after 3.1.5 ages in. Replace this entry with
+      an override bump to 3.1.5 then — do not extend it.

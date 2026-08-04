@@ -684,16 +684,47 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
   }
 });
 
-test('Trivy has no vulnerability exceptions', () => {
+/**
+ * Every Trivy exception that has been reviewed and accepted, keyed by CVE.
+ *
+ * This list IS the contract. Adding a waiver to .trivyignore.yaml without
+ * also adding it here fails the build, which is the point: a HIGH/CRITICAL
+ * acceptance should cost a deliberate edit in two places, not one.
+ *
+ * Empty is the goal state — delete entries as the version pins land.
+ */
+const ACCEPTED_TRIVY_EXCEPTIONS = ['CVE-2026-69152', 'CVE-2026-18446'];
+
+test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
   assert.ok(exists(TRIVY_EXCEPTIONS), 'Trivy exception policy must be reviewable');
   const policy = read(TRIVY_EXCEPTIONS);
-  assert.match(policy, /^vulnerabilities:\s*\[\]\s*$/m);
   assert.doesNotMatch(policy, /paths:/, 'exception scope must be stable across source and image targets');
-  assert.equal(
-    (policy.match(/^\s*-\s+id:/gm) ?? []).length,
-    0,
-    'adding a Trivy exception requires an explicit contract change',
+
+  const declared = [...policy.matchAll(/^\s*-\s+id:\s*(\S+)\s*$/gm)].map((m) => m[1]);
+  assert.deepEqual(
+    declared,
+    ACCEPTED_TRIVY_EXCEPTIONS,
+    'adding or removing a Trivy exception requires an explicit contract change here',
   );
+
+  // Each waiver must be time-boxed, and the box must still be open. Trivy
+  // stops honouring an entry past expired_at and the scan then fails with a
+  // raw CVE dump; failing here first says why, and makes the "do not extend
+  // it" instruction in each statement mechanical rather than aspirational.
+  const expiries = [...policy.matchAll(/^\s*expired_at:\s*(\S+)\s*$/gm)].map((m) => m[1]);
+  assert.equal(
+    expiries.length,
+    declared.length,
+    'every Trivy exception must be time-boxed with expired_at',
+  );
+  for (const [index, raw] of expiries.entries()) {
+    const at = Date.parse(raw);
+    assert.ok(Number.isFinite(at), `expired_at for ${declared[index]} must be a date, got ${raw}`);
+    assert.ok(
+      at > Date.now(),
+      `Trivy exception ${declared[index]} expired on ${raw} — land the version pin instead of extending it`,
+    );
+  }
 });
 
 test('devsecops scanners are pinned, executable, blocking, and do not hide findings', () => {
