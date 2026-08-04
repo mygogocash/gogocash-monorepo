@@ -34,7 +34,6 @@ import {
   MiniPaySiweLinkDto,
   MobileAuthCallbackDto,
   MobileAuthHandoffDto,
-  PhoneLoginEligibilityDto,
   RefreshTokenDto,
   RequestOtpDto,
   SignInAiDto,
@@ -357,18 +356,8 @@ export class AuthController {
     return { message: 'Registration successful!', ...user };
   }
 
-  @Post('phone-sign-in/eligibility')
-  @UseGuards(RateLimitGuard)
-  @RateLimit({ windowMs: 60_000, max: 5 })
-  @ApiBody({ type: PhoneLoginEligibilityDto })
-  @ApiResponse({ status: 201, description: 'Phone login eligibility checked' })
-  async phoneSignInEligibility(
-    @Body(otpBodyValidation) body: PhoneLoginEligibilityDto,
-  ) {
-    return {
-      eligible: await this.auth.isPhoneLoginEligible(body.phone_e164),
-    };
-  }
+  // POST phone-sign-in/eligibility removed: an unauthenticated account-existence
+  // oracle with no caller since #1033. See auth.controller.spec.ts for the fence.
 
   /**
    * Issue a single-use SIWE nonce bound to `address`. Client fetches this

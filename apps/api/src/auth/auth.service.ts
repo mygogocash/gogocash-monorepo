@@ -360,11 +360,6 @@ export class AuthService {
     }
   }
 
-  async isPhoneLoginEligible(phoneE164: string): Promise<boolean> {
-    const user = await this.findUserByPhone(phoneE164);
-    return Boolean(user && user.disabled !== true);
-  }
-
   private async findUserByPhone(phoneE164: string) {
     const canonicalUser = await this.userService.findOne({
       verified_phone_e164: phoneE164,

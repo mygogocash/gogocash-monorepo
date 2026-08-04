@@ -25,11 +25,6 @@ vi.mock("@mobile/auth/firebasePhoneAuth", () => ({
   sendPhoneOtp: (phoneE164: string) => sendPhoneOtp(phoneE164),
   confirmPhoneOtp: vi.fn(),
 }));
-const checkPhoneLoginEligibility = vi.fn();
-vi.mock("@mobile/auth/phoneLoginEligibility", () => ({
-  checkPhoneLoginEligibility: (...args: unknown[]) =>
-    checkPhoneLoginEligibility(...args),
-}));
 vi.mock("@mobile/auth/firebaseLogin", () => ({
   exchangeFirebaseIdToken: vi.fn(),
 }));
@@ -67,8 +62,6 @@ describe("CustomerAuthScreen — live send failure is visible", () => {
     window.localStorage.clear();
     sendPhoneOtp.mockReset();
     captureHandledException.mockReset();
-    checkPhoneLoginEligibility.mockReset();
-    checkPhoneLoginEligibility.mockResolvedValue(true);
   });
 
   afterEach(() => {

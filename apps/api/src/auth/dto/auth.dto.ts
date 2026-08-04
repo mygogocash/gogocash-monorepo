@@ -129,16 +129,6 @@ export class SignInFirebaseDto extends RegistrationTermsEvidenceDto {
   age_attested?: boolean;
 }
 
-export class PhoneLoginEligibilityDto {
-  @ApiProperty({ example: '+66812345678' })
-  @IsString()
-  @MaxLength(16)
-  @Matches(/^\+[1-9]\d{7,14}$/, {
-    message: 'phone_e164 must be a valid E.164 phone number',
-  })
-  phone_e164: string;
-}
-
 export class SignInAiDto {
   // @ApiProperty()
   @IsString()

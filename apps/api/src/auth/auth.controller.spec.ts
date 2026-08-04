@@ -28,7 +28,6 @@ const otpService = {
 const emailService = { sendOtp: jest.fn() };
 const authService = {
   generateTempToken: jest.fn(),
-  isPhoneLoginEligible: jest.fn(),
   issueSiweNonce: jest.fn(),
   signIn: jest.fn(),
   signInFirebase: jest.fn(),
@@ -351,32 +350,42 @@ describe('AuthController', () => {
     });
   });
 
-  describe('POST /auth/phone-sign-in/eligibility', () => {
-    it('given a valid E.164 phone > returns only the eligibility boolean', async () => {
-      authService.isPhoneLoginEligible.mockResolvedValue(true);
-
+  /*
+   * POST /auth/phone-sign-in/eligibility is REMOVED, not refactored.
+   *
+   * It carried no auth guard and answered "does an account exist for this
+   * phone number?" to anyone who asked. isPhoneLoginEligible did a real
+   * lookup (verified_phone_e164, then the mobile-format candidates) and
+   * returned true only for an existing, non-disabled user — a truthful
+   * yes/no per number. A 5/min per-caller limit does not stop enumeration of
+   * a national mobile range by anyone willing to rotate source addresses.
+   *
+   * Nothing calls it. Its only client, apps/app/src/auth/phoneLoginEligibility.ts,
+   * stopped being used in #1033 (2026-07-27) when /login gained the ability to
+   * create accounts via phone — after which "is this number eligible" stopped
+   * being a question the product asks at all.
+   *
+   * These tests are the fence: re-adding the route turns them red rather than
+   * quietly restoring the oracle.
+   */
+  describe('POST /auth/phone-sign-in/eligibility (removed)', () => {
+    it('is gone, so an unauthenticated caller cannot probe whether a phone has an account', async () => {
       const res = await request(app.getHttpServer())
         .post('/auth/phone-sign-in/eligibility')
         .send({ phone_e164: '+66812345678' });
 
-      expect(res.status).toBe(201);
-      expect(res.body).toEqual({ eligible: true });
-      expect(authService.isPhoneLoginEligible).toHaveBeenCalledWith(
-        '+66812345678',
-      );
+      expect(res.status).toBe(404);
     });
 
-    it.each([[{ $gt: '' }], ['0812345678'], ['+66 81 234 5678'], ['+1234567']])(
-      'given malformed phone %p > rejects before any account lookup',
-      async (phone_e164) => {
-        const res = await request(app.getHttpServer())
-          .post('/auth/phone-sign-in/eligibility')
-          .send({ phone_e164 });
+    it('answers identically for a second number, so the status is not itself a lookup result', async () => {
+      // Guards a "fix" that keeps the route and 404s only for unknown numbers —
+      // that would still be an oracle, merely an inverted one.
+      const res = await request(app.getHttpServer())
+        .post('/auth/phone-sign-in/eligibility')
+        .send({ phone_e164: '+66812345679' });
 
-        expect(res.status).toBe(400);
-        expect(authService.isPhoneLoginEligible).not.toHaveBeenCalled();
-      },
-    );
+      expect(res.status).toBe(404);
+    });
   });
 
   // The Mini App route has NO per-route ValidationPipe; only the global pipe

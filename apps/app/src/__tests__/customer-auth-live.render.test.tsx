@@ -62,12 +62,6 @@ vi.mock("@mobile/auth/firebaseLogin", () => ({
     error.kind === "phone-link-required",
 }));
 
-const checkPhoneLoginEligibility = vi.fn();
-vi.mock("@mobile/auth/phoneLoginEligibility", () => ({
-  checkPhoneLoginEligibility: (...args: unknown[]) =>
-    checkPhoneLoginEligibility(...args),
-}));
-
 const signInWithSocialProvider = vi.fn();
 const completeFirebaseSocialRedirect = vi.fn();
 vi.mock("@mobile/auth/firebaseSocialAuth", () => ({
@@ -172,8 +166,6 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     sendPhoneOtp.mockReset();
     confirmPhoneOtp.mockReset();
     exchangeFirebaseIdToken.mockReset();
-    checkPhoneLoginEligibility.mockReset();
-    checkPhoneLoginEligibility.mockResolvedValue(true);
     signInWithSocialProvider.mockReset();
     completeFirebaseSocialRedirect.mockReset();
     completeFirebaseSocialRedirect.mockResolvedValue(null);
@@ -208,7 +200,6 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     await waitFor(() => {
       expect(sendPhoneOtp).toHaveBeenCalledWith("+66812346789");
     });
-    expect(checkPhoneLoginEligibility).not.toHaveBeenCalled();
     await waitFor(() => {
       expect(screen.getByLabelText("Verification code")).toBeTruthy();
     });
@@ -248,7 +239,6 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
   });
 
   it("login > unknown phone with age attestation > sends OTP and registers the verified token", async () => {
-    checkPhoneLoginEligibility.mockResolvedValue(false);
     const confirmation = { confirm: vi.fn() };
     sendPhoneOtp.mockResolvedValue(confirmation);
     confirmPhoneOtp.mockResolvedValue({ idToken: "new-phone-id-token" });
@@ -265,7 +255,6 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     await waitFor(() => {
       expect(sendPhoneOtp).toHaveBeenCalledWith("+66812346789");
     });
-    expect(checkPhoneLoginEligibility).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Verification code")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("Verification code"), {
@@ -298,7 +287,6 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
   });
 
   it("#325 > explicit registration with a new phone > skips eligibility and exchanges the verified token with register intent", async () => {
-    checkPhoneLoginEligibility.mockResolvedValue(false);
     const confirmation = { confirm: vi.fn() };
     sendPhoneOtp.mockResolvedValue(confirmation);
     confirmPhoneOtp.mockResolvedValue({ idToken: "new-phone-id-token" });
@@ -314,7 +302,6 @@ describe("CustomerAuthScreen — backend mode uses the real Firebase phone flow"
     await waitFor(() => {
       expect(sendPhoneOtp).toHaveBeenCalledWith("+66812346789");
     });
-    expect(checkPhoneLoginEligibility).not.toHaveBeenCalled();
     expect(screen.getByLabelText("Verification code")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("Verification code"), {
