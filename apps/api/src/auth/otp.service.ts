@@ -21,6 +21,16 @@ const MAX_FAILED_ATTEMPTS = 3;
 const LOCKOUT_MS = 30 * 60_000;
 
 /**
+ * Absolute lifetime of a legacy UserOtp code.
+ *
+ * Matches the 5 minutes this same service already uses for the
+ * EmailOtpVerification flow (see requestEmailOtp below), rather than the
+ * 10 minutes the admin withdraw-contact flow uses — a login code should not
+ * outlive the sign-in attempt that asked for it.
+ */
+const USER_OTP_TTL_MS = 5 * 60_000;
+
+/**
  * Hash OTPs at rest. SHA-256 (no salt) is sufficient for short-lived 6-digit
  * codes paired with a per-email lockout. Preventing a database read (snapshot
  * leak, log dump) from yielding the literal OTP.
@@ -59,7 +69,13 @@ export class OtpService {
     const otp = randomInt(100000, 1_000_000).toString();
     const userOtp = await this.userOtpModel.findOneAndUpdate(
       { email },
-      { email, otp: hashOtp(otp), failed_attempts: 0, locked_until: null },
+      {
+        email,
+        otp: hashOtp(otp),
+        failed_attempts: 0,
+        locked_until: null,
+        expiresAt: new Date(Date.now() + USER_OTP_TTL_MS),
+      },
       { upsert: true, returnDocument: 'after' },
     );
     if (userOtp) {
@@ -88,6 +104,20 @@ export class OtpService {
         'Too many incorrect attempts. Try again later.',
         HttpStatus.TOO_MANY_REQUESTS,
       );
+    }
+
+    // Expiry is checked AFTER the lockout so a locked-out caller still gets
+    // 429 and learns nothing new, and so burning an expired code cannot clear
+    // a live lockout.
+    //
+    // A missing expiresAt is treated as expired, not as "no limit": rows
+    // written before this shipped are exactly the unbounded codes this closes.
+    // Consume the row either way — an expired code must not survive to be
+    // retried once the clock is the only thing that changed.
+    const expiresAt = userOtpDoc.expiresAt;
+    if (!expiresAt || expiresAt.getTime() <= Date.now()) {
+      await this.userOtpModel.deleteOne({ email });
+      throw new UnauthorizedException('OTP expired');
     }
 
     if (timingSafeEqualHex(userOtpDoc.otp, hashOtp(userOtp))) {

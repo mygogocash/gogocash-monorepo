@@ -19,6 +19,21 @@ export class UserOtp {
 
   @Prop({ type: Date, required: false })
   locked_until: Date;
+
+  // Absolute lifetime of the issued code. The lockout above bounds how many
+  // guesses fit in a window; it does not bound how long a delivered code stays
+  // valid. Without this a code mailed months ago still logs the member in —
+  // long after that inbox could have been forwarded, exported or compromised.
+  //
+  // Optional at the schema level so rows written before this shipped still
+  // load; verifyOtpAndCreateToken treats a missing value as expired.
+  @Prop({ type: Date, required: false, index: true })
+  expiresAt: Date;
 }
 
 export const UserOtpSchema = SchemaFactory.createForClass(UserOtp);
+
+// Reap expired codes automatically, matching EmailOtpVerification and
+// UserContactOtp. Without it this collection grows without bound, because the
+// only delete today is the one on a successful verify.
+UserOtpSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });
