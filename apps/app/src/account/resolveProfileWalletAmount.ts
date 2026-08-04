@@ -1,5 +1,6 @@
 import {
   isCheckWithdrawResponse,
+  hasNoMyCashbackLink,
   normalizeCheckMyCashbackResponse,
 } from "@mobile/api/walletTypes";
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
@@ -122,11 +123,7 @@ export function resolveLinkedMyCashbackAvailableTHB(
   }
 
   const payload = normalizeCheckMyCashbackResponse(walletMyCashbackData);
-  if (
-    !payload ||
-    payload.myCashbackAccountUnlinked ||
-    payload.myCashbackUserUnlinked
-  ) {
+  if (!payload || hasNoMyCashbackLink(payload)) {
     return null;
   }
 
@@ -171,10 +168,7 @@ export function resolveMyCashbackAccountLinked(
     return true;
   }
 
-  return (
-    payload.myCashbackAccountUnlinked !== true &&
-    payload.myCashbackUserUnlinked !== true
-  );
+  return !hasNoMyCashbackLink(payload);
 }
 
 /**

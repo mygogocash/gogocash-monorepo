@@ -151,6 +151,23 @@ export function normalizeCheckMyCashbackResponse(
   };
 }
 
+/**
+ * Does this payload say the member holds no MyCashback link?
+ *
+ * The two flags differ only in which side of the link is missing, and every
+ * caller wants the same answer: no link, so nothing is withdrawable and no row
+ * is worth showing. Checking one and forgetting the other is exactly how #1419
+ * stopped working without anyone noticing — `myCashbackAccountUnlinked` cannot
+ * appear on the customer route at all, so a guard keyed on it alone silently
+ * never fires. Callers get one predicate rather than a boolean to copy.
+ */
+export function hasNoMyCashbackLink(payload: CheckMyCashbackResponse): boolean {
+  return (
+    payload.myCashbackAccountUnlinked === true ||
+    payload.myCashbackUserUnlinked === true
+  );
+}
+
 /** Narrow an unknown backend payload to the MyCashback withdraw totals. */
 export function isCheckMyCashbackResponse(
   payload: unknown,

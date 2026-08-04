@@ -170,6 +170,13 @@ async function main() {
       candidateLookup,
     );
 
+    for (const candidate of candidates) {
+      thbByAccount.set(
+        String(candidate._id),
+        sumMyCashbackThb(candidate.balance),
+      );
+    }
+
     if (candidates.length === 0) {
       zero += 1;
       scans.push({
@@ -189,17 +196,11 @@ async function main() {
       maskedMobile: maskTail(row.mobile),
       maskedEmail: maskTail(row.email),
       alreadyLinked: isLinked,
-      candidates: candidates.map((candidate) => {
-        thbByAccount.set(
-          String(candidate._id),
-          sumMyCashbackThb(candidate.balance),
-        );
-        return {
-          mycashbackId: String(candidate._id),
-          buyerId: candidate.buyerId ?? '(none)',
-          balanceSummary: formatBalances(candidate),
-        };
-      }),
+      candidates: candidates.map((candidate) => ({
+        mycashbackId: String(candidate._id),
+        buyerId: candidate.buyerId ?? '(none)',
+        balanceSummary: formatBalances(candidate),
+      })),
     });
   }
 
