@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "expo-router";
 import { CategoryGlyph } from "@mobile/components/CategoryGlyph";
 import {
@@ -28,6 +28,7 @@ import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFoo
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { haptics } from "@mobile/lib/haptics";
+import { resolveCategoryChips } from "@mobile/catalog/categoryChips";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useLocale } from "@mobile/i18n/LocaleProvider";
 import {
@@ -337,6 +338,15 @@ function CategoryAside({
   const tc = useCopy();
   const scrollRef = useRef<ScrollView | null>(null);
   const chipOffsets = useRef<Record<string, number>>({});
+  // The member's actual category always gets a chip — see resolveCategoryChips.
+  const chips = useMemo(
+    () =>
+      resolveCategoryChips(
+        webCategoryExploreHealthBeauty.categories,
+        activeCategory,
+      ),
+    [activeCategory],
+  );
 
   /*
    * #1416 — the tapped category is selected but can open off-screen.
@@ -351,15 +361,28 @@ function CategoryAside({
    * Desktop is a vertical list that shows every chip at once, so it needs none
    * of this.
    */
+  const scrollChipIntoView = useCallback(
+    (offset: number | undefined) => {
+      if (isDesktop || offset === undefined) return;
+      scrollRef.current?.scrollTo({
+        animated: false,
+        x: Math.max(0, offset - CATEGORY_CHIP_SCROLL_INSET),
+      });
+    },
+    [isDesktop],
+  );
+
+  /*
+   * Covers a LATER category change, once offsets are known. It cannot cover the
+   * first paint: on mount `chipOffsets.current[activeCategory]` is undefined
+   * because onLayout has not run, and onLayout writes to a REF — which triggers
+   * no re-render, so this effect never ran again. That is why the scroll shipped
+   * in cd3c1280 never actually moved the row. The onLayout handler below is the
+   * half that fires on first paint.
+   */
   useEffect(() => {
-    if (isDesktop) return;
-    const offset = chipOffsets.current[activeCategory];
-    if (offset === undefined) return;
-    scrollRef.current?.scrollTo({
-      animated: false,
-      x: Math.max(0, offset - CATEGORY_CHIP_SCROLL_INSET),
-    });
-  }, [activeCategory, isDesktop]);
+    scrollChipIntoView(chipOffsets.current[activeCategory]);
+  }, [activeCategory, scrollChipIntoView]);
 
   return (
     <View style={[styles.categoryAside, isDesktop ? styles.categoryAsideDesktop : null]}>
@@ -376,11 +399,14 @@ function CategoryAside({
         ref={scrollRef}
         showsHorizontalScrollIndicator={false}
       >
-        {webCategoryExploreHealthBeauty.categories.map((category) => (
+        {chips.map((category) => (
           <View
             key={category}
             onLayout={(event) => {
-              chipOffsets.current[category] = event.nativeEvent.layout.x;
+              const { x } = event.nativeEvent.layout;
+              chipOffsets.current[category] = x;
+              // First paint: the effect above already ran with no offset to use.
+              if (category === activeCategory) scrollChipIntoView(x);
             }}
           >
             <CategoryNavItem

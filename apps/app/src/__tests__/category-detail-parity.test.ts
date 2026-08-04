@@ -327,10 +327,49 @@ describe("Category detail parity", () => {
     expect(screenFile).toContain("ref={scrollRef}");
     expect(screenFile).toContain("scrollRef.current?.scrollTo(");
     // Offsets come from real layout, not an estimated chip width.
-    expect(screenFile).toContain("chipOffsets.current[category] = event.nativeEvent.layout.x");
-    // Desktop is a vertical list showing every chip, so it opts out.
-    expect(screenFile).toContain("if (isDesktop) return;");
-    // Re-runs when the route's category changes, not only on mount.
-    expect(screenFile).toContain("[activeCategory, isDesktop]");
+    expect(screenFile).toContain("chipOffsets.current[category] = x");
+
+    /*
+     * The load-bearing assertion — and the one this test previously got wrong.
+     *
+     * It used to require the effect deps to be `[activeCategory, isDesktop]`,
+     * pinning a mechanism that could never fire on first paint. On mount
+     * `chipOffsets.current[activeCategory]` is undefined because onLayout has
+     * not run, so the effect returned early; onLayout then wrote to a REF, which
+     * triggers no re-render, so the effect never ran again. The row never moved,
+     * and this test passed the entire time.
+     *
+     * The scroll must therefore be driven FROM onLayout, at the moment the
+     * active chip's position first becomes known.
+     */
+    expect(screenFile).toContain(
+      "if (category === activeCategory) scrollChipIntoView(x)",
+    );
+  });
+
+  /*
+   * The other half of #1416 — the half that reproduces from a shipped link.
+   *
+   * The row rendered a fixed taxonomy and marked a chip active with
+   * `category === activeCategory`, so a route param outside that taxonomy
+   * matched NOTHING and the member saw a row with no selection at all. The Home
+   * "Popular" cards ship `/category/Beauty` while the taxonomy contains
+   * "Health & Beauty" and no "Beauty".
+   *
+   * The behaviour lives in resolveCategoryChips and is covered properly by
+   * category-chip-taxonomy.test.ts, including a fence over every shipped
+   * /category/ link. This only pins that the screen actually uses it.
+   */
+  it("renders chips from the resolver so no route lands with nothing selected (#1416)", () => {
+    const screenFile = fs.readFileSync(
+      path.join(mobileRoot, "src/screens/CustomerCategoryDetailScreen.tsx"),
+      "utf8",
+    );
+    expect(screenFile).toContain("resolveCategoryChips");
+    expect(screenFile).toContain("{chips.map((category) =>");
+    // The fixed taxonomy must no longer be mapped directly.
+    expect(screenFile).not.toContain(
+      "webCategoryExploreHealthBeauty.categories.map(",
+    );
   });
 });
