@@ -132,13 +132,19 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
     platformState.OS = "web";
   });
 
-  it("login > without age attestation > LINE stays disabled", () => {
+  // #1477 — LINE renders through the same SocialProviderButton as Google/Facebook,
+  // so it inherits the tap-explains-the-block treatment. The gate is unchanged: the
+  // handoff must still never start without consent.
+  it("login > without age attestation > LINE explains the block and never hands off", () => {
     renderLogin();
     const line = screen.getByRole("button", { name: "LINE" });
-    expect(line.getAttribute("aria-disabled")).toBe("true");
+    expect(line.getAttribute("aria-invalid")).toBe("true");
+
     fireEvent.click(line);
+
     expect(requestLineLogin).not.toHaveBeenCalled();
     expect(openURL).not.toHaveBeenCalled();
+    expect(screen.getByTestId("legal-consent-error")).toBeTruthy();
   });
 
   it("native > tapping LINE after consent > reports web-only without opening a browser handoff", async () => {

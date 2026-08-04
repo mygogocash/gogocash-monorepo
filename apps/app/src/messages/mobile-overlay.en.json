@@ -1,5 +1,6 @@
 {
   "authLegalConsentJoiner": "and",
+  "authConsentRequiredPrompt": "Please accept the terms above to continue",
   "mobileCouponMinimumSpend": "Minimum spend",
   "mobileCouponValidFrom": "Valid from",
   "mobileCouponValidUntil": "Valid until",

@@ -106,17 +106,16 @@ function renderLogin() {
   );
 }
 
+const PRIVACY_LABEL =
+  "I have read and understand Privacy Notice and Terms of Service";
+const AGE_LABEL =
+  "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.";
+// colors.danger, light theme (theme/colorPalettes.ts) — react-native-web normalises to rgba().
+const DANGER_RGB = "rgba(205, 13, 13, 1.00)";
+
 function acceptSocialConsents() {
-  fireEvent.click(
-    screen.getByRole("checkbox", {
-      name: "I have read and understand Privacy Notice and Terms of Service",
-    }),
-  );
-  fireEvent.click(
-    screen.getByRole("checkbox", {
-      name: "I confirm I am at least 20 years of age and have legal capacity to enter into a binding contract under Thai law.",
-    }),
-  );
+  fireEvent.click(screen.getByRole("checkbox", { name: PRIVACY_LABEL }));
+  fireEvent.click(screen.getByRole("checkbox", { name: AGE_LABEL }));
 }
 
 describe("CustomerAuthScreen — backend mode social sign-in", () => {
@@ -150,14 +149,86 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     platformState.OS = "web";
   });
 
-  it("login > without age attestation > Google and Facebook stay disabled", () => {
+  // #1477 — a blocked social tap used to be swallowed: the button was `disabled`,
+  // so the press never reached a handler and nothing on screen explained why. The
+  // gate itself is unchanged (Terms §3.1); only its presentation is.
+  it("login > tap Google without consent > explains the block instead of swallowing it", () => {
     renderLogin();
     const google = screen.getByRole("button", { name: "Google" });
     const facebook = screen.getByRole("button", { name: "Facebook" });
-    expect(google.getAttribute("aria-disabled")).toBe("true");
-    expect(facebook.getAttribute("aria-disabled")).toBe("true");
+
+    // Pressable, so the tap can reach a handler that explains itself.
+    expect(google.getAttribute("aria-disabled")).not.toBe("true");
+    expect(screen.queryByTestId("legal-consent-error")).toBeNull();
+
     fireEvent.click(google);
     fireEvent.click(facebook);
+
+    // The legal gate still holds — this is the assertion that matters.
+    expect(signInWithSocialProvider).not.toHaveBeenCalled();
+    expect(screen.getByTestId("legal-consent-error")).toBeTruthy();
+    expect(google.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("login > tap Google without consent > unticked rows take the danger border", () => {
+    renderLogin();
+    const privacyRow = screen.getByTestId("legal-consent-row");
+    const ageRow = screen.getByTestId("age-attestation-row");
+    const resting = getComputedStyle(privacyRow).borderColor;
+
+    fireEvent.click(screen.getByRole("button", { name: "Google" }));
+
+    expect(getComputedStyle(privacyRow).borderColor).toBe(DANGER_RGB);
+    expect(getComputedStyle(ageRow).borderColor).toBe(DANGER_RGB);
+    expect(getComputedStyle(privacyRow).borderColor).not.toBe(resting);
+  });
+
+  it("login > ticking one box > clears that row's error and leaves the other red", () => {
+    renderLogin();
+    fireEvent.click(screen.getByRole("button", { name: "Google" }));
+
+    fireEvent.click(screen.getByRole("checkbox", { name: PRIVACY_LABEL }));
+
+    expect(getComputedStyle(screen.getByTestId("legal-consent-row")).borderColor)
+      .not.toBe(DANGER_RGB);
+    expect(getComputedStyle(screen.getByTestId("age-attestation-row")).borderColor)
+      .toBe(DANGER_RGB);
+    // Still blocked, so the prompt stays until both are accepted.
+    expect(screen.getByTestId("legal-consent-error")).toBeTruthy();
+  });
+
+  it("login > accepting both after a blocked tap > clears the prompt and unblocks", async () => {
+    renderLogin();
+    fireEvent.click(screen.getByRole("button", { name: "Google" }));
+    expect(signInWithSocialProvider).not.toHaveBeenCalled();
+    expect(screen.getByTestId("legal-consent-error")).toBeTruthy();
+
+    acceptSocialConsents();
+
+    expect(screen.queryByTestId("legal-consent-error")).toBeNull();
+    expect(
+      getComputedStyle(screen.getByTestId("legal-consent-row")).borderColor,
+    ).not.toBe(DANGER_RGB);
+    fireEvent.click(screen.getByRole("button", { name: "Google" }));
+    await waitFor(() => {
+      expect(signInWithSocialProvider).toHaveBeenCalled();
+    });
+  });
+
+  // The email sign-in phase hides the age row (`requiresAgeAttestation` is false for
+  // an existing-user email sign-in) but social still mints accounts there, so it is
+  // still gated on `ageAttested`. Without this, a blocked tap would point at a row
+  // that does not exist and the user would have no way to unblock themselves.
+  it("login > email phase > blocked social tap reveals the otherwise-hidden age row", () => {
+    renderLogin();
+    fireEvent.click(screen.getByRole("button", { name: "Use email instead" }));
+    expect(screen.queryByTestId("age-attestation-row")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Google" }));
+
+    const ageRow = screen.getByTestId("age-attestation-row");
+    expect(ageRow).toBeTruthy();
+    expect(getComputedStyle(ageRow).borderColor).toBe(DANGER_RGB);
     expect(signInWithSocialProvider).not.toHaveBeenCalled();
   });
 

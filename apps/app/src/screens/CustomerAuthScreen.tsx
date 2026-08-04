@@ -354,6 +354,10 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       ? peekPendingAgeAttestation()
       : false,
   );
+  // #1477 — set when a social tap is refused for missing consent. Drives the red
+  // row border + prompt. Per-row error is DERIVED from this plus the row's own
+  // checkbox, so ticking a box clears its highlight without an extra effect.
+  const [consentErrorVisible, setConsentErrorVisible] = useState(false);
   // Sticky LINE/social failure from /auth/line-callback (#1053) — outlasts toast.
   const [providerError, setProviderError] = useState<PendingLineAuthError | null>(
     () => (mode === "login" ? peekPendingLineAuthError() : null),
@@ -568,6 +572,23 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     emailMode === "signup" ||
     (mode === "login" && authPhase === "phone");
   const ageGateSatisfied = !requiresAgeAttestation || ageAttested;
+  // #1477 — social sign-in mints accounts on every create-account surface, so it is
+  // gated on the raw `ageAttested` (NOT `ageGateSatisfied`, which is relaxed for
+  // existing-user email sign-in).
+  const socialConsentMissing =
+    isCreateAccountSurface && (!ageAttested || !privacyAccepted);
+  // RENDER-ONLY widening of the age row. On the email sign-in phase the row is
+  // hidden, yet social is still gated on it — a blocked tap there would otherwise
+  // point at a row that does not exist, leaving the user no way to unblock. This
+  // must never feed `ageGateSatisfied`, or an existing user who tapped a social
+  // button would find their email Sign in button newly dead.
+  const showsAgeAttestationRow =
+    requiresAgeAttestation ||
+    (consentErrorVisible && isCreateAccountSurface && !ageAttested);
+  const privacyConsentError = consentErrorVisible && !privacyAccepted;
+  const ageConsentError =
+    consentErrorVisible && showsAgeAttestationRow && !ageAttested;
+  const consentPromptVisible = consentErrorVisible && socialConsentMissing;
   const canSubmitPhone =
     !authOperationBusy &&
     canAttemptPhoneOtpSend({
@@ -1183,7 +1204,10 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       return;
     }
 
+    // Terms §3.1 legal gate — unchanged. The tap now explains why it was refused
+    // (#1477) instead of being swallowed, but it still never reaches the provider.
     if (isCreateAccountSurface && (!ageAttested || !privacyAccepted)) {
+      setConsentErrorVisible(true);
       return;
     }
 
@@ -1527,9 +1551,10 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     })();
   };
 
-  const socialSignInDisabled =
-    authOperationBusy ||
-    (isCreateAccountSurface && (!ageAttested || !privacyAccepted));
+  // #1477 — `disabled` is reserved for genuinely inert states. A consent-blocked
+  // button stays pressable so the tap can reach handleSocialSignIn and explain the
+  // block; the guard there is what actually stops the sign-in.
+  const socialSignInDisabled = authOperationBusy;
 
   // #990 + nativeReturn handoff — MUST be one ordered effect.
   // Returning from Google to `/login?provider=google&nativeReturn=1` used to
@@ -1706,6 +1731,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                       style={[
                         styles.privacyWrap,
                         usesMobileFormLayout ? styles.privacyWrapMobile : null,
+                        privacyConsentError ? styles.privacyWrapError : null,
                       ]}
                       testID="legal-consent-row"
                     >
@@ -1771,7 +1797,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
   // Terms §3.1 Thai majority — required on create-account surfaces (login phone
   // + social, register, email signup). Linking extra methods is Profile-side.
-  const ageAttestationRow = requiresAgeAttestation ? (
+  const ageAttestationRow = showsAgeAttestationRow ? (
                     <MotionPressable
                       accessibilityLabel={webAuthPage.ageAttestationLabel}
                       accessibilityRole="checkbox"
@@ -1782,7 +1808,9 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                       style={[
                         styles.privacyWrap,
                         usesMobileFormLayout ? styles.privacyWrapMobile : null,
+                        ageConsentError ? styles.privacyWrapError : null,
                       ]}
+                      testID="age-attestation-row"
                     >
                       <View style={styles.checkboxHitArea}>
                         <View
@@ -1809,6 +1837,19 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         </Text>
                       </View>
                     </MotionPressable>
+  ) : null;
+
+  // #1477 — the spoken half of the block. Colour alone fails users with a colour
+  // vision deficiency, so the text is what does the real work; the red border is
+  // reinforcement. "above" is positionally correct: this renders under both rows.
+  const consentErrorNotice = consentPromptVisible ? (
+    <Text
+      accessibilityRole="alert"
+      style={styles.consentErrorText}
+      testID="legal-consent-error"
+    >
+      {tc("Please accept the terms above to continue")}
+    </Text>
   ) : null;
 
   // Send failures can happen both before the OTP screen and during resend.
@@ -2084,6 +2125,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
                     {privacyConsentRow}
                     {ageAttestationRow}
+                    {consentErrorNotice}
 
                     <MotionPressable
                       accessibilityRole="button"
@@ -2199,6 +2241,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
                     {privacyConsentRow}
                     {ageAttestationRow}
+                    {consentErrorNotice}
 
                     <MotionPressable
                       accessibilityRole="button"
@@ -2365,6 +2408,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                     <View style={styles.socialStackDesktop}>
                       {authSocialProviders.map((provider) => (
                         <SocialProviderButton
+                          blocked={socialConsentMissing}
                           disabled={socialSignInDisabled}
                           key={provider.id}
                           onPress={() => handleSocialSignIn(provider)}
@@ -2377,6 +2421,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                     <View style={styles.socialGridMobile}>
                       {authSocialProviders.map((provider) => (
                         <SocialProviderButton
+                          blocked={socialConsentMissing}
                           disabled={socialSignInDisabled}
                           isMobile
                           key={provider.id}
@@ -2482,12 +2527,16 @@ function PhoneOtpBoxes({
 }
 
 function SocialProviderButton({
+  blocked = false,
   disabled = false,
   isMobile = false,
   onPress,
   provider,
   variant = "tile",
 }: {
+  // #1477 — `blocked` means "refused until consent is given": still pressable, so
+  // the tap can explain itself. `disabled` means inert (an auth call in flight).
+  blocked?: boolean;
   disabled?: boolean;
   isMobile?: boolean;
   onPress: () => void;
@@ -2511,6 +2560,7 @@ function SocialProviderButton({
       accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
+      aria-invalid={blocked || undefined}
       disabled={disabled}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}
@@ -2522,7 +2572,9 @@ function SocialProviderButton({
         isRow ? styles.socialButtonRow : null,
         isMobile ? styles.socialButtonMobile : null,
         hovered ? styles.socialButtonHovered : null,
-        disabled ? styles.socialButtonDisabled : null,
+        // Blocked keeps the muted look — "not ready yet" is honest — but the tap
+        // now lands on a handler that says why.
+        disabled || blocked ? styles.socialButtonDisabled : null,
       ]}
     >
       <SocialProviderIcon provider={provider} />
@@ -3122,6 +3174,19 @@ function createAuthScreenStyles(colors: ThemeColors) {
     paddingHorizontal: 16,
     paddingVertical: 12,
     width: "100%",
+  },
+  // #1477 — applied to the ROW, never the checkbox box: auth-consent-rows.render
+  // asserts the two rows keep identical box metrics, and a border-width change on
+  // the 22px box would break that as well as shifting the copy.
+  privacyWrapError: {
+    borderColor: colors.danger,
+  },
+  consentErrorText: {
+    color: colors.danger,
+    fontFamily: typography.family,
+    fontSize: 12,
+    fontWeight: "600",
+    lineHeight: 18,
   },
   privacyWrapMobile: {
     alignItems: "flex-start",

@@ -44,6 +44,14 @@ describe("translateCopy reverse-lookup catalog reuse", () => {
     expect(translateCopy("and", "th")).toBe("และ");
   });
 
+  // #1477 — the blocked-social-tap prompt is the only thing telling a Thai user why
+  // the button refused them, so an English fallback here defeats the whole fix.
+  it("translates the blocked-consent prompt from the overlay catalog", () => {
+    expect(
+      translateCopy("Please accept the terms above to continue", "th"),
+    ).toBe("กรุณายอมรับเงื่อนไขด้านบนเพื่อดำเนินการต่อ");
+  });
+
   it("translates customer coupon actions and details", () => {
     expect(translateCopy("Use coupon", "th")).toBe("ใช้คูปอง");
     expect(translateCopy("Read terms & conditions", "th")).toBe(
