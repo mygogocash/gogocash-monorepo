@@ -31,7 +31,7 @@ vi.mock("@mobile/rating/useUserRating", async () => {
 import { CustomerCreditScoreScreen } from "@mobile/screens/CustomerCreditScoreScreen";
 
 // Wave B (B5) per-screen UX adoption for the "My Rating Score" credit dashboard (score hero,
-// tier-progress card, points breakdown, benefit groups, streak + boost cards).
+// tier-progress card, points breakdown, benefit groups, boost card).
 // RENDER suite: it MOUNTS the screen to prove it still renders after the additive changes, AND
 // reads the screen source to assert a behavior/source signal for each applied Wave A foundation.
 //
@@ -46,7 +46,7 @@ import { CustomerCreditScoreScreen } from "@mobile/screens/CustomerCreditScoreSc
 //    navigations to other screens, not a confirmation of a completed action on THIS screen.
 //  - Thai-truncation: numberOfLines on the copy that grows in Thai inside fixed-size chrome —
 //    the tier label + points-to-trusted line, the score-row title/sublabel, the benefit
-//    title/note, the streak month-row label, and the boost body.
+//    title/note, and the boost body.
 //  - hitSlop: the breakdown row CTA (styles.rowCta) declares minHeight:38 (< the 44px tap
 //    target), so it gets a hitSlop. (The top-bar back control has minHeight:48 AND a text label
 //    beside the chevron, and the boost button has minHeight:48 — both already clear 44px.)
@@ -70,7 +70,7 @@ describe("CustomerCreditScoreScreen (render)", () => {
     expect(() => render(createElement(CustomerCreditScoreScreen))).not.toThrow();
   });
 
-  it("renders the hero score, breakdown, benefits, streak and boost sections", () => {
+  it("renders the hero score, breakdown, benefits and boost sections", () => {
     render(createElement(CustomerCreditScoreScreen));
     // Hero label + breakdown/benefit section headings come straight from webCreditScorePage.
     expect(screen.getByText("Your Rating Score")).toBeTruthy();
@@ -118,7 +118,7 @@ describe("CustomerCreditScoreScreen — Wave B (B5) foundations adopted (source 
     expect(creditScoreSource).toMatch(/hitSlop=[\s\S]*?style=\{styles\.rowCta\}/);
   });
 
-  it("aligns to the web desktop design: centered 672px column, web heading ink, gradient fills, streak pills", () => {
+  it("aligns to the web desktop design: centered 672px column, web heading ink, gradient fills", () => {
     // Desktop centers the page in a max-w-2xl (672px) column like the web client container.
     expect(creditScoreSource).toContain("contentDesktop");
     expect(creditScoreSource).toContain("maxWidth: 672");
@@ -129,26 +129,33 @@ describe("CustomerCreditScoreScreen — Wave B (B5) foundations adopted (source 
     // Progress fills carry the web's #00AA80→#00CC99 gradient (web-only backgroundImage).
     expect(creditScoreSource).toContain("progressFillGradient");
     expect(creditScoreSource).toContain("linear-gradient(to right, #00AA80, #00CC99)");
-    // Streak tracker: connector lines join the month dots; month status renders as colored pills.
-    expect(creditScoreSource).toContain("monthConnector");
-    expect(creditScoreSource).toContain("monthStatusPill");
-    expect(creditScoreSource).toContain('"#FEF3C7"');
+    // The streak-tracker assertions (monthConnector / monthStatusPill / the
+    // amber "#FEF3C7" pill) are gone with the card itself — it rendered a
+    // literal [1, 2, 3] with month 2 always "In progress" and no streak is
+    // measured anywhere in the product.
     // Mint card borders use the web --gc-border-mint token (light) with themed dark fallback.
     expect(creditScoreSource).toContain('pickThemed(colors, "#B7E7DB", colors.borderStrong)');
     expect(creditScoreSource).not.toContain('"#B7F0DC"');
   });
 });
 
-describe("CustomerCreditScoreScreen — dark mode streak card surfaces (source signals)", () => {
-  it("themes streak card labels, status pills, and borders with pickThemed for dark readability", () => {
+/*
+ * Was "dark mode streak card surfaces". The streak card is gone, and with it
+ * every month-pill assertion this block used to make. What survives is the one
+ * claim that still has a subject: the mint card border must be themed rather
+ * than a hardcoded light-mode hex, which on this screen now means the boost card.
+ */
+describe("CustomerCreditScoreScreen — dark mode mint surfaces (source signals)", () => {
+  it("themes the mint card border with pickThemed instead of a raw light-mode hex", () => {
     expect(creditScoreSource).toContain('pickThemed(colors, "#B7E7DB", colors.borderStrong)');
-    expect(creditScoreSource).toContain('pickThemed(colors, colors.muted, colors.ink)');
-    expect(creditScoreSource).toContain('pickThemed(colors, "#B45309", "#FBBF24")');
-    expect(creditScoreSource).toMatch(
-      /monthStatusPillLocked:[\s\S]*?pickThemed\(colors, colors\.background, colors\.fieldMuted\)/,
-    );
-    expect(creditScoreSource).not.toMatch(/monthStatusProgress:[\s\S]*?color:\s*"#B45309"/);
-    expect(creditScoreSource).not.toMatch(/streakCard:[\s\S]*?borderColor:\s*"#B7E7DB"/);
     expect(creditScoreSource).not.toMatch(/boostCard:[\s\S]*?borderColor:\s*"#B7E7DB"/);
+  });
+
+  it("no longer carries any streak-card styling to theme", () => {
+    // Fence: re-adding the card would reintroduce these, and it must not come
+    // back as styling without real streak data behind it.
+    expect(creditScoreSource).not.toContain("streakCard");
+    expect(creditScoreSource).not.toContain("monthStatusPill");
+    expect(creditScoreSource).not.toContain("monthConnector");
   });
 });

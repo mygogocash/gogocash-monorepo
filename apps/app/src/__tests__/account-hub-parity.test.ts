@@ -526,7 +526,11 @@ describe("Account hub route parity", () => {
     expect(scoreFile).toContain("CreditScoreProgressCard");
     expect(scoreFile).toContain("CreditScoreBreakdown");
     expect(scoreFile).toContain("CreditScoreBenefits");
-    expect(scoreFile).toContain("CreditScoreStreakCard");
+    // CreditScoreStreakCard is intentionally ABSENT. It mapped a literal
+    // [1, 2, 3] and hard-coded month 2 as "In progress" for every member, with
+    // nothing behind it — UserRatingResponse has no streak field and "streak"
+    // does not appear anywhere in apps/api/src. Removed, not restyled.
+    expect(scoreFile).not.toContain("CreditScoreStreakCard");
     expect(scoreFile).toContain('activeRouteId="profile"');
     expect(scoreFile).toContain('href="/profile"');
     expect(scoreFile).toContain("creditScoreSurfaceSpacing");

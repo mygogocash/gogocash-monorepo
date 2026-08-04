@@ -144,3 +144,82 @@ describe("credit score > when the rating request succeeds", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 });
+
+/*
+ * The "Rating streak" card was pure fiction. It mapped over a literal [1, 2, 3]
+ * and hard-coded `month === 2` as "🔥 In progress", so EVERY member saw the same
+ * three months with the second one already under way.
+ *
+ * Nothing backed it: UserRatingResponse has no streak field, and "streak" does
+ * not appear anywhere in apps/api/src. `streakSubtitle` is tier-progress copy
+ * ("Hold Silver or higher for 3 months in a row"), not a measurement.
+ *
+ * Deleted rather than restyled. #1426 asks for the page to be redesigned, and
+ * the one thing that must not happen is fiction rendered more attractively —
+ * so the card goes until real streak tracking exists to feed it.
+ */
+describe("credit score > the fabricated rating streak", () => {
+  const readyWithRealData = () => {
+    ratingState.current = {
+      ...ratingState.current,
+      status: "ready",
+      viewModel: mapRatingToViewModel({
+        score: 412,
+        max_score: 1000,
+        tier: "Silver",
+        next_tier: "Gold",
+        points_to_next: 88,
+        breakdown: {
+          conversion_count: 3,
+          total_spend: 5200,
+          referral_count: 1,
+          account_age_days: 120,
+          final_score: 412,
+        },
+        verification: {
+          email_verified: true,
+          phone_verified: false,
+          profile_complete: false,
+        },
+        monthly: { spend: 5200, transactions: 3 },
+      } as never),
+    };
+  };
+
+  it("is not rendered, because no streak is measured anywhere", () => {
+    readyWithRealData();
+    render(createElement(CustomerCreditScoreScreen));
+
+    expect(screen.queryByText(/Rating streak/i)).toBeNull();
+  });
+
+  it("shows no month timeline invented from a literal array", () => {
+    readyWithRealData();
+    render(createElement(CustomerCreditScoreScreen));
+
+    // queryAllByText, not queryByText: each month appeared twice (dot track and
+    // row list), and the single-element query throws on multiplicity instead of
+    // reporting the count — a confusing failure for the case being fixed.
+    expect(screen.queryAllByText(/Month 1/i)).toHaveLength(0);
+    expect(screen.queryAllByText(/Month 2/i)).toHaveLength(0);
+    expect(screen.queryAllByText(/Month 3/i)).toHaveLength(0);
+  });
+
+  it("never tells a member a month is already in progress", () => {
+    // The sharpest part of the defect: month 2 was hard-coded "In progress"
+    // regardless of who was looking or what they had done.
+    readyWithRealData();
+    render(createElement(CustomerCreditScoreScreen));
+
+    expect(screen.queryAllByText(/In progress/i)).toHaveLength(0);
+    expect(screen.queryAllByText(/Locked/i)).toHaveLength(0);
+  });
+
+  it("keeps the rest of the page, so this is a deletion and not a blank screen", () => {
+    readyWithRealData();
+    render(createElement(CustomerCreditScoreScreen));
+
+    expect(screen.getByText("412")).toBeTruthy();
+    expect(screen.getByText(/Earn more points/i)).toBeTruthy();
+  });
+});

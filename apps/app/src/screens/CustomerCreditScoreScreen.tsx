@@ -1,7 +1,7 @@
 import { Link, Redirect } from "expo-router";
 import { ChevronLeft as ChevronLeftIcon } from "@mobile/theme/icons";
 import type { ReactNode } from "react";
-import { createContext, Fragment, useContext } from "react";
+import { createContext, useContext } from "react";
 import type { DimensionValue, ViewStyle } from "react-native";
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
@@ -68,7 +68,6 @@ export function CustomerCreditScoreScreen() {
               <CreditScoreProgressCard />
               <CreditScoreBreakdown />
               <CreditScoreBenefits />
-              <CreditScoreStreakCard />
               <CreditScoreBoostCard />
             </>
           )}
@@ -342,58 +341,6 @@ function BenefitCard({
       ) : (
         <Text style={styles.lockIcon}>🔒</Text>
       )}
-    </View>
-  );
-}
-
-function CreditScoreStreakCard() {
-  const styles = useThemedStyles(createCreditScoreScreenStyles);
-  const tc = useCopy();
-  const rating = useRatingView();
-  return (
-    <View style={styles.streakCard}>
-      <Text style={styles.streakTitle}>{tc(webCreditScorePage.streakTitle)}</Text>
-      <Text style={styles.streakSubtitle}>{tc(rating.streakSubtitle)}</Text>
-      <View style={styles.monthTrack}>
-        {[1, 2, 3].map((month) => (
-          <Fragment key={month}>
-            {/* Web parity: connector lines join the month dots. */}
-            {month > 1 ? <View style={styles.monthConnector} /> : null}
-            <View style={styles.monthItem}>
-              <View style={styles.monthDot} />
-              <Text style={styles.monthLabel}>
-                {tc("Month")} {month}
-              </Text>
-            </View>
-          </Fragment>
-        ))}
-      </View>
-      <View style={styles.monthRows}>
-        {[1, 2, 3].map((month) => (
-          <View key={month} style={styles.monthRow}>
-            <Text numberOfLines={1} style={styles.monthRowText}>
-              {tc("Month")} {month}
-            </Text>
-            {/* Web parity: status renders as a colored pill (amber in-progress / muted locked). */}
-            <View
-              style={[
-                styles.monthStatusPill,
-                month === 2 ? styles.monthStatusPillProgress : styles.monthStatusPillLocked,
-              ]}
-            >
-              <Text
-                numberOfLines={1}
-                style={[
-                  styles.monthStatus,
-                  month === 2 ? styles.monthStatusProgress : null,
-                ]}
-              >
-                {month === 2 ? `🔥 ${tc("In progress")}` : `🔒 ${tc("Locked")}`}
-              </Text>
-            </View>
-          </View>
-        ))}
-      </View>
     </View>
   );
 }
@@ -707,102 +654,6 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   },
   lockIcon: {
     fontSize: 15,
-  },
-  streakCard: {
-    backgroundColor: colors.primarySoft,
-    borderColor: pickThemed(colors, "#B7E7DB", colors.borderStrong),
-    borderRadius: radii.md,
-    borderWidth: 1,
-    padding: 20,
-  },
-  streakTitle: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 16,
-    fontWeight: "700",
-  },
-  streakSubtitle: {
-    color: colors.muted,
-    fontFamily: typography.family,
-    fontSize: 14,
-    marginTop: 4,
-  },
-  monthTrack: {
-    alignItems: "center",
-    backgroundColor: pickThemed(colors, "rgba(255,255,255,0.75)", colors.field),
-    borderColor: colors.border,
-    borderRadius: 12,
-    borderWidth: 1,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    marginTop: spacing.md,
-    padding: spacing.md,
-  },
-  monthConnector: {
-    backgroundColor: colors.border,
-    height: 1,
-    marginBottom: 24,
-    width: 32,
-  },
-  monthItem: {
-    alignItems: "center",
-    flex: 1,
-    gap: spacing.sm,
-  },
-  monthDot: {
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: radii.chip,
-    borderWidth: 1,
-    height: 36,
-    width: 36,
-  },
-  monthLabel: {
-    color: pickThemed(colors, colors.muted, colors.ink),
-    fontFamily: typography.family,
-    fontSize: 12,
-    fontWeight: "500",
-  },
-  monthRows: {
-    gap: spacing.sm,
-    marginTop: spacing.sm,
-  },
-  monthRow: {
-    alignItems: "center",
-    backgroundColor: colors.card,
-    borderColor: colors.border,
-    borderRadius: radii.sm,
-    borderWidth: 1,
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  monthRowText: {
-    color: colors.ink,
-    fontFamily: typography.family,
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  monthStatus: {
-    color: pickThemed(colors, colors.muted, colors.ink),
-    fontFamily: typography.family,
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  monthStatusProgress: {
-    color: pickThemed(colors, "#B45309", "#FBBF24"),
-  },
-  monthStatusPill: {
-    borderRadius: radii.chip,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-  },
-  monthStatusPillProgress: {
-    backgroundColor: pickThemed(colors, "#FEF3C7", colors.warningSoft),
-  },
-  monthStatusPillLocked: {
-    backgroundColor: pickThemed(colors, colors.background, colors.fieldMuted),
   },
   boostCard: {
     backgroundColor: colors.primarySoft,
