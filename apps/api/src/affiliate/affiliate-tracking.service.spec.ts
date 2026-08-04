@@ -244,6 +244,66 @@ describe('AffiliateTrackingService', () => {
     );
   });
 
+  it('accepts a merchant-owned short domain for the selected merchant', async () => {
+    // Shopee's own share sheet emits shp.ee links, and the app lists shp.ee as
+    // supported GoLink input. The authority is shopee.co.th, which a bare
+    // hostname suffix test can never match — so the member was told their link
+    // "does not match the selected merchant" and shopped untracked instead.
+    const { service, provider } = build({
+      offer: {
+        offer_id: 5031,
+        merchant_id: 103877,
+        source: 'involve',
+        preview_url: 'https://shopee.co.th/daily-deals',
+        tracking_link: 'https://invol.co/c/5031',
+      },
+      deeplink: 'https://invol.co/member-link',
+    });
+
+    await expect(
+      service.mintForUser(
+        {
+          source: 'involve',
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: 'https://shp.ee/aBcD123',
+        },
+        userId,
+      ),
+    ).resolves.toEqual({ deeplink: 'https://invol.co/member-link' });
+    expect(provider.mintTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({ targetUrl: 'https://shp.ee/aBcD123' }),
+    );
+  });
+
+  it('rejects a merchant-owned short domain under a different merchant', async () => {
+    // The alias is keyed on the authority the catalog named for THIS offer.
+    // Flattening it into a global list would let any offer mint a Shopee
+    // target, which is the regression this pins.
+    const { service, provider } = build({
+      offer: {
+        offer_id: 5031,
+        merchant_id: 103877,
+        source: 'optimise',
+        preview_url: 'https://merchant.example',
+        tracking_link: 'https://tracking.example/c/5031',
+      },
+    });
+
+    await expect(
+      service.mintForUser(
+        {
+          source: 'optimise',
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: 'https://shp.ee/aBcD123',
+        },
+        userId,
+      ),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(provider.mintTrackingLink).not.toHaveBeenCalled();
+  });
+
   it('rejects escalation from an offer subdomain to its shared parent host', async () => {
     const target = build({
       offer: {
