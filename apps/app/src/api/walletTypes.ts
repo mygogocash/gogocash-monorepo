@@ -102,6 +102,13 @@ export function isCheckWithdrawResponse(payload: unknown): payload is CheckWithd
  * `myCashbackAccountUnlinked` appears ONLY when the subject is a MyCashback
  * account no user holds — deliberately absent otherwise, so it can never be read
  * as "the balance is zero".
+ *
+ * `myCashbackUserUnlinked` (#1480) is the companion for the other subject kind:
+ * the subject IS a member, and that member holds no link. This is the one that
+ * reaches THIS endpoint — `check-my-cashback` authenticates with Firebase and
+ * passes `req.user.sub`, always a User `_id`, so the account-side flag above can
+ * never appear here. Both mean "no link, nothing withdrawable"; they differ only
+ * in which side of the link is missing.
  */
 export type CheckMyCashbackResponse = {
   totalMyCashbackTHB: number;
@@ -109,6 +116,7 @@ export type CheckMyCashbackResponse = {
   availableUSD: number;
   availableTHB: number;
   myCashbackAccountUnlinked?: true;
+  myCashbackUserUnlinked?: true;
 };
 
 /** Normalize POST /withdraw/check-my-cashback before resource + UI guards run. */
@@ -136,6 +144,9 @@ export function normalizeCheckMyCashbackResponse(
     availableTHB,
     ...(candidate.myCashbackAccountUnlinked === true
       ? { myCashbackAccountUnlinked: true as const }
+      : {}),
+    ...(candidate.myCashbackUserUnlinked === true
+      ? { myCashbackUserUnlinked: true as const }
       : {}),
   };
 }
