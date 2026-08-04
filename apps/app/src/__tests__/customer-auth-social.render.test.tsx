@@ -14,11 +14,17 @@ vi.mock("expo-localization", () => ({
 
 const platformState = { OS: "web" as "web" | "android" | "ios" };
 const openURL = vi.fn().mockResolvedValue(undefined);
+const announceForAccessibility = vi.fn();
 vi.mock("react-native", async () => {
   const actual =
     await vi.importActual<typeof import("react-native")>("react-native");
   return {
     ...actual,
+    AccessibilityInfo: {
+      ...actual.AccessibilityInfo,
+      announceForAccessibility: (...args: unknown[]) =>
+        announceForAccessibility(...args),
+    },
     Linking: {
       ...actual.Linking,
       openURL: (...args: unknown[]) => openURL(...args),
@@ -167,7 +173,43 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     // The legal gate still holds — this is the assertion that matters.
     expect(signInWithSocialProvider).not.toHaveBeenCalled();
     expect(screen.getByTestId("legal-consent-error")).toBeTruthy();
-    expect(google.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  // RN's accessibilityRole="alert" sets a role trait but creates no live region on
+  // iOS/Android, so a freshly-rendered alert Text is NEVER announced there. Without
+  // the imperative announce the whole feature is silent for native AT users.
+  it("login > blocked social tap > announces the block to screen readers", () => {
+    renderLogin();
+
+    fireEvent.click(screen.getByRole("button", { name: "Google" }));
+
+    expect(announceForAccessibility).toHaveBeenCalledWith(
+      "Please accept the required terms to continue",
+    );
+  });
+
+  // A blocked button is INTERACTIVE, so it loses WCAG's inactive-control exemption
+  // and its label must keep full contrast. colors.muted on card is already only
+  // 4.00:1; dimming it to 0.55 opacity takes it to ~1.95:1.
+  it("login > blocked social button > is not dimmed like a disabled control", () => {
+    renderLogin();
+    const google = screen.getByRole("button", { name: "Google" });
+
+    // No dimming style applied at all → "" (happy-dom) or "1". Either is fine; the
+    // regression we are guarding is the 0.55 that socialButtonDisabled applies.
+    expect(["", "1"]).toContain(getComputedStyle(google).opacity);
+  });
+
+  // aria-invalid is not in ARIA's supported-roles list for `button`, and RN drops it
+  // entirely on native (only aria-busy/checked/disabled/expanded/selected are mapped).
+  // It bought nothing and mislabelled an untouched control as invalid on first paint.
+  it("login > blocked social button > does not claim to be invalid before any tap", () => {
+    renderLogin();
+    const google = screen.getByRole("button", { name: "Google" });
+
+    expect(google.getAttribute("aria-invalid")).toBeNull();
+    // Not disabled either — the whole point is that the tap lands somewhere.
+    expect(google.getAttribute("aria-disabled")).not.toBe("true");
   });
 
   it("login > tap Google without consent > unticked rows take the danger border", () => {
@@ -213,6 +255,35 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
     await waitFor(() => {
       expect(signInWithSocialProvider).toHaveBeenCalled();
     });
+  });
+
+  // #1477 — the highlight is useless if it lands off-screen. On a short viewport the
+  // consent rows sit above the fold while the social grid is at the bottom, so the
+  // blocked tap has to bring the blocking row to the user.
+  it("login > blocked social tap > scrolls the blocking consent row into view", () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    renderLogin();
+
+    fireEvent.click(screen.getByRole("button", { name: "Google" }));
+
+    expect(scrollIntoView).toHaveBeenCalled();
+    expect(scrollIntoView.mock.instances[0]).toBe(
+      screen.getByTestId("legal-consent-row"),
+    );
+  });
+
+  it("login > blocked tap with privacy already accepted > scrolls to the age row", () => {
+    const scrollIntoView = vi.fn();
+    Element.prototype.scrollIntoView = scrollIntoView;
+    renderLogin();
+    fireEvent.click(screen.getByRole("checkbox", { name: PRIVACY_LABEL }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Google" }));
+
+    expect(scrollIntoView.mock.instances[0]).toBe(
+      screen.getByTestId("age-attestation-row"),
+    );
   });
 
   // The email sign-in phase hides the age row (`requiresAgeAttestation` is false for

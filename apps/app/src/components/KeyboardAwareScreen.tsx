@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -10,6 +10,10 @@ import {
 
 interface KeyboardAwareScreenProps {
   children: ReactNode;
+  // Optional handle on the inner ScrollView so a screen can scroll to one of its
+  // own anchors (measureLayout + scrollTo). Purely additive: screens that do not
+  // pass it behave exactly as before.
+  scrollRef?: RefObject<ScrollView | null>;
   // Passed through to the inner ScrollView's contentContainerStyle so form
   // screens keep control of their padding/gap without re-wrapping.
   contentContainerStyle?: StyleProp<ViewStyle>;
@@ -30,6 +34,7 @@ export function KeyboardAwareScreen({
   children,
   contentContainerStyle,
   scrollEnabled = true,
+  scrollRef,
   showsVerticalScrollIndicator = true,
 }: KeyboardAwareScreenProps) {
   return (
@@ -41,6 +46,7 @@ export function KeyboardAwareScreen({
         contentContainerStyle={contentContainerStyle}
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
+        ref={scrollRef}
         scrollEnabled={scrollEnabled}
         showsVerticalScrollIndicator={showsVerticalScrollIndicator}
         style={styles.flex}

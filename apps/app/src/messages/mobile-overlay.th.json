@@ -1,6 +1,7 @@
 {
   "authLegalConsentJoiner": "และ",
-  "authConsentRequiredPrompt": "กรุณายอมรับเงื่อนไขด้านบนเพื่อดำเนินการต่อ",
+  "authConsentRequiredPrompt": "กรุณายอมรับเงื่อนไขที่จำเป็นเพื่อดำเนินการต่อ",
+  "authConsentRowHint": "จำเป็นสำหรับการเข้าสู่ระบบ",
   "goLinkSoonBadge": "เร็วๆ นี้",
   "mobileCouponMinimumSpend": "ยอดซื้อขั้นต่ำ",
   "mobileCouponValidFrom": "ใช้ได้ตั้งแต่",

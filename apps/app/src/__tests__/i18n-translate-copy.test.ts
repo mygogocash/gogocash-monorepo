@@ -48,8 +48,15 @@ describe("translateCopy reverse-lookup catalog reuse", () => {
   // the button refused them, so an English fallback here defeats the whole fix.
   it("translates the blocked-consent prompt from the overlay catalog", () => {
     expect(
-      translateCopy("Please accept the terms above to continue", "th"),
-    ).toBe("กรุณายอมรับเงื่อนไขด้านบนเพื่อดำเนินการต่อ");
+      translateCopy("Please accept the required terms to continue", "th"),
+    ).toBe("กรุณายอมรับเงื่อนไขที่จำเป็นเพื่อดำเนินการต่อ");
+  });
+
+  // Screen-reader hint on each consent row (native accessibilityHint).
+  it("translates the consent row hint from the overlay catalog", () => {
+    expect(translateCopy("Required to sign in", "th")).toBe(
+      "จำเป็นสำหรับการเข้าสู่ระบบ",
+    );
   });
 
   it("translates customer coupon actions and details", () => {

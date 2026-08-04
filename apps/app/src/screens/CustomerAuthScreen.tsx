@@ -12,6 +12,11 @@ import {
 import { emailAuthErrorCopy, type EmailAuthErrorKind } from "@mobile/auth/emailAuthErrorKind";
 import { completeFirebaseSocialRedirect } from "@mobile/auth/firebaseSocialAuth";
 import {
+  AGE_ATTESTATION_ROW_TEST_ID,
+  LEGAL_CONSENT_ROW_TEST_ID,
+  scrollBlockingConsentRowIntoView,
+} from "@mobile/auth/consentFocus";
+import {
   clearNativeReturnAutoStarted,
   markNativeReturnAutoStarted,
   readNativeReturnAutoStarted,
@@ -28,12 +33,22 @@ import {
 } from "@mobile/analytics/events";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { Check, ChevronDown as ChevronDownIcon } from "@mobile/theme/icons";
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  AccessibilityInfo,
   Animated,
+  findNodeHandle,
   Image,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -393,6 +408,11 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const [countryMenuOpen, setCountryMenuOpen] = useState(false);
   const [socialBusyProviderId, setSocialBusyProviderId] = useState<string | null>(null);
   const countryWrapRef = useRef<View>(null);
+  // #1477 — native has no DOM anchor, so the blocked-tap scroll measures the
+  // consent block against the page ScrollView (same shape as CustomerHomeScreen's
+  // top-brands focus).
+  const pageScrollRef = useRef<ScrollView>(null);
+  const privacyRowRef = useRef<View>(null);
   // Live (backend-mode) phone auth: the SDK confirmation handle is a live,
   // non-serializable object — held in a ref between OTP send and confirm.
   const liveAuth = getMobileEnv().accountDataSource === "backend";
@@ -589,6 +609,19 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const ageConsentError =
     consentErrorVisible && showsAgeAttestationRow && !ageAttested;
   const consentPromptVisible = consentErrorVisible && socialConsentMissing;
+  // One string drives the rendered prompt, the native screen-reader announcement,
+  // and the button's hint. Deliberately NOT spatial ("above" means nothing to a
+  // non-visual user); which row is missing is carried by the red border and by
+  // each row's own hint.
+  const consentPromptMessage = tc(
+    "Please accept the required terms to continue",
+  );
+  const consentBlockedHint = socialConsentMissing
+    ? consentPromptMessage
+    : undefined;
+  const consentRowAccessibilityHint = isCreateAccountSurface
+    ? tc("Required to sign in")
+    : undefined;
   const canSubmitPhone =
     !authOperationBusy &&
     canAttemptPhoneOtpSend({
@@ -1199,6 +1232,33 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     })();
   };
 
+  // #1477 — native fallback for the blocked-tap scroll. Web scrolls via the DOM
+  // anchor inside the helper; native has to measure the row against the page
+  // ScrollView, mirroring CustomerHomeScreen's top-brands focus.
+  const scrollConsentRowNative = useCallback(
+    () => {
+      const scroll = pageScrollRef.current;
+      const row = privacyRowRef.current;
+      if (!scroll || !row) {
+        return;
+      }
+      const scrollHandle = findNodeHandle(scroll);
+      if (!scrollHandle) {
+        return;
+      }
+      row.measureLayout(
+        scrollHandle,
+        (_x, y) => {
+          // Leave the row clear of the top edge so the label reads as a row, not
+          // a cropped strip. A1: reduce-motion users get the jump, not the glide.
+          scroll.scrollTo({ animated: !reducedMotion, y: Math.max(0, y - 24) });
+        },
+        () => undefined,
+      );
+    },
+    [reducedMotion],
+  );
+
   const handleSocialSignIn = (provider: SocialProvider) => {
     if (socialBusyProviderId || isAuthOperationInFlight()) {
       return;
@@ -1208,6 +1268,18 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
     // (#1477) instead of being swallowed, but it still never reaches the provider.
     if (isCreateAccountSurface && (!ageAttested || !privacyAccepted)) {
       setConsentErrorVisible(true);
+      // RN's accessibilityRole="alert" is a role trait, NOT a live region: iOS has
+      // no live-region API in RN at all, so a freshly-rendered alert Text is never
+      // announced on native and the whole feature would be silent for VoiceOver /
+      // TalkBack. Unconditional by design — RNW's implementation is an empty no-op,
+      // and web already announces via the DOM's real role="alert".
+      AccessibilityInfo.announceForAccessibility(consentPromptMessage);
+      scrollBlockingConsentRowIntoView({
+        ageAttested,
+        onNativeScroll: scrollConsentRowNative,
+        privacyAccepted,
+        reducedMotion,
+      });
       return;
     }
 
@@ -1733,10 +1805,16 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         usesMobileFormLayout ? styles.privacyWrapMobile : null,
                         privacyConsentError ? styles.privacyWrapError : null,
                       ]}
-                      testID="legal-consent-row"
+                      ref={privacyRowRef}
+                      testID={LEGAL_CONSENT_ROW_TEST_ID}
                     >
                       <MotionPressable
                         accessibilityLabel={legalConsentAccessibilityLabel}
+                        // Native-only. RN has no cross-platform aria-describedby
+                        // (accessibilityLabelledBy is Android-only and means label),
+                        // so the hint is how a VoiceOver/TalkBack user on the
+                        // checkbox learns it gates sign-in.
+                        accessibilityHint={consentRowAccessibilityHint}
                         accessibilityRole="checkbox"
                         accessibilityState={{ checked: privacyAccepted }}
                         aria-checked={privacyAccepted}
@@ -1800,6 +1878,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const ageAttestationRow = showsAgeAttestationRow ? (
                     <MotionPressable
                       accessibilityLabel={webAuthPage.ageAttestationLabel}
+                      accessibilityHint={consentRowAccessibilityHint}
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: ageAttested }}
                       hoverLift={false}
@@ -1810,7 +1889,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         usesMobileFormLayout ? styles.privacyWrapMobile : null,
                         ageConsentError ? styles.privacyWrapError : null,
                       ]}
-                      testID="age-attestation-row"
+                      testID={AGE_ATTESTATION_ROW_TEST_ID}
                     >
                       <View style={styles.checkboxHitArea}>
                         <View
@@ -1848,7 +1927,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
       style={styles.consentErrorText}
       testID="legal-consent-error"
     >
-      {tc("Please accept the terms above to continue")}
+      {consentPromptMessage}
     </Text>
   ) : null;
 
@@ -1901,6 +1980,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
               paddingTop: isDesktopShell ? 80 : Math.max(64, insets.top + 40),
             },
           ]}
+          scrollRef={pageScrollRef}
           showsVerticalScrollIndicator={!usesMobileFormLayout}
         >
           <View
@@ -2409,6 +2489,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                       {authSocialProviders.map((provider) => (
                         <SocialProviderButton
                           blocked={socialConsentMissing}
+                          blockedHint={consentBlockedHint}
                           disabled={socialSignInDisabled}
                           key={provider.id}
                           onPress={() => handleSocialSignIn(provider)}
@@ -2422,6 +2503,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                       {authSocialProviders.map((provider) => (
                         <SocialProviderButton
                           blocked={socialConsentMissing}
+                          blockedHint={consentBlockedHint}
                           disabled={socialSignInDisabled}
                           isMobile
                           key={provider.id}
@@ -2528,6 +2610,7 @@ function PhoneOtpBoxes({
 
 function SocialProviderButton({
   blocked = false,
+  blockedHint,
   disabled = false,
   isMobile = false,
   onPress,
@@ -2537,6 +2620,7 @@ function SocialProviderButton({
   // #1477 — `blocked` means "refused until consent is given": still pressable, so
   // the tap can explain itself. `disabled` means inert (an auth call in flight).
   blocked?: boolean;
+  blockedHint?: string;
   disabled?: boolean;
   isMobile?: boolean;
   onPress: () => void;
@@ -2560,7 +2644,10 @@ function SocialProviderButton({
       accessibilityLabel={label}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
-      aria-invalid={blocked || undefined}
+      // Native-only (RNW does not map it): says what is required BEFORE the user
+      // spends a tap finding out. aria-invalid used to live here — dropped, it is
+      // not a supported ARIA attribute on role="button" and RN ignores it outright.
+      accessibilityHint={blocked ? blockedHint : undefined}
       disabled={disabled}
       onHoverIn={() => setHovered(true)}
       onHoverOut={() => setHovered(false)}
@@ -2572,9 +2659,12 @@ function SocialProviderButton({
         isRow ? styles.socialButtonRow : null,
         isMobile ? styles.socialButtonMobile : null,
         hovered ? styles.socialButtonHovered : null,
-        // Blocked keeps the muted look — "not ready yet" is honest — but the tap
-        // now lands on a handler that says why.
-        disabled || blocked ? styles.socialButtonDisabled : null,
+        // Only a TRULY inert control gets dimmed. A consent-blocked button is
+        // interactive, so it loses WCAG's inactive-component exemption and its
+        // label must keep full contrast — colors.muted on card is already only
+        // 4.00:1, and opacity 0.55 drove it to ~1.95:1. It also should not look
+        // dead when tapping it does something.
+        disabled ? styles.socialButtonDisabled : null,
       ]}
     >
       <SocialProviderIcon provider={provider} />

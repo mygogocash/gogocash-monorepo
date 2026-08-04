@@ -138,7 +138,7 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
   it("login > without age attestation > LINE explains the block and never hands off", () => {
     renderLogin();
     const line = screen.getByRole("button", { name: "LINE" });
-    expect(line.getAttribute("aria-invalid")).toBe("true");
+    expect(line.getAttribute("aria-disabled")).not.toBe("true");
 
     fireEvent.click(line);
 
