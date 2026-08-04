@@ -141,12 +141,48 @@ export class ConversionIngestService {
     private readonly provisionalScore?: QuestProvisionalScoreCoordinator,
   ) {}
 
+  /**
+   * #1463 — tolerate a catalogue row that predates the `source` field.
+   *
+   * This was the only Involve offer lookup in the repo matching `source`
+   * strictly. Every sibling already tolerates a missing one — hasIssuedMint
+   * below, the catalogue sync ($in: ['involve', null]), the admin conversion
+   * aggregation ($ifNull), and the mint. A legacy row was therefore invisible
+   * HERE and nowhere else.
+   *
+   * The cost of that asymmetry is not a failed lookup, it is money: returning 0
+   * makes hasIssuedMint fail closed before it ever reads deeplinks, which
+   * quarantines a genuine member conversion. And `merchant_id` is an immutable
+   * financial-identity field, so the lifecycle fence rejects any later re-pull
+   * carrying the real id — the row can never be recovered afterwards. There is
+   * a dedicated backfill (scripts/backfill-offer-source.ts) whose production
+   * run is unconfirmed, which is exactly why this must not depend on it.
+   *
+   * Two steps rather than one `$or`, because precedence has to be explicit:
+   * the unique index is { source, offer_id }, so a legacy null-source row and
+   * an explicit involve row CAN coexist for one offer, and if their
+   * merchant_ids differ, picking the wrong one is itself a money bug. The
+   * explicit row always wins; the legacy shape is only consulted when there is
+   * no explicit row at all. The common case still costs one query.
+   *
+   * Still returns 0 when NOTHING matches — absence of a catalogue entry must
+   * keep failing closed. This widens which rows are found, not what counts as
+   * found.
+   */
   async resolveMerchantId(offerId: number): Promise<number> {
-    const offer = await this.offerModel
+    const explicit = await this.offerModel
       .findOne({ offer_id: offerId, source: 'involve' })
       .select('merchant_id')
       .lean();
-    return offer?.merchant_id ?? 0;
+    if (explicit) {
+      return explicit.merchant_id ?? 0;
+    }
+
+    const legacy = await this.offerModel
+      .findOne({ offer_id: offerId, source: { $exists: false } })
+      .select('merchant_id')
+      .lean();
+    return legacy?.merchant_id ?? 0;
   }
 
   private async hasManualProviderBinding(

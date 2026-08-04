@@ -200,6 +200,75 @@ describe('ConversionIngestService', () => {
     });
   });
 
+  /*
+   * #1463 — the money-losing asymmetry.
+   *
+   * resolveMerchantId was the ONLY Involve offer lookup in the repo matching
+   * `source` strictly. Every sibling tolerates a missing one: hasIssuedMint
+   * ($or with { source: { $exists: false } }), the catalogue sync
+   * ($in: ['involve', null]), the admin aggregation ($ifNull), the mint.
+   *
+   * A legacy offer row predating the `source` field — there is a dedicated
+   * backfill for exactly this, apps/api/scripts/backfill-offer-source.ts — was
+   * therefore invisible to this one query. It returns merchant_id 0, which
+   * makes hasIssuedMint fail closed BEFORE it reads deeplinks, which
+   * quarantines a genuine member conversion.
+   *
+   * The quarantine is terminal: merchant_id is an immutable financial-identity
+   * field, so a later re-pull carrying the real id is rejected by the lifecycle
+   * fence and the row can never be recovered. Stopping the write is the cheap
+   * half of #1463; recovering existing rows is a separate R0 decision.
+   */
+  it('resolveMerchantId > given a legacy offer row with no source field > then still resolves its merchant', async () => {
+    offerModel.findOne = jest.fn((filter: Record<string, unknown>) => ({
+      select: jest.fn().mockReturnValue({
+        // Only the pre-`source` catalogue row exists: it names a real merchant
+        // and simply carries no `source`.
+        lean: jest
+          .fn()
+          .mockResolvedValue(
+            filter.source === 'involve' ? null : { merchant_id: 77 },
+          ),
+      }),
+    }));
+
+    await expect(service.resolveMerchantId(100)).resolves.toBe(77);
+    expect(offerModel.findOne).toHaveBeenCalledWith({
+      offer_id: 100,
+      source: { $exists: false },
+    });
+  });
+
+  it('resolveMerchantId > given BOTH an explicit and a legacy row > then the explicit one wins', async () => {
+    // They can coexist: the unique index is { source, offer_id }. If their
+    // merchant_ids disagree, picking the legacy one is itself a money bug.
+    offerModel.findOne = jest.fn((filter: Record<string, unknown>) => ({
+      select: jest.fn().mockReturnValue({
+        lean: jest
+          .fn()
+          .mockResolvedValue(
+            filter.source === 'involve'
+              ? { merchant_id: 77 }
+              : { merchant_id: 999 },
+          ),
+      }),
+    }));
+
+    await expect(service.resolveMerchantId(100)).resolves.toBe(77);
+  });
+
+  it('resolveMerchantId > given no offer row at all > then reports 0 so attribution fails closed', async () => {
+    // Over-correction guard: loosening the filter must not turn "no catalogue
+    // entry" into a fabricated merchant id.
+    offerModel.findOne = jest.fn(() => ({
+      select: jest.fn().mockReturnValue({
+        lean: jest.fn().mockResolvedValue(null),
+      }),
+    }));
+
+    await expect(service.resolveMerchantId(4242)).resolves.toBe(0);
+  });
+
   it('upsertFromPostback > given valid token payload > then upserts conversion with merchant_id from offer', async () => {
     const result = await service.upsertFromPostback({
       conversion_id: '9001',
