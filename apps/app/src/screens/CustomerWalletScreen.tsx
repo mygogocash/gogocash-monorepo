@@ -705,10 +705,17 @@ function WalletCashbackSummary({
    *
    * `primary` used to pull lifetime cashback out as a filled featured card, so
    * the loudest number on the page was a historical total the member cannot act
-   * on, while the withdrawable balance sat in a plain grey row below it. The
-   * flag still selects the hero card's headline (resolveWalletHeroMoney); it no
-   * longer decides how a row is drawn. Emphasis belongs to the wallet card and
-   * its Withdraw button.
+   * on, while the withdrawable balance sat in a plain grey row below it.
+   *
+   * #1455 removed the featured CARD but left three `metric.primary` reads that
+   * still painted the row: a #F0FBF8 surface (metricCardPrimary) and a filled
+   * dark-green icon chip (metricIconPrimary). So lifetime cashback remained the
+   * only tinted row on the page and this comment, as originally written, was
+   * ahead of the code. Those reads are gone now.
+   *
+   * The flag still selects the hero card's headline (resolveWalletHeroMoney);
+   * it no longer decides how a row is drawn. Emphasis belongs to the wallet
+   * card and its Withdraw button.
    *
    * The MyCashback row is hidden for members with no linked MyCashback account —
    * a 0.00 row for a product they never signed up for is noise and makes the
@@ -815,13 +822,12 @@ function WalletMetricCard({
         <View
           style={[
             styles.metricIcon,
-            metric.primary ? styles.metricIconPrimary : null,
             compact ? styles.metricIconCompact : null,
             featured ? styles.metricIconFeatured : null,
           ]}
         >
           <Icon
-            color={metric.primary ? colors.white : colors.primaryDark}
+            color={colors.primaryDark}
             size={featured ? 22 : compact ? 16 : 20}
             strokeWidth={typography.iconStrokeWidth}
           />
@@ -883,7 +889,6 @@ function WalletMetricCard({
       style={[
         styles.metricCard,
         !featured && !compact ? styles.metricCardRowItem : null,
-        metric.primary ? styles.metricCardPrimary : null,
         compact ? styles.metricCardCompact : null,
         featured ? styles.metricCardFeatured : null,
       ]}
@@ -1158,10 +1163,6 @@ function createWalletScreenStyles(colors: ThemeColors) {
   metricCurrencyCompact: {
     fontSize: 11,
   },
-  metricCardPrimary: {
-    backgroundColor: pickThemed(colors, "#F0FBF8", colors.primarySoft),
-    borderColor: "rgba(0, 204, 153, 0.25)",
-  },
   metricTopRow: {
     alignItems: "flex-start",
     flexDirection: "row",
@@ -1175,9 +1176,6 @@ function createWalletScreenStyles(colors: ThemeColors) {
     height: 42,
     justifyContent: "center",
     width: 42,
-  },
-  metricIconPrimary: {
-    backgroundColor: colors.primaryDark,
   },
   metricCopy: {
     flex: 1,

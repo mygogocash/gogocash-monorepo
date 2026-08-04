@@ -327,6 +327,36 @@ describe("CustomerWalletScreen — Wave B foundations adopted (source signals)",
   });
 
   /*
+   * The assertions above are all SOURCE greps, and every one of them passed
+   * while lifetime cashback was still the only tinted card on the page:
+   * `metric.primary` applied `metricCardPrimary` (a #F0FBF8 surface and a green
+   * border) and `metricIconPrimary` (a filled dark-green icon chip). "One
+   * pattern" was checked everywhere except the flag that broke it.
+   *
+   * This one RENDERS instead. It compares the painted surface of the lifetime
+   * row against a structurally identical plain row, so a tint on one of them
+   * fails regardless of which style name carries it.
+   */
+  const cardSurfaceFor = (label: string): HTMLElement => {
+    let node: HTMLElement | null = screen.getByText(label).parentElement;
+    while (node && !/r-backgroundColor-/.test(node.className ?? "")) {
+      node = node.parentElement;
+    }
+    if (!node) throw new Error(`no painted card surface found for "${label}"`);
+    return node;
+  };
+  const backgroundClassOf = (element: HTMLElement) =>
+    (element.className.match(/r-backgroundColor-\S+/) ?? ["<none>"])[0];
+
+  it("paints the lifetime row with the same surface as every other plain row", () => {
+    renderScreen();
+
+    expect(backgroundClassOf(cardSurfaceFor("Total earned cashback"))).toBe(
+      backgroundClassOf(cardSurfaceFor("Total withdrawn")),
+    );
+  });
+
+  /*
    * The hero headline must not move. `primary` drove BOTH the featured card and
    * resolveWalletHeroMoney, so removing the card treatment without this guard
    * could silently change the number at the top of Wallet and Profile — the one
