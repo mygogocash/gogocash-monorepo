@@ -1355,7 +1355,9 @@ const WithdrawDetail = () => {
                   <p className="mt-1 text-base font-semibold text-blue-800 dark:text-blue-300">
                     {MCBDetail?.myCashbackAccountUnlinked
                       ? "Unclaimed"
-                      : `${MCBDetail?.availableTHB?.toFixed(2) ?? "0"} THB`}
+                      : MCBDetail?.myCashbackUserUnlinked
+                        ? "Not linked"
+                        : `${MCBDetail?.availableTHB?.toFixed(2) ?? "0"} THB`}
                   </p>
                 </button>
               </div>
@@ -1900,6 +1902,13 @@ const WithdrawDetail = () => {
             This MyCashback account is not linked to any GoGoCash user, so it
             has no withdrawable balance. Link it to a user before releasing a
             payout.
+          </p>
+        ) : MCBDetail?.myCashbackUserUnlinked ? (
+          <p className="text-sm text-gray-700 dark:text-gray-300">
+            This member has no linked MyCashback account, so there is no
+            MyCashback balance to withdraw. This is not the same as a zero
+            balance — nobody is authorised to draw against MyCashback for this
+            member.
           </p>
         ) : (
           <>

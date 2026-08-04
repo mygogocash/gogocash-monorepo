@@ -183,6 +183,22 @@ type MyCashbackBalanceSnapshot = {
    * subject is a user, so zero totals mean "nothing left", not "unclaimed".
    */
   myCashbackAccountUnlinked?: true;
+
+  /**
+   * Set only when the subject IS a user and that user holds NO MyCashback link.
+   *
+   * The sibling flag above answers "is this ACCOUNT unclaimed?". This answers
+   * "is this MEMBER linked at all?" — a different question, and the one the
+   * operator was left guessing at on /withdraw/:userId, where an unlinked
+   * member and a linked member who has spent everything both rendered 0.00.
+   *
+   * It is a fact about the user's own `mycashback_linked_ids` and requires no
+   * lookup by phone or email. It deliberately does NOT assert that a balance
+   * exists somewhere: after #810 an unlinked member is fail-closed by design,
+   * and resolving one by contact details is the cross-person defect that
+   * change removed. See mycashback-link.ts.
+   */
+  myCashbackUserUnlinked?: true;
 };
 
 @Injectable()
@@ -2326,6 +2342,12 @@ export class WithdrawService {
       }
     }
 
+    // A resolved user with no link at all: the balance below is legitimately
+    // zero, but "zero" and "nobody is linked" are different facts and the
+    // operator has to be able to tell them apart.
+    const myCashbackUserUnlinked =
+      !!user && resolveLinkedMyCashbackIds(user).length === 0;
+
     if (!user && !myCashbackAccountUnlinked) {
       // Prefer 404 over 401 so admin BFF clients do not treat this as logout.
       throw new NotFoundException({ message: 'User not found' });
@@ -2370,6 +2392,9 @@ export class WithdrawService {
         // byte-identical and the flag can never be read as "balance is zero".
         ...(myCashbackAccountUnlinked
           ? { myCashbackAccountUnlinked: true as const }
+          : {}),
+        ...(myCashbackUserUnlinked
+          ? { myCashbackUserUnlinked: true as const }
           : {}),
       };
     }

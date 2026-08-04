@@ -165,6 +165,53 @@ describe("WithdrawDetail — MyCashback account summary", () => {
     );
   });
 
+  /*
+   * #1468 — the reporter was on the USER route, where an unlinked member
+   * rendered a plain "0.00 THB". That is the same glyph a linked member who has
+   * spent everything gets, so an operator could not tell "nothing left" from
+   * "nobody authorised". The account-route flag above never fires there.
+   */
+  it("shows an unlinked member as not linked, not as a zero balance", async () => {
+    openConversionsTab();
+    mocks.mcbDetail = {
+      totalMyCashbackTHB: 0,
+      totalMyCashbackUSD: 0,
+      availableUSD: 0,
+      availableTHB: 0,
+      conversionIdMyCashback: [],
+      myCashbackUserUnlinked: true,
+    };
+
+    renderDetail();
+
+    await waitFor(() => {
+      expect(screen.getByText("Not linked")).toBeInTheDocument();
+    });
+    expect(screen.getByTitle("View MCB detail").textContent).not.toContain(
+      "THB",
+    );
+  });
+
+  it("still shows a LINKED member with an empty balance as a figure", async () => {
+    // Over-correction guard: if the new state fired for every zero it would
+    // destroy the very distinction it adds.
+    openConversionsTab();
+    mocks.mcbDetail = {
+      totalMyCashbackTHB: 0,
+      totalMyCashbackUSD: 0,
+      availableUSD: 0,
+      availableTHB: 0,
+      conversionIdMyCashback: [],
+    };
+
+    renderDetail();
+
+    await waitFor(() => {
+      expect(screen.getByTitle("View MCB detail").textContent).toContain("THB");
+    });
+    expect(screen.queryByText("Not linked")).not.toBeInTheDocument();
+  });
+
   it("shows a linked account's available balance as a figure", async () => {
     openConversionsTab();
     mocks.mcbDetail = {

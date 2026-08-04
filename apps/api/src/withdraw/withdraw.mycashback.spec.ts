@@ -50,6 +50,59 @@ function buildService({
 describe('WithdrawService.checkWithdrawMyCashback', () => {
   const userId = new Types.ObjectId().toString();
 
+  /*
+   * #1468 — "0.00 THB" on the USER route is ambiguous.
+   *
+   * The unclaimed signal exists (myCashbackAccountUnlinked) but is computed
+   * ONLY when the route id is a UserMyCashback _id. On the user route — the one
+   * the reporter was on — a member with no MyCashback link renders a plain 0.00,
+   * which reads as "already withdrawn" rather than "no MyCashback account is
+   * linked to this member".
+   *
+   * The distinction is a fact about the USER (are there any linked ids?) and
+   * needs no matching, so it does not go near the phone/email heuristic #810
+   * deleted. It deliberately does NOT claim money exists anywhere.
+   */
+  describe('user route > link state is legible', () => {
+    it('given a user with NO linked MyCashback account > then says so rather than reporting a bare zero', async () => {
+      const myCashbackFind = jest.fn(() => ({
+        lean: jest.fn().mockResolvedValue([]),
+      }));
+      const service = buildService({
+        user: { _id: new Types.ObjectId(userId), mycashback_linked_ids: [] },
+        myCashbackFind,
+      });
+
+      const result = await service.checkWithdrawMyCashback(userId);
+
+      expect(result.myCashbackUserUnlinked).toBe(true);
+      // Never confused with the account-route signal: this subject IS a user.
+      expect(result.myCashbackAccountUnlinked).toBeUndefined();
+      expect(result.totalMyCashbackTHB).toBe(0);
+    });
+
+    it('given a LINKED user whose balance is genuinely zero > then stays silent, so zero means nothing left', async () => {
+      // The over-correction guard. A flag set for every zero would destroy the
+      // very distinction this adds.
+      const linkedId = new Types.ObjectId();
+      const myCashbackFind = jest.fn(() => ({
+        lean: jest.fn().mockResolvedValue([]),
+      }));
+      const service = buildService({
+        user: {
+          _id: new Types.ObjectId(userId),
+          mycashback_linked_ids: [linkedId],
+        },
+        myCashbackFind,
+      });
+
+      const result = await service.checkWithdrawMyCashback(userId);
+
+      expect(result.myCashbackUserUnlinked).toBeUndefined();
+      expect(result.totalMyCashbackTHB).toBe(0);
+    });
+  });
+
   it('given a fresh phone-OTP user with neither mobile nor email > then returns zeroed totals without an undefined-email query', async () => {
     const myCashbackFind = jest.fn(() => ({
       lean: jest.fn().mockResolvedValue([]),
@@ -67,6 +120,10 @@ describe('WithdrawService.checkWithdrawMyCashback', () => {
       availableUSD: 0,
       availableTHB: 0,
       conversionIdMyCashback: [],
+      // #1468 — this member holds no MyCashback link, so the zero above means
+      // "nothing is linked", not "nothing is left". A fresh phone-OTP user is
+      // the canonical case, which is why the flag surfaces in this fixture.
+      myCashbackUserUnlinked: true,
     });
     // The defect: this was called with { email: { $regex: undefined } }.
     expect(myCashbackFind).not.toHaveBeenCalled();

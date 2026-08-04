@@ -3558,6 +3558,10 @@ describe('WithdrawService', () => {
         availableUSD: 0,
         availableTHB: 0,
         conversionIdMyCashback: [],
+        // #1468 — this fixture holds no mycashback_linked_ids, so the zero
+        // above means "nothing is linked", not "nothing is left". The flag
+        // makes the two legible to an operator instead of identical.
+        myCashbackUserUnlinked: true,
       });
     });
   });

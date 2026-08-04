@@ -273,4 +273,18 @@ export interface ResMCBDetail {
    * as an available figure.
    */
   myCashbackAccountUnlinked?: true;
+
+  /**
+   * Present only when the subject of the page is a USER who holds no MyCashback
+   * link at all (#1468).
+   *
+   * Distinct from the flag above: that one says "this ACCOUNT is unclaimed",
+   * this one says "this MEMBER is not linked". Without it both an unlinked
+   * member and a linked member who has spent everything render "0.00 THB", and
+   * an operator cannot tell "nothing left" from "nobody authorised".
+   *
+   * It does NOT assert that a balance exists somewhere. After #810 an unlinked
+   * member is fail-closed by design.
+   */
+  myCashbackUserUnlinked?: true;
 }
