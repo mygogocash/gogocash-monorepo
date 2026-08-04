@@ -476,6 +476,23 @@ export interface ConversionRejectedProps {
 export interface ConversionOrphanedProps {
   network: string;
   reason: string;
+  /**
+   * #incident-2026-08 — the merchant and the money.
+   *
+   * This event carried only `network` and `reason`, so 362 orphaned
+   * conversions over six days could not be triaged without a database query:
+   * an alert could say "orphans are elevated" but not which merchant or how
+   * much. These three answer the first questions anyone asks.
+   *
+   * `offer_id`/`merchant_id` rather than `brand_id`: the ingest service
+   * resolves those from the postback and never holds the catalogue's Mongo id.
+   * `amount_band` rather than a raw figure: an orphan is unattributable, so it
+   * is emitted under a shared system distinct id, and a bucket is enough to
+   * size the loss without putting an exact sum on a person-less event.
+   */
+  offer_id?: string | number;
+  merchant_id?: string | number;
+  amount_band?: string;
 }
 
 export interface MissingConversionReportedProps {

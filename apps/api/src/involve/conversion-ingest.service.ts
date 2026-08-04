@@ -576,6 +576,22 @@ export class ConversionIngestService {
           {
             network: 'involve',
             reason,
+            // #incident-2026-08 — an orphan with no merchant and no amount is
+            // an alert nobody can act on. These are the two questions asked
+            // first, and both are already resolved on this path.
+            offer_id:
+              typeof payload.offer_id === 'string' ||
+              typeof payload.offer_id === 'number'
+                ? payload.offer_id
+                : undefined,
+            merchant_id:
+              typeof payload.merchant_id === 'string' ||
+              typeof payload.merchant_id === 'number'
+                ? payload.merchant_id
+                : undefined,
+            amount_band: amountBand(
+              typeof payload.payout === 'number' ? payload.payout : undefined,
+            ),
           },
         )
         .catch((error: unknown) =>
@@ -641,6 +657,22 @@ export class ConversionIngestService {
           {
             network: String(payload.source ?? 'involve'),
             reason,
+            // Same triage fields as the postback path above. This is the path
+            // that produced all 319 `unresolvable_aff_sub` orphans, so it is
+            // the one an alert will most often be pointing at.
+            offer_id:
+              typeof payload.offer_id === 'string' ||
+              typeof payload.offer_id === 'number'
+                ? payload.offer_id
+                : undefined,
+            merchant_id:
+              typeof payload.merchant_id === 'string' ||
+              typeof payload.merchant_id === 'number'
+                ? payload.merchant_id
+                : undefined,
+            amount_band: amountBand(
+              typeof payload.payout === 'number' ? payload.payout : undefined,
+            ),
           },
         )
         .catch((error: unknown) =>

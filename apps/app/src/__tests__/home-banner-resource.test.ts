@@ -4,6 +4,7 @@ import {
   type BannerHomeDocument,
   type HomeHeroBanner,
   mapBackendHomeBanners,
+  resolveBannerDestination,
   resolveHomeHeroBanners,
 } from "@mobile/account/homeBannerResource";
 
@@ -293,5 +294,67 @@ describe("mapBackendHomeBanners > image ref resolution", () => {
     expect(mapBackendHomeBanners(doc)[0]?.imageUri).toBe(
       "https://drive.google.com/thumbnail?id=12EGxE4BoGdsrwzToHf4LyCDO91ORqhyc&sz=w1600",
     );
+  });
+});
+
+/*
+ * #1412 — the GoGoQuest banner was configured as an absolute
+ * `https://app.gogocash.co/quest`, so tapping it handed the member to their
+ * phone browser to look at a page the app already has. Admins can now pick an
+ * in-app destination instead of pasting a URL.
+ */
+describe("resolveBannerDestination (#1412)", () => {
+  it("given no kind > then the link is external, exactly as before", () => {
+    // Every banner that predates the change sends no kind at all.
+    expect(resolveBannerDestination("https://partner.example/promo", undefined)).toEqual({
+      href: "https://partner.example/promo",
+    });
+    // Absent kind must never be spelled out — it is the default everywhere.
+    expect(
+      resolveBannerDestination("https://partner.example/promo", undefined),
+    ).not.toHaveProperty("linkKind");
+  });
+
+  it("given an app destination > then it resolves to a real route", () => {
+    expect(resolveBannerDestination("quest", "app")).toEqual({
+      href: "/quest",
+      linkKind: "app",
+    });
+    expect(resolveBannerDestination("shop:65f0a1", "app")).toEqual({
+      href: "/shop/65f0a1",
+      linkKind: "app",
+    });
+  });
+
+  it("given an app kind with an unroutable key > then it degrades to home", () => {
+    /*
+     * The API refuses to save this, so it should be unreachable — but a banner
+     * is remote config, and a member tapping into a route that does not exist is
+     * worse than one landing on home.
+     */
+    for (const link of ["nope", "shop:", "", "https://app.gogocash.co/quest"]) {
+      expect(resolveBannerDestination(link, "app")).toEqual({
+        href: "/",
+        linkKind: "app",
+      });
+    }
+  });
+
+  it("given a malformed kind > then it falls back to external rather than guessing", () => {
+    expect(resolveBannerDestination("https://partner.example", "in-app")).toEqual({
+      href: "https://partner.example",
+    });
+  });
+
+  it("given an app destination in a slot > then the mapped banner carries it", () => {
+    const banners = mapBackendHomeBanners({
+      image_1: "https://cdn.example/a.png",
+      link_1: "quest",
+      link_kind_1: "app",
+    } as BannerHomeDocument);
+
+    expect(banners).toHaveLength(1);
+    expect(banners[0]?.href).toBe("/quest");
+    expect(banners[0]?.linkKind).toBe("app");
   });
 });
