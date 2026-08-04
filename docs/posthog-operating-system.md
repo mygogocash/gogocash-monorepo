@@ -25,6 +25,7 @@ bottom for the commands.
 | [Conversion drift](#conversion-drift) | Alert fires in PostHog | Alert triggered |
 | [Withdraw failure spike](#withdraw-failure-spike) | Alert fires in PostHog | Alert triggered |
 | [Error regression by release](#error-regression-by-release) | Alert fires in PostHog | Alert triggered |
+| [Consent gate suppressing analytics](#consent-gate-suppressing-analytics) | Alert fires in PostHog | Alert triggered |
 | Conversion, Wallet & Withdrawal dashboard | backfill vs. live `source` breakdown | Backfill silently trending into "live" numbers |
 | Quest, Referral & Retention dashboard | quest completion, referral attribution | Sustained drop w/w |
 | Cashback & GoGoTrack dashboard | GoGoTrack activation volume | Sustained drop w/w |
@@ -63,6 +64,14 @@ Check the withdrawal provider/rail status and recent withdraw-path deploys.
 ### Error regression by release
 **Owner:** core · **Insight:** `exception_weekly_by_release` · **Condition:** +50% week-over-week (relative increase)
 The insight is broken down by `app_version` — identify which release regressed before rolling anything back.
+
+### Consent gate suppressing analytics
+**Owner:** finance · **Insight:** `consent_suppressed_daily` · **Condition:** >100/day (absolute threshold)
+The enforce-mode server consent gate is dropping events. Broken down by `deny_reason`.
+
+Read this BEFORE reading any funnel: a suppressed money-path event leaves a zero that is indistinguishable from "nothing happened", so an elevated count here means the funnels below it are understated by an unknown amount — not that the product went quiet.
+
+`missing_row` dominating usually means server-originated events cannot resolve a consent grant by `userId` alone, rather than that members declined. See #1465.
 
 ### D14 queue SLA
 **Owner:** pdpa · **Sync target:** operational (queue lives in Mongo, not PostHog)

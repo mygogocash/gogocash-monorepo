@@ -286,6 +286,17 @@ const insights: PosthogManifest["insights"] = [
     properties: [ENV_PRODUCTION],
   },
   {
+    key: "consent_suppressed_daily",
+    name: "Analytics Suppressed by Consent Gate (Daily)",
+    description:
+      "Daily count of analytics_consent_suppressed, broken down by deny_reason — how much telemetry the enforce-mode gate is dropping. A zero here means the gate is passing everything, NOT that nothing happened.",
+    kind: "trends",
+    series: [{ kind: "event", ref: "analytics_consent_suppressed", math: "total" }],
+    interval: "day",
+    breakdown: "deny_reason",
+    properties: [ENV_PRODUCTION],
+  },
+  {
     key: "login_failure_rate_daily",
     name: "Login Failures (Daily)",
     description: "Daily count of login_failed — auth funnel health.",
@@ -545,6 +556,18 @@ const alerts: PosthogManifest["alerts"] = [
     condition: { type: "absolute_threshold", threshold: 1 },
     calculationInterval: "daily",
     runbookAnchor: "ingestion-schema-warning",
+  },
+  {
+    key: "consent_gate_suppressing_analytics",
+    name: "Consent Gate Is Suppressing Analytics",
+    owner: "finance",
+    description:
+      "The enforce-mode consent gate is dropping events. Money-path analytics denied at volume means a zero in conversion_recorded is a BLACKOUT, not a quiet week — check deny_reason before reading any funnel.",
+    syncTarget: "posthog",
+    insightKey: "consent_suppressed_daily",
+    condition: { type: "absolute_threshold", threshold: 100 },
+    calculationInterval: "daily",
+    runbookAnchor: "consent-gate-suppressing-analytics",
   },
   {
     key: "volume_over_3x_baseline",

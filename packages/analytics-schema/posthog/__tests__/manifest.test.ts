@@ -130,11 +130,16 @@ describe("PH-3.2 — production filtering and money-path insight definitions", (
 });
 
 describe("PH-3.3 — alerts", () => {
-  it("defines exactly the 7 requested alerts", () => {
+  it("defines exactly the 8 requested alerts", () => {
     const keys = MANIFEST.alerts.map((a) => a.key).sort();
     expect(keys).toEqual(
       [
         "activation_without_deeplink",
+        // #1465 — the enforce-mode consent gate drops money-path events and,
+        // before this, counted nothing. A zero in conversion_recorded was
+        // indistinguishable from a quiet week. Alerting on the suppression
+        // volume is what makes the difference readable.
+        "consent_gate_suppressing_analytics",
         "conversion_drift",
         "d14_queue_sla",
         "error_regression_by_release",
