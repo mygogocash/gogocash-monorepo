@@ -18,6 +18,7 @@ import { AnalyticsContext, getAnalyticsDistinctId } from './analytics-context';
 import { createPostHogClient } from './create-posthog-client';
 import { GA4MeasurementProtocolDestination } from './destinations/ga4-measurement-protocol';
 import { AnalyticsOutboxService } from './analytics-outbox.service';
+import { ANALYTICS_SYSTEM_DISTINCT_ID } from 'src/withdraw/withdraw-analytics';
 
 type AnalyticsProperties = Record<string, unknown>;
 
@@ -330,6 +331,44 @@ export class AnalyticsService implements OnModuleDestroy {
     this.logger.log(
       `analytics consent gate ${verb} event=${event} destination=${destination} deny_reason=${denyReason}`,
     );
+
+    /*
+     * #1465 — count the drop, do not just log it.
+     *
+     * A log line cannot be alerted on and does not survive into PostHog, so a
+     * denied money-path event left a zero that reads identically to "the
+     * product had no conversions". This makes suppression a first-class,
+     * countable signal.
+     *
+     * Only in enforce mode: `shadow` still sends the event, so nothing is lost
+     * and a counter there would overstate the damage.
+     *
+     * NO member identity is forwarded — the context is the system distinct id
+     * and nothing else. This reports THAT an event was dropped, never whose.
+     *
+     * Safe from recursion by construction: `analytics_consent_suppressed` is in
+     * LEGITIMATE_INTEREST_EVENTS, so resolveAllowedDestinations returns before
+     * it can reach this method again. That allowlist entry is load-bearing.
+     *
+     * Fire-and-forget with a swallow: telemetry about a dropped event must
+     * never itself break the capture path.
+     */
+    if (this.consentGateMode !== 'enforce') {
+      return;
+    }
+
+    void this.capture(
+      'analytics_consent_suppressed',
+      {
+        requestDistinctId: ANALYTICS_SYSTEM_DISTINCT_ID,
+        platform: 'api',
+      },
+      {
+        suppressed_event: event,
+        destination,
+        deny_reason: denyReason,
+      },
+    ).catch(() => undefined);
   }
 
   /**

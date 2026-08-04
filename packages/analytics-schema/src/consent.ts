@@ -69,4 +69,7 @@ export const LEGITIMATE_INTEREST_EVENTS: ReadonlySet<string> = new Set([
   "data_deletion_requested",
   "conversion_orphaned",
   "involve_xtra_sync",
+  // #1465 — MUST stay here. This event reports a consent-gate denial; if the
+  // gate could deny it, the denial would emit another one and recurse.
+  "analytics_consent_suppressed",
 ]);

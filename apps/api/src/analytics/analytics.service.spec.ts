@@ -1,3 +1,4 @@
+import { LEGITIMATE_INTEREST_EVENTS } from '@gogocash/analytics-schema';
 import { Logger } from '@nestjs/common';
 import { AnalyticsService } from './analytics.service';
 import { AnalyticsContext } from './analytics-context';
@@ -334,6 +335,17 @@ describe('AnalyticsService', () => {
   });
 
   describe('capture > consent gate (C1/C3/C4)', () => {
+    /**
+     * The gated event must never reach the SDK. Asserting `mockCapture` was not
+     * called AT ALL would also forbid the #1465 suppression counter, which is
+     * emitted precisely because something was dropped — so assert on the event
+     * name instead. This is narrower in wording and identical in force: a
+     * regression that sends the denied event still fails.
+     */
+    const expectEventNotCaptured = (event: string) => {
+      const captured = mockCapture.mock.calls.map((call) => call[0]?.event);
+      expect(captured).not.toContain(event);
+    };
     const pageProps = { page_type: 'home', page_path: '/' } as const;
     const withdrawProps = {
       amount_band: '0-100',
@@ -365,6 +377,68 @@ describe('AnalyticsService', () => {
       });
     });
 
+    /*
+     * #1465 — the gate denies silently.
+     *
+     * In enforce mode a denied money-path event is dropped and the ONLY trace
+     * is a log line. Nothing counts the denials, so a zero in
+     * `conversion_recorded` is indistinguishable from "the product had no
+     * conversions" — which is exactly how a total telemetry blackout reads as
+     * a quiet week.
+     *
+     * The counter has to be exempt from the gate itself, or the emit that
+     * reports a denial is denied and recurses.
+     */
+    it('enforce > given a denied money event > then counts the suppression', async () => {
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'enforce';
+      mockGetGrantedPurposes.mockResolvedValue({
+        ok: true,
+        purposes: new Set(['essential']),
+      });
+      const service = createService();
+
+      await service.capture('withdraw_requested', baseContext, withdrawProps);
+
+      expect(mockCapture).toHaveBeenCalledWith(
+        expect.objectContaining({
+          event: 'analytics_consent_suppressed',
+          properties: expect.objectContaining({
+            suppressed_event: 'withdraw_requested',
+            destination: 'PH',
+            deny_reason: 'purpose_denied',
+          }),
+        }),
+      );
+    });
+
+    it('enforce > given a denied event > then the counter carries no member identity', async () => {
+      // The suppression signal must never become a second PII channel: it
+      // reports THAT something was dropped, never whose.
+      process.env.SERVER_ANALYTICS_CONSENT_GATE = 'enforce';
+      mockGetGrantedPurposes.mockResolvedValue({
+        ok: true,
+        purposes: new Set(['essential']),
+      });
+      const service = createService();
+
+      await service.capture('withdraw_requested', baseContext, withdrawProps);
+
+      const suppression = mockCapture.mock.calls
+        .map((call) => call[0])
+        .find((payload) => payload?.event === 'analytics_consent_suppressed');
+      expect(suppression).toBeDefined();
+      expect(JSON.stringify(suppression)).not.toContain('user-1');
+      expect(JSON.stringify(suppression)).not.toContain('install-1');
+    });
+
+    it('enforce > given the suppression counter itself > then it is never gated (no recursion)', async () => {
+      // If the counter were gated it would be denied, emit another counter,
+      // and recurse. It must sit in LEGITIMATE_INTEREST_EVENTS.
+      expect(
+        LEGITIMATE_INTEREST_EVENTS.has('analytics_consent_suppressed'),
+      ).toBe(true);
+    });
+
     it('enforce > given purpose denied > then drops PH capture', async () => {
       process.env.SERVER_ANALYTICS_CONSENT_GATE = 'enforce';
       mockGetGrantedPurposes.mockResolvedValue({
@@ -375,7 +449,7 @@ describe('AnalyticsService', () => {
 
       await service.capture('page_view', baseContext, pageProps);
 
-      expect(mockCapture).not.toHaveBeenCalled();
+      expectEventNotCaptured('page_view');
     });
 
     it('enforce > given legitimate-interest event > then captures without product_analytics', async () => {
@@ -412,7 +486,7 @@ describe('AnalyticsService', () => {
         pageProps,
       );
 
-      expect(mockCapture).not.toHaveBeenCalled();
+      expectEventNotCaptured('page_view');
       expect(log).toHaveBeenCalledWith(
         expect.stringMatching(
           /deny.*event=page_view.*destination=PH.*deny_reason=missing_consent_id/,
@@ -447,7 +521,7 @@ describe('AnalyticsService', () => {
 
       await service.capture('page_view', baseContext, pageProps);
 
-      expect(mockCapture).not.toHaveBeenCalled();
+      expectEventNotCaptured('page_view');
     });
 
     it('off > given no product_analytics grant > then still captures PH ungated', async () => {

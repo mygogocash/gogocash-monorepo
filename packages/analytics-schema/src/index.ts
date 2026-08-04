@@ -473,6 +473,25 @@ export interface ConversionRejectedProps {
   amount_band?: string;
 }
 
+/**
+ * #1465 — the server consent gate denies silently.
+ *
+ * In enforce mode a denied event is dropped and the only trace is a log line,
+ * so a zero in a money-path event is indistinguishable from "nothing happened".
+ * This counts the drops so the two can be told apart.
+ *
+ * Deliberately carries NO member identity — it reports THAT something was
+ * suppressed, never whose. It is emitted under the system distinct id.
+ */
+export interface AnalyticsConsentSuppressedProps {
+  /** The event that was dropped. */
+  suppressed_event: string;
+  /** Which destination was denied (PH / GA / Ads). */
+  destination: string;
+  /** Why the gate denied it, e.g. purpose_denied / missing_row. */
+  deny_reason: string;
+}
+
 export interface ConversionOrphanedProps {
   network: string;
   reason: string;
@@ -908,6 +927,7 @@ export interface EventPayloadMap {
   conversion_status_changed: ConversionStatusChangedProps;
   conversion_rejected: ConversionRejectedProps;
   conversion_orphaned: ConversionOrphanedProps;
+  analytics_consent_suppressed: AnalyticsConsentSuppressedProps;
   missing_conversion_reported: MissingConversionReportedProps;
   points_granted: PointsGrantedProps;
   points_clawed_back: PointsClawedBackProps;
@@ -1072,6 +1092,7 @@ export const EVENT_ROUTING_POLICY: Record<EventName, EventDestination[]> = {
   conversion_status_changed: ["PH"],
   conversion_rejected: ["PH"],
   conversion_orphaned: ["PH"],
+  analytics_consent_suppressed: ["PH"],
   missing_conversion_reported: ["PH"],
   points_granted: ["PH"],
   points_clawed_back: ["PH"],
@@ -1186,6 +1207,7 @@ const ACTIVE_EVENTS: ReadonlySet<EventName> = new Set<EventName>([
   "conversion_status_changed",
   "conversion_rejected",
   "conversion_orphaned",
+  "analytics_consent_suppressed",
   "affiliate_deeplink_generated",
   "involve_xtra_sync",
   "gototrack_merchant_detected",
@@ -1645,6 +1667,13 @@ export const EVENT_METADATA_RAW: Record<EventName, EventMetadataRaw> = {
     pii: "none",
     owner: "finance",
     description: "Conversion with no click match",
+  },
+  analytics_consent_suppressed: {
+    source: "server",
+    destinations: ["PH"],
+    pii: "none",
+    owner: "core",
+    description: "Server consent gate dropped an event",
   },
   missing_conversion_reported: {
     source: "both",

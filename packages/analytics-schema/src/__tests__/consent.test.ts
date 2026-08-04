@@ -75,6 +75,12 @@ describe("LEGITIMATE_INTEREST_EVENTS", () => {
       "data_deletion_requested",
       "conversion_orphaned",
       "involve_xtra_sync",
+      // #1465 — the consent-gate suppression counter. Exempt by NECESSITY
+      // rather than by category: it is emitted when the gate denies something,
+      // so if the gate could deny it in turn, that denial would emit another
+      // one and recurse. It carries no member identity — only which event,
+      // which destination, and why.
+      "analytics_consent_suppressed",
     ];
     expect([...LEGITIMATE_INTEREST_EVENTS].sort()).toEqual(expected.sort());
   });
