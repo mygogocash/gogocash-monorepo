@@ -135,6 +135,93 @@ export function sumMyCashbackThb(
   return total;
 }
 
+/** Per-bucket funded totals for a dry-run report. */
+export type GapFundingBucket = {
+  users: number;
+  accounts: number;
+  thb: number;
+};
+
+export type GapFundingSummary = {
+  links: Record<GapLinkKind, GapFundingBucket>;
+  skips: Record<GapSkipKind, GapFundingBucket>;
+  /** THB across every bucket, each account counted once. */
+  totalThb: number;
+};
+
+/**
+ * How much money is sitting behind each gap kind.
+ *
+ * The dry-run summary reports COUNTS only, so "47 users need review" carries no
+ * sense of whether that is 47 baht or 47,000 — and that is the number the
+ * decision to reopen linking actually turns on.
+ *
+ * Accounts are deduped WITHIN each bucket and again across the whole summary.
+ * A contested gap is by definition 2+ claimants on ONE account, so summing per
+ * claimant would report the same money two or three times and overstate the
+ * residual exactly where the contest is worst.
+ *
+ * Pure: the runner supplies `thbByAccount`, built with `sumMyCashbackThb`.
+ */
+export function summarizeGapFunding(
+  resolution: GapResolution,
+  thbByAccount: ReadonlyMap<string, number>,
+): GapFundingSummary {
+  const links: Record<GapLinkKind, GapFundingBucket> = {
+    'exclusive-bundle': zeroFundingBucket(),
+    'contested-settled-owner': zeroFundingBucket(),
+    'contested-phone-over-email': zeroFundingBucket(),
+  };
+  const skips: Record<GapSkipKind, GapFundingBucket> = {
+    'both-phone': zeroFundingBucket(),
+    'both-email': zeroFundingBucket(),
+    'contested-many': zeroFundingBucket(),
+    'ambiguous-shared': zeroFundingBucket(),
+  };
+
+  const seenEverywhere = new Set<string>();
+  const seenPerBucket = new Map<string, Set<string>>();
+  let totalThb = 0;
+
+  const absorb = (
+    bucketKey: string,
+    bucket: GapFundingBucket,
+    mycashbackIds: readonly string[],
+  ): void => {
+    bucket.users += 1;
+    let seen = seenPerBucket.get(bucketKey);
+    if (!seen) {
+      seen = new Set<string>();
+      seenPerBucket.set(bucketKey, seen);
+    }
+    for (const id of mycashbackIds) {
+      const thb = thbByAccount.get(id) ?? 0;
+      if (!seen.has(id)) {
+        seen.add(id);
+        bucket.accounts += 1;
+        bucket.thb += thb;
+      }
+      if (!seenEverywhere.has(id)) {
+        seenEverywhere.add(id);
+        totalThb += thb;
+      }
+    }
+  };
+
+  for (const link of resolution.links) {
+    absorb(`link:${link.kind}`, links[link.kind], link.mycashbackIds);
+  }
+  for (const skip of resolution.skips) {
+    absorb(`skip:${skip.kind}`, skips[skip.kind], skip.mycashbackIds);
+  }
+
+  return { links, skips, totalThb };
+}
+
+function zeroFundingBucket(): GapFundingBucket {
+  return { users: 0, accounts: 0, thb: 0 };
+}
+
 function accountAlreadyOwned(
   mycashbackId: string,
   userId: string,
