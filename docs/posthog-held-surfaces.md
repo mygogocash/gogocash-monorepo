@@ -81,6 +81,30 @@ code; several are actively asserted **off** by tests.
   require an explicit, human-initiated action, even after this pilot
   matures — see `docs/posthog-mcp-readonly.md`.
 
+## Web Analytics / `$pageview` (and native `$screen`)
+
+- **Status: dark on purpose — enforced by test.**
+  `apps/app/src/analytics/createPostHogClient.web.ts` sets
+  `capture_pageview: false`; the app emits a typed `page_view` on its own
+  bus instead (`RouteAnalyticsTracker` / `analytics/pageTracking.ts`).
+  Native never emitted `$screen` for the same reason.
+- **Consequence:** PostHog's **Web Analytics** product and the six
+  auto-created default insights that key off `$pageview` render empty.
+  That is expected, not an outage. Measured 2026-08-05 over 14 days:
+  `$pageview` 3 events vs. `page_view` 10,051.
+- **Heatmaps are NOT affected and must not be "fixed" by flipping this.**
+  Clickmaps ride `$autocapture` (4,815 events, live) and scrollmaps ride
+  `capture_pageleave` (526 events, live) — neither needs `$pageview`. See
+  [`docs/posthog-heatmaps.md`](./posthog-heatmaps.md).
+- **Why held:** one canonical pageview event. Enabling `capture_pageview`
+  would double pageview-shaped volume, split every existing funnel across
+  two event names, and silently change what the typed schema means.
+- **Enforced by:** `apps/app/src/__tests__/posthog-heatmaps.test.ts`
+  (`capture_pageview:\s*false`).
+- **Graduation condition:** a concrete need for PostHog Web Analytics that
+  the typed `page_view` cannot serve. Migrate the funnels first — do not
+  flip the constructor option and leave both taxonomies live.
+
 ## Quarterly review checklist
 
 Review this list every quarter (align with the existing operational cadence

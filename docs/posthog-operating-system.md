@@ -21,6 +21,7 @@ bottom for the commands.
 | Check | Where | Stop condition |
 |---|---|---|
 | Founder North Star dashboard | Weekly Activated Shoppers / Verified Cashback Earners / Approved Cashback Earners | Any of the 3 down >20% w/w with no known cause |
+| [Engagement & Retention dashboard](#engagement--retention) | DAU/WAU/MAU (Engaged), stickiness ratio, power users, lifecycle | Stickiness ratio below 10%, or dormant exceeding new in lifecycle |
 | [Conversion volume > 3x baseline](#volume-over-3x-baseline) | Alert fires in PostHog | Alert triggered |
 | [Conversion drift](#conversion-drift) | Alert fires in PostHog | Alert triggered |
 | [Withdraw failure spike](#withdraw-failure-spike) | Alert fires in PostHog | Alert triggered |
@@ -73,6 +74,30 @@ Read this BEFORE reading any funnel: a suppressed money-path event leaves a zero
 
 `missing_row` dominating usually means server-originated events cannot resolve a consent grant by `userId` alone, rather than that members declined. See #1465.
 
+### Engagement & Retention
+**Owner:** founder · **Sync target:** dashboard (no PostHog Alert — these are read weekly, not paged on)
+
+The only dashboard that answers *"is the product being used?"* — every other
+dashboard here measures money, which moves later and lags the affiliate approval
+window by 30–90 days. Engagement moves first.
+
+Three tiers are tracked separately because they fail differently:
+
+| Tier | Built on | Reading |
+|---|---|---|
+| Reach | `app_reach` action | Opened the app at all, including launch-and-bounce |
+| **Engaged** | `engaged_user` action | **The project activity event** — a deliberate product action |
+| Intent | `cashback_activation_started` | Started a cashback activation; smallest and spikiest |
+
+Reach growing while Engaged stays flat is an onboarding problem, not growth.
+
+**`app_reach` deliberately ORs two lifecycle taxonomies.** Builds on
+posthog-react-native 4.55–4.60 emit the SDK's automatic `Application Opened` /
+`Application Became Active`; only 4.61+ (`app_version` 0.3.1+) emits our typed
+`app_opened`. Measured on `app_opened` alone, Reach counts ~6 people instead of
+~116 and reads as a collapse. Drop the legacy steps from the action once those
+builds are out of the field — check the `$lib_version` split before doing so.
+
 ### D14 queue SLA
 **Owner:** pdpa · **Sync target:** operational (queue lives in Mongo, not PostHog)
 `PosthogPersonDeletion` queue depth/age (`apps/api/src/analytics/posthog-person-deletion.service.ts`). Any row older than 14 days is a PDPA SLA breach — checked manually as part of the daily checklist.
@@ -101,3 +126,48 @@ Optional: `POSTHOG_HOST` overrides the default `https://us.posthog.com` (accepts
 `CONFIRM_POSTHOG_PROJECT_ID` match. Prefer the protected manual Depot lane in
 `.depot/workflows/posthog-control-plane.yml`; keep personal API keys out of
 Railway services. Always run `plan` first and read the diff before `apply`.
+
+## First apply — one-time founder sequence
+
+As of 2026-08-05 **nothing in this manifest had ever been applied**: the live
+project reported 0 Actions and 0 Cohorts, and none of the dashboards below
+existed. Expect a large first diff (~46 assets). Read it; do not skim.
+
+Existing hand-made dashboards (`GoGoCash Production — Beta Overview`,
+`Landing — Conversion & Engagement`) and the auto-generated feature-flag
+dashboards are **not** manifest-managed and are left untouched.
+
+1. **Apply the manifest** (needs a personal API key; see above). Re-run `plan`
+   afterwards — a clean, idempotent diff is the receipt.
+2. **Bind Customer Analytics.** Project settings → Customer analytics. All five
+   slots ship as `event: null` placeholders, which is why the product shows
+   "Configure activity event" and a nonsense WAU. Not manifest-managed today —
+   `ManagedKind` covers action/cohort/insight/dashboard/alert only.
+
+   | Slot | Bind to | Note |
+   |---|---|---|
+   | `activity_event` | action **Engaged User** | The project's definition of "active" |
+   | `signup_event` | `complete_registration` | |
+   | `signup_pageview_event` | `signup_started` | |
+   | `subscription_event` | `subscription_started` | GoGoPass |
+   | `payment_event` | `conversion_recorded` | ⚠️ **Only after the consent gate is fixed** — see below |
+
+3. **Fix the currency mismatch.** Project `base_currency` is THB but
+   `revenue_analytics_config.base_currency` is USD.
+
+> **Do not bind `payment_event` while `conversion_recorded` is suppressed.**
+> Measured 2026-08-05: `conversion_recorded` last fired 2026-07-28, the day
+> before `SERVER_ANALYTICS_CONSENT_GATE` went to `enforce`, while
+> `conversion_orphaned` climbed to ~90/day on the single system distinct_id
+> that bypasses the gate. Clickouts stayed healthy at 78-121/day, so this is
+> suppression, not a demand drop — see
+> [Consent gate suppressing analytics](#consent-gate-suppressing-analytics)
+> and #1465. Binding revenue to a suppressed event wires the founder's revenue
+> tile to a permanent zero.
+
+## Reading the engagement numbers for the first time
+
+The first week of `dau_engaged` will look low relative to `dau_reach`. That is
+the measurement working, not a problem: Reach counts anyone who opened the app,
+Engaged only counts a deliberate action. The gap between the two is the
+onboarding funnel, and it is the point of tracking both.
