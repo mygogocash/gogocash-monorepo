@@ -116,7 +116,7 @@ One `<MintabilityBadge reason={...} />` in admin, rendering nothing when `can_mi
 - **Brands list** — a column cell, so the affected set is visible without opening rows.
 - **Missing conversions** — inline per row. An unmintable brand is a permanent cause of missing conversions, and separating the two saves chasing attribution for a brand that never minted a link.
 
-Copy lives in `packages/i18n` (en + th), keyed by reason. No English string literals in components.
+Copy is inline English, keyed by reason in a single exported map inside the badge component. `apps/admin` has no i18n dependency and no `useTranslations` usage — every existing admin string ("Info from partner", "Brands Management") is a literal, and the `i18n-screen-copy-coverage` / `thai-locale-sweep` tests cover `apps/app`, not admin. Introducing localisation for one badge would be the only translated string in the admin panel; follow the existing convention instead.
 
 ## Error handling
 
@@ -131,13 +131,13 @@ If the supplementary `live` query fails, the admin response must still return. D
 - **One test pinning shared-constant use** so nobody re-inlines the clauses into the mint. Reference equality is not available — the mint spreads the constant into a larger filter alongside `offer_id` / `merchant_id` / the source clause, so the query object is necessarily a new object. Assert instead that the `findOne` call matches `expect.objectContaining(ACTIVE_OFFER_FILTER)`, importing the constant rather than restating its clauses. The existing assertion in `affiliate-tracking.service.spec.ts` hard-codes all three clauses inline; rewriting it to reference the constant is what makes a future edit to the constant propagate into this test instead of silently diverging from it.
 - **Unit tests for the `reason` mapping**, table-driven, including rows that trip multiple reasons to pin precedence.
 - **Render tests** for the badge per reason, plus the `can_mint: true` case rendering nothing.
-- **i18n coverage** — the repo already has `i18n-screen-copy-coverage` and `thai-locale-sweep` tests; new keys must satisfy them.
+- No i18n tests apply. Those suites cover `apps/app`; admin copy is inline (see Components).
 
 ## Rollout and rollback
 
 Additive: one new response field, one new component, no schema change, no migration, no write path touched. Rollback is a revert; nothing to unwind.
 
-The shared-constant extraction touches the mint's query construction. It is a pure move with no behaviour change, and the reference-equality test plus the existing 39 affiliate tests cover it. Worth calling out in review as the one part of this PR that touches the money path.
+The shared-constant extraction touches the mint's query construction. It is a pure move with no behaviour change, and the `objectContaining` assertion plus the existing 39 affiliate tests cover it. Worth calling out in review as the one part of this PR that touches the money path.
 
 ## Follow-ups
 
