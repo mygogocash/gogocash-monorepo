@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
@@ -9,8 +10,20 @@ import { getDomain } from 'tldts';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 
+import { AffiliateNetworkProvider } from './affiliate-provider.interface';
 import { AffiliateProviderRegistry } from './affiliate-provider.registry';
 import { CreateTrackingLinkDto } from './dto/create-tracking-link.dto';
+
+/** A request validated against the catalogue, with its provider resolved. */
+type ResolvedMintTarget = {
+  provider: AffiliateNetworkProvider;
+  offer: Pick<
+    Offer,
+    'offer_id' | 'merchant_id' | 'tracking_link' | 'preview_url'
+  > &
+    Partial<Pick<Offer, 'merchant_domains'>>;
+  providerTargetUrl: string | undefined;
+};
 
 function normalizedHostname(value: string): string {
   return new URL(value).hostname.toLowerCase().replace(/^www\./, '');
@@ -85,8 +98,18 @@ function reviewedMerchantAuthorities(
   return source === 'accesstrade' ? [] : [offer.preview_url];
 }
 
+/**
+ * #1331 — the answer to one mint attempt. `pending` means the provider mint is
+ * still running server-side and the caller should poll `readMintStatus`; it is
+ * NOT a failure and never means "no link".
+ */
+export type MintAttemptOutcome =
+  { status: 'ready'; deeplink: string } | { status: 'pending' };
+
 @Injectable()
 export class AffiliateTrackingService {
+  private readonly logger = new Logger(AffiliateTrackingService.name);
+
   constructor(
     @InjectModel(Offer.name) private readonly offerModel: Model<Offer>,
     private readonly providers: AffiliateProviderRegistry,
@@ -96,6 +119,137 @@ export class AffiliateTrackingService {
     request: CreateTrackingLinkDto,
     userId: string,
   ): Promise<{ deeplink: string }> {
+    const target = await this.resolveMintTarget(request);
+    return { deeplink: await this.mintWithResolvedTarget(target, userId) };
+  }
+
+  /**
+   * #1331 — mint, but answer within `budgetMs` even when the provider is slow.
+   *
+   * The member's click-out used to block on the full Involve round trip
+   * (auth + /deeplink/generate, seconds to tens of seconds) while the client
+   * gave up at 2.5s and showed "Cashback tracking did not activate in time".
+   * Here the mint keeps running server-side past the budget — it still persists
+   * to the durable destination cache, and concurrent callers still coalesce onto
+   * it — so the caller can answer 202 and poll {@link readMintStatus} instead of
+   * walling the member.
+   *
+   * Resolution (offer lookup, host checks) runs BEFORE the race, so a real
+   * rejection (400 unavailable offer / bad host, 503 disabled provider) still
+   * surfaces as an error rather than masquerading as `pending`.
+   *
+   * A provider that cannot be polled (no `readCachedTrackingLink`) keeps the old
+   * blocking contract: answering `pending` for it would strand the client
+   * polling something it can never read.
+   */
+  async mintForUserWithinBudget(
+    request: CreateTrackingLinkDto,
+    userId: string,
+    budgetMs: number,
+  ): Promise<MintAttemptOutcome> {
+    const target = await this.resolveMintTarget(request);
+    const mint = this.mintWithResolvedTarget(target, userId);
+    if (typeof target.provider.readCachedTrackingLink !== 'function') {
+      return { status: 'ready', deeplink: await mint };
+    }
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const outcome = await Promise.race<MintAttemptOutcome>([
+        mint.then((deeplink) => ({ status: 'ready' as const, deeplink })),
+        new Promise<MintAttemptOutcome>((resolve) => {
+          timer = setTimeout(() => resolve({ status: 'pending' }), budgetMs);
+        }),
+      ]);
+      if (outcome.status === 'pending') {
+        // We stop awaiting here, so a LATER failure has no request to surface
+        // on. Log it: without this a background mint failure is invisible, and
+        // the poll would only ever see the member's deadline elapse.
+        mint.catch((error: unknown) => {
+          this.logger.warn(
+            `Background affiliate mint failed after the response budget (offer_id=${request.offer_id}, source=${request.source}): ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        });
+      }
+      return outcome;
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
+  /**
+   * #1331 — cache-only status read for the mint poll. `pending` means "not
+   * minted yet" (keep polling until the caller's deadline); it deliberately
+   * cannot distinguish "still running" from "failed", because the failure path
+   * leaves no cache row. The client bounds the poll and falls back to its own
+   * retryable wall, which is why this stays a pure observation.
+   */
+  async readMintStatus(
+    request: CreateTrackingLinkDto,
+    userId: string,
+  ): Promise<MintAttemptOutcome> {
+    const target = await this.resolveMintTarget(request);
+    const readCached = target.provider.readCachedTrackingLink;
+    if (typeof readCached !== 'function') {
+      throw new ServiceUnavailableException(
+        'Affiliate tracking status is unavailable for this network',
+      );
+    }
+    const cached = await readCached.call(target.provider, {
+      userId,
+      offerId: Number(target.offer.offer_id),
+      merchantId: Number(target.offer.merchant_id),
+      targetUrl: target.providerTargetUrl,
+    });
+    if (!cached) return { status: 'pending' };
+    return {
+      status: 'ready',
+      deeplink: this.assertTrustedMintedLink(target, cached.deeplink),
+    };
+  }
+
+  /** The provider call + trust check, once a target is resolved. */
+  private async mintWithResolvedTarget(
+    target: ResolvedMintTarget,
+    userId: string,
+  ): Promise<string> {
+    const minted = await target.provider.mintTrackingLink({
+      userId,
+      offerId: Number(target.offer.offer_id),
+      merchantId: Number(target.offer.merchant_id),
+      targetUrl: target.providerTargetUrl,
+    });
+    return this.assertTrustedMintedLink(target, minted.deeplink);
+  }
+
+  private assertTrustedMintedLink(
+    target: ResolvedMintTarget,
+    deeplink: unknown,
+  ): string {
+    const safe = safeTrackingUrlOrNull(deeplink);
+    if (
+      !safe ||
+      !target.provider.isTrustedTrackingLink(safe, target.offer.tracking_link)
+    ) {
+      throw new ServiceUnavailableException(
+        'Affiliate provider returned an invalid tracking link',
+      );
+    }
+    return safe;
+  }
+
+  /**
+   * Validate the request against the catalogue and pick the provider — shared by
+   * the mint and the status read so both derive the SAME `providerTargetUrl`.
+   * That value feeds the provider's destination identity (and therefore the
+   * cache key), so a status read computing it differently would poll a row the
+   * mint never writes.
+   */
+  private async resolveMintTarget(
+    request: CreateTrackingLinkDto,
+  ): Promise<ResolvedMintTarget> {
     const targetUrl = request.deeplink.trim()
       ? safeTrackingUrlOrNull(request.deeplink)
       : undefined;
@@ -152,18 +306,6 @@ export class AffiliateTrackingService {
       );
     }
 
-    const minted = await provider.mintTrackingLink({
-      userId,
-      offerId: Number(offer.offer_id),
-      merchantId: Number(offer.merchant_id),
-      targetUrl: providerTargetUrl,
-    });
-    const safe = safeTrackingUrlOrNull(minted.deeplink);
-    if (!safe || !provider.isTrustedTrackingLink(safe, offer.tracking_link)) {
-      throw new ServiceUnavailableException(
-        'Affiliate provider returned an invalid tracking link',
-      );
-    }
-    return { deeplink: safe };
+    return { provider, offer, providerTargetUrl };
   }
 }

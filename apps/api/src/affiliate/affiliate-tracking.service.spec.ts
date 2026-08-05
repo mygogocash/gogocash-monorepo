@@ -407,4 +407,165 @@ describe('AffiliateTrackingService', () => {
       ),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
+
+  // #1331 — a slow provider must not wall the member. The mint answers within a
+  // budget, keeps running, and the client polls the cache-only status read.
+  describe('non-blocking mint (#1331)', () => {
+    const request = {
+      source: 'optimise' as const,
+      offer_id: 5031,
+      merchant_id: 103877,
+      deeplink: '',
+    };
+
+    /** A pollable provider: mint resolution is controlled by the test. */
+    function buildPollable(options: {
+      mint?: Promise<{ deeplink: string }>;
+      cached?: { deeplink: string } | null;
+    }) {
+      const lean = jest.fn().mockResolvedValue({
+        offer_id: 5031,
+        merchant_id: 103877,
+        source: 'optimise',
+        preview_url: 'https://merchant.example',
+        tracking_link: 'https://tracking.example/c/5031',
+      });
+      const offerModel = {
+        findOne: jest
+          .fn()
+          .mockReturnValue({ select: jest.fn().mockReturnValue({ lean }) }),
+      };
+      const provider = {
+        isEnabled: jest.fn().mockReturnValue(true),
+        mintTrackingLink: jest
+          .fn()
+          .mockReturnValue(
+            options.mint ??
+              Promise.resolve({ deeplink: 'https://tracking.example/fast' }),
+          ),
+        isTrustedTrackingLink: jest.fn().mockReturnValue(true),
+        readCachedTrackingLink: jest
+          .fn()
+          .mockResolvedValue(options.cached ?? null),
+      };
+      return {
+        provider,
+        service: new AffiliateTrackingService(
+          offerModel as never,
+          { providerFor: jest.fn().mockReturnValue(provider) } as never,
+        ),
+      };
+    }
+
+    it('returns the link inside the budget when the provider is fast', async () => {
+      const { service } = buildPollable({});
+
+      await expect(
+        service.mintForUserWithinBudget(request, userId, 1_000),
+      ).resolves.toEqual({
+        status: 'ready',
+        deeplink: 'https://tracking.example/fast',
+      });
+    });
+
+    it('answers pending when the provider outruns the budget, and lets the mint finish', async () => {
+      let settle: (value: { deeplink: string }) => void = () => undefined;
+      const slow = new Promise<{ deeplink: string }>((resolve) => {
+        settle = resolve;
+      });
+      const { service, provider } = buildPollable({ mint: slow });
+
+      await expect(
+        service.mintForUserWithinBudget(request, userId, 5),
+      ).resolves.toEqual({ status: 'pending' });
+
+      // Exactly ONE provider call: answering early must never re-mint, or it
+      // would double-spend the 1,000-unique/30-day provider cap.
+      expect(provider.mintTrackingLink).toHaveBeenCalledTimes(1);
+      settle({ deeplink: 'https://tracking.example/late' });
+      await slow;
+    });
+
+    it('a background mint that fails after the budget cannot reject unhandled', async () => {
+      // Rejects AFTER the response budget: by then there is no request left to
+      // surface on, so the service must log it rather than leak an
+      // unhandledRejection (which would take the process down).
+      const failing = new Promise<{ deeplink: string }>((_resolve, reject) => {
+        setTimeout(() => reject(new Error('provider down')), 20);
+      });
+      const { service } = buildPollable({ mint: failing });
+
+      await expect(
+        service.mintForUserWithinBudget(request, userId, 5),
+      ).resolves.toEqual({ status: 'pending' });
+
+      await new Promise((resolve) => setTimeout(resolve, 40));
+    });
+
+    it('surfaces a real rejection instead of masquerading it as pending', async () => {
+      const unavailable = build({ offer: null });
+
+      await expect(
+        unavailable.service.mintForUserWithinBudget(request, userId, 1_000),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('keeps the blocking contract for a provider that cannot be polled', async () => {
+      // The default build() provider has no readCachedTrackingLink, so a 202
+      // would strand the client polling something it can never read.
+      const { service } = build();
+
+      await expect(
+        service.mintForUserWithinBudget(request, userId, 1),
+      ).resolves.toEqual({
+        status: 'ready',
+        deeplink: 'https://tracking.example/member-link',
+      });
+    });
+
+    it('status > reports pending while nothing is cached yet', async () => {
+      const { service } = buildPollable({ cached: null });
+
+      await expect(service.readMintStatus(request, userId)).resolves.toEqual({
+        status: 'pending',
+      });
+    });
+
+    it('status > returns the cached link without minting again', async () => {
+      const { service, provider } = buildPollable({
+        cached: { deeplink: 'https://tracking.example/cached' },
+      });
+
+      await expect(service.readMintStatus(request, userId)).resolves.toEqual({
+        status: 'ready',
+        deeplink: 'https://tracking.example/cached',
+      });
+      expect(provider.mintTrackingLink).not.toHaveBeenCalled();
+      expect(provider.readCachedTrackingLink).toHaveBeenCalledWith({
+        userId,
+        offerId: 5031,
+        merchantId: 103877,
+        targetUrl: undefined,
+      });
+    });
+
+    it('status > refuses a cached link the network would not vouch for', async () => {
+      const { service, provider } = buildPollable({
+        cached: { deeplink: 'https://evil.example/steal' },
+      });
+      provider.isTrustedTrackingLink.mockReturnValue(false);
+
+      await expect(
+        service.readMintStatus(request, userId),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+
+    it('status > is unavailable for a network with no cache-only read', async () => {
+      const { service } = build();
+
+      await expect(
+        service.readMintStatus(request, userId),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
 });

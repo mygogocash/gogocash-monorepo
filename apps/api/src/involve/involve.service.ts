@@ -822,6 +822,38 @@ export class InvolveService implements OnModuleInit {
   }
 
   /**
+   * #1331 — cache-ONLY read of an already-minted link, for the non-blocking
+   * mint poll. Returns the durable destination row if this member's mint has
+   * completed, else null ("still pending / never minted").
+   *
+   * Deliberately NOT `createAffiliateForUser`'s cache branch: that one also
+   * calls `touchExactDestination` (`$push click_date` — one spurious click per
+   * poll) and `reconcileProviderSucceededReservationFromCache`. A poll fires
+   * many times per click-out, so it must OBSERVE and never mutate: no provider
+   * call, no reservation transition, no click record.
+   *
+   * Ownership is not a caller concern to get right: `destinationIdentity` keys
+   * on the server-derived `user_id` (from the verified bearer token), which is
+   * part of the unique destination index, so this can only ever surface the
+   * caller's own link. `findExactDestination` additionally fails closed on a
+   * source/destination mismatch and re-asserts the stored link is a trusted
+   * Involve destination.
+   */
+  async readCachedAffiliateForUser(
+    createInvolveDto: CreateAffiliateDto,
+    userId: string,
+  ): Promise<DeeplinkCacheRow | null> {
+    if (!isValidObjectId(userId)) {
+      throw new BadRequestException(
+        'Invalid user_id: expected a 24-character hexadecimal ObjectId',
+      );
+    }
+    return this.findExactDestination(
+      this.destinationIdentity(createInvolveDto, userId),
+    );
+  }
+
+  /**
    * Record that we sent this user out to an Involve Xtra shop.
    *
    * WHY THIS EXISTS. Xtra "Shop Now" reuses a shared pre-minted tracking link

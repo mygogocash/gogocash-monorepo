@@ -52,6 +52,31 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
   }
 
   /**
+   * #1331 — cache-only read backing the non-blocking mint poll. Delegates to the
+   * service's observe-only destination read (no provider call, no reservation
+   * transition, no click record), and normalizes "not minted yet" to null.
+   */
+  async readCachedTrackingLink(req: {
+    userId: string;
+    offerId: number;
+    merchantId: number;
+    targetUrl?: string;
+  }): Promise<{ deeplink: string } | null> {
+    const cached = await this.involveService.readCachedAffiliateForUser(
+      {
+        offer_id: req.offerId,
+        merchant_id: req.merchantId,
+        deeplink: req.targetUrl ?? '',
+      },
+      req.userId,
+    );
+    const deeplink = cached?.deeplink;
+    return typeof deeplink === 'string' && deeplink.trim()
+      ? { deeplink }
+      : null;
+  }
+
+  /**
    * Involve-Asia offer refresh. This is the patch-building logic moved verbatim
    * out of commission-management's mergePartnerFeed: live-lookup the offer, then
    * assemble the persistable patch. Returns `null` when the lookup misses or no

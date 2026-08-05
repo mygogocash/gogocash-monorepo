@@ -95,16 +95,16 @@ describe('API route inventory', () => {
     expect(inventory.source_revision).toBe(REVISION);
     expect(inventory.routes.length).toBeGreaterThan(300);
     expect(inventory.counts.total).toBe(inventory.routes.length);
-    // -1 total / -1 path / -1 public: POST /auth/phone-sign-in/eligibility was
-    // removed. It was an unauthenticated account-existence oracle with no
-    // caller since #1033 — the `public` count dropping is the audit confirming
-    // it really was reachable without a guard.
+    // +1 total / +1 path / +1 authenticated: POST /affiliate/tracking-link/status
+    // (#1331) — the cache-only mint poll. Firebase-authenticated + terms-gated
+    // like the mint it observes, so the `authenticated` count is the audit
+    // confirming the new route is behind a guard, not public.
     expect(inventory.counts).toEqual({
-      total: 396,
+      total: 397,
       controllers: 53,
-      paths: 342,
+      paths: 343,
       public: 60,
-      authenticated: 182,
+      authenticated: 183,
       role_gated: 147,
       partner_scoped: 1,
       internal: 6,

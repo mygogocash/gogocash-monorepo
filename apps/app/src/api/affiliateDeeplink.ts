@@ -55,6 +55,45 @@ function credentialFreeHttpUrl(value: unknown): string | null {
 const DEFAULT_MINT_TIMEOUT_MS = 2500;
 
 /**
+ * #1331 — how long we keep the activation overlay up, in total, waiting for a
+ * mint the API told us is still running.
+ *
+ * The 2500ms cap above bounds ONE request, which is all the mint used to be: a
+ * slow provider therefore hit the wall even though the server-side mint went on
+ * to succeed a second later. `POST /affiliate/tracking-link` now answers
+ * `{ pending: true }` (202) instead of making us wait, and the member's real
+ * budget is this deadline — generous enough to cover an uncached Involve round
+ * trip (auth + /deeplink/generate, ~10s each at worst) rather than a guess about
+ * it. The overlay stays in its "Securing your cashback tracking link" state
+ * throughout, so the wait is disclosed rather than silent.
+ *
+ * Only reached when the API says the mint is in flight; a cache hit or a warm
+ * mint still returns on the first call and never polls.
+ */
+const DEFAULT_MINT_POLL_DEADLINE_MS = 20_000;
+
+/** Gap between status reads. Cheap (cache-only) but not free — the API gives the poll its own rate-limit budget. */
+const MINT_POLL_INTERVAL_MS = 750;
+
+/** Per-status-request cap, so one stalled poll cannot swallow the whole deadline. */
+const MINT_STATUS_TIMEOUT_MS = 5_000;
+
+/**
+ * The API's "still minting" answer. Carried in the BODY, not just as a 202,
+ * because the shared client discards the status on any 2xx — so a status-only
+ * signal would read as a successful mint with a missing link.
+ */
+type MintResponseBody = { deeplink?: string; pending?: boolean };
+
+function isPendingMint(body: MintResponseBody | null | undefined): boolean {
+  return body?.pending === true && !body?.deeplink;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
  * Why a mint fell back to the anonymous tracking link. Surfaced so lost
  * attribution is measurable: "provider down" and "user not signed in" are
  * both a null return, but only one of them is a bug worth paging about.
@@ -570,6 +609,127 @@ export async function activateManualTrackingLink({
   }
 }
 
+/**
+ * #1331 — read the mint's status until the link lands or the deadline passes.
+ *
+ * `POST /affiliate/tracking-link/status` is a cache-only observation: it never
+ * calls the provider, advances a reservation, or records a click, so it is safe
+ * to call repeatedly. Identity comes from the bearer token server-side, so this
+ * can only ever surface the member's own link.
+ *
+ * Returns the deeplink once ready, or null when the deadline passes with the
+ * mint still pending — the caller reports that as the retryable `timeout`, and
+ * by then the abandoned server-side mint has usually populated the cache, so the
+ * member's "Try again" is a cache read.
+ *
+ * Errors are NOT swallowed: a 428 consent gate or a 503 fence must reach the
+ * caller's classification ladder rather than look like a slow mint.
+ */
+async function pollMintedTrackingLink({
+  accessToken,
+  apiUrl,
+  body,
+  deadlineMs,
+  fetchImpl,
+  requestIdentity,
+}: {
+  accessToken?: string;
+  apiUrl: string;
+  body: {
+    deeplink: string;
+    merchant_id: number;
+    offer_id: number;
+    source: AffiliateNetworkSource;
+  };
+  deadlineMs: number;
+  fetchImpl?: typeof fetch;
+  requestIdentity?: MobileSessionIdentity;
+}): Promise<string | null> {
+  const giveUpAt = Date.now() + deadlineMs;
+
+  while (Date.now() < giveUpAt) {
+    // Wait first: the mint was started microseconds ago by the request that
+    // answered `pending`, so an immediate read would always miss.
+    await delay(Math.min(MINT_POLL_INTERVAL_MS, giveUpAt - Date.now()));
+    if (Date.now() >= giveUpAt) break;
+
+    const controller = new AbortController();
+    let abortTimer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      const request = fetchImpl
+        ? fetchImpl(`${apiUrl}/affiliate/tracking-link/status`, {
+            body: JSON.stringify(body),
+            headers: {
+              Accept: "application/json",
+              Authorization: `Bearer ${accessToken}`,
+              "Content-Type": "application/json",
+            },
+            method: "POST",
+            signal: controller.signal,
+          }).then(async (response) => {
+            if (!response.ok) {
+              throw Object.assign(
+                new Error(
+                  `Affiliate mint status failed with status ${response.status}`,
+                ),
+                { status: response.status },
+              );
+            }
+            return (await response.json()) as MintResponseBody;
+          })
+        : (async () => {
+            const client = await getSharedMobileApiClient(apiUrl);
+            if (!client) {
+              throw Object.assign(new Error("No session store is available"), {
+                code: "MISSING_AUTH",
+              });
+            }
+            return client.post<MintResponseBody>(
+              "/affiliate/tracking-link/status",
+              body,
+              undefined,
+              {
+                expectedSessionIdentity: requestIdentity,
+                signal: controller.signal,
+              },
+            );
+          })();
+
+      // Same settling-timeout shape the mint uses: on the shared-client path the
+      // session read and token refresh resolve before a fetch exists to abort,
+      // so aborting alone cannot bound this.
+      const timeout = new Promise<never>((_resolve, reject) => {
+        abortTimer = setTimeout(
+          () => {
+            controller.abort();
+            reject(new MintTimeoutError());
+          },
+          Math.min(MINT_STATUS_TIMEOUT_MS, Math.max(1, giveUpAt - Date.now())),
+        );
+      });
+
+      const status = await Promise.race([request, timeout]);
+      if (typeof status?.deeplink === "string" && status.deeplink.trim()) {
+        return status.deeplink;
+      }
+    } catch (error) {
+      // One slow or aborted status read is not a failed mint — keep polling
+      // until the member's deadline. Anything with a real HTTP status IS
+      // terminal (consent gate, provider fence) and belongs to the caller.
+      if (
+        !(error instanceof MintTimeoutError) &&
+        (error as { name?: string })?.name !== "AbortError"
+      ) {
+        throw error;
+      }
+    } finally {
+      if (abortTimer) clearTimeout(abortTimer);
+    }
+  }
+
+  return null;
+}
+
 export async function mintUserTrackingLink({
   accessToken,
   apiUrl,
@@ -581,6 +741,7 @@ export async function mintUserTrackingLink({
   requestIdentity,
   source = "involve",
   timeoutMs = DEFAULT_MINT_TIMEOUT_MS,
+  pollDeadlineMs = DEFAULT_MINT_POLL_DEADLINE_MS,
 }: {
   /** Required only with the injected raw-fetch test seam. Runtime uses shared auth. */
   accessToken?: string;
@@ -610,6 +771,11 @@ export async function mintUserTrackingLink({
   source?: AffiliateNetworkSource;
   /** Abort the mint + return null after this many ms so the redirect never hangs. */
   timeoutMs?: number;
+  /**
+   * Total budget for a mint the API reported as still running (#1331). Bounds the
+   * status poll, NOT the initial request — `timeoutMs` still does that.
+   */
+  pollDeadlineMs?: number;
 }): Promise<string | null> {
   if (!offerId || !merchantId) {
     onFallback?.("missing_ids");
@@ -654,7 +820,7 @@ export async function mintUserTrackingLink({
               { status: response.status },
             );
           }
-          return (await response.json()) as { deeplink?: string };
+          return (await response.json()) as MintResponseBody;
         })
       : (async () => {
           const client = await getSharedMobileApiClient(apiUrl);
@@ -663,7 +829,7 @@ export async function mintUserTrackingLink({
               code: "MISSING_AUTH",
             });
           }
-          return client.post<{ deeplink?: string }>(
+          return client.post<MintResponseBody>(
             "/affiliate/tracking-link",
             body,
             undefined,
@@ -681,6 +847,41 @@ export async function mintUserTrackingLink({
       }, timeoutMs);
     });
     const doc = await Promise.race([mintRequest, timeout]);
+
+    // #1331 — the mint request has settled, so disarm its abort timer. Left
+    // armed it would fire mid-poll and abort the controller (and the shared
+    // client's session) out from under the status reads below.
+    if (timeoutTimer) {
+      clearTimeout(timeoutTimer);
+      timeoutTimer = undefined;
+    }
+
+    // The API is still minting: hold the activation overlay and poll the
+    // cache-only status read instead of walling the member at `timeoutMs`.
+    if (isPendingMint(doc)) {
+      const polled = await pollMintedTrackingLink({
+        accessToken,
+        apiUrl,
+        body,
+        deadlineMs: pollDeadlineMs,
+        fetchImpl,
+        requestIdentity,
+      });
+      if (polled === null) {
+        // Deadline reached with the mint still in flight. Retryable on purpose:
+        // the server-side mint usually lands moments later, making "Try again" a
+        // cache read rather than a second provider unique.
+        onFallback?.("timeout");
+        return null;
+      }
+      const safePolled = credentialFreeHttpUrl(polled);
+      if (!safePolled) {
+        onFallback?.("invalid_url");
+        return null;
+      }
+      return safePolled;
+    }
+
     const safe = credentialFreeHttpUrl(doc?.deeplink);
     if (!safe) {
       onFallback?.("invalid_url");
