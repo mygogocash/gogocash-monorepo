@@ -95,6 +95,13 @@ const actions: PosthogManifest["actions"] = [
     description:
       "Did something deliberate in the product. This is the project's activity event — the definition of an active user for DAU/WAU/MAU, stickiness, lifecycle, and retention. Bare app-opens are excluded on purpose: a launch-and-bounce is reach, not engagement.",
     steps: [
+      // shop_click has a producer (CustomerShopDirectoryScreen) but emitted ZERO
+      // events in the 30 days to 2026-08-05 and is absent from the project
+      // taxonomy, while the step it is supposed to precede,
+      // cashback_activation_started, is healthy at 881 events / 98 persons.
+      // Kept deliberately: an action ORs its steps, so a silent step costs
+      // nothing and this one starts counting the moment the producer is fixed.
+      // Tracked separately — do not read its presence as "this event works".
       { event: "shop_click" },
       { event: "quest_task_clicked" },
       { event: "coupon_viewed" },
@@ -528,7 +535,15 @@ const insights: PosthogManifest["insights"] = [
     kind: "trends",
     series: [{ kind: "action", ref: "app_reach", math: "dau" }],
     interval: "day",
-    properties: [ENV_PRODUCTION],
+    // NO env filter, deliberately. Measured 2026-08-05 over 30 days:
+    // `Application Became Active` (2,626 events) and `Application Opened` (734)
+    // carry no `env` property at all — they are emitted by the
+    // posthog-react-native SDK's own lifecycle capture on builds 4.55-4.60,
+    // which never passes through the bus in apps/app/src/analytics/bus.ts that
+    // merges `env` into every payload. Filtering on env=production drops all
+    // 3,360 of them and collapses Reach to the ~9 people on 4.61+ — exactly the
+    // undercount `app_reach` exists to prevent. Restore the filter once the
+    // legacy steps are dropped from the action.
   },
   {
     key: "wau_reach",
@@ -537,7 +552,15 @@ const insights: PosthogManifest["insights"] = [
     kind: "trends",
     series: [{ kind: "action", ref: "app_reach", math: "weekly_active" }],
     interval: "week",
-    properties: [ENV_PRODUCTION],
+    // NO env filter, deliberately. Measured 2026-08-05 over 30 days:
+    // `Application Became Active` (2,626 events) and `Application Opened` (734)
+    // carry no `env` property at all — they are emitted by the
+    // posthog-react-native SDK's own lifecycle capture on builds 4.55-4.60,
+    // which never passes through the bus in apps/app/src/analytics/bus.ts that
+    // merges `env` into every payload. Filtering on env=production drops all
+    // 3,360 of them and collapses Reach to the ~9 people on 4.61+ — exactly the
+    // undercount `app_reach` exists to prevent. Restore the filter once the
+    // legacy steps are dropped from the action.
   },
   {
     key: "mau_reach",
@@ -546,7 +569,15 @@ const insights: PosthogManifest["insights"] = [
     kind: "trends",
     series: [{ kind: "action", ref: "app_reach", math: "monthly_active" }],
     interval: "month",
-    properties: [ENV_PRODUCTION],
+    // NO env filter, deliberately. Measured 2026-08-05 over 30 days:
+    // `Application Became Active` (2,626 events) and `Application Opened` (734)
+    // carry no `env` property at all — they are emitted by the
+    // posthog-react-native SDK's own lifecycle capture on builds 4.55-4.60,
+    // which never passes through the bus in apps/app/src/analytics/bus.ts that
+    // merges `env` into every payload. Filtering on env=production drops all
+    // 3,360 of them and collapses Reach to the ~9 people on 4.61+ — exactly the
+    // undercount `app_reach` exists to prevent. Restore the filter once the
+    // legacy steps are dropped from the action.
   },
 
   // --- Engaged (the activity event) ---
@@ -898,11 +929,17 @@ const projectConfig: PosthogManifest["projectConfig"] = {
     activityEvent: { kind: "action", ref: "engaged_user", customName: "Engaged User" },
     signupPageviewEvent: { kind: "event", ref: "signup_started" },
     signupEvent: { kind: "event", ref: "complete_registration" },
-    subscriptionEvent: { kind: "event", ref: "subscription_started" },
-    // Depends on the #1465 consent-gate fix having shipped. Before that landed,
-    // conversion_recorded was suppressed 100% of the time and this slot would
-    // have wired the revenue tile to a permanent zero.
-    paymentEvent: { kind: "event", ref: "conversion_recorded" },
+    // subscriptionEvent and paymentEvent are deliberately UNBOUND.
+    //
+    // A slot bound to an event with no data renders an authoritative `0` where
+    // PostHog would otherwise say "not configured" — trading an obviously broken
+    // tile for an invisibly wrong one. Measured 2026-08-05 over 30 days:
+    //   subscription_started  — 0 events, absent from the project taxonomy
+    //   conversion_recorded   — 0 events; still suppressed on some paths after
+    //                           the #1465 fix deployed (see #1495, #1496)
+    // `projectConfigToPayload` omits unset slots rather than nulling them, so
+    // leaving these out is explicitly supported. Re-add each one only once its
+    // event is observed flowing in production.
   },
 };
 

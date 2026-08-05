@@ -207,3 +207,47 @@ describe("PH-3.3 — alerts", () => {
     }
   });
 });
+
+describe("PH-6 — engagement measurement guards", () => {
+  // Measured 2026-08-05 over 30 days: `Application Became Active` (2,626) and
+  // `Application Opened` (734) carry NO `env` property at all — they come from
+  // the posthog-react-native SDK's own lifecycle capture on builds 4.55-4.60,
+  // which bypasses the bus in apps/app/src/analytics/bus.ts that merges `env`
+  // into every payload. Filtering Reach on env=production therefore drops 3,360
+  // events and collapses the tier to the ~9 people on 4.61+ — the exact failure
+  // `app_reach` exists to prevent.
+  it("Reach insights do not filter on env, because legacy lifecycle events never carry it", () => {
+    const reachKeys = ["dau_reach", "wau_reach", "mau_reach"];
+    for (const key of reachKeys) {
+      const insight = MANIFEST.insights.find((i) => i.key === key);
+      expect(insight, `${key} should exist`).toBeDefined();
+      const envFilters = (insight!.properties ?? []).filter((p) => p.key === "env");
+      expect(envFilters, `${key} must not filter on env`).toEqual([]);
+    }
+  });
+
+  it("every non-Reach insight still filters to env=production", () => {
+    const reachKeys = new Set(["dau_reach", "wau_reach", "mau_reach"]);
+    for (const insight of MANIFEST.insights) {
+      if (reachKeys.has(insight.key)) continue;
+      const envFilters = (insight.properties ?? []).filter((p) => p.key === "env");
+      expect(envFilters.length, `${insight.key} lost its env filter`).toBe(1);
+    }
+  });
+
+  // A Customer Analytics slot bound to an event with no producer renders an
+  // authoritative `0` instead of PostHog's honest "not configured" state.
+  // Re-add each of these only once the underlying event is observed in production.
+  it("does not bind Customer Analytics slots to events with no production data", () => {
+    const slots = MANIFEST.projectConfig?.customerAnalytics ?? {};
+    expect(slots.paymentEvent, "paymentEvent: conversion_recorded is still suppressed (#1465)").toBeUndefined();
+    expect(slots.subscriptionEvent, "subscriptionEvent: subscription_started has never fired").toBeUndefined();
+  });
+
+  it("still binds the slots that do have production data", () => {
+    const slots = MANIFEST.projectConfig?.customerAnalytics ?? {};
+    expect(slots.activityEvent).toMatchObject({ kind: "action", ref: "engaged_user" });
+    expect(slots.signupEvent).toMatchObject({ kind: "event", ref: "complete_registration" });
+    expect(slots.signupPageviewEvent).toMatchObject({ kind: "event", ref: "signup_started" });
+  });
+});
