@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { seedOnlyPartnerTrackingLink } from 'src/affiliate/affiliate-commercial-sync';
 import {
   AffiliateNetworkProvider,
   NetworkSource,
@@ -76,12 +77,12 @@ export class OptimiseAffiliateProvider implements AffiliateNetworkProvider {
     if (Array.isArray(refreshed.commissions)) {
       patch.commissions = refreshed.commissions;
     }
-    if (
-      typeof refreshed.tracking_link === 'string' &&
-      refreshed.tracking_link
-    ) {
-      patch.tracking_link = refreshed.tracking_link;
-    }
+    // #1331 — seed-once: admin-authored tracking_link is not overwritten on a
+    // refresh; the partner value only fills an offer that has none.
+    Object.assign(
+      patch,
+      seedOnlyPartnerTrackingLink(offer, refreshed.tracking_link),
+    );
     if (typeof refreshed.commission_tracking === 'string') {
       patch.commission_tracking = refreshed.commission_tracking;
     }

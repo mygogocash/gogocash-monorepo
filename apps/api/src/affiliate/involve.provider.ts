@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InvolveService } from 'src/involve/involve.service';
+import { seedOnlyPartnerTrackingLink } from './affiliate-commercial-sync';
 import {
   AffiliateNetworkProvider,
   NetworkSource,
@@ -84,12 +85,12 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
     if (Array.isArray(refreshed.commissions)) {
       patch.commissions = refreshed.commissions;
     }
-    if (
-      typeof refreshed.tracking_link === 'string' &&
-      refreshed.tracking_link
-    ) {
-      patch.tracking_link = refreshed.tracking_link;
-    }
+    // #1331 — seed-once: only fill tracking_link when the stored offer has none.
+    // An operator's manual affiliate URL must survive a commission "fetch best".
+    Object.assign(
+      patch,
+      seedOnlyPartnerTrackingLink(offer, refreshed.tracking_link),
+    );
     if (typeof refreshed.commission_tracking === 'string') {
       patch.commission_tracking = refreshed.commission_tracking;
     }

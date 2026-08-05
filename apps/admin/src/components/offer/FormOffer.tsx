@@ -1226,10 +1226,21 @@ const FormOffer = ({
           deeplink_store_id: form.deeplink_store_id,
         },
       }));
-      // Clear the local raw-URL override so the field re-reads from the
-      // now-refreshed offer.tracking_link after fetchOffers.
-      setAffiliateUrlOverride(null);
-      setMerchantDomainsOverride(null);
+      // #1331 — `fetchOffers` only invalidates the offers LIST query; it never
+      // writes the refreshed row back into the parent's `openModal`/`form`
+      // snapshot this field reads from. Clearing the override therefore snapped
+      // the input back to the pre-edit `offer.tracking_link` the instant Save
+      // returned, so a correctly-persisted edit looked like it reverted. Retain
+      // the just-saved values instead. A blank tracking URL legitimately keeps
+      // the server-side value, so fall back to the snapshot only then.
+      setAffiliateUrlOverride(
+        raw && offer ? { offerId: offer._id, value: raw } : null,
+      );
+      setMerchantDomainsOverride(
+        merchantDomainsOverride !== null && offer
+          ? { offerId: offer._id, value: merchantDomainsDraft }
+          : null,
+      );
       setDeeplinkOverride(null);
       setEditingTracking(false);
       fetchOffers();
