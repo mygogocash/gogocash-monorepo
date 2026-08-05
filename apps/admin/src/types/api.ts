@@ -658,10 +658,32 @@ export interface CreateBrandFromAffiliatePayload {
   default_country?: string;
 }
 
+/** Why an offer cannot mint a cashback link, or `"ok"`. Mirrors the API union. */
+export type MintabilityReason =
+  | "ok"
+  | "no_provider_for_source"
+  | "disabled"
+  | "pending_review"
+  | "rejected"
+  | "partner_unavailable";
+
+/**
+ * `can_mint` is authoritative — the API derives it from MongoDB evaluating the
+ * same liveness rule the affiliate mint's own query uses, ANDed with a
+ * registered provider for the row's source. `reason` is advisory, for display.
+ */
+export type Mintability = { can_mint: boolean; reason: MintabilityReason };
+
 // Offer Types (from /offer endpoint)
 export interface Offer {
   _id: string;
   offer_id: number;
+  /**
+   * Admin-only, and optional: the API drops the field when its supplementary
+   * liveness query fails, rather than failing the whole list. Absent means
+   * "unknown", which renders no badge.
+   */
+  mintability?: Mintability;
   __v: number;
   categories: string;
   commission_tracking: string;
