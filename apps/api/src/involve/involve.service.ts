@@ -6,9 +6,11 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  type OnModuleInit,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { Interval } from '@nestjs/schedule';
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
@@ -26,6 +28,7 @@ import { isValidObjectId, Model, Types } from 'mongoose';
 import type { Collection } from 'mongoose';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import { requireObjectId } from 'src/common/mongo-query';
+import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { User } from 'src/user/schemas/user.schema';
 import { ResponseGenerateDeeplink } from './dto/deeplink.dto';
 import { convertToTHB, convertToUSD } from 'src/utils/helper';
@@ -107,6 +110,20 @@ const GENERAL_DESTINATION_SENTINEL =
 // owner still has time to durably fence the provider result.
 const MINT_LEASE_MS = 60_000;
 const PROVIDER_TIMEOUT_MS = 10_000;
+
+// #1331 — the Involve Bearer token was cached with NO ttl and no out-of-band
+// refresh under a per-instance in-memory store, so on a cold or evicted cache
+// (deploy, scale-out, restart) the full PROVIDER_TIMEOUT_MS /authenticate ran
+// on a member's click, ahead of /deeplink/generate — a ~10s tax on the mint
+// that the 2.5s client cap turns into the "did not activate in time" wall.
+//
+// Bound the cache retention and pre-warm the token out-of-band so a click reads
+// a warm token instead of paying for /authenticate. The pre-warm interval sits
+// below the retention ttl so the token is refreshed before it lapses; the
+// existing 401-refresh in the mint path stays as the correctness backstop if a
+// token is rejected early. ttl is milliseconds (cache-manager v7).
+const INVOLVE_TOKEN_CACHE_TTL_MS = 30 * 60 * 1000;
+const INVOLVE_TOKEN_PREWARM_INTERVAL_MS = 25 * 60 * 1000;
 const RESERVATION_POLL_MS = 25;
 const RESERVATION_WAIT_MS = PROVIDER_TIMEOUT_MS + 5_000;
 const PROVIDER_RESULT_PERSIST_ATTEMPTS = 3;
@@ -325,7 +342,7 @@ function providerRejectionException(
 }
 
 @Injectable()
-export class InvolveService {
+export class InvolveService implements OnModuleInit {
   private readonly logger = new Logger(InvolveService.name);
   private endpoint: string;
   private destinationIdentityIndexReady = false;
@@ -656,9 +673,61 @@ export class InvolveService {
       );
     }
 
-    await this.cacheManager.set('access_token_involve', token);
+    await this.cacheManager.set(
+      'access_token_involve',
+      token,
+      INVOLVE_TOKEN_CACHE_TTL_MS,
+    );
 
     return res.data;
+  }
+
+  /**
+   * #1331 — pre-warm the Involve token on boot so the first click after a
+   * deploy/scale-out/restart reads a warm cache instead of paying the ~10s
+   * /authenticate. Fire-and-forget and never throws: warming must not block or
+   * fail app boot (cf. the #1491/#1492 boot-race fixes), and a failure simply
+   * leaves the lazy `prepareInvolveAccessToken` path and the 401-refresh intact.
+   *
+   * Deliberately NOT behind the legacy-cron gate: the token cache is per-replica
+   * in-memory, so EVERY stack must warm its own on boot (unlike the scheduled
+   * refresh below, which only needs the CRON-owning stack).
+   */
+  onModuleInit(): void {
+    void this.warmInvolveAccessToken();
+  }
+
+  /**
+   * #1331 — refresh the cached token out-of-band on an interval below its cache
+   * ttl, so a member's click never triggers /authenticate on a warm instance.
+   */
+  @Interval('involve-token-prewarm', INVOLVE_TOKEN_PREWARM_INTERVAL_MS)
+  async prewarmInvolveAccessToken(): Promise<void> {
+    // Legacy-cron single-owner gate (legacy-cron-gate.sweep). A per-replica
+    // cache would tolerate running everywhere, but the sweep requires every
+    // scheduled handler to name an owner; the CRON stack owns the recurring
+    // refresh, and every stack still boot-warms in onModuleInit and re-auths
+    // lazily on a 401, so no click is left cold by gating here.
+    if (!isLegacyCronEnabled()) return;
+    await this.warmInvolveAccessToken();
+  }
+
+  /**
+   * Authenticate to refresh the cached token, guarded on configuration and
+   * swallowing failures — shared by the boot warm and the scheduled refresh so
+   * neither can surface an unhandled rejection or block app boot.
+   */
+  private async warmInvolveAccessToken(): Promise<void> {
+    if (!process.env.INVOLVE_SECRET?.trim()) return;
+    try {
+      await this.signIn();
+    } catch (error) {
+      new Logger(InvolveService.name).warn(
+        `Involve token pre-warm failed (non-fatal): ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
   }
 
   /**

@@ -286,7 +286,13 @@ describe('InvolveService', () => {
         { secret: 'secret-new', key: 'general' },
         { timeout: 10_000 },
       );
-      expect(cache.set).toHaveBeenCalledWith('access_token_involve', 'tok-new');
+      // #1331 — cached with a bounded ttl (ms) so a stale token cannot linger
+      // in the per-instance cache indefinitely; pre-warm keeps it fresh.
+      expect(cache.set).toHaveBeenCalledWith(
+        'access_token_involve',
+        'tok-new',
+        30 * 60 * 1000,
+      );
       expect(result).toEqual({ data: { token: 'tok-new' } });
     });
 
@@ -340,6 +346,69 @@ describe('InvolveService', () => {
         'access_token_involve_old',
         'tok-old',
       );
+    });
+  });
+
+  describe('prewarmInvolveAccessToken (#1331)', () => {
+    it('given Involve is configured > then it authenticates and caches a fresh token out-of-band', async () => {
+      mockedAxios.post.mockResolvedValue({ data: { data: { token: 'warm' } } });
+
+      await service.prewarmInvolveAccessToken();
+
+      expect(mockedAxios.post).toHaveBeenCalledWith(
+        'https://api.involve.asia/api/authenticate',
+        { secret: 'secret-new', key: 'general' },
+        { timeout: 10_000 },
+      );
+      expect(cache.set).toHaveBeenCalledWith(
+        'access_token_involve',
+        'warm',
+        30 * 60 * 1000,
+      );
+    });
+
+    it('given Involve is not configured > then it skips /authenticate entirely', async () => {
+      const secret = process.env.INVOLVE_SECRET;
+      delete process.env.INVOLVE_SECRET;
+      try {
+        await service.prewarmInvolveAccessToken();
+      } finally {
+        process.env.INVOLVE_SECRET = secret;
+      }
+
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('given /authenticate fails > then it swallows the error (a scheduled warm must never reject)', async () => {
+      mockedAxios.post.mockRejectedValue(new Error('involve down'));
+
+      await expect(
+        service.prewarmInvolveAccessToken(),
+      ).resolves.toBeUndefined();
+    });
+
+    it('given the CRON stack is disabled > then the scheduled refresh does not authenticate', async () => {
+      const prev = process.env.CRON_ENABLED;
+      process.env.CRON_ENABLED = 'false';
+      try {
+        await service.prewarmInvolveAccessToken();
+      } finally {
+        if (prev === undefined) delete process.env.CRON_ENABLED;
+        else process.env.CRON_ENABLED = prev;
+      }
+
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
+
+    it('onModuleInit > when configured > then it boot-warms the token (ungated) without blocking boot', () => {
+      // Boot warm is per-replica and NOT behind the CRON gate, so it authenticates
+      // even on a stack the scheduled refresh would skip.
+      const signIn = jest
+        .spyOn(service, 'signIn')
+        .mockResolvedValue({ data: { token: 'warm' } } as never);
+
+      expect(() => service.onModuleInit()).not.toThrow();
+      expect(signIn).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -3060,7 +3129,6 @@ describe('InvolveService', () => {
         expect.objectContaining({
           source: 'involve',
           sync_mode: 'managed',
-          tracking_link: 'https://partner.example/track',
           preview_url: 'https://partner.example/store',
           currency: 'THB',
           commissions: [{ Commission: '5%' }],
@@ -3068,11 +3136,15 @@ describe('InvolveService', () => {
           partner_last_sync_state: 'succeeded',
         }),
       );
+      // #1331 — tracking_link is admin-owned: seeded on insert, never $set over
+      // an existing offer, so a resync cannot revert an operator's manual URL.
+      expect(update.$set).not.toHaveProperty('tracking_link');
       expect(update.$setOnInsert).toEqual(
         expect.objectContaining({
           offer_id: 1,
           merchant_id: 77,
           provider_external_id: '1',
+          tracking_link: 'https://partner.example/track',
           partner_display_name: 'Partner campaign name',
           partner_description: 'Partner campaign copy',
           status: 'pending_review',
