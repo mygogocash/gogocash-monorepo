@@ -100,6 +100,7 @@ import { multipartPostConfig } from "@/lib/multipartFormHeaders";
 import { COMMISSION_MANAGEMENT_BRANDS_ROOT_QUERY_KEY } from "@/lib/query/offersQueries";
 import { OfferFullscreenCardShell } from "./OfferFullscreenCardShell";
 import { TrackingPeriodManualEditor } from "./TrackingPeriodManualEditor";
+import MintabilityBadge from "./MintabilityBadge";
 import { FormSectionJumpNav } from "@/components/form/FormSectionJumpNav";
 
 function formatPartnerMaxCap(offer: Offer | null): string {
@@ -4339,6 +4340,15 @@ const FormOffer = ({
               on save. Product types only change cashback rates — not tracking
               URLs.
             </p>
+          </div>
+          {/*
+            Sits directly under this card's heading, above the partner fields,
+            because this card is exactly what makes an unmintable brand look
+            correctly configured: the partner display fields are populated even
+            when the row belongs to no partner network at all.
+          */}
+          <div className="mt-3">
+            <MintabilityBadge mintability={offer?.mintability} />
           </div>
           {trackingSaveError && (
             <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800 dark:border-red-800 dark:bg-red-900/20 dark:text-red-300">
