@@ -59,6 +59,16 @@ export function validateManifest(manifest: PosthogManifest): string[] {
     }
   }
 
+  // Project config binds real, global project settings — a dangling action ref
+  // here would throw mid-apply, after entities were already written.
+  for (const [slot, entity] of Object.entries(
+    manifest.projectConfig?.customerAnalytics ?? {},
+  )) {
+    if (entity && entity.kind === "action" && !actionKeys.has(entity.ref)) {
+      errors.push(`project config "${slot}" references unknown action "${entity.ref}"`);
+    }
+  }
+
   for (const alert of manifest.alerts) {
     if (alert.syncTarget !== "posthog") continue;
     if (!alert.insightKey) {

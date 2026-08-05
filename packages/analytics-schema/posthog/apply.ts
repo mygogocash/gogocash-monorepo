@@ -29,6 +29,7 @@ import {
   cohortToPayload,
   dashboardToPayload,
   insightToPayload,
+  projectConfigToPayload,
 } from "./translate.ts";
 import type { ActionDef, ManagedKind, PosthogManifest } from "./types.ts";
 import { validateManifest } from "./validate.ts";
@@ -45,6 +46,8 @@ export interface ApplyResult {
   insights: EntityApplyResult[];
   dashboards: EntityApplyResult[];
   alerts: EntityApplyResult[];
+  /** True when the manifest declared project config and it was patched. */
+  projectConfigApplied: boolean;
 }
 
 interface KeyedDef {
@@ -183,11 +186,23 @@ export async function applyManifest(manifest: PosthogManifest, client: PostHogCl
     (id, payload) => client.updateAlert(id, payload),
   );
 
+  // Last, and only if the manifest declares it: project settings bind to the
+  // action ids created above, so this cannot run before actions exist.
+  let projectConfigApplied = false;
+  if (manifest.projectConfig) {
+    const payload = projectConfigToPayload(manifest.projectConfig, actionIdsByKey);
+    if (Object.keys(payload).length > 0) {
+      await client.updateProject(payload);
+      projectConfigApplied = true;
+    }
+  }
+
   return {
     actions: actionsApply.results,
     cohorts: cohortsApply.results,
     insights: insightsApply.results,
     dashboards: dashboardsApply.results,
     alerts: alertsApply.results,
+    projectConfigApplied,
   };
 }

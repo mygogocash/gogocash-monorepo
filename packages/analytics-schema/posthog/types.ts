@@ -273,6 +273,48 @@ export interface AlertDef {
 // Manifest
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Project config
+// ---------------------------------------------------------------------------
+
+/**
+ * One Customer Analytics slot. `action` references an `ActionDef.key` and is
+ * resolved to a live action id at translate time; `event` is a raw `EventName`.
+ *
+ * PostHog's own guidance is to bind the activity slot to an *action* that ORs
+ * the events which mean "this person did something real", rather than to a
+ * single event — see docs/customer-analytics/configure-your-dashboard.
+ */
+export interface ProjectConfigEntityDef {
+  kind: "event" | "action";
+  ref: EventName | string;
+  /** Display label in the Customer Analytics UI. Defaults to the action/event name. */
+  customName?: string;
+}
+
+/**
+ * Project-level settings PostHog exposes on `PATCH /api/projects/:id`.
+ *
+ * Kept deliberately narrow. This endpoint patches whole nested config objects,
+ * so anything added here overwrites that object wholesale — only model settings
+ * we are willing to own end to end. `revenue_analytics_config` is intentionally
+ * NOT modelled for that reason: it carries `events` and `filter_test_accounts`
+ * that this manifest does not track, and patching it would silently drop them.
+ */
+export interface ProjectConfigDef {
+  customerAnalytics?: {
+    activityEvent?: ProjectConfigEntityDef;
+    signupEvent?: ProjectConfigEntityDef;
+    signupPageviewEvent?: ProjectConfigEntityDef;
+    subscriptionEvent?: ProjectConfigEntityDef;
+    paymentEvent?: ProjectConfigEntityDef;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Manifest
+// ---------------------------------------------------------------------------
+
 export interface PosthogManifest {
   version: number;
   actions: ActionDef[];
@@ -280,4 +322,6 @@ export interface PosthogManifest {
   insights: InsightDef[];
   dashboards: DashboardDef[];
   alerts: AlertDef[];
+  /** Optional — omit to leave project settings untouched. */
+  projectConfig?: ProjectConfigDef;
 }

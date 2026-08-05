@@ -14,6 +14,8 @@ import type {
   DashboardDef,
   InsightDef,
   InsightSeriesDef,
+  ProjectConfigDef,
+  ProjectConfigEntityDef,
 } from "./types.ts";
 
 const MANIFEST_TAGS = ["posthog-max-value", "phase-3"] as const;
@@ -294,6 +296,71 @@ export function insightToPayload(
       source,
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Project config
+// ---------------------------------------------------------------------------
+
+const CUSTOMER_ANALYTICS_SLOTS = [
+  ["activityEvent", "activity_event"],
+  ["signupPageviewEvent", "signup_pageview_event"],
+  ["signupEvent", "signup_event"],
+  ["subscriptionEvent", "subscription_event"],
+  ["paymentEvent", "payment_event"],
+] as const;
+
+function projectConfigEntityToPayload(
+  entity: ProjectConfigEntityDef,
+  slot: string,
+  actionIdsByKey: ReadonlyMap<string, number>,
+): Record<string, unknown> {
+  if (entity.kind === "event") {
+    return {
+      kind: "EventsNode",
+      event: entity.ref,
+      name: entity.customName ?? entity.ref,
+    };
+  }
+
+  const actionId = actionIdsByKey.get(entity.ref);
+  if (actionId === undefined) {
+    throw new Error(
+      `[posthog-manifest] project config slot "${slot}" references action "${entity.ref}", but no id was resolved for it — apply actions before project config`,
+    );
+  }
+  return {
+    kind: "ActionsNode",
+    id: actionId,
+    name: entity.customName ?? entity.ref,
+    custom_name: entity.customName ?? entity.ref,
+  };
+}
+
+/**
+ * Maps the manifest's project config onto a `PATCH /api/projects/:id` body.
+ *
+ * Unset slots are OMITTED rather than sent as null. PostHog renders a slot with
+ * `event: null` as "All events", so writing an unset slot explicitly would bind
+ * it to everything — the opposite of leaving it alone, and exactly the state
+ * that made the Customer Analytics dashboard report a nonsense WAU.
+ */
+export function projectConfigToPayload(
+  config: ProjectConfigDef,
+  actionIdsByKey: ReadonlyMap<string, number>,
+): Record<string, unknown> {
+  const customerAnalytics = config.customerAnalytics;
+  if (!customerAnalytics) return {};
+
+  const slots: Record<string, unknown> = {};
+  for (const [manifestKey, apiKey] of CUSTOMER_ANALYTICS_SLOTS) {
+    const entity = customerAnalytics[manifestKey];
+    if (!entity) continue;
+    slots[apiKey] = projectConfigEntityToPayload(entity, apiKey, actionIdsByKey);
+  }
+
+  if (Object.keys(slots).length === 0) return {};
+  return { customer_analytics_config: slots };
 }
 
 // ---------------------------------------------------------------------------

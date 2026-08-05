@@ -38,7 +38,14 @@ describe("buildPlan", () => {
 
     const plan = await buildPlan(emptyManifest(), client);
 
-    expect(plan).toEqual({ actions: [], cohorts: [], insights: [], dashboards: [], alerts: [] });
+    expect(plan).toEqual({
+      actions: [],
+      cohorts: [],
+      insights: [],
+      dashboards: [],
+      alerts: [],
+      projectConfig: [],
+    });
   });
 
   it("given a manifest action with no remote match > then plans a create", async () => {
@@ -237,6 +244,7 @@ describe("formatPlanReport", () => {
       ],
       dashboards: [],
       alerts: [],
+      projectConfig: [],
     });
 
     expect(report).toContain("Actions");
@@ -262,6 +270,7 @@ describe("formatPlanReport", () => {
       ],
       dashboards: [],
       alerts: [],
+      projectConfig: [],
     });
 
     expect(report).toContain("some_secret_looking_field");

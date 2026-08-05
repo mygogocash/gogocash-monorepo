@@ -160,3 +160,27 @@ describe("validateManifest", () => {
     expect(validateManifest(manifest)).toHaveLength(2);
   });
 });
+
+describe("validateManifest > project config", () => {
+  function emptyManifest2() {
+    return { version: 1, actions: [], cohorts: [], insights: [], dashboards: [], alerts: [] } as const;
+  }
+
+  it("given a project config action ref with no matching action > then reports it", () => {
+    const manifest = { ...emptyManifest2(), actions: [], projectConfig: {
+      customerAnalytics: { activityEvent: { kind: "action" as const, ref: "missing_action" } },
+    } };
+
+    expect(validateManifest(manifest as never)).toEqual([
+      'project config "activityEvent" references unknown action "missing_action"',
+    ]);
+  });
+
+  it("given an event-backed slot > then the action check does not fire", () => {
+    const manifest = { ...emptyManifest2(), projectConfig: {
+      customerAnalytics: { signupEvent: { kind: "event" as const, ref: "signup_started" } },
+    } };
+
+    expect(validateManifest(manifest as never)).toEqual([]);
+  });
+});

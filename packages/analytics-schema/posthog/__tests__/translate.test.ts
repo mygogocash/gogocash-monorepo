@@ -5,6 +5,7 @@ import {
   cohortToPayload,
   dashboardToPayload,
   insightToPayload,
+  projectConfigToPayload,
   resolveInsightSeries,
 } from "../translate.ts";
 import type {
@@ -542,5 +543,82 @@ describe("cohortToPayload > performed_event_regularly", () => {
       min_periods: 3,
       total_periods: 7,
     });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// PH-6.1 — declarative project config (Customer Analytics slots)
+// ---------------------------------------------------------------------------
+
+describe("projectConfigToPayload", () => {
+  const actionIds = new Map([["engaged_user", 42]]);
+
+  it("given an action-backed activity event > then emits an ActionsNode with the resolved id", () => {
+    const payload = projectConfigToPayload(
+      {
+        customerAnalytics: {
+          activityEvent: { kind: "action", ref: "engaged_user", customName: "Engaged" },
+        },
+      },
+      actionIds,
+    );
+
+    expect(payload.customer_analytics_config).toEqual({
+      activity_event: {
+        kind: "ActionsNode",
+        id: 42,
+        name: "Engaged",
+        custom_name: "Engaged",
+      },
+    });
+  });
+
+  it("given event-backed slots > then emits EventsNodes carrying the event name", () => {
+    const payload = projectConfigToPayload(
+      {
+        customerAnalytics: {
+          signupEvent: { kind: "event", ref: "complete_registration" },
+          paymentEvent: { kind: "event", ref: "conversion_recorded" },
+        },
+      },
+      new Map(),
+    );
+
+    expect(payload.customer_analytics_config).toEqual({
+      signup_event: {
+        kind: "EventsNode",
+        event: "complete_registration",
+        name: "complete_registration",
+      },
+      payment_event: {
+        kind: "EventsNode",
+        event: "conversion_recorded",
+        name: "conversion_recorded",
+      },
+    });
+  });
+
+  it("given an unset slot > then it is omitted rather than sent as null", () => {
+    // PostHog treats `event: null` as "All events", so writing an unset slot
+    // explicitly would bind it to everything instead of leaving it alone.
+    const payload = projectConfigToPayload(
+      { customerAnalytics: { signupEvent: { kind: "event", ref: "signup_started" } } },
+      new Map(),
+    );
+
+    expect(Object.keys(payload.customer_analytics_config as object)).toEqual(["signup_event"]);
+  });
+
+  it("given an action ref with no resolved id > then throws rather than binding the wrong slot", () => {
+    expect(() =>
+      projectConfigToPayload(
+        { customerAnalytics: { activityEvent: { kind: "action", ref: "missing_action" } } },
+        new Map(),
+      ),
+    ).toThrow(/missing_action/);
+  });
+
+  it("given no customerAnalytics block > then produces no payload keys", () => {
+    expect(projectConfigToPayload({}, new Map())).toEqual({});
   });
 });

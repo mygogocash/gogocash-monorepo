@@ -876,6 +876,36 @@ const alerts: PosthogManifest["alerts"] = [
   },
 ];
 
+// -----------------------------------------------------------------------------
+// PH-6.1 — Project config (Customer Analytics)
+//
+// All five slots shipped as `{ kind: "EventsNode", event: null }`, which PostHog
+// renders as "All events". That is why the Customer Analytics dashboard showed
+// "Configure activity event" and a WAU of 6 against a project ingesting ~42k
+// events from 283 people: with no activity event bound it falls back to
+// `$pageview`, and this project deliberately emits a typed `page_view` instead
+// (see docs/posthog-held-surfaces.md), so it was counting almost nothing.
+//
+// Binding `activity_event` to an ACTION rather than a single event is PostHog's
+// own recommendation — their docs describe tracking activity with "an action
+// that encompasses events from each of our products".
+// -----------------------------------------------------------------------------
+
+const projectConfig: PosthogManifest["projectConfig"] = {
+  customerAnalytics: {
+    // The project's definition of "active". Deliberately the engaged tier, not
+    // app_reach: a launch-and-bounce is reach, not engagement.
+    activityEvent: { kind: "action", ref: "engaged_user", customName: "Engaged User" },
+    signupPageviewEvent: { kind: "event", ref: "signup_started" },
+    signupEvent: { kind: "event", ref: "complete_registration" },
+    subscriptionEvent: { kind: "event", ref: "subscription_started" },
+    // Depends on the #1465 consent-gate fix having shipped. Before that landed,
+    // conversion_recorded was suppressed 100% of the time and this slot would
+    // have wired the revenue tile to a permanent zero.
+    paymentEvent: { kind: "event", ref: "conversion_recorded" },
+  },
+};
+
 export const MANIFEST: PosthogManifest = {
   version: 1,
   actions,
@@ -883,4 +913,5 @@ export const MANIFEST: PosthogManifest = {
   insights,
   dashboards,
   alerts,
+  projectConfig,
 };

@@ -174,6 +174,30 @@ export class PostHogClient {
     return (await response.json()) as RemoteEntity;
   }
 
+  /** Current project settings — lets `plan` diff project config without mutating. */
+  async getProject(): Promise<Record<string, unknown>> {
+    const response = await this.request(this.projectUrl(), { method: "GET" });
+    return (await response.json()) as Record<string, unknown>;
+  }
+
+  /**
+   * Patches project settings. PostHog replaces nested config objects wholesale,
+   * so only ever send keys the manifest fully owns — see `ProjectConfigDef`.
+   */
+  async updateProject(
+    payload: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const response = await this.request(this.projectUrl(), {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    });
+    return (await response.json()) as Record<string, unknown>;
+  }
+
+  private projectUrl(): string {
+    return `${this.apiBase}/api/projects/${encodeURIComponent(this.projectId)}/`;
+  }
+
   private collectionUrl(resource: ResourcePath): string {
     return `${this.apiBase}/api/projects/${encodeURIComponent(this.projectId)}/${resource}/`;
   }
