@@ -66,24 +66,38 @@ export async function buildPlan(manifest: PosthogManifest, client: PostHogClient
   }));
   const actionPlan = diffEntities("action", desiredActions, remoteActions);
 
-  const desiredCohorts: DesiredEntity[] = manifest.cohorts.map((cohort) => ({
-    key: cohort.key,
-    name: cohort.name,
-    payload: cohortToPayload(cohort) as unknown as Record<string, unknown>,
-  }));
-  const cohortPlan = diffEntities("cohort", desiredCohorts, remoteCohorts);
-
   const actionIdsByKey = buildIdMapByName(manifest.actions, remoteActions);
   // Every manifest action key gets an entry — real id if it exists remotely,
   // sentinel otherwise — so a not-yet-created dependency never throws during
   // a read-only plan (see UNRESOLVED_DEPENDENCY_ID doc comment above).
+  //
+  // Must be built before cohorts, not just before insights: a cohort can filter
+  // on an action too, and on a first apply no manifest action exists remotely —
+  // precisely the run a drift report is most needed for.
   for (const action of manifest.actions) {
     if (!actionIdsByKey.has(action.key)) actionIdsByKey.set(action.key, UNRESOLVED_DEPENDENCY_ID);
   }
+
+  const desiredCohorts: DesiredEntity[] = manifest.cohorts.map((cohort) => ({
+    key: cohort.key,
+    name: cohort.name,
+    payload: cohortToPayload(cohort, actionIdsByKey) as unknown as Record<string, unknown>,
+  }));
+  const cohortPlan = diffEntities("cohort", desiredCohorts, remoteCohorts);
+
+  // Same sentinel treatment as actions — an insight may filter on a cohort.
+  const cohortIdsByKey = buildIdMapByName(manifest.cohorts, remoteCohorts);
+  for (const cohort of manifest.cohorts) {
+    if (!cohortIdsByKey.has(cohort.key)) cohortIdsByKey.set(cohort.key, UNRESOLVED_DEPENDENCY_ID);
+  }
+
   const desiredInsights: DesiredEntity[] = manifest.insights.map((insight) => ({
     key: insight.key,
     name: insight.name,
-    payload: insightToPayload(insight, actionIdsByKey) as unknown as Record<string, unknown>,
+    payload: insightToPayload(insight, actionIdsByKey, cohortIdsByKey) as unknown as Record<
+      string,
+      unknown
+    >,
   }));
   const insightPlan = diffEntities("insight", desiredInsights, remoteInsights);
 

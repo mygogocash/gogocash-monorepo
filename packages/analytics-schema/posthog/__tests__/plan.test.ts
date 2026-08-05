@@ -268,3 +268,166 @@ describe("formatPlanReport", () => {
     expect(report).not.toMatch(/value|payload/i);
   });
 });
+
+describe("buildPlan > cohorts that reference actions", () => {
+  // Regression: `plan` is read-only, so a manifest action that does not exist
+  // remotely yet has no live id. Cohorts are translated before the action id
+  // map was built, so an action-typed cohort filter threw and aborted the whole
+  // drift report — on a first apply, the exact case plan exists to describe.
+  it("given an action-typed cohort filter with no remote action > then plans a create instead of throwing", async () => {
+    const manifest = emptyManifest();
+    manifest.actions.push({
+      key: "engaged_user",
+      name: "Engaged User",
+      owner: "founder",
+      description: "d",
+      steps: [{ event: "shop_click" }],
+    });
+    manifest.cohorts.push({
+      key: "power_user",
+      name: "Power User (3+ active days / 7)",
+      owner: "founder",
+      description: "d",
+      groupLogic: "AND",
+      groups: [
+        {
+          logic: "AND",
+          filters: [
+            {
+              type: "behavioral",
+              eventType: "actions",
+              event: "engaged_user",
+              value: "performed_event_regularly",
+              operator: "gte",
+              operatorValue: 1,
+              timeValue: 1,
+              timeInterval: "day",
+              minPeriods: 3,
+              totalPeriods: 7,
+            },
+          ],
+        },
+      ],
+    });
+
+    const client = new PostHogClient({
+      apiKey: "k",
+      projectId: "1",
+      fetchImpl: fetchFixture({
+        "/actions/": { results: [] },
+        "/cohorts/": { results: [] },
+        "/insights/": { results: [] },
+        "/dashboards/": { results: [] },
+        "/alerts/": { results: [] },
+      }),
+    });
+
+    const plan = await buildPlan(manifest, client);
+
+    expect(plan.actions[0]).toMatchObject({ key: "engaged_user", action: "create" });
+    expect(plan.cohorts[0]).toMatchObject({ key: "power_user", action: "create" });
+  });
+
+  it("given a live remote action > then the cohort payload carries the real action id", async () => {
+    const manifest = emptyManifest();
+    manifest.actions.push({
+      key: "engaged_user",
+      name: "Engaged User",
+      owner: "founder",
+      description: "d",
+      steps: [{ event: "shop_click" }],
+    });
+    manifest.cohorts.push({
+      key: "power_user",
+      name: "Power User (3+ active days / 7)",
+      owner: "founder",
+      description: "d",
+      groupLogic: "AND",
+      groups: [
+        {
+          logic: "AND",
+          filters: [
+            {
+              type: "behavioral",
+              eventType: "actions",
+              event: "engaged_user",
+              value: "performed_event",
+              timeValue: 7,
+              timeInterval: "day",
+            },
+          ],
+        },
+      ],
+    });
+
+    const client = new PostHogClient({
+      apiKey: "k",
+      projectId: "1",
+      fetchImpl: fetchFixture({
+        "/actions/": { results: [{ id: 4242, name: "Engaged User" }] },
+        "/cohorts/": { results: [] },
+        "/insights/": { results: [] },
+        "/dashboards/": { results: [] },
+        "/alerts/": { results: [] },
+      }),
+    });
+
+    const plan = await buildPlan(manifest, client);
+    expect(plan.cohorts[0]).toMatchObject({ key: "power_user", action: "create" });
+  });
+});
+
+describe("buildPlan > insights that filter on cohorts", () => {
+  // Same regression class as the action-typed cohort filter above, one layer
+  // down: insights can filter on a cohort, and no cohort id map existed at all.
+  it("given a cohort-filtered insight with no remote cohort > then plans a create instead of throwing", async () => {
+    const manifest = emptyManifest();
+    manifest.cohorts.push({
+      key: "power_user",
+      name: "Power User (3+ active days / 7)",
+      owner: "founder",
+      description: "d",
+      groupLogic: "AND",
+      groups: [
+        {
+          logic: "AND",
+          filters: [
+            {
+              type: "behavioral",
+              event: "shop_click",
+              value: "performed_event",
+              timeValue: 7,
+              timeInterval: "day",
+            },
+          ],
+        },
+      ],
+    });
+    manifest.insights.push({
+      key: "power_users_weekly",
+      name: "Power Users (Weekly)",
+      description: "d",
+      kind: "trends",
+      series: [{ kind: "event", ref: "shop_click", math: "weekly_active" }],
+      interval: "week",
+      properties: [{ key: "id", value: "power_user", type: "cohort" }],
+    });
+
+    const client = new PostHogClient({
+      apiKey: "k",
+      projectId: "1",
+      fetchImpl: fetchFixture({
+        "/actions/": { results: [] },
+        "/cohorts/": { results: [] },
+        "/insights/": { results: [] },
+        "/dashboards/": { results: [] },
+        "/alerts/": { results: [] },
+      }),
+    });
+
+    const plan = await buildPlan(manifest, client);
+
+    expect(plan.cohorts[0]).toMatchObject({ key: "power_user", action: "create" });
+    expect(plan.insights[0]).toMatchObject({ key: "power_users_weekly", action: "create" });
+  });
+});
