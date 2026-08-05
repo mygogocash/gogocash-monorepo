@@ -1,5 +1,6 @@
 import {
   isCheckWithdrawResponse,
+  hasNoMyCashbackLink,
   normalizeCheckMyCashbackResponse,
 } from "@mobile/api/walletTypes";
 import type { AccountDataSource } from "@mobile/auth/routeGuard";
@@ -122,7 +123,7 @@ export function resolveLinkedMyCashbackAvailableTHB(
   }
 
   const payload = normalizeCheckMyCashbackResponse(walletMyCashbackData);
-  if (!payload || payload.myCashbackAccountUnlinked) {
+  if (!payload || hasNoMyCashbackLink(payload)) {
     return null;
   }
 
@@ -140,10 +141,16 @@ export function resolveLinkedMyCashbackAvailableTHB(
  * above returns null for BOTH an unlinked account and a linked one sitting at
  * zero, and the wallet screen then drops the extra entirely — so by the time a
  * metric row exists, "not linked" and "linked, nothing in it" are the same
- * value. `myCashbackAccountUnlinked` is the real signal, and the API contract
- * states it "appears ONLY when the subject is a MyCashback account no user
- * holds — deliberately absent otherwise, so it can never be read as 'the balance
- * is zero'".
+ * value. The unlinked flags are the real signal.
+ *
+ * Both are checked, and `myCashbackUserUnlinked` is the one that actually fires
+ * here. `myCashbackAccountUnlinked` is set only when the subject is a MyCashback
+ * ACCOUNT nobody holds, which withdraw.service reaches only after the `users`
+ * lookup misses — and this endpoint authenticates with Firebase and passes
+ * `req.user.sub`, always a User `_id`, so that lookup always hits. Checking it
+ * alone meant this function returned `true` for every member on every call and
+ * #1419 never hid anything: members who never held MyCashback still saw a row
+ * reading 0.00, which is what issue #1468 reports from the app side.
  *
  * Unknown resolves to `true` (show the row): a failed or in-flight read must not
  * silently hide one of a member's balances.
@@ -161,7 +168,7 @@ export function resolveMyCashbackAccountLinked(
     return true;
   }
 
-  return payload.myCashbackAccountUnlinked !== true;
+  return !hasNoMyCashbackLink(payload);
 }
 
 /**

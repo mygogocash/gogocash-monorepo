@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   resolveLinkedMyCashbackAvailableTHB,
+  resolveMyCashbackAccountLinked,
   resolveProfileCashbackTotalTHB,
   PROFILE_WALLET_AMOUNT_PLACEHOLDER,
   formatProfileWalletAmountTHB,
@@ -261,5 +262,66 @@ describe("resolveProfileCashbackBreakdownRows (live rows)", () => {
     expect(resolveProfileCashbackBreakdownRows("fixtures", fixtureRows)).toEqual(
       fixtureRows,
     );
+  });
+});
+
+/*
+ * #1419 hides the MyCashback row for members who do not hold the product, and
+ * its own docs say `myCashbackAccountUnlinked` is "the real signal".
+ *
+ * On the customer route it is not a signal at all. `POST /withdraw/check-my-cashback`
+ * passes `req.user.sub` — always a User `_id` — and withdraw.service resolves the
+ * `users` collection FIRST, so the branch that sets `myCashbackAccountUnlinked`
+ * (reached only when no user matched the id) can never run. The flag is therefore
+ * never present on this route, this function always returned true, and #1419 never
+ * fired: every member saw a MyCashback row, including members who never had one.
+ *
+ * #1480 added `myCashbackUserUnlinked`, set precisely when a resolved user holds
+ * zero links. That is the signal #1419 wanted. It reaches the customer route, and
+ * it is what issue #1468's reporter is looking at when the app reads 0.00.
+ */
+const zeroTotals = {
+  totalMyCashbackTHB: 0,
+  totalMyCashbackUSD: 0,
+  availableUSD: 0,
+  availableTHB: 0,
+};
+
+describe("resolveMyCashbackAccountLinked", () => {
+  it("given a member holding no link > then reports not linked, so the row is hidden", () => {
+    expect(
+      resolveMyCashbackAccountLinked("backend", {
+        ...zeroTotals,
+        myCashbackUserUnlinked: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("given an unclaimed MyCashback account subject > then still reports not linked", () => {
+    expect(
+      resolveMyCashbackAccountLinked("backend", {
+        ...zeroTotals,
+        myCashbackAccountUnlinked: true,
+      }),
+    ).toBe(false);
+  });
+
+  it("given a linked member with nothing left > then reports linked, so the row stays", () => {
+    // The distinction the whole change exists to preserve: drained is not absent.
+    expect(resolveMyCashbackAccountLinked("backend", zeroTotals)).toBe(true);
+  });
+
+  it("given an unreadable payload > then reports linked rather than hiding a balance", () => {
+    expect(resolveMyCashbackAccountLinked("backend", null)).toBe(true);
+    expect(resolveMyCashbackAccountLinked("backend", { nope: 1 })).toBe(true);
+  });
+
+  it("given fixtures mode > then reports linked without consulting the payload", () => {
+    expect(
+      resolveMyCashbackAccountLinked("fixtures", {
+        ...zeroTotals,
+        myCashbackUserUnlinked: true,
+      }),
+    ).toBe(true);
   });
 });

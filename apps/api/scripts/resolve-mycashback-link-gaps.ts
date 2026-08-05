@@ -39,6 +39,7 @@ import type { LegacyMyCashbackLookup } from '../src/user/mycashback-backfill-cla
 import {
   resolveMyCashbackLinkGaps,
   sumMyCashbackThb,
+  summarizeGapFunding,
   type GapUserScan,
 } from '../src/user/mycashback-link-gaps';
 import {
@@ -135,6 +136,9 @@ async function main() {
   let duplicateKeySkipped = 0;
   let errors = 0;
   const scans: GapUserScan[] = [];
+  // Raw THB per candidate account, for the funding summary below. The scan's
+  // `balanceSummary` is display text ("100 THB"), not a number.
+  const thbByAccount = new Map<string, number>();
   const linkedAccountOwners = new Map<string, string>();
   const historyConflictReport: string[] = [];
 
@@ -165,6 +169,13 @@ async function main() {
       row,
       candidateLookup,
     );
+
+    for (const candidate of candidates) {
+      thbByAccount.set(
+        String(candidate._id),
+        sumMyCashbackThb(candidate.balance),
+      );
+    }
 
     if (candidates.length === 0) {
       zero += 1;
@@ -307,6 +318,27 @@ async function main() {
       console.log(line);
     }
   }
+
+  // #1468 — the counts above never said how much money is behind each bucket,
+  // so "N gaps need review" could be N baht or N thousand. That figure is what
+  // the decision to reopen linking actually turns on. Accounts are counted once
+  // per bucket and once overall: a contested gap is 2+ claimants on ONE account,
+  // so a naive per-claimant sum reports the same money twice.
+  const funding = summarizeGapFunding({ links, skips }, thbByAccount);
+  console.log('[resolve-mycashback-link-gaps] FUNDED RESIDUAL (THB):');
+  for (const [kind, bucket] of Object.entries(funding.links)) {
+    console.log(
+      `  auto-linkable  ${kind.padEnd(28)} users=${bucket.users} accounts=${bucket.accounts} thb=${bucket.thb.toFixed(2)}`,
+    );
+  }
+  for (const [kind, bucket] of Object.entries(funding.skips)) {
+    console.log(
+      `  operator-only  ${kind.padEnd(28)} users=${bucket.users} accounts=${bucket.accounts} thb=${bucket.thb.toFixed(2)}`,
+    );
+  }
+  console.log(
+    `  TOTAL (each account counted once) thb=${funding.totalThb.toFixed(2)}`,
+  );
 
   console.log(
     `[resolve-mycashback-link-gaps] done (${
