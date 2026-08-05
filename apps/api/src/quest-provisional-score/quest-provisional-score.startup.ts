@@ -12,6 +12,7 @@ import {
   QuestProvisionalScoreObservedIndex,
   questProvisionalScoreIndexMatches,
 } from './quest-provisional-score.indexes';
+import { awaitMongoReadiness } from './quest-provisional-score.mongo-readiness';
 import {
   provisionalScoreConsumerEnabled,
   provisionalScoreMode,
@@ -33,6 +34,12 @@ export class QuestProvisionalScoreStartupGuard implements OnModuleInit {
     );
     if (mode === 'off') return;
     this.assertRawAllowlist(ids);
+    // Nest resolves providers before Mongoose has necessarily opened. Reading
+    // `connection.db` here on a cold boot found `undefined` and threw a FATAL
+    // bootstrap error — which reads exactly like the topology check below
+    // failing, and cost this feature months switched off on a wrong diagnosis.
+    // Wait, but bounded: a connection that never opens must still fail the boot.
+    await awaitMongoReadiness(this.connection);
     await this.assertTransactionalTopology();
     await this.assertRequiredIndexes();
     if (!consumer) {
