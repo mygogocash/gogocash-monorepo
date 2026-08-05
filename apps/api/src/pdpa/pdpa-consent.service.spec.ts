@@ -283,7 +283,7 @@ describe('PdpaConsentService.getGrantedPurposes', () => {
     expect(consentModel.findOne).not.toHaveBeenCalled();
   });
 
-  it('given identifiers but no durable row > then fails closed with missing_row', async () => {
+  it('given identifiers but no durable row > then fails closed with missing_decision_row', async () => {
     const { service, exec } = build();
     exec.mockResolvedValue(null);
 
@@ -291,7 +291,7 @@ describe('PdpaConsentService.getGrantedPurposes', () => {
       service.getGrantedPurposes({ consentId: 'install-missing' }),
     ).resolves.toEqual({
       ok: false,
-      deny_reason: 'missing_row',
+      deny_reason: 'missing_decision_row',
     });
   });
 
@@ -479,7 +479,7 @@ describe('PdpaConsentService.getGrantedPurposes', () => {
       expect(findLimit.mock.calls[0][0]).toBeLessThanOrEqual(50);
     });
 
-    it('given linked installs but no decision under any of them > then fails closed and never returns ACCOUNT_LINK purposes', async () => {
+    it('given linked installs but no decision under any of them > then missing_decision_row, never ACCOUNT_LINK purposes', async () => {
       const { service, exec, findExec } = build();
       const userId = new Types.ObjectId().toHexString();
       findExec.mockResolvedValue([{ consentId: 'install-abc' }]);
@@ -487,11 +487,11 @@ describe('PdpaConsentService.getGrantedPurposes', () => {
 
       await expect(service.getGrantedPurposes({ userId })).resolves.toEqual({
         ok: false,
-        deny_reason: 'missing_row',
+        deny_reason: 'missing_decision_row',
       });
     });
 
-    it('given no ACCOUNT_LINK row at all > then fails closed with missing_row', async () => {
+    it('given no ACCOUNT_LINK row at all > then fails closed with missing_link_row', async () => {
       const { service, consentModel, exec, findExec } = build();
       const userId = new Types.ObjectId().toHexString();
       exec.mockResolvedValueOnce(null);
@@ -499,7 +499,7 @@ describe('PdpaConsentService.getGrantedPurposes', () => {
 
       await expect(service.getGrantedPurposes({ userId })).resolves.toEqual({
         ok: false,
-        deny_reason: 'missing_row',
+        deny_reason: 'missing_link_row',
       });
       expect(consentModel.findOne).toHaveBeenCalledTimes(1);
     });
@@ -532,7 +532,7 @@ describe('PdpaConsentService.getGrantedPurposes', () => {
 
       await expect(
         service.getGrantedPurposes({ consentId: 'install-fresh', userId }),
-      ).resolves.toEqual({ ok: false, deny_reason: 'missing_row' });
+      ).resolves.toEqual({ ok: false, deny_reason: 'missing_decision_row' });
       expect(consentModel.find).not.toHaveBeenCalled();
     });
 
@@ -546,6 +546,58 @@ describe('PdpaConsentService.getGrantedPurposes', () => {
         ok: false,
         deny_reason: 'lookup_error',
       });
+    });
+  });
+
+  // #1495 — `missing_row` conflated two states needing OPPOSITE responses:
+  // "this account has no linked install" (an auth-wiring bug, #1496) and
+  // "it has one, but nobody ever recorded a decision under it" (working as
+  // intended). One reason for both made a broken auth route and a legitimate
+  // residual indistinguishable in the metric, so nobody could tell whether the
+  // #1465 fix had worked.
+  describe('deny reason distinguishes a missing link from a missing decision', () => {
+    it('given a userId with no ACCOUNT_LINK row at all > then missing_link_row', async () => {
+      const { service, findExec, exec } = build();
+      const userId = new Types.ObjectId().toHexString();
+      exec.mockResolvedValueOnce(null);
+      findExec.mockResolvedValue([]);
+
+      await expect(service.getGrantedPurposes({ userId })).resolves.toEqual({
+        ok: false,
+        deny_reason: 'missing_link_row',
+      });
+    });
+
+    it('given linked installs but no decision under any of them > then missing_decision_row', async () => {
+      const { service, findExec, exec } = build();
+      const userId = new Types.ObjectId().toHexString();
+      findExec.mockResolvedValue([{ consentId: 'install-abc' }]);
+      exec.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+
+      await expect(service.getGrantedPurposes({ userId })).resolves.toEqual({
+        ok: false,
+        deny_reason: 'missing_decision_row',
+      });
+    });
+
+    it('given a caller-supplied consentId that misses > then missing_decision_row, not missing_link_row', async () => {
+      // The bridge does not run for these callers, so "no link" is not the
+      // explanation - they named an install and it had no decision.
+      const { service, exec } = build();
+      exec.mockResolvedValue(null);
+
+      await expect(
+        service.getGrantedPurposes({ consentId: 'install-fresh' }),
+      ).resolves.toEqual({ ok: false, deny_reason: 'missing_decision_row' });
+    });
+
+    it('still fails closed on a lookup error rather than reporting a missing row', async () => {
+      const { service, exec } = build();
+      exec.mockRejectedValue(new Error('mongo unavailable'));
+
+      await expect(
+        service.getGrantedPurposes({ consentId: 'install-abc' }),
+      ).resolves.toEqual({ ok: false, deny_reason: 'lookup_error' });
     });
   });
 });

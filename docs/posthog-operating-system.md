@@ -72,7 +72,19 @@ The enforce-mode server consent gate is dropping events. Broken down by `deny_re
 
 Read this BEFORE reading any funnel: a suppressed money-path event leaves a zero that is indistinguishable from "nothing happened", so an elevated count here means the funnels below it are understated by an unknown amount — not that the product went quiet.
 
-`missing_row` dominating usually means server-originated events cannot resolve a consent grant by `userId` alone, rather than that members declined. See #1465.
+**Read `deny_reason` before concluding anything.** The two "no row" reasons need
+opposite responses (#1495):
+
+| `deny_reason` | Means | Response |
+|---|---|---|
+| `missing_link_row` | No `ACCOUNT_LINK` row for the userId — the account never linked an install | **Bug.** An auth route skipped `linkPdpaConsentIfPresent`, or its client never sent `X-PDPA-Consent-ID`. See #1496 |
+| `missing_decision_row` | Identifiers resolved, but no banner / privacy-centre decision exists under any of them | **Expected.** The member was genuinely never asked |
+| `missing_consent_id` | Neither a consentId nor a valid userId reached the gate | Caller bug — the event has no identity at all |
+| `lookup_error` | Mongo unavailable | Infrastructure; fails closed by design |
+
+Before #1495 these first two were one `missing_row`, which made a broken auth
+route and a legitimate residual indistinguishable — and therefore made "did the
+#1465 fix work?" unanswerable. Historical events carry the old value.
 
 **#1465 root cause and residual (measured 2026-08-05).** The consent decision row
 is written pre-login and carries no `userId`; the only row that reliably carries

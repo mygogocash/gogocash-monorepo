@@ -37,7 +37,26 @@ const MAX_LINKED_INSTALL_SCAN = 25;
 
 /** Fail-closed reasons when purpose resolution cannot lawfully proceed. */
 export type ConsentDenyReason =
-  'missing_consent_id' | 'missing_row' | 'lookup_error';
+  | 'missing_consent_id'
+  /**
+   * #1495 — no ACCOUNT_LINK row resolved for this userId, so there is no
+   * anonymous install to read a decision from. This is an AUTH-WIRING defect
+   * (#1496): a session-minting route that never called
+   * `linkPdpaConsentIfPresent`, or a client that never sent
+   * `X-PDPA-Consent-ID`. The member may well have consented.
+   */
+  | 'missing_link_row'
+  /**
+   * #1495 — identifiers resolved fine, but no banner / privacy-centre decision
+   * exists under any of them. This is the EXPECTED residual: a member who was
+   * genuinely never asked. Not a bug.
+   *
+   * Split from the former single `missing_row` because the two need opposite
+   * responses and were indistinguishable in the suppression metric, which made
+   * "did the #1465 fix work?" unanswerable.
+   */
+  | 'missing_decision_row'
+  | 'lookup_error';
 
 export type GrantedPurposesResult =
   | { ok: true; purposes: ReadonlySet<ConsentPurpose> }
@@ -156,6 +175,9 @@ export class PdpaConsentService {
 
     try {
       let record: Pick<PdpaConsent, 'purposes'> | null = null;
+      // Assume the decision is what's missing; only the bridge can downgrade
+      // this to "no link", and only when it is the path actually taken.
+      let denyReason: ConsentDenyReason = 'missing_decision_row';
 
       if (consentId) {
         record = await this.findLatest({
@@ -180,7 +202,7 @@ export class PdpaConsentService {
       // which have an HTTP request to read a consent header from) therefore
       // matched nothing, deterministically, for every member who consented
       // before signing in. That is the normal flow, so the gate denied 100% of
-      // attributed money events with deny_reason=missing_row.
+      // attributed money events (deny_reason=missing_row, since split by #1495).
       //
       // What the bridge does and does not change:
       //  - ACCOUNT_LINK is read for ONE field, `consentId` — which anonymous
@@ -203,6 +225,9 @@ export class PdpaConsentService {
         const linkedConsentIds = await this.findLinkedConsentIds(
           new Types.ObjectId(userId),
         );
+        if (linkedConsentIds.length === 0) {
+          denyReason = 'missing_link_row';
+        }
         if (linkedConsentIds.length > 0) {
           record = await this.findLatest({
             consentId: { $in: linkedConsentIds },
@@ -212,7 +237,7 @@ export class PdpaConsentService {
       }
 
       if (!record) {
-        return { ok: false, deny_reason: 'missing_row' };
+        return { ok: false, deny_reason: denyReason };
       }
 
       const purposes = new Set<ConsentPurpose>();
