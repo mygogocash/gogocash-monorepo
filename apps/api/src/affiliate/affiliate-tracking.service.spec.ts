@@ -106,6 +106,61 @@ describe('AffiliateTrackingService', () => {
     );
   });
 
+  // A brand created through admin's "Paste tracking URL" mode is stored as
+  // `source: 'manual'` with no registered provider, so it renders to customers
+  // but can never mint. The identity lookup misses (the caller asks for the
+  // partner network the brand advertises), and the generic "not available"
+  // conflated that with a genuinely absent offer — the same conflation #1503
+  // split for `missing_row`. Ops needs to tell "nothing here" from "here, but
+  // wired to no network".
+  it('distinguishes an unmintable manual integration from a genuinely missing offer', async () => {
+    const lean = jest
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ source: 'manual' });
+    const select = jest.fn().mockReturnValue({ lean });
+    const offerModel = { findOne: jest.fn().mockReturnValue({ select }) };
+    const registry = {
+      providerFor: jest.fn((source: string) =>
+        source === 'manual' ? null : { isEnabled: () => true },
+      ),
+    };
+    const service = new AffiliateTrackingService(
+      offerModel as never,
+      registry as never,
+    );
+
+    await expect(
+      service.mintForUser(
+        {
+          source: 'involve',
+          offer_id: 116955730846111,
+          merchant_id: 116955730846111,
+          deeplink: '',
+        },
+        userId,
+      ),
+    ).rejects.toThrow(/manual integration/i);
+  });
+
+  it('keeps the generic refusal when no offer row exists at all', async () => {
+    const lean = jest.fn().mockResolvedValue(null);
+    const select = jest.fn().mockReturnValue({ lean });
+    const offerModel = { findOne: jest.fn().mockReturnValue({ select }) };
+    const registry = { providerFor: jest.fn().mockReturnValue(null) };
+    const service = new AffiliateTrackingService(
+      offerModel as never,
+      registry as never,
+    );
+
+    await expect(
+      service.mintForUser(
+        { source: 'involve', offer_id: 999, merchant_id: 999, deeplink: '' },
+        userId,
+      ),
+    ).rejects.toThrow('Affiliate offer is not available');
+  });
+
   it('treats the exact stored coupon tracking link as a general mint', async () => {
     const { service, provider } = build();
 

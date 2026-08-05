@@ -278,6 +278,34 @@ export class AffiliateTrackingService {
       )
       .lean();
     if (!offer) {
+      // A brand created through admin's "Paste tracking URL" mode is stored as
+      // `source: 'manual'` with `sync_mode: 'manual'` (brand.service.ts —
+      // attachIntegrationInSession), and the registry has no provider for it.
+      // Such a row is `status: 'approved'` and not disabled, so it renders to
+      // customers and passes every curation gate — but the lookup above misses,
+      // because the caller asks for the partner network the brand advertises.
+      // The generic refusal conflated that with a genuinely absent offer, the
+      // same conflation #1503 split for `missing_row`. Name it instead.
+      //
+      // Failure path only, so it costs nothing on a healthy mint. It cannot use
+      // the unique `{source, offer_id}` index (source is the prefix and is
+      // exactly what we must not constrain here), but the offer catalogue is
+      // operator-curated and bounded in the low thousands, not user-scale.
+      const unmanaged = await this.offerModel
+        .findOne({
+          offer_id: request.offer_id,
+          merchant_id: request.merchant_id,
+        })
+        .select('source')
+        .lean();
+      if (
+        unmanaged &&
+        !this.providers.providerFor(String(unmanaged.source ?? ''))
+      ) {
+        throw new BadRequestException(
+          'Affiliate offer is a manual integration with no partner network to mint from',
+        );
+      }
       throw new BadRequestException('Affiliate offer is not available');
     }
     const storedTrackingLink = safeTrackingUrlOrNull(offer.tracking_link);
