@@ -26,7 +26,11 @@ export type MongoReadinessTarget = {
   asPromise: () => Promise<unknown>;
 };
 
-export const QUEST_MONGO_READINESS_TIMEOUT_MS = 30_000;
+/**
+ * Long enough for a cold Mongo connection, short enough that a genuinely
+ * unreachable database fails the boot rather than hanging the deploy.
+ */
+const QUEST_MONGO_READINESS_TIMEOUT_MS = 30_000;
 
 export async function awaitMongoReadiness(
   connection: MongoReadinessTarget,
