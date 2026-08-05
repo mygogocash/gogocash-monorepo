@@ -11,6 +11,7 @@ import {
   type MobileSessionIdentity,
   type MobileSessionStore,
 } from "@mobile/auth/session";
+import { analyticsIdentityHeaders } from "@mobile/analytics/identityHeaders";
 import { requestLegalAcceptanceRecheck } from "@mobile/legal/legalAcceptanceRecheck";
 
 export class ApiError extends Error {
@@ -399,6 +400,9 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
       Accept: "application/json",
       "Content-Type": "application/json",
       ...customHeaders,
+      // Consent-gated and fails closed to `{}` — lets server-emitted events
+      // land on the same PostHog person as this device's client-side events.
+      ...analyticsIdentityHeaders(),
     };
 
     if (token) {
@@ -547,6 +551,8 @@ export function createMobileApiClient(options: MobileApiClientOptions) {
   }): Promise<TResponse> {
     const headers: Record<string, string> = {
       Accept: "application/json",
+      // Consent-gated and fails closed to `{}` — see the sibling request path.
+      ...analyticsIdentityHeaders(),
     };
 
     if (token) {
