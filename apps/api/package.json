@@ -93,7 +93,8 @@
     "seed:quest-tasks:dry": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-quest-tasks-from-offers.ts --dry-run",
     "seed:quest-tasks:apply": "node -r ./scripts/register-swc-runtime.cjs scripts/seed-quest-tasks-from-offers.ts --apply",
     "adjudicate:mycashback-link": "node -r ./scripts/register-swc-runtime.cjs scripts/adjudicate-mycashback-link.ts",
-    "configure:quest-scoring": "node -r ./scripts/register-swc-runtime.cjs scripts/configure-quest-provisional-scoring.ts"
+    "configure:quest-scoring": "node -r ./scripts/register-swc-runtime.cjs scripts/configure-quest-provisional-scoring.ts",
+    "migrate:quest-score-indexes": "node -r ./scripts/register-swc-runtime.cjs scripts/migrate-quest-score-indexes.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1095.0",
