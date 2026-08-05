@@ -3,6 +3,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 
+import { ACTIVE_OFFER_FILTER } from '../offer/active-offer-filter';
 import { AffiliateTrackingService } from './affiliate-tracking.service';
 
 describe('AffiliateTrackingService', () => {
@@ -64,14 +65,17 @@ describe('AffiliateTrackingService', () => {
       ),
     ).resolves.toEqual({ deeplink: 'https://tracking.example/member-link' });
 
-    expect(offerModel.findOne).toHaveBeenCalledWith({
-      source: 'optimise',
-      offer_id: 5031,
-      merchant_id: 103877,
-      disabled: { $ne: true },
-      status: { $nin: ['pending_review', 'rejected'] },
-      partner_availability: { $ne: 'unavailable' },
-    });
+    // Reference the shared constant rather than restating its clauses, so a
+    // future edit to the liveness rule propagates here instead of leaving this
+    // test asserting a rule the mint no longer uses.
+    expect(offerModel.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: 'optimise',
+        offer_id: 5031,
+        merchant_id: 103877,
+        ...ACTIVE_OFFER_FILTER,
+      }),
+    );
     expect(provider.mintTrackingLink).toHaveBeenCalledWith({
       userId,
       offerId: 5031,

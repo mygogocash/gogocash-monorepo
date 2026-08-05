@@ -7,6 +7,7 @@ import {
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { getDomain } from 'tldts';
+import { ACTIVE_OFFER_FILTER } from 'src/offer/active-offer-filter';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
 
@@ -269,9 +270,7 @@ export class AffiliateTrackingService {
         ...sourceFilter,
         offer_id: request.offer_id,
         merchant_id: request.merchant_id,
-        disabled: { $ne: true },
-        status: { $nin: ['pending_review', 'rejected'] },
-        partner_availability: { $ne: 'unavailable' },
+        ...ACTIVE_OFFER_FILTER,
       })
       .select(
         'source offer_id merchant_id preview_url tracking_link merchant_domains',

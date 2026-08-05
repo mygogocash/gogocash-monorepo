@@ -94,12 +94,8 @@ import {
   MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE,
   toCustomerMissionOrderClaim,
 } from './mission-order.contract';
+import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
 
-const ACTIVE_OFFER_FILTER = {
-  disabled: { $ne: true },
-  status: { $nin: ['pending_review', 'rejected'] },
-  partner_availability: { $ne: 'unavailable' },
-};
 const EMPTY_BRAND_PRESENTATION = {} as Brand;
 
 /**
