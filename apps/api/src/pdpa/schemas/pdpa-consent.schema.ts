@@ -46,3 +46,14 @@ export class PdpaConsent {
 export const PdpaConsentSchema = SchemaFactory.createForClass(PdpaConsent);
 
 PdpaConsentSchema.index({ consentId: 1, createdAt: -1 });
+
+/**
+ * #1465 account-link bridge: `findLinkedConsentIds` filters on
+ * `{ userId, method: 'ACCOUNT_LINK' }` and sorts by `createdAt` descending, on
+ * the money path. The single-field `userId` index alone would make that an
+ * index scan of every row the account owns, an in-memory `method` filter, and a
+ * blocking in-memory sort — and since a row is appended on every login and
+ * nothing prunes them, that scan grows with account age. This compound index
+ * turns it into a bounded, already-ordered range read.
+ */
+PdpaConsentSchema.index({ userId: 1, method: 1, createdAt: -1 });

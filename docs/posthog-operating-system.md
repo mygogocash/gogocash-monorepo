@@ -74,6 +74,28 @@ Read this BEFORE reading any funnel: a suppressed money-path event leaves a zero
 
 `missing_row` dominating usually means server-originated events cannot resolve a consent grant by `userId` alone, rather than that members declined. See #1465.
 
+**#1465 root cause and residual (measured 2026-08-05).** The consent decision row
+is written pre-login and carries no `userId`; the only row that reliably carries
+one is the `ACCOUNT_LINK` row, which decision lookups exclude. Server callers
+(webhooks, cron, the analytics outbox) pass only `userId`, so the gate denied
+**100%** of attributed money events — 6,693 dropped in a single 51-second burst,
+and `conversion_recorded` at zero for nine days. The account-link bridge in
+`PdpaConsentService.getGrantedPurposes` resolves `userId` → linked `consentId`s →
+latest decision across them.
+
+Expect the count to fall sharply but **not to zero**. Two cohorts still deny, by
+design rather than by defect:
+
+1. **Auth routes that never link a consent id** — Telegram, Telegram MiniApp,
+   MiniPay-SIWE, mobile handoff callback. These never call
+   `linkPdpaConsentIfPresent`, so no `ACCOUNT_LINK` row exists to bridge through.
+2. **Members with no decision row on any linked install** — genuinely never asked.
+
+Only (1) is a bug. Fixing it means calling `linkPdpaConsentIfPresent` on every
+session-minting route *and* sending `X-PDPA-Consent-ID` from those clients. Until
+then, break `consent_suppressed_daily` down by auth provider so the residual is
+measured rather than assumed to be (2).
+
 ### Engagement & Retention
 **Owner:** founder · **Sync target:** dashboard (no PostHog Alert — these are read weekly, not paged on)
 

@@ -241,9 +241,20 @@ describe('PdpaConsentService.getGrantedPurposes', () => {
     const exec = jest.fn();
     const lean = jest.fn(() => ({ exec }));
     const sort = jest.fn(() => ({ lean }));
+    // `find` (linked-install scan) has its own chain because it adds .limit().
+    const findExec = jest.fn().mockResolvedValue([]);
+    const findLean = jest.fn(() => ({ exec: findExec }));
+    // Param is declared so the assertion on the scan bound can read
+    // `mock.calls[0][0]`; without it TS infers an empty argument tuple.
+    const findLimit = jest.fn((limit: number) => {
+      void limit;
+      return { lean: findLean };
+    });
+    const findSort = jest.fn(() => ({ limit: findLimit }));
     const consentModel = {
       create: jest.fn(),
       findOne: jest.fn(() => ({ sort })),
+      find: jest.fn(() => ({ sort: findSort })),
     };
     const decisionCache = {
       getOrCompute: jest.fn(
@@ -259,7 +270,7 @@ describe('PdpaConsentService.getGrantedPurposes', () => {
       decisionCache as unknown as ConsentDecisionCacheService,
       undefined,
     );
-    return { service, consentModel, exec, sort };
+    return { service, consentModel, exec, sort, findExec, findLimit, findSort };
   };
 
   it('given no consentId and no userId > then fails closed with missing_consent_id', async () => {
@@ -348,6 +359,194 @@ describe('PdpaConsentService.getGrantedPurposes', () => {
       }),
       { purposes: 1 },
     );
+  });
+
+  // #1465 — the consent decision row (banner / in-app onboarding) is written
+  // pre-login and carries NO userId; the only row that reliably carries userId
+  // is the ACCOUNT_LINK row, which is excluded from decision lookups. A server
+  // call site with just { userId } therefore matched nothing, deterministically,
+  // for every member who consented before signing in — the normal flow.
+  //
+  // The bridge maps userId -> every consentId that account has linked, then
+  // resolves the LATEST DECISION across all of them. Resolving by link recency
+  // instead would let a newer revocation on one device lose to an older grant
+  // on another.
+  describe('account-link bridge for server-side callers (userId only)', () => {
+    it('given only a userId whose decision row is keyed by consentId > then resolves via the ACCOUNT_LINK bridge', async () => {
+      const { service, consentModel, exec, findExec } = build();
+      const userId = new Types.ObjectId().toHexString();
+      exec
+        // 1. direct userId lookup — the decision row has no userId, so null
+        .mockResolvedValueOnce(null)
+        // 2. the real decision, resolved across the linked consentIds
+        .mockResolvedValueOnce({
+          purposes: [
+            { purposeCode: 'ANALYTICS_TRACKING', granted: true },
+            { purposeCode: 'MARKETING_ANALYTICS', granted: false },
+          ],
+        });
+      findExec.mockResolvedValue([{ consentId: 'install-abc' }]);
+
+      const result = await service.getGrantedPurposes({ userId });
+
+      expect(result).toEqual({
+        ok: true,
+        purposes: new Set(['product_analytics']),
+      });
+      expect(consentModel.find).toHaveBeenCalledWith(
+        expect.objectContaining({
+          userId: expect.any(Types.ObjectId),
+          method: 'ACCOUNT_LINK',
+        }),
+        { consentId: 1 },
+      );
+      expect(consentModel.findOne).toHaveBeenNthCalledWith(
+        2,
+        {
+          consentId: { $in: ['install-abc'] },
+          method: { $ne: 'ACCOUNT_LINK' },
+        },
+        { purposes: 1 },
+      );
+    });
+
+    it('given several linked installs > then the latest DECISION wins, not the latest link', async () => {
+      const { service, consentModel, exec, findExec } = build();
+      const userId = new Types.ObjectId().toHexString();
+      // Device B was linked most recently, but the newest decision is the
+      // revocation the user made back on device A. That revocation must win.
+      findExec.mockResolvedValue([
+        { consentId: 'install-B' },
+        { consentId: 'install-A' },
+      ]);
+      exec.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        purposes: [{ purposeCode: 'ANALYTICS_TRACKING', granted: false }],
+      });
+
+      const result = await service.getGrantedPurposes({ userId });
+
+      expect(result).toEqual({ ok: true, purposes: new Set() });
+      // One query over ALL linked installs, ordered by decision recency —
+      // never one query per install, and never "whichever install linked last".
+      expect(consentModel.findOne).toHaveBeenNthCalledWith(
+        2,
+        {
+          consentId: { $in: ['install-B', 'install-A'] },
+          method: { $ne: 'ACCOUNT_LINK' },
+        },
+        { purposes: 1 },
+      );
+      expect(consentModel.findOne).toHaveBeenCalledTimes(2);
+    });
+
+    it('deduplicates repeated consentIds so one install cannot dominate the scan', async () => {
+      const { service, consentModel, exec, findExec } = build();
+      const userId = new Types.ObjectId().toHexString();
+      // linkConsentToUser appends a row on every login, so the same install
+      // legitimately appears many times.
+      findExec.mockResolvedValue([
+        { consentId: 'install-A' },
+        { consentId: 'install-A' },
+        { consentId: '  install-A  ' },
+        { consentId: 'install-B' },
+        { consentId: '' },
+        {},
+      ]);
+      exec.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        purposes: [{ purposeCode: 'ANALYTICS_TRACKING', granted: true }],
+      });
+
+      await service.getGrantedPurposes({ userId });
+
+      expect(consentModel.findOne).toHaveBeenNthCalledWith(
+        2,
+        {
+          consentId: { $in: ['install-A', 'install-B'] },
+          method: { $ne: 'ACCOUNT_LINK' },
+        },
+        { purposes: 1 },
+      );
+    });
+
+    it('bounds the linked-install scan so an old account cannot unbounded-scan', async () => {
+      const { service, findLimit, findSort } = build();
+      const userId = new Types.ObjectId().toHexString();
+
+      await service.getGrantedPurposes({ userId });
+
+      expect(findSort).toHaveBeenCalledWith({ createdAt: -1, _id: -1 });
+      expect(findLimit).toHaveBeenCalledWith(expect.any(Number));
+      expect(findLimit.mock.calls[0][0]).toBeLessThanOrEqual(50);
+    });
+
+    it('given linked installs but no decision under any of them > then fails closed and never returns ACCOUNT_LINK purposes', async () => {
+      const { service, exec, findExec } = build();
+      const userId = new Types.ObjectId().toHexString();
+      findExec.mockResolvedValue([{ consentId: 'install-abc' }]);
+      exec.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+
+      await expect(service.getGrantedPurposes({ userId })).resolves.toEqual({
+        ok: false,
+        deny_reason: 'missing_row',
+      });
+    });
+
+    it('given no ACCOUNT_LINK row at all > then fails closed with missing_row', async () => {
+      const { service, consentModel, exec, findExec } = build();
+      const userId = new Types.ObjectId().toHexString();
+      exec.mockResolvedValueOnce(null);
+      findExec.mockResolvedValue([]);
+
+      await expect(service.getGrantedPurposes({ userId })).resolves.toEqual({
+        ok: false,
+        deny_reason: 'missing_row',
+      });
+      expect(consentModel.findOne).toHaveBeenCalledTimes(1);
+    });
+
+    it('given the direct userId lookup already found a decision > then the bridge never runs', async () => {
+      const { service, consentModel, exec } = build();
+      const userId = new Types.ObjectId().toHexString();
+      exec.mockResolvedValueOnce({
+        purposes: [{ purposeCode: 'ANALYTICS_TRACKING', granted: true }],
+      });
+
+      const result = await service.getGrantedPurposes({ userId });
+
+      expect(result).toEqual({
+        ok: true,
+        purposes: new Set(['product_analytics']),
+      });
+      expect(consentModel.find).not.toHaveBeenCalled();
+    });
+
+    // Blast-radius guard: the bridge exists for callers that have no consentId
+    // to offer (webhooks, cron, the outbox). A caller that DID supply one is
+    // naming a specific install, and inheriting a different install's grant
+    // would change behaviour on HTTP paths that were never part of #1465.
+    it('given a caller-supplied consentId that misses > then the bridge does NOT run', async () => {
+      const { service, consentModel, exec, findExec } = build();
+      const userId = new Types.ObjectId().toHexString();
+      exec.mockResolvedValue(null);
+      findExec.mockResolvedValue([{ consentId: 'install-other' }]);
+
+      await expect(
+        service.getGrantedPurposes({ consentId: 'install-fresh', userId }),
+      ).resolves.toEqual({ ok: false, deny_reason: 'missing_row' });
+      expect(consentModel.find).not.toHaveBeenCalled();
+    });
+
+    it('given a bridge lookup error > then fails closed with lookup_error', async () => {
+      const { service, exec, findExec } = build();
+      const userId = new Types.ObjectId().toHexString();
+      exec.mockResolvedValueOnce(null);
+      findExec.mockRejectedValue(new Error('mongo unavailable'));
+
+      await expect(service.getGrantedPurposes({ userId })).resolves.toEqual({
+        ok: false,
+        deny_reason: 'lookup_error',
+      });
+    });
   });
 });
 

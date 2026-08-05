@@ -25,6 +25,16 @@ const ANALYTICS_SERVICE = forwardRef(
     require('src/analytics/analytics.service').AnalyticsService,
 );
 
+/**
+ * How many ACCOUNT_LINK rows the #1465 bridge will scan for one account.
+ *
+ * `linkConsentToUser` appends a row on every login and nothing prunes them, so
+ * this is an unbounded-growth guard, not a product limit — a person with more
+ * than this many *distinct* installs is not a real shape. Kept small so the
+ * lookup stays a bounded index scan on the money path.
+ */
+const MAX_LINKED_INSTALL_SCAN = 25;
+
 /** Fail-closed reasons when purpose resolution cannot lawfully proceed. */
 export type ConsentDenyReason =
   'missing_consent_id' | 'missing_row' | 'lookup_error';
@@ -161,6 +171,46 @@ export class PdpaConsentService {
         });
       }
 
+      // #1465 — account-link bridge. The decision row (banner / in-app
+      // onboarding) is written pre-login by `recordConsent`, whose `userId`
+      // argument is optional and absent at that point, so it carries only a
+      // consentId. The one row that reliably carries userId is the ACCOUNT_LINK
+      // row — precisely the row the lookups above exclude. A server-side caller
+      // holding only a userId (webhooks, cron, the analytics outbox — none of
+      // which have an HTTP request to read a consent header from) therefore
+      // matched nothing, deterministically, for every member who consented
+      // before signing in. That is the normal flow, so the gate denied 100% of
+      // attributed money events with deny_reason=missing_row.
+      //
+      // What the bridge does and does not change:
+      //  - ACCOUNT_LINK is read for ONE field, `consentId` — which anonymous
+      //    installs this account owns. Its own
+      //    `purposes: [{ purposeCode: 'ACCOUNT_LINK' }]` is never loaded (the
+      //    projection excludes it), so it still cannot supply or shadow a grant.
+      //  - The decision is then resolved across ALL linked installs through the
+      //    same `$ne: 'ACCOUNT_LINK'` filter, ordered by decision recency. It
+      //    deliberately does NOT follow "the most recently linked install":
+      //    a user who grants on device A, links device B, then revokes on A
+      //    must have the revocation win, and link order would invert that.
+      //  - Scoped to callers with no consentId. A caller that supplied one is
+      //    naming a specific install; letting it inherit a different install's
+      //    grant would change behaviour on HTTP paths unrelated to #1465.
+      //
+      // Consent still comes only from a real banner / privacy-centre row, and
+      // latest-decision-wins is preserved. What changes is that account-level
+      // callers can now find that row at all.
+      if (!record && userId && !consentId) {
+        const linkedConsentIds = await this.findLinkedConsentIds(
+          new Types.ObjectId(userId),
+        );
+        if (linkedConsentIds.length > 0) {
+          record = await this.findLatest({
+            consentId: { $in: linkedConsentIds },
+            method: { $ne: 'ACCOUNT_LINK' },
+          });
+        }
+      }
+
       if (!record) {
         return { ok: false, deny_reason: 'missing_row' };
       }
@@ -212,6 +262,39 @@ export class PdpaConsentService {
           purpose.granted === true,
       ),
     );
+  }
+
+  /**
+   * Every anonymous install this account has linked, newest link first.
+   *
+   * Deliberately projects `consentId` and nothing else: these rows are identity
+   * pointers, not consent decisions, and narrowing the projection is what makes
+   * that structurally true rather than merely intended — `purposes` is not even
+   * loaded, so it cannot leak into a grant set by accident.
+   *
+   * Bounded because `linkConsentToUser` appends a row on every login and nothing
+   * prunes them, so an old account accumulates thousands. The cap is on links
+   * scanned, not installs resolved: duplicates collapse below, so a heavy
+   * single-install user still yields their one consentId.
+   */
+  private async findLinkedConsentIds(
+    userId: Types.ObjectId,
+  ): Promise<string[]> {
+    const rows = (await this.consentModel
+      .find({ userId, method: 'ACCOUNT_LINK' }, { consentId: 1 })
+      .sort({ createdAt: -1, _id: -1 })
+      .limit(MAX_LINKED_INSTALL_SCAN)
+      .lean()
+      .exec()) as Array<{ consentId?: string }> | null;
+
+    const consentIds: string[] = [];
+    for (const row of rows ?? []) {
+      const consentId = row?.consentId?.trim();
+      if (consentId && !consentIds.includes(consentId)) {
+        consentIds.push(consentId);
+      }
+    }
+    return consentIds;
   }
 
   private async findLatest(
