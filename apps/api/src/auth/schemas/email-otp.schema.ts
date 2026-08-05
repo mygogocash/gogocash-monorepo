@@ -12,7 +12,8 @@ export class EmailOtpVerification {
   @Prop({ required: true })
   otpHash: string; // Bcrypt-hashed 6-digit OTP
 
-  @Prop({ required: true, index: true })
+  // No `index: true` here — the TTL index below already covers {expiresAt:1}.
+  @Prop({ required: true })
   expiresAt: Date; // OTP expiration (5 minutes from creation)
 
   @Prop({ default: 0 })

@@ -27,7 +27,9 @@ export class UserOtp {
   //
   // Optional at the schema level so rows written before this shipped still
   // load; verifyOtpAndCreateToken treats a missing value as expired.
-  @Prop({ type: Date, required: false, index: true })
+  // No `index: true` here — the TTL index below already covers {expiresAt:1}.
+  // Declaring both makes Mongoose warn "Duplicate schema index" on every boot.
+  @Prop({ type: Date, required: false })
   expiresAt: Date;
 }
 
