@@ -27,6 +27,54 @@ describe("validateManifest", () => {
     ]);
   });
 
+  it("given a retention insight with no retention config > then reports it", () => {
+    const manifest = emptyManifest();
+    manifest.insights.push({
+      key: "retention_engaged",
+      name: "Engaged Retention",
+      description: "d",
+      kind: "retention",
+      series: [{ kind: "event", ref: "app_opened" }],
+      interval: "week",
+    });
+
+    expect(validateManifest(manifest)).toEqual([
+      'insight "retention_engaged" has kind "retention" but no retention config',
+    ]);
+  });
+
+  it("given a cohort property filter referencing a missing cohort > then reports it", () => {
+    const manifest = emptyManifest();
+    manifest.insights.push({
+      key: "power_users_weekly",
+      name: "Power Users",
+      description: "d",
+      kind: "trends",
+      series: [{ kind: "event", ref: "app_opened" }],
+      interval: "week",
+      properties: [{ key: "id", value: "missing_cohort", type: "cohort" }],
+    });
+
+    expect(validateManifest(manifest)).toEqual([
+      'insight "power_users_weekly" filters on unknown cohort "missing_cohort"',
+    ]);
+  });
+
+  it("given an event property filter > then the cohort check does not fire", () => {
+    const manifest = emptyManifest();
+    manifest.insights.push({
+      key: "i2",
+      name: "I2",
+      description: "d",
+      kind: "trends",
+      series: [{ kind: "event", ref: "app_opened" }],
+      interval: "week",
+      properties: [{ key: "env", value: "production" }],
+    });
+
+    expect(validateManifest(manifest)).toEqual([]);
+  });
+
   it("given a dashboard referencing a missing insight key > then reports it", () => {
     const manifest = emptyManifest();
     manifest.dashboards.push({

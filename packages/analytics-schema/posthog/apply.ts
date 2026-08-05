@@ -117,21 +117,29 @@ export async function applyManifest(manifest: PosthogManifest, client: PostHogCl
     (id, payload) => client.updateAction(id, payload),
   );
 
+  const actionIdsByKey = toNumericIdMap(actionsApply.idsByKey);
   const cohortsApply = await applyEntityKind(
     "cohort",
     manifest.cohorts,
     await client.listCohorts(),
-    (cohort) => cohortToPayload(cohort) as unknown as Record<string, unknown>,
+    (cohort) => cohortToPayload(cohort, actionIdsByKey) as unknown as Record<string, unknown>,
     (payload) => client.createCohort(payload),
     (id, payload) => client.updateCohort(id, payload),
   );
 
-  const actionIdsByKey = toNumericIdMap(actionsApply.idsByKey);
+  // Actions and cohorts are both applied above, so an insight can reference
+  // either by manifest key and get a live id — insights must stay downstream of
+  // both for that to hold.
+  const cohortIdsByKey = toNumericIdMap(cohortsApply.idsByKey);
   const insightsApply = await applyEntityKind(
     "insight",
     manifest.insights,
     await client.listInsights(),
-    (insight) => insightToPayload(insight, actionIdsByKey) as unknown as Record<string, unknown>,
+    (insight) =>
+      insightToPayload(insight, actionIdsByKey, cohortIdsByKey) as unknown as Record<
+        string,
+        unknown
+      >,
     (payload) => client.createInsight(payload),
     (id, payload) => client.updateInsight(id, payload),
   );

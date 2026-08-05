@@ -317,3 +317,230 @@ describe("alertToPayload", () => {
     });
   });
 });
+
+// ---------------------------------------------------------------------------
+// PH-6 — engagement measurement (DAU/WAU/MAU, stickiness, lifecycle, retention)
+// ---------------------------------------------------------------------------
+
+describe("insightToPayload > engagement kinds", () => {
+  const engagedSeries = [
+    { kind: "action" as const, ref: "engaged_user", name: "Engaged user" },
+  ];
+
+  it("given a stickiness insight > then builds a StickinessQuery", () => {
+    const insight: InsightDef = {
+      key: "stickiness_engaged",
+      name: "Engaged Stickiness",
+      description: "Users by number of active days per week",
+      kind: "stickiness",
+      series: engagedSeries,
+      interval: "week",
+    };
+
+    const payload = insightToPayload(insight, new Map([["engaged_user", 42]]));
+
+    expect(payload.query.kind).toBe("InsightVizNode");
+    expect(payload.query.source.kind).toBe("StickinessQuery");
+    expect(payload.query.source.series).toEqual([
+      { kind: "ActionsNode", id: 42, name: "Engaged user" },
+    ]);
+  });
+
+  it("given a lifecycle insight > then builds a LifecycleQuery", () => {
+    const insight: InsightDef = {
+      key: "lifecycle_engaged",
+      name: "Engaged Lifecycle",
+      description: "New / returning / resurrecting / dormant",
+      kind: "lifecycle",
+      series: engagedSeries,
+      interval: "week",
+    };
+
+    const payload = insightToPayload(insight, new Map([["engaged_user", 42]]));
+    expect(payload.query.source.kind).toBe("LifecycleQuery");
+  });
+
+  it("given a retention insight > then builds a RetentionQuery carrying retentionFilter", () => {
+    const insight: InsightDef = {
+      key: "retention_engaged",
+      name: "Engaged Retention",
+      description: "Weekly retention of engaged users",
+      kind: "retention",
+      series: engagedSeries,
+      interval: "week",
+      retention: {
+        period: "Week",
+        totalIntervals: 8,
+        retentionType: "retention_first_time",
+      },
+    };
+
+    const payload = insightToPayload(insight, new Map([["engaged_user", 42]]));
+
+    expect(payload.query.source.kind).toBe("RetentionQuery");
+    expect(payload.query.source.retentionFilter).toEqual({
+      period: "Week",
+      totalIntervals: 8,
+      retentionType: "retention_first_time",
+      targetEntity: { id: 42, type: "actions" },
+      returningEntity: { id: 42, type: "actions" },
+    });
+  });
+
+  it("given a retention insight on a raw event > then the retention entities are event-typed", () => {
+    const insight: InsightDef = {
+      key: "retention_reach",
+      name: "Reach Retention",
+      description: "Weekly retention of app openers",
+      kind: "retention",
+      series: [{ kind: "event", ref: "app_opened" }],
+      interval: "week",
+      retention: { period: "Week", totalIntervals: 8, retentionType: "retention_recurring" },
+    };
+
+    const payload = insightToPayload(insight, new Map());
+    expect(payload.query.source.retentionFilter).toMatchObject({
+      targetEntity: { id: "app_opened", type: "events" },
+      returningEntity: { id: "app_opened", type: "events" },
+    });
+  });
+
+  it("given a cohort property filter > then it is tagged type cohort, not event", () => {
+    const insight: InsightDef = {
+      key: "power_users_weekly",
+      name: "Power Users (Weekly)",
+      description: "Engaged users active 3+ days in the last 7",
+      kind: "trends",
+      series: engagedSeries,
+      interval: "week",
+      properties: [{ key: "id", value: "power_user", type: "cohort" }],
+    };
+
+    const payload = insightToPayload(insight, new Map([["engaged_user", 42]]), new Map([["power_user", 7]]));
+
+    expect(payload.query.source.properties).toEqual([
+      { key: "id", value: 7, operator: "exact", type: "cohort" },
+    ]);
+  });
+
+  it("given a cohort property filter with no resolved id > then throws rather than shipping an unfiltered tile", () => {
+    const insight: InsightDef = {
+      key: "power_users_weekly",
+      name: "Power Users (Weekly)",
+      description: "Engaged users active 3+ days in the last 7",
+      kind: "trends",
+      series: engagedSeries,
+      interval: "week",
+      properties: [{ key: "id", value: "power_user", type: "cohort" }],
+    };
+
+    expect(() => insightToPayload(insight, new Map([["engaged_user", 42]]), new Map())).toThrow(
+      /power_user/,
+    );
+  });
+});
+
+describe("actionToPayload > legacy SDK events", () => {
+  it("given a legacy SDK event step > then it is emitted verbatim alongside schema events", () => {
+    const action: ActionDef = {
+      key: "app_reach",
+      name: "App Reach",
+      owner: "founder",
+      description: "Any app open across old and new lifecycle taxonomies",
+      steps: [{ event: "app_opened" }, { event: "Application Opened" }],
+    };
+
+    expect(actionToPayload(action).steps).toEqual([
+      { event: "app_opened", properties: [] },
+      { event: "Application Opened", properties: [] },
+    ]);
+  });
+});
+
+describe("cohortToPayload > action-typed behavioral filters", () => {
+  const cohortOnAction = (): CohortDef => ({
+    key: "power_user",
+    name: "Power User",
+    owner: "founder",
+    description: "Engaged on 3+ of the last 7 days",
+    groupLogic: "AND",
+    groups: [
+      {
+        logic: "AND",
+        filters: [
+          {
+            type: "behavioral",
+            eventType: "actions",
+            event: "engaged_user",
+            value: "performed_event_regularly",
+            timeValue: 1,
+            timeInterval: "day",
+            operator: "gte",
+            operatorValue: 1,
+            minPeriods: 3,
+            totalPeriods: 7,
+          },
+        ],
+      },
+    ],
+  });
+
+  it("given an action-typed filter > then the key is the resolved action id", () => {
+    const payload = cohortToPayload(cohortOnAction(), new Map([["engaged_user", 42]]));
+
+    expect(payload.filters.properties.values[0].values[0]).toMatchObject({
+      type: "behavioral",
+      key: 42,
+      event_type: "actions",
+      value: "performed_event_regularly",
+    });
+  });
+
+  it("given an action-typed filter with no resolved id > then throws rather than building a cohort matching nobody", () => {
+    expect(() => cohortToPayload(cohortOnAction(), new Map())).toThrow(/engaged_user/);
+  });
+});
+
+describe("cohortToPayload > performed_event_regularly", () => {
+  it("given an N-of-M active-days filter > then maps min_periods/total_periods", () => {
+    const cohort: CohortDef = {
+      key: "power_user",
+      name: "Power User",
+      owner: "founder",
+      description: "Engaged on 3+ of the last 7 days",
+      groupLogic: "AND",
+      groups: [
+        {
+          logic: "AND",
+          filters: [
+            {
+              type: "behavioral",
+              event: "shop_click",
+              value: "performed_event_regularly",
+              timeValue: 1,
+              timeInterval: "day",
+              operator: "gte",
+              operatorValue: 1,
+              minPeriods: 3,
+              totalPeriods: 7,
+            },
+          ],
+        },
+      ],
+    };
+
+    expect(cohortToPayload(cohort).filters.properties.values[0].values[0]).toEqual({
+      type: "behavioral",
+      key: "shop_click",
+      event_type: "events",
+      value: "performed_event_regularly",
+      time_value: 1,
+      time_interval: "day",
+      negation: false,
+      operator: "gte",
+      operator_value: 1,
+      min_periods: 3,
+      total_periods: 7,
+    });
+  });
+});

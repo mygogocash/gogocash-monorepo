@@ -30,8 +30,27 @@ describe("PH-3.3 — actions", () => {
         "approved_cashback_earner",
         "successful_withdrawer",
         "verified_cashback_earner",
+        // PH-6 engagement
+        "engaged_user",
+        "app_reach",
       ].sort(),
     );
+  });
+
+  it("engaged_user excludes bare app-opens so launch-and-bounce is not counted as engagement", () => {
+    const action = MANIFEST.actions.find((a) => a.key === "engaged_user");
+    expect(action).toBeDefined();
+    const events = action!.steps.map((s) => s.event);
+    expect(events).toContain("shop_click");
+    expect(events).not.toContain("app_opened");
+  });
+
+  it("app_reach spans both lifecycle taxonomies so DAU survives the SDK rollout gap", () => {
+    const action = MANIFEST.actions.find((a) => a.key === "app_reach");
+    const events = action!.steps.map((s) => s.event);
+    // Builds on posthog-react-native 4.55-4.60 only emit the SDK's own names.
+    expect(events).toContain("app_opened");
+    expect(events).toContain("Application Opened");
   });
 
   it("activated_shopper is keyed off affiliate_link_opened, never points_granted", () => {
@@ -62,8 +81,23 @@ describe("PH-3.3 — cohorts", () => {
         "gogotrack_enabled",
         "quest_engaged_never_activated",
         "repeat_earner",
+        // PH-6 engagement
+        "power_user",
       ].sort(),
     );
+  });
+
+  it("power_user is day-count based on the engaged_user action, not event-count on one event", () => {
+    const cohort = MANIFEST.cohorts.find((c) => c.key === "power_user");
+    expect(cohort?.groups[0].filters[0]).toMatchObject({
+      type: "behavioral",
+      eventType: "actions",
+      event: "engaged_user",
+      value: "performed_event_regularly",
+      minPeriods: 3,
+      totalPeriods: 7,
+      timeInterval: "day",
+    });
   });
 
   it("gogotrack_enabled cohort is a person-property filter on gototrack_enabled", () => {
@@ -77,7 +111,7 @@ describe("PH-3.3 — cohorts", () => {
 });
 
 describe("PH-3.2 — dashboards", () => {
-  it("defines exactly the 7 required decision dashboards", () => {
+  it("defines the 7 required decision dashboards plus the PH-6 engagement dashboard", () => {
     const keys = MANIFEST.dashboards.map((d) => d.key).sort();
     expect(keys).toEqual(
       [
@@ -88,6 +122,7 @@ describe("PH-3.2 — dashboards", () => {
         "error_release_quality",
         "founder_north_star",
         "quest_referral_retention",
+        "engagement_retention",
       ].sort(),
     );
   });

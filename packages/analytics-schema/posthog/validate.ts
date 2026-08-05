@@ -28,12 +28,25 @@ export function validateManifest(manifest: PosthogManifest): string[] {
   errors.push(...findDuplicateKeys("alert", manifest.alerts.map((a) => a.key)));
 
   const actionKeys = new Set(manifest.actions.map((a) => a.key));
+  const cohortKeys = new Set(manifest.cohorts.map((c) => c.key));
   const insightKeys = new Set(manifest.insights.map((i) => i.key));
 
   for (const insight of manifest.insights) {
     for (const series of insight.series) {
       if (series.kind === "action" && !actionKeys.has(series.ref)) {
         errors.push(`insight "${insight.key}" references unknown action "${series.ref}"`);
+      }
+    }
+
+    // A retention insight without config would throw deep inside translate,
+    // mid-apply, after earlier entities have already been written.
+    if (insight.kind === "retention" && !insight.retention) {
+      errors.push(`insight "${insight.key}" has kind "retention" but no retention config`);
+    }
+
+    for (const property of insight.properties ?? []) {
+      if (property.type === "cohort" && !cohortKeys.has(property.value)) {
+        errors.push(`insight "${insight.key}" filters on unknown cohort "${property.value}"`);
       }
     }
   }

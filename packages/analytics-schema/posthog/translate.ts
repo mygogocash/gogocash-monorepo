@@ -42,13 +42,29 @@ export function actionToPayload(action: ActionDef): Record<string, unknown> {
 // Cohorts
 // ---------------------------------------------------------------------------
 
+function behavioralFilterKey(
+  filter: CohortBehavioralFilterDef,
+  actionIdsByKey: ReadonlyMap<string, number>,
+): string | number {
+  if (filter.eventType !== "actions") return filter.event;
+
+  const actionId = actionIdsByKey.get(filter.event);
+  if (actionId === undefined) {
+    throw new Error(
+      `[posthog-manifest] cohort filter references action "${filter.event}", but no id was resolved for it — apply actions before cohorts`,
+    );
+  }
+  return actionId;
+}
+
 function behavioralFilterToPayload(
   filter: CohortBehavioralFilterDef,
+  actionIdsByKey: ReadonlyMap<string, number>,
 ): Record<string, unknown> {
   const payload: Record<string, unknown> = {
     type: "behavioral",
-    key: filter.event,
-    event_type: "events",
+    key: behavioralFilterKey(filter, actionIdsByKey),
+    event_type: filter.eventType ?? "events",
     value: filter.value,
     time_value: filter.timeValue,
     time_interval: filter.timeInterval,
@@ -58,12 +74,19 @@ function behavioralFilterToPayload(
   if (filter.operatorValue !== undefined) {
     payload.operator_value = filter.operatorValue;
   }
+  if (filter.minPeriods !== undefined) payload.min_periods = filter.minPeriods;
+  if (filter.totalPeriods !== undefined) {
+    payload.total_periods = filter.totalPeriods;
+  }
   return payload;
 }
 
-function cohortFilterToPayload(filter: CohortFilterDef): Record<string, unknown> {
+function cohortFilterToPayload(
+  filter: CohortFilterDef,
+  actionIdsByKey: ReadonlyMap<string, number>,
+): Record<string, unknown> {
   if (filter.type === "behavioral") {
-    return behavioralFilterToPayload(filter);
+    return behavioralFilterToPayload(filter, actionIdsByKey);
   }
   return {
     type: "person",
@@ -73,10 +96,13 @@ function cohortFilterToPayload(filter: CohortFilterDef): Record<string, unknown>
   };
 }
 
-function cohortGroupToPayload(group: CohortGroupDef): CohortGroupPayload {
+function cohortGroupToPayload(
+  group: CohortGroupDef,
+  actionIdsByKey: ReadonlyMap<string, number>,
+): CohortGroupPayload {
   return {
     type: group.logic,
-    values: group.filters.map(cohortFilterToPayload),
+    values: group.filters.map((filter) => cohortFilterToPayload(filter, actionIdsByKey)),
   };
 }
 
@@ -97,7 +123,10 @@ export interface CohortPayload {
   };
 }
 
-export function cohortToPayload(cohort: CohortDef): CohortPayload {
+export function cohortToPayload(
+  cohort: CohortDef,
+  actionIdsByKey: ReadonlyMap<string, number> = new Map(),
+): CohortPayload {
   return {
     name: cohort.name,
     description: cohort.description,
@@ -105,7 +134,7 @@ export function cohortToPayload(cohort: CohortDef): CohortPayload {
     filters: {
       properties: {
         type: cohort.groupLogic,
-        values: cohort.groups.map(cohortGroupToPayload),
+        values: cohort.groups.map((group) => cohortGroupToPayload(group, actionIdsByKey)),
       },
     },
   };
@@ -151,13 +180,65 @@ export function resolveInsightSeries(
 
 function insightPropertiesToPayload(
   insight: InsightDef,
+  cohortIdsByKey: ReadonlyMap<string, number>,
 ): Array<Record<string, unknown>> {
-  return (insight.properties ?? []).map((prop) => ({
-    key: prop.key,
-    value: prop.value,
-    operator: prop.operator ?? "exact",
-    type: "event",
-  }));
+  return (insight.properties ?? []).map((prop) => {
+    const type = prop.type ?? "event";
+    if (type !== "cohort") {
+      return {
+        key: prop.key,
+        value: prop.value,
+        operator: prop.operator ?? "exact",
+        type,
+      };
+    }
+
+    // Same contract as an action series: a cohort filter that silently fails to
+    // resolve would ship a tile counting *everyone*, which reads as a huge
+    // engagement win rather than as a broken filter.
+    const cohortId = cohortIdsByKey.get(prop.value);
+    if (cohortId === undefined) {
+      throw new Error(
+        `[posthog-manifest] insight "${insight.key}" filters on cohort "${prop.value}", but no id was resolved for it — apply cohorts before insights`,
+      );
+    }
+    return {
+      key: prop.key,
+      value: cohortId,
+      operator: prop.operator ?? "exact",
+      type: "cohort",
+    };
+  });
+}
+
+const QUERY_KIND_BY_INSIGHT_KIND = {
+  trends: "TrendsQuery",
+  funnel: "FunnelsQuery",
+  stickiness: "StickinessQuery",
+  lifecycle: "LifecycleQuery",
+  retention: "RetentionQuery",
+} as const satisfies Record<InsightDef["kind"], string>;
+
+/**
+ * PostHog's retention table is anchored on entities, not on the `series` list
+ * every other query kind uses — so the manifest keeps declaring one `series`
+ * entry and we project it onto both the "did the thing" and "came back and did
+ * it again" ends of the table.
+ */
+function retentionEntity(
+  series: InsightSeriesDef,
+  actionIdsByKey: ReadonlyMap<string, number>,
+): Record<string, unknown> {
+  if (series.kind === "event") {
+    return { id: series.ref, type: "events" };
+  }
+  const actionId = actionIdsByKey.get(series.ref);
+  if (actionId === undefined) {
+    throw new Error(
+      `[posthog-manifest] retention insight references action "${series.ref}", but no id was resolved for it — apply actions before insights`,
+    );
+  }
+  return { id: actionId, type: "actions" };
 }
 
 export interface InsightPayload {
@@ -172,15 +253,15 @@ export interface InsightPayload {
 export function insightToPayload(
   insight: InsightDef,
   actionIdsByKey: ReadonlyMap<string, number>,
+  cohortIdsByKey: ReadonlyMap<string, number> = new Map(),
 ): InsightPayload {
   const series = insight.series.map((s) => resolveInsightSeries(s, actionIdsByKey));
-  const queryKind = insight.kind === "funnel" ? "FunnelsQuery" : "TrendsQuery";
 
   const source: Record<string, unknown> = {
-    kind: queryKind,
+    kind: QUERY_KIND_BY_INSIGHT_KIND[insight.kind],
     series,
     interval: insight.interval,
-    properties: insightPropertiesToPayload(insight),
+    properties: insightPropertiesToPayload(insight, cohortIdsByKey),
   };
 
   if (insight.breakdown) {
@@ -188,6 +269,21 @@ export function insightToPayload(
   }
   if (insight.kind === "trends" && insight.formula) {
     source.trendsFilter = { formula: insight.formula };
+  }
+  if (insight.kind === "retention") {
+    if (!insight.retention) {
+      throw new Error(
+        `[posthog-manifest] insight "${insight.key}" has kind "retention" but no retention config`,
+      );
+    }
+    const entity = retentionEntity(insight.series[0], actionIdsByKey);
+    source.retentionFilter = {
+      period: insight.retention.period,
+      totalIntervals: insight.retention.totalIntervals,
+      retentionType: insight.retention.retentionType,
+      targetEntity: entity,
+      returningEntity: entity,
+    };
   }
 
   return {
