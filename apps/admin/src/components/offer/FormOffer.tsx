@@ -66,6 +66,7 @@ import {
   formatPartnerRatesMinMax,
 } from "@/lib/offerDeeplink";
 import { defaultLookupFromBrandAndCountry } from "@/lib/createBrandLookupSlug";
+import { inspectTrackingUrl } from "@/lib/affiliateTrackingHosts";
 import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
 import {
   applyPlatformFee,
@@ -503,6 +504,15 @@ const FormOffer = ({
     }
     return offer?.tracking_link ?? "";
   }, [affiliateUrlOverride, offer]);
+
+  // #1331 — classify the pasted tracking URL for inline feedback: is it a valid
+  // https link, and which affiliate partner's host is it? Lets an admin paste a
+  // deeplink from any network and immediately see it is valid and which partner
+  // it maps to, then one-click align the partner select when they differ.
+  const trackingUrlInfo = useMemo(
+    () => inspectTrackingUrl(affiliateUrlDraft),
+    [affiliateUrlDraft],
+  );
 
   const [merchantDomainsOverride, setMerchantDomainsOverride] = useState<{
     offerId: string;
@@ -4474,7 +4484,7 @@ const FormOffer = ({
                 <div>
                   <FieldLabel
                     label="Affiliate tracking URL"
-                    description="Raw partner tracking URL for this brand. The GoGoCash app link regenerates from network, advertiser store, and rate on save (#517/#518/#1203)."
+                    description="Paste the tracking deeplink from any partner — Involve (invl.me), AccessTrade (atth.me), Optimise, or any https link. The network is detected below; the GoGoCash app link regenerates from partner data on save (#518/#1203/#1331)."
                   />
                   <Input
                     type="url"
@@ -4491,6 +4501,56 @@ const FormOffer = ({
                     disabled={isLoading}
                     autoComplete="off"
                   />
+                  {/* #1331 — inline partner detection so an admin can paste a
+                      deeplink from any network and see it is valid + which
+                      partner it maps to, and align the partner select in one
+                      click when they differ. */}
+                  <div aria-live="polite" className="mt-1.5 min-h-[1rem]">
+                    {trackingUrlInfo.status === "invalid" && (
+                      <p className="text-xs text-red-600 dark:text-red-400">
+                        Enter a full link that starts with https:// (e.g.
+                        https://invl.me/…).
+                      </p>
+                    )}
+                    {trackingUrlInfo.status === "recognized" &&
+                      trackingUrlInfo.networkId === form.affiliate_network_id && (
+                        <p className="text-xs text-green-600 dark:text-green-400">
+                          ✓ Recognized as {trackingUrlInfo.networkName}.
+                        </p>
+                      )}
+                    {trackingUrlInfo.status === "recognized" &&
+                      trackingUrlInfo.networkId !== form.affiliate_network_id && (
+                        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-amber-600 dark:text-amber-400">
+                          <span>
+                            This looks like a {trackingUrlInfo.networkName} link,
+                            but the partner is set to{" "}
+                            {affiliateSelectOptions.find(
+                              (o) => o.id === form.affiliate_network_id,
+                            )?.label ?? "—"}
+                            .
+                          </span>
+                          <button
+                            type="button"
+                            className="font-medium underline underline-offset-2 hover:no-underline"
+                            onClick={() =>
+                              setForm({
+                                ...form,
+                                affiliate_network_id: trackingUrlInfo.networkId,
+                              })
+                            }
+                          >
+                            Set partner to {trackingUrlInfo.networkName}
+                          </button>
+                        </p>
+                      )}
+                    {trackingUrlInfo.status === "unrecognized" && (
+                      <p className="text-xs text-gray-500 dark:text-gray-400">
+                        Unrecognized host ({trackingUrlInfo.host}) — fine for a
+                        new partner; just confirm the partner select above is
+                        correct.
+                      </p>
+                    )}
+                  </div>
                 </div>
                 <div>
                   <FieldLabel
