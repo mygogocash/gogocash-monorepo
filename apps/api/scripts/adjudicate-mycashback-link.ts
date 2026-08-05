@@ -42,7 +42,10 @@ import {
   WithdrawSchema,
 } from '../src/withdraw/schemas/withdraw.schema';
 import { adjudicateMyCashbackLink } from '../src/user/mycashback-adjudication';
-import { maskTail } from '../src/user/mycashback-backfill-claims';
+import {
+  legacyPhoneVariants,
+  maskTail,
+} from '../src/user/mycashback-backfill-claims';
 import {
   buildSettledMyCashbackWithdrawPipeline,
   indexSettledMyCashbackWithdraws,
@@ -61,14 +64,26 @@ function arg(name: string): string | undefined {
 
 
 /**
- * Both Thai renderings of one mobile. The legacy matcher treated +66XXXXXXXXX
- * and 0XXXXXXXXX as the same subscriber, and the contested pair in #1468 is
- * stored one way each — so a single-format lookup silently finds no contest.
+ * Every stored rendering of one mobile, for the CONTESTED WARNING only.
+ *
+ * Starts from the repo's own `legacyPhoneVariants`, which reproduces the exact
+ * quirks of the deleted matcher (including the unconditional `0` prefix that
+ * turns 0812345678 into 00812345678). Whatever that matcher could reach, this
+ * reaches too — so the warning can never be narrower than the contest that
+ * actually exists.
+ *
+ * Then deliberately widens further with the 0… → +66… direction.
+ * mycashback-backfill-claims warns that adding that derivation is NOT harmless
+ * — true where it decides which accounts a user RESOLVES to, because a newly
+ * reachable row suppresses the email stage. Here it decides nothing: it only
+ * asks who else might claim this account. Over-warning costs an operator a
+ * second look; under-warning moves money to the wrong person.
  */
-function thaiMobileVariants(raw?: string): string[] {
+function claimantPhoneVariants(raw?: string): string[] {
   const value = String(raw ?? '').trim();
   if (value.length === 0) return [];
-  const out = new Set<string>([value]);
+  const out = new Set<string>(legacyPhoneVariants(value));
+  out.add(value);
   if (value.startsWith('+66')) out.add('0' + value.slice(3));
   if (value.startsWith('66')) out.add('0' + value.slice(2));
   if (value.startsWith('0')) {
@@ -157,7 +172,7 @@ async function main(): Promise<void> {
   // account. A missing warning reads as uncontested, which is worse than
   // shipping no tool at all.
   const contactFilters: Record<string, unknown>[] = [];
-  const phoneVariants = thaiMobileVariants(account.phoneNumber);
+  const phoneVariants = claimantPhoneVariants(account.phoneNumber);
   if (phoneVariants.length > 0) {
     contactFilters.push({ mobile: { $in: phoneVariants } });
     contactFilters.push({ verified_phone_e164: { $in: phoneVariants } });
@@ -187,7 +202,7 @@ async function main(): Promise<void> {
     )) as SettledMyCashbackWithdrawRow[],
   );
   const settledOwnerUserIds = [
-    ...(settled.usersByAccount.get(accountId) ?? new Set<string>()),
+    ...(settled.usersByAccount.get(String(accountOid)) ?? new Set<string>()),
   ];
 
   console.log(`${TAG} subject`);
