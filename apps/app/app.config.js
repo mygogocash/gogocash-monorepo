@@ -187,9 +187,17 @@ const mobileExpoConfig = ({ config }) => ({
       ITSAppUsesNonExemptEncryption: false,
     },
     ...(googleServicesIos ? { googleServicesFile: googleServicesIos } : {}),
+    // `gogocash.co` is the host people actually type, copy from the address bar,
+    // and paste into chat — so shared links land there, not on app.gogocash.co.
+    // Claiming it is what lets those open the app instead of a browser tab.
+    // Inert until /.well-known/apple-app-site-association carries a real
+    // appID (it ships as an empty `details` array by design, see
+    // docs/PLAYSTORE_LAUNCH.md §4), and until a new native build ships —
+    // associatedDomains is compiled into the binary and cannot go out OTA.
     associatedDomains: [
       "applinks:app.gogocash.co",
       "applinks:app-staging.gogocash.co",
+      "applinks:gogocash.co",
     ],
   },
   android: {
@@ -198,9 +206,17 @@ const mobileExpoConfig = ({ config }) => ({
       backgroundImage: "./assets/adaptive-icon-bg.png",
       foregroundImage: "./assets/adaptive-icon.png",
     },
-    // Android App Links: opens https://app.gogocash.co links in the app.
-    // autoVerify requires /.well-known/assetlinks.json on each host carrying
-    // the Play App Signing SHA-256 (see docs/PLAYSTORE_LAUNCH.md §App Links).
+    // Android App Links: opens https://app.gogocash.co and https://gogocash.co
+    // links in the app. autoVerify requires /.well-known/assetlinks.json on each
+    // host carrying the Play App Signing SHA-256 (see
+    // docs/PLAYSTORE_LAUNCH.md §App Links) — that file is an empty array until
+    // the first Play upload exists, so verification is OFF for every host here
+    // today, by design rather than by omission.
+    //
+    // `gogocash.co` is listed alongside the app host because it is the domain
+    // shared in practice; claiming one without the other would make apex links
+    // open the app on iOS (associatedDomains) but not Android, which is worse
+    // than claiming neither.
     intentFilters: [
       {
         action: "VIEW",
@@ -209,6 +225,7 @@ const mobileExpoConfig = ({ config }) => ({
         data: [
           { scheme: "https", host: "app.gogocash.co" },
           { scheme: "https", host: "app-staging.gogocash.co" },
+          { scheme: "https", host: "gogocash.co" },
         ],
       },
     ],
