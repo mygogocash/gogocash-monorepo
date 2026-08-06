@@ -10,7 +10,11 @@ import {
 } from 'src/common/mongo-query';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { CreditScoreConfig } from './schemas/credit-score-config.schema';
+import {
+  CreditScoreConfig,
+  CreditScoreTier,
+  CreditScoreWeights,
+} from './schemas/credit-score-config.schema';
 import { CreditScoreAudit } from './schemas/credit-score-audit.schema';
 import { UpdateCreditScoreConfigDto } from './dto/credit-score.dto';
 import { AdminActivityService } from '../activity/admin-activity.service';
@@ -115,22 +119,70 @@ export class CreditScoresService {
     };
   }
 
+  /**
+   * The singleton scoring config, as a CLEAN DOMAIN OBJECT.
+   *
+   * #1426 — this used to return the raw Mongoose document. Because the schema
+   * carries `timestamps: true`, `.lean()`/`.toObject()` include `_id`, `__v`,
+   * `createdAt` and `updatedAt`; the admin UI reads this straight from
+   * `GET /admin/credit-scores/config` and PUTs the same object back
+   * (apps/admin/src/lib/api/adminModulesApi.ts putCreditScoreConfig). Those four
+   * keys are not on `UpdateCreditScoreConfigDto`, and the global pipe sets
+   * `forbidNonWhitelisted: true` (src/common/validation-pipe.options.ts), so
+   * every save 400'd. "Admin-editable" was aspirational, not real.
+   *
+   * Projecting here makes the GET → PUT round-trip valid BY CONSTRUCTION rather
+   * than relying on the client to strip metadata it never added. Internal
+   * callers only read `tiers`, `weights` and `max_score`, so the projection
+   * serves the scoring path unchanged.
+   */
+  private toPublicConfig(raw: {
+    tiers?: CreditScoreTier[];
+    weights?: CreditScoreWeights;
+    max_score?: number;
+  }) {
+    return {
+      // Backfill for singletons written before `benefit_keys` existed: an older
+      // document has tiers with no keys, and the app would show an empty ladder.
+      tiers: (raw.tiers ?? []).map((tier) => ({
+        name: tier.name,
+        min_score: tier.min_score,
+        max_score: tier.max_score,
+        color: tier.color,
+        benefits: tier.benefits ?? [],
+        benefit_keys: tier.benefit_keys ?? [],
+      })),
+      weights: raw.weights,
+      max_score: raw.max_score ?? 1000,
+    };
+  }
+
   async getConfig() {
     const existing = await this.creditScoreConfigModel.findOne().lean().exec();
 
     if (existing) {
-      return existing;
+      return this.toPublicConfig(existing);
     }
 
     // Create default config (singleton)
     const created = await this.creditScoreConfigModel.create({
       tiers: [
+        // #1426 — `benefit_keys` is what the customer app consumes; `benefits`
+        // stays admin-facing prose. Keys are CUMULATIVE up the ladder so a tier
+        // lists everything it grants, not only what it adds. The key vocabulary
+        // is chosen to match copy the app already ships translated — see
+        // RATING_BENEFIT_COPY in apps/app/src/rating/ratingBenefits.ts.
         {
           name: 'Bronze',
           min_score: 0,
           max_score: 200,
           color: '#CD7F32',
           benefits: ['Basic cashback'],
+          benefit_keys: [
+            'cashback_every_purchase',
+            'standard_payout',
+            'all_quests',
+          ],
         },
         {
           name: 'Silver',
@@ -138,6 +190,13 @@ export class CreditScoresService {
           max_score: 500,
           color: '#C0C0C0',
           benefits: ['Basic cashback', 'Priority support'],
+          benefit_keys: [
+            'cashback_every_purchase',
+            'standard_payout',
+            'all_quests',
+            'priority_support',
+            'exclusive_quests',
+          ],
         },
         {
           name: 'Gold',
@@ -148,6 +207,14 @@ export class CreditScoresService {
             'Enhanced cashback',
             'Priority support',
             'Exclusive offers',
+          ],
+          benefit_keys: [
+            'cashback_every_purchase',
+            'standard_payout',
+            'all_quests',
+            'priority_support',
+            'exclusive_quests',
+            'exclusive_offers',
           ],
         },
         {
@@ -161,6 +228,16 @@ export class CreditScoresService {
             'Exclusive offers',
             'Early access',
           ],
+          benefit_keys: [
+            'cashback_every_purchase',
+            'standard_payout',
+            'all_quests',
+            'priority_support',
+            'exclusive_quests',
+            'exclusive_offers',
+            'vip_support',
+            'early_access',
+          ],
         },
       ],
       weights: {
@@ -172,7 +249,7 @@ export class CreditScoresService {
       max_score: 1000,
     });
 
-    return created.toObject();
+    return this.toPublicConfig(created.toObject());
   }
 
   async updateConfig(data: UpdateCreditScoreConfigDto, actor: AdminActor) {
@@ -202,7 +279,10 @@ export class CreditScoresService {
       },
     });
 
-    return config;
+    // Same projection as getConfig: the admin UI feeds this response straight
+    // back into the next PUT, so returning Mongo metadata here would re-break the
+    // round-trip that this change fixes (#1426).
+    return config ? this.toPublicConfig(config) : null;
   }
 
   async getUserDetail(userId: string) {
@@ -389,6 +469,23 @@ export class CreditScoresService {
       max_score: config.max_score ?? 1000,
       points_to_next: pointsToNext,
       next_tier: nextTier?.name ?? null,
+      /**
+       * #1426 — the tier ladder. Previously the app knew only its own tier and
+       * the next tier's NAME, so it could not render the ladder at all and
+       * hardcoded a benefits list that had drifted from this config.
+       *
+       * `benefits` prose is deliberately EXCLUDED: it is admin-authored in Mongo
+       * and therefore outside the app's build-time translation catalog, so
+       * sending it would render English to Thai members. Only `benefit_keys`
+       * crosses the boundary; the app owns the wording.
+       */
+      tiers: config.tiers.map((t) => ({
+        name: t.name,
+        min_score: t.min_score,
+        max_score: t.max_score,
+        color: t.color,
+        benefit_keys: t.benefit_keys ?? [],
+      })),
       breakdown,
       verification: {
         email_verified: emailVerified,

@@ -207,4 +207,145 @@ describe('CreditScoresService', () => {
       NotFoundException,
     );
   });
+
+  // #1426 — the config is round-tripped by the admin UI: it GETs this object and
+  // PUTs it straight back. The schema has `timestamps: true`, so a raw lean()
+  // document carries _id/__v/createdAt/updatedAt, none of which are on
+  // UpdateCreditScoreConfigDto. With forbidNonWhitelisted: true that made every
+  // save 400, so "admin-editable" never actually worked.
+  describe('getConfig > round-trip safety', () => {
+    const MONGO_METADATA = ['_id', '__v', 'createdAt', 'updatedAt'];
+
+    it('given a stored config > then strips Mongo metadata so the admin PUT validates', async () => {
+      creditScoreConfigModel.exec.mockResolvedValue({
+        _id: new Types.ObjectId(),
+        __v: 3,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        tiers: [
+          {
+            name: 'Bronze',
+            min_score: 0,
+            max_score: 200,
+            color: '#CD7F32',
+            benefits: ['Basic cashback'],
+            benefit_keys: ['cashback_every_purchase'],
+          },
+        ],
+        weights: {
+          conversion_count: 0.25,
+          total_spend: 0.25,
+          referral_count: 0.25,
+          account_age_days: 0.25,
+        },
+        max_score: 1000,
+      });
+
+      const config = await service.getConfig();
+
+      for (const key of MONGO_METADATA) {
+        expect(config).not.toHaveProperty(key);
+      }
+      expect(Object.keys(config).sort()).toEqual([
+        'max_score',
+        'tiers',
+        'weights',
+      ]);
+      // Nested tiers must be clean too — a sub-document _id would fail the same way.
+      for (const tier of config.tiers) {
+        for (const key of MONGO_METADATA) {
+          expect(tier).not.toHaveProperty(key);
+        }
+      }
+    });
+
+    it('given a config seeded before benefit_keys existed > then backfills an empty list', async () => {
+      creditScoreConfigModel.exec.mockResolvedValue({
+        _id: new Types.ObjectId(),
+        tiers: [
+          {
+            name: 'Bronze',
+            min_score: 0,
+            max_score: 200,
+            color: '#CD7F32',
+            benefits: ['Basic cashback'],
+            // no benefit_keys — the pre-#1426 shape
+          },
+        ],
+        weights: {},
+        max_score: 1000,
+      });
+
+      const config = await service.getConfig();
+
+      // Never undefined: the app maps over this, and a missing array would throw
+      // rather than degrade to an empty ladder.
+      expect(config.tiers[0].benefit_keys).toEqual([]);
+    });
+  });
+
+  describe('getOrRefreshCustomerRating > tier ladder (#1426)', () => {
+    it('given a config > then exposes tiers with keys and WITHOUT untranslatable prose', async () => {
+      const validId = new Types.ObjectId().toHexString();
+      creditScoreConfigModel.exec.mockResolvedValue({
+        _id: new Types.ObjectId(),
+        tiers: [
+          {
+            name: 'Bronze',
+            min_score: 0,
+            max_score: 200,
+            color: '#CD7F32',
+            benefits: ['Basic cashback'],
+            benefit_keys: ['cashback_every_purchase', 'standard_payout'],
+          },
+          {
+            name: 'Silver',
+            min_score: 201,
+            max_score: 500,
+            color: '#C0C0C0',
+            benefits: ['Basic cashback', 'Priority support'],
+            benefit_keys: ['cashback_every_purchase', 'priority_support'],
+          },
+        ],
+        weights: {
+          conversion_count: 0.25,
+          total_spend: 0.25,
+          referral_count: 0.25,
+          account_age_days: 0.25,
+        },
+        max_score: 1000,
+      });
+      userModel.findById.mockReturnValue({
+        lean: () => ({
+          exec: jest.fn().mockResolvedValue({
+            _id: new Types.ObjectId(validId),
+            email: 'a@b.co',
+            email_verified: true,
+            mobile: '+66800000000',
+            username: 'someone',
+            birthdate: '1990-01-01',
+            createdAt: new Date(),
+          }),
+        }),
+      });
+
+      const result = await service.getOrRefreshCustomerRating(validId);
+
+      expect(result.tiers).toHaveLength(2);
+      expect(result.tiers[0]).toEqual({
+        name: 'Bronze',
+        min_score: 0,
+        max_score: 200,
+        color: '#CD7F32',
+        benefit_keys: ['cashback_every_purchase', 'standard_payout'],
+      });
+      // THE POINT OF THE KEYS. `benefits` is admin-authored prose living in
+      // Mongo, so it is outside the app's build-time translation catalog — 5 of
+      // the 7 seeded values have no catalog entry and would render English to a
+      // Thai member. It must never cross this boundary.
+      for (const tier of result.tiers) {
+        expect(tier).not.toHaveProperty('benefits');
+      }
+    });
+  });
 });

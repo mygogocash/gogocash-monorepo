@@ -59,11 +59,25 @@ class CreditScoreTierDto {
   @IsString()
   color: string;
 
-  @ApiPropertyOptional({ description: 'Tier benefits', type: [String] })
+  @ApiPropertyOptional({
+    description:
+      'Admin-facing benefit prose (English only, not sent to the app)',
+    type: [String],
+  })
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
   benefits?: string[];
+
+  @ApiPropertyOptional({
+    description:
+      'Stable benefit identifiers the customer app maps to translated copy, e.g. cashback_every_purchase',
+    type: [String],
+  })
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  benefit_keys?: string[];
 }
 
 class CreditScoreWeightsDto {
