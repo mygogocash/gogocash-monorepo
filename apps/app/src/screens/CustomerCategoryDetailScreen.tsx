@@ -597,7 +597,7 @@ export function createCategoryDetailScreenStyles(colors: ThemeColors) {
   },
   categoryNavItemMobile: {
     borderRadius: radii.sm,
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: spacing.md,
   },
   categoryNavItemDesktop: {

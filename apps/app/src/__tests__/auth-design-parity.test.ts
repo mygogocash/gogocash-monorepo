@@ -262,21 +262,38 @@ describe("Expo auth design parity", () => {
       'alignItems: "stretch"',
       'flexDirection: "column"',
     ]);
+    // Every primary mobile control — dropdown, dial-code box, text input and
+    // the primary CTA — is 44pt tall: the minimum tap target in Apple's HIG and
+    // WCAG 2.5.8. The owner tried 40 on 2026-08-05 and reversed it the same day,
+    // so this assertion is the guard against that regression returning.
+    // The four controls share one constant so they can never drift apart, and
+    // the constant is pinned here so the value itself cannot move either.
+    expect(authFile).toContain("const CONTROL_HEIGHT = 44;");
     expectStyleBlock(authFile, "countrySelectMobile", [
       "backgroundColor: colors.field",
       "borderColor: colors.border",
-      "height: 54",
+      "height: CONTROL_HEIGHT",
       'width: "100%"',
     ]);
     expectStyleBlock(authFile, "formStackMobile", ["gap: 16"]);
     expectStyleBlock(authFile, "dialCodeBoxMobile", [
       "backgroundColor: colors.field",
-      "height: 54",
+      "height: CONTROL_HEIGHT",
       "width: 80",
     ]);
     expectStyleBlock(authFile, "phoneInputMobile", [
       "backgroundColor: colors.field",
-      "height: 54",
+      "height: CONTROL_HEIGHT",
+    ]);
+    // Primary button: same 40pt height, and a fully rounded pill rather than
+    // the chip radius the desktop CTA uses.
+    expectStyleBlock(authFile, "primaryActionMobile", [
+      "height: CONTROL_HEIGHT",
+      "borderRadius: radii.chip",
+    ]);
+    // Text buttons are underlined so they read as links, not disabled buttons.
+    expectStyleBlock(authFile, "changePhoneText", [
+      'textDecorationLine: "underline"',
     ]);
     expectStyleBlock(authFile, "privacyWrapMobile", [
       "minHeight: 64",

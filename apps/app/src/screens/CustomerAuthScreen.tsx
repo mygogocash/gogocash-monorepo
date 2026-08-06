@@ -140,6 +140,17 @@ import { motion } from "@mobile/theme/motion";
 // browser-to-native handoff dark until GoGoCash has verified Universal/App
 // Links or device-attested initiation; native providers use their SDK paths.
 const NATIVE_BROWSER_AUTH_HANDOFF_ENABLED = false;
+
+/**
+ * Height of every primary mobile control — country dropdown, dial-code box,
+ * phone input and the primary CTA.
+ *
+ * 44 is the minimum tap target in Apple's HIG and WCAG 2.5.8. The owner briefly
+ * set this to 40 on 2026-08-05 and reversed it the same day once the trade-off
+ * was clear, so 44 is now the floor for every interactive control — never lower
+ * this to gain visual compactness.
+ */
+const CONTROL_HEIGHT = 44;
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -3082,7 +3093,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   countrySelectMobile: {
     backgroundColor: colors.field,
     borderColor: colors.border,
-    height: 54,
+    height: CONTROL_HEIGHT,
     width: "100%",
   },
   countrySelectWrap: {
@@ -3184,7 +3195,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   dialCodeBoxMobile: {
     backgroundColor: colors.field,
     borderColor: colors.border,
-    height: 54,
+    height: CONTROL_HEIGHT,
     width: 80,
   },
   dialCodeText: {
@@ -3238,7 +3249,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   phoneInputMobile: {
     backgroundColor: colors.field,
     borderColor: colors.border,
-    height: 54,
+    height: CONTROL_HEIGHT,
   },
   phoneInputFocused: {
     borderColor: "#00CC99",
@@ -3362,7 +3373,8 @@ function createAuthScreenStyles(colors: ThemeColors) {
     width: "100%",
   },
   primaryActionMobile: {
-    height: 52,
+    borderRadius: radii.chip,
+    height: CONTROL_HEIGHT,
     width: "100%",
   },
   primaryActionDisabled: {
@@ -3426,6 +3438,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     fontFamily: typography.family,
     fontSize: 13,
     fontWeight: "400",
+    textDecorationLine: "underline",
   },
   // Right-aligned under the password field, like a standard reset affordance.
   forgotPasswordButton: {

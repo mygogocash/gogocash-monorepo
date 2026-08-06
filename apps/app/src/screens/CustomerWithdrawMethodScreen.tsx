@@ -233,7 +233,7 @@ function createWithdrawMethodScreenStyles(colors: ThemeColors) {
     borderRadius: radii.chip,
     flexDirection: "row",
     gap: 12,
-    height: 40,
+    height: 44,
     justifyContent: "center",
     minWidth: 166,
     paddingHorizontal: 24,

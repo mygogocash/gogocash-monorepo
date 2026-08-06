@@ -154,7 +154,7 @@ function createLogoutConfirmCardStyles(colors: ThemeColors) {
       borderWidth: 1,
       flex: 1,
       justifyContent: "center",
-      minHeight: 40,
+      minHeight: 44,
     },
     cancelText: {
       color: colors.accent,
@@ -168,7 +168,7 @@ function createLogoutConfirmCardStyles(colors: ThemeColors) {
       borderRadius: radii.chip,
       flex: 1,
       justifyContent: "center",
-      minHeight: 40,
+      minHeight: 44,
     },
     confirmText: {
       color: colors.white,

@@ -1218,12 +1218,12 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
   resultCloseButton: {
     alignItems: "center",
     borderRadius: radii.chip,
-    height: 40,
+    height: 44,
     justifyContent: "center",
     position: "absolute",
     right: 12,
     top: 12,
-    width: 40,
+    width: 44,
     zIndex: 2,
   },
   resultScrollerContent: {
@@ -1548,12 +1548,12 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
   guidelineCloseButton: {
     alignItems: "center",
     borderRadius: radii.chip,
-    height: 40,
+    height: 44,
     justifyContent: "center",
     position: "absolute",
     right: 12,
     top: 12,
-    width: 40,
+    width: 44,
     zIndex: 2,
   },
   guidelineFlowWrap: {

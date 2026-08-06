@@ -13,6 +13,12 @@ export const radii = {
   md: 16,
   lg: 24,
   xl: 24,
+  /**
+   * Fully rounded. Owner set the primary-button roundness as "360" on
+   * 2026-08-05; any radius past half the control height renders identically,
+   * so the pill reuses this token rather than adding a second one that would
+   * split the mobile token set away from the shared web tokens.
+   */
   chip: 999,
 } as const;
 

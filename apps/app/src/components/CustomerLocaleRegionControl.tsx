@@ -302,7 +302,7 @@ function createLocaleRegionControlStyles(colors: ThemeColors, surfaces: ThemeSur
     borderRadius: 8,
     flexDirection: "row",
     gap: 10,
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: 12,
     paddingVertical: 10,
   },

@@ -2676,7 +2676,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       flex: 1,
       flexDirection: "row",
       gap: 6,
-      height: 40,
+      height: 44,
       justifyContent: "center",
     },
     tabPillActive: {

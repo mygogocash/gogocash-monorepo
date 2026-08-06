@@ -409,7 +409,7 @@ function createStyles(colors: ThemeColors) {
       alignItems: "center",
       flexDirection: "row",
       gap: 6,
-      minHeight: 40,
+      minHeight: 44,
       paddingHorizontal: spacing.sm,
     },
     copyText: {
@@ -450,7 +450,7 @@ function createStyles(colors: ThemeColors) {
     },
     termsButton: {
       alignSelf: "flex-start",
-      minHeight: 40,
+      minHeight: 44,
       justifyContent: "center",
     },
     termsButtonText: {
@@ -491,7 +491,7 @@ function createStyles(colors: ThemeColors) {
       backgroundColor: colors.primarySoft,
       borderRadius: radii.chip,
       justifyContent: "center",
-      minHeight: 40,
+      minHeight: 44,
       paddingHorizontal: spacing.lg,
     },
     retryText: {

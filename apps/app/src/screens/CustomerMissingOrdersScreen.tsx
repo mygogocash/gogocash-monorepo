@@ -1541,7 +1541,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       flexDirection: "row",
       gap: 8,
       marginBottom: 6,
-      minHeight: 40,
+      minHeight: 44,
       paddingHorizontal: 12,
     },
     dropdownSearchInput: {

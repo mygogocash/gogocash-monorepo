@@ -111,8 +111,8 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
   },
   mobileHeaderIconButtonSmall: {
     borderRadius: 20,
-    height: 40,
-    width: 40,
+    height: 44,
+    width: 44,
   },
   mobileHeaderRegionFlagBadge: {
     bottom: -2,

@@ -970,7 +970,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
   backButton: {
     alignItems: "center",
     backgroundColor: "transparent",
-    height: 40,
+    height: 44,
     justifyContent: "center",
     width: 34,
   },
@@ -1021,9 +1021,9 @@ function createWalletScreenStyles(colors: ThemeColors) {
     borderRadius: radii.chip,
     borderWidth: 1,
     flexShrink: 0,
-    height: 40,
+    height: 44,
     justifyContent: "center",
-    width: 40,
+    width: 44,
   },
   // Help panel mirrors the withdraw screen's helpPanel/helpLine treatment.
   cashbackHelpPanel: {
@@ -1093,7 +1093,7 @@ function createWalletScreenStyles(colors: ThemeColors) {
     backgroundColor: colors.primary,
     borderRadius: radii.chip,
     justifyContent: "center",
-    minHeight: 40,
+    minHeight: 44,
     // Web: suppress the orange UA focus outline; the pill conveys the action.
     outlineColor: "transparent",
     outlineWidth: 0,
