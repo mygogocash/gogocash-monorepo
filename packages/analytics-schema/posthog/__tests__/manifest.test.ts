@@ -30,8 +30,27 @@ describe("PH-3.3 — actions", () => {
         "approved_cashback_earner",
         "successful_withdrawer",
         "verified_cashback_earner",
+        // PH-6 engagement
+        "engaged_user",
+        "app_reach",
       ].sort(),
     );
+  });
+
+  it("engaged_user excludes bare app-opens so launch-and-bounce is not counted as engagement", () => {
+    const action = MANIFEST.actions.find((a) => a.key === "engaged_user");
+    expect(action).toBeDefined();
+    const events = action!.steps.map((s) => s.event);
+    expect(events).toContain("shop_click");
+    expect(events).not.toContain("app_opened");
+  });
+
+  it("app_reach spans both lifecycle taxonomies so DAU survives the SDK rollout gap", () => {
+    const action = MANIFEST.actions.find((a) => a.key === "app_reach");
+    const events = action!.steps.map((s) => s.event);
+    // Builds on posthog-react-native 4.55-4.60 only emit the SDK's own names.
+    expect(events).toContain("app_opened");
+    expect(events).toContain("Application Opened");
   });
 
   it("activated_shopper is keyed off affiliate_link_opened, never points_granted", () => {
@@ -62,8 +81,23 @@ describe("PH-3.3 — cohorts", () => {
         "gogotrack_enabled",
         "quest_engaged_never_activated",
         "repeat_earner",
+        // PH-6 engagement
+        "power_user",
       ].sort(),
     );
+  });
+
+  it("power_user is day-count based on the engaged_user action, not event-count on one event", () => {
+    const cohort = MANIFEST.cohorts.find((c) => c.key === "power_user");
+    expect(cohort?.groups[0].filters[0]).toMatchObject({
+      type: "behavioral",
+      eventType: "actions",
+      event: "engaged_user",
+      value: "performed_event_regularly",
+      minPeriods: 3,
+      totalPeriods: 7,
+      timeInterval: "day",
+    });
   });
 
   it("gogotrack_enabled cohort is a person-property filter on gototrack_enabled", () => {
@@ -77,7 +111,7 @@ describe("PH-3.3 — cohorts", () => {
 });
 
 describe("PH-3.2 — dashboards", () => {
-  it("defines exactly the 7 required decision dashboards", () => {
+  it("defines the 7 required decision dashboards plus the PH-6 engagement dashboard", () => {
     const keys = MANIFEST.dashboards.map((d) => d.key).sort();
     expect(keys).toEqual(
       [
@@ -88,6 +122,7 @@ describe("PH-3.2 — dashboards", () => {
         "error_release_quality",
         "founder_north_star",
         "quest_referral_retention",
+        "engagement_retention",
       ].sort(),
     );
   });
@@ -170,5 +205,49 @@ describe("PH-3.3 — alerts", () => {
     for (const alert of MANIFEST.alerts) {
       expect(alert.runbookAnchor.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe("PH-6 — engagement measurement guards", () => {
+  // Measured 2026-08-05 over 30 days: `Application Became Active` (2,626) and
+  // `Application Opened` (734) carry NO `env` property at all — they come from
+  // the posthog-react-native SDK's own lifecycle capture on builds 4.55-4.60,
+  // which bypasses the bus in apps/app/src/analytics/bus.ts that merges `env`
+  // into every payload. Filtering Reach on env=production therefore drops 3,360
+  // events and collapses the tier to the ~9 people on 4.61+ — the exact failure
+  // `app_reach` exists to prevent.
+  it("Reach insights do not filter on env, because legacy lifecycle events never carry it", () => {
+    const reachKeys = ["dau_reach", "wau_reach", "mau_reach"];
+    for (const key of reachKeys) {
+      const insight = MANIFEST.insights.find((i) => i.key === key);
+      expect(insight, `${key} should exist`).toBeDefined();
+      const envFilters = (insight!.properties ?? []).filter((p) => p.key === "env");
+      expect(envFilters, `${key} must not filter on env`).toEqual([]);
+    }
+  });
+
+  it("every non-Reach insight still filters to env=production", () => {
+    const reachKeys = new Set(["dau_reach", "wau_reach", "mau_reach"]);
+    for (const insight of MANIFEST.insights) {
+      if (reachKeys.has(insight.key)) continue;
+      const envFilters = (insight.properties ?? []).filter((p) => p.key === "env");
+      expect(envFilters.length, `${insight.key} lost its env filter`).toBe(1);
+    }
+  });
+
+  // A Customer Analytics slot bound to an event with no producer renders an
+  // authoritative `0` instead of PostHog's honest "not configured" state.
+  // Re-add each of these only once the underlying event is observed in production.
+  it("does not bind Customer Analytics slots to events with no production data", () => {
+    const slots = MANIFEST.projectConfig?.customerAnalytics ?? {};
+    expect(slots.paymentEvent, "paymentEvent: conversion_recorded is still suppressed (#1465)").toBeUndefined();
+    expect(slots.subscriptionEvent, "subscriptionEvent: subscription_started has never fired").toBeUndefined();
+  });
+
+  it("still binds the slots that do have production data", () => {
+    const slots = MANIFEST.projectConfig?.customerAnalytics ?? {};
+    expect(slots.activityEvent).toMatchObject({ kind: "action", ref: "engaged_user" });
+    expect(slots.signupEvent).toMatchObject({ kind: "event", ref: "complete_registration" });
+    expect(slots.signupPageviewEvent).toMatchObject({ kind: "event", ref: "signup_started" });
   });
 });

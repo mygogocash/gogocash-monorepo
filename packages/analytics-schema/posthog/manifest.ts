@@ -86,6 +86,44 @@ const actions: PosthogManifest["actions"] = [
     description: "Completed a payout end-to-end (cashback_withdraw_success).",
     steps: [{ event: "cashback_withdraw_success" }],
   },
+
+  // --- PH-6 engagement (see the "Engagement tiers" note below) ---
+  {
+    key: "engaged_user",
+    name: "Engaged User",
+    owner: "founder",
+    description:
+      "Did something deliberate in the product. This is the project's activity event — the definition of an active user for DAU/WAU/MAU, stickiness, lifecycle, and retention. Bare app-opens are excluded on purpose: a launch-and-bounce is reach, not engagement.",
+    steps: [
+      // shop_click has a producer (CustomerShopDirectoryScreen) but emitted ZERO
+      // events in the 30 days to 2026-08-05 and is absent from the project
+      // taxonomy, while the step it is supposed to precede,
+      // cashback_activation_started, is healthy at 881 events / 98 persons.
+      // Kept deliberately: an action ORs its steps, so a silent step costs
+      // nothing and this one starts counting the moment the producer is fixed.
+      // Tracked separately — do not read its presence as "this event works".
+      { event: "shop_click" },
+      { event: "quest_task_clicked" },
+      { event: "coupon_viewed" },
+      { event: "wallet_viewed" },
+      { event: "leaderboard_viewed" },
+      { event: "search_result_clicked" },
+      { event: "search_submit" },
+      { event: "favorite_added" },
+    ],
+  },
+  {
+    key: "app_reach",
+    name: "App Reach (any open)",
+    owner: "founder",
+    description:
+      "Any app open, across BOTH lifecycle taxonomies. Builds on posthog-react-native 4.55-4.60 still emit the SDK's automatic `Application *` events; only 4.61+ (app_version 0.3.1+) emits our typed app_opened. Measured on app_opened alone this counts ~6 people instead of ~116, which reads as a collapse rather than as a rollout gap. Drop the legacy steps once those builds are out of the field.",
+    steps: [
+      { event: "app_opened" },
+      { event: "Application Opened" },
+      { event: "Application Became Active" },
+    ],
+  },
 ];
 
 // -----------------------------------------------------------------------------
@@ -234,6 +272,34 @@ const cohorts: PosthogManifest["cohorts"] = [
             value: "performed_event",
             timeValue: 365,
             timeInterval: "day",
+          },
+        ],
+      },
+    ],
+  },
+  {
+    key: "power_user",
+    name: "Power User (3+ active days / 7)",
+    owner: "founder",
+    description:
+      "Engaged on at least 3 of the last 7 days. Defined on the `engaged_user` ACTION, not on one representative event, so the cohort and the DAU/stickiness insights always mean the same thing. Deliberately day-count based rather than event-count based: 5 events in one session is a burst, 3 separate days is a habit, and only the latter predicts retention.",
+    groupLogic: "AND",
+    groups: [
+      {
+        logic: "AND",
+        filters: [
+          {
+            type: "behavioral",
+            eventType: "actions",
+            event: "engaged_user",
+            value: "performed_event_regularly",
+            // "at least once (gte 1) per day, in at least 3 of the last 7 days"
+            operator: "gte",
+            operatorValue: 1,
+            timeValue: 1,
+            timeInterval: "day",
+            minPeriods: 3,
+            totalPeriods: 7,
           },
         ],
       },
@@ -445,6 +511,174 @@ const insights: PosthogManifest["insights"] = [
     interval: "week",
     properties: [ENV_PRODUCTION],
   },
+
+  // ---------------------------------------------------------------------------
+  // PH-6 — Engagement & Retention
+  //
+  // Engagement tiers. Every other insight in this manifest measures money; none
+  // of them answer "is the product being used?", which is why PostHog's
+  // Customer Analytics page had nothing to compute. Three tiers are tracked
+  // separately because they fail differently and collapsing them hides which
+  // one broke:
+  //   Reach   — opened the app at all (includes launch-and-bounce)
+  //   Engaged — did something deliberate; THIS is the project activity event
+  //   Intent  — started a cashback activation (narrowest, highest signal)
+  // A healthy product grows all three; Reach growing while Engaged is flat is
+  // an onboarding problem, not a growth win.
+  // ---------------------------------------------------------------------------
+
+  // --- Reach (app_reach action spans both lifecycle taxonomies) ---
+  {
+    key: "dau_reach",
+    name: "DAU — Reach (any app open)",
+    description: "Daily unique users who opened the app, across old and new lifecycle event names.",
+    kind: "trends",
+    series: [{ kind: "action", ref: "app_reach", math: "dau" }],
+    interval: "day",
+    // NO env filter, deliberately. Measured 2026-08-05 over 30 days:
+    // `Application Became Active` (2,626 events) and `Application Opened` (734)
+    // carry no `env` property at all — they are emitted by the
+    // posthog-react-native SDK's own lifecycle capture on builds 4.55-4.60,
+    // which never passes through the bus in apps/app/src/analytics/bus.ts that
+    // merges `env` into every payload. Filtering on env=production drops all
+    // 3,360 of them and collapses Reach to the ~9 people on 4.61+ — exactly the
+    // undercount `app_reach` exists to prevent. Restore the filter once the
+    // legacy steps are dropped from the action.
+  },
+  {
+    key: "wau_reach",
+    name: "WAU — Reach (any app open)",
+    description: "Weekly unique users who opened the app.",
+    kind: "trends",
+    series: [{ kind: "action", ref: "app_reach", math: "weekly_active" }],
+    interval: "week",
+    // NO env filter, deliberately. Measured 2026-08-05 over 30 days:
+    // `Application Became Active` (2,626 events) and `Application Opened` (734)
+    // carry no `env` property at all — they are emitted by the
+    // posthog-react-native SDK's own lifecycle capture on builds 4.55-4.60,
+    // which never passes through the bus in apps/app/src/analytics/bus.ts that
+    // merges `env` into every payload. Filtering on env=production drops all
+    // 3,360 of them and collapses Reach to the ~9 people on 4.61+ — exactly the
+    // undercount `app_reach` exists to prevent. Restore the filter once the
+    // legacy steps are dropped from the action.
+  },
+  {
+    key: "mau_reach",
+    name: "MAU — Reach (any app open)",
+    description: "Monthly unique users who opened the app.",
+    kind: "trends",
+    series: [{ kind: "action", ref: "app_reach", math: "monthly_active" }],
+    interval: "month",
+    // NO env filter, deliberately. Measured 2026-08-05 over 30 days:
+    // `Application Became Active` (2,626 events) and `Application Opened` (734)
+    // carry no `env` property at all — they are emitted by the
+    // posthog-react-native SDK's own lifecycle capture on builds 4.55-4.60,
+    // which never passes through the bus in apps/app/src/analytics/bus.ts that
+    // merges `env` into every payload. Filtering on env=production drops all
+    // 3,360 of them and collapses Reach to the ~9 people on 4.61+ — exactly the
+    // undercount `app_reach` exists to prevent. Restore the filter once the
+    // legacy steps are dropped from the action.
+  },
+
+  // --- Engaged (the activity event) ---
+  {
+    key: "dau_engaged",
+    name: "DAU — Engaged",
+    description: "Daily unique users who took a deliberate product action. The headline DAU number.",
+    kind: "trends",
+    series: [{ kind: "action", ref: "engaged_user", math: "dau" }],
+    interval: "day",
+    properties: [ENV_PRODUCTION],
+  },
+  {
+    key: "wau_engaged",
+    name: "WAU — Engaged",
+    description: "Weekly unique users who took a deliberate product action.",
+    kind: "trends",
+    series: [{ kind: "action", ref: "engaged_user", math: "weekly_active" }],
+    interval: "week",
+    properties: [ENV_PRODUCTION],
+  },
+  {
+    key: "mau_engaged",
+    name: "MAU — Engaged",
+    description: "Monthly unique users who took a deliberate product action.",
+    kind: "trends",
+    series: [{ kind: "action", ref: "engaged_user", math: "monthly_active" }],
+    interval: "month",
+    properties: [ENV_PRODUCTION],
+  },
+  {
+    key: "stickiness_ratio_engaged",
+    name: "Stickiness Ratio — DAU ÷ MAU",
+    description:
+      "How much of the monthly base shows up on a given day. Rule of thumb: <10% is a leaky product, 20%+ is a habit. Read alongside lifecycle_engaged — the ratio says how sticky, lifecycle says why.",
+    kind: "trends",
+    series: [
+      { kind: "action", ref: "engaged_user", name: "A", math: "dau" },
+      { kind: "action", ref: "engaged_user", name: "B", math: "monthly_active" },
+    ],
+    interval: "day",
+    formula: "A/B",
+    properties: [ENV_PRODUCTION],
+  },
+
+  // --- Intent ---
+  {
+    key: "dau_cashback_intent",
+    name: "DAU — Cashback Intent",
+    description:
+      "Daily unique users who started a cashback activation. Narrowest tier: every point is real shopping intent, so expect small and spiky numbers in a closed beta.",
+    kind: "trends",
+    series: [{ kind: "event", ref: "cashback_activation_started", math: "dau" }],
+    interval: "day",
+    properties: [ENV_PRODUCTION],
+  },
+
+  // --- Power users / habit ---
+  {
+    key: "stickiness_engaged",
+    name: "Stickiness — Active Days per Week",
+    description:
+      "Distribution of users by number of active days in a week. The 3+ buckets are the power-user population that the `power_user` cohort targets.",
+    kind: "stickiness",
+    series: [{ kind: "action", ref: "engaged_user" }],
+    interval: "week",
+    properties: [ENV_PRODUCTION],
+  },
+  {
+    key: "power_users_weekly",
+    name: "Power Users (Weekly)",
+    description:
+      "Weekly unique members of the power_user cohort — engaged on 3+ of the last 7 days. The single number to watch for habit formation.",
+    kind: "trends",
+    series: [{ kind: "action", ref: "engaged_user", math: "weekly_active" }],
+    interval: "week",
+    properties: [ENV_PRODUCTION, { key: "id", value: "power_user", type: "cohort" }],
+  },
+
+  // --- Trend shape ---
+  {
+    key: "lifecycle_engaged",
+    name: "Lifecycle — New / Returning / Resurrecting / Dormant",
+    description:
+      "Weekly split of engaged users. Growth is only durable when returning outpaces new; a dormant bar taller than new is churn outrunning acquisition.",
+    kind: "lifecycle",
+    series: [{ kind: "action", ref: "engaged_user" }],
+    interval: "week",
+    properties: [ENV_PRODUCTION],
+  },
+  {
+    key: "retention_engaged",
+    name: "Retention — Engaged (8 weeks)",
+    description:
+      "Weekly first-time retention of engaged users over 8 weeks. Anchored on first engagement, so each row is a true acquisition cohort.",
+    kind: "retention",
+    series: [{ kind: "action", ref: "engaged_user" }],
+    interval: "week",
+    retention: { period: "Week", totalIntervals: 8, retentionType: "retention_first_time" },
+    properties: [ENV_PRODUCTION],
+  },
 ];
 
 // -----------------------------------------------------------------------------
@@ -538,6 +772,40 @@ const dashboards: PosthogManifest["dashboards"] = [
     sourceEvents: ["quest_started", "quest_completed", "referral_signup_attributed"],
     freshness: "weekly",
     insightKeys: ["quest_completion_weekly", "quest_started_vs_completed", "referral_attributed_weekly"],
+  },
+  {
+    key: "engagement_retention",
+    name: "Engagement & Retention",
+    owner: "founder",
+    description:
+      "Is the product being used? Reach / Engaged / Intent DAU-WAU-MAU, the DAU÷MAU stickiness ratio, power users, lifecycle split, and 8-week retention. Read this before the money dashboards: engagement moves first, cashback follows.",
+    sourceEvents: [
+      "app_opened",
+      "shop_click",
+      "quest_task_clicked",
+      "coupon_viewed",
+      "wallet_viewed",
+      "leaderboard_viewed",
+      "search_result_clicked",
+      "search_submit",
+      "favorite_added",
+      "cashback_activation_started",
+    ],
+    freshness: "daily",
+    insightKeys: [
+      "dau_engaged",
+      "wau_engaged",
+      "mau_engaged",
+      "stickiness_ratio_engaged",
+      "power_users_weekly",
+      "stickiness_engaged",
+      "lifecycle_engaged",
+      "retention_engaged",
+      "dau_reach",
+      "wau_reach",
+      "mau_reach",
+      "dau_cashback_intent",
+    ],
   },
 ];
 
@@ -639,6 +907,42 @@ const alerts: PosthogManifest["alerts"] = [
   },
 ];
 
+// -----------------------------------------------------------------------------
+// PH-6.1 — Project config (Customer Analytics)
+//
+// All five slots shipped as `{ kind: "EventsNode", event: null }`, which PostHog
+// renders as "All events". That is why the Customer Analytics dashboard showed
+// "Configure activity event" and a WAU of 6 against a project ingesting ~42k
+// events from 283 people: with no activity event bound it falls back to
+// `$pageview`, and this project deliberately emits a typed `page_view` instead
+// (see docs/posthog-held-surfaces.md), so it was counting almost nothing.
+//
+// Binding `activity_event` to an ACTION rather than a single event is PostHog's
+// own recommendation — their docs describe tracking activity with "an action
+// that encompasses events from each of our products".
+// -----------------------------------------------------------------------------
+
+const projectConfig: PosthogManifest["projectConfig"] = {
+  customerAnalytics: {
+    // The project's definition of "active". Deliberately the engaged tier, not
+    // app_reach: a launch-and-bounce is reach, not engagement.
+    activityEvent: { kind: "action", ref: "engaged_user", customName: "Engaged User" },
+    signupPageviewEvent: { kind: "event", ref: "signup_started" },
+    signupEvent: { kind: "event", ref: "complete_registration" },
+    // subscriptionEvent and paymentEvent are deliberately UNBOUND.
+    //
+    // A slot bound to an event with no data renders an authoritative `0` where
+    // PostHog would otherwise say "not configured" — trading an obviously broken
+    // tile for an invisibly wrong one. Measured 2026-08-05 over 30 days:
+    //   subscription_started  — 0 events, absent from the project taxonomy
+    //   conversion_recorded   — 0 events; still suppressed on some paths after
+    //                           the #1465 fix deployed (see #1495, #1496)
+    // `projectConfigToPayload` omits unset slots rather than nulling them, so
+    // leaving these out is explicitly supported. Re-add each one only once its
+    // event is observed flowing in production.
+  },
+};
+
 export const MANIFEST: PosthogManifest = {
   version: 1,
   actions,
@@ -646,4 +950,5 @@ export const MANIFEST: PosthogManifest = {
   insights,
   dashboards,
   alerts,
+  projectConfig,
 };

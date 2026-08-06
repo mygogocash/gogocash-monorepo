@@ -40,7 +40,11 @@ export type {
   AppOpenPopupSetResponse,
   AppOpenPopupUiStatus,
 } from "./app-open-popup";
-export type { UserRatingResponse, UserRatingTierName } from "./user-rating";
+export type {
+  UserRatingResponse,
+  UserRatingTier,
+  UserRatingTierName,
+} from "./user-rating";
 export {
   isManualWithdrawCurrency,
   MANUAL_WITHDRAW_CURRENCIES,

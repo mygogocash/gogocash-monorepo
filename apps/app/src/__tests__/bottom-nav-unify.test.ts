@@ -52,3 +52,68 @@ describe("CustomerMobileBottomNav unify (#1148 Phase 2)", () => {
     expect(shell).toContain("accessibilityLabel={tc(\"Log Out\")}");
   });
 });
+
+// #frosted — the nav pill is real frosted glass, not an opaque slab.
+// Two halves have to hold together or the effect silently degrades:
+//   1. a BlurView actually rendering behind the tabs, and
+//   2. a nav fill translucent enough for that blur to show through.
+// A 0.95-alpha fill over a working blur looks identical to no blur at all,
+// which is exactly how this regresses without anyone noticing.
+describe("bottom nav frosted glass", () => {
+  it("nav pill > given the frosted direction > then a BlurView sits behind the tabs", () => {
+    const nav = read("src/components/CustomerMobileBottomNav.tsx");
+
+    expect(nav).toContain('from "expo-blur"');
+    expect(nav).toContain("BlurView");
+    expect(nav).toContain("StyleSheet.absoluteFill");
+  });
+
+  it("nav fill > given a blur behind it > then it is translucent enough to read through", () => {
+    const surfaces = read("src/theme/themeSurfaces.ts");
+
+    expect(surfaces).not.toMatch(/bottomNavBackground:[^\n]*0\.95/);
+    // 0.52 is the approved design's tint and must be the ONLY one: the nav
+    // zeroes expo-blur's own scrim (bottomNavBlurLayer) so the two cannot
+    // compound. Anything at or above 0.6 means the blur is tinted invisible.
+    const alpha = Number(
+      surfaces.match(/bottomNavBackground:[^\n]*?rgba\([^)]*?,\s*(0\.\d+)\)/)?.[1] ?? "1",
+    );
+    expect(alpha).toBeLessThan(0.6);
+    // Web drives backdrop-filter directly rather than BlurView, because
+    // expo-blur's web scrim scales with intensity and would compound with the
+    // tint above. Native still uses BlurView's platform material.
+    const nav = read("src/components/CustomerMobileBottomNav.tsx");
+    expect(nav).toMatch(/bottomNavBlurWeb: \{[\s\S]*?backdropFilter: "blur\(18px\)/);
+    expect(nav).toContain('Platform.OS === "web"');
+    expect(nav).toContain("styles.bottomNavBlurWeb");
+  });
+
+  it("nav height > given the approved 62pt bar > then toasts still derive from the constant", () => {
+    // 62 is the approved design's bar height. The height itself is free to
+    // change; what must never change is that getToastBottomClearance DERIVES
+    // from this constant rather than hard-coding a number — that derivation is
+    // what stops toasts sliding under the nav on notched devices (#1421).
+    expect(read("src/design/webDesignParity.ts")).toContain("bottomNavMinHeight: 62");
+    expect(read("src/design/webDesignParity.ts")).toContain(
+      "mobileShellLayout.bottomNavMinHeight +",
+    );
+  });
+});
+
+// The Wallet FAB overhangs the pill by 32pt (bottomNavItemEmphasized,
+// marginTop:-32). Clipping the blur to the pill's radius is required, but
+// clipping it on the NAV would cut the top off that FAB. The clip therefore
+// belongs to the blur's own wrapper — this test is the guard against someone
+// "simplifying" it back onto bottomNav.
+describe("bottom nav frosted glass does not clip the Wallet", () => {
+  it("blur clip > given the overhanging Wallet FAB > then only the blur wrapper hides overflow", () => {
+    const nav = read("src/components/CustomerMobileBottomNav.tsx");
+    const navPill = nav.match(/bottomNav: \{[\s\S]*?\n {4}\}/)?.[0] ?? "";
+
+    expect(navPill).not.toContain("overflow");
+    expect(nav).toMatch(/bottomNavBlurClip: \{[\s\S]*?overflow: "hidden"/);
+    expect(nav).toContain("styles.bottomNavBlurClip");
+    // The FAB still overhangs, so the clip must never move onto the pill.
+    expect(nav).toMatch(/bottomNavItemEmphasized: \{[\s\S]*?marginTop: -26/);
+  });
+});

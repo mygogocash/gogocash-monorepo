@@ -444,7 +444,7 @@ export function CustomerGoLinkScreen({
                         editable={false}
                         inputMode="url"
                         placeholder={tc(webGoLinkFeature.inputPlaceholder)}
-                        placeholderTextColor={colors.muted}
+                        placeholderTextColor={colors.placeholder}
                         returnKeyType="go"
                         style={styles.input}
                         value={goLinkInput}
@@ -1149,7 +1149,7 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
     color: colors.ink,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: typography.body,
+    fontSize: typography.label,
     fontWeight: typography.bodyWeight,
     minHeight: webGoLinkModalLayout.inputHeight - 2,
     // Web: suppress the orange OS-accent UA focus outline; focus is conveyed by the green border.
@@ -1218,12 +1218,12 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
   resultCloseButton: {
     alignItems: "center",
     borderRadius: radii.chip,
-    height: 40,
+    height: 44,
     justifyContent: "center",
     position: "absolute",
     right: 12,
     top: 12,
-    width: 40,
+    width: 44,
     zIndex: 2,
   },
   resultScrollerContent: {
@@ -1548,12 +1548,12 @@ function createGoLinkScreenStyles(colors: ThemeColors) {
   guidelineCloseButton: {
     alignItems: "center",
     borderRadius: radii.chip,
-    height: 40,
+    height: 44,
     justifyContent: "center",
     position: "absolute",
     right: 12,
     top: 12,
-    width: 40,
+    width: 44,
     zIndex: 2,
   },
   guidelineFlowWrap: {

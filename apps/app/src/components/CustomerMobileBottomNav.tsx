@@ -8,6 +8,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { BlurView } from "expo-blur";
 import {
   CircleUserRound as ProfileIcon,
   Home as HomeIcon,
@@ -35,6 +36,7 @@ import {
 import { useWalletReveal } from "@mobile/hooks/useWalletReveal";
 import { haptics } from "@mobile/lib/haptics";
 import { measureWalletFabOrigin } from "@mobile/lib/measureWalletFabOrigin";
+import { resolveProfileInitials } from "@mobile/account/profileIdentity";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
@@ -43,12 +45,12 @@ import {
   type BottomNavRouteId,
 } from "@mobile/navigation/bottomNavActiveRoute";
 import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
-import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
 import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
-import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { radii, shadows, typography } from "@mobile/theme/tokens";
 
 type BottomNavIconComponent = ComponentType<{
   color?: string;
@@ -104,6 +106,18 @@ export function CustomerMobileBottomNav({
       walletMeasureCancelRef.current?.();
     };
   }, []);
+
+  /*
+   * Owner call 2026-08-06 — the Profile tab had ONE state. ProfileAvatarImage
+   * falls back to a bundled stock portrait whenever there is no photo, so a
+   * signed-OUT visitor saw a stranger's face and read as signed in.
+   *
+   * `ready` gates the neutral placeholder: on web useAuthGuardSession resolves
+   * synchronously from localStorage, but native defers to an async read, and
+   * guessing either way flashes the wrong state on every launch.
+   */
+  const profileMode = !ready ? "pending" : isAuthed ? "signedIn" : "signedOut";
+  const profileInitials = resolveProfileInitials(session);
 
   const activeRouteId = resolveBottomNavActiveRouteId({
     activeRouteId: activeRouteIdOverride,
@@ -183,6 +197,32 @@ export function CustomerMobileBottomNav({
             },
           ]}
         >
+          {/* Frosted pill: the blur samples whatever scrolls beneath the nav, and
+              the translucent bottomNavBackground above tints it back toward the
+              brand surface so labels keep their contrast over bright artwork.
+              the clip wrapper below holds the 26pt radius — without it the blur
+              renders as a square behind the rounded pill.
+              bottomNavMinHeight is now 62 (the approved design's bar height).
+              getToastBottomClearance derives from that constant, so toasts
+              follow automatically and the #1421 contract still holds. */}
+          <View style={[StyleSheet.absoluteFill, styles.bottomNavBlurClip]}>
+            {Platform.OS === "web" ? (
+              // Web: drive backdrop-filter directly. expo-blur's web build ties
+              // its scrim alpha to `intensity` — the 18px blur the design calls
+              // for drags a ~0.7 darkening with it, which alone is heavier than
+              // the approved 0.52 tint and buries the blur it just produced.
+              // A bare backdrop-filter gives the exact blur with no scrim, so
+              // bottomNavBackground stays the single tint.
+              <View style={[StyleSheet.absoluteFill, styles.bottomNavBlurWeb]} />
+            ) : (
+              <BlurView
+                experimentalBlurMethod="dimezisBlurView"
+                intensity={90}
+                style={StyleSheet.absoluteFill}
+                tint={resolved === "dark" ? "dark" : "light"}
+              />
+            )}
+          </View>
           {filterHiddenBottomNavItems(webMobileBottomNavItems).map((item) => {
             const routeId = bottomNavRouteIdFromHref(item.href);
             const active = routeId === activeRouteId;
@@ -215,7 +255,6 @@ export function CustomerMobileBottomNav({
                   styles.bottomNavItem,
                   emphasized ? styles.bottomNavItemEmphasized : null,
                   showActivePill ? styles.bottomNavItemActive : null,
-                  comingSoon ? { opacity: GOLINK_COMING_SOON_OPACITY } : null,
                 ])}
               >
                 <View
@@ -228,17 +267,25 @@ export function CustomerMobileBottomNav({
                       : null,
                   ]}
                 >
-                  <BottomNavIcon
-                    active={active}
-                    avatarUrl={
-                      typeof session?.avatar_url === "string" &&
-                      session.avatar_url.trim()
-                        ? session.avatar_url.trim()
-                        : null
-                    }
-                    emphasized={emphasized}
-                    name={item.icon}
-                  />
+                  {/* The fade sits HERE, not on the pressable: opacity applies
+                      to the whole subtree and a child can never be more opaque
+                      than its parent, so a dimmed container dragged the "Soon"
+                      badge down with it. */}
+                  <View style={comingSoon ? styles.bottomNavComingSoonIcon : null}>
+                    <BottomNavIcon
+                      active={active}
+                      avatarUrl={
+                        typeof session?.avatar_url === "string" &&
+                        session.avatar_url.trim()
+                          ? session.avatar_url.trim()
+                          : null
+                      }
+                      emphasized={emphasized}
+                      initials={profileInitials}
+                      name={item.icon}
+                      profileMode={profileMode}
+                    />
+                  </View>
                   {comingSoon ? <GoLinkSoonBadge /> : null}
                 </View>
                 <Text
@@ -246,6 +293,7 @@ export function CustomerMobileBottomNav({
                   style={[
                     styles.bottomNavLabel,
                     active ? styles.bottomNavTextActive : null,
+                    comingSoon ? styles.bottomNavComingSoonLabel : null,
                   ]}
                 >
                   {label}
@@ -281,12 +329,16 @@ function BottomNavIcon({
   active,
   avatarUrl,
   emphasized,
+  initials,
   name,
+  profileMode,
 }: {
   active: boolean;
   avatarUrl?: string | null;
   emphasized: boolean;
+  initials: string | null;
   name: string;
+  profileMode: "pending" | "signedIn" | "signedOut";
 }) {
   const { colors } = useTheme();
   const styles = useThemedStyles(createBottomNavStyles);
@@ -309,11 +361,54 @@ function BottomNavIcon({
    * styling distinction, not a reason to swap the component.
    */
   if (name === "profile") {
+    // Auth state not resolved yet — a neutral disc, so neither state is guessed.
+    if (profileMode === "pending") {
+      return <View style={styles.bottomNavProfilePending} />;
+    }
+
+    // Signed out: the generic outline, which is what ProfileIcon was already
+    // imported for before #1409 replaced it with the always-on avatar.
+    if (profileMode === "signedOut") {
+      return (
+        <ProfileIcon
+          color={color}
+          size={21}
+          strokeWidth={typography.iconStrokeWidth}
+        />
+      );
+    }
+
+    // Signed in with a photo — #1409's rule, unchanged: the photo shows on EVERY
+    // route, not just the Profile screen.
+    if (avatarUrl) {
+      return (
+        <ProfileAvatarImage
+          accessibilityLabel="Profile avatar"
+          avatarUrl={avatarUrl}
+          size={21}
+          style={styles.bottomNavProfileAvatar}
+        />
+      );
+    }
+
+    // Signed in, no photo, but we know their name — initials in the brand circle.
+    if (initials) {
+      return (
+        <View accessibilityLabel="Profile initials" style={styles.bottomNavProfileInitials}>
+          <Text style={styles.bottomNavProfileInitialsText}>{initials}</Text>
+        </View>
+      );
+    }
+
+    // Signed in with neither a photo nor a username: resolveProfileInitials
+    // returns null rather than initials cut from a masked phone or id. Fall back
+    // to the bundled portrait — today's behaviour, and safe here because this
+    // branch is already inside "signed in", so it cannot read as signed out.
     return (
       <ProfileAvatarImage
         accessibilityLabel="Profile avatar"
-        avatarUrl={avatarUrl}
-        size={28}
+        avatarUrl={null}
+        size={21}
         style={styles.bottomNavProfileAvatar}
       />
     );
@@ -322,7 +417,7 @@ function BottomNavIcon({
   return (
     <Icon
       color={color}
-      size={emphasized ? 28 : 24}
+      size={emphasized ? 20 : 21}
       strokeWidth={typography.iconStrokeWidth}
     />
   );
@@ -340,7 +435,7 @@ function createBottomNavStyles(colors: ThemeColors) {
     },
     bottomNav: {
       alignItems: "center",
-      borderRadius: 28,
+      borderRadius: 26,
       borderWidth: 1,
       boxShadow: shadows.bottomNavCss,
       flexDirection: "row",
@@ -348,57 +443,106 @@ function createBottomNavStyles(colors: ThemeColors) {
       // Single source of truth: the toast measures this to clear the nav
       // (getToastBottomClearance). Two copies of 86 would drift apart.
       minHeight: mobileShellLayout.bottomNavMinHeight,
-      paddingHorizontal: spacing.sm,
+      paddingHorizontal: 6,
     },
+    // The blur is clipped by its OWN wrapper, not by the nav. Putting
+    // overflow:"hidden" on bottomNav would clip the emphasized Wallet item,
+    // which deliberately overhangs the pill by 32pt (bottomNavItemEmphasized).
+    bottomNavBlurClip: {
+      borderRadius: 26,
+      overflow: "hidden",
+      // Style, not the deprecated prop — web-style-deprecation-parity guards this.
+      pointerEvents: "none",
+    },
+    // Web-only frost. The two values come straight from the approved design;
+    // native gets the same blur through BlurView's platform material instead.
+    bottomNavBlurWeb: {
+      backdropFilter: "blur(18px) saturate(150%)",
+      WebkitBackdropFilter: "blur(18px) saturate(150%)",
+    } as ViewStyle,
     bottomNavItem: {
       alignItems: "center",
-      borderRadius: radii.lg,
+      // No radius on the tab itself. It only existed to round the filled active
+      // pill, and the approved design marks the active tab with colour alone —
+      // a leftover 24pt corner still showed on press and focus.
       flex: 1,
       gap: 2,
       justifyContent: "center",
-      minHeight: 62,
       paddingHorizontal: 2,
+      paddingVertical: 6,
     },
-    bottomNavItemActive: {
-      backgroundColor: colors.primarySoft,
-    },
+    // The approved design marks the active tab with colour alone — no filled
+    // pill behind it. A wash would fight the frosted panel it sits on.
+    bottomNavItemActive: {},
     bottomNavItemEmphasized: {
-      marginTop: -32,
+      marginTop: -26,
     },
     bottomNavIcon: {
       alignItems: "center",
-      height: 28,
+      height: 21,
       justifyContent: "center",
-      minWidth: 28,
+      minWidth: 21,
     },
     // Emphasize ≠ selected: neutral ring while inactive so the FAB never looks "on".
     bottomNavIconEmphasized: {
       backgroundColor: colors.primary,
-      borderColor: colors.white,
+      // Dark: a near-black rim so the disc punches a hole in the frosted panel
+      // rather than sitting on it as a light ring.
+      // Light: that same rim read as a hard black outline on the white bar, so
+      // the ring borrows the green the selected tab label already uses.
+      borderColor: pickThemed(colors, colors.primaryDark, "rgba(15,17,16,0.9)"),
       borderRadius: radii.chip,
-      borderWidth: 6,
-      height: 64,
-      width: 64,
+      borderWidth: 3,
+      boxShadow: "0 6px 16px rgba(0, 204, 153, 0.4)",
+      height: 46,
+      width: 46,
     },
-    // Selected Wallet: circular soft ring matching the FAB geometry (#992).
-    bottomNavIconEmphasizedActive: {
-      borderColor: colors.primarySoft,
-      borderWidth: 8,
-      height: 68,
-      width: 68,
+    // Emphasize is not selection: the approved design draws one Wallet disc and
+    // never grows it, so selected and unselected share the same geometry.
+    bottomNavIconEmphasizedActive: {},
+    // Auth not yet resolved: a neutral disc that matches neither final state.
+    bottomNavProfilePending: {
+      backgroundColor: colors.borderStrong,
+      borderRadius: radii.chip,
+      height: 21,
+      width: 21,
+    },
+    bottomNavProfileInitials: {
+      alignItems: "center",
+      backgroundColor: colors.primarySoft,
+      borderColor: colors.primaryDark,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      height: 21,
+      justifyContent: "center",
+      width: 21,
+    },
+    bottomNavProfileInitialsText: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: 9,
+      fontWeight: "700",
+      lineHeight: 11,
+      textAlign: "center",
+    },
+    bottomNavComingSoonIcon: {
+      opacity: GOLINK_COMING_SOON_OPACITY,
+    },
+    bottomNavComingSoonLabel: {
+      opacity: GOLINK_COMING_SOON_OPACITY,
     },
     bottomNavProfileAvatar: {
       // Circular crop is owned by ProfileAvatarImage — no borderRadius here.
-      height: 28,
-      width: 28,
+      height: 21,
+      width: 21,
     },
     bottomNavLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: typography.navLabelWeight,
+      fontSize: 9,
+      fontWeight: "600",
       // Thai labels (e.g. กระเป๋าเงิน) wrap to two lines instead of clipping (#1148).
-      lineHeight: typography.caption + 2,
+      lineHeight: 12,
       textAlign: "center",
       width: "100%",
     },

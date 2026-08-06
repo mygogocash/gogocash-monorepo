@@ -55,20 +55,66 @@ describe("CustomerCookieConsentBanner", () => {
     );
   });
 
-  it("mobile layout > given narrow viewport actions > then stacks buttons full-width so Accept is never clipped", () => {
-    // Seeker/web ~360px: three horizontal chips + Accept minWidth:168 clips "Accept all cookies".
+  it("mobile layout > given narrow viewport actions > then Accept is never clipped", () => {
+    // Seeker/web ~360px: three horizontal chips + Accept minWidth:168 clipped
+    // "Accept all cookies". The action stack is still a column, but the two
+    // decisions now share one row — so the anti-clipping guarantee moved from
+    // "each button is 100% wide" to "each half is an equal flex share with its
+    // own minWidth:0", which is what actually stops a long label overflowing.
     expect(cookieBannerSource).toMatch(
       /cookieActionsMobile:\s*\{[^}]*flexDirection:\s*"column"/s,
-    );
-    expect(cookieBannerSource).toMatch(
-      /cookieAcceptButtonMobile:\s*\{[^}]*width:\s*"100%"/s,
     );
     expect(cookieBannerSource).toContain(
       "isDesktop ? null : styles.cookieAcceptButtonMobile",
     );
-    expect(cookieBannerSource).toContain(
-      "isDesktop ? null : styles.cookieSettingsButtonMobile",
+    expect(cookieBannerSource).toMatch(
+      /cookieAcceptButtonMobile:\s*\{[^}]*minWidth:\s*0/s,
     );
+    expect(cookieBannerSource).toMatch(
+      /cookieDecisionButton:\s*\{[^}]*minWidth:\s*0/s,
+    );
+    // Single-line labels: without this a squeezed half wraps and the row grows.
+    expect(cookieBannerSource).toContain("numberOfLines={1}");
+  });
+
+  // Settings navigates away to /privacy-center rather than resolving consent
+  // here, so it reads as a quiet link on its own row instead of competing with
+  // the two decisions. Reject and Accept then share one row at equal width —
+  // symmetry is the part consent regulators actually look at.
+  it("mobile decision row > given the two consent choices > then they share one row at equal width", () => {
+    expect(cookieBannerSource).toMatch(
+      /cookieDecisionRow:\s*\{[^}]*flexDirection:\s*"row"/s,
+    );
+    // flexBasis 0 + equal grow is what makes the halves truly equal regardless
+    // of label length, so "Reject non-essential" cannot out-size "Accept all
+    // cookies" and reintroduce the clipping this file already guards against.
+    expect(cookieBannerSource).toMatch(
+      /cookieDecisionButton:\s*\{[^}]*flexBasis:\s*0[^}]*flexGrow:\s*1/s,
+    );
+    expect(cookieBannerSource).toContain("styles.cookieDecisionRow");
+  });
+
+  it("mobile settings > given it leaves the banner > then it is a standalone link row above the decisions", () => {
+    // Own row: not inside the decision row, and carrying the outbound arrow that
+    // tells people this takes them somewhere else.
+    expect(cookieBannerSource).toMatch(
+      /cookieSettingsLinkMobile:\s*\{[^}]*alignSelf:\s*"flex-start"/s,
+    );
+    // It must read as a link, not a fourth button: the chip's border and fill
+    // are both cleared, otherwise it visually competes with Reject/Accept.
+    expect(cookieBannerSource).toMatch(
+      /cookieSettingsLinkMobile:\s*\{[^}]*borderWidth:\s*0/s,
+    );
+    expect(cookieBannerSource).toMatch(
+      /cookieSettingsLinkMobile:\s*\{[^}]*backgroundColor:\s*"transparent"/s,
+    );
+    expect(cookieBannerSource).toContain("CookieSettingsArrow");
+    // Ordering: settings link is rendered before the decision row.
+    const settingsAt = cookieBannerSource.indexOf("styles.cookieSettingsLinkMobile");
+    const decisionsAt = cookieBannerSource.indexOf("styles.cookieDecisionRow");
+    expect(settingsAt).toBeGreaterThan(-1);
+    expect(decisionsAt).toBeGreaterThan(-1);
+    expect(settingsAt).toBeLessThan(decisionsAt);
   });
 
   // #1331 — iOS TestFlight: the sheet grew unbounded with the copy (measured at

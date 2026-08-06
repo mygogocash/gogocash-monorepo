@@ -29,8 +29,29 @@ export interface ActionStepPropertyDef {
   operator?: string;
 }
 
+/**
+ * Event names emitted by a vendor SDK rather than by our schema, which
+ * therefore cannot appear in `EventName`. The only members are the
+ * `posthog-react-native` automatic lifecycle events: `captureAppLifecycleEvents`
+ * is `false` in `createPostHogClient.native.ts`, but builds shipped before that
+ * landed (SDK 4.55–4.60, no `$app_version`) are still in the field and still
+ * emit them. An action that ORs these with our own `app_opened` is the only way
+ * to count total reach without undercounting by ~15x while those builds age out.
+ *
+ * This list is deliberately closed and typed: it is an escape hatch for
+ * historical vendor names, NOT a general "any string" opt-out of `EventName`.
+ * Delete a member once its emitting builds are no longer in the field.
+ */
+export const LEGACY_SDK_EVENTS = [
+  "Application Opened",
+  "Application Became Active",
+  "Application Backgrounded",
+] as const;
+
+export type LegacySdkEvent = (typeof LEGACY_SDK_EVENTS)[number];
+
 export interface ActionStepDef {
-  event: EventName;
+  event: EventName | LegacySdkEvent;
   properties?: ActionStepPropertyDef[];
 }
 
@@ -51,20 +72,55 @@ export type CohortBehavioralValue =
   | "performed_event"
   | "performed_event_first_time"
   | "performed_event_multiple"
+  | "performed_event_regularly"
   | "stopped_performing_event";
 
-export interface CohortBehavioralFilterDef {
+interface CohortBehavioralFilterBase {
   type: "behavioral";
-  event: EventName;
   value: CohortBehavioralValue;
   timeValue: number;
   timeInterval: "day" | "week" | "month";
-  /** For `performed_event_multiple` — how the event count compares to `operatorValue`. */
+  /**
+   * For `performed_event_multiple` — how the event count compares to
+   * `operatorValue`. For `performed_event_regularly` it is the per-period
+   * comparison, e.g. `gte` 1 means "at least once in that period".
+   */
   operator?: "gte" | "lte" | "eq";
   operatorValue?: number;
+  /**
+   * `performed_event_regularly` only — "matched in at least `minPeriods` of the
+   * last `totalPeriods` periods". This is how an *active-days* definition is
+   * expressed: `timeInterval: "day"`, `minPeriods: 3`, `totalPeriods: 7` reads
+   * as "active on 3+ of the last 7 days", which counting events alone
+   * (`performed_event_multiple`) cannot express — one heavy session would
+   * otherwise qualify a user who never came back.
+   */
+  minPeriods?: number;
+  totalPeriods?: number;
   /** True negates the filter ("did NOT perform"). */
   negation?: boolean;
 }
+
+/** `event` is a literal event name, typechecked against the schema. */
+export interface CohortBehavioralEventFilterDef extends CohortBehavioralFilterBase {
+  eventType?: "events";
+  event: EventName | LegacySdkEvent;
+}
+
+/**
+ * `event` is a manifest `ActionDef.key`, resolved to the live action id at
+ * translate time. Use this whenever the cohort must mean the same thing as an
+ * insight built on that action — defining the cohort on a single representative
+ * event instead would silently make the cohort and the metric disagree.
+ */
+export interface CohortBehavioralActionFilterDef extends CohortBehavioralFilterBase {
+  eventType: "actions";
+  event: string;
+}
+
+export type CohortBehavioralFilterDef =
+  | CohortBehavioralEventFilterDef
+  | CohortBehavioralActionFilterDef;
 
 export interface CohortPersonFilterDef {
   type: "person";
@@ -104,21 +160,53 @@ export interface InsightSeriesDef {
 
 export interface InsightPropertyFilterDef {
   key: string;
+  /**
+   * For `type: "cohort"` this is a manifest `CohortDef.key`, resolved to the
+   * live cohort id at translate time — never a raw numeric id, so the manifest
+   * stays readable and a renamed cohort fails loudly instead of silently
+   * filtering on a stale id.
+   */
   value: string;
   operator?: string;
+  /** Defaults to `"event"`. */
+  type?: "event" | "person" | "cohort";
 }
 
+export type RetentionPeriod = "Hour" | "Day" | "Week" | "Month";
+
+export interface InsightRetentionDef {
+  period: RetentionPeriod;
+  /** How many periods wide the retention table is. */
+  totalIntervals: number;
+  /**
+   * `retention_first_time` anchors each person on their *first* qualifying
+   * event (true cohort retention); `retention_recurring` re-anchors them in
+   * every period they were active.
+   */
+  retentionType: "retention_first_time" | "retention_recurring";
+}
+
+/**
+ * `trends`/`funnel` answer "how much happened". The three engagement kinds
+ * answer "who keeps coming back", which no amount of trends math produces:
+ * - `stickiness` — distribution of users by number of active periods, i.e. the
+ *   power-user question ("how many were active on 3+ days this week").
+ * - `lifecycle` — new / returning / resurrecting / dormant split of a period.
+ * - `retention` — cohort retention table.
+ */
 export interface InsightDef {
   key: string;
   name: string;
   description: string;
-  kind: "trends" | "funnel";
+  kind: "trends" | "funnel" | "stickiness" | "lifecycle" | "retention";
   series: InsightSeriesDef[];
   interval: "day" | "week" | "month";
   breakdown?: string;
   /** Two-series trends formula, e.g. `"A-B"`. Only meaningful for `kind: "trends"`. */
   formula?: string;
   properties?: InsightPropertyFilterDef[];
+  /** Required when `kind: "retention"`; ignored otherwise. */
+  retention?: InsightRetentionDef;
 }
 
 // ---------------------------------------------------------------------------
@@ -185,6 +273,48 @@ export interface AlertDef {
 // Manifest
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Project config
+// ---------------------------------------------------------------------------
+
+/**
+ * One Customer Analytics slot. `action` references an `ActionDef.key` and is
+ * resolved to a live action id at translate time; `event` is a raw `EventName`.
+ *
+ * PostHog's own guidance is to bind the activity slot to an *action* that ORs
+ * the events which mean "this person did something real", rather than to a
+ * single event — see docs/customer-analytics/configure-your-dashboard.
+ */
+export interface ProjectConfigEntityDef {
+  kind: "event" | "action";
+  ref: EventName | string;
+  /** Display label in the Customer Analytics UI. Defaults to the action/event name. */
+  customName?: string;
+}
+
+/**
+ * Project-level settings PostHog exposes on `PATCH /api/projects/:id`.
+ *
+ * Kept deliberately narrow. This endpoint patches whole nested config objects,
+ * so anything added here overwrites that object wholesale — only model settings
+ * we are willing to own end to end. `revenue_analytics_config` is intentionally
+ * NOT modelled for that reason: it carries `events` and `filter_test_accounts`
+ * that this manifest does not track, and patching it would silently drop them.
+ */
+export interface ProjectConfigDef {
+  customerAnalytics?: {
+    activityEvent?: ProjectConfigEntityDef;
+    signupEvent?: ProjectConfigEntityDef;
+    signupPageviewEvent?: ProjectConfigEntityDef;
+    subscriptionEvent?: ProjectConfigEntityDef;
+    paymentEvent?: ProjectConfigEntityDef;
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Manifest
+// ---------------------------------------------------------------------------
+
 export interface PosthogManifest {
   version: number;
   actions: ActionDef[];
@@ -192,4 +322,6 @@ export interface PosthogManifest {
   insights: InsightDef[];
   dashboards: DashboardDef[];
   alerts: AlertDef[];
+  /** Optional — omit to leave project settings untouched. */
+  projectConfig?: ProjectConfigDef;
 }

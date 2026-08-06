@@ -10,6 +10,22 @@ export const AFFILIATE_MINT_RESERVATION_PREVIOUS_TTL_INDEX =
 export const AFFILIATE_MINT_RESERVATION_TTL_INDEX =
   'affiliate_mint_reservation_safe_expiry_v3';
 export const AFFILIATE_MINT_RESERVATION_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
+/**
+ * Supports the stuck-reservation sweep and admin list, both of which filter
+ * on `{ status: 'provider_started', lease_expires_at: <= cutoff }` (the sweep
+ * additionally excludes `ops_alerted_at`, which the admin list does not, so
+ * this is the field order the sweep's query needs: equality, then the
+ * range/sort field, then the existence check — see
+ * `StuckMintReservationAlertService.sweepAndAlert` and
+ * `StuckReservationAdminService.listStuck`).
+ *
+ * Declared here for schema/tooling visibility only. This schema has
+ * `autoIndex: false`, so this declaration is inert on its own — it is created
+ * explicitly by `InvolveService.ensureStuckReservationSweepIndex`, same as
+ * the retention TTL index above.
+ */
+export const AFFILIATE_MINT_RESERVATION_STUCK_SWEEP_INDEX =
+  'affiliate_mint_reservation_stuck_sweep_v1';
 
 export type AffiliateMintReservationStatus =
   | 'reserved'
@@ -125,6 +141,14 @@ export class AffiliateMintReservation {
 
   @Prop({ type: Date, required: true })
   updated_at: Date;
+
+  /**
+   * Set once an ops alert has announced this stuck reservation. Absent means
+   * "not yet announced", which is exactly what the sweep queries for. Written
+   * only AFTER a successful dispatch so a crashed run is retried next pass.
+   */
+  @Prop({ type: Date, required: false })
+  ops_alerted_at?: Date;
 }
 
 export const AffiliateMintReservationSchema = SchemaFactory.createForClass(
@@ -142,4 +166,9 @@ AffiliateMintReservationSchema.index(
       },
     },
   },
+);
+
+AffiliateMintReservationSchema.index(
+  { status: 1, lease_expires_at: 1, ops_alerted_at: 1 },
+  { name: AFFILIATE_MINT_RESERVATION_STUCK_SWEEP_INDEX },
 );

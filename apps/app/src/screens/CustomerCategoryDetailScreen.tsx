@@ -199,6 +199,7 @@ export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: 
                     key={store.href ?? store.brand}
                     logoUri={store.logoUri}
                     showFavoriteHeart
+                    scaleWithWidth={gridMetrics.scaleWithWidth}
                     size="S"
                     testID={`category-result-card-${index}`}
                     tint={store.tint}
@@ -213,6 +214,7 @@ export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: 
                     href={store.href}
                     key={store.href ?? store.brand}
                     logoUri={store.logoUri}
+                    scaleWithWidth={gridMetrics.scaleWithWidth}
                     size="L"
                     testID={`category-result-card-${index}`}
                     tint={store.tint}
@@ -597,7 +599,7 @@ export function createCategoryDetailScreenStyles(colors: ThemeColors) {
   },
   categoryNavItemMobile: {
     borderRadius: radii.sm,
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: spacing.md,
   },
   categoryNavItemDesktop: {

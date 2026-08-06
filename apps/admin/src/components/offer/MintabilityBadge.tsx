@@ -1,0 +1,71 @@
+import type { Mintability, MintabilityReason } from "@/types/api";
+
+/**
+ * The only place mintability copy lives. `apps/admin` has no i18n dependency and
+ * no `useTranslations`, so these are inline literals like every other admin
+ * string; the localisation suites cover `apps/app`, not this workspace.
+ *
+ * Each label names the remedy rather than only the symptom. A generic "cannot
+ * mint" would reproduce the conflation that made this class of breakage take a
+ * full session to diagnose — the operator needs to know whether to approve a
+ * row, enable it, or attach a partner campaign.
+ *
+ * Keyed by `Exclude<MintabilityReason, "ok">`, so adding a reason to the union
+ * without adding copy here is a compile error rather than a blank badge.
+ */
+const COPY: Record<
+  Exclude<MintabilityReason, "ok">,
+  { label: string; detail: string }
+> = {
+  no_provider_for_source: {
+    label: "Cannot mint — manual integration",
+    detail:
+      "Created from a pasted tracking URL, so it belongs to no partner network. Click-outs will always fail. Fix: attach a partner campaign.",
+  },
+  disabled: {
+    label: "Cannot mint — disabled",
+    detail: "This offer is disabled. Enable it to serve click-outs.",
+  },
+  pending_review: {
+    label: "Cannot mint — pending review",
+    detail: "Awaiting curation approval before it can serve click-outs.",
+  },
+  rejected: {
+    label: "Cannot mint — rejected",
+    detail: "Rejected during curation and will not serve click-outs.",
+  },
+  partner_unavailable: {
+    label: "Cannot mint — partner unavailable",
+    detail:
+      "The partner marked this campaign unavailable. It should recover on the next successful sync.",
+  },
+};
+
+/**
+ * Renders nothing when the offer can mint, or when the field is absent — the API
+ * omits it if its supplementary liveness query fails, and a missing badge is the
+ * intended degradation.
+ *
+ * `can_mint` wins over `reason`. The boolean is authoritative (the API derives it
+ * from the same query the mint uses) while `reason` is advisory, so a
+ * contradictory payload must not produce a warning on a brand that mints fine.
+ */
+export default function MintabilityBadge({
+  mintability,
+}: {
+  mintability?: Mintability;
+}) {
+  if (!mintability || mintability.can_mint) return null;
+  if (mintability.reason === "ok") return null;
+  const copy = COPY[mintability.reason];
+  if (!copy) return null;
+  return (
+    <span
+      title={copy.detail}
+      className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs font-medium whitespace-nowrap text-amber-800 ring-1 ring-amber-200 ring-inset dark:bg-amber-500/10 dark:text-amber-300 dark:ring-amber-500/30"
+    >
+      <span aria-hidden="true">⚠</span>
+      {copy.label}
+    </span>
+  );
+}

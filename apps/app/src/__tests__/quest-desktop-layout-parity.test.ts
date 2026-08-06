@@ -63,8 +63,11 @@ describe("Quest desktop two-column layout parity", () => {
   });
 
   it("desktop quest > given two-column layout > then the How to score / Task / Leaderboard tab strip is not rendered", () => {
-    expect(normalized).toContain(
-      "{isDesktop ? null : ( <View style={styles.tabStrip}>",
+    // Asserts the desktop gate and that it wraps the tab strip specifically, while
+    // tolerating props on that View — pinning the exact prop list made this fail on
+    // an accessibilityRole addition that changed nothing about the gate.
+    expect(normalized).toMatch(
+      /\{isDesktop \? null : \( <View [^>]*style=\{styles\.tabStrip\}/,
     );
   });
 

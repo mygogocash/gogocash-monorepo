@@ -1,11 +1,14 @@
 import { Link } from "expo-router";
 import {
   ChevronUp as ChevronUpIcon,
+  CircleHelp as CircleHelpIcon,
+  ClipboardText as ClipboardTextIcon,
   DeviceMobile as DeviceMobileIcon,
   MousePointerClick as MousePointerClickIcon,
   Plane as PlaneIcon,
   Sparkles as SparklesIcon,
   Storefront as StorefrontIcon,
+  Trophy as TrophyIcon,
 } from "@mobile/theme/icons";
 import type { IconComponent } from "@mobile/theme/icons";
 import { useMemo, useState } from "react";
@@ -99,6 +102,54 @@ const QUEST_DESKTOP_COLUMN_GAP = 96;
 const QUEST_LEADERBOARD_SCROLL_VISIBLE_ROWS = 10;
 const QUEST_LEADERBOARD_ROW_MIN_HEIGHT = 72;
 
+/**
+ * Quest tab widths (owner rule, 2026-08-06).
+ *
+ * Three equal thirds gave "Task" (25pt of text) the same room as "How to score!"
+ * (77pt), so the long labels clipped on narrow phones while Task sat half empty.
+ * Instead: the selected tab and Task each keep their own content width, and the
+ * one remaining tab absorbs the leftover — clipping only when there is not enough.
+ *
+ * Task is pinned by id, not by label, so translating or renaming it cannot silently
+ * unpin the anchor.
+ */
+const QUEST_TASK_TAB_ID: QuestTabId = "tasks";
+
+const questTabGlyphById: Record<QuestTabId, IconComponent> = {
+  "how-to-win": CircleHelpIcon,
+  leaderboard: TrophyIcon,
+  tasks: ClipboardTextIcon,
+};
+
+const QUEST_TAB_ICON_SIZE = 15;
+
+/**
+ * Concentric corners: the track's radius is the segment's radius plus the track
+ * padding, so both curves stay parallel instead of one reading tighter.
+ */
+const QUEST_TAB_TRACK_PADDING = 4;
+
+/**
+ * The selected tab and Task are deliberately unshrinkable, so at very large OS text
+ * sizes they would push the third tab off-screen and out of reach. This app sets no
+ * font-scaling policy anywhere, so the cap has to live here: 1.6x is the largest
+ * multiplier that still fits "How to score!" + "Task" on a 320pt phone while leaving
+ * the third tab wide enough to tap.
+ */
+const QUEST_TAB_MAX_FONT_SCALE = 1.6;
+
+/**
+ * Tint for the selected tab's label AND its icon. One function so the two cannot
+ * drift — the icon takes it as a prop, the label through `tabTextActive`.
+ *
+ * Per-theme because primaryDark measures only 2.94:1 on the light card, under the
+ * 4.5:1 that 12px text needs; accent takes light mode to 7.8:1 and dark was already
+ * at 9.2:1.
+ */
+function questActiveTabTint(colors: ThemeColors): string {
+  return pickThemed(colors, colors.accent, colors.primaryDark);
+}
+
 function sameQuestWindow(
   left: QuestWindow | null,
   right: QuestWindow | null,
@@ -143,6 +194,7 @@ function CustomerQuestMainScreen({
   liveRefreshActive: boolean;
 }) {
   const styles = useThemedStyles(createQuestScreenStyles);
+  const { colors } = useTheme();
   const tc = useCopy();
   const { locale } = useLocale();
   const [activeTab, setActiveTab] = useState<QuestTabId>("how-to-win");
@@ -205,11 +257,23 @@ function CustomerQuestMainScreen({
       {/* Desktop already shows Tasks + Leaderboard in one two-column layout, so
           the mobile tab strip is redundant and hidden there. */}
       {isDesktop ? null : (
-        <View style={styles.tabStrip}>
+        <View accessibilityRole="tablist" style={styles.tabStrip}>
           {webQuestTabs.map((tab) => {
             const active = activeTab === tab.id;
+            // The selected tab and Task keep their full label. Whatever width they
+            // leave goes to the third tab, which is the only one allowed to clip.
+            const keepsFullLabel = active || tab.id === QUEST_TASK_TAB_ID;
+            const TabGlyph = questTabGlyphById[tab.id];
             return (
               <MotionPressable
+                // Spoken in full even when the label is visually clipped.
+                accessibilityLabel={tc(tab.label)}
+                accessibilityRole="tab"
+                accessibilityState={{ selected: active }}
+                // accessibilityState alone leaves aria-selected unset on web, so a
+                // screen reader cannot tell which tab is current. Verified null on
+                // all three before adding this; same gap we hit with aria-checked.
+                aria-selected={active}
                 hoverLift={false}
                 key={tab.id}
                 onPress={() => {
@@ -219,10 +283,20 @@ function CustomerQuestMainScreen({
                 pressScale={0.98}
                 style={[
                   styles.tabButton,
+                  keepsFullLabel
+                    ? styles.tabSegmentKeepsLabel
+                    : styles.tabSegmentAbsorbs,
                   active ? styles.tabButtonActive : null,
                 ]}
               >
+                <TabGlyph
+                  color={active ? questActiveTabTint(colors) : colors.muted}
+                  size={QUEST_TAB_ICON_SIZE}
+                />
                 <Text
+                  ellipsizeMode="tail"
+                  maxFontSizeMultiplier={QUEST_TAB_MAX_FONT_SCALE}
+                  numberOfLines={1}
                   style={[styles.tabText, active ? styles.tabTextActive : null]}
                 >
                   {tc(tab.label)}
@@ -1535,38 +1609,93 @@ function createQuestScreenStyles(colors: ThemeColors) {
       borderRadius: radii.lg,
       width: "100%",
     },
+    // Segmented control. The old folder tabs put a 1px hairline across the whole
+    // container, so the 10pt gaps between tabs showed the line running through
+    // them, and the active tab's 2px underline read as a floating dash rather
+    // than a continuous edge.
+    //
+    // Active state is one highlighted pill: fill + outline + label colour reading as
+    // a single object, rather than the old three scattered cues. The outline is load
+    // bearing, not decoration — measured, colors.card on colors.fieldMuted is
+    // 1.04:1, so the fill alone is invisible and the mint label would be carrying
+    // the state by colour alone. No two surfaces in the dark palette reach 3:1
+    // against each other, so a perceivable boundary has to come from a border.
     tabStrip: {
-      borderBottomColor: colors.border,
-      borderBottomWidth: 1,
+      backgroundColor: colors.fieldMuted,
+      borderColor: colors.border,
+      borderRadius: radii.sm + QUEST_TAB_TRACK_PADDING,
+      borderWidth: 1,
       flexDirection: "row",
-      gap: spacing.sm,
+      gap: QUEST_TAB_TRACK_PADDING,
+      padding: QUEST_TAB_TRACK_PADDING,
     },
     tabButton: {
       alignItems: "center",
-      backgroundColor: colors.fieldMuted,
-      borderTopLeftRadius: radii.md,
-      borderTopRightRadius: radii.md,
-      flex: 1,
+      borderRadius: radii.sm,
+      // Every segment carries the border so only its COLOUR changes on selection.
+      // Adding the border on activation instead would move the label by 1px.
+      borderColor: "transparent",
+      borderWidth: 1,
+      flexDirection: "row",
+      gap: spacing.xs,
       justifyContent: "center",
-      minHeight: 48,
+      // The pressable IS the segment, so 44 has to live here rather than on the
+      // track — the track's own padding is not tappable.
+      minHeight: 44,
       paddingHorizontal: spacing.sm,
     },
     tabButtonActive: {
       backgroundColor: colors.card,
-      borderBottomColor: colors.primary,
-      borderBottomWidth: 2,
+      /**
+       * The fill is 1.04:1 against the track in BOTH themes (#1A1F1D on #161B19,
+       * #FFFFFF on #FAFAFA), so this border is what actually makes the selection
+       * perceptible. Per-theme because one green cannot serve both: mint reaches
+       * 8.4:1 on the dark track but only 2.0:1 on the near-white one, under the 3:1
+       * a UI boundary needs. accentSoft gets light mode to 4.9:1.
+       */
+      borderColor: pickThemed(colors, colors.accentSoft, colors.primary),
     },
-    // Normal weight — the mint underline + color already mark the active tab
+    /**
+     * The selected tab and Task.
+     *
+     * flexShrink 0 is the guarantee: it makes clipping these two impossible rather
+     * than merely unlikely. flexGrow 1 is the balance — surplus space is split
+     * evenly across all three segments instead of piling onto the one that can
+     * absorb it, which otherwise left a 235pt tab holding an 87pt label.
+     *
+     * Growing does not reintroduce the equal-thirds bug it replaced: flexBasis
+     * stays auto, so each segment starts at its own content width and only the
+     * LEFTOVER is shared. Labels are the same weight in both states, so the content
+     * widths — and therefore every segment's final width — do not change when the
+     * selection moves. Task measures the same whichever tab is open.
+     */
+    tabSegmentKeepsLabel: {
+      flexGrow: 1,
+      flexShrink: 0,
+    },
+    /**
+     * The remaining tab: grows on equal terms when there is room, and is the only
+     * one that gives width back when there is not. minWidth 0 is required —
+     * without it a flex child refuses to shrink below its own content, so the row
+     * would grow wider than the track instead of the label truncating.
+     */
+    tabSegmentAbsorbs: {
+      flexGrow: 1,
+      flexShrink: 1,
+      minWidth: 0,
+    },
+    // Normal weight — the fill + colour already mark the active tab
     // (design feedback 2026-07-10).
     tabText: {
       color: colors.muted,
+      flexShrink: 1,
       fontFamily: typography.family,
       fontSize: typography.caption,
       fontWeight: "400",
       textAlign: "center",
     },
     tabTextActive: {
-      color: colors.primaryDark,
+      color: questActiveTabTint(colors),
     },
     questGrid: {
       gap: spacing.lg,
@@ -1638,7 +1767,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
       backgroundColor: colors.primary,
       borderRadius: radii.md,
       justifyContent: "center",
-      minHeight: 40,
+      minHeight: 44,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
     },
@@ -1699,7 +1828,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
     taskRetryButton: {
       backgroundColor: colors.primary,
       borderRadius: radii.md,
-      minHeight: 40,
+      minHeight: 44,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.sm,
     },

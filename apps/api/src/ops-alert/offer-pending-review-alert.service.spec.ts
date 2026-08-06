@@ -115,6 +115,21 @@ describe('OfferPendingReviewAlertService', () => {
     expect(offerModel.updateMany).not.toHaveBeenCalled();
   });
 
+  // skipped_not_configured means no email was ever sent (OPS_ALERT_EMAIL was
+  // unset/invalid). Stamping here would permanently hide these offers the
+  // moment the mailbox is fixed and retried.
+  it('leaves offers unstamped when the ops mailbox is not configured', async () => {
+    const { service, opsAlerts, offerModel } = await buildHarness([
+      row('Banana IT'),
+    ]);
+    opsAlerts.dispatch.mockResolvedValue({ status: 'skipped_not_configured' });
+
+    const result = await service.sweepAndAlert();
+
+    expect(result).toEqual({ alerted: 0, status: 'failed' });
+    expect(offerModel.updateMany).not.toHaveBeenCalled();
+  });
+
   it('stamps on a duplicate, because a duplicate proves it was already announced', async () => {
     const { service, opsAlerts, offerModel } = await buildHarness([
       row('Banana IT'),

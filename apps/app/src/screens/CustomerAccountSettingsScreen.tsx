@@ -313,7 +313,7 @@ function ChangePasswordSection() {
           editable={!pending}
           onChangeText={setNewPassword}
           placeholder={tc("New password")}
-          placeholderTextColor={colors.muted}
+          placeholderTextColor={colors.placeholder}
           secureTextEntry
           style={styles.passwordField}
           value={newPassword}
@@ -325,7 +325,7 @@ function ChangePasswordSection() {
           editable={!pending}
           onChangeText={setConfirmPassword}
           placeholder={tc("Confirm new password")}
-          placeholderTextColor={colors.muted}
+          placeholderTextColor={colors.placeholder}
           secureTextEntry
           style={styles.passwordField}
           value={confirmPassword}
@@ -816,7 +816,7 @@ function PdpaDataRightsSection() {
               autoCorrect={false}
               onChangeText={setDeletionConfirmText}
               placeholder={tc("Type DELETE to confirm")}
-              placeholderTextColor={colors.muted}
+              placeholderTextColor={colors.placeholder}
               style={styles.pdpaConfirmInput}
               value={deletionConfirmText}
             />
@@ -938,7 +938,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     borderWidth: 1,
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: typography.label,
     minHeight: 44,
     paddingHorizontal: spacing.md,
     paddingVertical: 10,
@@ -1099,7 +1099,7 @@ function createAccountSettingsScreenStyles(colors: ThemeColors) {
     borderWidth: 1,
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: typography.label,
     marginBottom: spacing.sm,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,

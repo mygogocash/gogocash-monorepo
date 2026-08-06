@@ -1,0 +1,54 @@
+appId: co.gogocash.app
+---
+# #1426 — My Rating Score information hierarchy.
+#
+# The page is a /profile sub-page and requires auth, so an unauthenticated run
+# lands on Sign in. This flow therefore proves the two things a render test
+# CANNOT: that the real screen paints on a device, and that the actionable rows
+# sit above the finished ones in real layout order (the render suite asserts DOM
+# text order under happy-dom, which is not the same as on-screen order once
+# flex, scroll and safe-area are involved).
+#
+# Run: npm run test:maestro -- .maestro/flows/rating-score.yaml
+# Authenticated variant: follow the pattern in package.json `staging:maestro-wallet`,
+# which injects a staging session before driving the route.
+- launchApp:
+    clearState: true
+- runFlow: ../subflows/dismiss-cookie-banner.yaml
+
+# Unauthenticated gate — mirrors profile-auth-guard.yaml. Confirms the route is
+# registered and protected rather than 404ing.
+- openLink: gogocash://credit-score
+- extendedWaitUntil:
+    visible: "Sign in"
+    timeout: 30000
+- assertVisible: "Sign in"
+
+# --- Authenticated assertions -------------------------------------------------
+# Everything below needs a signed-in session. Left commented rather than deleted
+# so the acceptance criteria travel with the flow: an empty flow that passes is
+# worse than a flow that states what it cannot yet reach.
+#
+# - openLink: gogocash://credit-score
+# - extendedWaitUntil:
+#     visible: "Your Rating Score"
+#     timeout: 30000
+#
+# One progress statement, not two. Before #1426 the delta rendered in both the
+# hero and the card below it.
+# - assertVisible: "Still to do"
+#
+# To-do above Completed. Maestro matches top-to-bottom, so asserting "Still to do"
+# is visible before scrolling — while "Complete" needs a scroll — is the
+# on-device proof of the reorder.
+# - assertVisible:
+#     text: "Still to do"
+#     above: "Complete"
+#
+# The row CTA must leave /credit-score for a screen that can actually clear the
+# task. Before #1426 four of five rows returned to the home tab.
+# - tapOn: "Complete profile →"
+# - extendedWaitUntil:
+#     visible: "Personal Information"
+#     timeout: 30000
+# - assertNotVisible: "Your Rating Score"

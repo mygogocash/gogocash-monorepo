@@ -158,148 +158,151 @@ describe("CustomerAuthScreen — backend mode social sign-in", () => {
   // #1477 — a blocked social tap used to be swallowed: the button was `disabled`,
   // so the press never reached a handler and nothing on screen explained why. The
   // gate itself is unchanged (Terms §3.1); only its presentation is.
-  it("login > tap Google without consent > explains the block instead of swallowing it", () => {
+  /*
+   * Owner call 2026-08-06 — the gate is PREVENTIVE now. #1477 kept the button
+   * tappable so a refused tap could explain itself; users reported not knowing the
+   * consent was required until they hit that wall. The block is stated up front
+   * instead, so these tests assert prevention rather than a good error.
+   *
+   * #1477's refusal path is deliberately kept in the screen as a second line of
+   * defence. Its scroll resolver stays pinned as a pure function in
+   * auth-consent-focus.test.ts, which is why the scroll-on-tap cases below became
+   * prevention cases without losing that coverage.
+   */
+  it("login > without consent > the provider is unreachable, not merely warned about", () => {
     renderLogin();
     const google = screen.getByRole("button", { name: "Google" });
-    const facebook = screen.getByRole("button", { name: "Facebook" });
 
-    // Pressable, so the tap can reach a handler that explains itself.
-    expect(google.getAttribute("aria-disabled")).not.toBe("true");
-    expect(screen.queryByTestId("legal-consent-error")).toBeNull();
+    expect(google.getAttribute("aria-disabled")).toBe("true");
+    // The reason is on screen BEFORE any interaction — the whole point of the change.
+    expect(screen.getByTestId("legal-consent-hint")).toBeTruthy();
 
     fireEvent.click(google);
-    fireEvent.click(facebook);
+    fireEvent.click(screen.getByRole("button", { name: "Facebook" }));
 
     // The legal gate still holds — this is the assertion that matters.
     expect(signInWithSocialProvider).not.toHaveBeenCalled();
-    expect(screen.getByTestId("legal-consent-error")).toBeTruthy();
   });
 
-  // RN's accessibilityRole="alert" sets a role trait but creates no live region on
-  // iOS/Android, so a freshly-rendered alert Text is NEVER announced there. Without
-  // the imperative announce the whole feature is silent for native AT users.
-  it("login > blocked social tap > announces the block to screen readers", () => {
-    renderLogin();
-
-    fireEvent.click(screen.getByRole("button", { name: "Google" }));
-
-    expect(announceForAccessibility).toHaveBeenCalledWith(
-      "Please accept the required terms to continue",
-    );
-  });
-
-  // A blocked button is INTERACTIVE, so it loses WCAG's inactive-control exemption
-  // and its label must keep full contrast. colors.muted on card is already only
-  // 4.00:1; dimming it to 0.55 opacity takes it to ~1.95:1.
-  it("login > blocked social button > is not dimmed like a disabled control", () => {
+  it("login > without consent > the block is exposed to screen readers", () => {
     renderLogin();
     const google = screen.getByRole("button", { name: "Google" });
 
-    // No dimming style applied at all → "" (happy-dom) or "1". Either is fine; the
-    // regression we are guarding is the 0.55 that socialButtonDisabled applies.
-    expect(["", "1"]).toContain(getComputedStyle(google).opacity);
+    // Announced as unavailable by the control itself, plus a standing reason.
+    expect(google.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByTestId("legal-consent-hint").textContent).toBeTruthy();
+  });
+
+  /*
+   * REVERSES #1477's "must not be dimmed". Its reasoning was sound for the design it
+   * had: an INTERACTIVE control loses WCAG's inactive-component exemption, and
+   * colors.muted on card is only 4.00:1 before dimming — 0.55 took it to ~1.95:1.
+   *
+   * The control is now genuinely inert, which qualifies for that exemption, so the
+   * dim is legitimate here. It is also the signal that replaces learning by failure.
+   */
+  it("login > without consent > the button IS dimmed, because it is now truly inert", () => {
+    renderLogin();
+    const google = screen.getByRole("button", { name: "Google" });
+
+    expect(getComputedStyle(google).opacity).toBe("0.55");
+    expect(google.getAttribute("aria-disabled")).toBe("true");
   });
 
   // aria-invalid is not in ARIA's supported-roles list for `button`, and RN drops it
-  // entirely on native (only aria-busy/checked/disabled/expanded/selected are mapped).
-  // It bought nothing and mislabelled an untouched control as invalid on first paint.
-  it("login > blocked social button > does not claim to be invalid before any tap", () => {
+  // on native. "Unavailable" is the honest state for an untouched control; "invalid"
+  // is not, and that distinction survives the change to a preventive gate.
+  it("login > without consent > reports unavailable, never invalid", () => {
     renderLogin();
     const google = screen.getByRole("button", { name: "Google" });
 
     expect(google.getAttribute("aria-invalid")).toBeNull();
-    // Not disabled either — the whole point is that the tap lands somewhere.
-    expect(google.getAttribute("aria-disabled")).not.toBe("true");
+    expect(google.getAttribute("aria-disabled")).toBe("true");
   });
 
-  it("login > tap Google without consent > unticked rows take the danger border", () => {
+  /*
+   * The danger borders are now backstop-only: nothing in the UI can trigger a
+   * refused tap. Before consent the rows must look ordinary — they are the next
+   * action, not an error the user has already made.
+   */
+  it("login > before any interaction > the consent rows are not styled as errors", () => {
     renderLogin();
     const privacyRow = screen.getByTestId("legal-consent-row");
     const ageRow = screen.getByTestId("age-attestation-row");
-    const resting = getComputedStyle(privacyRow).borderColor;
 
     fireEvent.click(screen.getByRole("button", { name: "Google" }));
 
-    expect(getComputedStyle(privacyRow).borderColor).toBe(DANGER_RGB);
-    expect(getComputedStyle(ageRow).borderColor).toBe(DANGER_RGB);
-    expect(getComputedStyle(privacyRow).borderColor).not.toBe(resting);
+    expect(getComputedStyle(privacyRow).borderColor).not.toBe(DANGER_RGB);
+    expect(getComputedStyle(ageRow).borderColor).not.toBe(DANGER_RGB);
   });
 
-  it("login > ticking one box > clears that row's error and leaves the other red", () => {
+  it("login > ticking only one box > stays blocked", () => {
     renderLogin();
-    fireEvent.click(screen.getByRole("button", { name: "Google" }));
 
     fireEvent.click(screen.getByRole("checkbox", { name: PRIVACY_LABEL }));
 
-    expect(getComputedStyle(screen.getByTestId("legal-consent-row")).borderColor)
-      .not.toBe(DANGER_RGB);
-    expect(getComputedStyle(screen.getByTestId("age-attestation-row")).borderColor)
-      .toBe(DANGER_RGB);
-    // Still blocked, so the prompt stays until both are accepted.
-    expect(screen.getByTestId("legal-consent-error")).toBeTruthy();
-  });
-
-  it("login > accepting both after a blocked tap > clears the prompt and unblocks", async () => {
-    renderLogin();
+    expect(screen.getByRole("button", { name: "Google" }).getAttribute("aria-disabled"))
+      .toBe("true");
+    expect(screen.getByTestId("legal-consent-hint")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Google" }));
     expect(signInWithSocialProvider).not.toHaveBeenCalled();
-    expect(screen.getByTestId("legal-consent-error")).toBeTruthy();
+  });
+
+  it("login > accepting both > unblocks without needing a refused tap first", async () => {
+    renderLogin();
+    expect(screen.getByRole("button", { name: "Google" }).getAttribute("aria-disabled"))
+      .toBe("true");
 
     acceptSocialConsents();
 
-    expect(screen.queryByTestId("legal-consent-error")).toBeNull();
-    expect(
-      getComputedStyle(screen.getByTestId("legal-consent-row")).borderColor,
-    ).not.toBe(DANGER_RGB);
-    fireEvent.click(screen.getByRole("button", { name: "Google" }));
+    const google = screen.getByRole("button", { name: "Google" });
+    expect(google.getAttribute("aria-disabled")).not.toBe("true");
+    expect(getComputedStyle(google).opacity).not.toBe("0.55");
+    // The standing reason retires once it no longer applies.
+    expect(screen.queryByTestId("legal-consent-hint")).toBeNull();
+
+    fireEvent.click(google);
     await waitFor(() => {
       expect(signInWithSocialProvider).toHaveBeenCalled();
     });
   });
 
-  // #1477 — the highlight is useless if it lands off-screen. On a short viewport the
-  // consent rows sit above the fold while the social grid is at the bottom, so the
-  // blocked tap has to bring the blocking row to the user.
-  it("login > blocked social tap > scrolls the blocking consent row into view", () => {
+  /*
+   * #1477 needed to scroll the blocking row into view because the user discovered
+   * the block at the social grid, far below it. A gate that never lets the tap
+   * happen removes that trip entirely — so no scroll should be provoked at all.
+   * resolveBlockingConsentTestId stays pinned in auth-consent-focus.test.ts.
+   */
+  it("login > tapping a gated button > provokes no scroll, because nothing is refused", () => {
     const scrollIntoView = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
     renderLogin();
 
     fireEvent.click(screen.getByRole("button", { name: "Google" }));
 
-    expect(scrollIntoView).toHaveBeenCalled();
-    expect(scrollIntoView.mock.instances[0]).toBe(
-      screen.getByTestId("legal-consent-row"),
-    );
+    expect(scrollIntoView).not.toHaveBeenCalled();
+    expect(signInWithSocialProvider).not.toHaveBeenCalled();
   });
 
-  it("login > blocked tap with privacy already accepted > scrolls to the age row", () => {
-    const scrollIntoView = vi.fn();
-    Element.prototype.scrollIntoView = scrollIntoView;
-    renderLogin();
-    fireEvent.click(screen.getByRole("checkbox", { name: PRIVACY_LABEL }));
-
-    fireEvent.click(screen.getByRole("button", { name: "Google" }));
-
-    expect(scrollIntoView.mock.instances[0]).toBe(
-      screen.getByTestId("age-attestation-row"),
-    );
-  });
-
-  // The email sign-in phase hides the age row (`requiresAgeAttestation` is false for
-  // an existing-user email sign-in) but social still mints accounts there, so it is
-  // still gated on `ageAttested`. Without this, a blocked tap would point at a row
-  // that does not exist and the user would have no way to unblock themselves.
-  it("login > email phase > blocked social tap reveals the otherwise-hidden age row", () => {
+  /*
+   * The email sign-in phase hides the age row (`requiresAgeAttestation` is false for
+   * an existing-user email sign-in) but social still mints accounts there, so it is
+   * still gated on `ageAttested`.
+   *
+   * This is the case that made the preventive gate dangerous: with no refused tap to
+   * reveal the row, the buttons would sit disabled while the checkbox that unblocks
+   * them stayed off-screen — a dead end. The row is now revealed by the GATE.
+   */
+  it("login > email phase > the gate reveals the otherwise-hidden age row with no tap", () => {
     renderLogin();
     fireEvent.click(screen.getByRole("button", { name: "Use email instead" }));
-    expect(screen.queryByTestId("age-attestation-row")).toBeNull();
 
-    fireEvent.click(screen.getByRole("button", { name: "Google" }));
-
+    // Revealed because the gate is blocking on it, not because anything was refused.
     const ageRow = screen.getByTestId("age-attestation-row");
     expect(ageRow).toBeTruthy();
-    expect(getComputedStyle(ageRow).borderColor).toBe(DANGER_RGB);
+    expect(getComputedStyle(ageRow).borderColor).not.toBe(DANGER_RGB);
+    expect(screen.getByRole("button", { name: "Google" }).getAttribute("aria-disabled"))
+      .toBe("true");
     expect(signInWithSocialProvider).not.toHaveBeenCalled();
   });
 

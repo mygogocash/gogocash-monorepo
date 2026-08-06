@@ -612,7 +612,7 @@ function MissingOrdersFormPanel() {
                 autoFocus
                 onChangeText={setShopQuery}
                 placeholder={tc("Search brands")}
-                placeholderTextColor={colors.muted}
+                placeholderTextColor={colors.placeholder}
                 style={styles.dropdownSearchInput}
                 value={shopQuery}
               />
@@ -801,7 +801,7 @@ function MissingOrdersTextField({
           onChangeText={onChangeText}
           onFocus={() => setFocused(true)}
           placeholder={floated ? "" : labelText}
-          placeholderTextColor={colors.muted}
+          placeholderTextColor={colors.placeholder}
           style={[
             styles.fieldInput,
             multiline ? styles.fieldInputMultiline : null,
@@ -1416,7 +1416,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: typography.label,
       outlineColor: "transparent",
       outlineWidth: 0,
       paddingVertical: 0,
@@ -1427,7 +1427,9 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       textAlignVertical: "top",
     },
     fieldPlaceholder: {
-      color: colors.muted,
+      // Same hint token as a real TextInput: this Text is the dropdown's
+      // stand-in placeholder and sits beside real fields on the same form.
+      color: colors.placeholder,
     },
     eyeButton: {
       alignItems: "center",
@@ -1541,7 +1543,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       flexDirection: "row",
       gap: 8,
       marginBottom: 6,
-      minHeight: 40,
+      minHeight: 44,
       paddingHorizontal: 12,
     },
     dropdownSearchInput: {
@@ -1550,7 +1552,7 @@ function createMissingOrdersScreenStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 15,
+      fontSize: typography.label,
       minWidth: 0,
       outlineColor: "transparent",
       outlineWidth: 0,

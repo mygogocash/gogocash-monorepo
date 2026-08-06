@@ -214,5 +214,30 @@ describe('InvolveAffiliateProvider', () => {
       });
       expect(patch).not.toHaveProperty('tracking_link');
     });
+
+    // #1331 — seed-once: the affiliate tracking URL is admin-owned once set. A
+    // commission "fetch best" (mergePartnerFeed -> refreshOffer -> $set patch)
+    // must refresh the RATE without reverting an operator's manual link. This is
+    // the exact regression that hit every managed source (only Shopee, being
+    // source:'manual', was exempt).
+    it('refreshOffer > given the stored offer already has a tracking_link > then refreshes commissions but omits tracking_link', async () => {
+      involveService.findOfferByOfferId.mockResolvedValue({
+        offer_id: 1001,
+        commissions: [{ Commission: '9%' }],
+        tracking_link: 'https://track.example/partner-canonical',
+        commission_tracking: 'CPS',
+      });
+
+      const patch = await provider.refreshOffer({
+        offer_id: 1001,
+        tracking_link: 'https://invl.me/admin-set',
+      });
+
+      expect(patch).toEqual({
+        commissions: [{ Commission: '9%' }],
+        commission_tracking: 'CPS',
+      });
+      expect(patch).not.toHaveProperty('tracking_link');
+    });
   });
 });

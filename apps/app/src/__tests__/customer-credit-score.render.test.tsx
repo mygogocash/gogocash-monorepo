@@ -159,3 +159,93 @@ describe("CustomerCreditScoreScreen — dark mode mint surfaces (source signals)
     expect(creditScoreSource).not.toContain("monthConnector");
   });
 });
+
+// #1426 — "the same progress is shown twice… Two bars, one meaning", and the
+// already-finished tasks sat above the only actionable ones.
+describe("CustomerCreditScoreScreen information hierarchy (#1426)", () => {
+  it("states the points-to-next-tier delta once, not twice", () => {
+    // The demo view model's delta. It used to render in BOTH CreditScoreHero and
+    // CreditScoreProgressCard.
+    render(createElement(CustomerCreditScoreScreen));
+    expect(screen.getAllByText("41 more points to Silver")).toHaveLength(1);
+  });
+
+  it("draws exactly one progress bar", () => {
+    // Source-level because the fill is a plain View with no accessible role, and
+    // happy-dom gives react-native-web's div no selectable handle.
+    const bars = creditScoreSource.match(/<ProgressTrack\b/g) ?? [];
+    expect(bars).toHaveLength(1);
+  });
+
+  it("puts the actionable rows above the finished ones", () => {
+    const { container } = render(createElement(CustomerCreditScoreScreen));
+    const text = container.textContent ?? "";
+    const todoAt = text.indexOf("Still to do");
+    const completeAt = text.indexOf("Complete");
+
+    expect(todoAt).toBeGreaterThanOrEqual(0);
+    expect(completeAt).toBeGreaterThanOrEqual(0);
+    expect(todoAt).toBeLessThan(completeAt);
+  });
+
+  it("renders the score and earned ticks as icons, not emoji", () => {
+    // The ⭐ and ✅/🔒 the ticket called out as "assembled from a different app".
+    expect(creditScoreSource).not.toContain('"✅ "');
+    expect(creditScoreSource).not.toContain('"🔒 "');
+    expect(creditScoreSource).not.toContain("webCreditScorePage.scoreEmoji");
+    expect(creditScoreSource).toContain("StarIcon");
+    expect(creditScoreSource).toContain("CheckCircleIcon");
+    // colors.primary is #00CC99 in BOTH palettes (~2:1 on the white card), so an
+    // icon must never take it. Fence the regression, not just the fix.
+    expect(creditScoreSource).not.toMatch(/color=\{colors\.primary\}/);
+  });
+
+  it("uses one section-title scale for both section headings", () => {
+    const breakdown = creditScoreSource.match(/breakdownTitle:\s*\{[\s\S]*?fontSize:\s*(\d+)/);
+    const benefits = creditScoreSource.match(/benefitsTitle:\s*\{[\s\S]*?fontSize:\s*(\d+)/);
+    expect(breakdown?.[1]).toBeDefined();
+    expect(breakdown?.[1]).toBe(benefits?.[1]);
+  });
+
+  it("renders the tier ladder from the API, not a hardcoded list", () => {
+    render(createElement(CustomerCreditScoreScreen));
+
+    // All four rungs, with their score bands — the "destinations" section the
+    // ticket asked for, which never existed before.
+    for (const tierName of ["Bronze", "Silver", "Gold", "Platinum"]) {
+      expect(screen.getAllByText(tierName).length).toBeGreaterThan(0);
+    }
+    expect(screen.getAllByText("201 – 500 pts").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("801 – 1000 pts").length).toBeGreaterThan(0);
+  });
+
+  it("takes benefits from the ladder's keys instead of webDesignParity", () => {
+    // The hardcoded arrays had drifted from the API config they mirrored — only
+    // "Exclusive offers" still overlapped. The screen must no longer read them.
+    // Match the array iteration, not the prefix: `activeBenefitsLabel` is still a
+    // legitimate fixture string and shares the first 30 characters.
+    expect(creditScoreSource).not.toMatch(/webCreditScorePage\.activeBenefits\.map/);
+    expect(creditScoreSource).not.toMatch(/webCreditScorePage\.lockedBenefits\.map/);
+    expect(creditScoreSource).toContain("rating.activeBenefits");
+    expect(creditScoreSource).toContain("rating.lockedBenefits");
+  });
+
+  it("drops the per-benefit emoji with the hardcoded list", () => {
+    // 💰📦🎯🎧✨ came from the fixture's `icon` field, which no longer exists.
+    expect(creditScoreSource).not.toContain("styles.benefitIcon");
+    expect(creditScoreSource).not.toContain("item.icon");
+  });
+
+  it("keeps the ladder free of a third progress bar", () => {
+    // The ticket's section 2 explains destinations; repeating the bar here would
+    // reintroduce exactly what #1519 removed.
+    const bars = creditScoreSource.match(/<ProgressTrack\b/g) ?? [];
+    expect(bars).toHaveLength(1);
+  });
+
+  it("sends no CTA to the home tab", () => {
+    // Both the row CTA ternary and the boost card used href="/".
+    expect(creditScoreSource).not.toMatch(/href="\/"/);
+    expect(creditScoreSource).not.toContain('label === "Profile complete"');
+  });
+});

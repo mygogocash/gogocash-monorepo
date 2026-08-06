@@ -21,6 +21,7 @@ import {
   cohortToPayload,
   dashboardToPayload,
   insightToPayload,
+  projectConfigToPayload,
 } from "./translate.ts";
 import { diffEntities, type DesiredEntity, type PlanEntry, type RemoteEntity } from "./diff.ts";
 import type { PostHogClient } from "./posthog-client.ts";
@@ -32,6 +33,8 @@ export interface Plan {
   insights: PlanEntry[];
   dashboards: PlanEntry[];
   alerts: PlanEntry[];
+  /** One entry per project-config key the manifest owns; empty when it declares none. */
+  projectConfig: PlanEntry[];
 }
 
 /** A referenced entity that does not exist remotely yet — the dependent always plans as `create` too. */
@@ -50,6 +53,20 @@ function buildIdMapByName(
   return map;
 }
 
+/**
+ * Field-names-only, matching `diff.ts`'s contract: reports WHICH nested keys
+ * differ, never their values, so a plan report can be pasted into a ticket.
+ */
+function diffProjectConfigKeys(desired: unknown, remote: unknown): string[] {
+  const desiredObj = (desired ?? {}) as Record<string, unknown>;
+  const remoteObj = (remote ?? {}) as Record<string, unknown>;
+  const changed: string[] = [];
+  for (const key of Object.keys(desiredObj)) {
+    if (JSON.stringify(desiredObj[key]) !== JSON.stringify(remoteObj[key])) changed.push(key);
+  }
+  return changed;
+}
+
 export async function buildPlan(manifest: PosthogManifest, client: PostHogClient): Promise<Plan> {
   const [remoteActions, remoteCohorts, remoteInsights, remoteDashboards, remoteAlerts] = await Promise.all([
     client.listActions(),
@@ -66,24 +83,38 @@ export async function buildPlan(manifest: PosthogManifest, client: PostHogClient
   }));
   const actionPlan = diffEntities("action", desiredActions, remoteActions);
 
-  const desiredCohorts: DesiredEntity[] = manifest.cohorts.map((cohort) => ({
-    key: cohort.key,
-    name: cohort.name,
-    payload: cohortToPayload(cohort) as unknown as Record<string, unknown>,
-  }));
-  const cohortPlan = diffEntities("cohort", desiredCohorts, remoteCohorts);
-
   const actionIdsByKey = buildIdMapByName(manifest.actions, remoteActions);
   // Every manifest action key gets an entry — real id if it exists remotely,
   // sentinel otherwise — so a not-yet-created dependency never throws during
   // a read-only plan (see UNRESOLVED_DEPENDENCY_ID doc comment above).
+  //
+  // Must be built before cohorts, not just before insights: a cohort can filter
+  // on an action too, and on a first apply no manifest action exists remotely —
+  // precisely the run a drift report is most needed for.
   for (const action of manifest.actions) {
     if (!actionIdsByKey.has(action.key)) actionIdsByKey.set(action.key, UNRESOLVED_DEPENDENCY_ID);
   }
+
+  const desiredCohorts: DesiredEntity[] = manifest.cohorts.map((cohort) => ({
+    key: cohort.key,
+    name: cohort.name,
+    payload: cohortToPayload(cohort, actionIdsByKey) as unknown as Record<string, unknown>,
+  }));
+  const cohortPlan = diffEntities("cohort", desiredCohorts, remoteCohorts);
+
+  // Same sentinel treatment as actions — an insight may filter on a cohort.
+  const cohortIdsByKey = buildIdMapByName(manifest.cohorts, remoteCohorts);
+  for (const cohort of manifest.cohorts) {
+    if (!cohortIdsByKey.has(cohort.key)) cohortIdsByKey.set(cohort.key, UNRESOLVED_DEPENDENCY_ID);
+  }
+
   const desiredInsights: DesiredEntity[] = manifest.insights.map((insight) => ({
     key: insight.key,
     name: insight.name,
-    payload: insightToPayload(insight, actionIdsByKey) as unknown as Record<string, unknown>,
+    payload: insightToPayload(insight, actionIdsByKey, cohortIdsByKey) as unknown as Record<
+      string,
+      unknown
+    >,
   }));
   const insightPlan = diffEntities("insight", desiredInsights, remoteInsights);
 
@@ -106,7 +137,35 @@ export async function buildPlan(manifest: PosthogManifest, client: PostHogClient
   }));
   const alertPlan = diffEntities("alert", desiredAlerts, remoteAlerts);
 
-  return { actions: actionPlan, cohorts: cohortPlan, insights: insightPlan, dashboards: dashboardPlan, alerts: alertPlan };
+  // Project config is global, not an entity list, so it is diffed by comparing
+  // the payload we would PATCH against what the project already reports. Without
+  // this, a project-config change would be invisible in the report the operator
+  // reads before approving an apply.
+  const projectConfigPlan: PlanEntry[] = [];
+  if (manifest.projectConfig) {
+    const desiredProject = projectConfigToPayload(manifest.projectConfig, actionIdsByKey);
+    const remoteProject = await client.getProject();
+    for (const [key, desiredValue] of Object.entries(desiredProject)) {
+      const remoteValue = (remoteProject as Record<string, unknown>)[key];
+      const changed = diffProjectConfigKeys(desiredValue, remoteValue);
+      projectConfigPlan.push({
+        kind: "project-config" as PlanEntry["kind"],
+        key,
+        name: key,
+        action: changed.length > 0 ? "update" : "noop",
+        changes: changed,
+      });
+    }
+  }
+
+  return {
+    actions: actionPlan,
+    cohorts: cohortPlan,
+    insights: insightPlan,
+    dashboards: dashboardPlan,
+    alerts: alertPlan,
+    projectConfig: projectConfigPlan,
+  };
 }
 
 const ACTION_LABEL: Record<PlanEntry["action"], string> = {
@@ -133,5 +192,6 @@ export function formatPlanReport(plan: Plan): string {
     formatSection("Insights", plan.insights),
     formatSection("Dashboards", plan.dashboards),
     formatSection("Alerts", plan.alerts),
+    formatSection("Project config", plan.projectConfig),
   ].join("\n");
 }

@@ -30,7 +30,11 @@ export function GoLinkSoonBadge() {
 
 const styles = StyleSheet.create({
   badge: {
+    // A View defaults to alignItems: "stretch", so the label filled the pill and
+    // sat wherever its own line box put it. Centre on both axes instead.
+    alignItems: "center",
     borderRadius: radii.chip,
+    justifyContent: "center",
     paddingHorizontal: 5,
     paddingVertical: 1,
     position: "absolute",
@@ -42,5 +46,10 @@ const styles = StyleSheet.create({
     fontFamily: typography.family,
     fontSize: 9,
     fontWeight: "700",
+    // Explicit: an unset lineHeight is platform-dependent, so 1pt of vertical
+    // padding cannot centre the glyph reliably. 11 leaves 1pt above and below a
+    // 9px cap height, which the padding then mirrors.
+    lineHeight: 11,
+    textAlign: "center",
   },
 });

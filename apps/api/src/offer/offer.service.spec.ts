@@ -6,6 +6,7 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
+import { AffiliateProviderRegistry } from 'src/affiliate/affiliate-provider.registry';
 import { AnalyticsService } from 'src/analytics/analytics.service';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
 import { Types } from 'mongoose';
@@ -281,6 +282,15 @@ describe('OfferService', () => {
     const moduleRef: TestingModule = await Test.createTestingModule({
       providers: [
         OfferService,
+        // Admin reads resolve mintability's provider half through this registry.
+        // A stub returning null for every source is the honest default here:
+        // these tests assert catalogue filtering, not affiliate dispatch, and a
+        // null provider is exactly what a `source: 'manual'` row hits in
+        // production.
+        {
+          provide: AffiliateProviderRegistry,
+          useValue: { providerFor: () => null },
+        },
         { provide: getModelToken(Offer.name), useValue: offerModel },
         { provide: getModelToken(Brand.name), useValue: brandModel },
         { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
@@ -1276,7 +1286,15 @@ describe('OfferService', () => {
       };
       offerModel.findById.mockReturnValue(makeQuery(adminOffer));
 
-      await expect(service.findOneAdmin(offerId)).resolves.toEqual(adminOffer);
+      // The admin detail route also carries `mintability`, because the brand edit
+      // screen fetches this route rather than the list. Asserted by exact shape
+      // rather than objectContaining so an accidental future addition to an admin
+      // payload still fails here. `no_provider_for_source` is what the stub
+      // registry yields, mirroring a real `source: 'manual'` row.
+      await expect(service.findOneAdmin(offerId)).resolves.toEqual({
+        ...adminOffer,
+        mintability: { can_mint: false, reason: 'no_provider_for_source' },
+      });
       expect(offerModel.findById).toHaveBeenCalledWith(offerId);
     });
 

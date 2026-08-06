@@ -29,6 +29,7 @@ import {
   cohortToPayload,
   dashboardToPayload,
   insightToPayload,
+  projectConfigToPayload,
 } from "./translate.ts";
 import type { ActionDef, ManagedKind, PosthogManifest } from "./types.ts";
 import { validateManifest } from "./validate.ts";
@@ -45,6 +46,8 @@ export interface ApplyResult {
   insights: EntityApplyResult[];
   dashboards: EntityApplyResult[];
   alerts: EntityApplyResult[];
+  /** True when the manifest declared project config and it was patched. */
+  projectConfigApplied: boolean;
 }
 
 interface KeyedDef {
@@ -117,21 +120,29 @@ export async function applyManifest(manifest: PosthogManifest, client: PostHogCl
     (id, payload) => client.updateAction(id, payload),
   );
 
+  const actionIdsByKey = toNumericIdMap(actionsApply.idsByKey);
   const cohortsApply = await applyEntityKind(
     "cohort",
     manifest.cohorts,
     await client.listCohorts(),
-    (cohort) => cohortToPayload(cohort) as unknown as Record<string, unknown>,
+    (cohort) => cohortToPayload(cohort, actionIdsByKey) as unknown as Record<string, unknown>,
     (payload) => client.createCohort(payload),
     (id, payload) => client.updateCohort(id, payload),
   );
 
-  const actionIdsByKey = toNumericIdMap(actionsApply.idsByKey);
+  // Actions and cohorts are both applied above, so an insight can reference
+  // either by manifest key and get a live id — insights must stay downstream of
+  // both for that to hold.
+  const cohortIdsByKey = toNumericIdMap(cohortsApply.idsByKey);
   const insightsApply = await applyEntityKind(
     "insight",
     manifest.insights,
     await client.listInsights(),
-    (insight) => insightToPayload(insight, actionIdsByKey) as unknown as Record<string, unknown>,
+    (insight) =>
+      insightToPayload(insight, actionIdsByKey, cohortIdsByKey) as unknown as Record<
+        string,
+        unknown
+      >,
     (payload) => client.createInsight(payload),
     (id, payload) => client.updateInsight(id, payload),
   );
@@ -175,11 +186,23 @@ export async function applyManifest(manifest: PosthogManifest, client: PostHogCl
     (id, payload) => client.updateAlert(id, payload),
   );
 
+  // Last, and only if the manifest declares it: project settings bind to the
+  // action ids created above, so this cannot run before actions exist.
+  let projectConfigApplied = false;
+  if (manifest.projectConfig) {
+    const payload = projectConfigToPayload(manifest.projectConfig, actionIdsByKey);
+    if (Object.keys(payload).length > 0) {
+      await client.updateProject(payload);
+      projectConfigApplied = true;
+    }
+  }
+
   return {
     actions: actionsApply.results,
     cohorts: cohortsApply.results,
     insights: insightsApply.results,
     dashboards: dashboardsApply.results,
     alerts: alertsApply.results,
+    projectConfigApplied,
   };
 }

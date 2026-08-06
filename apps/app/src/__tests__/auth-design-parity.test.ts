@@ -262,21 +262,38 @@ describe("Expo auth design parity", () => {
       'alignItems: "stretch"',
       'flexDirection: "column"',
     ]);
+    // Every primary mobile control — dropdown, dial-code box, text input and
+    // the primary CTA — is 44pt tall: the minimum tap target in Apple's HIG and
+    // WCAG 2.5.8. The owner tried 40 on 2026-08-05 and reversed it the same day,
+    // so this assertion is the guard against that regression returning.
+    // The four controls share one constant so they can never drift apart, and
+    // the constant is pinned here so the value itself cannot move either.
+    expect(authFile).toContain("const CONTROL_HEIGHT = 44;");
     expectStyleBlock(authFile, "countrySelectMobile", [
       "backgroundColor: colors.field",
       "borderColor: colors.border",
-      "height: 54",
+      "height: CONTROL_HEIGHT",
       'width: "100%"',
     ]);
     expectStyleBlock(authFile, "formStackMobile", ["gap: 16"]);
     expectStyleBlock(authFile, "dialCodeBoxMobile", [
       "backgroundColor: colors.field",
-      "height: 54",
+      "height: CONTROL_HEIGHT",
       "width: 80",
     ]);
     expectStyleBlock(authFile, "phoneInputMobile", [
       "backgroundColor: colors.field",
-      "height: 54",
+      "height: CONTROL_HEIGHT",
+    ]);
+    // Primary button: same 40pt height, and a fully rounded pill rather than
+    // the chip radius the desktop CTA uses.
+    expectStyleBlock(authFile, "primaryActionMobile", [
+      "height: CONTROL_HEIGHT",
+      "borderRadius: radii.chip",
+    ]);
+    // Text buttons are underlined so they read as links, not disabled buttons.
+    expectStyleBlock(authFile, "changePhoneText", [
+      'textDecorationLine: "underline"',
     ]);
     expectStyleBlock(authFile, "privacyWrapMobile", [
       "minHeight: 64",
@@ -293,7 +310,18 @@ describe("Expo auth design parity", () => {
       'flexWrap: "wrap"',
       'justifyContent: "space-between"',
     ]);
-    expectStyleBlock(authFile, "socialButtonMobile", ["height: 64", 'width: "48%"']);
+    // Owner 2026-08-06: the grid social button carries the SAME gap on all four
+    // sides. That means no fixed height — the box is sized by its content plus
+    // an equal pad, so the space above the icon matches the space beside the
+    // label. `paddingHorizontal: 10` comes from the base socialButton block;
+    // the mobile variant adds the matching vertical pad and clears the base
+    // height that was previously pinning the box open.
+    expectStyleBlock(authFile, "socialButtonMobile", [
+      "height: undefined",
+      "paddingVertical: 10",
+      'width: "48%"',
+    ]);
+    expectStyleBlock(authFile, "socialButton", ["paddingHorizontal: 10"]);
   });
 
   it("auth tablet parity > given the 768-1023 band > then Expo uses the centered tablet frame and desktop social stack", () => {
@@ -319,7 +347,21 @@ describe("Expo auth design parity", () => {
     expectStyleBlock(authFile, "pageAuthTablet", [
       "paddingHorizontal: mobileShellLayout.tabletContentHorizontalPadding",
     ]);
-    expectStyleBlock(authFile, "cardInnerTablet", ["paddingHorizontal: 32", "paddingTop: 28"]);
+    /*
+     * Owner call 2026-08-06 — equal gaps on all four sides. `paddingBottom` was
+     * absent so it resolved to 0: the social grid sat flush against the card's
+     * bottom edge (2px measured) while the sides held 32 and the top 28.
+     *
+     * These are app-local numbers, not a web contract — webAuthPage carries no
+     * padding values, unlike the neighbouring assertions which do read shared
+     * mobileShellLayout constants. So pinning the bottom too, to keep the four
+     * sides from drifting apart again.
+     */
+    expectStyleBlock(authFile, "cardInnerTablet", [
+      "paddingBottom: 32",
+      "paddingHorizontal: 32",
+      "paddingTop: 32",
+    ]);
     expectStyleBlock(authFile, "socialStackDesktop", [
       'flexDirection: "row"',
       'flexWrap: "wrap"',

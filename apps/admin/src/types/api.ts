@@ -658,10 +658,32 @@ export interface CreateBrandFromAffiliatePayload {
   default_country?: string;
 }
 
+/** Why an offer cannot mint a cashback link, or `"ok"`. Mirrors the API union. */
+export type MintabilityReason =
+  | "ok"
+  | "no_provider_for_source"
+  | "disabled"
+  | "pending_review"
+  | "rejected"
+  | "partner_unavailable";
+
+/**
+ * `can_mint` is authoritative — the API derives it from MongoDB evaluating the
+ * same liveness rule the affiliate mint's own query uses, ANDed with a
+ * registered provider for the row's source. `reason` is advisory, for display.
+ */
+export type Mintability = { can_mint: boolean; reason: MintabilityReason };
+
 // Offer Types (from /offer endpoint)
 export interface Offer {
   _id: string;
   offer_id: number;
+  /**
+   * Admin-only, and optional: the API drops the field when its supplementary
+   * liveness query fails, rather than failing the whole list. Absent means
+   * "unknown", which renders no badge.
+   */
+  mintability?: Mintability;
   __v: number;
   categories: string;
   commission_tracking: string;
@@ -1086,6 +1108,26 @@ export interface ResponseFee {
   global_withdraw_currency?: string;
   /** Referrer earns this % of a referred friend's approved cashback (0-100). */
   referral_bonus_percent?: number;
+}
+
+/** Why `/admin/affiliate/stuck-reservations/clear` refused one row. */
+export type ClearRefusal =
+  | "not_stuck"
+  | "provider_status_code_present"
+  | "deeplink_exists"
+  | "not_found";
+
+/** One row from `GET /admin/affiliate/stuck-reservations`. */
+export interface StuckReservationRow {
+  reservation_id: string;
+  user_id: string;
+  offer_id: number;
+  merchant_id: number;
+  lease_expires_at: string;
+  stuck_for_hours: number;
+  provider_status_code: number | null;
+  has_deeplink: boolean;
+  clearable: boolean;
 }
 
 export interface FeeSettingsForm {

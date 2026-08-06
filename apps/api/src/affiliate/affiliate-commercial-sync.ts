@@ -5,9 +5,17 @@ import { safeTrackingUrlOrNull } from 'src/offer/safe-tracking-link';
  * Fields a partner catalogue sync is allowed to refresh on an existing
  * integration. Everything that describes GoGoCash's presentation, routing,
  * approval, or commerce catalogue is intentionally absent.
+ *
+ * #1331 — `tracking_link` is deliberately NOT here. The affiliate tracking URL
+ * is admin-authored: the Brand admin UI exposes it as the single editable
+ * source (`FormOffer` #518), so a resync `$set`-ing the partner's canonical
+ * link over an operator's manual value is the "edit reverts to the old link"
+ * regression that hit every managed source (Shopee, being `source: 'manual'`,
+ * was the only one exempt). The partner feed may still SEED it on first
+ * discovery — that seed lives in `$setOnInsert` (buildManagedAffiliateSyncUpdate
+ * below), never in the `$set` that touches an already-stored offer.
  */
 export const AFFILIATE_COMMERCIAL_SYNC_FIELDS = [
-  'tracking_link',
   'preview_url',
   'commissions',
   'special_commissions',
@@ -87,7 +95,9 @@ function commercialFields(
   for (const field of AFFILIATE_COMMERCIAL_SYNC_FIELDS) {
     const value = mapped[field];
     if (value === undefined) continue;
-    if (field === 'tracking_link' || field === 'preview_url') {
+    // #1331 — tracking_link left this list (it is admin-owned, seeded only on
+    // insert); preview_url stays and remains URL-sanitized before it persists.
+    if (field === 'preview_url') {
       const safeUrl = safeTrackingUrlOrNull(value);
       if (safeUrl) commercial[field] = safeUrl;
       continue;
@@ -122,6 +132,11 @@ export function buildManagedAffiliateSyncUpdate(
 
   const candidateName = trimmedString(mapped.offer_name);
   const candidateDescription = trimmedString(mapped.description);
+  // #1331 — seed the affiliate tracking URL only when this offer is first
+  // discovered. On an existing row it is admin-owned (see the field-list note
+  // above): a resync must never overwrite an operator's manual value, so it
+  // rides in $setOnInsert, not $set.
+  const seededTrackingLink = safeTrackingUrlOrNull(mapped.tracking_link);
   return {
     $set: {
       ...commercial,
@@ -141,12 +156,36 @@ export function buildManagedAffiliateSyncUpdate(
       // New partner campaigns are review candidates, never customer cards.
       status: 'pending_review',
       disabled: true,
+      ...(seededTrackingLink ? { tracking_link: seededTrackingLink } : {}),
       ...(candidateName ? { partner_display_name: candidateName } : {}),
       ...(candidateDescription
         ? { partner_description: candidateDescription }
         : {}),
     },
   };
+}
+
+/**
+ * #1331 — seed-once policy for the admin-authored `tracking_link` on the
+ * per-offer refresh paths (`provider.refreshOffer`, persisted directly by
+ * commission-management's `mergePartnerFeed` `$set`). The partner's canonical
+ * link may fill the field only when the stored offer has none; once an operator
+ * has set one it wins, so a commission "fetch best" or an integration resync
+ * refreshes rates without reverting the tracking URL. Returns the fragment to
+ * merge into a refresh patch — empty when the stored offer already owns a link
+ * or the partner value is unsafe.
+ */
+export function seedOnlyPartnerTrackingLink(
+  storedOffer: Record<string, unknown>,
+  refreshedTrackingLink: unknown,
+): { tracking_link: string } | Record<string, never> {
+  const existing =
+    typeof storedOffer.tracking_link === 'string'
+      ? storedOffer.tracking_link.trim()
+      : '';
+  if (existing) return {};
+  const safe = safeTrackingUrlOrNull(refreshedTrackingLink);
+  return safe ? { tracking_link: safe } : {};
 }
 
 /**

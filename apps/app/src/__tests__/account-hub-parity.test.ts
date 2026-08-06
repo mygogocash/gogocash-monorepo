@@ -33,9 +33,11 @@ describe("Account hub route parity", () => {
     expect(bottomNavFile).toContain("onGoLinkPress");
     expect(bottomNavFile).toContain('presentation="homeSheet"');
 
-    // Emphasized (Wallet) center button mirrors web FooterMobile: 64x64 (h-[64px] w-[64px])
-    // lifted -32px (-mt-8), and the active profile avatar is h-7 w-7 (28px) — not 72/-22/34.
-    expect(bottomNavFile).toContain("marginTop: -32,");
+    // Emphasized (Wallet) centre button: 46x46 lifted -26, per the frosted-nav
+    // design approved 2026-08-06. It previously mirrored web FooterMobile at
+    // 64x64/-32; the frosted bar is 62 tall rather than 86, so the disc and its
+    // overhang were scaled with it to keep the same visual proportion.
+    expect(bottomNavFile).toContain("marginTop: -26,");
     expect(bottomNavFile).not.toContain("marginTop: -22,");
     expect(bottomNavFile).not.toContain("height: 72,");
     expect(bottomNavFile).not.toContain("width: 72,");
@@ -210,9 +212,15 @@ describe("Account hub route parity", () => {
     expect(questFile).toContain('{tc("History")}');
     expect(questFile).toContain('textDecorationLine: "underline"');
     expect(questFile).not.toContain('GoGoQuest ${tc("History")}');
-    expect(questFile).not.toContain("TrophyIcon");
     expect(questFile).not.toContain("USER 1");
     expect(questFile).not.toContain("1500 - index * 120");
+
+    // TrophyIcon used to be banned outright as a proxy for the mock podium
+    // leaderboard. It is now the Leaderboard tab's glyph, so ban the mock instead of
+    // the glyph: imported once, used once as that tab's icon, and nowhere near a rank
+    // row. A reintroduced podium would push the count past two and fail here.
+    expect(questFile).toContain("leaderboard: TrophyIcon");
+    expect(questFile.match(/TrophyIcon/g)?.length).toBe(2);
   });
 
   it("quest tasks > given the Tasks tab is selected > then it matches the staging task rows", () => {

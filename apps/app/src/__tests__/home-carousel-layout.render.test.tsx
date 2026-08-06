@@ -106,11 +106,23 @@ describe("getTopBrandGridMetrics", () => {
     expect(metrics.cardWidth).toBeGreaterThanOrEqual(BRAND_CARD_MIN_WIDTH.L);
   });
 
-  it("given a 320px reflow viewport > then falls back to one centered large card without horizontal scrolling", () => {
+  /**
+   * Owner call 2026-08-06 — reversed. This used to assert the one-centered-card
+   * fallback, which meant every phone from 320 to 389pt (iPhone SE, 13 mini, most
+   * Android) showed a single full-bleed card while 390pt and up showed two. The
+   * jump sat in the middle of the common phone range and read as the grid breaking.
+   *
+   * Two columns is now the floor at every phone width. The card goes UNDER the L
+   * min-width instead, which is the accepted trade: brandCardMetrics' 0.85 scale
+   * floor keeps the type legible, and the title and cashback caption already
+   * ellipsize ("TikTok S…"). Still no horizontal scrolling either way.
+   */
+  it("given a 320px reflow viewport > then it keeps two columns rather than collapsing to one", () => {
     const metrics = getTopBrandGridMetrics(getResponsiveHomeLayoutMetrics(320));
 
-    expect(metrics.columns).toBe(1);
-    expect(metrics.cardWidth).toBeGreaterThanOrEqual(BRAND_CARD_MIN_WIDTH.L);
+    expect(metrics.columns).toBe(2);
+    expect(metrics.cardWidth).toBeLessThan(BRAND_CARD_MIN_WIDTH.L);
+    expect(metrics.cardWidth).toBeGreaterThan(0);
   });
 
   it("given a wide phone or foldable viewport > then exposes a centered capped frame with two balanced columns", () => {

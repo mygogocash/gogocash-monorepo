@@ -606,7 +606,7 @@ export function createDiscoveryScreenStyles(colors: ThemeColors) {
       borderRadius: 8,
       flexDirection: "row",
       gap: spacing.sm,
-      minHeight: 40,
+      minHeight: 44,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.xs,
     },

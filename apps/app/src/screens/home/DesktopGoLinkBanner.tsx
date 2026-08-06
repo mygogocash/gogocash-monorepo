@@ -206,7 +206,7 @@ export function DesktopGoLinkBanner({
                 editable={false}
                 inputMode="url"
                 placeholder={tc(webGoLinkFeature.inputPlaceholder)}
-                placeholderTextColor={pickThemed(colors, "rgba(92, 114, 107, 0.55)", colors.muted)}
+                placeholderTextColor={pickThemed(colors, "rgba(92, 114, 107, 0.55)", colors.placeholder)}
                 returnKeyType="go"
                 style={[styles.desktopGoLinkInput, webSearchInputFocusReset]}
                 value={goLinkInput}

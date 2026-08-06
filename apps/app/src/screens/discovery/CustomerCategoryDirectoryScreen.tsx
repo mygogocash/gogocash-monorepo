@@ -133,7 +133,7 @@ export function CustomerCategoryDirectoryScreen() {
               inputMode="search"
               onChangeText={updateSearchQuery}
               placeholder={tc(webCategoryDirectory.searchPlaceholder)}
-              placeholderTextColor={colors.muted}
+              placeholderTextColor={colors.placeholder}
               returnKeyType="search"
               style={[styles.categorySearchInput, webSearchInputFocusReset]}
               value={searchQuery}

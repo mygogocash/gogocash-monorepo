@@ -71,7 +71,8 @@ export function premiumCompactOutlineButtonStyle(
 ): ViewStyle {
   return premiumOutlineButtonStyle(colors, {
     alignSelf: "flex-start",
-    minHeight: 40,
+    // 44 is the tap-target floor — see docs/UI_DESIGN_SYSTEM.md §1.
+    minHeight: 44,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
     ...overrides,

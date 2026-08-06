@@ -647,7 +647,7 @@ function ProfilePersonalInformationPanel({
             onChangeText={setUsername}
             onFocus={() => setFocusedField("name")}
             placeholder={tc("Name")}
-            placeholderTextColor={colors.muted}
+            placeholderTextColor={colors.placeholder}
             style={styles.textInput}
             value={username}
           />
@@ -685,7 +685,7 @@ function ProfilePersonalInformationPanel({
             onChangeText={setIdNumber}
             onFocus={() => setFocusedField("id")}
             placeholder={tc("Citizen or Passport ID")}
-            placeholderTextColor={colors.muted}
+            placeholderTextColor={colors.placeholder}
             style={styles.textInput}
             value={idNumber}
           />
@@ -699,7 +699,7 @@ function ProfilePersonalInformationPanel({
             onChangeText={setAddress}
             onFocus={() => setFocusedField("address")}
             placeholder={tc("Legal Address")}
-            placeholderTextColor={colors.muted}
+            placeholderTextColor={colors.placeholder}
             style={styles.textInput}
             value={address}
           />
@@ -733,7 +733,7 @@ function ProfilePersonalInformationPanel({
                     onChangeText={setZip}
                     onFocus={() => setFocusedField("zip")}
                     placeholder={tc("Zip Code")}
-                    placeholderTextColor={colors.muted}
+                    placeholderTextColor={colors.placeholder}
                     style={styles.textInput}
                     value={zip}
                   />
@@ -753,7 +753,7 @@ function ProfilePersonalInformationPanel({
               <TextInput
                 editable={false}
                 placeholder={tc("Email")}
-                placeholderTextColor={colors.muted}
+                placeholderTextColor={colors.placeholder}
                 style={styles.textInput}
                 value={email}
               />
@@ -767,7 +767,7 @@ function ProfilePersonalInformationPanel({
               <TextInput
                 editable={false}
                 placeholder={tc("Phone Number")}
-                placeholderTextColor={colors.muted}
+                placeholderTextColor={colors.placeholder}
                 style={styles.textInput}
                 value={phone}
               />
@@ -1360,7 +1360,7 @@ function createProfileInfoPanelStyles(colors: ThemeColors) {
     color: colors.ink,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: typography.label,
     minHeight: 52,
     outlineColor: "transparent",
     outlineWidth: 0,

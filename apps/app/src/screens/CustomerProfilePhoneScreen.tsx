@@ -212,7 +212,7 @@ function PhoneNumberScreen() {
             }}
             onFocus={() => setInputFocused(true)}
             placeholder="08x xxx xxxx"
-            placeholderTextColor={colors.muted}
+            placeholderTextColor={colors.placeholder}
             style={[styles.input, isInputFocused ? styles.inputFocused : null]}
             value={phone}
           />
@@ -453,7 +453,7 @@ function PhoneOtpScreen() {
           }}
           onFocus={() => setInputFocused(true)}
           placeholder="000000"
-          placeholderTextColor={colors.muted}
+          placeholderTextColor={colors.placeholder}
           style={[styles.otpInput, isInputFocused ? styles.inputFocused : null]}
           textContentType="oneTimeCode"
           value={code}
@@ -625,7 +625,7 @@ function createProfilePhoneScreenStyles(colors: ThemeColors) {
       borderWidth: 1,
       color: colors.ink,
       fontFamily: typography.family,
-      fontSize: typography.body,
+      fontSize: typography.label,
       minHeight: 52,
       // Web: kill the browser's default focus ring (the OS-accent-tinted UA outline that renders
       // orange); focus is conveyed by the brand-green border (inputFocused) instead.

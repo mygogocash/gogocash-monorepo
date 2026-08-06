@@ -5,6 +5,7 @@ import {
   unregisterAnalyticsAdapter,
 } from "./adapters";
 import { createPostHogAdapter } from "./destinations/posthog";
+import { setAnalyticsDistinctIdProvider } from "./identityHeaders";
 import {
   noOpPostHogClient,
   type CreatePostHogClientOptions,
@@ -127,6 +128,9 @@ function asSurface(): PostHogClientSurface {
  */
 function teardownLiveClient(): void {
   detachFeatureFlagSubscriptions();
+  // Clear first: an identifier must stop leaving the device the moment consent
+  // is withdrawn, not after the SDK finishes tearing down.
+  setAnalyticsDistinctIdProvider(null);
   if (!live && !initializedKey) {
     unregisterAnalyticsAdapter("PH");
     capturingOptedIn = false;
@@ -231,6 +235,10 @@ export function createPostHogClient(
     unregisterAnalyticsAdapter("PH");
     registerAnalyticsAdapter(createPostHogAdapter(asSurface()));
     rebindFeatureFlagSubscriptions();
+    // Lets api/client.ts forward this device's distinct id to our own API
+    // without taking an import edge on the SDK. Consent is re-checked per
+    // request inside analyticsIdentityHeaders().
+    setAnalyticsDistinctIdProvider(() => posthog.get_distinct_id());
     return asSurface();
   } catch (error) {
     console.warn(

@@ -6,7 +6,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { resolveLiveBrandCards } from "@mobile/account/brandCatalogResource";
 import { useCustomerAccountResource } from "@mobile/account/customerAccountResource";
 import { usePublicCatalogPullToRefresh } from "@mobile/account/usePublicCatalogPullToRefresh";
-import { rankPopularLiveBrandTerms } from "@mobile/account/searchSuggestionResource";
+import {
+  rankPopularLiveBrandTerms,
+  resolveSearchSuggestionItem,
+} from "@mobile/account/searchSuggestionResource";
 import { useFeaturedSearchTerms } from "@mobile/account/useFeaturedSearch";
 import { useOfferSearch } from "@mobile/account/useOfferSearch";
 import { trackSearchOpen, trackSearchSubmit } from "@mobile/analytics/events";
@@ -24,16 +27,19 @@ import { spacing } from "@mobile/theme/tokens";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 
-import { SearchPopularIntro } from "./search/SearchPopularIntro";
 import { SearchRecentChips } from "./search/SearchRecentChips";
 import { SearchResultsSections } from "./search/SearchResultsSections";
 import { SearchScreenHeader } from "./search/SearchScreenHeader";
 import { SearchSuggestionsGrid } from "./search/SearchSuggestionsGrid";
-import { SearchTrendingChips } from "./search/SearchTrendingChips";
+import { SearchTrendingBrands } from "./search/SearchTrendingBrands";
+import { excludeTrendingFromGrid } from "./search/searchGridTerms";
 import { createSearchScreenStyles } from "./search/createSearchScreenStyles";
 
 const SUGGESTION_PREVIEW_ROWS = 2;
-const TRENDING_TERM_LIMIT = 8;
+// Owner spec 2026-08-06: five trending brands. Was 8, which as text chips just
+// meant a longer rail; as rows it would fill the screen AND leave nothing for the
+// Popular brands grid below, since the grid now excludes whatever trending showed.
+const TRENDING_TERM_LIMIT = 5;
 
 export function CustomerSearchScreen() {
   const styles = useThemedStyles(createSearchScreenStyles);
@@ -169,27 +175,39 @@ export function CustomerSearchScreen() {
     [suggestionTerms]
   );
 
+  /**
+   * Trending rows and this grid were both slices of the same ranked array from
+   * index 0, so the grid repeated the trending brands. Invisible enough as text
+   * chips; as rows with logos and rates it showed the same five brands twice.
+   * While a query is typed trending is hidden, so nothing needs excluding.
+   */
+  const trendingItems = useMemo(
+    () => trendingTerms.map((term) => resolveSearchSuggestionItem(term, liveCards, colors.field)),
+    [colors.field, liveCards, trendingTerms],
+  );
+
   const suggestionGridTerms = useMemo(() => {
     const uniqueTerms = dedupeSearchTerms(suggestionTerms);
     if (hasQuery) {
       return uniqueTerms;
     }
+    const withoutTrending = excludeTrendingFromGrid(uniqueTerms, trendingTerms);
     if (showAllSuggestions) {
-      return uniqueTerms;
+      return withoutTrending;
     }
-    return uniqueTerms.slice(0, previewCount);
-  }, [hasQuery, previewCount, showAllSuggestions, suggestionTerms]);
+    return withoutTrending.slice(0, previewCount);
+  }, [hasQuery, previewCount, showAllSuggestions, suggestionTerms, trendingTerms]);
 
   if (homeLayout.isDesktop) {
     return null;
   }
 
-  const showPopularBelowQuery = hasQuery && status !== "loading";
-  const showPopularIntro = !hasQuery || showPopularBelowQuery;
-  const showIdleSuggestions = !hasQuery;
+  // The popular banner is gone: a card with no onPress in the top slot, saying
+  // what the section headings already said. Its space is what lets five trending
+  // rows clear the keyboard.
+  const showGridBelowQuery = hasQuery && status !== "loading";
   const showSuggestionsGrid =
-    (showIdleSuggestions && suggestionGridTerms.length > 0) ||
-    (showPopularBelowQuery && suggestionGridTerms.length > 0);
+    suggestionGridTerms.length > 0 && (!hasQuery || showGridBelowQuery);
   const showSeeAll =
     !hasQuery && !showAllSuggestions && suggestionTerms.length > previewCount;
 
@@ -232,16 +250,13 @@ export function CustomerSearchScreen() {
           onSelect={handleSelectRecent}
         />
         {hasQuery ? <SearchResultsSections matches={matches} query={query} status={status} /> : null}
-        {showPopularBelowQuery ? (
-          <View style={styles.sectionDivider} />
-        ) : null}
-        {showPopularIntro ? <SearchPopularIntro /> : null}
+        {showGridBelowQuery ? <View style={styles.sectionDivider} /> : null}
         {!hasQuery ? (
-          <SearchTrendingChips
+          <SearchTrendingBrands
+            items={trendingItems}
             onSelect={(term) => {
               void commitSearch(term);
             }}
-            terms={trendingTerms}
           />
         ) : null}
         {showSuggestionsGrid ? (

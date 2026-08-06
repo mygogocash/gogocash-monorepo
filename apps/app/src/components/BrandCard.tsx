@@ -19,6 +19,7 @@ import { BrandLogoTile, brandInitials } from "@mobile/components/BrandLogoTile";
 import {
   getScaledCompactBrandCardMetrics,
   getScaledLargeBrandCardMetrics,
+  PHONE_CARD_SCALE,
 } from "@mobile/components/brandCardMetrics";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { getTopBrandHref } from "@mobile/design/webDesignParity";
@@ -52,6 +53,13 @@ export type BrandCardProps =
       readonly size: "L";
       readonly cardHeight: number;
       readonly cardWidth: number;
+      /**
+       * Phones only: let type, heart and padding grow past the canonical card
+       * width instead of freezing while the logo keeps growing. The surface owns
+       * this decision because it also reserves the row height (see
+       * PHONE_CARD_SCALE), and the two must agree.
+       */
+      readonly scaleWithWidth?: boolean;
       readonly label?: string;
       readonly logoUri?: string;
       readonly showGrabCoupon?: boolean;
@@ -66,6 +74,13 @@ export type BrandCardProps =
       readonly size: "S";
       readonly cardHeight: number;
       readonly cardWidth: number;
+      /**
+       * Phones only: let type, heart and padding grow past the canonical card
+       * width instead of freezing while the logo keeps growing. The surface owns
+       * this decision because it also reserves the row height (see
+       * PHONE_CARD_SCALE), and the two must agree.
+       */
+      readonly scaleWithWidth?: boolean;
       /** Optional surface-specific caption; shared compact cards retain the legacy default. */
       readonly cashbackCaption?: string;
       readonly accessibilityLabel?: string;
@@ -137,10 +152,15 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
     // "Cashback upto", so the same grid showed two spellings depending on route.
     props.size === "S" ? props.cashbackCaption ?? "Cashback up to" : "Cashback up to";
 
+  const scaleOptions = props.scaleWithWidth ? PHONE_CARD_SCALE : undefined;
   const largeMetrics =
-    props.size === "L" ? getScaledLargeBrandCardMetrics(props.cardWidth) : null;
+    props.size === "L"
+      ? getScaledLargeBrandCardMetrics(props.cardWidth, scaleOptions)
+      : null;
   const compactMetrics =
-    props.size === "S" ? getScaledCompactBrandCardMetrics(props.cardWidth) : null;
+    props.size === "S"
+      ? getScaledCompactBrandCardMetrics(props.cardWidth, scaleOptions)
+      : null;
   const chrome = largeMetrics ?? compactMetrics;
   if (!chrome) {
     throw new Error("BrandCard chrome metrics missing");
@@ -340,7 +360,14 @@ export const BrandCard = memo(function BrandCard(props: BrandCardProps) {
                       fontSize: largeMetrics!.cashbackValueFontSize,
                       lineHeight: largeMetrics!.cashbackValueLineHeight,
                     },
-                    wide ? styles.brandCashbackLarge : null,
+                    // brandCashbackLarge is a static 18px FLOOR for wide cards,
+                    // written when scale could not exceed 1 so 18 was also the
+                    // ceiling. Once a phone card grows past canonical the scaled
+                    // value is already >= 18, and this override would drag the
+                    // cashback figure — the one number on the card — back down.
+                    wide && !props.scaleWithWidth
+                      ? styles.brandCashbackLarge
+                      : null,
                   ]
                 : [
                     styles.compactCashbackValue,

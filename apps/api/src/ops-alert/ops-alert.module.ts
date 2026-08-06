@@ -3,6 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import { MongooseModule } from '@nestjs/mongoose';
 
 import { EmailModule } from 'src/email/email.module';
+import { Deeplink, DeeplinkSchema } from 'src/involve/schemas/deeplink.schema';
 import { Offer, OfferSchema } from 'src/offer/schemas/offer.schema';
 import { OfferPendingReviewAlertService } from './offer-pending-review-alert.service';
 import { OpsAlertService } from './ops-alert.service';
@@ -10,6 +11,8 @@ import {
   OpsAlertDelivery,
   OpsAlertDeliverySchema,
 } from './schemas/ops-alert-delivery.schema';
+import { StuckMintReservationAlertService } from './stuck-mint-reservation-alert.service';
+import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
 
 /**
  * Internal operations alerts (email to the ops mailbox).
@@ -39,9 +42,22 @@ import {
       // established pattern here (Withdraw is registered in both WithdrawModule
       // and TasksModule).
       { name: Offer.name, schema: OfferSchema },
+      // Reservations have no registered Mongoose model of their own — the sweep
+      // reaches the native collection via `deeplinkModel.db.collection(...)`,
+      // the same route `InvolveService.mintReservationCollection()` uses.
+      { name: Deeplink.name, schema: DeeplinkSchema },
     ]),
   ],
-  providers: [OpsAlertService, OfferPendingReviewAlertService],
-  exports: [OpsAlertService, OfferPendingReviewAlertService],
+  providers: [
+    OpsAlertService,
+    OfferPendingReviewAlertService,
+    StuckMintReservationAlertService,
+    StuckMintReservationCron,
+  ],
+  exports: [
+    OpsAlertService,
+    OfferPendingReviewAlertService,
+    StuckMintReservationAlertService,
+  ],
 })
 export class OpsAlertModule {}

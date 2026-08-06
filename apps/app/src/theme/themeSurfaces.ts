@@ -24,8 +24,17 @@ export function getThemeSurfaces(colors: ThemeColors, resolved: ResolvedTheme): 
   const isDark = resolved === "dark";
 
   return {
-    bottomNavBackground: isDark ? "rgba(26,31,29,0.95)" : "rgba(255,255,255,0.95)",
-    bottomNavBorder: isDark ? "rgba(58,69,65,0.7)" : "rgba(216,226,217,0.7)",
+    // Frosted nav: this fill sits ON TOP of a BlurView, so it is a tint rather
+    // than a background. At the old 0.95 the blur behind it was invisible — the
+    // pill read as an opaque slab and the BlurView was pure cost for no effect.
+    //
+    // 0.52 is the approved design's value and it is the ONLY tint on the pill:
+    // bottomNavBlurLayer zeroes expo-blur's own scrim, which would otherwise
+    // compound with this one and land near 0.79.
+    bottomNavBackground: isDark ? "rgba(24,29,27,0.52)" : "rgba(255,255,255,0.52)",
+    // Light hairline, not a dark rule: on glass the top edge should catch light
+    // like the rim of a frosted panel. A dark border reads as a solid card.
+    bottomNavBorder: isDark ? "rgba(255,255,255,0.14)" : "rgba(255,255,255,0.55)",
     desktopShellShadow: isDark
       ? "0 1px 0 rgba(42,48,46,0.75)"
       : "0 1px 0 rgba(229, 231, 235, 0.75)",

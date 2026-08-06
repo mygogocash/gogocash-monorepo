@@ -69,6 +69,28 @@ export interface AffiliateNetworkProvider {
   isTrustedTrackingLink(deeplink: string, offerTrackingLink: unknown): boolean;
 
   /**
+   * #1331 — read an ALREADY-minted link for this user+offer from the adapter's
+   * durable cache, without contacting the network. Backs the non-blocking mint
+   * poll: `POST /affiliate/tracking-link` may answer 202 "pending" while the
+   * mint runs on, and the client polls this until the link is ready.
+   *
+   * Contract: observe only. An implementation MUST NOT call the provider, start
+   * or advance a mint reservation, or record a click — a poll runs many times
+   * per click-out. Returns `null` for "not minted yet", which the caller reports
+   * as still-pending rather than as a failure.
+   *
+   * OPTIONAL on purpose: only the networks whose mint can outlive the request
+   * budget need it (Involve today). A provider without it simply never answers
+   * 202, so its mint keeps the plain blocking contract.
+   */
+  readCachedTrackingLink?(req: {
+    userId: string;
+    offerId: number;
+    merchantId: number;
+    targetUrl?: string;
+  }): Promise<{ deeplink: string } | null>;
+
+  /**
    * Live-refresh a single offer's commercial fields from the network and return
    * the patch to apply (commissions / tracking_link / commission_tracking), or
    * `null` when nothing changed. The caller persists the patch.

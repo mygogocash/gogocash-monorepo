@@ -88,6 +88,11 @@ export const ROLE_PERMISSIONS: Record<Role, Permission[]> = {
 const ROUTE_VIEW_PERMISSION: { prefix: string; permission: Permission }[] = [
   { prefix: "/admin-users", permission: "adminUsers:view" },
   { prefix: "/roles", permission: "adminUsers:manage" },
+  // Superadmin-only on the API (`@Roles('superadmin')` in
+  // stuck-reservation-admin.controller.ts). `adminUsers:manage` is the only
+  // permission held exclusively by the super_admin role, so it's reused here
+  // rather than a permission `admin` also holds (e.g. `brands:view`).
+  { prefix: "/stuck-reservations", permission: "adminUsers:manage" },
   { prefix: "/users", permission: "users:view" },
   { prefix: "/membership", permission: "users:view" },
   { prefix: "/subscription", permission: "users:view" },

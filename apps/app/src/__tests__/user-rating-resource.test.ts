@@ -19,6 +19,11 @@ const rating: UserRatingResponse = {
     total_spend: 8_000,
     referral_count: 1,
     account_age_days: 40,
+    weighted_conversion: 62.5,
+    weighted_spend: 62.5,
+    weighted_referral: 62.5,
+    weighted_age: 62.5,
+    raw_total: 250,
     final_score: 250,
   },
   verification: {

@@ -34,18 +34,21 @@ describe('buildManagedAffiliateSyncUpdate', () => {
       expect.objectContaining({
         source: 'optimise',
         sync_mode: 'managed',
-        tracking_link: 'https://partner.example/track',
         currency: 'THB',
         commissions: [{ commission: '5%' }],
         partner_availability: 'available',
         partner_last_synced_at: syncedAt,
       }),
     );
+    // #1331 — tracking_link is admin-owned: the feed seeds it on first
+    // discovery ($setOnInsert) and never $set-s it over an existing offer.
+    expect(update?.$set).not.toHaveProperty('tracking_link');
     expect(update?.$setOnInsert).toEqual(
       expect.objectContaining({
         offer_id: 77,
         merchant_id: 88,
         provider_external_id: '77',
+        tracking_link: 'https://partner.example/track',
         partner_display_name: 'Partner campaign name',
         partner_description: 'Partner campaign copy',
         status: 'pending_review',
@@ -74,7 +77,10 @@ describe('buildManagedAffiliateSyncUpdate', () => {
       preview_url: 'https://safe.example/store',
     });
 
+    // #1331 — an unsafe partner URL is dropped from the insert seed too, never
+    // silently persisted; the safe preview_url still rides the commercial $set.
     expect(update?.$set).not.toHaveProperty('tracking_link');
+    expect(update?.$setOnInsert).not.toHaveProperty('tracking_link');
     expect(update?.$set.preview_url).toBe('https://safe.example/store');
   });
 
@@ -94,13 +100,16 @@ describe('buildManagedAffiliateSyncUpdate', () => {
 
     expect(patch).toEqual(
       expect.objectContaining({
-        tracking_link: 'https://partner.example/track',
         commissions: [{ commission: '7%' }],
         partner_availability: 'available',
         partner_last_synced_at: syncedAt,
         partner_last_sync_state: 'succeeded',
       }),
     );
+    // #1331 — refreshing an ATTACHED integration pulls fresh commercial terms
+    // (commissions, rates) but never rewrites the admin-owned tracking URL;
+    // only insert-time discovery seeds it.
+    expect(patch).not.toHaveProperty('tracking_link');
     for (const field of AFFILIATE_SYNC_FORBIDDEN_FIELDS) {
       expect(patch).not.toHaveProperty(field);
     }

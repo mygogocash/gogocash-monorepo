@@ -2,13 +2,59 @@
   "moduleFileExtensions": [
     "js",
     "json",
-    "ts"
+    "ts",
+    "tsx"
   ],
   "rootDir": ".",
   "testEnvironment": "node",
   "testRegex": ".e2e-spec.ts$",
   "transform": {
-    "^.+\\.(t|j)s$": "@swc/jest"
+    "^.+\\.tsx$": [
+      "@swc/jest",
+      {
+        "jsc": {
+          "parser": {
+            "syntax": "typescript",
+            "tsx": true,
+            "decorators": true
+          },
+          "transform": {
+            "legacyDecorator": true,
+            "decoratorMetadata": true,
+            "react": {
+              "runtime": "automatic"
+            }
+          },
+          "target": "es2021",
+          "keepClassNames": true,
+          "baseUrl": ".",
+          "paths": {
+            "src/*": ["./src/*"]
+          }
+        }
+      }
+    ],
+    "^.+\\.(t|j)s$": [
+      "@swc/jest",
+      {
+        "jsc": {
+          "parser": {
+            "syntax": "typescript",
+            "decorators": true
+          },
+          "transform": {
+            "legacyDecorator": true,
+            "decoratorMetadata": true
+          },
+          "target": "es2021",
+          "keepClassNames": true,
+          "baseUrl": ".",
+          "paths": {
+            "src/*": ["./src/*"]
+          }
+        }
+      }
+    ]
   },
   "moduleNameMapper": {
     "^src/(.*)$": "<rootDir>/../src/$1"

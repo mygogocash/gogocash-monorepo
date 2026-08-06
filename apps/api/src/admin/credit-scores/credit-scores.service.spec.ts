@@ -207,4 +207,368 @@ describe('CreditScoresService', () => {
       NotFoundException,
     );
   });
+
+  // #1426 — the config is round-tripped by the admin UI: it GETs this object and
+  // PUTs it straight back. The schema has `timestamps: true`, so a raw lean()
+  // document carries _id/__v/createdAt/updatedAt, none of which are on
+  // UpdateCreditScoreConfigDto. With forbidNonWhitelisted: true that made every
+  // save 400, so "admin-editable" never actually worked.
+  describe('getConfig > round-trip safety', () => {
+    const MONGO_METADATA = ['_id', '__v', 'createdAt', 'updatedAt'];
+
+    it('given a stored config > then strips Mongo metadata so the admin PUT validates', async () => {
+      creditScoreConfigModel.exec.mockResolvedValue({
+        _id: new Types.ObjectId(),
+        __v: 3,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+        tiers: [
+          {
+            name: 'Bronze',
+            min_score: 0,
+            max_score: 200,
+            color: '#CD7F32',
+            benefits: ['Basic cashback'],
+            benefit_keys: ['cashback_every_purchase'],
+          },
+        ],
+        weights: {
+          conversion_count: 0.25,
+          total_spend: 0.25,
+          referral_count: 0.25,
+          account_age_days: 0.25,
+        },
+        max_score: 1000,
+      });
+
+      const config = await service.getConfig();
+
+      for (const key of MONGO_METADATA) {
+        expect(config).not.toHaveProperty(key);
+      }
+      expect(Object.keys(config).sort()).toEqual([
+        'max_score',
+        'tiers',
+        'weights',
+      ]);
+      // Nested tiers must be clean too — a sub-document _id would fail the same way.
+      for (const tier of config.tiers) {
+        for (const key of MONGO_METADATA) {
+          expect(tier).not.toHaveProperty(key);
+        }
+      }
+    });
+
+    it('given a config seeded before benefit_keys existed > then backfills an empty list', async () => {
+      creditScoreConfigModel.exec.mockResolvedValue({
+        _id: new Types.ObjectId(),
+        tiers: [
+          {
+            name: 'Bronze',
+            min_score: 0,
+            max_score: 200,
+            color: '#CD7F32',
+            benefits: ['Basic cashback'],
+            // no benefit_keys — the pre-#1426 shape
+          },
+        ],
+        weights: {},
+        max_score: 1000,
+      });
+
+      const config = await service.getConfig();
+
+      // Never undefined: the app maps over this, and a missing array would throw
+      // rather than degrade to an empty ladder.
+      expect(config.tiers[0].benefit_keys).toEqual([]);
+    });
+  });
+
+  /**
+   * #1426 P0 — updateConfig had ZERO coverage. It also had no validation, which
+   * was harmless only because the PUT 400'd on unrelated grounds so nothing could
+   * ever be saved. Now that a save can succeed, these are the guards standing
+   * between an admin form and a silently mis-scored member base.
+   */
+  describe('updateConfig > guards (#1426)', () => {
+    const ACTOR = { id: 'admin1', label: 'Admin' };
+    const VALID_TIERS = [
+      { name: 'Bronze', min_score: 0, max_score: 200, color: '#CD7F32' },
+      { name: 'Silver', min_score: 201, max_score: 1000, color: '#C0C0C0' },
+    ];
+
+    beforeEach(() => {
+      // Stored config the patch is validated and merged against.
+      creditScoreConfigModel.exec.mockResolvedValue({
+        _id: new Types.ObjectId(),
+        tiers: [
+          {
+            name: 'Bronze',
+            min_score: 0,
+            max_score: 200,
+            color: '#CD7F32',
+            benefits: ['Basic cashback'],
+            benefit_keys: ['cashback_every_purchase'],
+          },
+          {
+            name: 'Silver',
+            min_score: 201,
+            max_score: 1000,
+            color: '#C0C0C0',
+            benefits: ['Priority support'],
+            benefit_keys: ['priority_support'],
+          },
+        ],
+        weights: {
+          conversion_count: 0.25,
+          total_spend: 0.25,
+          referral_count: 0.25,
+          account_age_days: 0.25,
+        },
+        max_score: 1000,
+      });
+      creditScoreConfigModel.findOneAndUpdate = jest.fn().mockReturnValue({
+        lean: () => ({
+          exec: jest.fn().mockResolvedValue({
+            tiers: VALID_TIERS,
+            weights: {},
+            max_score: 1000,
+          }),
+        }),
+      });
+    });
+
+    it('given contiguous bands covering 0..max_score > then it saves', async () => {
+      await expect(
+        service.updateConfig({ tiers: VALID_TIERS }, ACTOR),
+      ).resolves.toBeTruthy();
+      expect(creditScoreConfigModel.findOneAndUpdate).toHaveBeenCalled();
+    });
+
+    it('given overlapping bands > then rejects instead of silently first-match-winning', async () => {
+      // determineTier is inclusive on both bounds and returns the FIRST match in
+      // stored order, so an overlap does not error — it just resolves to whichever
+      // tier sits earlier in the array.
+      await expect(
+        service.updateConfig(
+          {
+            tiers: [
+              {
+                name: 'Bronze',
+                min_score: 0,
+                max_score: 300,
+                color: '#CD7F32',
+              },
+              {
+                name: 'Silver',
+                min_score: 201,
+                max_score: 1000,
+                color: '#C0C0C0',
+              },
+            ],
+          },
+          ACTOR,
+        ),
+      ).rejects.toThrow(/overlap/i);
+      expect(creditScoreConfigModel.findOneAndUpdate).not.toHaveBeenCalled();
+    });
+
+    it('given a gap between bands > then rejects instead of resolving to the none sentinel', async () => {
+      await expect(
+        service.updateConfig(
+          {
+            tiers: [
+              {
+                name: 'Bronze',
+                min_score: 0,
+                max_score: 200,
+                color: '#CD7F32',
+              },
+              {
+                name: 'Silver',
+                min_score: 250,
+                max_score: 1000,
+                color: '#C0C0C0',
+              },
+            ],
+          },
+          ACTOR,
+        ),
+      ).rejects.toThrow(/201-249/);
+    });
+
+    it('given bands that stop short of max_score > then rejects', async () => {
+      await expect(
+        service.updateConfig(
+          {
+            tiers: [
+              {
+                name: 'Bronze',
+                min_score: 0,
+                max_score: 900,
+                color: '#CD7F32',
+              },
+            ],
+          },
+          ACTOR,
+        ),
+      ).rejects.toThrow(/highest tier must end at max_score/i);
+    });
+
+    it('given percentage-scale weights > then rejects the ~100x score inflation', async () => {
+      // THE dangerous case. finalScore = round(rawTotal * max_score) where
+      // rawTotal sums normalized 0-1 factors times their weights, so 40/35/25
+      // passes @IsNumber(), looks reasonable in a form, and inflates every score
+      // by ~100x. The admin panel's inputs read as percentages today.
+      await expect(
+        service.updateConfig(
+          {
+            weights: {
+              conversion_count: 40,
+              total_spend: 35,
+              referral_count: 25,
+              account_age_days: 0,
+            },
+          },
+          ACTOR,
+        ),
+      ).rejects.toThrow(/0-1 fraction/i);
+    });
+
+    it('given weights that do not sum to 1 > then rejects so max_score stays the real ceiling', async () => {
+      await expect(
+        service.updateConfig(
+          {
+            weights: {
+              conversion_count: 0.1,
+              total_spend: 0.1,
+              referral_count: 0.1,
+              account_age_days: 0.1,
+            },
+          },
+          ACTOR,
+        ),
+      ).rejects.toThrow(/sum to 1/i);
+    });
+
+    it('given a partial weight patch > then it is judged against the merged whole', async () => {
+      // Every weight field is optional on the DTO. Swapping two halves while the
+      // total stays 1 must be allowed.
+      await expect(
+        service.updateConfig(
+          { weights: { conversion_count: 0.4, total_spend: 0.1 } },
+          ACTOR,
+        ),
+      ).resolves.toBeTruthy();
+    });
+
+    it('given a tier PUT omitting benefit_keys > then it carries them forward instead of wiping', async () => {
+      // `$set: { tiers }` is a whole-array replace, and benefit_keys drives the
+      // customer app's ladder — losing it empties every member's benefits list.
+      await service.updateConfig({ tiers: VALID_TIERS }, ACTOR);
+
+      const [[, update]] = creditScoreConfigModel.findOneAndUpdate.mock.calls;
+      const saved = update.$set.tiers;
+      expect(saved[0].benefit_keys).toEqual(['cashback_every_purchase']);
+      expect(saved[0].benefits).toEqual(['Basic cashback']);
+      expect(saved[1].benefit_keys).toEqual(['priority_support']);
+    });
+
+    it('given an explicit benefit_keys value > then the caller wins over the stored one', async () => {
+      await service.updateConfig(
+        {
+          tiers: [
+            {
+              name: 'Bronze',
+              min_score: 0,
+              max_score: 200,
+              color: '#CD7F32',
+              benefit_keys: ['all_quests'],
+            },
+            {
+              name: 'Silver',
+              min_score: 201,
+              max_score: 1000,
+              color: '#C0C0C0',
+            },
+          ],
+        },
+        ACTOR,
+      );
+
+      const [[, update]] = creditScoreConfigModel.findOneAndUpdate.mock.calls;
+      expect(update.$set.tiers[0].benefit_keys).toEqual(['all_quests']);
+    });
+
+    it('given a max_score raised without new tiers > then rejects because the bands no longer cover it', async () => {
+      await expect(
+        service.updateConfig({ max_score: 2000 }, ACTOR),
+      ).rejects.toThrow(/highest tier must end at max_score/i);
+    });
+  });
+
+  describe('getOrRefreshCustomerRating > tier ladder (#1426)', () => {
+    it('given a config > then exposes tiers with keys and WITHOUT untranslatable prose', async () => {
+      const validId = new Types.ObjectId().toHexString();
+      creditScoreConfigModel.exec.mockResolvedValue({
+        _id: new Types.ObjectId(),
+        tiers: [
+          {
+            name: 'Bronze',
+            min_score: 0,
+            max_score: 200,
+            color: '#CD7F32',
+            benefits: ['Basic cashback'],
+            benefit_keys: ['cashback_every_purchase', 'standard_payout'],
+          },
+          {
+            name: 'Silver',
+            min_score: 201,
+            max_score: 500,
+            color: '#C0C0C0',
+            benefits: ['Basic cashback', 'Priority support'],
+            benefit_keys: ['cashback_every_purchase', 'priority_support'],
+          },
+        ],
+        weights: {
+          conversion_count: 0.25,
+          total_spend: 0.25,
+          referral_count: 0.25,
+          account_age_days: 0.25,
+        },
+        max_score: 1000,
+      });
+      userModel.findById.mockReturnValue({
+        lean: () => ({
+          exec: jest.fn().mockResolvedValue({
+            _id: new Types.ObjectId(validId),
+            email: 'a@b.co',
+            email_verified: true,
+            mobile: '+66800000000',
+            username: 'someone',
+            birthdate: '1990-01-01',
+            createdAt: new Date(),
+          }),
+        }),
+      });
+
+      const result = await service.getOrRefreshCustomerRating(validId);
+
+      expect(result.tiers).toHaveLength(2);
+      expect(result.tiers[0]).toEqual({
+        name: 'Bronze',
+        min_score: 0,
+        max_score: 200,
+        color: '#CD7F32',
+        benefit_keys: ['cashback_every_purchase', 'standard_payout'],
+      });
+      // THE POINT OF THE KEYS. `benefits` is admin-authored prose living in
+      // Mongo, so it is outside the app's build-time translation catalog — 5 of
+      // the 7 seeded values have no catalog entry and would render English to a
+      // Thai member. It must never cross this boundary.
+      for (const tier of result.tiers) {
+        expect(tier).not.toHaveProperty('benefits');
+      }
+    });
+  });
 });

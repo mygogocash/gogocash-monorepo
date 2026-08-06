@@ -140,6 +140,17 @@ import { motion } from "@mobile/theme/motion";
 // browser-to-native handoff dark until GoGoCash has verified Universal/App
 // Links or device-attested initiation; native providers use their SDK paths.
 const NATIVE_BROWSER_AUTH_HANDOFF_ENABLED = false;
+
+/**
+ * Height of every primary mobile control — country dropdown, dial-code box,
+ * phone input and the primary CTA.
+ *
+ * 44 is the minimum tap target in Apple's HIG and WCAG 2.5.8. The owner briefly
+ * set this to 40 on 2026-08-05 and reversed it the same day once the trade-off
+ * was clear, so 44 is now the floor for every interactive control — never lower
+ * this to gain visual compactness.
+ */
+const CONTROL_HEIGHT = 44;
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -597,14 +608,45 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   // existing-user email sign-in).
   const socialConsentMissing =
     isCreateAccountSurface && (!ageAttested || !privacyAccepted);
+  /*
+   * Owner call 2026-08-06 — the consent gate becomes PREVENTIVE: a consent-blocked
+   * social button is now truly inert rather than tappable-and-explaining.
+   *
+   * #1477 refused to dim it, correctly: an INTERACTIVE control loses WCAG's
+   * inactive-component exemption, and colors.muted on card is only 4.00:1 before
+   * any dimming. Making the control genuinely inactive changes that maths rather
+   * than ignoring it — an inert control IS exempt, so the 0.55 dim is legitimate
+   * here. The reason is carried by the hint under the consent rows and by
+   * accessibilityState.disabled, not by the user discovering it through failure.
+   *
+   * #1477's refusal path is deliberately KEPT as a second line of defence for any
+   * route that reaches sign-in without passing this gate.
+   */
+  const socialGateBlocks = socialConsentMissing;
+  /*
+   * The phone path mints an account too, so it takes the same gate. Kept separate
+   * from socialGateBlocks on purpose: the email surfaces deliberately require less
+   * (age is relaxed for an existing user), and one shared flag would newly dead-end
+   * their Sign in button — the regression the ageGateSatisfied comment warns about.
+   */
+  const phoneGateBlocks = isCreateAccountSurface && (!ageAttested || !privacyAccepted);
   // RENDER-ONLY widening of the age row. On the email sign-in phase the row is
   // hidden, yet social is still gated on it — a blocked tap there would otherwise
   // point at a row that does not exist, leaving the user no way to unblock. This
   // must never feed `ageGateSatisfied`, or an existing user who tapped a social
   // button would find their email Sign in button newly dead.
+  /*
+   * Was gated on `consentErrorVisible`, i.e. only revealed AFTER a refused tap.
+   * Once the gate is preventive there is no refused tap, so on the email phase the
+   * social buttons would sit disabled while the very checkbox that unblocks them
+   * stayed hidden — a dead end with no way out.
+   *
+   * Now it appears whenever the social gate is actually blocking on age. Still
+   * RENDER-ONLY: it must never feed `ageGateSatisfied`, or an existing user
+   * signing in with email would find their Sign in button newly dead.
+   */
   const showsAgeAttestationRow =
-    requiresAgeAttestation ||
-    (consentErrorVisible && isCreateAccountSurface && !ageAttested);
+    requiresAgeAttestation || (socialGateBlocks && !ageAttested);
   const privacyConsentError = consentErrorVisible && !privacyAccepted;
   const ageConsentError =
     consentErrorVisible && showsAgeAttestationRow && !ageAttested;
@@ -616,6 +658,23 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   const consentPromptMessage = tc(
     "Please accept the required terms to continue",
   );
+  /*
+   * Owner call 2026-08-06 — the consent gate becomes PREVENTIVE.
+   *
+   * #1477 kept a consent-blocked social button interactive so the tap could
+   * explain itself, and deliberately refused to dim it: an interactive control
+   * loses WCAG's inactive-component exemption, and `colors.muted` on card is only
+   * 4.00:1 before any dimming. That reasoning was correct for a tappable button.
+   *
+   * Making the button genuinely inert changes the maths rather than ignoring it —
+   * a truly inactive control IS exempt, so the 0.55 dim is now legitimate. The
+   * reason is carried by the hint line under the consent rows plus
+   * accessibilityState.disabled, not by the user discovering it through failure.
+   *
+   * #1477's refusal path is deliberately KEPT (owner: "no one can log in without
+   * complete consent"). It is now a second line of defence for any route that
+   * reaches sign-in without passing this gate.
+   */
   const consentBlockedHint = socialConsentMissing
     ? consentPromptMessage
     : undefined;
@@ -1881,6 +1940,11 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                       accessibilityHint={consentRowAccessibilityHint}
                       accessibilityRole="checkbox"
                       accessibilityState={{ checked: ageAttested }}
+                      // RN Web does not map accessibilityState.checked to aria-checked here, so
+                      // the row announced as a checkbox with NO state. The privacy row already
+                      // carries the explicit prop; this one was missed. It now gates every
+                      // sign-in method, so an unreadable state is a dead end for AT users.
+                      aria-checked={ageAttested}
                       hoverLift={false}
                       onPress={() => setAgeAttested((attested) => !attested)}
                       pressScale={motion.scale.subtlePress}
@@ -1921,6 +1985,22 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
   // #1477 — the spoken half of the block. Colour alone fails users with a colour
   // vision deficiency, so the text is what does the real work; the red border is
   // reinforcement. "above" is positionally correct: this renders under both rows.
+  /*
+   * The standing reason the gated controls are inert, shown UNDER the consent rows
+   * (owner call) so the eye travels greyed control -> reason -> the boxes that fix
+   * it. Reuses consentPromptMessage rather than adding a second string: it says
+   * exactly this, and it is already translated.
+   *
+   * Not an alert — it is present before any interaction, so announcing it as one
+   * would interrupt a screen reader with something that is not an error. The
+   * per-control explanation stays on accessibilityState.disabled and the row hints.
+   */
+  const consentStandingHint = socialGateBlocks && !consentPromptVisible ? (
+    <Text style={styles.consentStandingHintText} testID="legal-consent-hint">
+      {consentPromptMessage}
+    </Text>
+  ) : null;
+
   const consentErrorNotice = consentPromptVisible ? (
     <Text
       accessibilityRole="alert"
@@ -2182,14 +2262,14 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                           accessibilityLabel={tc(webAuthPage.phonePlaceholder)}
                           accessibilityState={{ disabled: authOperationBusy }}
                           autoComplete="tel"
-                          editable={!authOperationBusy}
+                          editable={!authOperationBusy && !phoneGateBlocks}
                           keyboardType="phone-pad"
                           onBlur={() => setPhoneFocused(false)}
                           onChangeText={handlePhoneChange}
                           onFocus={() => setPhoneFocused(true)}
                           onSubmitEditing={handlePhoneSubmit}
                           placeholder={tc(webAuthPage.phonePlaceholder)}
-                          placeholderTextColor={colors.muted}
+                          placeholderTextColor={colors.placeholder}
                           returnKeyType="done"
                           style={[
                             styles.phoneInput,
@@ -2205,6 +2285,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
                     {privacyConsentRow}
                     {ageAttestationRow}
+                    {consentStandingHint}
                     {consentErrorNotice}
 
                     <MotionPressable
@@ -2270,7 +2351,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         keyboardType="email-address"
                         onChangeText={handleEmailChange}
                         placeholder={tc("Email address")}
-                        placeholderTextColor={colors.muted}
+                        placeholderTextColor={colors.placeholder}
                         style={[
                           styles.emailField,
                           usesMobileFormLayout ? styles.emailFieldMobile : null,
@@ -2285,7 +2366,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         editable={!authOperationBusy}
                         onChangeText={handlePasswordChange}
                         placeholder={tc("Password")}
-                        placeholderTextColor={colors.muted}
+                        placeholderTextColor={colors.placeholder}
                         secureTextEntry
                         style={[
                           styles.emailField,
@@ -2321,6 +2402,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
 
                     {privacyConsentRow}
                     {ageAttestationRow}
+                    {consentStandingHint}
                     {consentErrorNotice}
 
                     <MotionPressable
@@ -2490,7 +2572,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         <SocialProviderButton
                           blocked={socialConsentMissing}
                           blockedHint={consentBlockedHint}
-                          disabled={socialSignInDisabled}
+                          disabled={socialSignInDisabled || socialGateBlocks}
                           key={provider.id}
                           onPress={() => handleSocialSignIn(provider)}
                           provider={provider}
@@ -2504,7 +2586,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         <SocialProviderButton
                           blocked={socialConsentMissing}
                           blockedHint={consentBlockedHint}
-                          disabled={socialSignInDisabled}
+                          disabled={socialSignInDisabled || socialGateBlocks}
                           isMobile
                           key={provider.id}
                           onPress={() => handleSocialSignIn(provider)}
@@ -2942,8 +3024,12 @@ function createAuthScreenStyles(colors: ThemeColors) {
     alignItems: "center",
     flex: 1,
     justifyContent: "flex-start",
+    // Equal on all four sides. paddingBottom was absent, so it resolved to 0 and
+    // the social grid sat flush against the card's bottom edge while the sides
+    // held 40 — measured 2px of clearance at the bottom against 32 at the top.
+    paddingBottom: 40,
     paddingHorizontal: 40,
-    paddingTop: 32,
+    paddingTop: 40,
   },
   cardInnerMobile: {
     // The mobile card is continuous with the page, so the page owns the only
@@ -2953,8 +3039,10 @@ function createAuthScreenStyles(colors: ThemeColors) {
     paddingTop: 0,
   },
   cardInnerTablet: {
+    // Same fix at the tablet scale: bottom was missing entirely.
+    paddingBottom: 32,
     paddingHorizontal: 32,
-    paddingTop: 28,
+    paddingTop: 32,
   },
   brandBlock: {
     alignItems: "center",
@@ -3082,7 +3170,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   countrySelectMobile: {
     backgroundColor: colors.field,
     borderColor: colors.border,
-    height: 54,
+    height: CONTROL_HEIGHT,
     width: "100%",
   },
   countrySelectWrap: {
@@ -3184,7 +3272,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   dialCodeBoxMobile: {
     backgroundColor: colors.field,
     borderColor: colors.border,
-    height: 54,
+    height: CONTROL_HEIGHT,
     width: 80,
   },
   dialCodeText: {
@@ -3205,7 +3293,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     borderWidth: 1.5,
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: typography.label,
     fontWeight: "400",
     height: 48,
     paddingHorizontal: 16,
@@ -3224,7 +3312,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     color: colors.ink,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: typography.label,
     fontWeight: "400",
     height: 48,
     lineHeight: 23,
@@ -3238,7 +3326,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
   phoneInputMobile: {
     backgroundColor: colors.field,
     borderColor: colors.border,
-    height: 54,
+    height: CONTROL_HEIGHT,
   },
   phoneInputFocused: {
     borderColor: "#00CC99",
@@ -3362,7 +3450,8 @@ function createAuthScreenStyles(colors: ThemeColors) {
     width: "100%",
   },
   primaryActionMobile: {
-    height: 52,
+    borderRadius: radii.chip,
+    height: CONTROL_HEIGHT,
     width: "100%",
   },
   primaryActionDisabled: {
@@ -3426,6 +3515,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     fontFamily: typography.family,
     fontSize: 13,
     fontWeight: "400",
+    textDecorationLine: "underline",
   },
   // Right-aligned under the password field, like a standard reset affordance.
   forgotPasswordButton: {
@@ -3590,11 +3680,24 @@ function createAuthScreenStyles(colors: ThemeColors) {
   socialButtonHovered: {
     borderColor: "#56D4AA",
   },
+  consentStandingHintText: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: 12,
+    lineHeight: 16,
+    marginTop: 2,
+  },
   socialButtonDisabled: {
     opacity: 0.55,
   },
   socialButtonMobile: {
-    height: 64,
+    // Equal gap on all four sides: the base block supplies paddingHorizontal 10
+    // and the matching vertical pad is added here. The base `height: 60` must be
+    // cleared too — a fixed height props the box open and centres the content
+    // inside it, which measured ~6pt above the icon against ~13pt below the
+    // label. With the height released the box is content + 10 all round.
+    height: undefined,
+    paddingVertical: 10,
     width: "48%",
   },
   socialLabel: {

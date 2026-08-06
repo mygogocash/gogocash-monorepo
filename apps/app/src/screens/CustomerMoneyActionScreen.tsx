@@ -1472,7 +1472,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                     keyboardType="decimal-pad"
                     onChangeText={setWithdrawAmount}
                     placeholder="0.00"
-                    placeholderTextColor={colors.muted}
+                    placeholderTextColor={colors.placeholder}
                     style={styles.amountInput}
                     value={withdrawAmount}
                   />
@@ -1602,7 +1602,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       autoCorrect={false}
                       onChangeText={setMiniPayWithdrawAddress}
                       placeholder={tc("0x… MiniPay wallet address")}
-                      placeholderTextColor={colors.muted}
+                      placeholderTextColor={colors.placeholder}
                       style={styles.amountInput}
                       testID="withdraw-minipay-address"
                       value={miniPayWithdrawAddress}
@@ -1734,7 +1734,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       }}
                       onFocus={() => setCouponFocused(true)}
                       placeholder={tc(withdrawCopy.couponPlaceholder)}
-                      placeholderTextColor={colors.muted}
+                      placeholderTextColor={colors.placeholder}
                       style={styles.couponInput}
                       testID="withdraw-coupon-input"
                       value={couponInput}
@@ -2129,7 +2129,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       onChangeText={setBankName}
                       onFocus={() => setFocusedField("bankName")}
                       placeholder={tc("Select bank (e.g. SCB, Kasikorn)")}
-                      placeholderTextColor={colors.muted}
+                      placeholderTextColor={colors.placeholder}
                       style={styles.textInput}
                       value={bankName}
                     />
@@ -2157,7 +2157,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       }
                       onFocus={() => setFocusedField("bankAccountNo")}
                       placeholder={tc("Account Number")}
-                      placeholderTextColor={colors.muted}
+                      placeholderTextColor={colors.placeholder}
                       style={styles.textInput}
                       value={bankAccountNo}
                     />
@@ -2182,7 +2182,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       onChangeText={setBankAccountName}
                       onFocus={() => setFocusedField("bankAccountName")}
                       placeholder={tc("Full Name")}
-                      placeholderTextColor={colors.muted}
+                      placeholderTextColor={colors.placeholder}
                       style={styles.textInput}
                       value={bankAccountName}
                     />
@@ -2283,7 +2283,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       }
                       onFocus={() => setFocusedField("ppCode")}
                       placeholder={tc("Phone number or 13-digit ID")}
-                      placeholderTextColor={colors.muted}
+                      placeholderTextColor={colors.placeholder}
                       style={styles.textInput}
                       value={ppCode}
                     />
@@ -2305,7 +2305,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       onChangeText={setPpThaiName}
                       onFocus={() => setFocusedField("ppThaiName")}
                       placeholder={tc("ภาษาไทย")}
-                      placeholderTextColor={colors.muted}
+                      placeholderTextColor={colors.placeholder}
                       style={styles.textInput}
                       value={ppThaiName}
                     />
@@ -2329,7 +2329,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       onChangeText={setPpEnglishName}
                       onFocus={() => setFocusedField("ppEnglishName")}
                       placeholder={tc("English Name")}
-                      placeholderTextColor={colors.muted}
+                      placeholderTextColor={colors.placeholder}
                       style={styles.textInput}
                       value={ppEnglishName}
                     />
@@ -2377,7 +2377,7 @@ export function CustomerMoneyActionScreen({ mode }: { mode: MoneyActionMode }) {
                       onChangeText={setCryptoAddress}
                       onFocus={() => setFocusedField("cryptoAddress")}
                       placeholder="0x..."
-                      placeholderTextColor={colors.muted}
+                      placeholderTextColor={colors.placeholder}
                       style={styles.textInput}
                       value={cryptoAddress}
                     />
@@ -2676,7 +2676,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       flex: 1,
       flexDirection: "row",
       gap: 6,
-      height: 40,
+      height: 44,
       justifyContent: "center",
     },
     tabPillActive: {
@@ -3049,7 +3049,7 @@ function createMoneyActionScreenStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: typography.label,
       fontWeight: "600",
       letterSpacing: 0.7,
       minHeight: 48,

@@ -94,12 +94,14 @@ import {
   MISSING_ORDER_EVIDENCE_UNAVAILABLE_MESSAGE,
   toCustomerMissionOrderClaim,
 } from './mission-order.contract';
+import { AffiliateProviderRegistry } from '../affiliate/affiliate-provider.registry';
+import { ACTIVE_OFFER_FILTER } from './active-offer-filter';
+import {
+  type Mintability,
+  type MintabilityInput,
+  reasonFor,
+} from './mintability';
 
-const ACTIVE_OFFER_FILTER = {
-  disabled: { $ne: true },
-  status: { $nin: ['pending_review', 'rejected'] },
-  partner_availability: { $ne: 'unavailable' },
-};
 const EMPTY_BRAND_PRESENTATION = {} as Brand;
 
 /**
@@ -713,6 +715,68 @@ export class OfferService implements OnApplicationBootstrap {
   ) {}
 
   /**
+   * Resolves whether an offer's `source` has a registered affiliate provider —
+   * the half of mintability no Mongo filter can express.
+   *
+   * Property-injected rather than added to the constructor because this
+   * constructor's arity is load-bearing: `policy-category-integrity.e2e-spec.ts`
+   * builds the service positionally, and appending a parameter would have to sit
+   * after two @Optional() ones, where TypeScript forbids a required parameter.
+   *
+   * Not @Optional(): OfferModule imports AffiliateModule, which exports this, so
+   * a resolution failure is a wiring bug that should fail boot loudly rather than
+   * leave a feature silently doing nothing. Positional test construction leaves
+   * it undefined, which `attachMintability` treats as "skip the field".
+   */
+  @Inject(AffiliateProviderRegistry)
+  private readonly affiliateProviders!: AffiliateProviderRegistry;
+
+  /**
+   * Resolves `can_mint` by asking Mongo which of these ids satisfy the shared
+   * liveness rule, then ANDing that with a registered provider for the row's
+   * source. The boolean is therefore produced by the same query engine
+   * evaluating the same constant the mint's own `findOne` uses — not equivalent
+   * by test, not equivalent by construction, the same evaluation.
+   *
+   * `reason` is advisory by contrast: a wrong reason mislabels a badge that is
+   * still correctly shown, whereas a wrong boolean would hide it.
+   *
+   * One primary-key `$in` lookup per admin page. If it throws, or the registry
+   * is absent because the service was constructed positionally in a test, the
+   * offers are returned untouched — a missing badge is recoverable, an unusable
+   * Brands screen is not.
+   */
+  private async attachMintability<T extends { _id: unknown }>(
+    offers: T[],
+  ): Promise<(T & { mintability?: Mintability })[]> {
+    if (!offers.length || !this.affiliateProviders) return offers;
+    let liveIds: Set<string>;
+    try {
+      const live = await this.offerModel
+        .find({
+          _id: { $in: offers.map((offer) => offer._id) },
+          ...ACTIVE_OFFER_FILTER,
+        })
+        .select('_id')
+        .lean();
+      liveIds = new Set(live.map((row) => String(row._id)));
+    } catch {
+      return offers;
+    }
+    return offers.map((offer) => {
+      const source = String((offer as { source?: unknown }).source ?? '');
+      const hasProvider = this.affiliateProviders.providerFor(source) != null;
+      return {
+        ...offer,
+        mintability: {
+          can_mint: liveIds.has(String(offer._id)) && hasProvider,
+          reason: reasonFor(offer as MintabilityInput, hasProvider),
+        },
+      };
+    });
+  }
+
+  /**
    * One-shot index migration: the former `{ offer_id: 1 }` unique index becomes
    * a compound `{ source, offer_id }` after the Optimise integration. Drop the
    * legacy index on startup if it still exists so Mongoose can create the new
@@ -842,7 +906,11 @@ export class OfferService implements OnApplicationBootstrap {
       !admin && search
         ? await this.rankPublicSearchResults(search, data)
         : data;
-    const presentedData = await this.projectLinkedBrandPresentation(rankedData);
+    const presented = await this.projectLinkedBrandPresentation(rankedData);
+    // Admin only. `mintability` must never appear on a customer response.
+    const presentedData = admin
+      ? await this.attachMintability(presented)
+      : presented;
     const total = await this.offerModel.countDocuments(filter);
     const totalPages = Math.ceil(total / limit);
     return { page, limit, total, totalPages, data: presentedData };
@@ -1017,7 +1085,14 @@ export class OfferService implements OnApplicationBootstrap {
     if (!Types.ObjectId.isValid(id)) {
       return null;
     }
-    return this.offerModel.findById(id).lean();
+    const offer = await this.offerModel.findById(id).lean();
+    if (!offer) {
+      return offer;
+    }
+    // The brand edit screen fetches this route, not the list, so the badge there
+    // depends on this call site carrying the field.
+    const [withMintability] = await this.attachMintability([offer]);
+    return withMintability;
   }
 
   /** Permanent delete with a durable, globally fenced media cleanup replay. */

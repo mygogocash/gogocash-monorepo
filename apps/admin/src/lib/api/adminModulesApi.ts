@@ -21,6 +21,7 @@ import type {
   UserWallet,
   WalletAdjustment,
 } from "@/types/adminModules";
+import type { ClearRefusal, StuckReservationRow } from "@/types/api";
 
 function qp(obj: Record<string, string | number | undefined>) {
   const p = new URLSearchParams();
@@ -787,6 +788,24 @@ export async function deleteSearchBlacklist(id: string) {
 export async function postSearchBlacklistImport(keywords: string[]) {
   const { data } = await client.post("/admin/search/blacklist/import", {
     keywords,
+  });
+  return data;
+}
+
+/* Stuck reservations (affiliate mint) */
+export async function getStuckReservations() {
+  const { data } = await client.get<{ rows: StuckReservationRow[] }>(
+    "/admin/affiliate/stuck-reservations",
+  );
+  return data.rows;
+}
+
+export async function postStuckReservationsClear(reservationIds: string[]) {
+  const { data } = await client.post<{
+    cleared: number;
+    refused: Array<{ reservation_id: string; reason: ClearRefusal }>;
+  }>("/admin/affiliate/stuck-reservations/clear", {
+    reservation_ids: reservationIds,
   });
   return data;
 }

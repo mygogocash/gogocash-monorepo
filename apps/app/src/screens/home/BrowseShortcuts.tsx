@@ -1,11 +1,22 @@
 import { Link } from "expo-router";
-import { Text, View } from "react-native";
+import { ScrollView, Text } from "react-native";
 import { webBrowseShortcuts, webHomeSectionOrder } from "@mobile/design/webDesignParity";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { motion } from "@mobile/theme/motion";
 import { ShortcutIcon } from "./ShortcutIcon";
 import { useHomeScreenStyles } from "./homeScreenHooks";
+
+/**
+ * The 38pt pill is a web-parity constant (`mobileShellLayout.shortcutPillHeight`),
+ * so the touch target is raised with hitSlop rather than by growing the pill —
+ * 38 + 8 + 8 = 54, clear of the 44pt minimum.
+ *
+ * Horizontal slop is 4 a side, exactly half the row's 8pt gap, so two neighbouring
+ * pills' touch areas meet without overlapping. Any more and a tap aimed at the edge
+ * of "Fashion" could land on "Travel".
+ */
+const SHORTCUT_PILL_HIT_SLOP = { bottom: 8, left: 4, right: 4, top: 8 } as const;
 
 export function BrowseShortcuts() {
   const styles = useHomeScreenStyles();
@@ -16,12 +27,17 @@ export function BrowseShortcuts() {
   }
 
   return (
-    <View style={styles.shortcutRow}>
+    <ScrollView
+      contentContainerStyle={styles.shortcutRow}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+    >
       {webBrowseShortcuts.map((shortcut) => (
         <Link asChild href={shortcut.href as never} key={shortcut.id}>
           <MotionPressable
             accessibilityLabel={tc(shortcut.label)}
             accessibilityRole="button"
+            hitSlop={SHORTCUT_PILL_HIT_SLOP}
             pressScale={motion.scale.subtlePress}
             style={styles.shortcutPill}
           >
@@ -32,6 +48,6 @@ export function BrowseShortcuts() {
           </MotionPressable>
         </Link>
       ))}
-    </View>
+    </ScrollView>
   );
 }

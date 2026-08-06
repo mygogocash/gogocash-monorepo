@@ -1092,10 +1092,10 @@ describe('BrandService', () => {
           source: 'optimise',
           partner_last_sync_state: 'succeeded',
           partner_last_sync_error: null,
-          commercial_fields_updated: expect.arrayContaining([
-            'tracking_link',
-            'commissions',
-          ]),
+          // #1331 — a managed refresh reports commissions/rates only; the
+          // admin-owned tracking_link is fenced out even when the provider
+          // returns one, so it can never revert an operator's manual URL.
+          commercial_fields_updated: ['commissions'],
         }),
       );
 
@@ -1106,12 +1106,13 @@ describe('BrandService', () => {
       const [, update] = offerModel.findOneAndUpdate.mock.calls[0];
       expect(update.$set).toEqual(
         expect.objectContaining({
-          tracking_link: 'https://partner.example/new-track',
           commissions: [{ commission: '7%' }],
           partner_availability: 'available',
           partner_last_sync_state: 'succeeded',
         }),
       );
+      // #1331 — the partner's canonical link is fenced out of a refresh $set.
+      expect(update.$set).not.toHaveProperty('tracking_link');
       for (const field of AFFILIATE_SYNC_FORBIDDEN_FIELDS) {
         expect(update.$set).not.toHaveProperty(field);
       }

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InvolveService } from 'src/involve/involve.service';
+import { seedOnlyPartnerTrackingLink } from './affiliate-commercial-sync';
 import {
   AffiliateNetworkProvider,
   NetworkSource,
@@ -51,6 +52,31 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
   }
 
   /**
+   * #1331 — cache-only read backing the non-blocking mint poll. Delegates to the
+   * service's observe-only destination read (no provider call, no reservation
+   * transition, no click record), and normalizes "not minted yet" to null.
+   */
+  async readCachedTrackingLink(req: {
+    userId: string;
+    offerId: number;
+    merchantId: number;
+    targetUrl?: string;
+  }): Promise<{ deeplink: string } | null> {
+    const cached = await this.involveService.readCachedAffiliateForUser(
+      {
+        offer_id: req.offerId,
+        merchant_id: req.merchantId,
+        deeplink: req.targetUrl ?? '',
+      },
+      req.userId,
+    );
+    const deeplink = cached?.deeplink;
+    return typeof deeplink === 'string' && deeplink.trim()
+      ? { deeplink }
+      : null;
+  }
+
+  /**
    * Involve-Asia offer refresh. This is the patch-building logic moved verbatim
    * out of commission-management's mergePartnerFeed: live-lookup the offer, then
    * assemble the persistable patch. Returns `null` when the lookup misses or no
@@ -84,12 +110,12 @@ export class InvolveAffiliateProvider implements AffiliateNetworkProvider {
     if (Array.isArray(refreshed.commissions)) {
       patch.commissions = refreshed.commissions;
     }
-    if (
-      typeof refreshed.tracking_link === 'string' &&
-      refreshed.tracking_link
-    ) {
-      patch.tracking_link = refreshed.tracking_link;
-    }
+    // #1331 — seed-once: only fill tracking_link when the stored offer has none.
+    // An operator's manual affiliate URL must survive a commission "fetch best".
+    Object.assign(
+      patch,
+      seedOnlyPartnerTrackingLink(offer, refreshed.tracking_link),
+    );
     if (typeof refreshed.commission_tracking === 'string') {
       patch.commission_tracking = refreshed.commission_tracking;
     }

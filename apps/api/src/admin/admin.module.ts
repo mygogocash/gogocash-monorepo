@@ -57,6 +57,8 @@ import { WithdrawFeeCouponsController } from './withdraw-fee-coupons/withdraw-fe
 import { WithdrawFeeCouponsService } from './withdraw-fee-coupons/withdraw-fee-coupons.service';
 import { AdminActivityModule } from './activity/admin-activity.module';
 import { AdminNotificationModule } from './notifications/admin-notification.module';
+import { StuckReservationAdminController } from './stuck-reservations/stuck-reservation-admin.controller';
+import { StuckReservationAdminService } from './stuck-reservations/stuck-reservation-admin.service';
 import {
   WithdrawFeeCoupon,
   WithdrawFeeCouponSchema,
@@ -294,6 +296,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     SearchController,
     CommissionManagementController,
     WithdrawFeeCouponsController,
+    StuckReservationAdminController,
   ],
   providers: [
     AdminService,
@@ -311,6 +314,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     SearchService,
     CommissionManagementService,
     WithdrawFeeCouponsService,
+    StuckReservationAdminService,
     JwtService,
     JobService,
     WithdrawService,

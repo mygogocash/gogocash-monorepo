@@ -1686,11 +1686,11 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
     // Shop Now so the flexed brand-name column keeps ~80px and short names
     // stay on one line instead of breaking mid-word.
     favoriteButtonCompact: {
-      height: 40,
-      width: 40,
+      height: 44,
+      width: 44,
     },
     shopNowButtonCompact: {
-      height: 40,
+      height: 44,
       minWidth: 0,
       paddingHorizontal: 16,
     },
@@ -1794,7 +1794,7 @@ export function createShopDetailScreenStyles(colors: ThemeColors) {
       boxShadow: "0 1px 3px rgba(0,0,0,0.05)",
       flexDirection: "row",
       gap: 8,
-      minHeight: 40,
+      minHeight: 44,
       paddingHorizontal: 14,
       paddingVertical: 8,
     },

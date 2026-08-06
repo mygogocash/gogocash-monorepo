@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
@@ -10,7 +14,11 @@ import {
 } from 'src/common/mongo-query';
 import { User } from 'src/user/schemas/user.schema';
 import { Conversion } from 'src/withdraw/schemas/conversion.schema';
-import { CreditScoreConfig } from './schemas/credit-score-config.schema';
+import {
+  CreditScoreConfig,
+  CreditScoreTier,
+  CreditScoreWeights,
+} from './schemas/credit-score-config.schema';
 import { CreditScoreAudit } from './schemas/credit-score-audit.schema';
 import { UpdateCreditScoreConfigDto } from './dto/credit-score.dto';
 import { AdminActivityService } from '../activity/admin-activity.service';
@@ -115,22 +123,70 @@ export class CreditScoresService {
     };
   }
 
+  /**
+   * The singleton scoring config, as a CLEAN DOMAIN OBJECT.
+   *
+   * #1426 — this used to return the raw Mongoose document. Because the schema
+   * carries `timestamps: true`, `.lean()`/`.toObject()` include `_id`, `__v`,
+   * `createdAt` and `updatedAt`; the admin UI reads this straight from
+   * `GET /admin/credit-scores/config` and PUTs the same object back
+   * (apps/admin/src/lib/api/adminModulesApi.ts putCreditScoreConfig). Those four
+   * keys are not on `UpdateCreditScoreConfigDto`, and the global pipe sets
+   * `forbidNonWhitelisted: true` (src/common/validation-pipe.options.ts), so
+   * every save 400'd. "Admin-editable" was aspirational, not real.
+   *
+   * Projecting here makes the GET → PUT round-trip valid BY CONSTRUCTION rather
+   * than relying on the client to strip metadata it never added. Internal
+   * callers only read `tiers`, `weights` and `max_score`, so the projection
+   * serves the scoring path unchanged.
+   */
+  private toPublicConfig(raw: {
+    tiers?: CreditScoreTier[];
+    weights?: CreditScoreWeights;
+    max_score?: number;
+  }) {
+    return {
+      // Backfill for singletons written before `benefit_keys` existed: an older
+      // document has tiers with no keys, and the app would show an empty ladder.
+      tiers: (raw.tiers ?? []).map((tier) => ({
+        name: tier.name,
+        min_score: tier.min_score,
+        max_score: tier.max_score,
+        color: tier.color,
+        benefits: tier.benefits ?? [],
+        benefit_keys: tier.benefit_keys ?? [],
+      })),
+      weights: raw.weights,
+      max_score: raw.max_score ?? 1000,
+    };
+  }
+
   async getConfig() {
     const existing = await this.creditScoreConfigModel.findOne().lean().exec();
 
     if (existing) {
-      return existing;
+      return this.toPublicConfig(existing);
     }
 
     // Create default config (singleton)
     const created = await this.creditScoreConfigModel.create({
       tiers: [
+        // #1426 — `benefit_keys` is what the customer app consumes; `benefits`
+        // stays admin-facing prose. Keys are CUMULATIVE up the ladder so a tier
+        // lists everything it grants, not only what it adds. The key vocabulary
+        // is chosen to match copy the app already ships translated — see
+        // RATING_BENEFIT_COPY in apps/app/src/rating/ratingBenefits.ts.
         {
           name: 'Bronze',
           min_score: 0,
           max_score: 200,
           color: '#CD7F32',
           benefits: ['Basic cashback'],
+          benefit_keys: [
+            'cashback_every_purchase',
+            'standard_payout',
+            'all_quests',
+          ],
         },
         {
           name: 'Silver',
@@ -138,6 +194,13 @@ export class CreditScoresService {
           max_score: 500,
           color: '#C0C0C0',
           benefits: ['Basic cashback', 'Priority support'],
+          benefit_keys: [
+            'cashback_every_purchase',
+            'standard_payout',
+            'all_quests',
+            'priority_support',
+            'exclusive_quests',
+          ],
         },
         {
           name: 'Gold',
@@ -148,6 +211,14 @@ export class CreditScoresService {
             'Enhanced cashback',
             'Priority support',
             'Exclusive offers',
+          ],
+          benefit_keys: [
+            'cashback_every_purchase',
+            'standard_payout',
+            'all_quests',
+            'priority_support',
+            'exclusive_quests',
+            'exclusive_offers',
           ],
         },
         {
@@ -161,6 +232,16 @@ export class CreditScoresService {
             'Exclusive offers',
             'Early access',
           ],
+          benefit_keys: [
+            'cashback_every_purchase',
+            'standard_payout',
+            'all_quests',
+            'priority_support',
+            'exclusive_quests',
+            'exclusive_offers',
+            'vip_support',
+            'early_access',
+          ],
         },
       ],
       weights: {
@@ -172,13 +253,180 @@ export class CreditScoresService {
       max_score: 1000,
     });
 
-    return created.toObject();
+    return this.toPublicConfig(created.toObject());
+  }
+
+  /**
+   * Reject a tier set that `determineTier` cannot resolve correctly.
+   *
+   * #1426 — `determineTier` is inclusive on BOTH bounds, first-match-wins in
+   * STORED ARRAY ORDER, and falls through to the sentinel `'none'`. So overlapping
+   * bands do not error: they silently resolve to whichever tier happens to sit
+   * earlier in the array, and a gap silently returns `'none'`, which no member-
+   * facing surface knows how to render. Until this change nothing could be saved
+   * at all, so these gaps were dormant rather than absent — validating here is the
+   * prerequisite for ever letting a save through.
+   *
+   * Requiring full contiguous coverage of [0, max_score] is what guarantees
+   * `determineTier` can never return `'none'` for a real score.
+   */
+  private assertValidTiers(
+    tiers: Array<{ name: string; min_score: number; max_score: number }>,
+    maxScore: number,
+  ): void {
+    if (tiers.length === 0) {
+      throw new BadRequestException('tiers must not be empty');
+    }
+
+    const names = tiers.map((t) => t.name?.trim());
+    if (names.some((n) => !n)) {
+      throw new BadRequestException('every tier needs a name');
+    }
+    if (new Set(names).size !== names.length) {
+      throw new BadRequestException('tier names must be unique');
+    }
+
+    for (const tier of tiers) {
+      if (
+        !Number.isFinite(tier.min_score) ||
+        !Number.isFinite(tier.max_score)
+      ) {
+        throw new BadRequestException(
+          `tier "${tier.name}" needs finite min_score and max_score`,
+        );
+      }
+      if (tier.min_score < 0) {
+        throw new BadRequestException(
+          `tier "${tier.name}" has a negative min_score`,
+        );
+      }
+      if (tier.max_score < tier.min_score) {
+        throw new BadRequestException(
+          `tier "${tier.name}" has max_score below min_score`,
+        );
+      }
+    }
+
+    // Validate the band structure in ASCENDING order, but do not reorder what
+    // gets stored — determineTier reads stored order, so a caller that saves a
+    // shuffled-but-contiguous array still resolves correctly once contiguity holds.
+    const ordered = [...tiers].sort((a, b) => a.min_score - b.min_score);
+
+    if (ordered[0].min_score !== 0) {
+      throw new BadRequestException(
+        `the lowest tier must start at 0, got ${ordered[0].min_score}`,
+      );
+    }
+    const highest = ordered[ordered.length - 1];
+    if (highest.max_score !== maxScore) {
+      throw new BadRequestException(
+        `the highest tier must end at max_score (${maxScore}), got ${highest.max_score}`,
+      );
+    }
+
+    for (let i = 1; i < ordered.length; i += 1) {
+      const prev = ordered[i - 1];
+      const current = ordered[i];
+      if (current.min_score <= prev.max_score) {
+        throw new BadRequestException(
+          `tiers "${prev.name}" and "${current.name}" overlap: ${prev.min_score}-${prev.max_score} and ${current.min_score}-${current.max_score}`,
+        );
+      }
+      if (current.min_score !== prev.max_score + 1) {
+        throw new BadRequestException(
+          `scores ${prev.max_score + 1}-${current.min_score - 1} fall between "${prev.name}" and "${current.name}" and would resolve to no tier`,
+        );
+      }
+    }
+  }
+
+  /**
+   * Reject weights that are not 0-1 fractions summing to 1.
+   *
+   * #1426 — `calculateScore` computes `rawTotal` as the sum of each normalized
+   * 0-1 factor times its weight, then `finalScore = round(rawTotal * max_score)`.
+   * So the weights must sum to 1 for `max_score` to be the actual ceiling. Values
+   * on a PERCENTAGE scale (40/35/25, summing to 100) are the dangerous case: they
+   * pass `@IsNumber()`, look entirely reasonable in a form, and inflate every
+   * score by ~100x. The admin panel's inputs read as percentages today, so this
+   * guard is load-bearing rather than theoretical.
+   */
+  private assertValidWeights(weights: Record<string, number>): void {
+    const keys = [
+      'conversion_count',
+      'total_spend',
+      'referral_count',
+      'account_age_days',
+    ] as const;
+
+    let sum = 0;
+    for (const key of keys) {
+      const value = weights[key];
+      if (!Number.isFinite(value)) {
+        throw new BadRequestException(`weights.${key} must be a finite number`);
+      }
+      if (value < 0 || value > 1) {
+        throw new BadRequestException(
+          `weights.${key} must be a 0-1 fraction, got ${value} — percentages inflate every score by ~100x`,
+        );
+      }
+      sum += value;
+    }
+
+    if (Math.abs(sum - 1) > 0.001) {
+      throw new BadRequestException(
+        `weights must sum to 1 so max_score is the real ceiling, got ${sum}`,
+      );
+    }
   }
 
   async updateConfig(data: UpdateCreditScoreConfigDto, actor: AdminActor) {
+    // The stored config is needed to validate a PARTIAL update and to carry
+    // forward fields the caller omitted (see the merge below).
+    const existing = await this.getConfig();
+
     const patch: Partial<UpdateCreditScoreConfigDto> = {};
-    if (data.tiers !== undefined) patch.tiers = data.tiers;
-    if (data.weights !== undefined) patch.weights = data.weights;
+    const effectiveMaxScore = data.max_score ?? existing.max_score ?? 1000;
+
+    if (data.tiers !== undefined) {
+      /**
+       * MERGE per tier, do not replace the array wholesale.
+       *
+       * #1426 — `$set: { tiers }` is a whole-array replace, so a PUT that omits
+       * the optional `benefits` / `benefit_keys` on a row silently WIPED them.
+       * `benefit_keys` drives the customer app's tier ladder, so losing it empties
+       * the members' benefits list. Carry both forward from the stored tier of the
+       * same name unless the caller explicitly sent them.
+       */
+      const storedByName = new Map(
+        (existing.tiers ?? []).map((tier) => [tier.name, tier]),
+      );
+      patch.tiers = data.tiers.map((incoming) => {
+        const stored = storedByName.get(incoming.name);
+        return {
+          ...incoming,
+          benefits: incoming.benefits ?? stored?.benefits ?? [],
+          benefit_keys: incoming.benefit_keys ?? stored?.benefit_keys ?? [],
+        };
+      });
+      this.assertValidTiers(patch.tiers, effectiveMaxScore);
+    } else if (data.max_score !== undefined) {
+      // max_score moved without new tiers: the stored bands must still cover it,
+      // otherwise the top scores would resolve to no tier.
+      this.assertValidTiers(existing.tiers ?? [], effectiveMaxScore);
+    }
+
+    if (data.weights !== undefined) {
+      // Merge before validating: every weight field is optional on the DTO, so a
+      // partial patch must be judged against the resulting whole.
+      const merged = {
+        ...(existing.weights ?? {}),
+        ...data.weights,
+      } as Record<string, number>;
+      this.assertValidWeights(merged);
+      patch.weights = merged;
+    }
+
     if (data.max_score !== undefined) patch.max_score = data.max_score;
 
     const config = await this.creditScoreConfigModel
@@ -202,7 +450,10 @@ export class CreditScoresService {
       },
     });
 
-    return config;
+    // Same projection as getConfig: the admin UI feeds this response straight
+    // back into the next PUT, so returning Mongo metadata here would re-break the
+    // round-trip that this change fixes (#1426).
+    return config ? this.toPublicConfig(config) : null;
   }
 
   async getUserDetail(userId: string) {
@@ -389,6 +640,23 @@ export class CreditScoresService {
       max_score: config.max_score ?? 1000,
       points_to_next: pointsToNext,
       next_tier: nextTier?.name ?? null,
+      /**
+       * #1426 — the tier ladder. Previously the app knew only its own tier and
+       * the next tier's NAME, so it could not render the ladder at all and
+       * hardcoded a benefits list that had drifted from this config.
+       *
+       * `benefits` prose is deliberately EXCLUDED: it is admin-authored in Mongo
+       * and therefore outside the app's build-time translation catalog, so
+       * sending it would render English to Thai members. Only `benefit_keys`
+       * crosses the boundary; the app owns the wording.
+       */
+      tiers: config.tiers.map((t) => ({
+        name: t.name,
+        min_score: t.min_score,
+        max_score: t.max_score,
+        color: t.color,
+        benefit_keys: t.benefit_keys ?? [],
+      })),
       breakdown,
       verification: {
         email_verified: emailVerified,

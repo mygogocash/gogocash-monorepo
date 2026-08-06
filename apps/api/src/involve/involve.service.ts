@@ -6,9 +6,11 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  type OnModuleInit,
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from '@nestjs/common';
+import { Interval } from '@nestjs/schedule';
 import { createHash, randomUUID } from 'node:crypto';
 
 import {
@@ -26,6 +28,7 @@ import { isValidObjectId, Model, Types } from 'mongoose';
 import type { Collection } from 'mongoose';
 import { Deeplink, XTRA_CLICK_SOURCE } from './schemas/deeplink.schema';
 import { requireObjectId } from 'src/common/mongo-query';
+import { isLegacyCronEnabled } from 'src/common/legacy-cron-gate';
 import { User } from 'src/user/schemas/user.schema';
 import { ResponseGenerateDeeplink } from './dto/deeplink.dto';
 import { convertToTHB, convertToUSD } from 'src/utils/helper';
@@ -59,6 +62,7 @@ import {
   AFFILIATE_MINT_RESERVATION_LEGACY_TTL_INDEX,
   AFFILIATE_MINT_RESERVATION_PREVIOUS_TTL_INDEX,
   AFFILIATE_MINT_RESERVATION_RETENTION_MS,
+  AFFILIATE_MINT_RESERVATION_STUCK_SWEEP_INDEX,
   AFFILIATE_MINT_RESERVATION_TTL_INDEX,
   AffiliateMintReservation,
   type AffiliateMintReservationFailureCode,
@@ -107,6 +111,20 @@ const GENERAL_DESTINATION_SENTINEL =
 // owner still has time to durably fence the provider result.
 const MINT_LEASE_MS = 60_000;
 const PROVIDER_TIMEOUT_MS = 10_000;
+
+// #1331 — the Involve Bearer token was cached with NO ttl and no out-of-band
+// refresh under a per-instance in-memory store, so on a cold or evicted cache
+// (deploy, scale-out, restart) the full PROVIDER_TIMEOUT_MS /authenticate ran
+// on a member's click, ahead of /deeplink/generate — a ~10s tax on the mint
+// that the 2.5s client cap turns into the "did not activate in time" wall.
+//
+// Bound the cache retention and pre-warm the token out-of-band so a click reads
+// a warm token instead of paying for /authenticate. The pre-warm interval sits
+// below the retention ttl so the token is refreshed before it lapses; the
+// existing 401-refresh in the mint path stays as the correctness backstop if a
+// token is rejected early. ttl is milliseconds (cache-manager v7).
+const INVOLVE_TOKEN_CACHE_TTL_MS = 30 * 60 * 1000;
+const INVOLVE_TOKEN_PREWARM_INTERVAL_MS = 25 * 60 * 1000;
 const RESERVATION_POLL_MS = 25;
 const RESERVATION_WAIT_MS = PROVIDER_TIMEOUT_MS + 5_000;
 const PROVIDER_RESULT_PERSIST_ATTEMPTS = 3;
@@ -325,12 +343,13 @@ function providerRejectionException(
 }
 
 @Injectable()
-export class InvolveService {
+export class InvolveService implements OnModuleInit {
   private readonly logger = new Logger(InvolveService.name);
   private endpoint: string;
   private destinationIdentityIndexReady = false;
   private destinationIdentityIndexPromise: Promise<boolean> | null = null;
   private reservationRetentionIndexPromise: Promise<boolean> | null = null;
+  private stuckReservationSweepIndexPromise: Promise<boolean> | null = null;
   private manualActivationRetentionIndexPromise: Promise<boolean> | null = null;
   private manualProviderIdentityIndexPromise: Promise<boolean> | null = null;
   private readonly inFlightAffiliateMints = new Map<
@@ -360,6 +379,12 @@ export class InvolveService {
     // Retention is deliberately best-effort: a missing TTL index retains safe
     // records longer, while mint correctness remains enforced by reservations.
     void this.ensureMintReservationRetentionIndex();
+    // IMPORTANT 4 (final whole-branch review): without this, the stuck-mint
+    // sweep (every 10 minutes) and the admin list both COLLSCAN a 90-day
+    // collection whose only other index is the TTL above. Best-effort like
+    // its siblings: a missing index degrades sweep/list latency, it does not
+    // change mint correctness.
+    void this.ensureStuckReservationSweepIndex();
     // Manual activation receipts contain user-linked outbound URLs. Refuse new
     // receipts unless both retention and one-policy-per-provider invariants hold.
     void this.ensureManualActivationRetentionIndex();
@@ -481,6 +506,46 @@ export class InvolveService {
       }
     })();
     return this.reservationRetentionIndexPromise;
+  }
+
+  /**
+   * IMPORTANT 4 (final whole-branch review): `affiliate_mint_reservations`
+   * retains 90 days of every mint and, before this, had only the TTL index
+   * above. `StuckMintReservationAlertService.sweepAndAlert` runs
+   * `{ status: 'provider_started', lease_expires_at: { $lte: cutoff },
+   * ops_alerted_at: { $exists: false } }` every 10 minutes, and
+   * `StuckReservationAdminService.listStuck` runs the same filter minus
+   * `ops_alerted_at`; both COLLSCANned the whole collection without this.
+   *
+   * Field order is equality (`status`) → the field the sweep both ranges on
+   * AND sorts by (`lease_expires_at`) → the existence check
+   * (`ops_alerted_at`), so the same index also serves the admin list's
+   * narrower two-field query. Same best-effort pattern and error handling as
+   * `ensureMintReservationRetentionIndex` above: this schema has
+   * `autoIndex: false`, so a schema-level `.index()` declaration alone is
+   * inert and this must run explicitly.
+   */
+  async ensureStuckReservationSweepIndex(): Promise<boolean> {
+    if (this.stuckReservationSweepIndexPromise) {
+      return this.stuckReservationSweepIndexPromise;
+    }
+    this.stuckReservationSweepIndexPromise = (async () => {
+      try {
+        await this.mintReservationCollection().createIndex(
+          { status: 1, lease_expires_at: 1, ops_alerted_at: 1 },
+          { name: AFFILIATE_MINT_RESERVATION_STUCK_SWEEP_INDEX },
+        );
+        return true;
+      } catch {
+        console.warn(
+          'Affiliate mint reservation stuck-sweep index is unavailable; the sweep and admin list will collection-scan.',
+        );
+        return false;
+      } finally {
+        this.stuckReservationSweepIndexPromise = null;
+      }
+    })();
+    return this.stuckReservationSweepIndexPromise;
   }
 
   async ensureDestinationIdentityIndex(): Promise<boolean> {
@@ -656,9 +721,61 @@ export class InvolveService {
       );
     }
 
-    await this.cacheManager.set('access_token_involve', token);
+    await this.cacheManager.set(
+      'access_token_involve',
+      token,
+      INVOLVE_TOKEN_CACHE_TTL_MS,
+    );
 
     return res.data;
+  }
+
+  /**
+   * #1331 — pre-warm the Involve token on boot so the first click after a
+   * deploy/scale-out/restart reads a warm cache instead of paying the ~10s
+   * /authenticate. Fire-and-forget and never throws: warming must not block or
+   * fail app boot (cf. the #1491/#1492 boot-race fixes), and a failure simply
+   * leaves the lazy `prepareInvolveAccessToken` path and the 401-refresh intact.
+   *
+   * Deliberately NOT behind the legacy-cron gate: the token cache is per-replica
+   * in-memory, so EVERY stack must warm its own on boot (unlike the scheduled
+   * refresh below, which only needs the CRON-owning stack).
+   */
+  onModuleInit(): void {
+    void this.warmInvolveAccessToken();
+  }
+
+  /**
+   * #1331 — refresh the cached token out-of-band on an interval below its cache
+   * ttl, so a member's click never triggers /authenticate on a warm instance.
+   */
+  @Interval('involve-token-prewarm', INVOLVE_TOKEN_PREWARM_INTERVAL_MS)
+  async prewarmInvolveAccessToken(): Promise<void> {
+    // Legacy-cron single-owner gate (legacy-cron-gate.sweep). A per-replica
+    // cache would tolerate running everywhere, but the sweep requires every
+    // scheduled handler to name an owner; the CRON stack owns the recurring
+    // refresh, and every stack still boot-warms in onModuleInit and re-auths
+    // lazily on a 401, so no click is left cold by gating here.
+    if (!isLegacyCronEnabled()) return;
+    await this.warmInvolveAccessToken();
+  }
+
+  /**
+   * Authenticate to refresh the cached token, guarded on configuration and
+   * swallowing failures — shared by the boot warm and the scheduled refresh so
+   * neither can surface an unhandled rejection or block app boot.
+   */
+  private async warmInvolveAccessToken(): Promise<void> {
+    if (!process.env.INVOLVE_SECRET?.trim()) return;
+    try {
+      await this.signIn();
+    } catch (error) {
+      new Logger(InvolveService.name).warn(
+        `Involve token pre-warm failed (non-fatal): ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
+    }
   }
 
   /**
@@ -750,6 +867,38 @@ export class InvolveService {
       throw new NotFoundException('User not found');
     }
     return this.createAffiliateForUser(createInvolveDto, user._id.toString());
+  }
+
+  /**
+   * #1331 — cache-ONLY read of an already-minted link, for the non-blocking
+   * mint poll. Returns the durable destination row if this member's mint has
+   * completed, else null ("still pending / never minted").
+   *
+   * Deliberately NOT `createAffiliateForUser`'s cache branch: that one also
+   * calls `touchExactDestination` (`$push click_date` — one spurious click per
+   * poll) and `reconcileProviderSucceededReservationFromCache`. A poll fires
+   * many times per click-out, so it must OBSERVE and never mutate: no provider
+   * call, no reservation transition, no click record.
+   *
+   * Ownership is not a caller concern to get right: `destinationIdentity` keys
+   * on the server-derived `user_id` (from the verified bearer token), which is
+   * part of the unique destination index, so this can only ever surface the
+   * caller's own link. `findExactDestination` additionally fails closed on a
+   * source/destination mismatch and re-asserts the stored link is a trusted
+   * Involve destination.
+   */
+  async readCachedAffiliateForUser(
+    createInvolveDto: CreateAffiliateDto,
+    userId: string,
+  ): Promise<DeeplinkCacheRow | null> {
+    if (!isValidObjectId(userId)) {
+      throw new BadRequestException(
+        'Invalid user_id: expected a 24-character hexadecimal ObjectId',
+      );
+    }
+    return this.findExactDestination(
+      this.destinationIdentity(createInvolveDto, userId),
+    );
   }
 
   /**

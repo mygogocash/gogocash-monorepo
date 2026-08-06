@@ -138,7 +138,7 @@ export const mobileShellLayout = {
   // The floating pill's own height. Lives here rather than only in
   // CustomerMobileBottomNav's stylesheet because anything that must sit ABOVE
   // the nav (the toast) has to measure it, and two copies of 86 drift apart.
-  bottomNavMinHeight: 86,
+  bottomNavMinHeight: 62,
   bottomNavClearance: 108,
   // Wallet FAB sits ~32px above the pill (#992). Auth social grid needs that
   // overhang plus a full mobile social-button row so Facebook/LINE stay tappable
@@ -1220,6 +1220,12 @@ export const webCreditScorePage = {
   tier: "Bronze",
   nextTier: "Silver",
   pointsToNextTier: "41 more points to Silver",
+  // #1426 — the numeric halves of the two strings above/below. The view model
+  // now emits translatable templates plus raw values (a composed sentence can
+  // never resolve to Thai), so the demo needs 41 and 1000 as numbers, not only
+  // baked into prose. Keep these in step with `pointsToNextTier`/`progressLabel`.
+  pointsToNext: 41,
+  maxScore: 1000,
   progressTitle: "Bronze → Silver → Gold → Platinum",
   progressLabel: "160 / 1000 pts",
   breakdownTitle: "Earn more points",

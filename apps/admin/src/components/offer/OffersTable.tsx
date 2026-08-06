@@ -30,6 +30,7 @@ import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import SearchBar from "@/components/ui/button/SearchBar";
 import SortByDropdown from "@/components/ui/button/SortByDropdown";
+import MintabilityBadge from "./MintabilityBadge";
 import { OFFER_THUMB_SIZES } from "./offerMedia";
 import { OFFERS_COUNTRY_FILTER_OPTIONS } from "@/lib/offerCountries";
 
@@ -466,6 +467,9 @@ export default function OffersTable({
                         Availability / country
                       </th>
                       <th className="px-4 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase sm:px-6 dark:text-gray-400">
+                        Mintable
+                      </th>
+                      <th className="px-4 py-3 text-left text-xs font-medium tracking-wider text-gray-500 uppercase sm:px-6 dark:text-gray-400">
                         Actions
                       </th>
                     </tr>
@@ -499,7 +503,7 @@ export default function OffersTable({
                               key={`brand-header-${group.key}`}
                               className="bg-gray-50 hover:bg-gray-100 dark:bg-gray-800/60 dark:hover:bg-gray-800"
                             >
-                              <td colSpan={7} className="px-4 py-3 sm:px-6">
+                              <td colSpan={8} className="px-4 py-3 sm:px-6">
                                 <button
                                   type="button"
                                   onClick={(e) => {
@@ -696,6 +700,11 @@ export default function OffersTable({
                                     {availability.clarification}
                                   </div>
                                 ) : null}
+                              </td>
+                              <td className="px-4 py-3 sm:px-6 sm:py-4">
+                                <MintabilityBadge
+                                  mintability={offer.mintability}
+                                />
                               </td>
                               <td className="relative px-4 py-3 text-sm font-medium whitespace-nowrap sm:px-6 sm:py-4">
                                 <div

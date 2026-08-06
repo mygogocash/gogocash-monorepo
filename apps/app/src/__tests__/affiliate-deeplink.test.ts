@@ -1065,3 +1065,79 @@ describe("mintFallbackFingerprint", () => {
     },
   );
 });
+
+// #1331 — a slow provider must not wall the member at the request cap. The API
+// answers `{ pending: true }` (202) and keeps minting; the client polls the
+// cache-only status read and only walls at its own, far more generous deadline.
+describe("mintUserTrackingLink pending + poll (#1331)", () => {
+  beforeEach(() => {
+    sharedClientMocks.getSharedMobileApiClient.mockReset();
+    sharedClientMocks.post.mockReset();
+    sharedClientMocks.getSharedMobileApiClient.mockResolvedValue({
+      post: sharedClientMocks.post,
+    });
+  });
+
+  it("polls the status route and resolves the link the background mint produced", async () => {
+    sharedClientMocks.post
+      .mockResolvedValueOnce({ pending: true })
+      .mockResolvedValueOnce({ pending: true })
+      .mockResolvedValueOnce({ deeplink: "https://invl.me/late-but-tracked" });
+    const onFallback = vi.fn();
+
+    await expect(
+      mintUserTrackingLink({ ...BASE, onFallback, pollDeadlineMs: 5_000 }),
+    ).resolves.toBe("https://invl.me/late-but-tracked");
+
+    // The mint POST, then status reads against the poll route with the same body.
+    expect(sharedClientMocks.post.mock.calls[0][0]).toBe(
+      "/affiliate/tracking-link",
+    );
+    expect(sharedClientMocks.post.mock.calls[1][0]).toBe(
+      "/affiliate/tracking-link/status",
+    );
+    expect(sharedClientMocks.post.mock.calls[1][1]).toEqual(
+      sharedClientMocks.post.mock.calls[0][1],
+    );
+    // Pending is not a failure — nothing may be reported while we wait.
+    expect(onFallback).not.toHaveBeenCalled();
+  });
+
+  it("reports the retryable timeout when the deadline passes with the mint still pending", async () => {
+    sharedClientMocks.post.mockResolvedValue({ pending: true });
+    const onFallback = vi.fn();
+
+    await expect(
+      mintUserTrackingLink({ ...BASE, onFallback, pollDeadlineMs: 60 }),
+    ).resolves.toBeNull();
+
+    // `timeout` classifies as the retryable `transient` wall, so the member's
+    // "Try again" lands on the by-then-populated cache.
+    expect(onFallback).toHaveBeenCalledWith("timeout");
+  });
+
+  it("surfaces a terminal status error from the poll instead of waiting it out", async () => {
+    sharedClientMocks.post
+      .mockResolvedValueOnce({ pending: true })
+      .mockRejectedValueOnce(Object.assign(new Error("gate"), { status: 428 }));
+    const onFallback = vi.fn();
+
+    await expect(
+      mintUserTrackingLink({ ...BASE, onFallback, pollDeadlineMs: 5_000 }),
+    ).resolves.toBeNull();
+
+    // A consent gate is not a slow mint: it must reach the consent wall.
+    expect(onFallback).toHaveBeenCalledWith("terms_required", { status: 428 });
+  });
+
+  it("never polls when the mint answers with a link on the first call", async () => {
+    sharedClientMocks.post.mockResolvedValueOnce({
+      deeplink: "https://invl.me/cached",
+    });
+
+    await expect(mintUserTrackingLink({ ...BASE })).resolves.toBe(
+      "https://invl.me/cached",
+    );
+    expect(sharedClientMocks.post).toHaveBeenCalledTimes(1);
+  });
+});

@@ -23,7 +23,8 @@ export class UserContactOtp {
   @Prop({ required: true })
   otpHash: string;
 
-  @Prop({ required: true, index: true })
+  // No `index: true` here — the TTL index below already covers {expiresAt:1}.
+  @Prop({ required: true })
   expiresAt: Date;
 
   @Prop({ default: 0 })

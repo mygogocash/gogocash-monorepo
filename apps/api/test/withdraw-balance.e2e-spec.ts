@@ -30,6 +30,7 @@ import {
 import { InvolveService } from '../src/involve/involve.service';
 import { PointService } from '../src/point/point.service';
 import { NotificationService } from 'src/notification/notification.service';
+import { OpsAlertService } from 'src/ops-alert/ops-alert.service';
 import {
   WithdrawFeeCoupon,
   WithdrawFeeCouponSchema,
@@ -124,6 +125,15 @@ suite('checkWithdraw — real Mongo aggregation (#36)', () => {
             // appendRequired; a missing mock aborts both racers as TypeError.
             appendRequired: jest.fn().mockResolvedValue(undefined),
           },
+        },
+        // WithdrawService fires `ops.withdrawal.requested` on request
+        // (withdraw.service.ts:305). The dependency was added after this spec
+        // was written and never reached it, because the whole e2e tier could
+        // not transform — so the fixture rotted invisibly. Kept offline: this
+        // spec asserts balance aggregation, not alert delivery.
+        {
+          provide: OpsAlertService,
+          useValue: { dispatch: jest.fn().mockResolvedValue(undefined) },
         },
       ],
     }).compile();

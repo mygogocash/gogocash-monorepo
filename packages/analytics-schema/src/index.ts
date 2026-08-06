@@ -488,7 +488,7 @@ export interface AnalyticsConsentSuppressedProps {
   suppressed_event: string;
   /** Which destination was denied (PH / GA / Ads). */
   destination: string;
-  /** Why the gate denied it, e.g. purpose_denied / missing_row. */
+  /** Why the gate denied it, e.g. purpose_denied / missing_link_row / missing_decision_row. */
   deny_reason: string;
 }
 
