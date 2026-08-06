@@ -12,6 +12,7 @@ import {
   OpsAlertDeliverySchema,
 } from './schemas/ops-alert-delivery.schema';
 import { StuckMintReservationAlertService } from './stuck-mint-reservation-alert.service';
+import { StuckMintReservationCron } from './stuck-mint-reservation.cron';
 
 /**
  * Internal operations alerts (email to the ops mailbox).
@@ -51,6 +52,7 @@ import { StuckMintReservationAlertService } from './stuck-mint-reservation-alert
     OpsAlertService,
     OfferPendingReviewAlertService,
     StuckMintReservationAlertService,
+    StuckMintReservationCron,
   ],
   exports: [
     OpsAlertService,
