@@ -1110,6 +1110,26 @@ export interface ResponseFee {
   referral_bonus_percent?: number;
 }
 
+/** Why `/admin/affiliate/stuck-reservations/clear` refused one row. */
+export type ClearRefusal =
+  | "not_stuck"
+  | "provider_status_code_present"
+  | "deeplink_exists"
+  | "not_found";
+
+/** One row from `GET /admin/affiliate/stuck-reservations`. */
+export interface StuckReservationRow {
+  reservation_id: string;
+  user_id: string;
+  offer_id: number;
+  merchant_id: number;
+  lease_expires_at: string;
+  stuck_for_hours: number;
+  provider_status_code: number | null;
+  has_deeplink: boolean;
+  clearable: boolean;
+}
+
 export interface FeeSettingsForm {
   system: number;
   // store:            number;
