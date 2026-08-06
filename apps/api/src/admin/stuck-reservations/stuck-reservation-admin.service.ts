@@ -37,6 +37,12 @@ export interface StuckReservationMutationActor {
 }
 
 const CLEAR_ACTION = 'affiliate.stuck_reservation.cleared';
+/**
+ * Distinct from CLEAR_ACTION on purpose: the money-path audit log has to be able to
+ * answer "did a human decide this, or did the sweep?" without inference.
+ */
+const AUTO_CLEAR_ACTION = 'affiliate.stuck_reservation.auto_cleared';
+const AUTO_CLEAR_ACTOR_ID = 'system:stuck-reservation-autoclear';
 const CLEAR_ENTITY_TYPE = 'affiliate_mint_reservation';
 
 /**
@@ -143,6 +149,53 @@ export class StuckReservationAdminService {
     };
   }
 
+  /**
+   * Automated recovery, for the fence nothing else resolves.
+   *
+   * A stuck reservation is deliberate: only 400/404/422/429 are definitive no-mint
+   * and reclaimable, so timeouts and 5xx stay `provider_started` because Involve may
+   * have minted a link and reclaiming could double-spend the 1,000-unique/30-day
+   * budget. The problem was never the fence — it was that the sweep only ALERTED, so
+   * an affected member could not earn cashback on that brand until a human clicked a
+   * button. That happened twice (2026-08-06 and again the next day), and the first
+   * time left no audit trail.
+   *
+   * Every guard the operator relies on is already in code — `deeplink_exists`,
+   * `provider_status_code_present`, the expired-lease cutoff — so the button was
+   * providing accountability, not safety. This runs the identical guards on a
+   * schedule and supplies the accountability itself by recording as `system`.
+   *
+   * Residual risk, stated rather than hidden: if Involve minted a link and OUR
+   * persist failed, `hasDeeplink` cannot see it, so a reclaim spends one extra unit
+   * of the 1,000/30-day budget. That is the price of not leaving a member
+   * permanently unable to earn — a trade the founder approved on 2026-08-07.
+   */
+  async autoClear(): Promise<{
+    cleared: number;
+    refused: Array<{ reservation_id: string; reason: ClearRefusal }>;
+  }> {
+    const stuck = await this.listStuck();
+
+    return this.clearRows(
+      stuck.map((row) => row.reservation_id),
+      (id, row) => ({
+        // Honest actor. `clear()` files under actor_type 'admin' and fails closed on
+        // a missing identity precisely so an automated write can never be attributed
+        // to a human who did not approve it.
+        actor_type: 'system' as const,
+        actor_id: AUTO_CLEAR_ACTOR_ID,
+        action: AUTO_CLEAR_ACTION,
+        entity_type: CLEAR_ENTITY_TYPE,
+        entity_id: id,
+        summary: `Auto-cleared stuck mint reservation for offer ${row.offer_id} merchant ${row.merchant_id}`,
+        metadata: {
+          merchant_id: row.merchant_id,
+          offer_id: row.offer_id,
+        },
+      }),
+    );
+  }
+
   async clear(
     ids: string[],
     actor: StuckReservationMutationActor,
@@ -151,6 +204,27 @@ export class StuckReservationAdminService {
     refused: Array<{ reservation_id: string; reason: ClearRefusal }>;
   }> {
     const clearingActor = this.requireActor(actor);
+
+    return this.clearRows(ids, (id, row) =>
+      this.clearedActivity(id, row, clearingActor),
+    );
+  }
+
+  /**
+   * The guard set, owned once. Both the operator path and the automated path route
+   * through here so the checks that decide where real money attributes cannot drift
+   * apart — only the audit entry differs.
+   */
+  private async clearRows(
+    ids: string[],
+    activityFor: (
+      id: string,
+      row: Pick<AffiliateMintReservation, 'offer_id' | 'merchant_id'>,
+    ) => AppendActivityInput,
+  ): Promise<{
+    cleared: number;
+    refused: Array<{ reservation_id: string; reason: ClearRefusal }>;
+  }> {
     // Same cutoff formula as listStuck(). A row can only be genuinely stuck
     // if the provider's lease has actually expired — otherwise the provider
     // call may still be in flight, and flipping it to provider_rejected here
@@ -212,7 +286,7 @@ export class StuckReservationAdminService {
             { session },
           );
           await this.adminActivity.appendRequired(
-            this.clearedActivity(id, row, clearingActor),
+            activityFor(id, row),
             session,
           );
         });

@@ -166,3 +166,156 @@ describe('StuckReservationAdminService', () => {
     expect(adminActivity.appendRequired).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * Automated recovery (2026-08-06/07 incident, second occurrence).
+ *
+ * A stuck reservation is a deliberate fence, not a bug: only 400/404/422/429 are
+ * definitive no-mint and reclaimable, so timeouts and 5xx stay `provider_started`
+ * because Involve may have minted a link and reclaiming could double-spend the
+ * 1,000-unique/30-day budget.
+ *
+ * The gap was that NOTHING resolved the fence. The sweep only alerted, so a member
+ * stayed unable to earn cashback on that brand until a human clicked a button —
+ * twice now, and the first time left no audit trail. Every guard the operator
+ * relies on is already in code, so the button adds accountability, not safety.
+ *
+ * autoClear() therefore reuses the SAME guards and records honestly as
+ * actor_type 'system' with its own action name, so an automated recovery is never
+ * mistaken for an administrator's decision in the money-path audit log.
+ */
+describe('StuckReservationAdminService.autoClear', () => {
+  const HOUR = 60 * 60 * 1000;
+
+  function harness(reservations: Record<string, unknown>[], deeplinks: number) {
+    const updateOne = jest.fn().mockResolvedValue({ modifiedCount: 1 });
+    const reservationCollection = {
+      find: jest.fn().mockReturnValue({
+        toArray: jest.fn().mockResolvedValue(reservations),
+      }),
+      findOne: jest
+        .fn()
+        .mockImplementation((filter: { _id: string }) =>
+          Promise.resolve(
+            reservations.find((r) => r._id === filter._id) ?? null,
+          ),
+        ),
+      updateOne,
+    };
+    const session = {
+      withTransaction: jest
+        .fn()
+        .mockImplementation(async (fn: () => unknown) => {
+          await fn();
+        }),
+      endSession: jest.fn().mockResolvedValue(undefined),
+    };
+    const deeplinkModel = {
+      countDocuments: jest.fn().mockResolvedValue(deeplinks),
+      db: {
+        collection: () => reservationCollection,
+        startSession: jest.fn().mockResolvedValue(session),
+      },
+    };
+    const adminActivity = {
+      append: jest.fn().mockResolvedValue(undefined),
+      appendRequired: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = new StuckReservationAdminService(
+      deeplinkModel as never,
+      adminActivity as never,
+    );
+    return { adminActivity, service, updateOne };
+  }
+
+  const stuckRow = (overrides: Record<string, unknown> = {}) => ({
+    _id: 'res-1',
+    status: 'provider_started',
+    offer_id: 5005,
+    merchant_id: 103851,
+    user_id: 'user-1',
+    lease_expires_at: new Date(Date.now() - 3 * HOUR),
+    provider_status_code: undefined,
+    ...overrides,
+  });
+
+  it('clears a genuinely stuck reservation without an administrator', async () => {
+    const { service, updateOne } = harness([stuckRow()], 0);
+
+    const result = await service.autoClear();
+
+    expect(result.cleared).toBe(1);
+    expect(updateOne).toHaveBeenCalledTimes(1);
+  });
+
+  it('records the audit entry as system, never as an admin', async () => {
+    // The whole point. `clear()` hardcodes actor_type 'admin' and fails closed on a
+    // missing identity, so reusing it with a fake actor would file an automated
+    // money-path write under a human who never approved it.
+    const { service, adminActivity } = harness([stuckRow()], 0);
+
+    await service.autoClear();
+
+    const entry = adminActivity.appendRequired.mock.calls[0][0];
+    expect(entry.actor_type).toBe('system');
+    expect(entry.action).not.toBe('affiliate.stuck_reservation.cleared');
+    expect(entry.action).toContain('auto');
+  });
+
+  /** Every guard the manual path enforces has to hold here too. */
+  it('refuses when a deeplink already exists — the provider did mint', async () => {
+    const { service, updateOne } = harness([stuckRow()], 1);
+
+    const result = await service.autoClear();
+
+    expect(result.cleared).toBe(0);
+    expect(result.refused[0].reason).toBe('deeplink_exists');
+    expect(updateOne).not.toHaveBeenCalled();
+  });
+
+  it('refuses when the provider returned a status code', async () => {
+    const { service, updateOne } = harness(
+      [stuckRow({ provider_status_code: 500 })],
+      0,
+    );
+
+    const result = await service.autoClear();
+
+    expect(result.cleared).toBe(0);
+    expect(result.refused[0].reason).toBe('provider_status_code_present');
+    expect(updateOne).not.toHaveBeenCalled();
+  });
+
+  it('refuses while the lease is still live — the call may be in flight', async () => {
+    const { service, updateOne } = harness(
+      [stuckRow({ lease_expires_at: new Date(Date.now() + HOUR) })],
+      0,
+    );
+
+    const result = await service.autoClear();
+
+    expect(result.cleared).toBe(0);
+    expect(result.refused[0].reason).toBe('not_stuck');
+    expect(updateOne).not.toHaveBeenCalled();
+  });
+
+  it('clears every stuck row it finds, not just the first', async () => {
+    const { service } = harness(
+      [stuckRow(), stuckRow({ _id: 'res-2', offer_id: 4648 })],
+      0,
+    );
+
+    const result = await service.autoClear();
+
+    expect(result.cleared).toBe(2);
+  });
+
+  it('given nothing stuck > then it is a no-op', async () => {
+    const { service, updateOne } = harness([], 0);
+
+    const result = await service.autoClear();
+
+    expect(result.cleared).toBe(0);
+    expect(updateOne).not.toHaveBeenCalled();
+  });
+});

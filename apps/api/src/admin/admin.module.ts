@@ -59,6 +59,7 @@ import { AdminActivityModule } from './activity/admin-activity.module';
 import { AdminNotificationModule } from './notifications/admin-notification.module';
 import { StuckReservationAdminController } from './stuck-reservations/stuck-reservation-admin.controller';
 import { StuckReservationAdminService } from './stuck-reservations/stuck-reservation-admin.service';
+import { StuckReservationAutoClearCron } from './stuck-reservations/stuck-reservation-autoclear.cron';
 import {
   WithdrawFeeCoupon,
   WithdrawFeeCouponSchema,
@@ -315,6 +316,7 @@ import { OpsAlertModule } from 'src/ops-alert/ops-alert.module';
     CommissionManagementService,
     WithdrawFeeCouponsService,
     StuckReservationAdminService,
+    StuckReservationAutoClearCron,
     JwtService,
     JobService,
     WithdrawService,
