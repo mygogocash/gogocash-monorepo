@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Collection } from 'mongoose';
@@ -9,6 +8,7 @@ import {
   AFFILIATE_MINT_RESERVATION_COLLECTION,
   type AffiliateMintReservation,
 } from 'src/involve/schemas/affiliate-mint-reservation.schema';
+import { digestOf } from './occurrence-digest';
 import { OpsAlertService } from './ops-alert.service';
 
 /** Wait this long past lease expiry before calling a reservation stuck. */
@@ -21,15 +21,7 @@ const MAX_NAMED = 25;
 interface StuckRow {
   _id: string;
   offer_id: number;
-  merchant_id: number;
   lease_expires_at: Date;
-}
-
-function digestOf(ids: string[]): string {
-  return createHash('sha256')
-    .update(ids.slice().sort().join('|'))
-    .digest('hex')
-    .slice(0, 16);
 }
 
 function summariseOffers(offerIds: number[]): string {
@@ -78,7 +70,7 @@ export class StuckMintReservationAlertService {
           lease_expires_at: { $lte: cutoff },
           ops_alerted_at: { $exists: false },
         })
-        .project({ _id: 1, offer_id: 1, merchant_id: 1, lease_expires_at: 1 })
+        .project({ _id: 1, offer_id: 1, lease_expires_at: 1 })
         .sort({ lease_expires_at: 1 })
         .limit(MAX_BATCH)
         .toArray()) as unknown as StuckRow[];

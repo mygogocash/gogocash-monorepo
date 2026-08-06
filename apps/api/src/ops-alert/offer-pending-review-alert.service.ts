@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 
 import { Offer } from 'src/offer/schemas/offer.schema';
+import { digestOf } from './occurrence-digest';
 import { OpsAlertService } from './ops-alert.service';
 
 /** Hard ceiling on ids stamped per pass, so one alert cannot become a huge update. */
@@ -84,17 +84,29 @@ export class OfferPendingReviewAlertService {
         batchSize: rows.length,
       });
 
-      if (result.status === 'failed') {
-        // Leave the rows unstamped so the next pass retries them. Announcing an
-        // offer nobody was told about is the failure mode worth avoiding.
-        this.logger.error(
-          `Ops alert for ${rows.length} pending-review offer(s) failed; leaving them unstamped for retry.`,
-        );
+      // Only 'sent' and 'skipped_duplicate' mean the batch was actually
+      // announced (a duplicate proves an earlier attempt already claimed this
+      // exact set). Anything else — including 'skipped_not_configured', where
+      // no email was ever sent because OPS_ALERT_EMAIL is unset or invalid —
+      // must leave the rows unstamped so the next pass retries them. Stamping
+      // here would permanently hide these offers the moment the mailbox is
+      // fixed.
+      const wasAnnounced =
+        result.status === 'sent' || result.status === 'skipped_duplicate';
+
+      if (!wasAnnounced) {
+        if (result.status === 'skipped_not_configured') {
+          this.logger.warn(
+            `Ops alert for ${rows.length} pending-review offer(s) skipped: OPS_ALERT_EMAIL is not configured. Leaving them unstamped for retry.`,
+          );
+        } else {
+          this.logger.error(
+            `Ops alert for ${rows.length} pending-review offer(s) failed; leaving them unstamped for retry.`,
+          );
+        }
         return { alerted: 0, status: 'failed' };
       }
 
-      // `sent` and `skipped_duplicate` both mean "these have been announced":
-      // a duplicate proves an earlier attempt already claimed this exact set.
       await this.offerModel.updateMany(
         { _id: { $in: rows.map((row) => row._id) } },
         { $set: { ops_alerted_at: new Date() } },
@@ -119,14 +131,6 @@ export class OfferPendingReviewAlertService {
       return { alerted: 0, status: 'failed' };
     }
   }
-}
-
-/** Stable 32-hex digest of a set of ids, order-independent. */
-function digestOf(ids: readonly string[]): string {
-  return createHash('sha256')
-    .update([...ids].sort().join(','))
-    .digest('hex')
-    .slice(0, 32);
 }
 
 /** First `MAX_NAMED` names, with an explicit remainder rather than silent truncation. */
