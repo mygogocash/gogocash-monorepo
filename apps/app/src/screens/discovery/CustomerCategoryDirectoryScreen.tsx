@@ -14,6 +14,7 @@ import { resolveCategoryDirectoryCards } from "@mobile/account/directoryCatalogR
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { useCopy } from "@mobile/i18n/useCopy";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
@@ -215,6 +216,7 @@ export function CustomerCategoryDirectoryScreen() {
     <View style={styles.viewport}>
       <View style={[styles.phoneFrame, { maxWidth: homeLayout.contentMaxWidth }]}>
         <ScrollView
+          {...bottomNavScrollProps}
           contentContainerStyle={[
             styles.categoryDirectoryPage,
             {

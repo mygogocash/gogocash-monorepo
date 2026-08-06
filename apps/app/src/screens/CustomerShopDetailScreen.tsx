@@ -93,6 +93,7 @@ import { BrandCard } from "@mobile/components/BrandCard";
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { ShopCashbackTipsPanel } from "@mobile/components/shop/ShopCashbackTipsPanel";
 import { ShopCouponDeals } from "@mobile/components/shop/ShopCouponDeals";
@@ -874,6 +875,7 @@ export function CustomerShopDetailScreen({
         style={[styles.phoneFrame, { maxWidth: homeLayout.contentMaxWidth }]}
       >
         <ScrollView
+          {...bottomNavScrollProps}
           contentContainerStyle={[
             styles.page,
             {

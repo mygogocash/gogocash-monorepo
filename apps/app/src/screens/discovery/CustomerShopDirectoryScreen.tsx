@@ -33,6 +33,7 @@ import type { OfferListResponse } from "@mobile/api/catalogTypes";
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { isInvolveXtraShopsEnabled } from "@mobile/config/featureFlags";
 import { useCopy } from "@mobile/i18n/useCopy";
@@ -566,6 +567,7 @@ export function CustomerShopDirectoryScreen() {
         {stickySearchHeader}
 
         <ScrollView
+          {...bottomNavScrollProps}
           contentContainerStyle={[
             styles.shopDirectoryPage,
             {

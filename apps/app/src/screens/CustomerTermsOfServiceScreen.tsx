@@ -9,6 +9,7 @@ import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFoo
 import { CustomerDesktopHeader } from "@mobile/components/CustomerDesktopHeader";
 import { CustomerLineOfficialFab } from "@mobile/components/CustomerLineOfficialFab";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
@@ -60,6 +61,7 @@ export function CustomerTermsOfServiceScreen() {
       <View style={styles.shell}>
         {isDesktop ? <CustomerDesktopHeader viewportWidth={width} /> : null}
         <ScrollView
+          {...bottomNavScrollProps}
           contentContainerStyle={[
             styles.publicLegalPage,
             isDesktop ? styles.publicLegalPageDesktop : styles.publicLegalPageMobile,

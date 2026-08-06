@@ -10,6 +10,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { CustomerRouteState } from "@mobile/components/CustomerRouteState";
 import { TabletFrame } from "@mobile/components/TabletFrame";
 import { mobileShellLayout } from "@mobile/design/webDesignParity";
@@ -50,6 +51,7 @@ export function CustomerLegalDocumentScreen({ slug }: { slug: string }) {
   return (
     <View style={styles.viewport}>
       <ScrollView
+        {...bottomNavScrollProps}
         contentContainerStyle={[
           styles.content,
           {

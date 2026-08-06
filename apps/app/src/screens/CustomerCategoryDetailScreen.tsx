@@ -26,6 +26,7 @@ import { getMobileEnv } from "@mobile/config/env";
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import { haptics } from "@mobile/lib/haptics";
 import { resolveCategoryChips } from "@mobile/catalog/categoryChips";
@@ -284,6 +285,7 @@ export function CustomerCategoryDetailScreen({ categoryName }: { categoryName?: 
     <View style={styles.viewport}>
       <View style={[styles.phoneFrame, { maxWidth: homeLayout.contentMaxWidth }]}>
         <ScrollView
+          {...bottomNavScrollProps}
           contentContainerStyle={[
             styles.page,
             {

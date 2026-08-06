@@ -38,6 +38,7 @@ import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
 import { GoGoPassBadge } from "@mobile/components/GoGoPassBadge";
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
 import { filterHiddenProfileMenuItems } from "@mobile/config/featureFlags";
 import {
@@ -168,6 +169,9 @@ export function AccountPageShell({
     <View style={styles.viewport}>
       <View style={[styles.frame, useDesktopFullBleedChrome ? null : { maxWidth: frameMetrics.maxWidth }]}>
         <ScrollView
+          // Feeds scroll direction to the bottom nav so it shrinks to icons-only on
+          // the way down. Harmless when the nav is hidden — nothing reads the value.
+          {...bottomNavScrollProps}
           contentContainerStyle={[
             styles.page,
             isDesktop ? null : styles.pageMinFill,

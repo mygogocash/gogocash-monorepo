@@ -14,6 +14,7 @@ import { useSpecificPageBanner } from "@mobile/account/specificPageBannerResourc
 import { CustomerDesktopFooter } from "@mobile/components/CustomerDesktopFooter";
 import { CustomerDesktopFooterSlot } from "@mobile/components/CustomerDesktopFooterSlot";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { MotionPressable } from "@mobile/components/MotionPressable";
 import {
   filterDirectoryStoresByRegion,
@@ -362,6 +363,7 @@ export function CustomerProductDiscoveryScreen() {
         {stickySearchHeader}
 
         <ScrollView
+          {...bottomNavScrollProps}
           contentContainerStyle={[
             styles.productDiscoveryPage,
             {

@@ -72,6 +72,7 @@ import { motion } from "@mobile/theme/motion";
 
 import { createHomeScreenStyles } from "./home/customerHomeStyles";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { resolveGoLinkMode } from "@mobile/config/featureFlags";
 import { DesktopGoLinkBanner } from "./home/DesktopGoLinkBanner";
 import { homeGoLinkShopNowRoute, homeIconStrokeWidth, webSearchInputFocusReset } from "./home/homeAssets";
@@ -465,6 +466,7 @@ export function CustomerHomeScreen() {
       <View style={styles.viewport}>
         <View style={[styles.phoneFrame, { maxWidth: homeLayout.contentMaxWidth }]}>
           <ScrollView
+            {...bottomNavScrollProps}
             style={styles.mobileTabletPageScroll}
             contentContainerStyle={styles.mobileTabletPageScrollContent}
             ref={mobileScrollRef}
