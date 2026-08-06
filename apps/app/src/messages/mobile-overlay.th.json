@@ -83,7 +83,7 @@
   "mobileMembershipPerkSupportBody": "คำขอของสมาชิกจะได้รับการดำเนินการในคิวสนับสนุนก่อน",
   "mobileRatingTiersTitle": "ระดับสมาชิก",
   "mobileRatingTierRange": "{current} – {max} คะแนน",
-  "mobileRatingBenefitVipSupport": "การดูแลระดับ VIP",
+  "mobileRatingBenefitVipSupport": "ซัพพอร์ตระดับ VIP",
   "mobileRatingBenefitEarlyAccess": "เข้าถึงก่อนใคร",
   "mobileRatingPointsToNextTier": "อีก {points} คะแนนถึง {tier}",
   "mobileRatingAtTopTier": "คุณอยู่ระดับ {tier} แล้ว!",
