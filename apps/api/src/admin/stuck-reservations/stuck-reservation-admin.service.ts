@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import type { Collection } from 'mongoose';
 import { Model } from 'mongoose';
@@ -104,45 +104,59 @@ export class StuckReservationAdminService {
     );
   }
 
+  /**
+   * Fails closed on a malformed/missing admin identity rather than letting
+   * the write record as an anonymous 'system' actor. This is a money-path
+   * mutation; it must not depend on AuthAdminGuard happening to populate
+   * `sub` on every token that reaches here (see `BrandService.requireMutationActor`
+   * for the same precedent).
+   */
+  private requireActor(
+    actor: StuckReservationMutationActor,
+  ): StuckReservationMutationActor {
+    const id = actor?.id?.trim();
+    if (!id) {
+      throw new BadRequestException(
+        'An authenticated administrator identity is required to clear a stuck reservation.',
+      );
+    }
+    return { id, label: actor.label?.trim() || id };
+  }
+
   private clearedActivity(
     id: string,
     row: Pick<AffiliateMintReservation, 'offer_id' | 'merchant_id'>,
-    actor?: StuckReservationMutationActor,
+    actor: StuckReservationMutationActor,
   ): AppendActivityInput {
-    const summary = `Cleared stuck mint reservation for offer ${row.offer_id} merchant ${row.merchant_id}`;
-    const metadata = {
-      offer_id: row.offer_id,
-      merchant_id: row.merchant_id,
-    };
-    if (actor?.id) {
-      return {
-        actor_type: 'admin',
-        actor_id: actor.id,
-        actor_label: actor.label || actor.id,
-        action: CLEAR_ACTION,
-        entity_type: CLEAR_ENTITY_TYPE,
-        entity_id: id,
-        summary,
-        metadata,
-      };
-    }
     return {
-      actor_type: 'system',
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label,
       action: CLEAR_ACTION,
       entity_type: CLEAR_ENTITY_TYPE,
       entity_id: id,
-      summary,
-      metadata,
+      summary: `Cleared stuck mint reservation for offer ${row.offer_id} merchant ${row.merchant_id}`,
+      metadata: {
+        offer_id: row.offer_id,
+        merchant_id: row.merchant_id,
+      },
     };
   }
 
   async clear(
     ids: string[],
-    actor?: StuckReservationMutationActor,
+    actor: StuckReservationMutationActor,
   ): Promise<{
     cleared: number;
     refused: Array<{ reservation_id: string; reason: ClearRefusal }>;
   }> {
+    const clearingActor = this.requireActor(actor);
+    // Same cutoff formula as listStuck(). A row can only be genuinely stuck
+    // if the provider's lease has actually expired — otherwise the provider
+    // call may still be in flight, and flipping it to provider_rejected here
+    // would race persistProviderResult's status-fenced update and open the
+    // door to a second, real provider mint on retry.
+    const cutoff = new Date(Date.now() - STUCK_RESERVATION_GRACE_MS);
     const refused: Array<{ reservation_id: string; reason: ClearRefusal }> = [];
     let cleared = 0;
 
@@ -152,7 +166,8 @@ export class StuckReservationAdminService {
         refused.push({ reservation_id: id, reason: 'not_found' });
         continue;
       }
-      if (row.status !== 'provider_started') {
+      const leaseExpired = new Date(row.lease_expires_at) <= cutoff;
+      if (row.status !== 'provider_started' || !leaseExpired) {
         refused.push({ reservation_id: id, reason: 'not_stuck' });
         continue;
       }
@@ -167,13 +182,28 @@ export class StuckReservationAdminService {
         refused.push({ reservation_id: id, reason: 'deeplink_exists' });
         continue;
       }
-      await this.reservations().updateOne(
-        { _id: id },
-        { $set: { status: 'provider_rejected', updated_at: new Date() } },
-      );
-      // The manual clearing done during the 2026-08-06 incident left no audit
-      // trail. This decides where real money attributes, so it gets one.
-      await this.adminActivity.append(this.clearedActivity(id, row, actor));
+
+      // The manual clearing done during the 2026-08-06 incident left no
+      // audit trail. This decides where real money attributes, so the
+      // reservation write and its audit entry commit atomically: a failure
+      // to record the audit rolls the reservation write back rather than
+      // leaving a durably cleared row with no forensic record.
+      const session = await this.deeplinkModel.db.startSession();
+      try {
+        await session.withTransaction(async () => {
+          await this.reservations().updateOne(
+            { _id: id },
+            { $set: { status: 'provider_rejected', updated_at: new Date() } },
+            { session },
+          );
+          await this.adminActivity.appendRequired(
+            this.clearedActivity(id, row, clearingActor),
+            session,
+          );
+        });
+      } finally {
+        await session.endSession();
+      }
       cleared += 1;
     }
 
