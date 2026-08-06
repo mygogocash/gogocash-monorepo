@@ -22,6 +22,14 @@ const base: UserRatingResponse = {
     total_spend: 8000,
     referral_count: 1,
     account_age_days: 40,
+    // #1426 — the app's hand-written mirror omitted these five, so this literal
+    // typechecked against a shape the API never actually returns. Now that the
+    // type comes from @gogocash/contracts, the full payload is required.
+    weighted_conversion: 62.5,
+    weighted_spend: 62.5,
+    weighted_referral: 62.5,
+    weighted_age: 62.5,
+    raw_total: 250,
     final_score: 250,
   },
   verification: {

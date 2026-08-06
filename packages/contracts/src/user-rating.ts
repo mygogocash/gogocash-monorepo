@@ -7,12 +7,35 @@ export type UserRatingTierName =
   | "none"
   | string;
 
+/**
+ * One rung of the tier ladder (#1426).
+ *
+ * `benefit_keys` are STABLE IDENTIFIERS, not display copy. The API deliberately
+ * withholds its per-tier `benefits` prose: that text is admin-authored in Mongo
+ * and therefore outside the app's build-time translation catalog, so 5 of the 7
+ * seeded values would render English to Thai members. The API owns which benefits
+ * a tier grants; the client owns how they read.
+ */
+export type UserRatingTier = {
+  name: UserRatingTierName;
+  min_score: number;
+  max_score: number;
+  /** Hex, e.g. "#CD7F32". */
+  color: string;
+  benefit_keys: string[];
+};
+
 export type UserRatingResponse = {
   score: number;
   tier: UserRatingTierName;
   max_score: number;
   points_to_next: number;
   next_tier: UserRatingTierName | null;
+  /**
+   * Optional because an API older than #1426 does not send it. Clients must
+   * degrade to no ladder rather than throwing.
+   */
+  tiers?: UserRatingTier[];
   breakdown: {
     conversion_count: number;
     total_spend: number;
