@@ -132,19 +132,26 @@ describe("CustomerAuthScreen — LINE platform guard", () => {
     platformState.OS = "web";
   });
 
-  // #1477 — LINE renders through the same SocialProviderButton as Google/Facebook,
-  // so it inherits the tap-explains-the-block treatment. The gate is unchanged: the
-  // handoff must still never start without consent.
-  it("login > without age attestation > LINE explains the block and never hands off", () => {
+  /*
+   * LINE renders through the same SocialProviderButton as Google/Facebook, so it
+   * inherits whatever consent treatment they get. #1477 gave it the
+   * tap-explains-the-block behaviour; the owner-approved gate (2026-08-06) makes it
+   * preventive instead, so LINE is inert until consent.
+   *
+   * The assertion that matters is unchanged and is the reason this test exists: the
+   * handoff must never start without consent. LINE is the riskiest provider here
+   * because a started handoff leaves the app entirely.
+   */
+  it("login > without age attestation > LINE is inert and never hands off", () => {
     renderLogin();
     const line = screen.getByRole("button", { name: "LINE" });
-    expect(line.getAttribute("aria-disabled")).not.toBe("true");
+    expect(line.getAttribute("aria-disabled")).toBe("true");
+    expect(screen.getByTestId("legal-consent-hint")).toBeTruthy();
 
     fireEvent.click(line);
 
     expect(requestLineLogin).not.toHaveBeenCalled();
     expect(openURL).not.toHaveBeenCalled();
-    expect(screen.getByTestId("legal-consent-error")).toBeTruthy();
   });
 
   it("native > tapping LINE after consent > reports web-only without opening a browser handoff", async () => {
