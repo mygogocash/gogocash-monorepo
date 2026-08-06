@@ -174,3 +174,43 @@ describe("Product discovery parity", () => {
     );
   });
 });
+
+// The Shop-now button was the last interactive control under the 44pt tap
+// minimum (Apple HIG / WCAG 2.5.8). It could not simply be bumped: these cards
+// render inside a virtualised FlashList, which reserves each row's height up
+// front via getProductDiscoveryCardHeight. That function's trailing constant is
+// a hand-counted sum of everything below the square image — the button included
+// — so raising the button without raising the constant overflows the reserved
+// row and clips the card.
+//
+// These two assertions have to move together. That coupling is the whole bug.
+describe("product discovery card tap target", () => {
+  it("shop-now button > given the 44pt floor > then it meets it", async () => {
+    const { readFile } = await import("node:fs/promises");
+    const styles = await readFile(
+      path.join(mobileRoot, "src/screens/discovery/customerDiscoveryStyles.ts"),
+      "utf8",
+    );
+
+    const block = styles.match(
+      /productDiscoveryShopNowButton: \{[\s\S]*?\n {4}\}/,
+    )?.[0];
+    expect(block, "productDiscoveryShopNowButton style block").toBeDefined();
+    expect(block).toContain("minHeight: 44");
+  });
+
+  it("virtualised row height > given the taller button > then the reserved row grew with it", async () => {
+    const { getProductDiscoveryCardHeight } = await import(
+      "@mobile/screens/discovery/directoryVirtualizedGrid"
+    );
+    const { spacing } = await import("@mobile/theme/tokens");
+
+    // Image is square (aspectRatio 1), so the card is cardWidth + padding +
+    // everything below the image. 152 is that trailing block WITH a 44pt
+    // button; it was 148 when the button was 40.
+    const cardWidth = 160;
+    expect(getProductDiscoveryCardHeight(cardWidth)).toBe(
+      cardWidth + spacing.sm * 2 + 152,
+    );
+  });
+});
