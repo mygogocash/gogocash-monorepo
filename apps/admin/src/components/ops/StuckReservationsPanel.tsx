@@ -3,9 +3,17 @@
 import type { StuckReservationRow } from "@/types/api";
 
 /**
- * Why a row cannot be cleared, in the operator's words. Both cases mean the same
- * thing — we cannot prove the member never received a link — so clearing could
- * hand out a second one and double-attribute.
+ * Why a row cannot be cleared, in the operator's words. Both specific cases mean
+ * the same thing — we cannot prove the member never received a link — so
+ * clearing could hand out a second one and double-attribute.
+ *
+ * `row.clearable` is the authoritative signal from the API; the two checks
+ * above are only an explanation of the common causes behind it, kept in sync
+ * by hand. If `clearable` is false for a reason neither check recognizes (a
+ * disqualifying condition the API added later), the fallback below still
+ * surfaces something rather than leaving a disabled button unexplained — see
+ * the "still explains an unclearable row..." test, which is the regression
+ * guard for that day.
  */
 function blockedReason(row: StuckReservationRow): string | null {
   if (row.provider_status_code !== null) {
@@ -13,6 +21,9 @@ function blockedReason(row: StuckReservationRow): string | null {
   }
   if (row.has_deeplink) {
     return "Link already issued to this member — clearing could produce a second one.";
+  }
+  if (!row.clearable) {
+    return "This row cannot be cleared for a reason this screen doesn't recognize — check the reservation before assuming the button is broken.";
   }
   return null;
 }

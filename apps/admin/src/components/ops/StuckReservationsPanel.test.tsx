@@ -59,4 +59,24 @@ describe("StuckReservationsPanel", () => {
     expect(screen.getByRole("button", { name: /clear/i })).toBeDisabled();
     expect(screen.getByText(/provider responded/i)).toBeInTheDocument();
   });
+
+  // Unreachable via the API today (clearable is derived from exactly these two
+  // signals), but a future third disqualifying condition must not silently
+  // regress to a greyed-out button with no explanation.
+  it("still explains an unclearable row when neither known reason applies", () => {
+    render(
+      <StuckReservationsPanel
+        rows={[
+          row({
+            clearable: false,
+            provider_status_code: null,
+            has_deeplink: false,
+          }),
+        ]}
+        onClear={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole("button", { name: /clear/i })).toBeDisabled();
+    expect(screen.getByText(/cannot be cleared/i)).toBeInTheDocument();
+  });
 });
