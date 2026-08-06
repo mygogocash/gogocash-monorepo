@@ -36,6 +36,7 @@ import {
 import { useWalletReveal } from "@mobile/hooks/useWalletReveal";
 import { haptics } from "@mobile/lib/haptics";
 import { measureWalletFabOrigin } from "@mobile/lib/measureWalletFabOrigin";
+import { resolveProfileInitials } from "@mobile/account/profileIdentity";
 import { useMobileSessionSnapshot } from "@mobile/auth/useMobileSessionSnapshot";
 import { useCopy } from "@mobile/i18n/useCopy";
 import {
@@ -44,7 +45,7 @@ import {
   type BottomNavRouteId,
 } from "@mobile/navigation/bottomNavActiveRoute";
 import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
-import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
 import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -105,6 +106,18 @@ export function CustomerMobileBottomNav({
       walletMeasureCancelRef.current?.();
     };
   }, []);
+
+  /*
+   * Owner call 2026-08-06 — the Profile tab had ONE state. ProfileAvatarImage
+   * falls back to a bundled stock portrait whenever there is no photo, so a
+   * signed-OUT visitor saw a stranger's face and read as signed in.
+   *
+   * `ready` gates the neutral placeholder: on web useAuthGuardSession resolves
+   * synchronously from localStorage, but native defers to an async read, and
+   * guessing either way flashes the wrong state on every launch.
+   */
+  const profileMode = !ready ? "pending" : isAuthed ? "signedIn" : "signedOut";
+  const profileInitials = resolveProfileInitials(session);
 
   const activeRouteId = resolveBottomNavActiveRouteId({
     activeRouteId: activeRouteIdOverride,
@@ -242,7 +255,6 @@ export function CustomerMobileBottomNav({
                   styles.bottomNavItem,
                   emphasized ? styles.bottomNavItemEmphasized : null,
                   showActivePill ? styles.bottomNavItemActive : null,
-                  comingSoon ? { opacity: GOLINK_COMING_SOON_OPACITY } : null,
                 ])}
               >
                 <View
@@ -255,17 +267,25 @@ export function CustomerMobileBottomNav({
                       : null,
                   ]}
                 >
-                  <BottomNavIcon
-                    active={active}
-                    avatarUrl={
-                      typeof session?.avatar_url === "string" &&
-                      session.avatar_url.trim()
-                        ? session.avatar_url.trim()
-                        : null
-                    }
-                    emphasized={emphasized}
-                    name={item.icon}
-                  />
+                  {/* The fade sits HERE, not on the pressable: opacity applies
+                      to the whole subtree and a child can never be more opaque
+                      than its parent, so a dimmed container dragged the "Soon"
+                      badge down with it. */}
+                  <View style={comingSoon ? styles.bottomNavComingSoonIcon : null}>
+                    <BottomNavIcon
+                      active={active}
+                      avatarUrl={
+                        typeof session?.avatar_url === "string" &&
+                        session.avatar_url.trim()
+                          ? session.avatar_url.trim()
+                          : null
+                      }
+                      emphasized={emphasized}
+                      initials={profileInitials}
+                      name={item.icon}
+                      profileMode={profileMode}
+                    />
+                  </View>
                   {comingSoon ? <GoLinkSoonBadge /> : null}
                 </View>
                 <Text
@@ -273,6 +293,7 @@ export function CustomerMobileBottomNav({
                   style={[
                     styles.bottomNavLabel,
                     active ? styles.bottomNavTextActive : null,
+                    comingSoon ? styles.bottomNavComingSoonLabel : null,
                   ]}
                 >
                   {label}
@@ -308,12 +329,16 @@ function BottomNavIcon({
   active,
   avatarUrl,
   emphasized,
+  initials,
   name,
+  profileMode,
 }: {
   active: boolean;
   avatarUrl?: string | null;
   emphasized: boolean;
+  initials: string | null;
   name: string;
+  profileMode: "pending" | "signedIn" | "signedOut";
 }) {
   const { colors } = useTheme();
   const styles = useThemedStyles(createBottomNavStyles);
@@ -336,10 +361,53 @@ function BottomNavIcon({
    * styling distinction, not a reason to swap the component.
    */
   if (name === "profile") {
+    // Auth state not resolved yet — a neutral disc, so neither state is guessed.
+    if (profileMode === "pending") {
+      return <View style={styles.bottomNavProfilePending} />;
+    }
+
+    // Signed out: the generic outline, which is what ProfileIcon was already
+    // imported for before #1409 replaced it with the always-on avatar.
+    if (profileMode === "signedOut") {
+      return (
+        <ProfileIcon
+          color={color}
+          size={21}
+          strokeWidth={typography.iconStrokeWidth}
+        />
+      );
+    }
+
+    // Signed in with a photo — #1409's rule, unchanged: the photo shows on EVERY
+    // route, not just the Profile screen.
+    if (avatarUrl) {
+      return (
+        <ProfileAvatarImage
+          accessibilityLabel="Profile avatar"
+          avatarUrl={avatarUrl}
+          size={21}
+          style={styles.bottomNavProfileAvatar}
+        />
+      );
+    }
+
+    // Signed in, no photo, but we know their name — initials in the brand circle.
+    if (initials) {
+      return (
+        <View accessibilityLabel="Profile initials" style={styles.bottomNavProfileInitials}>
+          <Text style={styles.bottomNavProfileInitialsText}>{initials}</Text>
+        </View>
+      );
+    }
+
+    // Signed in with neither a photo nor a username: resolveProfileInitials
+    // returns null rather than initials cut from a masked phone or id. Fall back
+    // to the bundled portrait — today's behaviour, and safe here because this
+    // branch is already inside "signed in", so it cannot read as signed out.
     return (
       <ProfileAvatarImage
         accessibilityLabel="Profile avatar"
-        avatarUrl={avatarUrl}
+        avatarUrl={null}
         size={21}
         style={styles.bottomNavProfileAvatar}
       />
@@ -418,9 +486,11 @@ function createBottomNavStyles(colors: ThemeColors) {
     // Emphasize ≠ selected: neutral ring while inactive so the FAB never looks "on".
     bottomNavIconEmphasized: {
       backgroundColor: colors.primary,
-      // Dark rim, not white: the disc has to punch a hole in the frosted panel
-      // rather than sit on it as a light ring.
-      borderColor: "rgba(15,17,16,0.9)",
+      // Dark: a near-black rim so the disc punches a hole in the frosted panel
+      // rather than sitting on it as a light ring.
+      // Light: that same rim read as a hard black outline on the white bar, so
+      // the ring borrows the green the selected tab label already uses.
+      borderColor: pickThemed(colors, colors.primaryDark, "rgba(15,17,16,0.9)"),
       borderRadius: radii.chip,
       borderWidth: 3,
       boxShadow: "0 6px 16px rgba(0, 204, 153, 0.4)",
@@ -430,6 +500,37 @@ function createBottomNavStyles(colors: ThemeColors) {
     // Emphasize is not selection: the approved design draws one Wallet disc and
     // never grows it, so selected and unselected share the same geometry.
     bottomNavIconEmphasizedActive: {},
+    // Auth not yet resolved: a neutral disc that matches neither final state.
+    bottomNavProfilePending: {
+      backgroundColor: colors.borderStrong,
+      borderRadius: radii.chip,
+      height: 21,
+      width: 21,
+    },
+    bottomNavProfileInitials: {
+      alignItems: "center",
+      backgroundColor: colors.primarySoft,
+      borderColor: colors.primaryDark,
+      borderRadius: radii.chip,
+      borderWidth: 1,
+      height: 21,
+      justifyContent: "center",
+      width: 21,
+    },
+    bottomNavProfileInitialsText: {
+      color: colors.primaryDark,
+      fontFamily: typography.family,
+      fontSize: 9,
+      fontWeight: "700",
+      lineHeight: 11,
+      textAlign: "center",
+    },
+    bottomNavComingSoonIcon: {
+      opacity: GOLINK_COMING_SOON_OPACITY,
+    },
+    bottomNavComingSoonLabel: {
+      opacity: GOLINK_COMING_SOON_OPACITY,
+    },
     bottomNavProfileAvatar: {
       // Circular crop is owned by ProfileAvatarImage — no borderRadius here.
       height: 21,

@@ -41,6 +41,35 @@ export function resolveProfileDisplayName(session: MobileSession | null): string
   return id ? maskTrailing(id) : "";
 }
 
+/**
+ * Initials for the bottom-nav profile circle, or null when there are none worth
+ * showing.
+ *
+ * Deliberately reads `username` ONLY, not `resolveProfileDisplayName`. That
+ * resolver falls back to a masked phone (`***6789`) or a masked id, and initials
+ * taken from either are noise — a member would see "**" in place of their name.
+ * Null tells the caller to draw the person glyph inside the same circle instead,
+ * so the slot still reads as "your account" without inventing a name.
+ */
+export function resolveProfileInitials(session: MobileSession | null): string | null {
+  const username = str(session?.username);
+  if (!username) {
+    return null;
+  }
+
+  const words = username
+    .replace(/&/g, " ")
+    .split(/[^A-Za-z0-9฀-๿]+/)
+    .filter(Boolean);
+
+  const initials = words
+    .slice(0, 2)
+    .map((word) => word[0]?.toUpperCase() ?? "")
+    .join("");
+
+  return initials || null;
+}
+
 /** Backend mode has no real balance timestamp — hide the row instead of faking one. */
 export function resolveProfileLastUpdated(): string | null {
   return isBackendMode() ? null : webProfileWalletSummary.lastUpdated;

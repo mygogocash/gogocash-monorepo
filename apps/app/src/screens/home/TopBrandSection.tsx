@@ -122,6 +122,10 @@ export function TopBrandSection({
                 cardWidth={gridMetrics.cardWidth}
                 key={card.id ?? card.brand}
                 {...card}
+                // This branch is reached only when designVersion === "mobile"
+                // (getTopBrandGridMetrics returns early otherwise), and
+                // gridMetrics.cardHeight was reserved with the same opt-in.
+                scaleWithWidth
                 size="L"
               />
             ))}

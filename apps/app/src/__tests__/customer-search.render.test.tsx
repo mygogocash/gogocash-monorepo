@@ -89,17 +89,33 @@ describe("CustomerSearchScreen (render)", () => {
       expect(screen.getByText("Recent searches")).toBeTruthy();
     });
 
-    expect(screen.getByText("Popular brands")).toBeTruthy();
-    expect(screen.getByText("Explore standout cashback offers.")).toBeTruthy();
-    expect(screen.getAllByText("Popular right now")).toHaveLength(1);
+    // Owner call 2026-08-06 — the popular banner is gone. It was a card with no
+    // onPress occupying the top slot and restating the headings below it.
+    expect(screen.queryByText("Popular right now")).toBeNull();
     expect(screen.getByText("Trending searches")).toBeTruthy();
+    /*
+     * "Popular brands" is deliberately ABSENT here, and that is the new contract.
+     * The grid now excludes whatever trending already rendered, so the two never
+     * show the same brand twice. The fixture catalog holds three brands, all of
+     * which trending takes, leaving the grid with nothing — and an empty section
+     * heading is worse than no section. It reappears as soon as the catalog has
+     * more brands than TRENDING_TERM_LIMIT, which is the backend case.
+     */
+    expect(screen.queryByText("Popular brands")).toBeNull();
     expect(screen.getByLabelText("Clear recent searches")).toBeTruthy();
     expect(screen.getByLabelText("Remove Traveloka from recent searches")).toBeTruthy();
     expect(
       screen.queryByText("Start typing to search brands, stores, products, or cashback."),
     ).toBeNull();
+    // Now rendered as a trending ROW rather than a grid card.
     expect(screen.getAllByText("Grocery Galaxy").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("Cashback up to").length).toBeGreaterThan(0);
+    /*
+     * "Cashback up to" is the CARD caption, and idle has no cards any more. The
+     * row equivalent is the category line, which is always rendered so every row
+     * is the same height. Fixture brands have no live catalog entry, so they take
+     * the shared "Others" fallback.
+     */
+    expect(screen.getAllByText("Others").length).toBeGreaterThan(0);
   });
 
   it("shows one compact popular panel and popular brands, but no trending searches, for an active query", async () => {
@@ -127,7 +143,7 @@ describe("CustomerSearchScreen (render)", () => {
     });
 
     expect(screen.getByDisplayValue("Traveloka")).toBeTruthy();
-    expect(screen.getAllByText("Popular right now")).toHaveLength(1);
+    expect(screen.queryByText("Popular right now")).toBeNull();
     expect(screen.getByText("Popular brands")).toBeTruthy();
     expect(screen.queryByText("Trending searches")).toBeNull();
     expect(screen.queryByText("Searching brands and shops…")).toBeNull();
@@ -182,10 +198,10 @@ describe("CustomerSearchScreen — design feedback (source signals)", () => {
       ),
       "utf8",
     );
-    const popularIntroSource = readFileSync(
+    const trendingBrandsSource = readFileSync(
       resolve(
         dirname(fileURLToPath(import.meta.url)),
-        "../screens/search/SearchPopularIntro.tsx",
+        "../screens/search/SearchTrendingBrands.tsx",
       ),
       "utf8",
     );
@@ -193,18 +209,14 @@ describe("CustomerSearchScreen — design feedback (source signals)", () => {
     expect(stylesSource).toMatch(/backButton:[\s\S]*?height: 44,[\s\S]*?width: 44/);
     expect(stylesSource).toMatch(/searchFieldShell:[\s\S]*?minHeight: 48/);
     expect(stylesSource).toMatch(/submitButton:[\s\S]*?height: 48,[\s\S]*?width: 48/);
-    expect(stylesSource).toMatch(/popularIntro:[\s\S]*?minHeight: 68/);
-    expect(stylesSource).toMatch(/popularIntroIcon:[\s\S]*?height: 44,[\s\S]*?width: 44/);
-    expect(stylesSource).toMatch(
-      /popularIntroTitle:[\s\S]*?fontSize: 15,[\s\S]*?lineHeight: 19/,
-    );
-    expect(stylesSource).toMatch(
-      /popularIntroSubtitle:[\s\S]*?fontSize: 12,[\s\S]*?lineHeight: 18/,
-    );
-    expect(stylesSource).not.toMatch(
-      /popularIntro(?:Icon|Title|Subtitle)?Compact:/,
-    );
-    expect(popularIntroSource).not.toContain("variant");
+    // The banner's styles went with the component; nothing may reintroduce them.
+    expect(stylesSource).not.toMatch(/popularIntro/);
+    // Trending rows keep the 44pt tap target the chips had, and always render the
+    // category line so every row is the same height (owner call 2026-08-06).
+    expect(stylesSource).toMatch(/trendingBrandRow:[\s\S]*?minHeight: 44/);
+    expect(stylesSource).toMatch(/trendingBrandCategory:[\s\S]*?color: colors\.muted/);
+    expect(trendingBrandsSource).toContain("styles.trendingBrandCategory");
+    expect(trendingBrandsSource).toContain("styles.trendingBrandRate");
     expect(stylesSource).toMatch(/clearHistoryButton:[\s\S]*?minHeight: 44/);
     expect(stylesSource).toMatch(/recentChipSelect:[\s\S]*?minHeight: 44/);
     expect(recentChipsSource).toContain("style={styles.recentChipSelect}");
@@ -220,6 +232,6 @@ describe("CustomerSearchScreen — design feedback (source signals)", () => {
     expect(recentChipTextBlock).not.toMatch(/flex:\s*1/);
     expect(stylesSource).toMatch(/recentChipLeading:[\s\S]*?height: 32/);
     expect(recentChipsSource).toContain("styles.recentChipLeading");
-    expect(stylesSource).toMatch(/trendingChip:[\s\S]*?minHeight: 44/);
+    expect(stylesSource).not.toMatch(/trendingChip/);
   });
 });
