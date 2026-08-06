@@ -4,6 +4,7 @@ import { Test, TestingModule } from '@nestjs/testing';
 
 import { AdminModule } from 'src/admin/admin.module';
 import { EmailService } from 'src/email/email.service';
+import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { NotificationPreference } from 'src/notification/schemas/notification-preference.schema';
 import { Offer } from 'src/offer/schemas/offer.schema';
 import { TasksModule } from 'src/tasks/tasks.module';
@@ -29,6 +30,8 @@ describe('OpsAlertModule wiring', () => {
       .useValue({ create: jest.fn(), updateOne: jest.fn() })
       .overrideProvider(getModelToken(Offer.name))
       .useValue({ find: jest.fn(), updateMany: jest.fn() })
+      .overrideProvider(getModelToken(Deeplink.name))
+      .useValue({ db: { collection: jest.fn() } })
       .overrideProvider(EmailService)
       .useValue({ sendEmail: jest.fn() })
       .compile();
@@ -55,6 +58,8 @@ describe('OpsAlertModule wiring', () => {
         .useValue({ create: jest.fn(), updateOne: jest.fn() })
         .overrideProvider(getModelToken(Offer.name))
         .useValue({ find: jest.fn(), updateMany: jest.fn() })
+        .overrideProvider(getModelToken(Deeplink.name))
+        .useValue({ db: { collection: jest.fn() } })
         .overrideProvider(EmailService)
         .useValue({ sendEmail: jest.fn() })
         .compile();

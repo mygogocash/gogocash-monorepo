@@ -125,6 +125,14 @@ export class AffiliateMintReservation {
 
   @Prop({ type: Date, required: true })
   updated_at: Date;
+
+  /**
+   * Set once an ops alert has announced this stuck reservation. Absent means
+   * "not yet announced", which is exactly what the sweep queries for. Written
+   * only AFTER a successful dispatch so a crashed run is retried next pass.
+   */
+  @Prop({ type: Date, required: false })
+  ops_alerted_at?: Date;
 }
 
 export const AffiliateMintReservationSchema = SchemaFactory.createForClass(

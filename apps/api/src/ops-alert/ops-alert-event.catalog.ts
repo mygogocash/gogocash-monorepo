@@ -25,6 +25,7 @@
 export const OPS_ALERT_EVENT_KEYS = [
   'ops.withdrawal.requested',
   'ops.offers.pending_review_batch',
+  'ops.affiliate.stuck_mint_reservations',
 ] as const;
 
 export type OpsAlertEventKey = (typeof OPS_ALERT_EVENT_KEYS)[number];
@@ -114,6 +115,24 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       ...optionalLine('Offers', vars.items),
       ...optionalLine('Batch ref', vars.reference),
       'Approve or reject them in Brands Management.',
+    ],
+  },
+  'ops.affiliate.stuck_mint_reservations': {
+    key: 'ops.affiliate.stuck_mint_reservations',
+    label: 'Members blocked by an uncertain mint (ops)',
+    tag: 'Affiliate',
+    subject: (vars) => {
+      const count = vars.count?.trim();
+      return count
+        ? `${count} member(s) blocked by an uncertain mint`
+        : 'Members blocked by an uncertain mint';
+    },
+    lines: (vars) => [
+      `${vars.count?.trim() || 'Some'} affiliate mint reservation(s) are stuck after the provider call was started but never confirmed.`,
+      'Affected members cannot earn cashback on those brands until the reservation is cleared.',
+      ...optionalLine('Offers', vars.items),
+      ...optionalLine('Batch ref', vars.reference),
+      'Review and clear them in Admin → Stuck reservations.',
     ],
   },
 };
