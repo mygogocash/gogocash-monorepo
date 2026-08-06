@@ -42,7 +42,10 @@ import {
 } from "@mobile/design/webDesignParity";
 
 import { BrandCard } from "@mobile/components/BrandCard";
-import { getBrandCardLargeHeight } from "@mobile/components/brandCardMetrics";
+import {
+  getBrandCardLargeHeight,
+  PHONE_CARD_SCALE,
+} from "@mobile/components/brandCardMetrics";
 import { BrandDirectoryCategoryAside } from "./BrandDirectoryCategoryAside";
 import { DirectorySearchPanel } from "./DirectorySearchPanel";
 import { DirectoryVirtualizedGrid } from "./directoryVirtualizedGrid";
@@ -171,7 +174,18 @@ export function CustomerBrandDirectoryScreen() {
   }, [catalogResource, categoryResource, specificPageBanner]);
   // Sized for the shared BrandCard this grid renders. The retired bespoke card
   // reserved a two-line name, which left ~40px dead under every card.
-  const brandDirectoryRowHeight = getBrandCardLargeHeight(gridMetrics.cardWidth);
+  // Owner call 2026-08-06 — phones scale the whole card from its width; the
+  // directory grid reaches 193pt at 430 and 234pt at 600, well past the 176pt
+  // canonical, so the frozen type left a big logo over small text. Tablet and
+  // desktop keep today's capped numbers. The row height MUST use the same flag
+  // as the card it reserves space for.
+  const cardScaleOptions = homeLayout.designVersion === "mobile"
+    ? PHONE_CARD_SCALE
+    : undefined;
+  const brandDirectoryRowHeight = getBrandCardLargeHeight(
+    gridMetrics.cardWidth,
+    cardScaleOptions,
+  );
   const renderBrandDirectoryCard = useCallback(
     (store: BrandDirectoryStore) => (
       // Unified with the shared BrandCard (size "L") used by the home rails, Top Brands,
@@ -190,6 +204,7 @@ export function CustomerBrandDirectoryScreen() {
         logoUri={store.logoUri}
         showGrabCoupon={store.showGrabCoupon}
         expireInDays={store.expireInDays}
+        scaleWithWidth={Boolean(cardScaleOptions)}
         size="L"
         testID={`brand-directory-card-${store.id}`}
         tint={store.tint}

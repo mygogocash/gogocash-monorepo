@@ -8,6 +8,7 @@ import {
   BRAND_CARD_MIN_WIDTH,
   fitBrandCardColumns,
   getBrandCardLargeHeight,
+  PHONE_CARD_SCALE,
 } from "@mobile/components/brandCardMetrics";
 import {
   getDeviceClass,
@@ -54,12 +55,24 @@ export function getCategoryGridMetrics({
     minColumns: deviceClass === "mobile" ? mobileColumns : 2,
     size: cardSize,
   });
+  // Owner call 2026-08-06 — phones scale the whole card from its width. This grid
+  // hands the card 140pt at 320 and 234pt at 600, so frozen type left a big logo
+  // over small text. Growth comes off the shared 176 reference (see
+  // BRAND_CARD_GROWTH_REFERENCE), which is why the compact card cannot overtake
+  // the large one here. Returned as a flag so the screen renders the card with the
+  // SAME decision this height was reserved with.
+  const scaleOptions = deviceClass === "mobile" ? PHONE_CARD_SCALE : undefined;
   const compactMetrics =
-    cardSize === "S" ? getScaledCompactBrandCardMetrics(cardWidth) : null;
+    cardSize === "S"
+      ? getScaledCompactBrandCardMetrics(cardWidth, scaleOptions)
+      : null;
 
   return {
-    cardHeight: compactMetrics?.cardHeight ?? getBrandCardLargeHeight(cardWidth),
+    cardHeight:
+      compactMetrics?.cardHeight ??
+      getBrandCardLargeHeight(cardWidth, scaleOptions),
     cardSize,
+    scaleWithWidth: Boolean(scaleOptions),
     cardWidth,
     columns,
     gap,

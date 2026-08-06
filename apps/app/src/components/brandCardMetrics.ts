@@ -55,7 +55,52 @@ export const BRAND_CARD_CANONICAL_WIDTH = { L: 176, S: 144 } as const;
 /** Floor so tiniest phones stay readable; never invent a third clipped design. */
 export const BRAND_CARD_SCALE_MIN = 0.85;
 
+/**
+ * The width every card GROWS from, for both sizes — deliberately not each size's
+ * own canonical.
+ *
+ * The S card is declared at 144 but no surface renders it there: measured, the
+ * phone grids hand it 138–234pt (category page 173 on an iPhone 14, 234 on a
+ * foldable). Growing it from 144 therefore overshot — a "compact" card rendered
+ * 16.8px type where the "large" card at the same width rendered 14.8px, and its
+ * height passed the tablet L card. Growing both sizes from the L canonical keeps
+ * the compact card provably at or under the large card at every width, while its
+ * smaller canonical TYPE (14/16 vs 16/18) is what still makes it the small card.
+ *
+ * Shrinking is unchanged and still measured against each size's own canonical, so
+ * the narrowest phones keep today's numbers rather than dropping to ~8.5px type.
+ */
+export const BRAND_CARD_GROWTH_REFERENCE = BRAND_CARD_CANONICAL_WIDTH.L;
+
 export type BrandCardSize = keyof typeof BRAND_CARD_MIN_WIDTH;
+
+/**
+ * Owner call 2026-08-06 — `growPastCanonical` lifts the scale's upper clamp so a
+ * card WIDER than canonical scales its type, heart and padding up by the same
+ * ratio, instead of freezing them while `logoSquare` (derived from card width)
+ * keeps growing. A 224pt card used to render a 202pt logo under 16px type.
+ *
+ * Phones only. Tablet and desktop leave it off and keep today's exact numbers,
+ * which is why it defaults to `false` rather than flipping the shared default.
+ *
+ * The 0.85 FLOOR is deliberately unaffected in both modes — it is what stops the
+ * narrowest phones inventing a third, clipped design.
+ *
+ * Whatever a surface passes here it must ALSO pass to `getBrandCardLargeHeight`,
+ * or the virtualized row it reserves will be shorter than the card it renders.
+ */
+export type BrandCardScaleOptions = {
+  readonly growPastCanonical?: boolean;
+};
+
+/**
+ * The single opt-in every PHONE surface passes — to the metrics AND to the row
+ * height helper. Shared as one frozen object so a surface cannot opt the card in
+ * and forget the row it sits in. Tablet and desktop pass nothing.
+ */
+export const PHONE_CARD_SCALE: BrandCardScaleOptions = Object.freeze({
+  growPastCanonical: true,
+});
 
 /**
  * Pick the densest column count whose resulting card still clears its size's
@@ -96,12 +141,24 @@ function roundFont(value: number): number {
   return Number(value.toFixed(1));
 }
 
-export function getBrandCardScale(size: BrandCardSize, cardWidth: number): number {
+export function getBrandCardScale(
+  size: BrandCardSize,
+  cardWidth: number,
+  options?: BrandCardScaleOptions,
+): number {
   if (!Number.isFinite(cardWidth) || cardWidth <= 0) {
     return BRAND_CARD_SCALE_MIN;
   }
-  const raw = cardWidth / BRAND_CARD_CANONICAL_WIDTH[size];
-  return Math.min(1, Math.max(BRAND_CARD_SCALE_MIN, raw));
+  // Shrinking is measured against this size's own canonical, and is capped at 1.
+  const shrink = Math.min(
+    1,
+    Math.max(BRAND_CARD_SCALE_MIN, cardWidth / BRAND_CARD_CANONICAL_WIDTH[size]),
+  );
+  if (!options?.growPastCanonical) {
+    return shrink;
+  }
+  // Growth is measured against the shared reference, so S can never overtake L.
+  return Math.max(shrink, cardWidth / BRAND_CARD_GROWTH_REFERENCE);
 }
 
 /**
@@ -174,8 +231,9 @@ const L_CANONICAL = {
 
 export function getScaledLargeBrandCardMetrics(
   cardWidth: number,
+  options?: BrandCardScaleOptions,
 ): ScaledLargeBrandCardMetrics {
-  const scale = getBrandCardScale("L", cardWidth);
+  const scale = getBrandCardScale("L", cardWidth, options);
   const padding = roundPx(L_CANONICAL.padding * scale);
   const border = L_CANONICAL.border;
   const heartSize = roundPx(L_CANONICAL.heartSize * scale);
@@ -224,8 +282,11 @@ export function getScaledLargeBrandCardMetrics(
   };
 }
 
-export function getBrandCardLargeHeight(cardWidth: number): number {
-  return getScaledLargeBrandCardMetrics(cardWidth).cardHeight;
+export function getBrandCardLargeHeight(
+  cardWidth: number,
+  options?: BrandCardScaleOptions,
+): number {
+  return getScaledLargeBrandCardMetrics(cardWidth, options).cardHeight;
 }
 
 export type ScaledCompactBrandCardMetrics = {
@@ -275,8 +336,9 @@ const S_CANONICAL = {
 
 export function getScaledCompactBrandCardMetrics(
   cardWidth: number,
+  options?: BrandCardScaleOptions,
 ): ScaledCompactBrandCardMetrics {
-  const scale = getBrandCardScale("S", cardWidth);
+  const scale = getBrandCardScale("S", cardWidth, options);
   const padding = roundPx(S_CANONICAL.padding * scale);
   const border = S_CANONICAL.border;
   const titleLineHeight = roundFont(S_CANONICAL.titleLineHeight * scale);

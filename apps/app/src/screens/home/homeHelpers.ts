@@ -4,6 +4,7 @@ import { type HomeHeroBanner } from "@mobile/account/homeBannerResource";
 import {
   fitBrandCardColumns,
   getBrandCardLargeHeight,
+  PHONE_CARD_SCALE,
 } from "@mobile/components/brandCardMetrics";
 import { resolveHeroBannerRemoteImageSource } from "@mobile/lib/heroBannerImage";
 import {
@@ -166,23 +167,26 @@ export function getTopBrandGridMetrics(
     0,
     homeLayout.contentWidth - mobileShellLayout.contentHorizontalPadding,
   );
+  // Owner call 2026-08-06 — two columns is the floor, never one. `minColumns: 1`
+  // let every phone from 320 to 389pt (iPhone SE, 13 mini, most Android) collapse
+  // to a single full-bleed card while 390pt and up showed two, putting the jump in
+  // the middle of the common phone range. The card scales down instead; the 0.85
+  // floor in brandCardMetrics keeps the narrowest ones legible, and the title and
+  // caption already ellipsize.
   const fitted = fitBrandCardColumns({
     contentWidth: gridFrameWidth,
     gap: homeLayout.topBrandGap,
     maxColumns: 2,
-    minColumns: 1,
+    minColumns: 2,
     size: "L",
   });
-  const cardWidth =
-    fitted.columns === 1
-      ? Math.min(homeLayout.topBrandCardWidth, fitted.cardWidth)
-      : fitted.cardWidth;
+  const cardWidth = fitted.cardWidth;
 
   return {
     cardHeight:
       cardWidth === homeLayout.topBrandCardWidth
         ? homeLayout.topBrandCardHeight
-        : getBrandCardLargeHeight(cardWidth),
+        : getBrandCardLargeHeight(cardWidth, PHONE_CARD_SCALE),
     cardWidth,
     columns: fitted.columns,
     frameWidth: gridFrameWidth,

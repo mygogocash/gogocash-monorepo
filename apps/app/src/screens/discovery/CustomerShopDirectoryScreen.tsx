@@ -57,7 +57,10 @@ import {
 } from "@mobile/design/webDesignParity";
 
 import { BrandCard } from "@mobile/components/BrandCard";
-import { getBrandCardLargeHeight } from "@mobile/components/brandCardMetrics";
+import {
+  getBrandCardLargeHeight,
+  PHONE_CARD_SCALE,
+} from "@mobile/components/brandCardMetrics";
 
 import { DirectoryVirtualizedGrid } from "./directoryVirtualizedGrid";
 import { type ShopDirectoryStore } from "./discoveryTypes";
@@ -237,7 +240,18 @@ export function CustomerShopDirectoryScreen() {
     specificPageBanner.retry();
     requestAnimationFrame(() => setRefreshing(false));
   }, [catalogResource, categoryResource, specificPageBanner]);
-  const shopDirectoryRowHeight = getBrandCardLargeHeight(gridMetrics.cardWidth);
+  // Owner call 2026-08-06 — phones scale the whole card from its width; the
+  // directory grid reaches 193pt at 430 and 234pt at 600, well past the 176pt
+  // canonical, so the frozen type left a big logo over small text. Tablet and
+  // desktop keep today's capped numbers. The row height MUST use the same flag
+  // as the card it reserves space for.
+  const cardScaleOptions = homeLayout.designVersion === "mobile"
+    ? PHONE_CARD_SCALE
+    : undefined;
+  const shopDirectoryRowHeight = getBrandCardLargeHeight(
+    gridMetrics.cardWidth,
+    cardScaleOptions,
+  );
   const renderShopDirectoryCard = useCallback(
     // The shared BrandCard (size "L") is the one big-card design — same as the
     // brand directory, home rails and Top Brands. The bespoke
@@ -269,6 +283,7 @@ export function CustomerShopDirectoryScreen() {
           }
           showGrabCoupon={store.showGrabCoupon}
           expireInDays={store.expireInDays}
+          scaleWithWidth={Boolean(cardScaleOptions)}
           size="L"
           testID={`shop-directory-card-${store.id}`}
           tint={store.tint}
