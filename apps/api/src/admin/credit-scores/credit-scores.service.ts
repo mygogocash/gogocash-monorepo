@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import {
@@ -252,10 +256,177 @@ export class CreditScoresService {
     return this.toPublicConfig(created.toObject());
   }
 
+  /**
+   * Reject a tier set that `determineTier` cannot resolve correctly.
+   *
+   * #1426 — `determineTier` is inclusive on BOTH bounds, first-match-wins in
+   * STORED ARRAY ORDER, and falls through to the sentinel `'none'`. So overlapping
+   * bands do not error: they silently resolve to whichever tier happens to sit
+   * earlier in the array, and a gap silently returns `'none'`, which no member-
+   * facing surface knows how to render. Until this change nothing could be saved
+   * at all, so these gaps were dormant rather than absent — validating here is the
+   * prerequisite for ever letting a save through.
+   *
+   * Requiring full contiguous coverage of [0, max_score] is what guarantees
+   * `determineTier` can never return `'none'` for a real score.
+   */
+  private assertValidTiers(
+    tiers: Array<{ name: string; min_score: number; max_score: number }>,
+    maxScore: number,
+  ): void {
+    if (tiers.length === 0) {
+      throw new BadRequestException('tiers must not be empty');
+    }
+
+    const names = tiers.map((t) => t.name?.trim());
+    if (names.some((n) => !n)) {
+      throw new BadRequestException('every tier needs a name');
+    }
+    if (new Set(names).size !== names.length) {
+      throw new BadRequestException('tier names must be unique');
+    }
+
+    for (const tier of tiers) {
+      if (
+        !Number.isFinite(tier.min_score) ||
+        !Number.isFinite(tier.max_score)
+      ) {
+        throw new BadRequestException(
+          `tier "${tier.name}" needs finite min_score and max_score`,
+        );
+      }
+      if (tier.min_score < 0) {
+        throw new BadRequestException(
+          `tier "${tier.name}" has a negative min_score`,
+        );
+      }
+      if (tier.max_score < tier.min_score) {
+        throw new BadRequestException(
+          `tier "${tier.name}" has max_score below min_score`,
+        );
+      }
+    }
+
+    // Validate the band structure in ASCENDING order, but do not reorder what
+    // gets stored — determineTier reads stored order, so a caller that saves a
+    // shuffled-but-contiguous array still resolves correctly once contiguity holds.
+    const ordered = [...tiers].sort((a, b) => a.min_score - b.min_score);
+
+    if (ordered[0].min_score !== 0) {
+      throw new BadRequestException(
+        `the lowest tier must start at 0, got ${ordered[0].min_score}`,
+      );
+    }
+    const highest = ordered[ordered.length - 1];
+    if (highest.max_score !== maxScore) {
+      throw new BadRequestException(
+        `the highest tier must end at max_score (${maxScore}), got ${highest.max_score}`,
+      );
+    }
+
+    for (let i = 1; i < ordered.length; i += 1) {
+      const prev = ordered[i - 1];
+      const current = ordered[i];
+      if (current.min_score <= prev.max_score) {
+        throw new BadRequestException(
+          `tiers "${prev.name}" and "${current.name}" overlap: ${prev.min_score}-${prev.max_score} and ${current.min_score}-${current.max_score}`,
+        );
+      }
+      if (current.min_score !== prev.max_score + 1) {
+        throw new BadRequestException(
+          `scores ${prev.max_score + 1}-${current.min_score - 1} fall between "${prev.name}" and "${current.name}" and would resolve to no tier`,
+        );
+      }
+    }
+  }
+
+  /**
+   * Reject weights that are not 0-1 fractions summing to 1.
+   *
+   * #1426 — `calculateScore` computes `rawTotal` as the sum of each normalized
+   * 0-1 factor times its weight, then `finalScore = round(rawTotal * max_score)`.
+   * So the weights must sum to 1 for `max_score` to be the actual ceiling. Values
+   * on a PERCENTAGE scale (40/35/25, summing to 100) are the dangerous case: they
+   * pass `@IsNumber()`, look entirely reasonable in a form, and inflate every
+   * score by ~100x. The admin panel's inputs read as percentages today, so this
+   * guard is load-bearing rather than theoretical.
+   */
+  private assertValidWeights(weights: Record<string, number>): void {
+    const keys = [
+      'conversion_count',
+      'total_spend',
+      'referral_count',
+      'account_age_days',
+    ] as const;
+
+    let sum = 0;
+    for (const key of keys) {
+      const value = weights[key];
+      if (!Number.isFinite(value)) {
+        throw new BadRequestException(`weights.${key} must be a finite number`);
+      }
+      if (value < 0 || value > 1) {
+        throw new BadRequestException(
+          `weights.${key} must be a 0-1 fraction, got ${value} — percentages inflate every score by ~100x`,
+        );
+      }
+      sum += value;
+    }
+
+    if (Math.abs(sum - 1) > 0.001) {
+      throw new BadRequestException(
+        `weights must sum to 1 so max_score is the real ceiling, got ${sum}`,
+      );
+    }
+  }
+
   async updateConfig(data: UpdateCreditScoreConfigDto, actor: AdminActor) {
+    // The stored config is needed to validate a PARTIAL update and to carry
+    // forward fields the caller omitted (see the merge below).
+    const existing = await this.getConfig();
+
     const patch: Partial<UpdateCreditScoreConfigDto> = {};
-    if (data.tiers !== undefined) patch.tiers = data.tiers;
-    if (data.weights !== undefined) patch.weights = data.weights;
+    const effectiveMaxScore = data.max_score ?? existing.max_score ?? 1000;
+
+    if (data.tiers !== undefined) {
+      /**
+       * MERGE per tier, do not replace the array wholesale.
+       *
+       * #1426 — `$set: { tiers }` is a whole-array replace, so a PUT that omits
+       * the optional `benefits` / `benefit_keys` on a row silently WIPED them.
+       * `benefit_keys` drives the customer app's tier ladder, so losing it empties
+       * the members' benefits list. Carry both forward from the stored tier of the
+       * same name unless the caller explicitly sent them.
+       */
+      const storedByName = new Map(
+        (existing.tiers ?? []).map((tier) => [tier.name, tier]),
+      );
+      patch.tiers = data.tiers.map((incoming) => {
+        const stored = storedByName.get(incoming.name);
+        return {
+          ...incoming,
+          benefits: incoming.benefits ?? stored?.benefits ?? [],
+          benefit_keys: incoming.benefit_keys ?? stored?.benefit_keys ?? [],
+        };
+      });
+      this.assertValidTiers(patch.tiers, effectiveMaxScore);
+    } else if (data.max_score !== undefined) {
+      // max_score moved without new tiers: the stored bands must still cover it,
+      // otherwise the top scores would resolve to no tier.
+      this.assertValidTiers(existing.tiers ?? [], effectiveMaxScore);
+    }
+
+    if (data.weights !== undefined) {
+      // Merge before validating: every weight field is optional on the DTO, so a
+      // partial patch must be judged against the resulting whole.
+      const merged = {
+        ...(existing.weights ?? {}),
+        ...data.weights,
+      } as Record<string, number>;
+      this.assertValidWeights(merged);
+      patch.weights = merged;
+    }
+
     if (data.max_score !== undefined) patch.max_score = data.max_score;
 
     const config = await this.creditScoreConfigModel
