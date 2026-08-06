@@ -212,9 +212,15 @@ describe("Account hub route parity", () => {
     expect(questFile).toContain('{tc("History")}');
     expect(questFile).toContain('textDecorationLine: "underline"');
     expect(questFile).not.toContain('GoGoQuest ${tc("History")}');
-    expect(questFile).not.toContain("TrophyIcon");
     expect(questFile).not.toContain("USER 1");
     expect(questFile).not.toContain("1500 - index * 120");
+
+    // TrophyIcon used to be banned outright as a proxy for the mock podium
+    // leaderboard. It is now the Leaderboard tab's glyph, so ban the mock instead of
+    // the glyph: imported once, used once as that tab's icon, and nowhere near a rank
+    // row. A reintroduced podium would push the count past two and fail here.
+    expect(questFile).toContain("leaderboard: TrophyIcon");
+    expect(questFile.match(/TrophyIcon/g)?.length).toBe(2);
   });
 
   it("quest tasks > given the Tasks tab is selected > then it matches the staging task rows", () => {
