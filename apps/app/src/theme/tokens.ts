@@ -73,7 +73,10 @@ export const typography = {
 };
 
 export const shadows = {
-  bottomNavCss: "0 -8px 30px rgba(16, 34, 23, 0.14)",
+  // Frosted pill: outer lift + the inset top highlight that gives glass its
+  // rim. Without the inset the panel reads flat and the frost is lost.
+  bottomNavCss:
+    "0 8px 26px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.16)",
   bottomNav: {
     elevation: 12,
     shadowColor: "#102217",

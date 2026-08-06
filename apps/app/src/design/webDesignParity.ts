@@ -138,7 +138,7 @@ export const mobileShellLayout = {
   // The floating pill's own height. Lives here rather than only in
   // CustomerMobileBottomNav's stylesheet because anything that must sit ABOVE
   // the nav (the toast) has to measure it, and two copies of 86 drift apart.
-  bottomNavMinHeight: 86,
+  bottomNavMinHeight: 62,
   bottomNavClearance: 108,
   // Wallet FAB sits ~32px above the pill (#992). Auth social grid needs that
   // overhang plus a full mobile social-button row so Facebook/LINE stay tappable

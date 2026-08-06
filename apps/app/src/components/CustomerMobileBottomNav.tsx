@@ -8,6 +8,7 @@ import {
   View,
   type ViewStyle,
 } from "react-native";
+import { BlurView } from "expo-blur";
 import {
   CircleUserRound as ProfileIcon,
   Home as HomeIcon,
@@ -48,7 +49,7 @@ import { motion } from "@mobile/theme/motion";
 import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
-import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { radii, shadows, typography } from "@mobile/theme/tokens";
 
 type BottomNavIconComponent = ComponentType<{
   color?: string;
@@ -183,6 +184,32 @@ export function CustomerMobileBottomNav({
             },
           ]}
         >
+          {/* Frosted pill: the blur samples whatever scrolls beneath the nav, and
+              the translucent bottomNavBackground above tints it back toward the
+              brand surface so labels keep their contrast over bright artwork.
+              the clip wrapper below holds the 26pt radius — without it the blur
+              renders as a square behind the rounded pill.
+              bottomNavMinHeight is now 62 (the approved design's bar height).
+              getToastBottomClearance derives from that constant, so toasts
+              follow automatically and the #1421 contract still holds. */}
+          <View style={[StyleSheet.absoluteFill, styles.bottomNavBlurClip]}>
+            {Platform.OS === "web" ? (
+              // Web: drive backdrop-filter directly. expo-blur's web build ties
+              // its scrim alpha to `intensity` — the 18px blur the design calls
+              // for drags a ~0.7 darkening with it, which alone is heavier than
+              // the approved 0.52 tint and buries the blur it just produced.
+              // A bare backdrop-filter gives the exact blur with no scrim, so
+              // bottomNavBackground stays the single tint.
+              <View style={[StyleSheet.absoluteFill, styles.bottomNavBlurWeb]} />
+            ) : (
+              <BlurView
+                experimentalBlurMethod="dimezisBlurView"
+                intensity={90}
+                style={StyleSheet.absoluteFill}
+                tint={resolved === "dark" ? "dark" : "light"}
+              />
+            )}
+          </View>
           {filterHiddenBottomNavItems(webMobileBottomNavItems).map((item) => {
             const routeId = bottomNavRouteIdFromHref(item.href);
             const active = routeId === activeRouteId;
@@ -313,7 +340,7 @@ function BottomNavIcon({
       <ProfileAvatarImage
         accessibilityLabel="Profile avatar"
         avatarUrl={avatarUrl}
-        size={28}
+        size={21}
         style={styles.bottomNavProfileAvatar}
       />
     );
@@ -322,7 +349,7 @@ function BottomNavIcon({
   return (
     <Icon
       color={color}
-      size={emphasized ? 28 : 24}
+      size={emphasized ? 20 : 21}
       strokeWidth={typography.iconStrokeWidth}
     />
   );
@@ -340,7 +367,7 @@ function createBottomNavStyles(colors: ThemeColors) {
     },
     bottomNav: {
       alignItems: "center",
-      borderRadius: 28,
+      borderRadius: 26,
       borderWidth: 1,
       boxShadow: shadows.bottomNavCss,
       flexDirection: "row",
@@ -348,57 +375,73 @@ function createBottomNavStyles(colors: ThemeColors) {
       // Single source of truth: the toast measures this to clear the nav
       // (getToastBottomClearance). Two copies of 86 would drift apart.
       minHeight: mobileShellLayout.bottomNavMinHeight,
-      paddingHorizontal: spacing.sm,
+      paddingHorizontal: 6,
     },
+    // The blur is clipped by its OWN wrapper, not by the nav. Putting
+    // overflow:"hidden" on bottomNav would clip the emphasized Wallet item,
+    // which deliberately overhangs the pill by 32pt (bottomNavItemEmphasized).
+    bottomNavBlurClip: {
+      borderRadius: 26,
+      overflow: "hidden",
+      // Style, not the deprecated prop — web-style-deprecation-parity guards this.
+      pointerEvents: "none",
+    },
+    // Web-only frost. The two values come straight from the approved design;
+    // native gets the same blur through BlurView's platform material instead.
+    bottomNavBlurWeb: {
+      backdropFilter: "blur(18px) saturate(150%)",
+      WebkitBackdropFilter: "blur(18px) saturate(150%)",
+    } as ViewStyle,
     bottomNavItem: {
       alignItems: "center",
-      borderRadius: radii.lg,
+      // No radius on the tab itself. It only existed to round the filled active
+      // pill, and the approved design marks the active tab with colour alone —
+      // a leftover 24pt corner still showed on press and focus.
       flex: 1,
       gap: 2,
       justifyContent: "center",
-      minHeight: 62,
       paddingHorizontal: 2,
+      paddingVertical: 6,
     },
-    bottomNavItemActive: {
-      backgroundColor: colors.primarySoft,
-    },
+    // The approved design marks the active tab with colour alone — no filled
+    // pill behind it. A wash would fight the frosted panel it sits on.
+    bottomNavItemActive: {},
     bottomNavItemEmphasized: {
-      marginTop: -32,
+      marginTop: -26,
     },
     bottomNavIcon: {
       alignItems: "center",
-      height: 28,
+      height: 21,
       justifyContent: "center",
-      minWidth: 28,
+      minWidth: 21,
     },
     // Emphasize ≠ selected: neutral ring while inactive so the FAB never looks "on".
     bottomNavIconEmphasized: {
       backgroundColor: colors.primary,
-      borderColor: colors.white,
+      // Dark rim, not white: the disc has to punch a hole in the frosted panel
+      // rather than sit on it as a light ring.
+      borderColor: "rgba(15,17,16,0.9)",
       borderRadius: radii.chip,
-      borderWidth: 6,
-      height: 64,
-      width: 64,
+      borderWidth: 3,
+      boxShadow: "0 6px 16px rgba(0, 204, 153, 0.4)",
+      height: 46,
+      width: 46,
     },
-    // Selected Wallet: circular soft ring matching the FAB geometry (#992).
-    bottomNavIconEmphasizedActive: {
-      borderColor: colors.primarySoft,
-      borderWidth: 8,
-      height: 68,
-      width: 68,
-    },
+    // Emphasize is not selection: the approved design draws one Wallet disc and
+    // never grows it, so selected and unselected share the same geometry.
+    bottomNavIconEmphasizedActive: {},
     bottomNavProfileAvatar: {
       // Circular crop is owned by ProfileAvatarImage — no borderRadius here.
-      height: 28,
-      width: 28,
+      height: 21,
+      width: 21,
     },
     bottomNavLabel: {
       color: colors.muted,
       fontFamily: typography.family,
-      fontSize: typography.caption,
-      fontWeight: typography.navLabelWeight,
+      fontSize: 9,
+      fontWeight: "600",
       // Thai labels (e.g. กระเป๋าเงิน) wrap to two lines instead of clipping (#1148).
-      lineHeight: typography.caption + 2,
+      lineHeight: 12,
       textAlign: "center",
       width: "100%",
     },

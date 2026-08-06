@@ -67,6 +67,16 @@ vi.mock("expo-localization", () => ({
   ],
 }));
 
+// expo-blur reaches through expo-modules-core for the native EventEmitter, which
+// does not exist under happy-dom — importing it unmocked crashes every render
+// test that mounts the bottom nav. The frosted pill is pure appearance, so a
+// plain View stands in: layout, clipping and child order stay assertable while
+// the native module is never touched.
+vi.mock("expo-blur", async () => {
+  const { View } = await import("react-native");
+  return { BlurView: View };
+});
+
 const renderFetch = vi.fn(async () => new Response(null, { status: 204 }));
 vi.stubGlobal("fetch", renderFetch);
 
