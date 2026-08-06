@@ -451,9 +451,14 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     gap: spacing.homeStackGap,
     paddingTop: mobileShellLayout.contentTopGap,
   },
+  // Owner call 2026-08-06 — the contentContainerStyle of a horizontal ScrollView.
+  // It used to wrap: 7 pills at flexGrow 1 landed on four lines, the last holding a
+  // single pill stretched full width, and since every line stretched its own pills
+  // to fill, no two lines shared a column edge. One row also reclaims 132pt above
+  // the fold. The accepted cost is that only ~3 pills are visible on a phone.
   shortcutRow: {
+    alignItems: "center",
     flexDirection: "row",
-    flexWrap: "wrap",
     gap: 8,
   },
   shortcutPill: {
@@ -463,10 +468,9 @@ export function createHomeScreenStyles(colors: ThemeColors, surfaces: ThemeSurfa
     borderRadius: radii.chip,
     borderWidth: 1,
     flexDirection: "row",
-    // Grow to fill each wrapped line (flexBasis stays auto, so content width
-    // still drives where the row wraps): a balanced segmented nav on tablet,
-    // an even 2x2 grid on phones — no dead space on the trailing edge.
-    flexGrow: 1,
+    // Content-sized: each pill is as wide as its own label. flexShrink 0 is what
+    // makes the row scroll instead of squeezing seven pills into one screen.
+    flexShrink: 0,
     gap: spacing.xs,
     justifyContent: "center",
     minHeight: mobileShellLayout.shortcutPillHeight,
