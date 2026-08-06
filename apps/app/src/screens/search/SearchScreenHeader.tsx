@@ -10,6 +10,7 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { motion } from "@mobile/theme/motion";
 
 import { createSearchScreenStyles } from "./createSearchScreenStyles";
+import { resolveSearchHeaderTopPadding } from "./searchHeaderTopPadding";
 import { webSearchInputFocusReset } from "../home/homeAssets";
 
 const MOBILE_SEARCH_PLACEHOLDER = "Search brands";
@@ -35,7 +36,12 @@ export function SearchScreenHeader({
   const [focused, setFocused] = useState(true);
 
   return (
-    <View style={[styles.header, { paddingTop: Math.max(topInset, 8) }]}>
+    <View
+      style={[
+        styles.header,
+        { paddingTop: resolveSearchHeaderTopPadding(topInset) },
+      ]}
+    >
       <MotionPressable
         accessibilityLabel={tc("Back")}
         accessibilityRole="button"
