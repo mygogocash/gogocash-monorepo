@@ -97,13 +97,24 @@ target or decoration, and each proposed change was re-checked by a second pass.
 | Raised to 44 | 26 |
 | Proposed but reversed on review | 2 |
 
-**Two known exceptions, both still at 40:**
+**Two exceptions were held back at the time; one has since been closed:**
 
-1. `productShopButton` in `customerDiscoveryStyles.ts` — dead code, never rendered.
-2. `productDiscoveryShopNowButton` in `customerDiscoveryStyles.ts` — a **real tap
-   target that is still under the minimum.** Raising it breaks the fixed-height
-   product card it sits in, so it needs a layout change rather than a number
-   change. Tracked, not fixed.
+1. `productShopButton` in `customerDiscoveryStyles.ts` — dead code, never
+   rendered. Left at 40.
+2. `productDiscoveryShopNowButton` in `customerDiscoveryStyles.ts` — **now fixed
+   at 44.** It was held back because the discovery cards render in a virtualised
+   `FlashList`, which reserves each row's height in advance via
+   `getProductDiscoveryCardHeight`. That function's trailing constant is a
+   hand-counted sum of everything below the card image — the button included —
+   so raising the button alone would have overflowed the reserved row and
+   clipped the card. Both numbers moved together (40 → 44, 148 → 152).
+
+> **If you change the height of anything inside a discovery card**, change the
+> trailing constant in `getProductDiscoveryCardHeight` in the same commit. The
+> list reserves the row from that number; content that grows past it is clipped
+> rather than pushing the row taller. Two tests are paired to enforce this.
+
+**Every interactive control in the app now meets the 44pt floor.**
 
 ## Corner radius — not specified
 

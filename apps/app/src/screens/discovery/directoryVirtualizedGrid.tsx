@@ -16,8 +16,21 @@ export function chunkDirectoryGridRows<T>(items: readonly T[], columns: number):
   return rows;
 }
 
+/**
+ * Row height reserved by the virtualised grid, computed before the card draws.
+ *
+ * The image is square, so it contributes `cardWidth`; `spacing.sm * 2` is the
+ * card's vertical padding; the trailing constant is the hand-counted height of
+ * everything below the image — title, price, meta and the Shop-now button.
+ *
+ * It is 152 rather than 148 because the Shop-now button is 44pt, not 40 — the
+ * tap-target floor in docs/UI_DESIGN_SYSTEM.md §1. **Changing any of those
+ * elements' heights means changing this number in the same commit**: the list
+ * reserves the row from here, so content that grows past it is clipped rather
+ * than pushing the row taller.
+ */
 export function getProductDiscoveryCardHeight(cardWidth: number) {
-  return cardWidth + spacing.sm * 2 + 148;
+  return cardWidth + spacing.sm * 2 + 152;
 }
 
 type DirectoryVirtualizedGridProps<T extends { id: string }> = {
