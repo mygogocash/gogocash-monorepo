@@ -81,4 +81,21 @@ describe("FormOffer — mintability warning", () => {
     );
     expect(formSource).toContain("<MintabilityBadge");
   });
+
+  /**
+   * "Affiliate tracking URL" is the most prominent editable field on the partner
+   * card and, on a managed integration, the least load-bearing one — the network
+   * mints the destination from the campaign identity and never reads this value.
+   * That mismatch is what made a dead Lazada click-out expensive to diagnose:
+   * the field validates, shows a green "Recognized as Involve Asia", and sits
+   * exactly where an operator looks. The badge names the symptom; this note is
+   * what stops the next person reaching for the wrong lever.
+   */
+  it("warns that the tracking URL is not the destination on a managed integration", () => {
+    const label = formSource.indexOf('label="Affiliate tracking URL"');
+    expect(label).toBeGreaterThan(-1);
+    const fieldBlock = formSource.slice(label, label + 1200);
+    expect(fieldBlock).toMatch(/not the click-out destination/i);
+    expect(fieldBlock).toMatch(/manual pasted-link integration/i);
+  });
 });

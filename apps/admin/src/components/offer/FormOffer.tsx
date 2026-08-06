@@ -4494,7 +4494,7 @@ const FormOffer = ({
                 <div>
                   <FieldLabel
                     label="Affiliate tracking URL"
-                    description="Paste the tracking deeplink from any partner — Involve (invl.me), AccessTrade (atth.me), Optimise, or any https link. The network is detected below; the GoGoCash app link regenerates from partner data on save (#518/#1203/#1331)."
+                    description="Paste the tracking deeplink from any partner — Involve (invl.me), AccessTrade (atth.me), Optimise, or any https link. The network is detected below; the GoGoCash app link regenerates from partner data on save (#518/#1203/#1331). Note: on a managed integration this is not the click-out destination — the network mints a fresh per-user link from the campaign's offer/merchant identity on every click, and this value is kept for reference. It is the live destination only on a manual pasted-link integration, which cannot mint cashback at all."
                   />
                   <Input
                     type="url"
