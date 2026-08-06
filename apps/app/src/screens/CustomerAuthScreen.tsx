@@ -2200,7 +2200,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                           onFocus={() => setPhoneFocused(true)}
                           onSubmitEditing={handlePhoneSubmit}
                           placeholder={tc(webAuthPage.phonePlaceholder)}
-                          placeholderTextColor={colors.muted}
+                          placeholderTextColor={colors.placeholder}
                           returnKeyType="done"
                           style={[
                             styles.phoneInput,
@@ -2281,7 +2281,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         keyboardType="email-address"
                         onChangeText={handleEmailChange}
                         placeholder={tc("Email address")}
-                        placeholderTextColor={colors.muted}
+                        placeholderTextColor={colors.placeholder}
                         style={[
                           styles.emailField,
                           usesMobileFormLayout ? styles.emailFieldMobile : null,
@@ -2296,7 +2296,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
                         editable={!authOperationBusy}
                         onChangeText={handlePasswordChange}
                         placeholder={tc("Password")}
-                        placeholderTextColor={colors.muted}
+                        placeholderTextColor={colors.placeholder}
                         secureTextEntry
                         style={[
                           styles.emailField,
@@ -3216,7 +3216,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     borderWidth: 1.5,
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: typography.label,
     fontWeight: "400",
     height: 48,
     paddingHorizontal: 16,
@@ -3235,7 +3235,7 @@ function createAuthScreenStyles(colors: ThemeColors) {
     color: colors.ink,
     flex: 1,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: typography.label,
     fontWeight: "400",
     height: 48,
     lineHeight: 23,

@@ -1,0 +1,115 @@
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import { darkColors, lightColors } from "@mobile/theme/colorPalettes";
+
+const APP_ROOT = join(import.meta.dirname, "..", "..");
+
+function readAppFile(relativePath: string): string {
+  return readFileSync(join(APP_ROOT, relativePath), "utf8");
+}
+
+/**
+ * Fixed-string grep over the app's own sources, skipping this test folder.
+ * grep exits 1 when nothing matches, so that case is normalised to "".
+ */
+function grepApp(needle: string): string {
+  try {
+    return execFileSync(
+      "grep",
+      [
+        "-rn",
+        "--include=*.ts",
+        "--include=*.tsx",
+        "--exclude-dir=__tests__",
+        "-F",
+        needle,
+        "src",
+        "app",
+      ],
+      { cwd: APP_ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+    ).trim();
+  } catch (error: unknown) {
+    const status = (error as { status?: number }).status;
+    if (status === 1) return "";
+    throw error;
+  }
+}
+
+/** Pull `fontSize:` out of a named `StyleSheet.create` entry. */
+function fontSizeOf(relativePath: string, styleKey: string): string {
+  const source = readAppFile(relativePath);
+  const block = source.match(
+    new RegExp(`\\n\\s*${styleKey}:\\s*\\{([\\s\\S]*?)\\n\\s*\\},`, "m"),
+  );
+  if (!block) throw new Error(`style "${styleKey}" not found in ${relativePath}`);
+  const fontSize = block[1].match(/fontSize:\s*([^,\n]+)/);
+  if (!fontSize) throw new Error(`no fontSize on "${styleKey}" in ${relativePath}`);
+  return fontSize[1].trim();
+}
+
+/**
+ * Owner decision 2026-08-06: placeholder hint text is 40% faded (white on dark,
+ * black on light) and ordinary text boxes sit at 14px. The money amount field
+ * and the OTP field are deliberately excluded — see the guard test below.
+ */
+const RESIZED_TO_LABEL: ReadonlyArray<readonly [string, string]> = [
+  ["src/screens/CustomerMyCashbackSignInScreen.tsx", "input"],
+  ["src/screens/CustomerAuthScreen.tsx", "phoneInput"],
+  ["src/screens/CustomerAuthScreen.tsx", "emailField"],
+  ["src/components/ProfileInfoPanel.tsx", "textInput"],
+  ["src/components/DesktopHeaderSearch.tsx", "input"],
+  ["src/screens/home/customerHomeStyles.ts", "searchInput"],
+  ["src/screens/home/customerHomeStyles.ts", "desktopGoLinkInput"],
+  ["src/screens/search/createSearchScreenStyles.ts", "searchInput"],
+  ["src/screens/CustomerMoneyActionScreen.tsx", "couponInput"],
+  ["src/screens/CustomerMissingOrdersScreen.tsx", "fieldInput"],
+  ["src/screens/CustomerMissingOrdersScreen.tsx", "dropdownSearchInput"],
+  ["src/screens/CustomerAccountSettingsScreen.tsx", "passwordField"],
+  ["src/screens/CustomerAccountSettingsScreen.tsx", "pdpaConfirmInput"],
+  ["src/screens/CustomerAccountSetupScreen.tsx", "input"],
+  ["src/screens/CustomerGoLinkScreen.tsx", "input"],
+  ["src/screens/CustomerProfilePhoneScreen.tsx", "input"],
+];
+
+describe("input placeholder token", () => {
+  it("palette > given light theme > then placeholder is 40% faded black", () => {
+    expect(lightColors.placeholder).toBe("rgba(0, 0, 0, 0.4)");
+  });
+
+  it("palette > given dark theme > then placeholder is 40% faded white", () => {
+    expect(darkColors.placeholder).toBe("rgba(255, 255, 255, 0.4)");
+  });
+
+  it("palette > given either theme > then placeholder is distinct from muted", () => {
+    expect(lightColors.placeholder).not.toBe(lightColors.muted);
+    expect(darkColors.placeholder).not.toBe(darkColors.muted);
+  });
+
+  it("text boxes > given any screen > then no placeholder still reads the shared muted token", () => {
+    // grep exits 1 on "no matches", which is the passing case here.
+    const hits = grepApp("placeholderTextColor={colors.muted}");
+    expect(hits).toBe("");
+  });
+
+  it("text boxes > given any screen > then no placeholder hardcodes a hex", () => {
+    const hits = grepApp('placeholderTextColor="');
+    expect(hits).toBe("");
+  });
+
+  it("text boxes > given an ordinary field > then the hint sits at the 14px label size", () => {
+    for (const [file, styleKey] of RESIZED_TO_LABEL) {
+      expect(fontSizeOf(file, styleKey), `${file} → ${styleKey}`).toBe(
+        "typography.label",
+      );
+    }
+  });
+
+  it("text boxes > given the money amount or OTP field > then the large size is preserved", () => {
+    expect(fontSizeOf("src/screens/CustomerMoneyActionScreen.tsx", "amountInput")).toBe("44");
+    expect(fontSizeOf("src/screens/CustomerProfilePhoneScreen.tsx", "otpInput")).toBe("28");
+  });
+});

@@ -13,6 +13,10 @@ export type ThemeColors = {
   readonly fieldMuted: string;
   readonly ink: string;
   readonly muted: string;
+  // Placeholder hint text inside a control, and nothing else. Split from `muted`
+  // (owner call 2026-08-06) because `muted` also paints search icons, captions
+  // and timestamps — fading the hint must not drag those with it.
+  readonly placeholder: string;
   // Inline hyperlink / "Link your account here" affordance (was a hardcoded blue).
   readonly link: string;
   readonly primary: string;
@@ -36,6 +40,7 @@ export const lightColors: ThemeColors = {
   fieldMuted: "#FAFAFA",
   ink: "#3B3B3B",
   muted: "#7F7F7F",
+  placeholder: "rgba(0, 0, 0, 0.4)",
   link: "#0064D6",
   primary: "#00CC99",
   primaryDark: "#00AA80",
@@ -58,6 +63,7 @@ export const darkColors: ThemeColors = {
   fieldMuted: "#161B19",
   ink: "#E8ECEA",
   muted: "#9AA3A0",
+  placeholder: "rgba(255, 255, 255, 0.4)",
   link: "#5B9BFF",
   primary: "#00CC99",
   primaryDark: "#33D9AD",

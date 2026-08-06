@@ -384,7 +384,7 @@ export function CustomerShopDirectoryScreen() {
                 inputMode="search"
                 onChangeText={updateSearchQuery}
                 placeholder={tc(webShopDirectory.searchPlaceholder)}
-                placeholderTextColor={colors.muted}
+                placeholderTextColor={colors.placeholder}
                 returnKeyType="search"
                 style={[
                   styles.shopDirectorySearchInput,

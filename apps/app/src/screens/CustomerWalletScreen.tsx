@@ -458,7 +458,7 @@ export function WalletTransactions({
           <TextInput
             onChangeText={(next) => applyFilter(() => setSearch(next))}
             placeholder={tc("Search")}
-            placeholderTextColor={colors.muted}
+            placeholderTextColor={colors.placeholder}
             style={styles.searchInput}
             value={search}
           />

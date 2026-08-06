@@ -165,7 +165,7 @@ export function DesktopHeaderSearch({
         onFocus={handleFocus}
         onSubmitEditing={handleSubmit}
         placeholder={tc(webHomeSearchPlaceholder)}
-        placeholderTextColor={colors.muted}
+        placeholderTextColor={colors.placeholder}
         ref={inputRef}
         returnKeyType="search"
         style={StyleSheet.flatten([styles.input, webSearchInputFocusReset])}
@@ -218,7 +218,7 @@ function createDesktopHeaderSearchStyles(colors: ThemeColors) {
       color: colors.ink,
       flex: 1,
       fontFamily: typography.family,
-      fontSize: 16,
+      fontSize: typography.label,
       fontWeight: typography.bodyWeight,
       minWidth: 0,
       padding: 0,

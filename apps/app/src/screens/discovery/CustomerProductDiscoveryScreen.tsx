@@ -237,7 +237,7 @@ export function CustomerProductDiscoveryScreen() {
                 inputMode="search"
                 onChangeText={updateSearchQuery}
                 placeholder={tc(webProductDiscovery.searchPlaceholder)}
-                placeholderTextColor={colors.muted}
+                placeholderTextColor={colors.placeholder}
                 returnKeyType="search"
                 style={[styles.productDiscoverySearchInput, webSearchInputFocusReset]}
                 value={searchQuery}

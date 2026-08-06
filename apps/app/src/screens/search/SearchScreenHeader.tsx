@@ -56,7 +56,7 @@ export function SearchScreenHeader({
           onFocus={() => setFocused(true)}
           onSubmitEditing={onSubmit}
           placeholder={tc(MOBILE_SEARCH_PLACEHOLDER)}
-          placeholderTextColor={colors.muted}
+          placeholderTextColor={colors.placeholder}
           returnKeyType="search"
           style={[styles.searchInput, webSearchInputFocusReset]}
           testID="mobile-search-input"
