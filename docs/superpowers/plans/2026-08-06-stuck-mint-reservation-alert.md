@@ -14,7 +14,7 @@
 - **The sweep targets `provider_started` only.** The status union also contains `reserved`, `pre_mint_failed`, `provider_rejected`, `provider_succeeded`, `committed`. Only `provider_started` + expired lease is the uncertain state.
 - **`ops_alerted_at` is written only after a successful dispatch.** A crashed run must leave rows unstamped so the next pass retries. Never stamp first.
 - **The sweep never throws.** A mail failure must not crash a cron tick or surface as a mint failure.
-- **The clear action writes only `status` and `updated_at`.** No deletes, no other fields, no other collections.
+- **The clear action's write to a reservation sets only `status` and `updated_at`.** No deletes, no other fields on that document, and no writes to any other collection except the admin-activity audit entry the spec requires.
 - `apps/api` tests run with **jest**; `apps/admin` tests run with **vitest**. Never mix runners or their APIs (`jest.fn()` vs `vi.fn()`).
 - Run API tests targeted (`npx jest <path>`), never a bare full-suite `npm test` in `apps/api` — it OOMs and can still exit 0.
 - Do **not** run `prettier` on `apps/admin/src/components/offer/FormOffer.tsx` or any admin `.tsx` that `main` does not already keep prettier-clean; admin's lint is `lint:dark-pairs && oxlint src` and does not enforce prettier on `.tsx`. A formatter pass there produces a 1480-line diff.
