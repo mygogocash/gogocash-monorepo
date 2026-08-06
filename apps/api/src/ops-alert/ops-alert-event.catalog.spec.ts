@@ -120,6 +120,24 @@ describe('ops alert catalog', () => {
     expect(withoutCount.text).toContain('added new offer(s)');
   });
 
+  // IMPORTANT 3 (final whole-branch review): this alert used to tell the
+  // operator to "Review and clear them in Admin → Stuck reservations", but
+  // that admin panel is never mounted (no page, route, or API client) in this
+  // branch. Point at the real superadmin endpoints instead of a screen that
+  // does not exist.
+  it('tells the operator the real endpoint, not an unmounted admin screen', () => {
+    const rendered = renderOpsAlertEvent(
+      'ops.affiliate.stuck_mint_reservations',
+      { count: '3' },
+    );
+
+    expect(rendered.text).toContain('GET /admin/affiliate/stuck-reservations');
+    expect(rendered.text).toContain(
+      'POST /admin/affiliate/stuck-reservations/clear',
+    );
+    expect(rendered.text).not.toMatch(/Admin\s*(→|->)\s*Stuck reservations/i);
+  });
+
   it('gives every event a header tag, so internal mail is scannable', () => {
     for (const key of OPS_ALERT_EVENT_KEYS) {
       const definition = OPS_ALERT_EVENT_CATALOG[key as OpsAlertEventKey];

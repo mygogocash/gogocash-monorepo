@@ -132,7 +132,12 @@ const definitions: Record<OpsAlertEventKey, OpsAlertEventDefinition> = {
       'Affected members cannot earn cashback on those brands until the reservation is cleared.',
       ...optionalLine('Offers', vars.items),
       ...optionalLine('Batch ref', vars.reference),
-      'Review and clear them in Admin → Stuck reservations.',
+      // IMPORTANT 3 (final whole-branch review): the admin panel this used to
+      // point at (StuckReservationsPanel.tsx) is not mounted anywhere in
+      // apps/admin — no page, route, or API client imports it — so sending an
+      // operator to "Admin → Stuck reservations" sent them to a screen that
+      // does not exist. Name the actual superadmin API instead.
+      'Inspect with GET /admin/affiliate/stuck-reservations, clear with POST /admin/affiliate/stuck-reservations/clear.',
     ],
   },
 };

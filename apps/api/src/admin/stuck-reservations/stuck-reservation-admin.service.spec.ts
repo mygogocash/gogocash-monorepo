@@ -124,16 +124,34 @@ describe('StuckReservationAdminService', () => {
     expect(updateOne).not.toHaveBeenCalled();
   });
 
-  it('writes only status and updated_at, and records the audit entry in the same transaction', async () => {
+  it('writes only status, updated_at, and the ops_alerted_at unset, and records the audit entry in the same transaction', async () => {
     const { service, updateOne, adminActivity, session } = build([stuck()], 0);
     await service.clear(['res-1'], ACTOR);
     const update = updateOne.mock.calls[0][1];
-    expect(Object.keys(update)).toEqual(['$set']);
+    expect(Object.keys(update).sort()).toEqual(['$set', '$unset']);
     expect(Object.keys(update.$set).sort()).toEqual(['status', 'updated_at']);
     expect(update.$set.status).toBe('provider_rejected');
     expect(adminActivity.appendRequired).toHaveBeenCalledTimes(1);
     expect(adminActivity.appendRequired.mock.calls[0][1]).toBe(session);
     expect(session.endSession).toHaveBeenCalledTimes(1);
+  });
+
+  // BLOCKER 1 (final whole-branch review): the sweep only ever alerts a row
+  // once (`ops_alerted_at: { $exists: false }`, stuck-mint-reservation-alert
+  // .service.ts) and nothing ever unset it before this fix. Because the
+  // reservation `_id` is deterministic per
+  // (source, user, offer, merchant, destination_hash), a member who gets
+  // stuck again on the SAME document would be permanently invisible to the
+  // alert after the first clear. This asserts the clear's update carries the
+  // unset that makes a re-stuck member alertable again.
+  it('unsets ops_alerted_at on clear so a re-stuck member is alertable again', async () => {
+    const { service, updateOne } = build(
+      [stuck({ ops_alerted_at: new Date() })],
+      0,
+    );
+    await service.clear(['res-1'], ACTOR);
+    const update = updateOne.mock.calls[0][1];
+    expect(update.$unset).toEqual({ ops_alerted_at: '' });
   });
 
   // A malformed/legacy admin token must not silently degrade the audit

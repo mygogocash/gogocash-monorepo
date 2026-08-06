@@ -138,6 +138,31 @@ suite('stuck reservation clear — real Mongo', () => {
     expect(auditRow?.entity_type).toBe('affiliate_mint_reservation');
   });
 
+  // BLOCKER 1 (final whole-branch review): the sweep alerts on
+  // `ops_alerted_at: { $exists: false }` and never unsets it, and the
+  // reservation `_id` is deterministic per
+  // (source, user, offer, merchant, destination_hash). Before this fix, a
+  // member who got stuck once, got cleared, and then got stuck again on the
+  // exact same document would be permanently invisible to the alert. Proving
+  // this against a real Mongo write matters because a mock's `updateOne`
+  // stub cannot show the field is actually gone from the persisted document.
+  it('unsets ops_alerted_at on clear, so a re-stuck member on the same row is announced again', async () => {
+    const id = `res-e2e-clear-${RUN}-realerted`;
+    await reservationCollection.insertOne(
+      reservationFixture(id, { ops_alerted_at: new Date() }) as never,
+    );
+
+    const result = await service.clear([id], ACTOR);
+    expect(result).toEqual({ cleared: 1, refused: [] });
+
+    const after = await reservationCollection.findOne({ _id: id as never });
+    expect(after?.status).toBe('provider_rejected');
+    expect(after?.ops_alerted_at).toBeUndefined();
+    expect(
+      Object.prototype.hasOwnProperty.call(after ?? {}, 'ops_alerted_at'),
+    ).toBe(false);
+  });
+
   // The whole reason appendRequired + a session exist: if the audit write
   // fails inside the transaction, the reservation write must not survive
   // either. Only a real aborted transaction can prove that — a mock cannot,

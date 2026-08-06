@@ -193,7 +193,22 @@ export class StuckReservationAdminService {
         await session.withTransaction(async () => {
           await this.reservations().updateOne(
             { _id: id },
-            { $set: { status: 'provider_rejected', updated_at: new Date() } },
+            {
+              $set: { status: 'provider_rejected', updated_at: new Date() },
+              // Nothing else in the codebase ever unsets this once the sweep
+              // stamps it (stuck-mint-reservation-alert.service.ts), and the
+              // reservation `_id` is deterministic per
+              // (source, user, offer, merchant, destination_hash) — so without
+              // this, a member who gets stuck again on the SAME document is
+              // permanently invisible to the alert after the first clear.
+              // `reclaimProviderRejectedReservation` (involve.service.ts) does
+              // not need the same unset: automatic remint off a stuck
+              // `provider_started` row is disabled, so the only way a
+              // previously-alerted row ever reaches `provider_rejected` is
+              // through this clear — by the time a retry runs the reclaim,
+              // `ops_alerted_at` is already gone.
+              $unset: { ops_alerted_at: '' },
+            },
             { session },
           );
           await this.adminActivity.appendRequired(

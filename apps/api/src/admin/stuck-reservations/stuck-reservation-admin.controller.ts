@@ -5,6 +5,7 @@ import { Request } from 'express';
 import { AuthAdminGuard } from '../jwt-auth-admin.guard';
 import { RolesGuard } from '../roles.guard';
 import { Roles } from '../roles.decorator';
+import { ClearStuckReservationsDto } from './dto/clear-stuck-reservations.dto';
 import {
   StuckReservationAdminService,
   type StuckReservationMutationActor,
@@ -46,10 +47,7 @@ export class StuckReservationAdminController {
   @ApiBearerAuth()
   @ApiSecurity('access-token')
   @Post('clear')
-  clear(
-    @Body() body: { reservation_ids?: string[] },
-    @Req() req: AdminRequest,
-  ) {
+  clear(@Body() body: ClearStuckReservationsDto, @Req() req: AdminRequest) {
     return this.service.clear(
       Array.isArray(body.reservation_ids) ? body.reservation_ids : [],
       mutationActor(req),

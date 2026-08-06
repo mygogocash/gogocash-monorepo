@@ -62,6 +62,7 @@ import {
   AFFILIATE_MINT_RESERVATION_LEGACY_TTL_INDEX,
   AFFILIATE_MINT_RESERVATION_PREVIOUS_TTL_INDEX,
   AFFILIATE_MINT_RESERVATION_RETENTION_MS,
+  AFFILIATE_MINT_RESERVATION_STUCK_SWEEP_INDEX,
   AFFILIATE_MINT_RESERVATION_TTL_INDEX,
   AffiliateMintReservation,
   type AffiliateMintReservationFailureCode,
@@ -348,6 +349,7 @@ export class InvolveService implements OnModuleInit {
   private destinationIdentityIndexReady = false;
   private destinationIdentityIndexPromise: Promise<boolean> | null = null;
   private reservationRetentionIndexPromise: Promise<boolean> | null = null;
+  private stuckReservationSweepIndexPromise: Promise<boolean> | null = null;
   private manualActivationRetentionIndexPromise: Promise<boolean> | null = null;
   private manualProviderIdentityIndexPromise: Promise<boolean> | null = null;
   private readonly inFlightAffiliateMints = new Map<
@@ -377,6 +379,12 @@ export class InvolveService implements OnModuleInit {
     // Retention is deliberately best-effort: a missing TTL index retains safe
     // records longer, while mint correctness remains enforced by reservations.
     void this.ensureMintReservationRetentionIndex();
+    // IMPORTANT 4 (final whole-branch review): without this, the stuck-mint
+    // sweep (every 10 minutes) and the admin list both COLLSCAN a 90-day
+    // collection whose only other index is the TTL above. Best-effort like
+    // its siblings: a missing index degrades sweep/list latency, it does not
+    // change mint correctness.
+    void this.ensureStuckReservationSweepIndex();
     // Manual activation receipts contain user-linked outbound URLs. Refuse new
     // receipts unless both retention and one-policy-per-provider invariants hold.
     void this.ensureManualActivationRetentionIndex();
@@ -498,6 +506,46 @@ export class InvolveService implements OnModuleInit {
       }
     })();
     return this.reservationRetentionIndexPromise;
+  }
+
+  /**
+   * IMPORTANT 4 (final whole-branch review): `affiliate_mint_reservations`
+   * retains 90 days of every mint and, before this, had only the TTL index
+   * above. `StuckMintReservationAlertService.sweepAndAlert` runs
+   * `{ status: 'provider_started', lease_expires_at: { $lte: cutoff },
+   * ops_alerted_at: { $exists: false } }` every 10 minutes, and
+   * `StuckReservationAdminService.listStuck` runs the same filter minus
+   * `ops_alerted_at`; both COLLSCANned the whole collection without this.
+   *
+   * Field order is equality (`status`) → the field the sweep both ranges on
+   * AND sorts by (`lease_expires_at`) → the existence check
+   * (`ops_alerted_at`), so the same index also serves the admin list's
+   * narrower two-field query. Same best-effort pattern and error handling as
+   * `ensureMintReservationRetentionIndex` above: this schema has
+   * `autoIndex: false`, so a schema-level `.index()` declaration alone is
+   * inert and this must run explicitly.
+   */
+  async ensureStuckReservationSweepIndex(): Promise<boolean> {
+    if (this.stuckReservationSweepIndexPromise) {
+      return this.stuckReservationSweepIndexPromise;
+    }
+    this.stuckReservationSweepIndexPromise = (async () => {
+      try {
+        await this.mintReservationCollection().createIndex(
+          { status: 1, lease_expires_at: 1, ops_alerted_at: 1 },
+          { name: AFFILIATE_MINT_RESERVATION_STUCK_SWEEP_INDEX },
+        );
+        return true;
+      } catch {
+        console.warn(
+          'Affiliate mint reservation stuck-sweep index is unavailable; the sweep and admin list will collection-scan.',
+        );
+        return false;
+      } finally {
+        this.stuckReservationSweepIndexPromise = null;
+      }
+    })();
+    return this.stuckReservationSweepIndexPromise;
   }
 
   async ensureDestinationIdentityIndex(): Promise<boolean> {

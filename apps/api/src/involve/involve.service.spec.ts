@@ -22,6 +22,7 @@ import {
   AFFILIATE_MINT_RESERVATION_RETENTION_MS,
   AFFILIATE_MINT_RESERVATION_LEGACY_TTL_INDEX,
   AFFILIATE_MINT_RESERVATION_PREVIOUS_TTL_INDEX,
+  AFFILIATE_MINT_RESERVATION_STUCK_SWEEP_INDEX,
   AFFILIATE_MINT_RESERVATION_TTL_INDEX,
 } from './schemas/affiliate-mint-reservation.schema';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
@@ -923,6 +924,40 @@ describe('InvolveService', () => {
       expect(reservationCollection.dropIndex).not.toHaveBeenCalled();
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining('retention index is unavailable'),
+      );
+      warn.mockRestore();
+    });
+
+    // IMPORTANT 4 (final whole-branch review): the stuck-mint sweep runs
+    // every 10 minutes against a 90-day collection whose only other index was
+    // the TTL above; without this, both the sweep and the admin list
+    // COLLSCAN. Field order matches the sweep's own filter + sort
+    // (`status`, then `lease_expires_at`, then `ops_alerted_at`).
+    it('creates the stuck-reservation sweep index', async () => {
+      await expect(service.ensureStuckReservationSweepIndex()).resolves.toBe(
+        true,
+      );
+
+      expect(reservationCollection.createIndex).toHaveBeenCalledWith(
+        { status: 1, lease_expires_at: 1, ops_alerted_at: 1 },
+        { name: AFFILIATE_MINT_RESERVATION_STUCK_SWEEP_INDEX },
+      );
+    });
+
+    it('degrades to a collection scan, not a boot failure, when the sweep index cannot be created', async () => {
+      reservationCollection.createIndex.mockRejectedValueOnce(
+        new Error('index build failed'),
+      );
+      const warn = jest
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+
+      await expect(service.ensureStuckReservationSweepIndex()).resolves.toBe(
+        false,
+      );
+
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('stuck-sweep index is unavailable'),
       );
       warn.mockRestore();
     });
