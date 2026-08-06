@@ -3024,8 +3024,12 @@ function createAuthScreenStyles(colors: ThemeColors) {
     alignItems: "center",
     flex: 1,
     justifyContent: "flex-start",
+    // Equal on all four sides. paddingBottom was absent, so it resolved to 0 and
+    // the social grid sat flush against the card's bottom edge while the sides
+    // held 40 — measured 2px of clearance at the bottom against 32 at the top.
+    paddingBottom: 40,
     paddingHorizontal: 40,
-    paddingTop: 32,
+    paddingTop: 40,
   },
   cardInnerMobile: {
     // The mobile card is continuous with the page, so the page owns the only
@@ -3035,8 +3039,10 @@ function createAuthScreenStyles(colors: ThemeColors) {
     paddingTop: 0,
   },
   cardInnerTablet: {
+    // Same fix at the tablet scale: bottom was missing entirely.
+    paddingBottom: 32,
     paddingHorizontal: 32,
-    paddingTop: 28,
+    paddingTop: 32,
   },
   brandBlock: {
     alignItems: "center",

@@ -347,7 +347,21 @@ describe("Expo auth design parity", () => {
     expectStyleBlock(authFile, "pageAuthTablet", [
       "paddingHorizontal: mobileShellLayout.tabletContentHorizontalPadding",
     ]);
-    expectStyleBlock(authFile, "cardInnerTablet", ["paddingHorizontal: 32", "paddingTop: 28"]);
+    /*
+     * Owner call 2026-08-06 — equal gaps on all four sides. `paddingBottom` was
+     * absent so it resolved to 0: the social grid sat flush against the card's
+     * bottom edge (2px measured) while the sides held 32 and the top 28.
+     *
+     * These are app-local numbers, not a web contract — webAuthPage carries no
+     * padding values, unlike the neighbouring assertions which do read shared
+     * mobileShellLayout constants. So pinning the bottom too, to keep the four
+     * sides from drifting apart again.
+     */
+    expectStyleBlock(authFile, "cardInnerTablet", [
+      "paddingBottom: 32",
+      "paddingHorizontal: 32",
+      "paddingTop: 32",
+    ]);
     expectStyleBlock(authFile, "socialStackDesktop", [
       'flexDirection: "row"',
       'flexWrap: "wrap"',
