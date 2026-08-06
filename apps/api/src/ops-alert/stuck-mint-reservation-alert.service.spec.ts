@@ -68,6 +68,18 @@ describe('StuckMintReservationAlertService', () => {
     expect(updateMany).not.toHaveBeenCalled();
   });
 
+  // skipped_not_configured means no email was ever sent (OPS_ALERT_EMAIL was
+  // unset/invalid). Stamping here would permanently hide these rows the moment
+  // the mailbox is fixed and retried.
+  it('leaves rows unstamped when the ops mailbox is not configured', async () => {
+    const { service, updateMany } = build([row()], 'skipped_not_configured');
+    await expect(service.sweepAndAlert()).resolves.toEqual({
+      alerted: 0,
+      status: 'failed',
+    });
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
   it('stamps after a duplicate too — a duplicate proves it was already announced', async () => {
     const { service, updateMany } = build([row()], 'skipped_duplicate');
     await expect(service.sweepAndAlert()).resolves.toEqual({

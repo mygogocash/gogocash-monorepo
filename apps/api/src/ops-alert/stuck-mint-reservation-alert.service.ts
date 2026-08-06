@@ -99,10 +99,25 @@ export class StuckMintReservationAlertService {
         batchSize: rows.length,
       });
 
-      if (result.status === 'failed') {
-        this.logger.error(
-          `Ops alert for ${rows.length} stuck reservation(s) failed; leaving them unstamped for retry.`,
-        );
+      // Only 'sent' and 'skipped_duplicate' mean the batch was actually
+      // announced (a duplicate proves an earlier attempt already claimed this
+      // exact set). Anything else — including 'skipped_not_configured', where
+      // no email was ever sent because OPS_ALERT_EMAIL is unset or invalid —
+      // must leave the rows unstamped so the next pass retries them. Stamping
+      // here would permanently hide members the moment the mailbox is fixed.
+      const wasAnnounced =
+        result.status === 'sent' || result.status === 'skipped_duplicate';
+
+      if (!wasAnnounced) {
+        if (result.status === 'skipped_not_configured') {
+          this.logger.warn(
+            `Ops alert for ${rows.length} stuck reservation(s) skipped: OPS_ALERT_EMAIL is not configured. Leaving them unstamped for retry.`,
+          );
+        } else {
+          this.logger.error(
+            `Ops alert for ${rows.length} stuck reservation(s) failed; leaving them unstamped for retry.`,
+          );
+        }
         return { alerted: 0, status: 'failed' };
       }
 
