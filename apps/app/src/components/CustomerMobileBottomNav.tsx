@@ -7,6 +7,7 @@ import {
   Platform,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
   type ViewStyle,
 } from "react-native";
@@ -22,7 +23,10 @@ import {
 
 import { ProfileAvatarImage } from "@mobile/components/ProfileAvatarImage";
 import { MotionPressable } from "@mobile/components/MotionPressable";
-import { useBottomNavCollapseProgress } from "@mobile/components/bottomNavScrollCollapse";
+import {
+  resolveCollapsedNavInset,
+  useBottomNavCollapseProgress,
+} from "@mobile/components/bottomNavScrollCollapse";
 import { useReducedMotion } from "@mobile/hooks/useReducedMotion";
 import { WalletRevealOverlay } from "@mobile/components/WalletRevealOverlay";
 import { useAuthGuardSession } from "@mobile/auth/useAuthGuardSession";
@@ -123,6 +127,7 @@ export function CustomerMobileBottomNav({
   const surfaces = getThemeSurfaces(colors, resolved);
   const styles = useThemedStyles(createBottomNavStyles);
   const walletReveal = useWalletReveal();
+  const { width: windowWidth } = useWindowDimensions();
   const reducedMotion = useReducedMotion();
   const collapse = useBottomNavCollapseProgress(reducedMotion);
   /**
@@ -140,6 +145,28 @@ export function CustomerMobileBottomNav({
       current === null && measured > 0 ? measured : current,
     );
   };
+  /**
+   * The shrunk bar also loses LENGTH, matching Instagram's minimised bar.
+   *
+   * Derived from the real width and the real visible tab count rather than being a
+   * constant: featureFlags can hide tabs, and an inset tuned on a 430pt phone would
+   * leave a 320pt one with unreachable targets. resolveCollapsedNavInset gives up
+   * the shrink before it gives up reachability.
+   */
+  const visibleNavItems = filterHiddenBottomNavItems(webMobileBottomNavItems);
+  const navAvailableWidth =
+    Math.min(windowWidth, mobileShellLayout.bottomNavMaxWidth) -
+    mobileShellLayout.bottomNavEdgeGap * 2;
+  const navSideInset = collapse.interpolate({
+    inputRange: [0, 1],
+    outputRange: [
+      0,
+      resolveCollapsedNavInset({
+        availableWidth: navAvailableWidth,
+        itemCount: visibleNavItems.length,
+      }),
+    ],
+  });
   const navMinHeight = collapse.interpolate({
     inputRange: [0, 1],
     outputRange: [
@@ -280,6 +307,9 @@ export function CustomerMobileBottomNav({
               borderColor: usesLiquidGlass
                 ? "transparent"
                 : surfaces.bottomNavBorder,
+              // Pulls the pill in from both sides while shrunk. The tabs are
+              // flex:1 so they redistribute themselves inside the narrower bar.
+              marginHorizontal: navSideInset,
               minHeight: navMinHeight,
             },
           ]}
@@ -318,7 +348,7 @@ export function CustomerMobileBottomNav({
               />
             )}
           </View>
-          {filterHiddenBottomNavItems(webMobileBottomNavItems).map((item) => {
+          {visibleNavItems.map((item) => {
             const routeId = bottomNavRouteIdFromHref(item.href);
             const active = routeId === activeRouteId;
             const emphasized = "emphasized" in item && item.emphasized;

@@ -41,6 +41,49 @@ export const NAV_COLLAPSE_NEAR_TOP = 24;
 /** Ignore movement smaller than this, or resting-finger jitter flips the state. */
 export const NAV_COLLAPSE_DEADZONE = 8;
 
+/**
+ * How far the shrunk bar pulls in from each side, as a share of the width it has.
+ *
+ * A ratio rather than a fixed number: an inset that looks right on a 430pt phone
+ * would leave a 320pt one with unreachable tabs.
+ */
+export const NAV_COLLAPSED_WIDTH_RATIO = 0.08;
+
+/** Floor for a shrunk tab's width. Below this the bar is prettier and less usable. */
+export const NAV_COLLAPSED_MIN_TAP_TARGET = 44;
+
+/**
+ * Inset for the shrunk bar, so it loses LENGTH as well as height (owner request,
+ * matching Instagram's minimised bar).
+ *
+ * Instagram can shrink dramatically because it keeps only the active tab. This nav
+ * keeps all five icons, so the shrink is bounded from below: five destinations each
+ * need a reachable target, and on a narrow phone the shrink is what gives way, not
+ * the reachability. `itemCount` is the REAL visible count — featureFlags can hide
+ * tabs, so assuming five would over-shrink a shorter bar.
+ */
+export function resolveCollapsedNavInset({
+  availableWidth,
+  itemCount,
+}: {
+  readonly availableWidth: number;
+  readonly itemCount: number;
+}): number {
+  if (
+    !Number.isFinite(availableWidth) ||
+    availableWidth <= 0 ||
+    !Number.isFinite(itemCount) ||
+    itemCount <= 0
+  ) {
+    return 0;
+  }
+
+  const minBarWidth = itemCount * NAV_COLLAPSED_MIN_TAP_TARGET;
+  const maxInset = Math.max(0, (availableWidth - minBarWidth) / 2);
+
+  return Math.min(availableWidth * NAV_COLLAPSED_WIDTH_RATIO, maxInset);
+}
+
 export type NavCollapseIntent = "collapse" | "expand" | "hold";
 
 export type NavCollapseInput = {
