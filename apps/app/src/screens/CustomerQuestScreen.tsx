@@ -138,6 +138,18 @@ const QUEST_TAB_TRACK_PADDING = 4;
  */
 const QUEST_TAB_MAX_FONT_SCALE = 1.6;
 
+/**
+ * Tint for the selected tab's label AND its icon. One function so the two cannot
+ * drift — the icon takes it as a prop, the label through `tabTextActive`.
+ *
+ * Per-theme because primaryDark measures only 2.94:1 on the light card, under the
+ * 4.5:1 that 12px text needs; accent takes light mode to 7.8:1 and dark was already
+ * at 9.2:1.
+ */
+function questActiveTabTint(colors: ThemeColors): string {
+  return pickThemed(colors, colors.accent, colors.primaryDark);
+}
+
 function sameQuestWindow(
   left: QuestWindow | null,
   right: QuestWindow | null,
@@ -272,13 +284,13 @@ function CustomerQuestMainScreen({
                 style={[
                   styles.tabButton,
                   keepsFullLabel
-                    ? styles.tabSegmentFixed
-                    : styles.tabSegmentFlexible,
+                    ? styles.tabSegmentKeepsLabel
+                    : styles.tabSegmentAbsorbs,
                   active ? styles.tabButtonActive : null,
                 ]}
               >
                 <TabGlyph
-                  color={active ? colors.primaryDark : colors.muted}
+                  color={active ? questActiveTabTint(colors) : colors.muted}
                   size={QUEST_TAB_ICON_SIZE}
                 />
                 <Text
@@ -1600,8 +1612,14 @@ function createQuestScreenStyles(colors: ThemeColors) {
     // Segmented control. The old folder tabs put a 1px hairline across the whole
     // container, so the 10pt gaps between tabs showed the line running through
     // them, and the active tab's 2px underline read as a floating dash rather
-    // than a continuous edge. Active state also carried three cues at once —
-    // fill, underline and colour. Here the fill is the only structural one.
+    // than a continuous edge.
+    //
+    // Active state is one highlighted pill: fill + outline + label colour reading as
+    // a single object, rather than the old three scattered cues. The outline is load
+    // bearing, not decoration — measured, colors.card on colors.fieldMuted is
+    // 1.04:1, so the fill alone is invisible and the mint label would be carrying
+    // the state by colour alone. No two surfaces in the dark palette reach 3:1
+    // against each other, so a perceivable boundary has to come from a border.
     tabStrip: {
       backgroundColor: colors.fieldMuted,
       borderColor: colors.border,
@@ -1614,6 +1632,10 @@ function createQuestScreenStyles(colors: ThemeColors) {
     tabButton: {
       alignItems: "center",
       borderRadius: radii.sm,
+      // Every segment carries the border so only its COLOUR changes on selection.
+      // Adding the border on activation instead would move the label by 1px.
+      borderColor: "transparent",
+      borderWidth: 1,
       flexDirection: "row",
       gap: spacing.xs,
       justifyContent: "center",
@@ -1624,22 +1646,40 @@ function createQuestScreenStyles(colors: ThemeColors) {
     },
     tabButtonActive: {
       backgroundColor: colors.card,
+      /**
+       * The fill is 1.04:1 against the track in BOTH themes (#1A1F1D on #161B19,
+       * #FFFFFF on #FAFAFA), so this border is what actually makes the selection
+       * perceptible. Per-theme because one green cannot serve both: mint reaches
+       * 8.4:1 on the dark track but only 2.0:1 on the near-white one, under the 3:1
+       * a UI boundary needs. accentSoft gets light mode to 4.9:1.
+       */
+      borderColor: pickThemed(colors, colors.accentSoft, colors.primary),
     },
     /**
-     * The selected tab and Task: sized to their own content and never shrunk.
-     * flexShrink 0 is the whole guarantee — it is what makes clipping these two
-     * impossible rather than merely unlikely.
+     * The selected tab and Task.
+     *
+     * flexShrink 0 is the guarantee: it makes clipping these two impossible rather
+     * than merely unlikely. flexGrow 1 is the balance — surplus space is split
+     * evenly across all three segments instead of piling onto the one that can
+     * absorb it, which otherwise left a 235pt tab holding an 87pt label.
+     *
+     * Growing does not reintroduce the equal-thirds bug it replaced: flexBasis
+     * stays auto, so each segment starts at its own content width and only the
+     * LEFTOVER is shared. Labels are the same weight in both states, so the content
+     * widths — and therefore every segment's final width — do not change when the
+     * selection moves. Task measures the same whichever tab is open.
      */
-    tabSegmentFixed: {
-      flexGrow: 0,
+    tabSegmentKeepsLabel: {
+      flexGrow: 1,
       flexShrink: 0,
     },
     /**
-     * The remaining tab: takes whatever the other two leave over. minWidth 0 is
-     * required — without it a flex child refuses to shrink below its own content,
-     * so the row would grow wider than the track instead of the label truncating.
+     * The remaining tab: grows on equal terms when there is room, and is the only
+     * one that gives width back when there is not. minWidth 0 is required —
+     * without it a flex child refuses to shrink below its own content, so the row
+     * would grow wider than the track instead of the label truncating.
      */
-    tabSegmentFlexible: {
+    tabSegmentAbsorbs: {
       flexGrow: 1,
       flexShrink: 1,
       minWidth: 0,
@@ -1655,7 +1695,7 @@ function createQuestScreenStyles(colors: ThemeColors) {
       textAlign: "center",
     },
     tabTextActive: {
-      color: colors.primaryDark,
+      color: questActiveTabTint(colors),
     },
     questGrid: {
       gap: spacing.lg,

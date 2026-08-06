@@ -4,6 +4,8 @@ import { fileURLToPath } from "node:url";
 
 import { describe, expect, it } from "vitest";
 
+import { darkColors, lightColors, pickThemed } from "@mobile/theme/colorPalettes";
+
 const quest = readFileSync(
   resolve(dirname(fileURLToPath(import.meta.url)), "../screens/CustomerQuestScreen.tsx"),
   "utf8",
@@ -54,42 +56,66 @@ describe("quest tab strip is a segmented control", () => {
     expect(button).toMatch(/borderRadius/);
   });
 
-  it("active > given the selected tab > then the fill is the ONLY structural signal", () => {
+  it("active > given the selected tab > then it is a filled outlined pill, not an underline", () => {
     const active = styleBlock("tabButtonActive");
 
     expect(active).toMatch(/backgroundColor: colors\.card/);
-    // No underline: with a filled segment it would be a third cue for one state.
+    expect(active).toMatch(/borderColor: pickThemed/);
+    // No underline: the outline already closes the shape, and a floating 2px dash
+    // under one segment of a gapped row was the original complaint.
     expect(active).not.toMatch(/borderBottomWidth/);
     expect(active).not.toMatch(/borderBottomColor/);
   });
 
-  /**
-   * The two rules that must never break. `tabSegmentFixed` is applied to the
-   * selected tab and to Task; it must not shrink and must not clip.
-   */
-  it("width > given the selected tab or Task > then it cannot shrink or clip", () => {
-    const fixed = styleBlock("tabSegmentFixed");
+  it("active > given the border only changes colour > then the label cannot shift by 1px", () => {
+    // Both must carry borderWidth, or activating a tab would re-layout its content.
+    expect(styleBlock("tabButton")).toMatch(/borderWidth: 1/);
+    expect(styleBlock("tabButton")).toMatch(/borderColor: "transparent"/);
+    expect(styleBlock("tabButtonActive")).not.toMatch(/borderWidth/);
+  });
 
-    expect(fixed).toMatch(/flexGrow: 0/);
-    expect(fixed).toMatch(/flexShrink: 0/);
+  /**
+   * The rule that must never break: the selected tab and Task cannot give width
+   * back, so their labels cannot be clipped.
+   */
+  it("width > given the selected tab or Task > then it can never shrink", () => {
+    expect(styleBlock("tabSegmentKeepsLabel")).toMatch(/flexShrink: 0/);
   });
 
   it("width > given the remaining tab > then it absorbs the leftover and may clip", () => {
-    const flexible = styleBlock("tabSegmentFlexible");
+    const absorbs = styleBlock("tabSegmentAbsorbs");
 
-    expect(flexible).toMatch(/flexGrow: 1/);
-    expect(flexible).toMatch(/flexShrink: 1/);
-    // Without minWidth 0 a flex child refuses to shrink below its content.
-    expect(flexible).toMatch(/minWidth: 0/);
+    expect(absorbs).toMatch(/flexShrink: 1/);
+    // Without minWidth 0 a flex child refuses to shrink below its content, so the
+    // row would outgrow the track instead of the label truncating.
+    expect(absorbs).toMatch(/minWidth: 0/);
   });
 
-  it("width > given the render > then the fixed style is chosen by selection OR Task", () => {
+  /**
+   * Surplus space is split evenly across all three, not piled onto the one segment
+   * that can absorb it — that left a 235pt tab holding an 87pt label on a 468pt
+   * viewport. Growing is safe because flexBasis stays auto: each segment starts at
+   * its own content width and only the leftover is shared, so this is not a return
+   * to the equal thirds this replaced.
+   */
+  it("width > given room to spare > then every segment grows, not just the absorbing one", () => {
+    expect(styleBlock("tabSegmentKeepsLabel")).toMatch(/flexGrow: 1/);
+    expect(styleBlock("tabSegmentAbsorbs")).toMatch(/flexGrow: 1/);
+
+    // An explicit flexBasis or `flex:` shorthand would zero the basis and hand every
+    // segment an equal share of the WHOLE track — the original bug.
+    for (const key of ["tabSegmentKeepsLabel", "tabSegmentAbsorbs", "tabButton"]) {
+      expect(styleBlock(key), key).not.toMatch(/flexBasis|flex:/);
+    }
+  });
+
+  it("width > given the render > then the no-shrink style is chosen by selection OR Task", () => {
     // The rule itself, not just the presence of the styles: Task is pinned by id so
     // translating or renaming its label cannot silently unpin the anchor.
     expect(quest).toMatch(/active \|\| tab\.id === QUEST_TASK_TAB_ID/);
     expect(quest).toMatch(/QUEST_TASK_TAB_ID: QuestTabId = "tasks"/);
-    expect(quest).toMatch(/keepsFullLabel[\s\S]{0,80}tabSegmentFixed/);
-    expect(quest).toMatch(/tabSegmentFlexible/);
+    expect(quest).toMatch(/keepsFullLabel[\s\S]{0,90}tabSegmentKeepsLabel/);
+    expect(quest).toMatch(/tabSegmentAbsorbs/);
   });
 
   it("labels > given any tab > then a label can clip but never wrap", () => {
@@ -138,3 +164,71 @@ describe("quest tab strip is a segmented control", () => {
     expect(segMin).toBeGreaterThanOrEqual(44);
   });
 });
+
+/**
+ * Computed from the real palette rather than matched as source text, because the
+ * numbers are the entire reason these colours were chosen. The active FILL is
+ * 1.04:1 against the track in both themes — invisible — so if the border ever gets
+ * "simplified" away, selection would be carried by label colour alone.
+ */
+describe("quest tab selection is perceivable in both themes", () => {
+  const channel = (v: number) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+  };
+
+  const luminance = (hex: string) => {
+    const h = hex.replace("#", "");
+    const [r, g, b] = [0, 2, 4].map((i) => channel(parseInt(h.slice(i, i + 2), 16)));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+
+  const contrast = (a: string, b: string) => {
+    const [l1, l2] = [luminance(a), luminance(b)];
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  };
+
+  const themes = [
+    { colors: lightColors, name: "light" },
+    { colors: darkColors, name: "dark" },
+  ];
+
+  it("fill > given either theme > then it is far too weak to carry selection alone", () => {
+    // Documents WHY the border exists. If a palette change ever makes the fill
+    // strong on its own, this fails and the border can be reconsidered.
+    for (const { colors, name } of themes) {
+      expect(contrast(colors.card, colors.fieldMuted), name).toBeLessThan(1.5);
+    }
+  });
+
+  it("outline > given either theme > then the boundary clears 3:1", () => {
+    for (const { colors, name } of themes) {
+      const border = pickThemed(colors, colors.accentSoft, colors.primary);
+      expect(contrast(border, colors.fieldMuted), name).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("active label > given either theme > then 12px text clears 4.5:1 on the fill", () => {
+    for (const { colors, name } of themes) {
+      const tint = pickThemed(colors, colors.accent, colors.primaryDark);
+      expect(contrast(tint, colors.card), name).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  /**
+   * Regression guard on the specific slip this replaced: primaryDark was the active
+   * label in both themes, which is 2.94:1 on the light card.
+   */
+  it("active label > given light mode > then primaryDark alone would not have passed", () => {
+    expect(contrast(lightColors.primaryDark, lightColors.card)).toBeLessThan(4.5);
+  });
+
+  it("inactive label > given either theme > then it is unchanged by this work", () => {
+    // Not asserting 4.5 here: colors.muted on the track is 3.84:1 in light mode, a
+    // pre-existing app-wide value used in hundreds of places. Out of scope for a tab
+    // strip, but pinned so it is a known number rather than a surprise.
+    expect(contrast(lightColors.muted, lightColors.fieldMuted)).toBeGreaterThan(3);
+    expect(contrast(darkColors.muted, darkColors.fieldMuted)).toBeGreaterThan(4.5);
+  });
+});
+
