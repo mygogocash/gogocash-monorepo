@@ -1,4 +1,14 @@
 import { webCreditScorePage } from "@mobile/design/webDesignParity";
+import {
+  RATING_AT_TOP_TIER_TEMPLATE,
+  RATING_BOOST_TEMPLATE,
+  RATING_POINTS_TO_NEXT_TEMPLATE,
+  RATING_PROGRESS_LABEL_TEMPLATE,
+  RATING_SPEND_SUB_TEMPLATE,
+  RATING_TOP_TIER_MEMBER_TEMPLATE,
+  RATING_TXN_SUB_TEMPLATE,
+  RATING_UNLOCK_AT_TEMPLATE,
+} from "@mobile/rating/ratingCopy";
 import type { UserRatingResponse } from "@mobile/rating/types";
 
 /**
@@ -14,22 +24,41 @@ import type { UserRatingResponse } from "@mobile/rating/types";
  */
 export type RatingRowHref = "/profile/info" | "/profile/verify-phone" | "/brand";
 
+/**
+ * #1426 — the string-bearing fields below hold TRANSLATABLE TEMPLATES, not
+ * finished sentences, and the numbers travel alongside them. Composing the
+ * sentence here would bake the live figures into the string, and `translateCopy`
+ * looks copy up by the whole English sentence, so a composed sentence can never
+ * resolve to Thai. See ratingCopy.ts for the full explanation.
+ *
+ * The screen is responsible for `tc(template)` then `fill*(…)`.
+ */
 export type RatingViewModel = {
   score: number;
+  maxScore: number;
   heroProgressPercent: number;
   tier: string;
+  /** null at the top of the ladder. */
+  nextTier: string | null;
+  pointsToNext: number;
+  /** Template: `{points}`/`{tier}`, or the at-top-tier variant. */
   pointsToNextTier: string;
   progressTitle: string;
+  /** Template: `{current}`/`{max}`. */
   progressLabel: string;
+  /** Template: `{points}`/`{tier}`, or the top-tier-member variant. */
   boostTitle: string;
-  completeRows: Array<{ label: string; points: string }>;
+  completeRows: Array<{ label: string; pointsValue: number }>;
   todoRows: Array<{
     label: string;
-    subLabel?: string;
-    points: string;
+    /** Template: `{amount}` or `{count}`. Absent for rows with no sub-label. */
+    subLabelTemplate?: string;
+    subLabelValue?: number;
+    pointsValue: number;
     cta: string;
     href: RatingRowHref;
   }>;
+  /** Template: `{tier}`, or the static fallback at the top of the ladder. */
   lockedBenefitsLabel: string;
   streakSubtitle: string;
 };
@@ -60,20 +89,61 @@ export function todoHrefForLabel(label: string): RatingRowHref {
   return TODO_HREF_BY_LABEL[label] ?? "/profile/info";
 }
 
+/** Sub-label template for the two rows that carry live figures. */
+const SUB_LABEL_TEMPLATE_BY_LABEL: Readonly<Record<string, string>> = {
+  "Monthly spend ≥ ฿3,000": RATING_SPEND_SUB_TEMPLATE,
+  "10+ transactions": RATING_TXN_SUB_TEMPLATE,
+};
+
+const POINTS_EMAIL = 20;
+const POINTS_PHONE = 20;
+const POINTS_SPEND = 40;
+const POINTS_TXNS = 20;
+const POINTS_PROFILE = 20;
+
+const SPEND_TARGET = 3000;
+const TXN_TARGET = 10;
+
 const FALLBACK: RatingViewModel = {
   score: webCreditScorePage.score,
+  maxScore: webCreditScorePage.maxScore,
   heroProgressPercent: webCreditScorePage.heroProgressPercent,
   tier: webCreditScorePage.tier,
-  pointsToNextTier: webCreditScorePage.pointsToNextTier,
+  nextTier: webCreditScorePage.nextTier,
+  pointsToNext: webCreditScorePage.pointsToNext,
+  pointsToNextTier: RATING_POINTS_TO_NEXT_TEMPLATE,
   progressTitle: webCreditScorePage.progressTitle,
-  progressLabel: webCreditScorePage.progressLabel,
-  boostTitle: webCreditScorePage.boostTitle,
-  completeRows: [...webCreditScorePage.completeRows],
-  todoRows: webCreditScorePage.todoRows.map((r) => ({
-    ...r,
-    href: todoHrefForLabel(r.label),
-  })),
-  lockedBenefitsLabel: webCreditScorePage.lockedBenefitsLabel,
+  progressLabel: RATING_PROGRESS_LABEL_TEMPLATE,
+  boostTitle: RATING_BOOST_TEMPLATE,
+  completeRows: [
+    { label: "Email verified", pointsValue: POINTS_EMAIL },
+    { label: "Phone verified", pointsValue: POINTS_PHONE },
+  ],
+  todoRows: [
+    {
+      label: "Monthly spend ≥ ฿3,000",
+      subLabelTemplate: RATING_SPEND_SUB_TEMPLATE,
+      subLabelValue: 0,
+      pointsValue: POINTS_SPEND,
+      cta: "Start earning →",
+      href: todoHrefForLabel("Monthly spend ≥ ฿3,000"),
+    },
+    {
+      label: "10+ transactions",
+      subLabelTemplate: RATING_TXN_SUB_TEMPLATE,
+      subLabelValue: 0,
+      pointsValue: POINTS_TXNS,
+      cta: "Start earning →",
+      href: todoHrefForLabel("10+ transactions"),
+    },
+    {
+      label: "Profile complete",
+      pointsValue: POINTS_PROFILE,
+      cta: "Complete profile →",
+      href: todoHrefForLabel("Profile complete"),
+    },
+  ],
+  lockedBenefitsLabel: RATING_UNLOCK_AT_TEMPLATE,
   streakSubtitle: webCreditScorePage.streakSubtitle,
 };
 
@@ -93,93 +163,68 @@ export function mapRatingToViewModel(
   );
   const next = rating.next_tier;
   const points = rating.points_to_next;
-  const pointsToNextTier = next
-    ? `${points} more points to ${next}`
-    : `You're at ${rating.tier}!`;
-  const boostTitle = next
-    ? `You're ${points} points from ${next}!`
-    : `You're a ${rating.tier} member!`;
 
   const completeRows: RatingViewModel["completeRows"] = [];
   const todoRows: RatingViewModel["todoRows"] = [];
 
-  if (rating.verification.email_verified) {
-    completeRows.push({ label: "Email verified", points: "+20 pts" });
-  } else {
+  const pushTodo = (label: string, pointsValue: number, cta: string, subLabelValue?: number) => {
+    const subLabelTemplate = SUB_LABEL_TEMPLATE_BY_LABEL[label];
     todoRows.push({
-      label: "Email verified",
-      points: "+20 pts",
-      cta: "Complete profile →",
-      href: todoHrefForLabel("Email verified"),
+      label,
+      ...(subLabelTemplate !== undefined && subLabelValue !== undefined
+        ? { subLabelTemplate, subLabelValue }
+        : {}),
+      pointsValue,
+      cta,
+      href: todoHrefForLabel(label),
     });
+  };
+
+  if (rating.verification.email_verified) {
+    completeRows.push({ label: "Email verified", pointsValue: POINTS_EMAIL });
+  } else {
+    pushTodo("Email verified", POINTS_EMAIL, "Complete profile →");
   }
   if (rating.verification.phone_verified) {
-    completeRows.push({ label: "Phone verified", points: "+20 pts" });
+    completeRows.push({ label: "Phone verified", pointsValue: POINTS_PHONE });
   } else {
-    todoRows.push({
-      label: "Phone verified",
-      points: "+20 pts",
-      cta: "Complete profile →",
-      href: todoHrefForLabel("Phone verified"),
-    });
+    pushTodo("Phone verified", POINTS_PHONE, "Complete profile →");
   }
 
   const spend = rating.monthly.spend ?? 0;
   const txns = rating.monthly.transactions ?? 0;
-  if (spend >= 3000) {
-    completeRows.push({
-      label: "Monthly spend ≥ ฿3,000",
-      points: "+40 pts",
-    });
+  if (spend >= SPEND_TARGET) {
+    completeRows.push({ label: "Monthly spend ≥ ฿3,000", pointsValue: POINTS_SPEND });
   } else {
-    todoRows.push({
-      label: "Monthly spend ≥ ฿3,000",
-      subLabel: `฿${Math.round(spend).toLocaleString("en-US")} this month`,
-      points: "+40 pts",
-      cta: "Start earning →",
-      href: todoHrefForLabel("Monthly spend ≥ ฿3,000"),
-    });
+    pushTodo("Monthly spend ≥ ฿3,000", POINTS_SPEND, "Start earning →", spend);
   }
-  if (txns >= 10) {
-    completeRows.push({ label: "10+ transactions", points: "+20 pts" });
+  if (txns >= TXN_TARGET) {
+    completeRows.push({ label: "10+ transactions", pointsValue: POINTS_TXNS });
   } else {
-    todoRows.push({
-      label: "10+ transactions",
-      subLabel: `${txns} transactions this month`,
-      points: "+20 pts",
-      cta: "Start earning →",
-      href: todoHrefForLabel("10+ transactions"),
-    });
+    pushTodo("10+ transactions", POINTS_TXNS, "Start earning →", txns);
   }
   if (rating.verification.profile_complete) {
-    completeRows.push({ label: "Profile complete", points: "+20 pts" });
+    completeRows.push({ label: "Profile complete", pointsValue: POINTS_PROFILE });
   } else {
-    todoRows.push({
-      label: "Profile complete",
-      points: "+20 pts",
-      cta: "Complete profile →",
-      href: todoHrefForLabel("Profile complete"),
-    });
+    pushTodo("Profile complete", POINTS_PROFILE, "Complete profile →");
   }
-
-  const lockedBenefitsLabel = next
-    ? `Unlock at ${next}`
-    : webCreditScorePage.lockedBenefitsLabel;
-  const streakSubtitle = next
-    ? `Hold ${rating.tier} or higher for 3 months in a row`
-    : webCreditScorePage.streakSubtitle;
 
   return {
     score,
+    maxScore: max,
     heroProgressPercent,
     tier: rating.tier,
-    pointsToNextTier,
+    nextTier: next ?? null,
+    pointsToNext: points,
+    pointsToNextTier: next ? RATING_POINTS_TO_NEXT_TEMPLATE : RATING_AT_TOP_TIER_TEMPLATE,
     progressTitle: webCreditScorePage.progressTitle,
-    progressLabel: `${score} / ${max} pts`,
-    boostTitle,
+    progressLabel: RATING_PROGRESS_LABEL_TEMPLATE,
+    boostTitle: next ? RATING_BOOST_TEMPLATE : RATING_TOP_TIER_MEMBER_TEMPLATE,
     completeRows,
     todoRows,
-    lockedBenefitsLabel,
-    streakSubtitle,
+    lockedBenefitsLabel: next ? RATING_UNLOCK_AT_TEMPLATE : webCreditScorePage.lockedBenefitsLabel,
+    streakSubtitle: next
+      ? `Hold ${rating.tier} or higher for 3 months in a row`
+      : webCreditScorePage.streakSubtitle,
   };
 }

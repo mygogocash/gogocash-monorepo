@@ -21,6 +21,14 @@ import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { useUserRating } from "@mobile/rating/useUserRating";
 import type { RatingRowHref, RatingViewModel } from "@mobile/rating/mapRatingToViewModel";
+import {
+  RATING_ROW_POINTS_TEMPLATE,
+  fillPointsAndTier,
+  fillProgressLabel,
+  fillRowPoints,
+  fillRowSubLabel,
+  fillTier,
+} from "@mobile/rating/ratingCopy";
 
 
 const RatingViewContext = createContext<RatingViewModel | null>(null);
@@ -173,8 +181,17 @@ function CreditScoreHero() {
       <Text numberOfLines={1} style={styles.tierLabel}>
         {tc(rating.tier)}
       </Text>
+      {/*
+        Translate the template, THEN fill it. The reverse-lookup translator keys
+        on the whole English sentence, so interpolating first guarantees English.
+        `tier` falls back to the current tier because the at-top-tier variant
+        names where the member already is, not where they are going.
+      */}
       <Text numberOfLines={2} style={styles.mutedCenter}>
-        {tc(rating.pointsToNextTier)}
+        {fillPointsAndTier(tc(rating.pointsToNextTier), {
+          points: rating.pointsToNext,
+          tier: rating.nextTier ?? rating.tier,
+        })}
       </Text>
     </View>
   );
@@ -197,7 +214,17 @@ function CreditScoreProgressCard() {
   return (
     <View style={styles.progressCard}>
       <Text style={styles.progressTitle}>{tc(rating.progressTitle)}</Text>
-      <Text style={styles.progressLabel}>{rating.progressLabel}</Text>
+      {/*
+        Previously rendered bare, with no tc() at all, so the English word "pts"
+        showed in Thai unconditionally. `{max}` is filled rather than hardcoded
+        because max_score is admin-configurable.
+      */}
+      <Text style={styles.progressLabel}>
+        {fillProgressLabel(tc(rating.progressLabel), {
+          current: rating.score,
+          max: rating.maxScore,
+        })}
+      </Text>
     </View>
   );
 }
@@ -233,8 +260,9 @@ function CreditScoreBreakdown() {
                 href={row.href}
                 key={row.label}
                 label={row.label}
-                points={row.points}
-                subLabel={row.subLabel}
+                pointsValue={row.pointsValue}
+                subLabelTemplate={row.subLabelTemplate}
+                subLabelValue={row.subLabelValue}
               />
             ))}
           </View>
@@ -248,7 +276,12 @@ function CreditScoreBreakdown() {
           </Text>
           <View style={styles.rowStack}>
             {rating.completeRows.map((row) => (
-              <ScoreRow complete key={row.label} label={row.label} points={row.points} />
+              <ScoreRow
+                complete
+                key={row.label}
+                label={row.label}
+                pointsValue={row.pointsValue}
+              />
             ))}
           </View>
         </>
@@ -262,15 +295,17 @@ function ScoreRow({
   cta,
   href,
   label,
-  points,
-  subLabel,
+  pointsValue,
+  subLabelTemplate,
+  subLabelValue,
 }: {
   complete?: boolean;
   cta?: string;
   href?: RatingRowHref;
   label: string;
-  points: string;
-  subLabel?: string;
+  pointsValue: number;
+  subLabelTemplate?: string;
+  subLabelValue?: number;
 }) {
   const styles = useThemedStyles(createCreditScoreScreenStyles);
   const { colors } = useTheme();
@@ -306,14 +341,17 @@ function ScoreRow({
             {tc(label)}
           </Text>
         </View>
-        {subLabel ? (
+        {subLabelTemplate !== undefined && subLabelValue !== undefined ? (
           <Text numberOfLines={1} style={styles.scoreRowSub}>
-            {tc(subLabel)}
+            {fillRowSubLabel(tc(subLabelTemplate), subLabelValue)}
           </Text>
         ) : null}
       </View>
       <View style={styles.pointsWrap}>
-        <Text style={styles.pointsText}>{points}</Text>
+        {/* Was rendered bare — the English "pts" showed in Thai unconditionally. */}
+        <Text style={styles.pointsText}>
+          {fillRowPoints(tc(RATING_ROW_POINTS_TEMPLATE), pointsValue)}
+        </Text>
         {cta ? (
           // The destination travels with the row from mapRatingToViewModel.
           // #1426 — this was a ternary comparing the row label against an
@@ -338,18 +376,25 @@ function CreditScoreBenefits() {
   return (
     <View style={styles.benefitsSection}>
       <Text style={styles.benefitsTitle}>{tc(webCreditScorePage.benefitsTitle)}</Text>
-      <BenefitGroup label={webCreditScorePage.activeBenefitsLabel}>
+      <BenefitGroup label={tc(webCreditScorePage.activeBenefitsLabel)}>
         {webCreditScorePage.activeBenefits.map((item) => (
           <BenefitCard active item={item} key={item.label} />
         ))}
       </BenefitGroup>
-      <BenefitGroup label={rating.lockedBenefitsLabel}>
+      {/*
+        The locked label names the tier that unlocks the group, so it is a
+        template. Translated here, then filled — BenefitGroup takes final copy so
+        this fill cannot be skipped by a translate-inside-the-component.
+      */}
+      <BenefitGroup
+        label={fillTier(tc(rating.lockedBenefitsLabel), rating.nextTier ?? rating.tier)}
+      >
         {webCreditScorePage.lockedBenefits.map((item) => (
           <BenefitCard item={item} key={item.label} locked />
         ))}
       </BenefitGroup>
       {webCreditScorePage.comingBenefits.length > 0 ? (
-        <BenefitGroup label={webCreditScorePage.comingSoonLabel}>
+        <BenefitGroup label={tc(webCreditScorePage.comingSoonLabel)}>
           {webCreditScorePage.comingBenefits.map((item) => (
             <BenefitCard item={item} key={item.label} />
           ))}
@@ -359,12 +404,12 @@ function CreditScoreBenefits() {
   );
 }
 
+/** `label` is FINAL copy — already translated and filled by the caller (#1426). */
 function BenefitGroup({ children, label }: { children: ReactNode; label: string }) {
   const styles = useThemedStyles(createCreditScoreScreenStyles);
-  const tc = useCopy();
   return (
     <View style={styles.benefitGroup}>
-      <Text style={styles.sectionLabel}>{tc(label)}</Text>
+      <Text style={styles.sectionLabel}>{label}</Text>
       <View style={styles.rowStack}>{children}</View>
     </View>
   );
@@ -412,7 +457,12 @@ function CreditScoreBoostCard() {
   const rating = useRatingView();
   return (
     <View style={styles.boostCard}>
-      <Text style={styles.boostTitle}>{tc(rating.boostTitle)}</Text>
+      <Text style={styles.boostTitle}>
+        {fillPointsAndTier(tc(rating.boostTitle), {
+          points: rating.pointsToNext,
+          tier: rating.nextTier ?? rating.tier,
+        })}
+      </Text>
       <Text numberOfLines={3} style={styles.boostBody}>
         {tc(webCreditScorePage.boostBody)}
       </Text>
