@@ -66,6 +66,9 @@ describe("resolveSearchSuggestionItem", () => {
   it("given unknown term > returns initials fallback without logoUri", () => {
     expect(resolveSearchSuggestionItem("Mystery Mart", [], "#CCCCCC")).toEqual({
       brand: "Mystery Mart",
+      // Non-live terms have no category; the shared "Others" fallback keeps every
+      // trending row two lines (owner call 2026-08-06).
+      category: "Others",
       cashback: "",
       href: undefined,
       logoBackground: "#CCCCCC",

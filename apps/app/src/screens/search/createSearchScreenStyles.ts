@@ -1,7 +1,7 @@
 import { StyleSheet } from "react-native";
 
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
-import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
+import { radii, spacing, typography } from "@mobile/theme/tokens";
 
 export function createSearchScreenStyles(colors: ThemeColors) {
   return StyleSheet.create({
@@ -157,70 +157,72 @@ export function createSearchScreenStyles(colors: ThemeColors) {
       justifyContent: "center",
       width: 32,
     },
-    popularIntro: {
+    // Trending brand rows (replaced the chip rail + the non-tappable popular
+    // banner). A 44pt row keeps the tap target at the HIG minimum without the
+    // chips' extra vertical padding, so five rows clear the keyboard.
+    /*
+     * The rows live in their OWN container with no gap. sectionBlock carries
+     * `gap: spacing.sm` (10), which sat BETWEEN the rows while each row's divider
+     * is on its top edge — so the line had 10pt above it and only the row's 6pt
+     * padding below, visibly off-centre. Gapless here means the divider falls
+     * between two equal 6pt paddings. The heading still gets sectionBlock's gap.
+     */
+    trendingBrandList: {
+      gap: 0,
+    },
+    trendingBrandRow: {
       alignItems: "center",
-      backgroundColor: pickThemed(colors, "#F6FEF9", colors.primarySoft),
-      borderColor: pickThemed(colors, "rgba(209, 250, 229, 0.9)", "rgba(0, 204, 153, 0.25)"),
-      borderRadius: radii.md,
-      borderWidth: 1,
+      borderTopColor: colors.border,
+      borderTopWidth: 1,
       flexDirection: "row",
-      gap: 12,
-      minHeight: 68,
-      paddingHorizontal: 12,
-      paddingVertical: 10,
+      gap: spacing.sm,
+      minHeight: 44,
+      paddingVertical: 6,
     },
-    popularIntroIcon: {
+    trendingBrandRowFirst: {
+      borderTopWidth: 0,
+    },
+    trendingBrandLogo: {
       alignItems: "center",
-      backgroundColor: colors.card,
-      borderRadius: radii.md,
-      height: 44,
+      borderRadius: radii.sm,
+      height: 36,
       justifyContent: "center",
-      width: 44,
-      boxShadow: shadows.cardCss,
+      overflow: "hidden",
+      width: 36,
     },
-    popularIntroCopy: {
+    trendingBrandLogoImage: {
+      height: "100%",
+      width: "100%",
+    },
+    trendingBrandLogoText: {
+      fontFamily: typography.family,
+      fontSize: 11,
+      fontWeight: "700",
+    },
+    trendingBrandCopy: {
       flex: 1,
       minWidth: 0,
     },
-    popularIntroTitle: {
-      color: pickThemed(colors, "#103522", colors.accent),
-      fontFamily: typography.family,
-      fontSize: 15,
-      fontWeight: "700",
-      lineHeight: 19,
-    },
-    popularIntroSubtitle: {
-      color: pickThemed(colors, "#5C7A9A", colors.muted),
-      fontFamily: typography.family,
-      fontSize: 12,
-      fontWeight: typography.bodyWeight,
-      lineHeight: 18,
-      marginTop: 2,
-    },
-    trendingScrollContent: {
-      gap: spacing.sm,
-      paddingRight: spacing.sm,
-    },
-    trendingRow: {
-      flexDirection: "row",
-      gap: spacing.sm,
-    },
-    trendingChip: {
-      alignItems: "center",
-      backgroundColor: pickThemed(colors, colors.fieldMuted, colors.field),
-      borderColor: colors.border,
-      borderRadius: 999,
-      borderWidth: 1,
-      justifyContent: "center",
-      minHeight: 44,
-      paddingHorizontal: 14,
-      paddingVertical: 8,
-    },
-    trendingChipText: {
+    trendingBrandName: {
       color: colors.ink,
       fontFamily: typography.family,
       fontSize: 14,
       fontWeight: "600",
+      lineHeight: 18,
+    },
+    trendingBrandCategory: {
+      color: colors.muted,
+      fontFamily: typography.family,
+      fontSize: 11,
+      fontWeight: typography.bodyWeight,
+      lineHeight: 15,
+    },
+    trendingBrandRate: {
+      color: colors.primaryDark,
+      flexShrink: 0,
+      fontFamily: typography.family,
+      fontSize: 15,
+      fontWeight: "700",
     },
     sectionDivider: {
       backgroundColor: "rgba(0, 170, 128, 0.12)",
