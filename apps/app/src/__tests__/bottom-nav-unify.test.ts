@@ -100,20 +100,28 @@ describe("bottom nav frosted glass", () => {
   });
 });
 
-// The Wallet FAB overhangs the pill by 32pt (bottomNavItemEmphasized,
-// marginTop:-32). Clipping the blur to the pill's radius is required, but
-// clipping it on the NAV would cut the top off that FAB. The clip therefore
-// belongs to the blur's own wrapper — this test is the guard against someone
-// "simplifying" it back onto bottomNav.
-describe("bottom nav frosted glass does not clip the Wallet", () => {
-  it("blur clip > given the overhanging Wallet FAB > then only the blur wrapper hides overflow", () => {
+// Clipping the blur to the pill's radius is required; clipping it on the NAV itself
+// would cut off a child that deliberately paints outside the pill. This test guards
+// against someone "simplifying" the clip back onto bottomNav.
+//
+// The overhanging Wallet FAB used to be that child. It stopped overhanging when it
+// became an inline frame (design D1 wide), but the rule still holds — the GoGoLink
+// "Soon" badge sits at right:-12/top:-8 and would be clipped instead. Same guard,
+// different reason, so the assertion moved to the badge rather than being deleted.
+describe("bottom nav frosted glass does not clip children that paint outside", () => {
+  it("blur clip > given a child outside the pill > then only the blur wrapper hides overflow", () => {
     const nav = read("src/components/CustomerMobileBottomNav.tsx");
     const navPill = nav.match(/bottomNav: \{[\s\S]*?\n {4}\}/)?.[0] ?? "";
 
     expect(navPill).not.toContain("overflow");
     expect(nav).toMatch(/bottomNavBlurClip: \{[\s\S]*?overflow: "hidden"/);
     expect(nav).toContain("styles.bottomNavBlurClip");
-    // The FAB still overhangs, so the clip must never move onto the pill.
-    expect(nav).toMatch(/bottomNavItemEmphasized: \{[\s\S]*?marginTop: -26/);
+    // Something still paints outside the pill, so the clip must never move onto it.
+    // It lives in the GoGoLink tab's own file, not this one.
+    const badge = read("src/components/goLinkNavTab.tsx");
+
+    expect(badge).toMatch(/right: -12/);
+    expect(badge).toMatch(/top: -8/);
+    expect(nav).toContain("GoLinkSoonBadge");
   });
 });

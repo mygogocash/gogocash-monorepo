@@ -111,12 +111,15 @@ describe("shrunk-state geometry", () => {
     expect(collapsed).toBeGreaterThanOrEqual(44);
   });
 
-  it("wallet > given the shrunk state > then the disc scales with the bar", () => {
-    const open = Number(nav.match(/BOTTOM_NAV_WALLET_DISC = (\d+)/)?.[1]);
-    const shut = Number(nav.match(/BOTTOM_NAV_WALLET_DISC_COLLAPSED = (\d+)/)?.[1]);
-
-    expect(shut).toBeLessThan(open);
-    expect(nav).toMatch(/height: walletDiscSize, width: walletDiscSize/);
+  /**
+   * Wallet stopped being a separately-animated disc. As an inline frame it shrinks
+   * for free: the label box inside it collapses, so `overflow: hidden` tightens the
+   * frame around the icon with no size animation of its own.
+   */
+  it("wallet > given the shrunk state > then the frame tightens without its own animation", () => {
+    expect(nav).not.toMatch(/walletDiscSize/);
+    expect(nav).toMatch(/bottomNavItemEmphasized:[\s\S]*?overflow: "hidden"/);
+    expect(nav).toMatch(/bottomNavItemEmphasized:[\s\S]*?flex: WALLET_TAB_FLEX/);
   });
 
   it("labels > given the shrunk state > then the box surrenders its height", () => {
@@ -135,6 +138,19 @@ describe("shrunk-state geometry", () => {
     expect(nav).toMatch(/labelHeight === undefined \? null : \{ height: labelHeight \}/);
   });
 
+  /**
+   * A guarantee rather than a calculation, and the reason matters: measured on the
+   * page, the wider Wallet frame took 1.84x a neighbour rather than the 1.5 its
+   * flexGrow asks for, because its content and padding lift its flex basis off zero.
+   * The width maths alone therefore put a 320pt phone at 41.5pt per neighbour. With
+   * this floor no arithmetic error can produce an untappable tab.
+   */
+  it("tap target > given any flex maths > then no tab can render below the minimum", () => {
+    expect(nav).toMatch(
+      /bottomNavItem: \{[\s\S]*?minWidth: NAV_COLLAPSED_MIN_TAP_TARGET/,
+    );
+  });
+
   it("dead zone > given the shrunk bar > then the vacated strip absorbs taps", () => {
     expect(nav).toMatch(/deadZoneHeight/);
     // Sized from the difference between the two heights, so it cannot drift.
@@ -149,7 +165,8 @@ describe("shrunk-state geometry", () => {
    */
   it("active tab > given the labels are hidden > then a non-colour marker fades in", () => {
     expect(nav).toMatch(/bottomNavActiveDot/);
-    expect(nav).toMatch(/styles\.bottomNavActiveDot, \{ opacity: collapse \}/);
+    expect(nav).toMatch(/styles\.bottomNavActiveDot,/);
+    expect(nav).toMatch(/\{ opacity: collapse \}/);
     expect(nav).toMatch(/bottomNavActiveDot:[\s\S]*?position: "absolute"/);
   });
 

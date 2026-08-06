@@ -53,32 +53,59 @@ export const NAV_COLLAPSED_WIDTH_RATIO = 0.08;
 export const NAV_COLLAPSED_MIN_TAP_TARGET = 44;
 
 /**
+ * The Wallet tab is wider than its neighbours (owner-approved 2026-08-06: a fully
+ * rounded mint frame holding the icon AND the title, so the title lines up with the
+ * other four instead of hanging below a raised disc).
+ *
+ * Exported because the collapsed-width floor has to know about it — see below.
+ */
+export const WALLET_TAB_FLEX = 1.5;
+
+/**
  * Inset for the shrunk bar, so it loses LENGTH as well as height (owner request,
  * matching Instagram's minimised bar).
  *
  * Instagram can shrink dramatically because it keeps only the active tab. This nav
- * keeps all five icons, so the shrink is bounded from below: five destinations each
- * need a reachable target, and on a narrow phone the shrink is what gives way, not
- * the reachability. `itemCount` is the REAL visible count — featureFlags can hide
- * tabs, so assuming five would over-shrink a shorter bar.
+ * keeps all five icons, so the shrink is bounded from below and on a narrow phone it
+ * is the shrink that gives way, never the reachability.
+ *
+ * `flexUnits` is the SUM of the tabs' flex, not a count. That distinction is the
+ * whole point: with a 1.5-wide Wallet, four ordinary tabs plus Wallet is 5.5 units,
+ * so the narrowest tab gets availableWidth / 5.5. Counting tabs instead put a 320pt
+ * phone at 43.99pt per neighbour — under the minimum by a hair, which is exactly the
+ * kind of miss a count hides. featureFlags can also hide tabs, so this has to be the
+ * real total rather than an assumed five.
  */
 export function resolveCollapsedNavInset({
   availableWidth,
-  itemCount,
+  chromeWidth,
+  flexUnits,
 }: {
   readonly availableWidth: number;
-  readonly itemCount: number;
+  /**
+   * The part of the bar the tabs never get: the pill's own horizontal padding and
+   * borders, plus the Wallet frame's margins.
+   *
+   * Reserving this is not a refinement, it is the difference between passing and
+   * failing. Measured on a 320pt phone, a floor that divided the whole bar width put
+   * the neighbours at 38.2pt while the arithmetic claimed 44.0 — the tabs were
+   * sharing 224pt, not 242pt. The browser caught what the sums did not.
+   */
+  readonly chromeWidth: number;
+  readonly flexUnits: number;
 }): number {
   if (
     !Number.isFinite(availableWidth) ||
     availableWidth <= 0 ||
-    !Number.isFinite(itemCount) ||
-    itemCount <= 0
+    !Number.isFinite(flexUnits) ||
+    flexUnits <= 0
   ) {
     return 0;
   }
 
-  const minBarWidth = itemCount * NAV_COLLAPSED_MIN_TAP_TARGET;
+  const chrome =
+    Number.isFinite(chromeWidth) && chromeWidth > 0 ? chromeWidth : 0;
+  const minBarWidth = flexUnits * NAV_COLLAPSED_MIN_TAP_TARGET + chrome;
   const maxInset = Math.max(0, (availableWidth - minBarWidth) / 2);
 
   return Math.min(availableWidth * NAV_COLLAPSED_WIDTH_RATIO, maxInset);

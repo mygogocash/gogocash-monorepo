@@ -33,12 +33,17 @@ describe("Account hub route parity", () => {
     expect(bottomNavFile).toContain("onGoLinkPress");
     expect(bottomNavFile).toContain('presentation="homeSheet"');
 
-    // Emphasized (Wallet) centre button: 46x46 lifted -26, per the frosted-nav
-    // design approved 2026-08-06. It previously mirrored web FooterMobile at
-    // 64x64/-32; the frosted bar is 62 tall rather than 86, so the disc and its
-    // overhang were scaled with it to keep the same visual proportion.
-    expect(bottomNavFile).toContain("marginTop: -26,");
-    expect(bottomNavFile).not.toContain("marginTop: -22,");
+    // Emphasized (Wallet) is no longer a raised disc. It was 46x46 lifted -26, and
+    // because the disc was taller than a bare icon its "Wallet" title sat BELOW the
+    // other four titles — the owner's complaint. It is now a fully rounded mint frame
+    // inside the bar holding icon and title together, so the titles line up and
+    // nothing overhangs (owner-approved 2026-08-06, design D1 wide).
+    //
+    // The geometry assertions below still guard the ORIGINAL regression this test was
+    // written for: the web FooterMobile 64x64/-32 proportions must not come back.
+    expect(bottomNavFile).not.toContain("marginTop: -26,");
+    expect(bottomNavFile).not.toContain("marginTop: -32,");
+    expect(bottomNavFile).toContain("flex: WALLET_TAB_FLEX");
     expect(bottomNavFile).not.toContain("height: 72,");
     expect(bottomNavFile).not.toContain("width: 72,");
     expect(bottomNavFile).not.toContain("height: 34,");

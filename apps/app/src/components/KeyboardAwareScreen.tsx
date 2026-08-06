@@ -4,6 +4,8 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
@@ -24,6 +26,12 @@ interface KeyboardAwareScreenProps {
   // scrolling and keyboard-avoidance behavior. Defaults to React Native's
   // visible indicator so existing screens remain unchanged.
   showsVerticalScrollIndicator?: boolean;
+  // Lets the bottom nav shrink while a form screen scrolls. The nav renders as a
+  // SIBLING of this ScrollView, so it cannot attach its own handler — the screen
+  // has to hand it down. Explicit rather than a prop spread, matching the rest of
+  // this component's contract.
+  onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+  scrollEventThrottle?: number;
 }
 
 // A4 — drop-in wrapper for form screens. On iOS the keyboard pushes content up
@@ -33,7 +41,9 @@ interface KeyboardAwareScreenProps {
 export function KeyboardAwareScreen({
   children,
   contentContainerStyle,
+  onScroll,
   scrollEnabled = true,
+  scrollEventThrottle,
   scrollRef,
   showsVerticalScrollIndicator = true,
 }: KeyboardAwareScreenProps) {
@@ -46,8 +56,10 @@ export function KeyboardAwareScreen({
         contentContainerStyle={contentContainerStyle}
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
+        onScroll={onScroll}
         ref={scrollRef}
         scrollEnabled={scrollEnabled}
+        scrollEventThrottle={scrollEventThrottle}
         showsVerticalScrollIndicator={showsVerticalScrollIndicator}
         style={styles.flex}
         testID="keyboard-aware-scroll"

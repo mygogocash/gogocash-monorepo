@@ -12,40 +12,92 @@ const nav = readFileSync(
   "utf8",
 );
 
-/** The `bottomNavIconEmphasized` style block — the raised Wallet disc. */
-const emphasizedBlock =
-  nav.match(/bottomNavIconEmphasized:\s*\{([\s\S]*?)\n\s*\},/)?.[1] ?? "";
+function styleBlock(key: string): string {
+  return nav.match(new RegExp(`${key}:\\s*\\{([\\s\\S]*?)\\n\\s*\\},`))?.[1] ?? "";
+}
 
 /**
- * Owner call 2026-08-06: in light mode the near-black rim read as a hard
- * outline on the white bar, so the ring takes the same green the selected tab
- * label uses. Dark mode keeps the rim — there it deliberately punches the disc
- * through the frosted panel.
+ * This file used to pin the RAISED WALLET DISC and its rim: a 46pt circle overhanging
+ * the pill by 26pt, with a themed ring that punched it through the frosted panel.
+ *
+ * That disc is gone (owner-approved 2026-08-06, design D1 wide). Its title sat below
+ * the other four titles because the disc was taller than a bare icon, which was the
+ * owner's complaint. Wallet is now a fully rounded mint FRAME inside the bar holding
+ * the icon and the title together, so the title lines up with its neighbours and
+ * nothing overhangs.
+ *
+ * The rim assertions are therefore not weakened, they are obsolete — there is no ring
+ * left to theme. What replaces them is the contract the frame has to keep.
  */
-describe("bottom nav emphasized ring", () => {
-  it("wallet disc > given the style block > then it exists and is not empty", () => {
-    expect(emphasizedBlock).not.toBe("");
+describe("bottom nav wallet frame", () => {
+  const frame = styleBlock("bottomNavItemEmphasized");
+
+  it("frame > given the style block > then it exists and is filled mint", () => {
+    expect(frame).not.toBe("");
+    expect(frame).toMatch(/backgroundColor: colors\.primary/);
   });
 
-  it("wallet disc > given light mode > then the ring uses the selected-tab green", () => {
-    expect(emphasizedBlock).toMatch(
-      /borderColor:\s*pickThemed\(\s*colors,\s*colors\.primaryDark\s*,/,
+  it("frame > given the owner asked for fully rounded > then the radius is a pill", () => {
+    expect(frame).toMatch(/borderRadius: radii\.chip/);
+  });
+
+  /**
+   * The full radius only READS as fully rounded on a shape wider than it is tall. On a
+   * near-square box it collapses back into a circle, which is what the disc already
+   * was and what the owner moved away from.
+   */
+  it("frame > given the full radius > then it is wider than a normal tab", () => {
+    expect(frame).toMatch(/flex: WALLET_TAB_FLEX/);
+  });
+
+  it("frame > given the old disc > then nothing raises or resizes it any more", () => {
+    // The overhang is what pushed the title out of line with the other four.
+    expect(frame).not.toMatch(/marginTop/);
+    expect(nav).not.toMatch(/bottomNavIconEmphasized\b/);
+    expect(nav).not.toMatch(/walletDiscSize/);
+    // The 0.4-alpha mint glow spread across the glass; it went with the disc.
+    expect(nav).not.toMatch(/0 6px 16px rgba\(0, 204, 153, 0\.4\)/);
+  });
+
+  /**
+   * The disc had NO active state at all — `bottomNavIconEmphasizedActive` was an
+   * empty block, so being on the Wallet page looked identical to being anywhere
+   * else. A filled mint frame needs it more than the flat tabs, not less.
+   */
+  it("active > given the user is on the Wallet page > then the frame says so", () => {
+    const active = styleBlock("bottomNavItemEmphasizedActive");
+
+    expect(active).not.toBe("");
+    expect(active).toMatch(/inset 0 0 0 2px rgba\(255, 255, 255/);
+    expect(nav).toMatch(/emphasized && active \? styles\.bottomNavItemEmphasizedActive/);
+  });
+
+  it("active > given the shrunk state > then the dot is visible against mint", () => {
+    // colors.primaryDark on colors.primary would be invisible.
+    expect(styleBlock("bottomNavActiveDotEmphasized")).toMatch(
+      /backgroundColor: colors\.white/,
     );
   });
 
-  it("wallet disc > given dark mode > then the punched-through rim is preserved", () => {
-    expect(emphasizedBlock).toMatch(
-      /borderColor:\s*pickThemed\([\s\S]*?"rgba\(15,17,16,0\.9\)"\s*\)/,
-    );
+  /**
+   * Recorded because the owner made this call against a measurement, not by accident:
+   * white on colors.primary is 2.08:1, under the 4.5:1 that 9px text wants. They were
+   * shown a near-black title (9.15:1) and a deeper green frame (5.12:1) and chose
+   * white for both icon and title.
+   */
+  it("label > given the owner's explicit choice > then icon and title are both white", () => {
+    expect(styleBlock("bottomNavLabelEmphasized")).toMatch(/color: colors\.white/);
+    expect(nav).toMatch(/const color = emphasized\s*\?\s*colors\.white/);
   });
 
-  it("wallet disc > given either theme > then no bare hardcoded rim remains", () => {
-    expect(emphasizedBlock).not.toMatch(/borderColor:\s*"rgba\(15,17,16,0\.9\)"/);
+  it("icon > given the frame sits in the row > then it matches its neighbours", () => {
+    // The disc justified a smaller 20pt glyph; inline, it should be the row's 21.
+    expect(nav).toMatch(/size=\{21\}/);
+    expect(nav).not.toMatch(/size=\{emphasized \? 20 : 21\}/);
   });
 
-  it("palette > given the ring green > then light resolves to the brand dark green", () => {
-    expect(lightColors.primaryDark).toBe("#00AA80");
-    // Documents that the dark branch is a literal, not this token.
-    expect(darkColors.primaryDark).toBe("#33D9AD");
+  it("palette > given the brand greens > then the frame's fill is unchanged", () => {
+    expect(lightColors.primary).toBe("#00CC99");
+    expect(darkColors.primary).toBe("#00CC99");
   });
 });

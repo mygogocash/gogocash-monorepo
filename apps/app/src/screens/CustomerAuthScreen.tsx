@@ -123,6 +123,7 @@ import {
   signInWithMiniPaySiwe,
 } from "@mobile/auth/minipaySiwe";
 import { CustomerMobileBottomNav } from "@mobile/components/CustomerMobileBottomNav";
+import { bottomNavScrollProps } from "@mobile/components/bottomNavScrollCollapse";
 import { resolveDefaultPostLoginPath } from "@mobile/account/myCashbackSurfaces";
 import { getMobileEnv } from "@mobile/config/env";
 import type { PhoneOtpConfirmation } from "@mobile/auth/firebasePhoneAuth";
@@ -2051,6 +2052,7 @@ export function CustomerAuthScreen({ mode }: { mode: "login" | "register" }) {
             keyboard-avoiding ScrollView and forwards contentContainerStyle, so the
             existing page padding/layout is unchanged; on web it is a layout no-op. */}
         <KeyboardAwareScreen
+          {...bottomNavScrollProps}
           contentContainerStyle={[
             styles.page,
             isDesktopShell ? styles.pageDesktop : styles.pageMobile,
