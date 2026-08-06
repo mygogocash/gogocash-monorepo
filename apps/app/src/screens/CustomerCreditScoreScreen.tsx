@@ -23,6 +23,7 @@ import { useUserRating } from "@mobile/rating/useUserRating";
 import type { RatingRowHref, RatingViewModel } from "@mobile/rating/mapRatingToViewModel";
 import {
   RATING_ROW_POINTS_TEMPLATE,
+  RATING_TIER_RANGE_TEMPLATE,
   fillPointsAndTier,
   fillProgressLabel,
   fillRowPoints,
@@ -79,6 +80,7 @@ export function CustomerCreditScoreScreen() {
             <>
               <CreditScoreHero />
               <CreditScoreProgressCard />
+              <CreditScoreTierLadder />
               <CreditScoreBreakdown />
               <CreditScoreBenefits />
               <CreditScoreBoostCard />
@@ -225,6 +227,60 @@ function CreditScoreProgressCard() {
           max: rating.maxScore,
         })}
       </Text>
+    </View>
+  );
+}
+
+/**
+ * The tier ladder — #1426's "section 2: the destinations".
+ *
+ * Renders only when the API actually sent a ladder. An older API omits `tiers`,
+ * and an empty section is better than inventing rungs. Deliberately carries NO
+ * progress bar: the hero already states where the member is, and repeating it here
+ * is the duplication this ticket was filed about.
+ */
+function CreditScoreTierLadder() {
+  const styles = useThemedStyles(createCreditScoreScreenStyles);
+  const { colors } = useTheme();
+  const tc = useCopy();
+  const rating = useRatingView();
+
+  if (rating.tiers.length === 0) return null;
+
+  return (
+    <View style={styles.ladderSection}>
+      <Text style={styles.breakdownTitle}>{tc("Tiers")}</Text>
+      <View style={styles.rowStack}>
+        {rating.tiers.map((tier) => {
+          const isCurrent = tier.name === rating.tier;
+          return (
+            <View
+              key={tier.name}
+              style={[styles.ladderRow, isCurrent ? styles.ladderRowCurrent : null]}
+            >
+              {/* The tier's own colour, straight from the admin config. */}
+              <View style={[styles.ladderDot, { backgroundColor: tier.color }]} />
+              <Text numberOfLines={1} style={styles.ladderName}>
+                {tc(tier.name)}
+              </Text>
+              <Text numberOfLines={1} style={styles.ladderRange}>
+                {fillProgressLabel(tc(RATING_TIER_RANGE_TEMPLATE), {
+                  current: tier.min_score,
+                  max: tier.max_score,
+                })}
+              </Text>
+              {isCurrent ? (
+                <CheckCircleIcon
+                  color={colors.primaryDark}
+                  size={18}
+                  strokeWidth={typography.iconStrokeWidth}
+                  weight="fill"
+                />
+              ) : null}
+            </View>
+          );
+        })}
+      </View>
     </View>
   );
 }
@@ -376,9 +432,17 @@ function CreditScoreBenefits() {
   return (
     <View style={styles.benefitsSection}>
       <Text style={styles.benefitsTitle}>{tc(webCreditScorePage.benefitsTitle)}</Text>
+      {/*
+        #1426 — these lists used to be hardcoded in webDesignParity and had
+        drifted from the API config they were meant to mirror (only "Exclusive
+        offers" still overlapped). They now come from the tier ladder's
+        `benefit_keys`, resolved to translated copy by ratingBenefits.ts. The API
+        never sends its benefit PROSE, because Mongo-authored text cannot reach
+        this app's build-time translation catalog.
+      */}
       <BenefitGroup label={tc(webCreditScorePage.activeBenefitsLabel)}>
-        {webCreditScorePage.activeBenefits.map((item) => (
-          <BenefitCard active item={item} key={item.label} />
+        {rating.activeBenefits.map((label) => (
+          <BenefitCard active item={{ label }} key={label} />
         ))}
       </BenefitGroup>
       {/*
@@ -386,13 +450,15 @@ function CreditScoreBenefits() {
         template. Translated here, then filled — BenefitGroup takes final copy so
         this fill cannot be skipped by a translate-inside-the-component.
       */}
-      <BenefitGroup
-        label={fillTier(tc(rating.lockedBenefitsLabel), rating.nextTier ?? rating.tier)}
-      >
-        {webCreditScorePage.lockedBenefits.map((item) => (
-          <BenefitCard item={item} key={item.label} locked />
-        ))}
-      </BenefitGroup>
+      {rating.lockedBenefits.length > 0 ? (
+        <BenefitGroup
+          label={fillTier(tc(rating.lockedBenefitsLabel), rating.nextTier ?? rating.tier)}
+        >
+          {rating.lockedBenefits.map((label) => (
+            <BenefitCard item={{ label }} key={label} locked />
+          ))}
+        </BenefitGroup>
+      ) : null}
       {webCreditScorePage.comingBenefits.length > 0 ? (
         <BenefitGroup label={tc(webCreditScorePage.comingSoonLabel)}>
           {webCreditScorePage.comingBenefits.map((item) => (
@@ -421,17 +487,23 @@ function BenefitCard({
   locked = false,
 }: {
   active?: boolean;
-  item: { icon: string; label: string; note?: string; status?: string };
+  // `icon` is gone: benefits now arrive as keys from the API ladder and carry no
+  // glyph of their own (#1426). State is shown by a real icon below.
+  item: { label: string; note?: string; status?: string };
   locked?: boolean;
 }) {
   const styles = useThemedStyles(createCreditScoreScreenStyles);
+  const { colors } = useTheme();
   const tc = useCopy();
   return (
     <View style={[styles.benefitCard, locked ? styles.benefitCardLocked : null]}>
       <View style={styles.benefitCopy}>
+        {/*
+          The per-benefit emoji (💰📦🎯🎧✨) is gone with the hardcoded list.
+          `numberOfLines` stays adjacent to the benefitTitle style prop, which
+          customer-credit-score.render.test.tsx matches as a regex.
+        */}
         <Text numberOfLines={2} style={styles.benefitTitle}>
-          <Text style={styles.benefitIcon}>{item.icon}</Text>
-          {"  "}
           {tc(item.label)}
         </Text>
         {item.note ? (
@@ -445,7 +517,9 @@ function BenefitCard({
           {tc(item.status ?? "Active")}
         </Text>
       ) : (
-        <Text style={styles.lockIcon}>🔒</Text>
+        // Icon, not the word: credit-score-honest-states.render.test.tsx forbids
+        // that word appearing as rendered text in the ready state.
+        <LockIcon color={colors.muted} size={16} strokeWidth={typography.iconStrokeWidth} />
       )}
     </View>
   );
@@ -641,6 +715,42 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
     alignItems: "center",
     flexDirection: "row",
     gap: spacing.sm,
+  },
+  // #1426 tier ladder.
+  ladderSection: {
+    gap: spacing.sm,
+  },
+  ladderRow: {
+    alignItems: "center",
+    backgroundColor: colors.card,
+    borderColor: colors.border,
+    borderRadius: radii.md,
+    borderWidth: 1,
+    flexDirection: "row",
+    gap: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: 12,
+  },
+  ladderRowCurrent: {
+    backgroundColor: colors.primarySoft,
+    borderColor: colors.primaryDark,
+  },
+  ladderDot: {
+    borderRadius: 6,
+    height: 12,
+    width: 12,
+  },
+  ladderName: {
+    color: colors.ink,
+    flex: 1,
+    fontFamily: typography.family,
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  ladderRange: {
+    color: colors.muted,
+    fontFamily: typography.family,
+    fontSize: 13,
   },
   sectionLabel: {
     color: colors.muted,

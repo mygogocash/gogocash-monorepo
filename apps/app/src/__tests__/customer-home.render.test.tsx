@@ -159,9 +159,9 @@ describe("CustomerHomeScreen — Wave B Thai-truncation pass (source signals)", 
 });
 
 describe("CustomerHomeScreen — Wave 2 mobile-friendly P0 (source signals)", () => {
-  it("home search chrome > given dark mode > then placeholder and pill copy use muted ink", () => {
+  it("home search chrome > given dark mode > then the pill copy stays muted and the hint uses the placeholder token", () => {
     expect(homeSource).toMatch(/searchText:[\s\S]*?color: colors\.muted/);
-    expect(homeSource).toContain("placeholderTextColor={colors.muted}");
+    expect(homeSource).toContain("placeholderTextColor={colors.placeholder}");
     expect(homeSource).not.toMatch(
       /placeholderTextColor=\{pickThemed\(colors, "rgba\(92, 114, 107, 0\.55\)", colors\.textSoft\)\}/,
     );

@@ -207,6 +207,42 @@ describe("CustomerCreditScoreScreen information hierarchy (#1426)", () => {
     expect(breakdown?.[1]).toBe(benefits?.[1]);
   });
 
+  it("renders the tier ladder from the API, not a hardcoded list", () => {
+    render(createElement(CustomerCreditScoreScreen));
+
+    // All four rungs, with their score bands — the "destinations" section the
+    // ticket asked for, which never existed before.
+    for (const tierName of ["Bronze", "Silver", "Gold", "Platinum"]) {
+      expect(screen.getAllByText(tierName).length).toBeGreaterThan(0);
+    }
+    expect(screen.getAllByText("201 – 500 pts").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("801 – 1000 pts").length).toBeGreaterThan(0);
+  });
+
+  it("takes benefits from the ladder's keys instead of webDesignParity", () => {
+    // The hardcoded arrays had drifted from the API config they mirrored — only
+    // "Exclusive offers" still overlapped. The screen must no longer read them.
+    // Match the array iteration, not the prefix: `activeBenefitsLabel` is still a
+    // legitimate fixture string and shares the first 30 characters.
+    expect(creditScoreSource).not.toMatch(/webCreditScorePage\.activeBenefits\.map/);
+    expect(creditScoreSource).not.toMatch(/webCreditScorePage\.lockedBenefits\.map/);
+    expect(creditScoreSource).toContain("rating.activeBenefits");
+    expect(creditScoreSource).toContain("rating.lockedBenefits");
+  });
+
+  it("drops the per-benefit emoji with the hardcoded list", () => {
+    // 💰📦🎯🎧✨ came from the fixture's `icon` field, which no longer exists.
+    expect(creditScoreSource).not.toContain("styles.benefitIcon");
+    expect(creditScoreSource).not.toContain("item.icon");
+  });
+
+  it("keeps the ladder free of a third progress bar", () => {
+    // The ticket's section 2 explains destinations; repeating the bar here would
+    // reintroduce exactly what #1519 removed.
+    const bars = creditScoreSource.match(/<ProgressTrack\b/g) ?? [];
+    expect(bars).toHaveLength(1);
+  });
+
   it("sends no CTA to the home tab", () => {
     // Both the row CTA ternary and the boost card used href="/".
     expect(creditScoreSource).not.toMatch(/href="\/"/);

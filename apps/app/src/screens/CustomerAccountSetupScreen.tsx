@@ -42,6 +42,7 @@ import {
 } from "@mobile/features/accountSetup";
 import { motion } from "@mobile/theme/motion";
 import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
+import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, spacing, typography } from "@mobile/theme/tokens";
 
@@ -667,6 +668,7 @@ function FieldInput({
   value: string;
 }) {
   const styles = useThemedStyles(createAccountSetupScreenStyles);
+  const { colors } = useTheme();
   return (
     <View style={styles.fieldWrap}>
       <TextInput
@@ -676,7 +678,7 @@ function FieldInput({
         maxLength={maxLength}
         onChangeText={onChangeText}
         placeholder={placeholder}
-        placeholderTextColor="#9AA8A0"
+        placeholderTextColor={colors.placeholder}
         style={[styles.input, error ? styles.inputError : null]}
         value={value}
       />
@@ -1083,7 +1085,7 @@ function createAccountSetupScreenStyles(colors: ThemeColors) {
     borderWidth: 1,
     color: pickThemed(colors, "#103522", colors.accent),
     fontFamily: typography.family,
-    fontSize: 15,
+    fontSize: typography.label,
     minHeight: 56,
     paddingHorizontal: 16,
   },

@@ -67,6 +67,13 @@ export const RATING_PROGRESS_LABEL_TEMPLATE = "{current} / {max} pts";
 export const RATING_ROW_POINTS_TEMPLATE = "+{points} pts";
 
 /**
+ * A tier's score band on the ladder, e.g. "201 – 500 pts" (#1426). Reuses
+ * `{current}`/`{max}` so `fillProgressLabel` covers it — the band is a range, not
+ * money, so it stays ungrouped for the same reason.
+ */
+export const RATING_TIER_RANGE_TEMPLATE = "{current} – {max} pts";
+
+/**
  * Grouped thousands with Arabic digits in BOTH locales — the house convention,
  * see apps/app/src/wallet/transactionPagination.ts:71-79. Do not switch to Thai
  * numerals.

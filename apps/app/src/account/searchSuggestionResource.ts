@@ -5,8 +5,18 @@ import {
   webHomeSearchPopularPanel,
 } from "@mobile/design/webDesignParity";
 
+/**
+ * Mirrors the catalog mapper's own fallback (`resolveOfferDisplayCategory(offer,
+ * "Others")`), so an uncategorised offer reads the same wherever it surfaces.
+ * Owner chose an always-visible category line over one that collapses, so this is
+ * rendered rather than hidden.
+ */
+export const SUGGESTION_FALLBACK_CATEGORY = "Others";
+
 export type ResolvedSearchSuggestionItem = {
   readonly brand: string;
+  /** Never empty — see SUGGESTION_FALLBACK_CATEGORY. Keeps every row two lines. */
+  readonly category: string;
   readonly cashback: string;
   readonly href?: string;
   readonly logoBackground: string;
@@ -53,6 +63,8 @@ function findPromoSectionCard(term: string) {
 function fromLiveCard(card: LiveCompactBrandCard): ResolvedSearchSuggestionItem {
   return {
     brand: card.brand,
+    // The only path with real category data; the mapper already guarantees a value.
+    category: card.category.trim() || SUGGESTION_FALLBACK_CATEGORY,
     cashback: card.cashback,
     href: card.href,
     logoBackground: card.tint,
@@ -68,6 +80,7 @@ function fromPopularPanel(
 ): ResolvedSearchSuggestionItem {
   return {
     brand: popular.brand,
+    category: SUGGESTION_FALLBACK_CATEGORY,
     cashback: popular.cashback,
     href: getTopBrandHref(popular.brand),
     logoBackground: popular.logoBackground,
@@ -99,6 +112,7 @@ export function resolveSearchSuggestionItem(
   if (promoOnly) {
     return {
       brand: promoOnly.brand,
+      category: SUGGESTION_FALLBACK_CATEGORY,
       cashback: promoOnly.cashback,
       href: getTopBrandHref(promoOnly.brand),
       logoBackground: promoOnly.tint,
@@ -110,6 +124,7 @@ export function resolveSearchSuggestionItem(
 
   return {
     brand: term,
+    category: SUGGESTION_FALLBACK_CATEGORY,
     cashback: "",
     logoBackground: fallbackTint,
     logoText: brandInitials(term),

@@ -63,7 +63,7 @@ export function DirectorySearchPanel({
           inputMode="search"
           onChangeText={onSearchChange}
           placeholder={searchPlaceholder}
-          placeholderTextColor={colors.muted}
+          placeholderTextColor={colors.placeholder}
           returnKeyType="search"
           style={[styles.shopDirectorySearchInput, webSearchInputFocusReset]}
           value={searchValue}

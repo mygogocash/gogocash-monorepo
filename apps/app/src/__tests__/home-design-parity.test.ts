@@ -1039,9 +1039,15 @@ describe("Expo home design parity", () => {
     expect(searchScreenSource).toContain("homeLayout.contentMaxWidth");
     expect(searchScreenSource).toContain("homeLayout.contentHorizontalPadding");
     expect(searchScreenSource).toContain('keyboardDismissMode="on-drag"');
-    expect(searchScreenSource).toContain("SearchPopularIntro");
-    expect(searchScreenSource).toContain("SearchTrendingChips");
-    expect(searchScreenSource).toContain("showPopularBelowQuery");
+    // Owner call 2026-08-06 — the popular banner is gone (a card with no onPress
+    // in the top slot, restating the section headings) and trending renders as
+    // brand rows carrying logo / category / rate instead of text chips.
+    expect(searchScreenSource).not.toContain("SearchPopularIntro");
+    expect(searchScreenSource).not.toContain("SearchTrendingChips");
+    expect(searchScreenSource).toContain("SearchTrendingBrands");
+    // The grid must not repeat whatever trending already showed.
+    expect(searchScreenSource).toContain("excludeTrendingFromGrid");
+    expect(searchScreenSource).toContain("showGridBelowQuery");
     expect(searchScreenSource).toContain("removeSearchHistoryItem");
     expect(searchScreenSource).toContain("homeLayout.isDesktop");
     expect(searchScreenSource).toContain("setQuery(paramQuery)");

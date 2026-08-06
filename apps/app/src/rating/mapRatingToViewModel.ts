@@ -9,7 +9,70 @@ import {
   RATING_TXN_SUB_TEMPLATE,
   RATING_UNLOCK_AT_TEMPLATE,
 } from "@mobile/rating/ratingCopy";
-import type { UserRatingResponse } from "@mobile/rating/types";
+import { splitTierBenefits } from "@mobile/rating/ratingBenefits";
+import type { UserRatingResponse, UserRatingTier } from "@mobile/rating/types";
+
+/**
+ * Demo ladder for the design-parity / unauthenticated path, mirroring the API
+ * seed in apps/api/src/admin/credit-scores/credit-scores.service.ts. Keys are
+ * cumulative per tier, exactly as the API stores them.
+ *
+ * Kept here rather than in webDesignParity because it is a mirror of an API
+ * fixture, not a web design token — and because i18n-screen-copy-coverage spreads
+ * over webCreditScorePage's benefit arrays, which these keys are not.
+ */
+const DEMO_TIERS: readonly UserRatingTier[] = [
+  {
+    name: "Bronze",
+    min_score: 0,
+    max_score: 200,
+    color: "#CD7F32",
+    benefit_keys: ["cashback_every_purchase", "standard_payout", "all_quests"],
+  },
+  {
+    name: "Silver",
+    min_score: 201,
+    max_score: 500,
+    color: "#C0C0C0",
+    benefit_keys: [
+      "cashback_every_purchase",
+      "standard_payout",
+      "all_quests",
+      "priority_support",
+      "exclusive_quests",
+    ],
+  },
+  {
+    name: "Gold",
+    min_score: 501,
+    max_score: 800,
+    color: "#FFD700",
+    benefit_keys: [
+      "cashback_every_purchase",
+      "standard_payout",
+      "all_quests",
+      "priority_support",
+      "exclusive_quests",
+      "exclusive_offers",
+    ],
+  },
+  {
+    name: "Platinum",
+    min_score: 801,
+    max_score: 1000,
+    color: "#E5E4E2",
+    benefit_keys: [
+      "cashback_every_purchase",
+      "standard_payout",
+      "all_quests",
+      "priority_support",
+      "exclusive_quests",
+      "exclusive_offers",
+      "vip_support",
+      "early_access",
+    ],
+  },
+];
 
 /**
  * Where a to-do row's CTA sends the member.
@@ -61,6 +124,15 @@ export type RatingViewModel = {
   /** Template: `{tier}`, or the static fallback at the top of the ladder. */
   lockedBenefitsLabel: string;
   streakSubtitle: string;
+  /**
+   * #1426 — the ladder, straight from the API. Empty when the API predates the
+   * tiers field, in which case the screen renders no ladder rather than guessing.
+   */
+  tiers: readonly UserRatingTier[];
+  /** ENGLISH benefit copy resolved from the current tier's keys; screen translates. */
+  activeBenefits: string[];
+  /** ENGLISH copy for every benefit on a HIGHER tier than the member's. */
+  lockedBenefits: string[];
 };
 
 /**
@@ -145,6 +217,8 @@ const FALLBACK: RatingViewModel = {
   ],
   lockedBenefitsLabel: RATING_UNLOCK_AT_TEMPLATE,
   streakSubtitle: webCreditScorePage.streakSubtitle,
+  tiers: DEMO_TIERS,
+  ...splitTierBenefits(DEMO_TIERS, webCreditScorePage.tier),
 };
 
 /** Map API rating → screen view-model; fall back to design-parity demo. */
@@ -163,6 +237,9 @@ export function mapRatingToViewModel(
   );
   const next = rating.next_tier;
   const points = rating.points_to_next;
+  // An API older than #1426 sends no tiers. Degrade to no ladder rather than
+  // substituting the demo, which would show a stranger's ladder as the member's.
+  const tiers: readonly UserRatingTier[] = rating.tiers ?? [];
 
   const completeRows: RatingViewModel["completeRows"] = [];
   const todoRows: RatingViewModel["todoRows"] = [];
@@ -226,5 +303,7 @@ export function mapRatingToViewModel(
     streakSubtitle: next
       ? `Hold ${rating.tier} or higher for 3 months in a row`
       : webCreditScorePage.streakSubtitle,
+    tiers,
+    ...splitTierBenefits(tiers, rating.tier),
   };
 }

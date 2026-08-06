@@ -53,7 +53,7 @@ describe("funnel theme Phase 3 (#1148)", () => {
     expect(goLink).not.toMatch(/color:\s*"#B91C1C"/);
     expect(goLink).not.toMatch(/backgroundColor:\s*"#D8F8EF"/);
     expect(goLink).toContain("CloseIcon color={colors.ink}");
-    expect(goLink).toMatch(/placeholderTextColor=\{colors\.muted\}/);
+    expect(goLink).toMatch(/placeholderTextColor=\{colors\.placeholder\}/);
   });
 
   it("CustomerCookieConsentBanner > legal overlay > uses palette tokens (no orphan #1D1929 slab)", () => {

@@ -504,7 +504,7 @@ export function CustomerHomeScreen() {
                   onFocus={openMobileSearch}
                   onPressIn={openMobileSearch}
                   placeholder={tc(webHomeSearchPlaceholder)}
-                  placeholderTextColor={colors.muted}
+                  placeholderTextColor={colors.placeholder}
                   style={[styles.searchInput, webSearchInputFocusReset]}
                   testID="home-search-input-hidden"
                   value={searchQuery}

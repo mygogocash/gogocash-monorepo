@@ -634,7 +634,7 @@ export function CustomerMyCashbackSignInScreen() {
                         }
                         onFocus={() => setInputFocused(true)}
                         placeholder={tc(linkCopy.phonePlaceholder)}
-                        placeholderTextColor={colors.muted}
+                        placeholderTextColor={colors.placeholder}
                         style={[styles.input, styles.inputFlex, isInputFocused ? styles.inputFocused : null]}
                         value={phoneLocal}
                       />
@@ -651,7 +651,7 @@ export function CustomerMyCashbackSignInScreen() {
                       onChangeText={setEmailValue}
                       onFocus={() => setInputFocused(true)}
                       placeholder={tc(linkCopy.emailPlaceholder)}
-                      placeholderTextColor={colors.muted}
+                      placeholderTextColor={colors.placeholder}
                       style={[styles.input, styles.inputFull, isInputFocused ? styles.inputFocused : null]}
                       value={emailValue}
                     />
@@ -1049,7 +1049,7 @@ function createMyCashbackSignInScreenStyles(colors: ThemeColors) {
     borderWidth: 1,
     color: colors.ink,
     fontFamily: typography.family,
-    fontSize: 16,
+    fontSize: typography.label,
     minHeight: 56,
     // Web: suppress the orange OS-accent UA focus outline; focus is conveyed by the green border.
     outlineColor: "transparent",
