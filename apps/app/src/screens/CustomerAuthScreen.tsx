@@ -3607,7 +3607,13 @@ function createAuthScreenStyles(colors: ThemeColors) {
     opacity: 0.55,
   },
   socialButtonMobile: {
-    height: 64,
+    // Equal gap on all four sides: the base block supplies paddingHorizontal 10
+    // and the matching vertical pad is added here. The base `height: 60` must be
+    // cleared too — a fixed height props the box open and centres the content
+    // inside it, which measured ~6pt above the icon against ~13pt below the
+    // label. With the height released the box is content + 10 all round.
+    height: undefined,
+    paddingVertical: 10,
     width: "48%",
   },
   socialLabel: {

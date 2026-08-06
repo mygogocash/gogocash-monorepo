@@ -310,7 +310,18 @@ describe("Expo auth design parity", () => {
       'flexWrap: "wrap"',
       'justifyContent: "space-between"',
     ]);
-    expectStyleBlock(authFile, "socialButtonMobile", ["height: 64", 'width: "48%"']);
+    // Owner 2026-08-06: the grid social button carries the SAME gap on all four
+    // sides. That means no fixed height — the box is sized by its content plus
+    // an equal pad, so the space above the icon matches the space beside the
+    // label. `paddingHorizontal: 10` comes from the base socialButton block;
+    // the mobile variant adds the matching vertical pad and clears the base
+    // height that was previously pinning the box open.
+    expectStyleBlock(authFile, "socialButtonMobile", [
+      "height: undefined",
+      "paddingVertical: 10",
+      'width: "48%"',
+    ]);
+    expectStyleBlock(authFile, "socialButton", ["paddingHorizontal: 10"]);
   });
 
   it("auth tablet parity > given the 768-1023 band > then Expo uses the centered tablet frame and desktop social stack", () => {
