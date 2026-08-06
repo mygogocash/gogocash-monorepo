@@ -9,6 +9,7 @@ import {
   useWindowDimensions,
   View,
 } from "react-native";
+import Svg, { Path } from "react-native-svg";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { webCookieConsentBanner } from "@mobile/design/webDesignParity";
@@ -36,6 +37,38 @@ import { radii, typography } from "@mobile/theme/tokens";
  * live outside it and stay on screen at any text size or copy length.
  */
 const MOBILE_MAX_HEIGHT_RATIO = 0.6;
+
+/**
+ * Shared by the Settings link's label and its outbound arrow so the two can
+ * never drift apart — matches the white the consent buttons already use.
+ */
+const SETTINGS_LINK_COLOR = "rgba(255,255,255,0.92)";
+
+/**
+ * Outbound arrow for the Settings link. Settings is the one action here that
+ * does not resolve consent — it navigates to /privacy-center — so it carries
+ * the standard "leaves this surface" cue rather than looking like a third
+ * choice competing with Reject and Accept.
+ */
+function CookieSettingsArrow({ color }: { color: string }) {
+  return (
+    <Svg fill="none" height={13} viewBox="0 0 16 16" width={13}>
+      <Path
+        d="M4.5 11.5 11.5 4.5"
+        stroke={color}
+        strokeLinecap="round"
+        strokeWidth={2}
+      />
+      <Path
+        d="M5.75 4.5h5.75v5.75"
+        stroke={color}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeWidth={2}
+      />
+    </Svg>
+  );
+}
 
 /**
  * Floor for the gap between the last CTA and the screen edge on hardware with no
@@ -278,39 +311,66 @@ export function CustomerCookieConsentBanner({ isDesktop }: { isDesktop: boolean 
             pressScale={motion.scale.subtlePress}
             style={[
               styles.cookieSettingsButton,
-              isDesktop ? null : styles.cookieSettingsButtonMobile,
+              isDesktop ? null : styles.cookieSettingsLinkMobile,
             ]}
           >
-            <Text style={styles.cookieSettingsText}>{tc(webCookieConsentBanner.decline)}</Text>
-          </MotionPressable>
-          <MotionPressable
-            accessibilityRole="button"
-            disabled={submitting}
-            onPress={rejectNonEssential}
-            pressScale={motion.scale.subtlePress}
-            style={[
-              styles.cookieSettingsButton,
-              isDesktop ? null : styles.cookieSettingsButtonMobile,
-              submitting ? styles.cookieButtonBusy : null,
-            ]}
-          >
-            <Text style={styles.cookieSettingsText}>
-              {tc(webCookieConsentBanner.rejectNonEssential)}
+            <Text
+              style={[
+                styles.cookieSettingsText,
+                isDesktop ? null : styles.cookieSettingsLinkText,
+              ]}
+            >
+              {tc(webCookieConsentBanner.decline)}
             </Text>
+            {isDesktop ? null : <CookieSettingsArrow color={SETTINGS_LINK_COLOR} />}
           </MotionPressable>
-          <MotionPressable
-            accessibilityRole="button"
-            disabled={submitting}
-            onPress={acceptCookieBanner}
-            pressScale={motion.scale.subtlePress}
-            style={[
-              styles.cookieAcceptButton,
-              isDesktop ? null : styles.cookieAcceptButtonMobile,
-              submitting ? styles.cookieButtonBusy : null,
-            ]}
-          >
-            <Text style={styles.cookieAcceptText}>{tc(webCookieConsentBanner.allow)}</Text>
-          </MotionPressable>
+          {/* Reject and Accept share one row at equal width. Symmetry between the
+              two consent choices is the part regulators look at, and flexBasis:0
+              keeps the halves equal however long the labels get. */}
+          <View style={[styles.cookieDecisionRow, isDesktop ? styles.cookieDecisionRowDesktop : null]}>
+            <MotionPressable
+              accessibilityRole="button"
+              disabled={submitting}
+              onPress={rejectNonEssential}
+              pressScale={motion.scale.subtlePress}
+              style={[
+                styles.cookieSettingsButton,
+                isDesktop ? null : styles.cookieDecisionButton,
+                submitting ? styles.cookieButtonBusy : null,
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.cookieSettingsText,
+                  isDesktop ? null : styles.cookieDecisionText,
+                ]}
+              >
+                {tc(webCookieConsentBanner.rejectNonEssential)}
+              </Text>
+            </MotionPressable>
+            <MotionPressable
+              accessibilityRole="button"
+              disabled={submitting}
+              onPress={acceptCookieBanner}
+              pressScale={motion.scale.subtlePress}
+              style={[
+                styles.cookieAcceptButton,
+                isDesktop ? null : styles.cookieAcceptButtonMobile,
+                submitting ? styles.cookieButtonBusy : null,
+              ]}
+            >
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.cookieAcceptText,
+                  isDesktop ? null : styles.cookieDecisionText,
+                ]}
+              >
+                {tc(webCookieConsentBanner.allow)}
+              </Text>
+            </MotionPressable>
+          </View>
         </View>
       </View>
     </View>
@@ -467,9 +527,48 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     minHeight: 48,
     paddingHorizontal: 18,
   },
-  cookieSettingsButtonMobile: {
-    paddingHorizontal: 12,
+  // Settings navigates away to /privacy-center, so on mobile it drops the
+  // filled-chip treatment and sits on its own row as a quiet link hugging the
+  // left edge — it is not a third consent choice.
+  cookieSettingsLinkMobile: {
+    alignSelf: "flex-start",
+    backgroundColor: "transparent",
+    borderWidth: 0,
+    flexDirection: "row",
+    gap: 6,
+    minHeight: 0,
+    paddingHorizontal: 0,
+    paddingVertical: 4,
+    width: "auto",
+  },
+  cookieSettingsLinkText: {
+    // Same white as the two decisions below it — the underline and the outbound
+    // arrow already mark it as a link, so it does not also need to be dimmed.
+    color: SETTINGS_LINK_COLOR,
+    textDecorationLine: "underline",
+  },
+  cookieDecisionRow: {
+    flexDirection: "row",
+    gap: 8,
     width: "100%",
+  },
+  cookieDecisionRowDesktop: {
+    gap: 12,
+    width: "auto",
+  },
+  // flexBasis 0 + equal grow: both halves stay identical however long either
+  // label is, so "Reject non-essential" can never out-size "Accept all cookies"
+  // and reintroduce the 360pt clipping this layout already had once.
+  cookieDecisionButton: {
+    flexBasis: 0,
+    flexGrow: 1,
+    minWidth: 0,
+    paddingHorizontal: 8,
+    width: "auto",
+  },
+  cookieDecisionText: {
+    fontSize: 13,
+    lineHeight: 17,
   },
   cookieSettingsText: {
     color: "rgba(255,255,255,0.92)",
@@ -489,9 +588,11 @@ function createCookieConsentBannerStyles(colors: ThemeColors) {
     boxShadow: "0 4px 18px rgba(0, 204, 153, 0.45)",
   },
   cookieAcceptButtonMobile: {
+    flexBasis: 0,
+    flexGrow: 1,
     minWidth: 0,
-    paddingHorizontal: 16,
-    width: "100%",
+    paddingHorizontal: 8,
+    width: "auto",
   },
   cookieAcceptText: {
     color: colors.white,
