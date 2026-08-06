@@ -58,10 +58,17 @@ describe("native firebase config > app.config.js", () => {
     // 0.1.0 = pre-RNFB APKs; 0.2.0 = RNFB native module (vc40..vc43, incl. the
     // Play closed-test build); 0.3.0 added @react-native-google-signin;
     // 0.3.2 adds the iOS phone-auth callback plugin; 0.3.1 isolated production
-    // closed testing from the dirty 0.3.0 OTA line.
+    // closed testing from the dirty 0.3.0 OTA line; 0.4.0 adds expo-glass-effect.
     // JS built at 0.3.x must never OTA onto 0.2.0 binaries that lack the
-    // google-signin native module.
-    expect(config.version).toBe("0.3.2");
+    // google-signin native module, and 0.4.0 JS must never reach 0.3.x binaries
+    // that lack the glass module — the bottom nav probes it on every screen.
+    //
+    // Asserted as ">= the RNFB runtime" rather than an exact string: this test owns
+    // the RNFB invariant, and pinning the literal made every unrelated native bump
+    // edit three files. native-runtime roster in expo-updates-config.test.ts owns
+    // the version-to-module mapping.
+    const [major, minor] = String(config.version).split(".").map(Number);
+    expect(major > 0 || minor >= 2).toBe(true);
   });
 
   it("given GOOGLE_SERVICES_JSON is set (EAS file secret) > then wires the android googleServicesFile and the RNFB plugin", () => {

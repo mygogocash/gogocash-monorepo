@@ -22,8 +22,13 @@ describe("native Google Sign-In config > app.config.js + .env.example", () => {
     ).toBeTruthy();
   });
 
-  it("keeps native auth on the isolated 0.3.2 callback-safe runtime", () => {
-    expect(appConfigSource).toContain('version: "0.3.2"');
+  it("keeps native auth on a runtime at or above the callback-safe 0.3.2", () => {
+    // Was pinned to the 0.3.2 literal. The requirement is that google-signin JS
+    // never reaches a binary below the runtime that introduced it — a floor, not an
+    // equality. 0.4.0 (expo-glass-effect) satisfies it.
+    const version = /version: "([\d.]+)"/.exec(appConfigSource)?.[1] ?? "0.0.0";
+    const [major, minor, patch] = version.split(".").map(Number);
+    expect(major > 0 || minor > 3 || (minor === 3 && patch >= 2)).toBe(true);
   });
 
   it("always registers the Google Sign-In config plugin", () => {

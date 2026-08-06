@@ -154,6 +154,11 @@ const mobileExpoConfig = ({ config }) => ({
   name: appIdentity.displayName,
   slug: "gogocash-mobile",
   scheme: appIdentity.scheme,
+  // 0.4.0: adds the expo-glass-effect native module (iOS 26 Liquid Glass on the
+  // bottom nav). A NEW RUNTIME: 0.3.x binaries do not contain that module, and
+  // CustomerMobileBottomNav calls isLiquidGlassAvailable() at module scope on every
+  // screen, so OTA-ing this JS to 0.3.x would fault app-wide. Both stores need a
+  // fresh native build; this cannot ship as an update.
   // 0.3.2: adds the RNFB Auth iOS callback plugin for phone reCAPTCHA returns.
   // 0.3.1: isolates the production closed-test cohort from the dirty 0.3.0
   // production OTA lineage. Do not lower this without an explicit OTA rollback
@@ -161,7 +166,7 @@ const mobileExpoConfig = ({ config }) => ({
   // 0.3.0: adds Google Sign-In native module (dormant until EXPO_PUBLIC_GOOGLE_*_CLIENT_ID).
   // 0.2.0: adds the @react-native-firebase native module (phone OTP) — a new
   // runtime; 0.1.0 binaries must not receive this JS.
-  version: "0.3.2",
+  version: "0.4.0",
   // OTA: native builds with the same app version receive eas update bundles.
   // Bump `version` when native code or config plugins change.
   runtimeVersion: {
