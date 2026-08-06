@@ -44,7 +44,7 @@ import {
   type BottomNavRouteId,
 } from "@mobile/navigation/bottomNavActiveRoute";
 import { CustomerGoLinkScreen } from "@mobile/screens/CustomerGoLinkScreen";
-import type { ThemeColors } from "@mobile/theme/colorPalettes";
+import { pickThemed, type ThemeColors } from "@mobile/theme/colorPalettes";
 import { motion } from "@mobile/theme/motion";
 import { getThemeSurfaces } from "@mobile/theme/themeSurfaces";
 import { useTheme } from "@mobile/theme/ThemeProvider";
@@ -418,9 +418,11 @@ function createBottomNavStyles(colors: ThemeColors) {
     // Emphasize ≠ selected: neutral ring while inactive so the FAB never looks "on".
     bottomNavIconEmphasized: {
       backgroundColor: colors.primary,
-      // Dark rim, not white: the disc has to punch a hole in the frosted panel
-      // rather than sit on it as a light ring.
-      borderColor: "rgba(15,17,16,0.9)",
+      // Dark: a near-black rim so the disc punches a hole in the frosted panel
+      // rather than sitting on it as a light ring.
+      // Light: that same rim read as a hard black outline on the white bar, so
+      // the ring borrows the green the selected tab label already uses.
+      borderColor: pickThemed(colors, colors.primaryDark, "rgba(15,17,16,0.9)"),
       borderRadius: radii.chip,
       borderWidth: 3,
       boxShadow: "0 6px 16px rgba(0, 204, 153, 0.4)",
