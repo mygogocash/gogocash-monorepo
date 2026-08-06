@@ -221,11 +221,12 @@ export const PERMISSION_CATALOG: Record<Permission, PermissionMeta> = {
       "Change another admin’s role",
       "Open Roles page and edit permissions",
       "Delete custom roles",
+      "View and clear stuck affiliate mint reservations",
     ],
     risk: "critical",
     category: "admin_team",
     resource: "adminUsers",
-    routes: ["/admin-users", "/roles"],
+    routes: ["/admin-users", "/roles", "/stuck-reservations"],
     implies: [viewOf("adminUsers")],
   }),
 

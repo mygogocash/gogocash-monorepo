@@ -18,12 +18,14 @@ import {
   getMembershipTiers,
   getMembershipUsers,
   getMissingOrders,
+  getStuckReservations,
   getWalletAdjustments,
   getWalletDetail,
   getSubscriptionPlans,
   getSubscriptionStats,
   getSubscriptions,
   postMissingOrderNote,
+  postStuckReservationsClear,
   postWalletAdjust,
   putMissingOrderReject,
   putMissingOrderAssign,
@@ -262,6 +264,46 @@ describe("adminModulesApi", () => {
 
     await expect(getMissingOrders({ page: 1, limit: 10 })).rejects.toBe(
       failure,
+    );
+  });
+
+  it("getStuckReservations__given_the_real_list_contract__then_returns_the_rows_array", async () => {
+    const row = {
+      reservation_id: "res-1",
+      user_id: "user-1",
+      offer_id: 5005,
+      merchant_id: 103851,
+      lease_expires_at: "2026-08-04T12:19:00.000Z",
+      stuck_for_hours: 42.5,
+      provider_status_code: null,
+      has_deeplink: false,
+      clearable: true,
+    };
+    mockClient.get.mockResolvedValueOnce({ data: { rows: [row] } });
+
+    await expect(getStuckReservations()).resolves.toEqual([row]);
+    expect(mockClient.get).toHaveBeenCalledWith(
+      "/admin/affiliate/stuck-reservations",
+    );
+  });
+
+  it("postStuckReservationsClear__sends_the_exact_DTO__then_returns_cleared_and_refused", async () => {
+    mockClient.post.mockResolvedValueOnce({
+      data: {
+        cleared: 1,
+        refused: [{ reservation_id: "res-2", reason: "deeplink_exists" }],
+      },
+    });
+
+    await expect(
+      postStuckReservationsClear(["res-1", "res-2"]),
+    ).resolves.toEqual({
+      cleared: 1,
+      refused: [{ reservation_id: "res-2", reason: "deeplink_exists" }],
+    });
+    expect(mockClient.post).toHaveBeenCalledWith(
+      "/admin/affiliate/stuck-reservations/clear",
+      { reservation_ids: ["res-1", "res-2"] },
     );
   });
 });

@@ -85,6 +85,10 @@ export const navItems: NavItem[] = [
     subItems: [
       { name: "Users Admin", path: "/admin-users", pro: false, permission: "adminUsers:view" },
       { name: "Roles", path: "/roles", pro: false, permission: "adminUsers:manage" },
+      // Superadmin-only on the API (`@Roles('superadmin')`); `adminUsers:manage`
+      // is the only permission that gate matches exactly — see the report for
+      // why no dedicated "superadmin ops" permission exists yet.
+      { name: "Stuck Reservations", path: "/stuck-reservations", pro: false, permission: "adminUsers:manage" },
     ],
   },
   {
