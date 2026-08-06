@@ -52,3 +52,63 @@ describe("mapRatingToViewModel", () => {
     );
   });
 });
+
+/**
+ * #1426 — the screen used to pick a to-do CTA destination with
+ * `label === "Profile complete" ? "/profile/info" : "/"`, so 4 of the 5 possible
+ * rows dumped the member on the home tab. The destination now travels with the
+ * row.
+ */
+describe("to-do row CTA destinations", () => {
+  it("given every to-do row > then none links to the home tab", () => {
+    const allTodo = mapRatingToViewModel({
+      ...base,
+      verification: {
+        email_verified: false,
+        phone_verified: false,
+        profile_complete: false,
+      },
+      monthly: { spend: 0, transactions: 0 },
+    });
+
+    expect(allTodo.todoRows).toHaveLength(5);
+    for (const row of allTodo.todoRows) {
+      // The literal that was the bug. A row must never send the member home.
+      expect(row.href).not.toBe("/");
+      expect(row.href).toMatch(/^\/(profile\/(info|verify-phone)|brand)$/);
+    }
+  });
+
+  it("given each label > then it routes to the screen that can actually clear it", () => {
+    const allTodo = mapRatingToViewModel({
+      ...base,
+      verification: {
+        email_verified: false,
+        phone_verified: false,
+        profile_complete: false,
+      },
+      monthly: { spend: 0, transactions: 0 },
+    });
+    const hrefByLabel = Object.fromEntries(allTodo.todoRows.map((r) => [r.label, r.href]));
+
+    expect(hrefByLabel).toEqual({
+      // No email-verification route exists anywhere in apps/app/app, so this is
+      // the least-bad landing rather than the correct one. See #1426.
+      "Email verified": "/profile/info",
+      "Phone verified": "/profile/verify-phone",
+      "Profile complete": "/profile/info",
+      // Spend and transaction counts only move by shopping.
+      "Monthly spend ≥ ฿3,000": "/brand",
+      "10+ transactions": "/brand",
+    });
+  });
+
+  it("given the design-parity fallback > then its rows carry destinations too", () => {
+    const vm = mapRatingToViewModel(null);
+    expect(vm.todoRows.length).toBeGreaterThan(0);
+    for (const row of vm.todoRows) {
+      expect(row.href).toBeTruthy();
+      expect(row.href).not.toBe("/");
+    }
+  });
+});

@@ -1,5 +1,10 @@
 import { Link, Redirect } from "expo-router";
-import { ChevronLeft as ChevronLeftIcon } from "@mobile/theme/icons";
+import {
+  CheckCircle as CheckCircleIcon,
+  ChevronLeft as ChevronLeftIcon,
+  Lock as LockIcon,
+  Star as StarIcon,
+} from "@mobile/theme/icons";
 import type { ReactNode } from "react";
 import { createContext, useContext } from "react";
 import type { DimensionValue, ViewStyle } from "react-native";
@@ -15,7 +20,7 @@ import { useTheme } from "@mobile/theme/ThemeProvider";
 import { useThemedStyles } from "@mobile/theme/useThemedStyles";
 import { radii, shadows, spacing, typography } from "@mobile/theme/tokens";
 import { useUserRating } from "@mobile/rating/useUserRating";
-import type { RatingViewModel } from "@mobile/rating/mapRatingToViewModel";
+import type { RatingRowHref, RatingViewModel } from "@mobile/rating/mapRatingToViewModel";
 
 
 const RatingViewContext = createContext<RatingViewModel | null>(null);
@@ -139,6 +144,7 @@ function CreditScoreTopBar() {
 
 function CreditScoreHero() {
   const styles = useThemedStyles(createCreditScoreScreenStyles);
+  const { colors } = useTheme();
   const tc = useCopy();
   const rating = useRatingView();
   const heroProgress = `${rating.heroProgressPercent}%` as DimensionValue;
@@ -148,7 +154,19 @@ function CreditScoreHero() {
       <View style={styles.cardTopStrip} />
       <Text style={styles.heroLabel}>{tc(webCreditScorePage.heroLabel)}</Text>
       <View style={styles.scoreStack}>
-        <Text style={styles.scoreEmoji}>{webCreditScorePage.scoreEmoji}</Text>
+        {/*
+          #1426 — was the ⭐ emoji, which rendered in the system font and read as
+          "assembled from a different app". `colors.primaryDark` (not
+          `colors.primary`) is the brand green that actually flips per theme:
+          primary is #00CC99 in BOTH palettes and computes to ~2:1 on the white
+          card, i.e. invisible in light mode.
+        */}
+        <StarIcon
+          color={colors.primaryDark}
+          size={44}
+          strokeWidth={typography.iconStrokeWidth}
+          weight="fill"
+        />
         <Text style={styles.scoreValue}>{rating.score}</Text>
       </View>
       <ProgressTrack progress={heroProgress} slim />
@@ -162,19 +180,24 @@ function CreditScoreHero() {
   );
 }
 
+/**
+ * The tier reference + running total. Deliberately has NO progress bar and does
+ * NOT restate the points-to-next-tier delta.
+ *
+ * #1426 — this card used to render a second `ProgressTrack` off the same
+ * `heroProgressPercent` as the hero, plus a second copy of
+ * `rating.pointsToNextTier`: "Two bars, one meaning." The delta is now stated
+ * once, in the hero. This card answers a different question — where the tiers
+ * go, and how far along the 1000-point scale the member is.
+ */
 function CreditScoreProgressCard() {
   const styles = useThemedStyles(createCreditScoreScreenStyles);
   const tc = useCopy();
   const rating = useRatingView();
-  const bar = `${rating.heroProgressPercent}%` as DimensionValue;
   return (
     <View style={styles.progressCard}>
       <Text style={styles.progressTitle}>{tc(rating.progressTitle)}</Text>
-      <ProgressTrack progress={bar} />
       <Text style={styles.progressLabel}>{rating.progressLabel}</Text>
-      <Text numberOfLines={2} style={styles.mutedCenter}>
-        {tc(rating.pointsToNextTier)}
-      </Text>
     </View>
   );
 }
@@ -195,31 +218,37 @@ function CreditScoreBreakdown() {
   return (
     <View style={styles.breakdownSection}>
       <Text style={styles.breakdownTitle}>{tc(webCreditScorePage.breakdownTitle)}</Text>
-      {rating.completeRows.length > 0 ? (
-        <>
-          <Text style={styles.sectionLabel}>{tc(webCreditScorePage.completeSectionLabel)}</Text>
-          <View style={styles.rowStack}>
-            {rating.completeRows.map((row) => (
-              <ScoreRow complete key={row.label} label={row.label} points={row.points} />
-            ))}
-          </View>
-        </>
-      ) : null}
-
+      {/*
+        #1426 — To-do renders FIRST. It used to sit under Completed, so the
+        member scrolled past what they had already earned to reach the only
+        actionable content on the page. No test asserts render order here.
+      */}
       {rating.todoRows.length > 0 ? (
         <>
-          <Text style={[styles.sectionLabel, styles.todoLabel]}>
-            {tc(webCreditScorePage.todoSectionLabel)}
-          </Text>
+          <Text style={styles.sectionLabel}>{tc(webCreditScorePage.todoSectionLabel)}</Text>
           <View style={styles.rowStack}>
             {rating.todoRows.map((row) => (
               <ScoreRow
                 cta={row.cta}
+                href={row.href}
                 key={row.label}
                 label={row.label}
                 points={row.points}
                 subLabel={row.subLabel}
               />
+            ))}
+          </View>
+        </>
+      ) : null}
+
+      {rating.completeRows.length > 0 ? (
+        <>
+          <Text style={[styles.sectionLabel, styles.todoLabel]}>
+            {tc(webCreditScorePage.completeSectionLabel)}
+          </Text>
+          <View style={styles.rowStack}>
+            {rating.completeRows.map((row) => (
+              <ScoreRow complete key={row.label} label={row.label} points={row.points} />
             ))}
           </View>
         </>
@@ -231,25 +260,52 @@ function CreditScoreBreakdown() {
 function ScoreRow({
   complete = false,
   cta,
+  href,
   label,
   points,
   subLabel,
 }: {
   complete?: boolean;
   cta?: string;
+  href?: RatingRowHref;
   label: string;
   points: string;
   subLabel?: string;
 }) {
   const styles = useThemedStyles(createCreditScoreScreenStyles);
+  const { colors } = useTheme();
   const tc = useCopy();
   return (
     <View style={[styles.scoreRow, complete ? styles.scoreRowComplete : styles.scoreRowTodo]}>
       <View style={styles.scoreRowCopy}>
-        <Text numberOfLines={2} style={styles.scoreRowTitle}>
-          {complete ? "✅ " : "🔒 "}
-          {tc(label)}
-        </Text>
+        {/*
+          #1426 — the earned/unearned state used to be an emoji glyph prepended
+          inside the title <Text>. It is now a real icon, kept as a SIBLING of
+          the title rather than merged into it, so `numberOfLines` stays adjacent
+          to the scoreRowTitle style prop (pinned by a regex in
+          customer-credit-score.render.test.tsx).
+
+          The icons carry no accessibilityLabel on purpose: the obvious label for
+          the unearned state is banned from the ready state by
+          credit-score-honest-states.render.test.tsx:216, which forbids that word
+          appearing as rendered text. Improving this needs new translated copy —
+          tracked as a follow-up, not smuggled in here.
+        */}
+        <View style={styles.scoreRowTitleLine}>
+          {complete ? (
+            <CheckCircleIcon
+              color={colors.primaryDark}
+              size={18}
+              strokeWidth={typography.iconStrokeWidth}
+              weight="fill"
+            />
+          ) : (
+            <LockIcon color={colors.muted} size={18} strokeWidth={typography.iconStrokeWidth} />
+          )}
+          <Text numberOfLines={2} style={styles.scoreRowTitle}>
+            {tc(label)}
+          </Text>
+        </View>
         {subLabel ? (
           <Text numberOfLines={1} style={styles.scoreRowSub}>
             {tc(subLabel)}
@@ -259,7 +315,12 @@ function ScoreRow({
       <View style={styles.pointsWrap}>
         <Text style={styles.pointsText}>{points}</Text>
         {cta ? (
-          <Link asChild href={label === "Profile complete" ? "/profile/info" : "/"}>
+          // The destination travels with the row from mapRatingToViewModel.
+          // #1426 — this was a ternary comparing the row label against an
+          // untranslated English literal declared in another file, with the home
+          // tab as its else branch, so 4 of the 5 possible to-do rows sent the
+          // member home. /profile/info remains the literal default.
+          <Link asChild href={href ?? "/profile/info"}>
             <Pressable hitSlop={8} onPress={() => haptics.impact()} style={styles.rowCta}>
               <Text style={styles.rowCtaText}>{tc(cta)}</Text>
             </Pressable>
@@ -355,7 +416,13 @@ function CreditScoreBoostCard() {
       <Text numberOfLines={3} style={styles.boostBody}>
         {tc(webCreditScorePage.boostBody)}
       </Text>
-      <Link asChild href="/">
+      {/*
+        #1426 — this CTA used to point at the home tab. The verb is "Start
+        earning" and the body names the spend and transaction goals, so the member
+        needs the brand directory, which is what feeds monthly.spend and
+        monthly.transactions.
+      */}
+      <Link asChild href="/brand">
         <Pressable onPress={() => haptics.impact()} style={styles.boostButton}>
           <Text style={styles.boostButtonText}>{tc(webCreditScorePage.boostCta)}</Text>
         </Pressable>
@@ -439,10 +506,6 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
     alignItems: "center",
     marginTop: spacing.sm,
   },
-  scoreEmoji: {
-    fontSize: 48,
-    lineHeight: 54,
-  },
   scoreValue: {
     // Web parity: text-7xl font-black #103522. The app's typography rule caps weights at
     // 800 (DM Sans ships no true 900), so 800 stands in for the web's font-black.
@@ -513,12 +576,21 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   breakdownSection: {
     gap: spacing.sm,
   },
+  // #1426 — "Earn more points" was 36px and "What you get" 32px, two scales for
+  // one job, both competing with the 72px score. Section titles now share ONE
+  // value (see benefitsTitle), giving a single hierarchy: score 72 > section 22
+  // > body 15 > group label 12.
   breakdownTitle: {
     color: pickThemed(colors, "#103522", colors.accent),
     fontFamily: typography.family,
-    fontSize: 36,
+    fontSize: 22,
     fontWeight: "600",
-    lineHeight: 42,
+    lineHeight: 28,
+  },
+  scoreRowTitleLine: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
   },
   sectionLabel: {
     color: colors.muted,
@@ -556,6 +628,9 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   },
   scoreRowTitle: {
     color: colors.ink,
+    // flex:1 so the title still wraps to numberOfLines={2} now that it shares a
+    // row with the state icon instead of holding the tick inline (#1426).
+    flex: 1,
     fontFamily: typography.family,
     fontSize: 15,
     fontWeight: "700",
@@ -594,11 +669,13 @@ function createCreditScoreScreenStyles(colors: ThemeColors) {
   benefitsSection: {
     gap: spacing.md,
   },
+  // Same scale as breakdownTitle on purpose — see the note there.
   benefitsTitle: {
     color: pickThemed(colors, "#103522", colors.accent),
     fontFamily: typography.family,
-    fontSize: 32,
+    fontSize: 22,
     fontWeight: "600",
+    lineHeight: 28,
   },
   benefitGroup: {
     gap: spacing.sm,
