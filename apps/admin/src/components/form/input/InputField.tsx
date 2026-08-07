@@ -16,6 +16,8 @@ interface InputProps {
   min?: string;
   max?: string;
   step?: string | number;
+  /** Native character cap; mirrors the server's own limit. */
+  maxLength?: number;
   required?: boolean;
   disabled?: boolean;
   success?: boolean;
@@ -44,6 +46,7 @@ const Input: FC<InputProps> = ({
   min,
   max,
   step,
+  maxLength,
   required,
   disabled = false,
   success = false,
@@ -96,6 +99,7 @@ const Input: FC<InputProps> = ({
         min={min}
         max={max}
         step={step}
+        maxLength={maxLength}
         required={required}
         disabled={disabled}
         className={inputClasses}
