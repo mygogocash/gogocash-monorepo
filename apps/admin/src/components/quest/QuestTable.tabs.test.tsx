@@ -599,9 +599,11 @@ describe("QuestTable management tabs", () => {
     expect(
       screen.getByRole("button", { name: "Add rank reward" }),
     ).toBeVisible();
+    // Distribution is a switch now, not a dropdown: off means the prizes go
+    // out on the schedule below, on means the operator hands them out.
     expect(
-      screen.getByRole("combobox", { name: "Reward distribution schedule" }),
-    ).toHaveTextContent("Automatically after campaign ends");
+      screen.getByRole("switch", { name: "Manual distribution" }),
+    ).not.toBeChecked();
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Reward distribution delay days")).toHaveValue(
       7,
@@ -1458,14 +1460,12 @@ describe("QuestTable management tabs", () => {
     renderQuestTable();
 
     await user.click(await screen.findByRole("tab", { name: /Rewards/i }));
-    await user.click(
-      screen.getByRole("combobox", { name: "Reward distribution schedule" }),
-    );
-    await user.click(
-      screen.getByRole("option", {
-        name: "Automatically when campaign ends",
-      }),
-    );
+    // "Automatically when campaign ends" is no longer a dropdown option — a
+    // zero-day delay is how an operator says "pay the moment it closes", and
+    // the component maps that to campaign_end.
+    const delayDays = screen.getByLabelText("Reward distribution delay days");
+    await user.clear(delayDays);
+    await user.type(delayDays, "0");
     await user.click(
       screen.getByRole("button", { name: "Save quest changes" }),
     );
