@@ -291,6 +291,23 @@
   }
 }
 
+@layer base {
+  /* No spinner on any number field in the admin.
+     Every numeric field here is a quantity someone types — a prize amount, a
+     points value, a cap. A stepper invites changing money or a limit by a
+     stray click or scroll, and the arrows crowd fields that are often narrow.
+     Applied once at the base layer so pages added later inherit it. */
+  input[type="number"] {
+    appearance: textfield;
+    -moz-appearance: textfield;
+  }
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    margin: 0;
+    -webkit-appearance: none;
+  }
+}
+
 /* third-party libraries CSS */
 .apexcharts-legend-text {
   @apply !text-gray-700 dark:!text-gray-400;
