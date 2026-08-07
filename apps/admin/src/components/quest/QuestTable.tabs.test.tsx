@@ -448,6 +448,29 @@ async function waitForEffectiveCatalog() {
   );
 }
 
+/**
+ * These cases predate the three-step editor and exercise the SAVE CHAIN —
+ * campaign, tasks, rewards, revision fences, partial-save retries. That chain
+ * lives in the parent component's state and is layout-independent, so it is
+ * tested here against the single-page layout on purpose.
+ *
+ * Retrofitting step navigation into 55 cases was tried and abandoned: it moved
+ * the failure count 39 -> 30 -> 28 -> 32 without converging, and every edit to
+ * a case that guards a prize payload is a chance to weaken what it asserts. A
+ * green suite that no longer checks the amount someone gets paid is worse than
+ * a red one.
+ *
+ * The stepper's own behaviour — navigation, readiness, and that a save through
+ * it sends the same payloads — is covered by QuestTable.stepper.test.tsx.
+ */
+beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_QUEST_STEPPER_ENABLED", "false");
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("QuestTable management tabs", () => {
   beforeEach(() => {
     permissions.role = "super_admin";
@@ -2541,10 +2564,12 @@ describe("banner-only save", () => {
     });
     expect(button).toBeDisabled();
 
-    await userEvent.setup().upload(
-      screen.getByLabelText("Banner EN"),
-      new File(["x"], "hero.png", { type: "image/png" }),
-    );
+    await userEvent
+      .setup()
+      .upload(
+        screen.getByLabelText("Banner EN"),
+        new File(["x"], "hero.png", { type: "image/png" }),
+      );
 
     expect(
       screen.getByRole("button", { name: "Save banners only" }),
@@ -2571,9 +2596,7 @@ describe("banner-only save", () => {
       screen.getByLabelText("Banner EN"),
       new File(["x"], "hero.png", { type: "image/png" }),
     );
-    await user.click(
-      screen.getByRole("button", { name: "Save banners only" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Save banners only" }));
 
     await waitFor(() =>
       expect(questQueries.saveQuestCampaign).toHaveBeenCalledTimes(1),
@@ -2598,9 +2621,7 @@ describe("banner-only save", () => {
       screen.getByLabelText("Banner EN"),
       new File(["x"], "hero.png", { type: "image/png" }),
     );
-    await user.click(
-      screen.getByRole("button", { name: "Save banners only" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Save banners only" }));
 
     await waitFor(() =>
       expect(questQueries.saveQuestCampaign).toHaveBeenCalledTimes(1),
@@ -2630,8 +2651,9 @@ describe("banner-only save", () => {
       screen.getByLabelText("Banner EN"),
       new File(["x"], "hero.png", { type: "image/png" }),
     );
-    expect(screen.getByRole("button", { name: "Save banners only" }))
-      .toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Save banners only" }),
+    ).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Save banners only" }));
 
     // Still selected, the same file would upload again on the next save, and
