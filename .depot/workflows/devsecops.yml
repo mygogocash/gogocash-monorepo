@@ -106,6 +106,27 @@ jobs:
           printf '%s  %s\n' 'bbb64b9695866ce4a7a8f5c9592002c5961cab378577fa3f8a040df362b9b2ea' /tmp/trivy.tgz | sha256sum -c -
           tar -xzf /tmp/trivy.tgz -C /tmp trivy
           sudo mv /tmp/trivy /usr/local/bin/trivy
+      # The actual remedy for the 2026-08-07 outage. Retries only make the gate
+      # more patient with a broken registry; a cache hit means the registry is
+      # never contacted, so a CDN failure cannot take the security gate — and
+      # with it main and every open PR — red at all.
+      #
+      # Save-always / restore-latest: the key is unique per run so every run
+      # writes a fresh entry, and `restore-keys` pulls the most recent prior one.
+      # A sticky key would eventually restore a DB older than trivy's staleness
+      # window, which the scan then refuses — turning an outage into a confusing
+      # staleness failure instead. The warm step re-validates any restored cache
+      # with --skip-db-update and refetches if trivy rejects it, so a too-old
+      # restore costs one registry call rather than a red gate.
+      #
+      # Version is in the key: a trivy upgrade must not inherit the old DB layout.
+      - name: Restore Trivy DB cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/trivy-cache
+          key: trivy-db-0.72.0-${{ github.run_id }}
+          restore-keys: |
+            trivy-db-0.72.0-
       - name: Warm Trivy vulnerability database
         run: |
           set -euo pipefail
@@ -116,7 +137,24 @@ jobs:
           #
           # Fetching the DB in its own step is the point: it keeps a registry
           # outage from being reported as a HIGH/CRITICAL security finding.
-          for attempt in 1 2 3 4; do
+          # A restored cache already satisfies the scan, so do not spend retries
+          # (or hit the registry at all) when the DB is present and current.
+          # `--skip-db-update` in the scan step means a stale-but-valid DB is
+          # still a real scan; trivy refuses a DB older than its own staleness
+          # window, which is why the cache key rotates daily below.
+          if trivy image --download-db-only \
+            --cache-dir "$TRIVY_CACHE_DIR" \
+            --skip-db-update 2>/dev/null; then
+            echo "trivy-db already present from cache; skipping registry fetch"
+            exit 0
+          fi
+
+          # Six attempts, not four: the 2026-08-07 outage exhausted four while
+          # mirror.gcr.io was intermittently 404ing a layer mid-download, and it
+          # took main red along with every open PR. The backoff is capped so the
+          # extra attempts add patience without unbounded job time —
+          # 5/20/45/60/60 = 190s worst case before failing.
+          for attempt in 1 2 3 4 5 6; do
             if trivy image --download-db-only \
               --cache-dir "$TRIVY_CACHE_DIR" \
               --db-repository mirror.gcr.io/aquasec/trivy-db:2 \
@@ -124,14 +162,15 @@ jobs:
               echo "trivy-db ready (attempt ${attempt})"
               exit 0
             fi
-            if [ "$attempt" -eq 4 ]; then
+            if [ "$attempt" -eq 6 ]; then
               break
             fi
             delay=$((attempt * attempt * 5))
+            if [ "$delay" -gt 60 ]; then delay=60; fi
             echo "trivy-db fetch failed; retrying in ${delay}s"
             sleep "$delay"
           done
-          echo "::error::Trivy vulnerability database could not be downloaded after 4 attempts. This is a registry/CDN failure, not a scan finding — re-run this job."
+          echo "::error::Trivy vulnerability database could not be downloaded after 6 attempts. This is a registry/CDN failure, not a scan finding — re-run this job."
           exit 1
       - name: Trivy filesystem scan
         run: |
