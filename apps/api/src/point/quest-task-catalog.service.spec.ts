@@ -887,6 +887,125 @@ describe('QuestTaskCatalogService', () => {
     expect(revisionPreflight.evaluate).not.toHaveBeenCalled();
   });
 
+  /**
+   * GGQ August 2026: an operator needed to swap out an offer the merchant had
+   * paused mid-month, and the admin refused — every stored task advertised only
+   * `wording_en, wording_th, notes` and a banner announced the task list as
+   * frozen.
+   *
+   * The WRITE gate had already allowed it since #1313:
+   * `assertTaskEconomicMutationAllowed` clears on `can_edit_task_economics_live`,
+   * which stays true until the earning window closes, precisely so a task's
+   * price and offer can move mid-flight. This READ contract never adopted it
+   * and kept deriving editable_fields from the strict
+   * `can_edit_task_economics`, false the moment a campaign starts.
+   *
+   * So the permission existed and the screen denied it — the operator cannot
+   * tell those apart, and paused offers stayed on the board earning nothing.
+   */
+  it('given a running campaign > then stored tasks stay economically editable', async () => {
+    const questId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    questModel.findById.mockReturnValue(
+      query({
+        _id: questId,
+        status: 'open',
+        reward_model: 'legacy_v1',
+        config_revision: 1,
+        // Started, window still open — exactly GGQ August's shape.
+        start_date: new Date('2020-01-01T00:00:00.000Z'),
+        end_date: new Date('2099-01-01T00:00:00.000Z'),
+        tasks: [
+          {
+            task_key: 'task_brand_1',
+            task_type: 'brand_purchase',
+            offer: offerId,
+            offer_id: 1,
+            merchant_id: 10,
+            points: 50,
+            sort_order: 0,
+            enabled: true,
+            wording_en: 'Make an order on Agoda',
+            wording_th: 'สั่งซื้อที่ Agoda',
+            notes: '',
+          },
+        ],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      query([{ _id: offerId, offer_name_display: 'Agoda', extra_point: 50 }]),
+    );
+
+    const result = await service.getAdminCatalog(questId.toHexString());
+
+    // The capability the write gate honours is present and true...
+    expect(result.capabilities).toMatchObject({
+      can_edit_task_economics: false,
+      can_edit_task_economics_live: true,
+    });
+
+    // ...so the read contract must not advertise the task as presentation-only.
+    const stored = result.tasks.find(
+      (task) => task.task_key === 'task_brand_1',
+    );
+    expect(stored?.editable_fields).toEqual(
+      expect.arrayContaining([
+        'offer',
+        'points',
+        'sort_order',
+        'enabled',
+        'wording_en',
+      ]),
+    );
+  });
+
+  /**
+   * The other half of the same rule. After the earning window closes, rank
+   * prizes are paid from final standings, so repricing a task then would change
+   * who won after the fact. Live editing relaxes the START fence only.
+   */
+  it('given a closed earning window > then stored tasks are presentation-only', async () => {
+    const questId = new Types.ObjectId();
+    const offerId = new Types.ObjectId();
+    questModel.findById.mockReturnValue(
+      query({
+        _id: questId,
+        status: 'close',
+        reward_model: 'legacy_v1',
+        config_revision: 1,
+        start_date: new Date('2020-01-01T00:00:00.000Z'),
+        end_date: new Date('2020-02-01T00:00:00.000Z'),
+        tasks: [
+          {
+            task_key: 'task_brand_1',
+            task_type: 'brand_purchase',
+            offer: offerId,
+            offer_id: 1,
+            merchant_id: 10,
+            points: 50,
+            sort_order: 0,
+            enabled: true,
+            wording_en: 'Make an order on Agoda',
+            wording_th: 'สั่งซื้อที่ Agoda',
+            notes: '',
+          },
+        ],
+      }),
+    );
+    offerModel.find.mockReturnValue(
+      query([{ _id: offerId, offer_name_display: 'Agoda', extra_point: 50 }]),
+    );
+
+    const result = await service.getAdminCatalog(questId.toHexString());
+
+    const stored = result.tasks.find(
+      (task) => task.task_key === 'task_brand_1',
+    );
+    expect(stored?.editable_fields ?? []).not.toEqual(
+      expect.arrayContaining(['points']),
+    );
+  });
+
   it('uses the shared dynamic preflight before advertising a draft as publishable', async () => {
     process.env.QUEST_REVISION_WORKFLOW_ENABLED = 'true';
     process.env.QUEST_TASK_V2_ENABLED = 'true';

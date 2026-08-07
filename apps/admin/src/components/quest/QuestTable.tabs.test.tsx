@@ -872,6 +872,59 @@ describe("QuestTable management tabs", () => {
   });
 
   /**
+   * The notice inside the effective-tasks panel was gated on
+   * `campaignEconomicsFrozen`, which is true for EVERY started campaign.
+   * Rendered above the task list it reads as "your tasks are frozen" — the
+   * operator saw it on GGQ August and stopped trying to swap out an offer the
+   * merchant had paused, so a dead task sat on the board all month.
+   *
+   * Campaign economics (window, audience, caps) genuinely are frozen once
+   * entrants are competing. Task economics are not, until the earning window
+   * closes. This panel speaks for the latter, and the comment above the notice
+   * already said so — the condition simply did not match it.
+   */
+  it("given a running campaign > then the freeze notice says the task list is still editable", async () => {
+    questQueries.fetchAdminQuests.mockResolvedValue([quest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(quest, {
+        can_edit_campaign_economics: false,
+        can_edit_task_economics: false,
+        can_edit_task_economics_live: true,
+        freeze_reason: "QUEST_ALREADY_STARTED",
+      }),
+    );
+    renderQuestTable();
+
+    expect(
+      await screen.findByText(/task list below is still editable/i),
+    ).toBeVisible();
+  });
+
+  /**
+   * The other direction: once the earning window closes the task list really is
+   * frozen, and promising otherwise would be worse than saying nothing.
+   */
+  it("given a closed earning window > then no editable promise is made", async () => {
+    questQueries.fetchAdminQuests.mockResolvedValue([quest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(quest, {
+        can_edit_campaign_economics: false,
+        can_edit_task_economics: false,
+        can_edit_task_economics_live: false,
+        freeze_reason: "QUEST_ECONOMICS_WINDOW_CLOSED",
+      }),
+    );
+    renderQuestTable();
+
+    expect(
+      (await screen.findAllByText(/earning window has closed/i))[0],
+    ).toBeVisible();
+    expect(
+      screen.queryByText(/task list below is still editable/i),
+    ).not.toBeInTheDocument();
+  });
+
+  /**
    * Six bare file inputs told an operator nothing about where an image lands
    * or how large it should be. Placement and spec both come from the media
    * registry, so a dimension change reaches the editor without an edit here.

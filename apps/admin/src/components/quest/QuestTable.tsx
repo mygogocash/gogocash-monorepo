@@ -2306,6 +2306,18 @@ export default function QuestTable({
                     Gated on the same notion as the task banner: a running
                     campaign is editable, so a freeze_reason of
                     QUEST_ALREADY_STARTED must not be announced as a freeze.
+
+                    The notice stays gated on campaignEconomicsFrozen because
+                    it is also what explains the disabled window, audience and
+                    cap fields — those really are locked once entrants are
+                    competing, and removing it would leave that unexplained.
+
+                    What it must NOT do is imply the same about tasks. Sitting
+                    above the task list, "Quest economics are frozen" read as
+                    "your tasks are frozen": a merchant paused an offer on GGQ
+                    August 2026 and it stayed on the board all month because
+                    the operator believed the list was locked. So when task
+                    economics are still live, the notice says so explicitly.
                   */}
                   {mutationCapabilities?.freeze_reason &&
                   campaignEconomicsFrozen ? (
@@ -2315,7 +2327,10 @@ export default function QuestTable({
                     >
                       {formatQuestFreezeReason(
                         mutationCapabilities.freeze_reason,
-                      )}
+                      )}{" "}
+                      {!taskEconomicsFrozen
+                        ? "The task list below is still editable — you can add, remove or reprice tasks while the campaign runs."
+                        : null}
                     </p>
                   ) : null}
 

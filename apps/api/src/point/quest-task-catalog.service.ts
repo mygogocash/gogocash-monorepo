@@ -349,7 +349,16 @@ export class QuestTaskCatalogService {
       effective_task_count: resolved.tasks.length,
       capabilities,
       revision_workflow: revisionWorkflow,
-      tasks: resolved.tasks.map((task) => this.adminTask(task, capabilities)),
+      tasks: resolved.tasks.map((task) =>
+        this.adminTask(
+          task,
+          capabilities,
+          Boolean(
+            (resolved.quest as { task_v2_state_frozen_at?: unknown } | null)
+              ?.task_v2_state_frozen_at,
+          ),
+        ),
+      ),
     };
   }
 
@@ -640,12 +649,32 @@ export class QuestTaskCatalogService {
   private adminTask(
     task: ResolvedTask,
     capabilities: QuestMutationCapabilities,
+    taskStateFrozen: boolean,
   ): AdminQuestTaskCatalogTask {
+    /**
+     * Mirrors `assertTaskEconomicMutationAllowed`, which is what actually
+     * decides whether the write lands: an explicit task-state freeze refuses
+     * first, then `can_edit_task_economics_live` clears until the earning
+     * window closes — sized by #1313 so a task's offer and price can move
+     * mid-flight, which is the one thing an operator genuinely needs when a
+     * merchant pauses an offer mid-month.
+     *
+     * Advertising the strict `can_edit_task_economics` alone made this read
+     * contract disagree with that write gate: a running campaign returned
+     * `wording_en, wording_th, notes` only, so the admin hid the offer and
+     * points controls and reported the task list as frozen. The permission
+     * existed and the screen denied it, which an operator cannot tell apart
+     * from a real freeze — paused offers stayed on the board earning nothing.
+     */
+    const canEditTaskEconomics =
+      !taskStateFrozen &&
+      (capabilities.can_edit_task_economics ||
+        capabilities.can_edit_task_economics_live);
     const editableFields =
       task.source !== 'quest_task'
         ? []
         : [
-            ...(capabilities.can_edit_task_economics
+            ...(canEditTaskEconomics
               ? ['offer', 'points', 'sort_order', 'enabled', 'target']
               : []),
             ...(capabilities.can_edit_presentation
