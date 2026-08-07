@@ -3,6 +3,7 @@ import { AdminActivityModule } from '../admin/activity/admin-activity.module';
 import { PointService } from './point.service';
 import { PointController } from './point.controller';
 import { TasksService } from './tasksService';
+import { QuestAutoCloseCron } from './quest-auto-close.cron';
 import { MongooseModule } from '@nestjs/mongoose';
 import { User, UserSchema } from 'src/user/schemas/user.schema';
 import { Point, PointSchema } from './schemas/point.schema';
@@ -108,6 +109,7 @@ import { PartnerModule } from 'src/partner/partner.module';
   providers: [
     PointService,
     TasksService,
+    QuestAutoCloseCron,
     JwtService,
     QuestMediaWriteService,
     QuestMediaCleanupService,
