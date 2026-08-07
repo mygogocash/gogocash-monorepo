@@ -8,7 +8,8 @@
 // Floors map to the repo's Dependabot alerts:
 //   #24 postcss  < 8.5.10            (GHSA-qx2v-qp2m-jg93)
 //   #25 ws       >= 8.0.0, < 8.20.1  (GHSA-58qx-3vcg-4xpx)
-//   #39 js-yaml  >= 4.0.0, < 4.3.0   (merge-key quadratic CPU, dev scope)
+//   #86 js-yaml  >= 4.0.0, < 4.3.1   (GHSA-5p4m-2wfm-xmqj / CVE-2026-59870,
+//                                     !!omap quadratic CPU; supersedes #39)
 //   #68 js-yaml  >= 5.0.0, <= 5.2.1  (flow-collection exponential parse)
 //   #73/#74 brace-expansion < 1.1.17 / 2.1.3 (GHSA-mh99-v99m-4gvg)
 //   npm audit uuid < 11.1.1 (GHSA-w5hq-g745-h8pq)
@@ -179,7 +180,7 @@ test("npm policy > dependency install scripts are explicitly reviewed", () => {
     "core-js": false,
     "fsevents@2.3.2 || 2.3.3": true,
     "protobufjs": false,
-    "re2@1.26.0": true,
+    "re2@1.26.1": true,
     "unrs-resolver@1.12.2": true,
   });
 });
@@ -230,18 +231,18 @@ test("lockfile > ws > no copy in the vulnerable 8.0.0–8.20.0 range (Dependabot
 });
 
 // js-yaml has two independent advisories on two release lines, so the floor is
-// per-line: 4.x must reach 4.3.0 and 5.x must reach 5.2.2. A single ">= 4.3.0"
+// per-line: 4.x must reach 4.3.1 and 5.x must reach 5.2.2. A single ">= 4.3.1"
 // check would wrongly pass a vulnerable 5.2.1.
-test("lockfile > js-yaml > no 4.x copy below 4.3.0 (Dependabot #39)", () => {
+test("lockfile > js-yaml > no 4.x copy below 4.3.1 (Dependabot #86)", () => {
   const stale = lockEntriesFor("js-yaml").filter(
     ({ version }) =>
       compareVersions(version, "4.0.0") >= 0 &&
-      compareVersions(version, "4.3.0") < 0,
+      compareVersions(version, "4.3.1") < 0,
   );
   assert.deepEqual(
     stale,
     [],
-    "js-yaml 4.x below the 4.3.0 merge-key floor — restore the compatible override and regenerate package-lock.json (see issue #61)",
+    "js-yaml 4.x below the 4.3.1 !!omap floor — the overrides block pins this line, so bump it there and regenerate package-lock.json (see Dependabot #86)",
   );
 });
 
