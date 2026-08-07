@@ -77,26 +77,66 @@ function belongsToAuthoritativeHost(
   });
 }
 
-function reviewedMerchantAuthorities(
+/**
+ * Host for a diagnostic log line, never the full URL — a product link carries
+ * query parameters that can identify the member.
+ */
+function hostOrUnparseable(url: string): string {
+  try {
+    return new URL(url).host;
+  } catch {
+    return '(unparseable)';
+  }
+}
+
+/**
+ * The hosts a caller-supplied product URL may belong to, AND which configured
+ * entries were thrown away getting there.
+ *
+ * `discarded` exists because the drop used to be silent. A TikTok Shop click-out
+ * failed in production on 2026-08-07 with "deeplink host does not match the
+ * selected merchant", and answering "which field is wrong?" took a code
+ * excavation: an entry that fails the character class below vanishes, so an offer
+ * listing several hosts can behave as if it lists none, and fall through to
+ * `preview_url` alone. The operator sees a configured offer; the member sees a
+ * Shop Now button that never works.
+ *
+ * The validation itself is unchanged — only its outcome is now reportable.
+ */
+export function reviewedMerchantAuthorities(
   source: CreateTrackingLinkDto['source'],
   offer: Pick<Offer, 'merchant_domains' | 'preview_url'>,
-): string[] {
+): { authorities: string[]; discarded: string[] } {
+  const discarded: string[] = [];
   const configured = Array.isArray(offer.merchant_domains)
     ? offer.merchant_domains.flatMap((value) => {
-        if (typeof value !== 'string') return [];
+        if (typeof value !== 'string') {
+          discarded.push(String(value));
+          return [];
+        }
         const domain = value
           .trim()
           .toLowerCase()
           .replace(/^www\./, '');
-        if (!/^[a-z0-9.-]+$/.test(domain) || domain.includes('..')) return [];
+        if (!/^[a-z0-9.-]+$/.test(domain) || domain.includes('..')) {
+          discarded.push(value);
+          return [];
+        }
         const authority = safeTrackingUrlOrNull(`https://${domain}`);
-        return authority ? [authority] : [];
+        if (!authority) {
+          discarded.push(value);
+          return [];
+        }
+        return [authority];
       })
     : [];
-  if (configured.length > 0) return configured;
+  if (configured.length > 0) return { authorities: configured, discarded };
   // Accesstrade preview_url historically held its run_tracking endpoint, not
   // the advertiser. Never trust that provider host as a merchant authority.
-  return source === 'accesstrade' ? [] : [offer.preview_url];
+  return {
+    authorities: source === 'accesstrade' ? [] : [offer.preview_url],
+    discarded,
+  };
 }
 
 /**
@@ -314,13 +354,26 @@ export class AffiliateTrackingService {
     // redirect back into the provider as its own target).
     const providerTargetUrl =
       targetUrl && storedTrackingLink === targetUrl ? undefined : targetUrl;
+    const { authorities, discarded } = reviewedMerchantAuthorities(
+      request.source,
+      offer,
+    );
+    if (discarded.length > 0) {
+      // Worth saying even when the mint then succeeds: the offer is misconfigured
+      // and the surviving entries may be masking it.
+      this.logger.warn(
+        `Offer ${request.offer_id} merchant_domains dropped ${discarded.length} invalid entr${discarded.length === 1 ? 'y' : 'ies'}: ${discarded.join(', ')}${authorities.length === 0 || discarded.length === (offer.merchant_domains?.length ?? 0) ? ' — falling back to preview_url, so most product URLs will be rejected' : ''}`,
+      );
+    }
     if (
       providerTargetUrl &&
-      !belongsToAuthoritativeHost(
-        providerTargetUrl,
-        reviewedMerchantAuthorities(request.source, offer),
-      )
+      !belongsToAuthoritativeHost(providerTargetUrl, authorities)
     ) {
+      // Host only, never the full URL: a product link carries query parameters
+      // that can identify the member. The host is the whole diagnostic anyway.
+      this.logger.warn(
+        `Offer ${request.offer_id} rejected a product URL: host ${hostOrUnparseable(providerTargetUrl)} is not among [${authorities.join(', ')}]. Add the real host to merchant_domains.`,
+      );
       throw new BadRequestException(
         'deeplink host does not match the selected merchant',
       );
