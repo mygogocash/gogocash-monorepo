@@ -7,6 +7,7 @@ import {
   sessionExpiredResponse,
   upstreamMisconfiguredResponse,
 } from "@/lib/backendProxy";
+import { resolveNextAuthSecret } from "@/lib/nextAuthSecret";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +28,7 @@ async function handle(
 
   const token = await getToken({
     req: request,
-    secret: process.env.NEXTAUTH_SECRET,
+    secret: resolveNextAuthSecret(),
   });
   const accessToken =
     token && typeof (token as { accessToken?: unknown }).accessToken === "string"

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getToken } from "next-auth/jwt";
 import { mockAdminUsers, mockUsers, mockOffers } from "../data";
 import { handleMockApiRequest } from "@/lib/mockApiCore";
+import { resolveNextAuthSecret } from "@/lib/nextAuthSecret";
 
 const isFirebaseStaticExport = process.env.BUILD_FOR_FIREBASE === "1";
 
@@ -91,7 +92,7 @@ function toNextResponse(r: { status: number; body: unknown }) {
 async function roleFromRequest(request: NextRequest) {
   const token = await getToken({
     req: request,
-    secret: process.env.NEXTAUTH_SECRET,
+    secret: resolveNextAuthSecret(),
   });
   // Return the raw role id (built-in or custom) so the store-based check can
   // resolve it; do NOT coerce to a built-in tier (that would treat custom

@@ -6,6 +6,7 @@ import {
   PRODUCTION_ORIGINS,
 } from "@gogocash/contracts";
 import { can, isRole, permissionForRoute } from "@/lib/rbac";
+import { resolveNextAuthSecret } from "@/lib/nextAuthSecret";
 
 const PUBLIC_PREFIXES = [
   "/signin",
@@ -99,7 +100,9 @@ export async function proxy(req: NextRequest) {
     return NextResponse.next();
   }
 
-  const secret = process.env.NEXTAUTH_SECRET;
+  // An unset secret used to force `token` to null, so every protected route
+  // redirected to /signin even though the session cookie was valid.
+  const secret = resolveNextAuthSecret();
   const token = secret ? await getToken({ req, secret }) : null;
   if (!token) {
     // API requests should get a 401, not an HTML redirect to the sign-in page.

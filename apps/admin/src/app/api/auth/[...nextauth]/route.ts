@@ -3,6 +3,7 @@ import type { NextAuthOptions, User as NextAuthUser } from "next-auth";
 import type { JWT } from "next-auth/jwt";
 import CredentialsProvider from "next-auth/providers/credentials";
 import { apiClient } from "@/lib/api";
+import { resolveNextAuthSecret } from "@/lib/nextAuthSecret";
 import { devError } from "@/lib/devConsole";
 import { isMockAdminPasswordAllowed } from "@/lib/mockAuthPolicy";
 import { DEFAULT_MOCK_ACCESS_TOKEN } from "@/lib/authTokens";
@@ -119,7 +120,9 @@ const authOptions: NextAuthOptions = {
       return session;
     },
   },
-  secret: process.env.NEXTAUTH_SECRET,
+  // Must be the SAME resolution proxy.ts uses to READ the session, or a
+  // local sign-in succeeds and every protected route still bounces back.
+  secret: resolveNextAuthSecret(),
   session: {
     strategy: "jwt",
     // "Keep me logged in" support: the cookie window is the 30-day maximum, but
