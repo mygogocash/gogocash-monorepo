@@ -591,6 +591,48 @@ test('pre-deploy manually verifies the preview app exact image and release marke
   );
 });
 
+test('a deferred preview app never suppresses api/admin deployment verification', () => {
+  // The deferral is unconditional on a push: a manual workflow_dispatch is
+  // never part of a promotion, so whenever the app filter matches (and it
+  // matches on package-lock.json alone) preview could only ever go red. Worse,
+  // it exited BEFORE contracts were built, so the Railway wait loop never ran
+  // and the api/admin that DID deploy were left unverified — a real regression
+  // could hide behind a routine, expected red. 2026-08-07: the 04afdfcc
+  // promotion produced no preview health evidence at all for exactly this
+  // reason. An always-failing marker belongs at notice level.
+  const v = stripComments(read(VERIFY));
+  // Anchor on the LANE else at its exact indentation. A lazy `else` now stops at
+  // the nested workflow_dispatch else and would silently shrink the span under
+  // inspection to almost nothing.
+  const previewContracts = v.match(/ENVIRONMENT"\s*=\s*"preview"[\s\S]*?\n {10}else\n/)?.[0] ?? '';
+  assert.ok(previewContracts, 'preview contract block must be locatable');
+  assert.match(previewContracts, /gogocash-admin-preview/, 'span must reach past the app block');
+
+  assert.doesNotMatch(
+    previewContracts,
+    /Preview app delivery is deferred[\s\S]*?exit 1/,
+    'a deferred preview app must not abort the job before api/admin are verified',
+  );
+  assert.match(
+    previewContracts,
+    /::notice::Preview app delivery is deferred/,
+    'the deferral must still be reported, at notice level',
+  );
+  // The operator has to be able to act on it: name the manual path.
+  assert.match(
+    previewContracts,
+    /::notice::Preview app delivery is deferred[^\n]*workflow_dispatch/,
+    'the notice must name the manual dispatch that does deliver the app',
+  );
+  // Deferring the app must not silently drop the app contract on a real
+  // manual dispatch — that path still verifies the exact image.
+  assert.match(
+    previewContracts,
+    /EVENT_NAME"\s*=\s*"workflow_dispatch"[\s\S]*?gogocash-app\|gogocash-app-preview\|image/,
+    'a manual dispatch must still add the exact-image app contract',
+  );
+});
+
 test('pre-deploy verifies production backup deployments without inventing a preview service', () => {
   const v = stripComments(read(VERIFY));
   assert.match(
@@ -609,8 +651,12 @@ test('pre-deploy verifies production backup deployments without inventing a prev
   // The preview contracts block must not mention mongo-backup. Match the
   // preview-only contract lines specifically rather than a greedy span that
   // would also see the production backup line later in the file.
-  const previewContracts = v.match(/ENVIRONMENT"\s*=\s*"preview"[\s\S]*?else/)?.[0] ?? '';
+  // Anchor on the LANE else by indentation: the app block now nests its own
+  // workflow_dispatch else, and a lazy `else` would stop there — shrinking this
+  // span so it no longer covers the whole preview branch it claims to check.
+  const previewContracts = v.match(/ENVIRONMENT"\s*=\s*"preview"[\s\S]*?\n {10}else\n/)?.[0] ?? '';
   assert.match(previewContracts, /gogocash-api-preview/);
+  assert.match(previewContracts, /gogocash-app\|gogocash-app-preview/, 'span must cover the app block');
   assert.doesNotMatch(previewContracts, /mongo-backup/, 'preview lane must not invent a mongo-backup service');
 });
 
