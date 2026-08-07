@@ -824,6 +824,54 @@ describe("QuestTable management tabs", () => {
   });
 
   /**
+   * GGQ August 2026 was created 1h41m AFTER its own start instant, so it was
+   * born already-running and every prize edit since has landed on this path.
+   * The operator reported "looked fine, saving, saved — setup gone", and the
+   * quest still carries `rewards: []`, so the tiers they typed never reached
+   * the API. Declining is already pinned above; this pins the other half —
+   * once the operator accepts the live change, the amounts they actually typed
+   * must be what gets sent.
+   */
+  it("sends the typed prize tiers once the live change is confirmed", async () => {
+    const user = userEvent.setup();
+    questQueries.fetchAdminQuests.mockResolvedValue([quest]);
+    questQueries.fetchQuestEffectiveTasks.mockResolvedValue(
+      effectiveCatalogFor(quest, {
+        can_edit_rewards: false,
+        can_edit_rewards_live: true,
+        freeze_reason: "QUEST_ALREADY_STARTED",
+      }),
+    );
+    questQueries.saveQuestRewards.mockResolvedValue(quest);
+    renderQuestTable();
+
+    await user.click(await screen.findByRole("tab", { name: /Rewards/i }));
+    const reward = screen.getByLabelText("Reward");
+    await user.clear(reward);
+    await user.type(reward, "9999");
+    await user.click(
+      screen.getByRole("button", { name: /Save quest changes/i }),
+    );
+
+    expect(
+      await screen.findByText(/campaign is already running/i),
+    ).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "Change prize tiers" }),
+    );
+
+    await waitFor(() =>
+      expect(questQueries.saveQuestRewards).toHaveBeenCalledWith(
+        "quest-1",
+        expect.objectContaining({
+          acknowledge_live_reward_change: true,
+          rewards: [{ rank: 1, reward: 9999, currency: "THB" }],
+        }),
+      ),
+    );
+  });
+
+  /**
    * Six bare file inputs told an operator nothing about where an image lands
    * or how large it should be. Placement and spec both come from the media
    * registry, so a dimension change reaches the editor without an edit here.
