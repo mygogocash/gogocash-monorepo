@@ -695,7 +695,22 @@ test('devsecops gitleaks uses a pinned, redacted, deterministic HEAD baseline', 
  *
  * Empty is the goal state — delete entries as the version pins land.
  */
-const ACCEPTED_TRIVY_EXCEPTIONS = ['CVE-2026-69152', 'CVE-2026-18446'];
+/*
+ * 2026-08-07: replaced both previous entries with one.
+ *
+ * CVE-2026-69152 (brace-expansion 2.1.3 / 5.0.8) and CVE-2026-18446 (fast-uri
+ * 3.1.4) were retired because the versions they waived are no longer in the
+ * tree — the override pins landed, which is exactly what each statement said to
+ * do instead of extending it. A waiver for an absent version is dead weight
+ * that silently widens the gate.
+ *
+ * GHSA-5p4m-2wfm-xmqj (js-yaml 4.3.0, CVE-2026-59870) replaces them for the
+ * same reason they existed: the patch is real but held by min-release-age=7 for
+ * one more day, and no override can move the copy because 4.3.0 is the newest
+ * installable 4.x. Keyed by GHSA rather than CVE because that is the id trivy
+ * reports for it, and the ignorefile must match what the scanner emits.
+ */
+const ACCEPTED_TRIVY_EXCEPTIONS = ['GHSA-5p4m-2wfm-xmqj'];
 
 test('Trivy exceptions are exactly the reviewed, unexpired set', () => {
   assert.ok(exists(TRIVY_EXCEPTIONS), 'Trivy exception policy must be reviewable');
