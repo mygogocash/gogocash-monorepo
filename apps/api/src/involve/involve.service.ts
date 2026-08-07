@@ -1247,6 +1247,27 @@ export class InvolveService implements OnModuleInit {
     };
   }
 
+  /**
+   * Throwing here is SAFE, unlike the same check in `findLegacyGeneralDestination`.
+   * The asymmetry is deliberate — #1556 traced it rather than assuming.
+   *
+   * This validates a cached row the same way, so it looks like the same hazard: a
+   * 502 that could leave a reservation fenced in `provider_started`. It cannot,
+   * because no path that reaches it holds such a reservation:
+   *
+   *   findExactDestination @ createAffiliateForUser  — runs before any reservation
+   *                                                    exists for this attempt
+   *   find/touch @ finalizePersistedProviderResult   — guarded on status already
+   *                                                    being provider_succeeded or
+   *                                                    committed, so the reservation
+   *                                                    has left provider_started
+   *   find/touch @ in-flight dedup                   — the reservation belongs to the
+   *                                                    winning mint, not this caller
+   *
+   * If a future caller reaches this while holding a `provider_started` reservation,
+   * that reasoning breaks and this should become a return-null like the legacy path.
+   * Check the call graph before adding one.
+   */
   private assertCachedDestinationMatches(
     cached: DeeplinkCacheRow,
     identity: DestinationIdentity,
@@ -1319,22 +1340,21 @@ export class InvolveService implements OnModuleInit {
      *
      * This used to call `trustedInvolveTrackingDestination(legacy.deeplink)`, which
      * throws BadGatewayException (502) with the message "Affiliate provider returned
-     * an untrusted tracking URL". Two things were wrong with that, and together they
-     * turned one bad row in our own database into a permanent earning block:
+     * an untrusted tracking URL". The provider is not involved on this path at all:
+     * this is a findOne against our own deeplinks collection, so nothing "returned"
+     * anything. The row was already sitting here and the 502 blamed Involve for our
+     * data, while handing the member a hard failure on a click-out we could have
+     * served by minting fresh.
      *
-     * 1. The provider is not involved on this path at all. This is a findOne against
-     *    our deeplinks collection, so nothing "returned" anything — the row was
-     *    already sitting here, and the 502 blamed Involve for our own data.
-     * 2. The caller has already marked the reservation `provider_started`, and 502 is
-     *    not a definitive provider rejection (only 400/404/422/429 are), so the
-     *    reservation stayed fenced forever. Every later Shop Now for that
-     *    user x offer then hard-503'd, which is the "Cashback tracking could not be
-     *    activated" wall a member reported from a real device on 2026-08-06.
-     *
-     * The fence exists to protect the 1,000-unique/30-day budget when the PROVIDER
-     * might have minted. Here we know with certainty it did not, because it was never
-     * called. So the correct answer is to ignore the unusable row and let the mint
-     * proceed: the member gets a fresh working link instead of an indefinite block.
+     * CORRECTION to the original #1555 rationale, which claimed this 502 fenced the
+     * reservation and produced the 503 "Cashback tracking could not be activated"
+     * wall reported on 2026-08-06. It does not, and cannot: this call sits at the
+     * top of `createAffiliateForUser`, roughly thirty lines BEFORE
+     * `mintWithDistributedReservation` — no reservation exists yet, so there is
+     * nothing to fence. The stuck reservations behind that 503 have a different,
+     * still-unidentified cause. Two real faults were welded into one story from a
+     * stack trace without checking the ordering; the fix below is still correct, but
+     * for the simpler reason above.
      *
      * Logged rather than swallowed — a row failing this check means either data
      * corruption or a change to the trusted-host list, and both deserve to be
@@ -1346,7 +1366,7 @@ export class InvolveService implements OnModuleInit {
       )
     ) {
       this.logger.warn(
-        `Ignoring untrusted cached deeplink for offer ${identity.offer_id} merchant ${identity.merchant_id}; minting fresh instead of fencing the reservation.`,
+        `Ignoring untrusted cached deeplink for offer ${identity.offer_id} merchant ${identity.merchant_id}; minting fresh instead of failing the click-out.`,
       );
       return null;
     }
