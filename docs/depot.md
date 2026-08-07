@@ -9,6 +9,7 @@ no active `.github/workflows/*.yml` (retired under `_retired/`).
 | --- | --- | --- |
 | Native Depot CI | `.depot/workflows/*` | PR gate, DevSecOps, bake, image publish, pre-deploy verify, backup break-glass |
 | Native Android (EAS local) | `.depot/workflows/native-android.yml` | Manual `eas build --local` on `depot-ubuntu-24.04-8` (#1131). Credentials stay on EAS. |
+| Native iOS (EAS cloud) | `.depot/workflows/native-ios.yml` | Manual EAS **cloud** build on `depot-ubuntu-24.04-4`. Not `--local`: an iOS build needs macOS/Xcode, so the runner submits and Expo's fleet compiles. Optional opt-in submit to App Store Connect. |
 | Container builds | `docker-bake.hcl` | `cache-warm` + `preview` + `production` groups |
 | Project link | `depot.json` → `8jr212srbj` | Local `depot build` / bake share the same cache |
 | Deploy registry | `ghcr.io/mygogocash/*` | Durable tags Railway can pull (Depot Registry stays the build cache) |

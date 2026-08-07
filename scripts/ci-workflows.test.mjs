@@ -63,6 +63,7 @@ const IMAGES = '.depot/workflows/images.yml';
 const POSTHOG_CONTROL_PLANE = '.depot/workflows/posthog-control-plane.yml';
 const RAILWAY_DRIFT = '.depot/workflows/railway-config-drift.yml';
 const NATIVE_ANDROID = '.depot/workflows/native-android.yml';
+const NATIVE_IOS = '.depot/workflows/native-ios.yml';
 const DEPOT_JSON = 'depot.json';
 const DOCKER_BAKE = 'docker-bake.hcl';
 const GH_WORKFLOWS_DIR = '.github/workflows';
@@ -82,6 +83,7 @@ const ACTIVE_DEPOT = [
   POSTHOG_CONTROL_PLANE,
   RAILWAY_DRIFT,
   NATIVE_ANDROID,
+  NATIVE_IOS,
 ];
 
 test('all native Depot workflow files exist', () => {

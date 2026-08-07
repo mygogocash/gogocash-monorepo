@@ -1,0 +1,115 @@
+name: Native iOS (EAS cloud from Depot)
+
+# Counterpart to native-android.yml, which did not exist — iOS had no build
+# automation at all, so every release needed a laptop.
+#
+# WHY THIS IS A CLOUD BUILD, NOT `--local`
+#
+# native-android.yml runs `eas build --local` on depot-ubuntu, because an Android
+# build only needs the JDK/SDK/NDK that a Linux runner can host. An iOS build needs
+# macOS and Xcode, which a Linux runner cannot provide at any vCPU count. So this
+# workflow does NOT mirror Android's local-compute approach: the runner only
+# authenticates and submits, and Expo's macOS fleet performs the build.
+#
+# The practical consequences, so nobody reads the asymmetry as an oversight:
+#   - the Depot runner is small on purpose (it waits on a network call, it does not compile)
+#   - EAS cloud cache applies here, unlike the Android local path which forfeits it
+#   - the `enable_sccache` knob from Android is meaningless here and is absent
+#
+# Credentials and versioning stay with EAS in both cases (appVersionSource: remote).
+#
+# Secrets (Depot CI): EXPO_TOKEN. Never EXPO_PUBLIC_* — that prefix ships to clients.
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: EAS build profile
+        required: true
+        default: preview
+        type: choice
+        options:
+          - preview
+          - closedtest
+          - beta
+          - production
+      wait:
+        description: Block until the build finishes (off = queue and return)
+        required: true
+        default: true
+        type: boolean
+      submit:
+        description: >-
+          Submit the finished build to App Store Connect. Default OFF: this is a
+          public release of a money-handling app and must be a deliberate choice,
+          never a leftover from a previous run.
+        required: true
+        default: false
+        type: boolean
+
+concurrency:
+  # Matches native-android: queued, not cancelled. A half-finished native build
+  # wastes EAS build minutes, so a second dispatch waits rather than killing it.
+  group: native-ios-${{ github.ref }}-${{ inputs.profile }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: EAS cloud iOS (${{ inputs.profile }})
+    # Small on purpose: this job waits on EAS, it does not compile. The 8-vCPU
+    # class native-android needs would be paid for and idle here.
+    runs-on: depot-ubuntu-24.04-4
+    # Generous because `wait: true` blocks on a queued cloud build, and queue time
+    # is outside our control. Still bounded so a stuck job cannot run indefinitely.
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node monorepo
+        uses: ./.depot/actions/setup-node-monorepo
+
+      - name: Install EAS CLI
+        run: |
+          set -euo pipefail
+          npm install --global eas-cli@21.2.0
+          eas --version | grep -q '^eas-cli/21\.2\.0 '
+
+      - name: EAS build (iOS, cloud)
+        working-directory: apps/app
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${EXPO_TOKEN:-}" ]; then
+            echo "::error::EXPO_TOKEN secret is required for eas build"
+            exit 1
+          fi
+          # --no-wait is the opposite of the input, so the default (wait: true)
+          # produces the blocking behaviour a release operator expects.
+          if [ "${{ inputs.wait }}" = "true" ]; then
+            eas build --non-interactive --platform ios --profile "${{ inputs.profile }}"
+          else
+            eas build --non-interactive --no-wait --platform ios --profile "${{ inputs.profile }}"
+          fi
+
+      - name: Submit to App Store Connect
+        # Guarded twice: the operator must opt in AND the build must have been
+        # waited for. Submitting after --no-wait would race a build that has not
+        # produced an artifact yet.
+        if: ${{ inputs.submit && inputs.wait }}
+        working-directory: apps/app
+        env:
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          eas submit --non-interactive --platform ios --profile "${{ inputs.profile }}"
+
+      - name: Explain a skipped submit
+        # A silent skip on a release run is worse than a noisy one: the operator
+        # would assume the build reached review when it did not.
+        if: ${{ always() && inputs.submit && !inputs.wait }}
+        run: |
+          echo "::warning::submit was requested but skipped — it requires wait: true, because there is no artifact to submit until the build completes."
