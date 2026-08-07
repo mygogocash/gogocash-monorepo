@@ -1,64 +1,45 @@
 vulnerabilities:
-  - id: CVE-2026-69152
+  - id: GHSA-5p4m-2wfm-xmqj
     purls:
-      - "pkg:npm/brace-expansion@2.1.3"
-      - "pkg:npm/brace-expansion@5.0.8"
-    expired_at: 2026-08-08
+      - "pkg:npm/js-yaml@4.3.0"
+    expired_at: 2026-08-10
     statement: >-
-      Security/CTO temporary exception shared by source and immutable image
-      scans. Successor to the CVE-2026-14257 exception: this advisory
-      explicitly bypasses that mitigation, so the versions previously pinned as
-      the fix (2.1.3, 5.0.8) are the ones now affected.
+      Security/CTO temporary exception, same shape and same reasoning as the
+      CVE-2026-69152 and CVE-2026-18446 entries it replaces (both retired in
+      this change, because the versions they waived are no longer in the tree).
 
-      Patched releases exist — 1.1.18, 2.1.4 and 5.0.9, published 2026-07-30 —
-      but are not installable yet. The root .npmrc sets min-release-age=7, a
-      deliberate supply-chain control holding newly published versions for
-      seven days, so they become resolvable on 2026-08-06. Weakening that
-      control to pull a six-day-old package would trade a real supply-chain
-      defence for a denial-of-service fix in build tooling, which is the wrong
-      direction.
+      CVE-2026-59870 — quadratic CPU consumption resolving YAML `!!omap` keys.
+      Patched in 4.3.1 and 3.15.1, both published 2026-07-31. The root .npmrc
+      sets min-release-age=7, a deliberate supply-chain control holding newly
+      published versions for seven days, so both become resolvable on
+      2026-08-07. Weakening that control to pull a six-day-old package would
+      trade a real supply-chain defence for a CPU-exhaustion fix, which is the
+      wrong direction — the same judgement applied to the two entries above.
 
-      Impact is bounded: the affected copies are nested under build, test and
-      SDK tooling, and application runtime does not expand brace patterns from
-      user-controlled input. The failure mode is memory exhaustion in a build
-      process, not exposure of member or money-path data.
+      Attempted once and deliberately abandoned: relaxing the hold for a single
+      lockfile resolution did not work. npm dropped js-yaml from the lockfile
+      entirely rather than resolving the held version, producing an invalid
+      tree. That attempt was reverted in full.
 
-      Expires 2026-08-08, two days after the patched versions age in. Replace
-      this entry with the override bump then — do not extend it.
+      Why 4.3.0 is the version present at all: every remaining dependent
+      requires ^4.1.0 or ^3.13.1, and 4.3.0 is the newest installable 4.x while
+      4.3.1 is held. So this copy cannot be moved forward today by any override.
+      `@nestjs/swagger` is NOT affected — it already resolves its own nested
+      js-yaml to 5.2.2, which this advisory does not cover.
 
-  - id: CVE-2026-18446
-    purls:
-      - "pkg:npm/fast-uri@3.1.4"
-    expired_at: 2026-08-08
-    statement: >-
-      Security/CTO temporary exception, same shape and same deadline as the
-      CVE-2026-69152 entry above.
+      Reachability, verified against package-lock.json rather than assumed. Of
+      the five dependents, four are dev-only — @apidevtools/json-schema-ref-parser,
+      cosmiconfig, firebase-tools and @istanbuljs/load-nyc-config. The single
+      non-dev dependent is @expo/xcpretty, which formats Xcode build output
+      during native builds. The YAML it parses is our own build log, not member
+      input, and the advisory requires attacker-controlled YAML to trigger the
+      quadratic path. No money-path or member-facing code parses YAML from
+      untrusted input.
 
-      The patched release 3.1.5 was published 2026-07-31. The root .npmrc sets
-      min-release-age=7, so it becomes resolvable on 2026-08-07. Pulling a
-      four-day-old package would mean weakening that supply-chain control to
-      fix a URI-parsing bug, which is the wrong trade — the same reasoning
-      applied to brace-expansion above.
+      Residual risk accepted: @expo/xcpretty is marked as a production
+      dependency by Expo, so this is narrower than "dev tooling only" — the
+      acceptance rests on the input being our own build output, not on the
+      package being absent from the production tree.
 
-      Reachability, verified against package-lock.json rather than assumed:
-      fast-uri has exactly one dependent, ajv, and ajv is NOT dev-only here.
-      Its single production path into a shipped artifact is
-      packages/gototrack-mcp -> @modelcontextprotocol/sdk -> ajv -> fast-uri,
-      where ajv uses fast-uri to resolve JSON Schema $id/$ref URIs. Those
-      schema documents are authored in this repo, not supplied by members. The
-      remaining ajv dependents in the tree (eslint, exegesis, firebase-tools)
-      are dev.
-
-      Residual risk accepted: this is narrower than "build tooling only" — the
-      code does ship inside gototrack-mcp. The acceptance rests on the inputs
-      being our own schema documents, not on the package being absent from
-      production.
-
-      The companion advisory found in the same scan, CVE-2026-69192 in
-      ip-address, is deliberately NOT waived: its fix (10.3.1, published
-      2026-07-25) had already cleared min-release-age, so it was pinned via a
-      root override instead. Waive only what the release-age hold actually
-      blocks.
-
-      Expires 2026-08-08, one day after 3.1.5 ages in. Replace this entry with
-      an override bump to 3.1.5 then — do not extend it.
+      Expires 2026-08-10, three days after the patched versions age in. Replace
+      this entry with an override bump to 4.3.1 then — do not extend it.
