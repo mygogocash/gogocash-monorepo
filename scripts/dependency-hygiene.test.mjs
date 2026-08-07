@@ -264,15 +264,15 @@ test("lockfile > js-yaml > no 5.x copy in the vulnerable 5.0.0–5.2.1 range (De
 test("lockfile > brace-expansion > every API line is on its patched floor", () => {
   const stale = lockEntriesFor("brace-expansion").filter(({ version }) => {
     const [major] = parseVersion(version);
-    if (major === 1) return compareVersions(version, "1.1.17") < 0;
-    if (major === 2) return compareVersions(version, "2.1.3") < 0;
-    if (major === 5) return compareVersions(version, "5.0.8") < 0;
+    if (major === 1) return compareVersions(version, "1.1.18") < 0;
+    if (major === 2) return compareVersions(version, "2.1.4") < 0;
+    if (major === 5) return compareVersions(version, "5.0.9") < 0;
     return major === 3 || major === 4;
   });
   assert.deepEqual(
     stale,
     [],
-    "brace-expansion is below a compatible patched floor — preserve the 1.1.17 / 2.1.3 / 5.0.8 family pins",
+    "brace-expansion is below a compatible patched floor — preserve the 1.1.18 / 2.1.4 / 5.0.9 family pins (CVE-2026-69152)",
   );
 });
 
@@ -282,19 +282,35 @@ test("manifest > brace-expansion > never force one incompatible major globally",
     false,
     "minimatch 3, 9, and 10 require different brace-expansion APIs; patch compatible lines instead of forcing one global major",
   );
-  assert.deepEqual(
-    {
-      v1: manifest.overrides?.["brace-expansion@<2"],
-      v2: manifest.overrides?.["brace-expansion@>=2 <3"],
-      v5: manifest.overrides?.["brace-expansion@>=5 <6"],
-    },
-    {
-      v1: "1.1.17",
-      v2: "2.1.3",
-      v5: "5.0.8",
-    },
-    "brace-expansion security floors must stay within each minimatch generation's compatible API line",
-  );
+  // Each line is asserted as a FLOOR, not a literal.
+  //
+  // These were pinned to exact strings, which made the guard block its own
+  // purpose: CVE-2026-69152 patched all three lines, and bumping 1.1.17 -> 1.1.18
+  // (etc.) failed this test even though it preserved every property the test
+  // exists to protect. A floor still forbids going backwards, still forbids a
+  // missing pin, and still forbids collapsing the lines — while letting a
+  // security patch inside a compatible API line through.
+  const pins = {
+    v1: { floor: "1.1.18", max: "2.0.0", pin: manifest.overrides?.["brace-expansion@<2"] },
+    v2: { floor: "2.1.4", max: "3.0.0", pin: manifest.overrides?.["brace-expansion@>=2 <3"] },
+    v5: { floor: "5.0.9", max: "6.0.0", pin: manifest.overrides?.["brace-expansion@>=5 <6"] },
+  };
+  for (const [line, { floor, max, pin }] of Object.entries(pins)) {
+    assert.ok(
+      typeof pin === "string" && pin.length > 0,
+      `brace-expansion ${line} pin is missing — each minimatch generation needs its own compatible line`,
+    );
+    assert.ok(
+      compareVersions(pin, floor) >= 0,
+      `brace-expansion ${line} pin ${pin} is below the patched floor ${floor} (CVE-2026-69152)`,
+    );
+    // The upper bound is the actual safety property: a pin that crosses into the
+    // next major is what makes minimatch 3 call an ESM namespace as a function.
+    assert.ok(
+      compareVersions(pin, max) < 0,
+      `brace-expansion ${line} pin ${pin} crosses into ${max} — incompatible API for that minimatch generation`,
+    );
+  }
 });
 
 test("lockfile > uuid > every copy is >= 11.1.1", () => {
