@@ -359,11 +359,31 @@ export class AffiliateTrackingService {
       offer,
     );
     if (discarded.length > 0) {
-      // Worth saying even when the mint then succeeds: the offer is misconfigured
-      // and the surviving entries may be masking it.
-      this.logger.warn(
-        `Offer ${request.offer_id} merchant_domains dropped ${discarded.length} invalid entr${discarded.length === 1 ? 'y' : 'ies'}: ${discarded.join(', ')}${authorities.length === 0 || discarded.length === (offer.merchant_domains?.length ?? 0) ? ' — falling back to preview_url, so most product URLs will be rejected' : ''}`,
-      );
+      const dropped = `Offer ${request.offer_id} merchant_domains dropped ${discarded.length} invalid entr${discarded.length === 1 ? 'y' : 'ies'}: ${discarded.join(', ')}`;
+      // Name the outcome, and name it correctly. These are three different
+      // states and the operator has to fix a different field in each, so they
+      // must not collapse into one sentence: `authorities` is EMPTY only for
+      // accesstrade, whose fallback is deliberately `[]` and never preview_url
+      // (see reviewedMerchantAuthorities) — telling that operator to look at
+      // preview_url points them at the one field the code refuses to use.
+      if (authorities.length === 0) {
+        this.logger.warn(
+          `${dropped} — no merchant authority remains, so EVERY product URL will be rejected. Fix merchant_domains; preview_url is not consulted for this source.`,
+        );
+      } else if (discarded.length === (offer.merchant_domains?.length ?? 0)) {
+        this.logger.warn(
+          `${dropped} — falling back to preview_url, so most product URLs will be rejected.`,
+        );
+      } else {
+        // Partial drop: the offer still mints, so this is not a failure — and a
+        // member-triggerable warn on a healthy path would bill Railway log
+        // volume on every click-out AND every status poll (both reach here via
+        // resolveMintTarget). Keep it at debug; the surviving entries can still
+        // be masking a typo, but nothing is broken yet.
+        this.logger.debug(
+          `${dropped} — ${authorities.length} entr${authorities.length === 1 ? 'y' : 'ies'} still valid, so the offer keeps minting.`,
+        );
+      }
     }
     if (
       providerTargetUrl &&
@@ -371,8 +391,14 @@ export class AffiliateTrackingService {
     ) {
       // Host only, never the full URL: a product link carries query parameters
       // that can identify the member. The host is the whole diagnostic anyway.
+      //
+      // The authority list goes through the same helper so both sides of the
+      // comparison are hosts. `safeTrackingUrlOrNull` returns its input
+      // verbatim, so the raw list would print a full preview_url — provider
+      // catalog data rather than member data, so not a privacy issue, but it
+      // turns the line into an apples-to-oranges comparison.
       this.logger.warn(
-        `Offer ${request.offer_id} rejected a product URL: host ${hostOrUnparseable(providerTargetUrl)} is not among [${authorities.join(', ')}]. Add the real host to merchant_domains.`,
+        `Offer ${request.offer_id} rejected a product URL: host ${hostOrUnparseable(providerTargetUrl)} is not among [${authorities.map(hostOrUnparseable).join(', ')}]. Add the real host to merchant_domains.`,
       );
       throw new BadRequestException(
         'deeplink host does not match the selected merchant',

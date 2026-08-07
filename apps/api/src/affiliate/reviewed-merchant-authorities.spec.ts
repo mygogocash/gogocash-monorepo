@@ -57,7 +57,12 @@ describe('reviewedMerchantAuthorities', () => {
         offer({ merchant_domains: [entry] }),
       );
 
-      expect(result.authorities).not.toContain(entry);
+      // Assert the fallback took over, not merely that the raw entry is absent:
+      // `authorities` holds `https://`-prefixed, lowercased, de-www'd values, so
+      // it could never contain a raw entry for any of these cases and
+      // `not.toContain(entry)` would pass even if the character class were
+      // loosened into accepting one.
+      expect(result.authorities).toEqual(['https://fallback.example']);
       expect(result.discarded).toContain(entry);
     },
   );

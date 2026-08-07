@@ -107,24 +107,41 @@ jobs:
           tar -xzf /tmp/trivy.tgz -C /tmp trivy
           sudo mv /tmp/trivy /usr/local/bin/trivy
       # The actual remedy for the 2026-08-07 outage. Retries only make the gate
-      # more patient with a broken registry; a cache hit means the registry is
-      # never contacted, so a CDN failure cannot take the security gate — and
-      # with it main and every open PR — red at all.
+      # more patient with a broken registry; a restored DB that is still current
+      # means the registry is never contacted at all.
       #
-      # Save-always / restore-latest: the key is unique per run so every run
-      # writes a fresh entry, and `restore-keys` pulls the most recent prior one.
-      # A sticky key would eventually restore a DB older than trivy's staleness
-      # window, which the scan then refuses — turning an outage into a confusing
-      # staleness failure instead. The warm step re-validates any restored cache
-      # with --skip-db-update and refetches if trivy rejects it, so a too-old
-      # restore costs one registry call rather than a red gate.
+      # Verified against trivy 0.72.0, not assumed: with a fresh cache present,
+      # `trivy image --download-db-only --cache-dir <warm>` exits 0 immediately
+      # and leaves metadata.json's DownloadedAt untouched — even when every
+      # --db-repository points at a nonexistent host. Trivy's own NextUpdate
+      # check short-circuits before any network call, so attempt 1 of the loop
+      # below is the cache fast path. There is no separate probe: --skip-db-update
+      # and --download-db-only are mutually exclusive in 0.72.0 ("can not be
+      # specified both", exit 1 on warm AND cold), so a probe combining them can
+      # never report a hit. An earlier revision of this block did exactly that,
+      # with 2>/dev/null hiding the FATAL — inert code behind a confident comment.
       #
-      # Version is in the key: a trivy upgrade must not inherit the old DB layout.
+      # Keyed by UTC day, not run id. trivy-db is ~104 MiB on the wire, and a
+      # per-run key writes a new entry for every PR, push and scheduled run,
+      # churning Depot Cache quota for no benefit. One entry per day matches how
+      # often trivy-db is republished; `restore-keys` falls back to the newest
+      # prior day, and attempt 1 refreshes it if NextUpdate has passed.
+      #
+      # Note the ceiling this has: actions/cache v6.1.0 declares
+      # `post-if: success()` (verified in action.yml at the pinned SHA), so only
+      # a GREEN trivy-fs run saves. A run that could not fetch a DB has nothing
+      # new to save anyway, but a stretch of runs red on FINDINGS also stops
+      # refreshing the cache — so this reduces exposure to a CDN outage, it does
+      # not eliminate it. Version is in the key: a trivy upgrade must not inherit
+      # the old DB layout.
+      - name: Resolve cache day (UTC)
+        id: cache-day
+        run: echo "utc=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
       - name: Restore Trivy DB cache
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: /tmp/trivy-cache
-          key: trivy-db-0.72.0-${{ github.run_id }}
+          path: ${{ env.TRIVY_CACHE_DIR }}
+          key: trivy-db-0.72.0-${{ steps.cache-day.outputs.utc }}
           restore-keys: |
             trivy-db-0.72.0-
       - name: Warm Trivy vulnerability database
@@ -137,18 +154,11 @@ jobs:
           #
           # Fetching the DB in its own step is the point: it keeps a registry
           # outage from being reported as a HIGH/CRITICAL security finding.
-          # A restored cache already satisfies the scan, so do not spend retries
-          # (or hit the registry at all) when the DB is present and current.
-          # `--skip-db-update` in the scan step means a stale-but-valid DB is
-          # still a real scan; trivy refuses a DB older than its own staleness
-          # window, which is why the cache key rotates daily below.
-          if trivy image --download-db-only \
-            --cache-dir "$TRIVY_CACHE_DIR" \
-            --skip-db-update 2>/dev/null; then
-            echo "trivy-db already present from cache; skipping registry fetch"
-            exit 0
-          fi
-
+          #
+          # Attempt 1 doubles as the cache fast path: if the step above restored
+          # a DB whose NextUpdate has not passed, trivy returns instantly without
+          # touching either --db-repository, so a CDN outage is invisible here.
+          #
           # Six attempts, not four: the 2026-08-07 outage exhausted four while
           # mirror.gcr.io was intermittently 404ing a layer mid-download, and it
           # took main red along with every open PR. The backoff is capped so the

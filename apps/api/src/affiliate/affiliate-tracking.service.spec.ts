@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
 
@@ -244,6 +245,46 @@ describe('AffiliateTrackingService', () => {
       ),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(provider.mintTrackingLink).not.toHaveBeenCalled();
+  });
+
+  /**
+   * The diagnostic log added for the 2026-08-07 TikTok Shop failure must name the
+   * host and NOTHING else. The rejected URL is member-supplied, so its path and
+   * query string can identify the member (PDPA/GDPR/CCPA), and the tempting
+   * "improvement" — interpolating providerTargetUrl instead of its host — looks
+   * like a one-word change and would leak on every rejection. Nothing else in the
+   * suite fails if that happens, which is why this asserts on the emitted string.
+   */
+  it('logs only the host of a rejected product URL, never its path or query', async () => {
+    const { service } = build();
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+
+    try {
+      await expect(
+        service.mintForUser(
+          {
+            source: 'optimise',
+            offer_id: 5031,
+            merchant_id: 103877,
+            deeplink:
+              'https://attacker.example/checkout?uid=member-42&email=a%40b.co&token=secret',
+          },
+          userId,
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+
+      const logged = warn.mock.calls.map((call) => String(call[0])).join('\n');
+      expect(logged).toContain('attacker.example');
+      // The whole point: no path, no query, no member identifiers.
+      expect(logged).not.toContain('/checkout');
+      expect(logged).not.toContain('uid=member-42');
+      expect(logged).not.toContain('email=');
+      expect(logged).not.toContain('token=secret');
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   it('rejects an Accesstrade product target until an admin reviews its merchant domain', async () => {
