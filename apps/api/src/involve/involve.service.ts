@@ -1313,7 +1313,44 @@ export class InvolveService implements OnModuleInit {
       ],
     })) as unknown as DeeplinkCacheRow | null;
     if (!legacy) return null;
-    trustedInvolveTrackingDestination(legacy.deeplink);
+
+    /**
+     * An untrusted CACHED row is not a provider failure — treat it as absent.
+     *
+     * This used to call `trustedInvolveTrackingDestination(legacy.deeplink)`, which
+     * throws BadGatewayException (502) with the message "Affiliate provider returned
+     * an untrusted tracking URL". Two things were wrong with that, and together they
+     * turned one bad row in our own database into a permanent earning block:
+     *
+     * 1. The provider is not involved on this path at all. This is a findOne against
+     *    our deeplinks collection, so nothing "returned" anything — the row was
+     *    already sitting here, and the 502 blamed Involve for our own data.
+     * 2. The caller has already marked the reservation `provider_started`, and 502 is
+     *    not a definitive provider rejection (only 400/404/422/429 are), so the
+     *    reservation stayed fenced forever. Every later Shop Now for that
+     *    user x offer then hard-503'd, which is the "Cashback tracking could not be
+     *    activated" wall a member reported from a real device on 2026-08-06.
+     *
+     * The fence exists to protect the 1,000-unique/30-day budget when the PROVIDER
+     * might have minted. Here we know with certainty it did not, because it was never
+     * called. So the correct answer is to ignore the unusable row and let the mint
+     * proceed: the member gets a fresh working link instead of an indefinite block.
+     *
+     * Logged rather than swallowed — a row failing this check means either data
+     * corruption or a change to the trusted-host list, and both deserve to be
+     * visible rather than silently costing one deeplink per click-out.
+     */
+    if (
+      !isTrustedInvolveTrackingLink(
+        canonicalTrackedDestination(legacy.deeplink),
+      )
+    ) {
+      this.logger.warn(
+        `Ignoring untrusted cached deeplink for offer ${identity.offer_id} merchant ${identity.merchant_id}; minting fresh instead of fencing the reservation.`,
+      );
+      return null;
+    }
+
     return legacy;
   }
 

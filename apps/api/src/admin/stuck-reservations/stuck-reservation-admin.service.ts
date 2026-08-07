@@ -43,6 +43,11 @@ const CLEAR_ACTION = 'affiliate.stuck_reservation.cleared';
  */
 const AUTO_CLEAR_ACTION = 'affiliate.stuck_reservation.auto_cleared';
 const AUTO_CLEAR_ACTOR_ID = 'system:stuck-reservation-autoclear';
+/**
+ * Adoption is a different event from clearing and must be separable in the audit
+ * log: one released a reservation, the other recognised a link we already held.
+ */
+const AUTO_ADOPT_ACTION = 'affiliate.stuck_reservation.auto_adopted';
 const CLEAR_ENTITY_TYPE = 'affiliate_mint_reservation';
 
 /**
@@ -150,6 +155,58 @@ export class StuckReservationAdminService {
   }
 
   /**
+   * A reservation stuck behind a deeplink that ALREADY EXISTS is not a candidate for
+   * clearing — it is evidence the provider succeeded and we lost the confirmation.
+   *
+   * Refusing it, which is what the manual path does, leaves the row fenced forever:
+   * production logs showed the same two rows reported "left for review
+   * (deeplink_exists, deeplink_exists)" on every 10-minute tick from 20:40 onward,
+   * with no possible resolution and a page for a human who cannot help either.
+   *
+   * Adopting is both cheaper and more honest. `provider_succeeded` is what a stored
+   * deeplink evidences, and it costs zero quota because the link the member needs is
+   * already in our database — clearing and reminting would spend a unit to obtain a
+   * link we are holding.
+   */
+  private async adoptExistingDeeplink(
+    id: string,
+    row: Pick<StuckReservationRow, 'offer_id' | 'merchant_id'>,
+  ): Promise<void> {
+    const session = await this.deeplinkModel.db.startSession();
+    try {
+      await session.withTransaction(async () => {
+        await this.reservations().updateOne(
+          { _id: id, status: 'provider_started' },
+          {
+            $set: { status: 'provider_succeeded', updated_at: new Date() },
+            // Same reasoning as the clear path: leaving this stamped makes a row
+            // that gets stuck again permanently invisible to the alert sweep.
+            $unset: { ops_alerted_at: '' },
+          },
+          { session },
+        );
+        await this.adminActivity.appendRequired(
+          {
+            actor_type: 'system' as const,
+            actor_id: AUTO_CLEAR_ACTOR_ID,
+            action: AUTO_ADOPT_ACTION,
+            entity_type: CLEAR_ENTITY_TYPE,
+            entity_id: id,
+            summary: `Adopted existing deeplink for stuck reservation on offer ${row.offer_id} merchant ${row.merchant_id}`,
+            metadata: {
+              merchant_id: row.merchant_id,
+              offer_id: row.offer_id,
+            },
+          },
+          session,
+        );
+      });
+    } finally {
+      await session.endSession();
+    }
+  }
+
+  /**
    * Automated recovery, for the fence nothing else resolves.
    *
    * A stuck reservation is deliberate: only 400/404/422/429 are definitive no-mint
@@ -160,24 +217,37 @@ export class StuckReservationAdminService {
    * button. That happened twice (2026-08-06 and again the next day), and the first
    * time left no audit trail.
    *
-   * Every guard the operator relies on is already in code — `deeplink_exists`,
-   * `provider_status_code_present`, the expired-lease cutoff — so the button was
-   * providing accountability, not safety. This runs the identical guards on a
-   * schedule and supplies the accountability itself by recording as `system`.
+   * Every guard the operator relies on is already in code — the expired-lease cutoff,
+   * `provider_status_code_present`, and a stored deeplink — so the button was
+   * providing accountability, not safety. This runs the identical guards on a schedule
+   * and supplies the accountability itself by recording as `system`.
    *
-   * Residual risk, stated rather than hidden: if Involve minted a link and OUR
-   * persist failed, `hasDeeplink` cannot see it, so a reclaim spends one extra unit
-   * of the 1,000/30-day budget. That is the price of not leaving a member
+   * Two outcomes, because the rows are not alike: a row with NO stored link is
+   * released, and a row WITH one is adopted (see `adoptExistingDeeplink`).
+   *
+   * Residual risk on the release path, stated rather than hidden: if Involve minted a
+   * link and OUR persist failed, `hasDeeplink` cannot see it, so a reclaim spends one
+   * extra unit of the 1,000/30-day budget. That is the price of not leaving a member
    * permanently unable to earn — a trade the founder approved on 2026-08-07.
    */
   async autoClear(): Promise<{
+    adopted: number;
     cleared: number;
     refused: Array<{ reservation_id: string; reason: ClearRefusal }>;
   }> {
     const stuck = await this.listStuck();
 
-    return this.clearRows(
-      stuck.map((row) => row.reservation_id),
+    // Partitioned BEFORE clearing, because the two groups need opposite actions: a
+    // row with a stored link gets adopted, a row without one gets released.
+    const adoptable = stuck.filter((row) => row.has_deeplink);
+    let adopted = 0;
+    for (const row of adoptable) {
+      await this.adoptExistingDeeplink(row.reservation_id, row);
+      adopted += 1;
+    }
+
+    const outcome = await this.clearRows(
+      stuck.filter((row) => !row.has_deeplink).map((row) => row.reservation_id),
       (id, row) => ({
         // Honest actor. `clear()` files under actor_type 'admin' and fails closed on
         // a missing identity precisely so an automated write can never be attributed
@@ -194,6 +264,8 @@ export class StuckReservationAdminService {
         },
       }),
     );
+
+    return { adopted, ...outcome };
   }
 
   async clear(

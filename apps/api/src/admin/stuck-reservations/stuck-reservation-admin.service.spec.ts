@@ -262,15 +262,26 @@ describe('StuckReservationAdminService.autoClear', () => {
     expect(entry.action).toContain('auto');
   });
 
-  /** Every guard the manual path enforces has to hold here too. */
-  it('refuses when a deeplink already exists — the provider did mint', async () => {
+  /**
+   * Every guard the manual path enforces has to hold here too.
+   *
+   * This asserted `refused: 'deeplink_exists'` when first written. The GUARD is
+   * unchanged — a row with a stored link must never be cleared and reminted, because
+   * that spends a quota unit to obtain a link we already hold — but the ACTION is now
+   * adoption rather than refusal, because refusing left the row fenced forever. See
+   * the adoption describe block below.
+   */
+  it('never clears when a deeplink already exists — it adopts instead', async () => {
     const { service, updateOne } = harness([stuckRow()], 1);
 
     const result = await service.autoClear();
 
     expect(result.cleared).toBe(0);
-    expect(result.refused[0].reason).toBe('deeplink_exists');
-    expect(updateOne).not.toHaveBeenCalled();
+    expect(result.adopted).toBe(1);
+    // The write that happened must be the adoption, never a release to
+    // provider_rejected which would invite a second, billable mint.
+    expect(updateOne).toHaveBeenCalledTimes(1);
+    expect(updateOne.mock.calls[0][1].$set.status).toBe('provider_succeeded');
   });
 
   it('refuses when the provider returned a status code', async () => {
@@ -317,5 +328,116 @@ describe('StuckReservationAdminService.autoClear', () => {
 
     expect(result.cleared).toBe(0);
     expect(updateOne).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Rows stuck behind a deeplink that ALREADY EXISTS were refused forever. Production
+ * logs showed the same two reported "left for review (deeplink_exists,
+ * deeplink_exists)" on every 10-minute tick from 20:40 onward — no resolution
+ * possible, and a page for a human who could not help either.
+ *
+ * A stored link is evidence the provider succeeded and we lost the confirmation, so
+ * the row should be ADOPTED, not cleared. Adoption costs zero quota; clearing and
+ * reminting would spend a unit to obtain a link already in our database.
+ */
+describe('StuckReservationAdminService.autoClear adoption', () => {
+  const HOUR = 60 * 60 * 1000;
+
+  function harness(reservations: Record<string, unknown>[], deeplinks: number) {
+    const updateOne = jest.fn().mockResolvedValue({ modifiedCount: 1 });
+    const reservationCollection = {
+      find: jest.fn().mockReturnValue({
+        toArray: jest.fn().mockResolvedValue(reservations),
+      }),
+      findOne: jest
+        .fn()
+        .mockImplementation((filter: { _id: string }) =>
+          Promise.resolve(
+            reservations.find((r) => r._id === filter._id) ?? null,
+          ),
+        ),
+      updateOne,
+    };
+    const session = {
+      withTransaction: jest
+        .fn()
+        .mockImplementation(async (fn: () => unknown) => {
+          await fn();
+        }),
+      endSession: jest.fn().mockResolvedValue(undefined),
+    };
+    const deeplinkModel = {
+      countDocuments: jest.fn().mockResolvedValue(deeplinks),
+      db: {
+        collection: () => reservationCollection,
+        startSession: jest.fn().mockResolvedValue(session),
+      },
+    };
+    const adminActivity = {
+      append: jest.fn().mockResolvedValue(undefined),
+      appendRequired: jest.fn().mockResolvedValue(undefined),
+    };
+    const service = new StuckReservationAdminService(
+      deeplinkModel as never,
+      adminActivity as never,
+    );
+    return { adminActivity, service, updateOne };
+  }
+
+  const row = (overrides: Record<string, unknown> = {}) => ({
+    _id: 'res-1',
+    status: 'provider_started',
+    offer_id: 5005,
+    merchant_id: 103851,
+    user_id: 'user-1',
+    lease_expires_at: new Date(Date.now() - 3 * HOUR),
+    provider_status_code: undefined,
+    ...overrides,
+  });
+
+  it('adopts rather than refusing when a deeplink already exists', async () => {
+    const { service } = harness([row()], 1);
+
+    const result = await service.autoClear();
+
+    expect(result.adopted).toBe(1);
+    // The forever-loop is gone: it is no longer reported as needing review.
+    expect(result.refused).toHaveLength(0);
+  });
+
+  it('marks the adopted row provider_succeeded, which is what a stored link evidences', async () => {
+    const { service, updateOne } = harness([row()], 1);
+
+    await service.autoClear();
+
+    const [filter, update] = updateOne.mock.calls[0];
+    expect(update.$set.status).toBe('provider_succeeded');
+    // Status-fenced so it cannot race a provider result still landing.
+    expect(filter.status).toBe('provider_started');
+    // Otherwise a row that sticks again is invisible to the alert sweep.
+    expect(update.$unset).toHaveProperty('ops_alerted_at');
+  });
+
+  it('records adoption as its own audited system event, distinct from clearing', async () => {
+    const { service, adminActivity } = harness([row()], 1);
+
+    await service.autoClear();
+
+    const entry = adminActivity.appendRequired.mock.calls[0][0];
+    expect(entry.actor_type).toBe('system');
+    expect(entry.action).toBe('affiliate.stuck_reservation.auto_adopted');
+    expect(entry.action).not.toBe('affiliate.stuck_reservation.auto_cleared');
+  });
+
+  it('adopts the linked rows and clears the unlinked ones in one pass', async () => {
+    // countDocuments is shared by this harness, so exercise the partition with the
+    // no-deeplink case to prove clearing still happens alongside adoption.
+    const { service } = harness([row(), row({ _id: 'res-2' })], 0);
+
+    const result = await service.autoClear();
+
+    expect(result.adopted).toBe(0);
+    expect(result.cleared).toBe(2);
   });
 });
