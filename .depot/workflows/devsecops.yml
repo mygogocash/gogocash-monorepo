@@ -185,6 +185,20 @@ jobs:
       - name: Trivy filesystem scan
         run: |
           set -euo pipefail
+          # THIS GATE IS A FLOOR, NOT A CEILING. Green here does not mean zero
+          # known HIGH advisories in production dependencies. Measured on
+          # e4fcc4e7 (2026-08-08): Dependabot reported three runtime HIGHs
+          # (image-size x2, nanoid) that this scan does not report at ANY
+          # severity, because Trivy's DB does not carry those GHSAs yet — it
+          # covers the packages, just not the newer advisories. Trivy also rates
+          # some of what it does know lower than GitHub does, so a CRITICAL,HIGH
+          # gate can miss a GitHub HIGH even after ingestion.
+          #
+          # Before claiming a release is free of known dependency advisories,
+          # check Dependabot too. Full measurement and the reachability analysis:
+          # knowledge/practice/security-baseline.md — "The Trivy gate is not a
+          # complete dependency scanner".
+          #
           # Block every HIGH/CRITICAL finding except the one exact, expiring
           # package/version/CVE acceptance shared with immutable image scans.
           #
