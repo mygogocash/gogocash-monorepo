@@ -344,6 +344,14 @@ export class Quest {
   @Prop({ required: false, index: true })
   qa_marker?: string;
 
+  /**
+   * Operator-facing label, e.g. "GGQ August 2026". Admin only — deliberately
+   * absent from PUBLIC_QUEST_FIELDS, so it never reaches the customer app.
+   * Optional: every quest that existed before this field has no name.
+   */
+  @Prop({ required: false, trim: true, maxlength: 120 })
+  name?: string;
+
   @Prop({ required: true })
   start_date: Date;
 

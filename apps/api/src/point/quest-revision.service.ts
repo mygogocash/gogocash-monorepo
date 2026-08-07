@@ -204,6 +204,8 @@ export class QuestRevisionService {
         source,
         input.end_date,
       ),
+      // Carried forward, or revising a renamed quest would drop the label.
+      name: source.name,
       facebook_post: source.facebook_post ?? '',
       facebook_page: source.facebook_page ?? '',
       line: source.line ?? '',
