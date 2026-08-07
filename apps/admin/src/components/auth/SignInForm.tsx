@@ -13,7 +13,7 @@ import {
   safeAppPathFromCallback,
 } from "@/lib/safeCallbackUrl";
 import { devError } from "@/lib/devConsole";
-import { isAdminApiConfigured } from "@/lib/adminApiMode";
+import { isMockAdminPasswordAllowed } from "@/lib/mockAuthPolicy";
 
 export default function SignInForm() {
   const emailInputId = "admin-signin-email";
@@ -26,9 +26,23 @@ export default function SignInForm() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
   const searchParams = useSearchParams();
-  const showMockQuickAccess = !isAdminApiConfigured(
-    process.env.NEXT_PUBLIC_API_URL,
-  );
+  /**
+   * The same predicate the credentials provider uses to decide whether `1234`
+   * is accepted. Asking only "is the API unconfigured?" here offered a button
+   * that a production build then refused, with no error to explain it.
+   *
+   * Each value is read as its own literal so Next inlines it into the client
+   * bundle. ALLOW_MOCK_ADMIN_PASSWORD is deliberately server-only and is
+   * therefore absent: in that opt-in case the shortcut hides while still
+   * working if typed by hand. Failing closed on VISIBILITY is the safe
+   * direction — a hidden button that would have worked is a small annoyance, a
+   * visible one that cannot is what sent an operator hunting for a broken login.
+   */
+  const showMockQuickAccess = isMockAdminPasswordAllowed({
+    NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL,
+    NODE_ENV: process.env.NODE_ENV,
+    NEXT_PUBLIC_FIREBASE_STATIC: process.env.NEXT_PUBLIC_FIREBASE_STATIC,
+  });
 
   const redirectAfterSignIn = () => {
     const safe = safeAppPathFromCallback(searchParams.get("callbackUrl"));

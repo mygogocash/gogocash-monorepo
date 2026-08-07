@@ -53,6 +53,9 @@ describe("SignInForm", () => {
   afterEach(() => {
     cleanup();
     authMock.signIn.mockReset();
+    // NODE_ENV now decides whether the mock shortcut is offered, so a stub
+    // leaking out of one case would silently change what the next one renders.
+    vi.unstubAllEnvs();
     if (originalApiUrl == null) {
       delete process.env.NEXT_PUBLIC_API_URL;
     } else {
@@ -90,6 +93,9 @@ describe("SignInForm", () => {
 
   it("given quick access is clicked > then it submits local mock credentials", async () => {
     delete process.env.NEXT_PUBLIC_API_URL;
+    // The shortcut is only OFFERED where the mock password is actually
+    // accepted, so this case must establish that environment to exercise it.
+    vi.stubEnv("NODE_ENV", "development");
     authMock.signIn.mockResolvedValue({ ok: true });
 
     render(<SignInForm />);
@@ -109,6 +115,9 @@ describe("SignInForm", () => {
 
   it("given mock quick access fails > then shows a plain demo-unavailable message that never leaks env vars", async () => {
     delete process.env.NEXT_PUBLIC_API_URL;
+    // The shortcut is only OFFERED where the mock password is actually
+    // accepted, so this case must establish that environment to exercise it.
+    vi.stubEnv("NODE_ENV", "development");
     authMock.signIn.mockResolvedValue({ error: "CredentialsSignin" });
 
     render(<SignInForm />);
@@ -185,11 +194,43 @@ describe("SignInForm", () => {
 
   it("given a whitespace-only API URL > then mock quick access stays visible", () => {
     process.env.NEXT_PUBLIC_API_URL = "   ";
+    // A whitespace URL is "unconfigured", which is the point of this case. The
+    // dev environment is what makes the mock password ACCEPTED, and the button
+    // may only appear when it would be — see the test below.
+    vi.stubEnv("NODE_ENV", "development");
 
     render(<SignInForm />);
 
     expect(
       screen.getByRole("button", { name: /sign in with mock account/i }),
     ).toBeTruthy();
+
+    vi.unstubAllEnvs();
+  });
+
+  /**
+   * The button offered a sign-in the server then refused.
+   *
+   * Visibility asked only "is the API unconfigured?", while
+   * `isMockAdminPasswordAllowed` — which actually decides whether `1234` is
+   * accepted — additionally requires development mode or a deliberate opt-in.
+   * Run a production build with no API URL and the operator gets a button that
+   * cannot work, with no error explaining why. Same failure shape as the quest
+   * screens: what is offered and what is permitted decided separately.
+   */
+  it("given no API URL outside development > then mock quick access is hidden", () => {
+    delete process.env.NEXT_PUBLIC_API_URL;
+    vi.stubEnv("NODE_ENV", "production");
+
+    render(<SignInForm />);
+
+    expect(
+      screen.queryByRole("button", { name: /sign in with mock account/i }),
+    ).toBeNull();
+    // The real credentials form must still be offered — hiding the shortcut
+    // must never leave the page with no way in.
+    expect(screen.getByRole("button", { name: /^sign in$/i })).toBeTruthy();
+
+    vi.unstubAllEnvs();
   });
 });
