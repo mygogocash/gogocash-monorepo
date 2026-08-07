@@ -40,9 +40,7 @@ import {
 } from "@/lib/questStatus";
 import { usePermissions } from "@/hooks/usePermissions";
 import { MediaSlotInput } from "./MediaSlotInput";
-import {
-  QUEST_BANNER_FIELDS,
-} from "./questBannerFields";
+import { QUEST_BANNER_FIELDS } from "./questBannerFields";
 import { fetchOffersList, offersListQueryKey } from "@/lib/query/offersQueries";
 import {
   createQuestRevision,
@@ -111,6 +109,9 @@ import { QuestTaskBrandSelect } from "./QuestTaskBrandSelect";
 import { QuestTaskPartnerActionFields } from "./QuestTaskPartnerActionFields";
 import { QuestTaskTypeSelect } from "./QuestTaskTypeSelect";
 import { QuestTaskWordingFields } from "./QuestTaskWordingFields";
+import QuestStepRail from "./QuestStepRail";
+import { isQuestStepperEnabled } from "./questStepperFlag";
+import { questStepStates, type QuestStepId } from "./questStepState";
 import {
   bannerOnlyCampaignInput,
   buildQuestCampaignFormData,
@@ -158,7 +159,12 @@ const EMPTY_QUESTS: ResponseQuestDate[] = [];
 const EMPTY_OFFERS: Offer[] = [];
 const EMPTY_MEMBERSHIP_TIERS: MembershipTier[] = [];
 
-type QuestDetailTab = "tasks" | "leaderboard" | "rewards";
+/**
+ * "general" is the campaign block (dates, banners, links) that used to sit
+ * permanently above the tabs. Under the three-step editor it becomes a pane
+ * like the others, so the operator meets one decision at a time.
+ */
+type QuestDetailTab = "general" | "tasks" | "leaderboard" | "rewards";
 
 const REWARD_DISTRIBUTION_OPTIONS: {
   value: RewardDistributionDraft["mode"];
@@ -788,8 +794,12 @@ export default function QuestTable({
   const [hasIncompleteSettingsSave, setHasIncompleteSettingsSave] =
     useState(false);
   const [offerLookup, setOfferLookup] = useState<Record<string, Offer>>({});
-  const [activeDetailTab, setActiveDetailTab] =
-    useState<QuestDetailTab>("tasks");
+  // Flag off keeps the historical landing tab so the old layout is
+  // byte-identical; on, the flow starts at step 1 as an operator expects.
+  const stepperEnabled = isQuestStepperEnabled();
+  const [activeDetailTab, setActiveDetailTab] = useState<QuestDetailTab>(
+    stepperEnabled ? "general" : "tasks",
+  );
   const campaignRequestRef = useRef<QuestCampaignRequest | null>(null);
   // A separate key series from `campaignRequestRef`: a banner-only save and a
   // full save are different requests, and sharing one key would let the
@@ -973,6 +983,39 @@ export default function QuestTable({
           bangkokDateTimeInputToISOString(campaignDraft.endDate),
         )
       : null;
+  /**
+   * Readiness for the three-step rail. Derived from the same drafts the save
+   * chain reads, so an amber step always reflects what would actually be sent.
+   *
+   * Banners count only while creating: on an existing quest the artwork is
+   * already stored and is not a browser File, so requiring one would leave
+   * every edit permanently amber.
+   */
+  const questStepperStates = useMemo(
+    () =>
+      questStepStates({
+        startDate: campaignDraft.startDate,
+        endDate: campaignDraft.endDate,
+        banners: {
+          mainEn: creatingNew ? hasCompleteQuestBannerSet(campaignDraft) : true,
+          mainTh: creatingNew ? hasCompleteQuestBannerSet(campaignDraft) : true,
+          subLeftEn: creatingNew
+            ? hasCompleteQuestBannerSet(campaignDraft)
+            : true,
+          subLeftTh: creatingNew
+            ? hasCompleteQuestBannerSet(campaignDraft)
+            : true,
+        },
+        rewardTierCount: rewardDrafts.length,
+        // sumRewardTotal formats for display; readiness needs the number.
+        rewardTotalTHB: rewardsPayload.rewards.reduce(
+          (total, tier) => total + Number(tier.reward ?? 0),
+          0,
+        ),
+        taskCount: taskDrafts.length,
+      }),
+    [campaignDraft, creatingNew, rewardDrafts, rewardsPayload, taskDrafts],
+  );
   const combinedDirty =
     campaignDirty || tasksDirty || rewardsDirty || hasIncompleteSettingsSave;
   const derivedCampaignStatus =
@@ -1773,460 +1816,484 @@ export default function QuestTable({
             </div>
           )}
 
-          <section className="mb-6">
-            <div className="grid gap-4 md:grid-cols-2">
-              <div>
-                <DatePicker
-                  id="quest-campaign-start-date"
-                  label="Start date and time"
-                  required
-                  ariaLabel="Quest start date and time"
-                  hint={BANGKOK_TIMEZONE_LABEL}
-                  enableTime
-                  altInput
-                  dateFormat={ADMIN_DATETIME_VALUE_FORMAT}
-                  altFormat={ADMIN_DATETIME_ALT_FORMAT}
-                  minuteIncrement={1}
-                  value={campaignDraft.startDate}
-                  disabled={!canEditCampaignEconomics}
-                  onValueChange={(value) =>
-                    setCampaignDraft((draft) => ({
-                      ...draft,
-                      startDate: value,
-                    }))
-                  }
-                />
-              </div>
-              <div>
-                <DatePicker
-                  id="quest-campaign-end-date"
-                  label="End date and time"
-                  required
-                  ariaLabel="Quest end date and time"
-                  hint={BANGKOK_TIMEZONE_LABEL}
-                  enableTime
-                  altInput
-                  dateFormat={ADMIN_DATETIME_VALUE_FORMAT}
-                  altFormat={ADMIN_DATETIME_ALT_FORMAT}
-                  minuteIncrement={1}
-                  value={campaignDraft.endDate}
-                  disabled={!canEditCampaignEconomics}
-                  onValueChange={(value) =>
-                    setCampaignDraft((draft) => ({
-                      ...draft,
-                      endDate: value,
-                    }))
-                  }
-                />
-              </div>
-              {scheduleValidationError ? (
-                <p
-                  className="text-xs text-red-600 md:col-span-2 dark:text-red-400"
-                  role="alert"
-                >
-                  {scheduleValidationError}
-                </p>
-              ) : null}
-              <div>
-                <Label>Status derived from schedule</Label>
-                <div
-                  aria-label="Derived quest status"
-                  className="flex h-11 items-center rounded-lg border border-gray-200 bg-gray-50 px-4 dark:border-gray-700 dark:bg-gray-900"
-                >
-                  <Badge
-                    size="sm"
-                    color={questStatusBadgeColor(derivedCampaignStatus)}
-                  >
-                    {questStatusLabel(derivedCampaignStatus)}
-                  </Badge>
-                </div>
-              </div>
-              <div>
-                <Label htmlFor="quest-campaign-facebook-page">
-                  Facebook page
-                </Label>
-                <Input
-                  id="quest-campaign-facebook-page"
-                  name="facebook_page"
-                  value={campaignDraft.facebookPage}
-                  disabled={!canEditCampaignEconomics}
-                  onChange={(e) =>
-                    setCampaignDraft((draft) => ({
-                      ...draft,
-                      facebookPage: e.target.value,
-                    }))
-                  }
-                />
-              </div>
-              <div>
-                <Label htmlFor="quest-campaign-facebook-post">
-                  Facebook post
-                </Label>
-                <Input
-                  id="quest-campaign-facebook-post"
-                  name="facebook_post"
-                  value={campaignDraft.facebookPost}
-                  disabled={!canEditCampaignEconomics}
-                  onChange={(e) =>
-                    setCampaignDraft((draft) => ({
-                      ...draft,
-                      facebookPost: e.target.value,
-                    }))
-                  }
-                />
-              </div>
-              <div>
-                <Label htmlFor="quest-campaign-line-link">LINE link</Label>
-                <Input
-                  id="quest-campaign-line-link"
-                  name="line"
-                  value={campaignDraft.line}
-                  disabled={!canEditCampaignEconomics}
-                  onChange={(e) =>
-                    setCampaignDraft((draft) => ({
-                      ...draft,
-                      line: e.target.value,
-                    }))
-                  }
-                />
-              </div>
-            </div>
-
-            <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {QUEST_BANNER_FIELDS.map((field) => {
-                const resolvedBanner = pathImage(
-                  selectedQuest?.[field.slotKey],
-                  "banner",
-                );
-                // `pathImage` substitutes a placeholder rather than returning
-                // nothing, so an unset slot arrives here looking like an image.
-                const currentUrl =
-                  !creatingNew &&
-                  resolvedBanner &&
-                  !resolvedBanner.includes("placehold.co")
-                    ? resolvedBanner
-                    : null;
-                return (
-                  <MediaSlotInput
-                    key={field.draftKey}
-                    field={field}
-                    currentUrl={currentUrl}
-                    provenance={
-                      creatingNew
-                        ? undefined
-                        : selectedQuest?.banner_asset_provenance?.[
-                            field.slotKey
-                          ]
-                    }
-                    file={campaignDraft[field.draftKey]}
-                    creatingNew={creatingNew}
-                    disabled={!canEditPresentation}
-                    onSelect={(file) =>
-                      setCampaignDraft((draft) => ({
-                        ...draft,
-                        [field.draftKey]: file,
-                      }))
-                    }
-                  />
-                );
-              })}
-            </div>
-            {bannerValidationError ? (
-              <p
-                className="mt-2 text-xs text-red-600 dark:text-red-400"
-                role="alert"
-              >
-                {bannerValidationError}
-              </p>
-            ) : null}
-            {!creatingNew && selectedQuest ? (
-              <div className="mt-3 flex items-center gap-3">
-                <button
-                  type="button"
-                  disabled={
-                    !canEditPresentation ||
-                    !hasPendingQuestBanner(campaignDraft) ||
-                    saveBannersMutation.isPending
-                  }
-                  onClick={() => saveBannersMutation.mutate()}
-                  className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  {saveBannersMutation.isPending
-                    ? "Saving banners…"
-                    : "Save banners only"}
-                </button>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Uploads the images above. The schedule and links keep their
-                  saved values, so unsaved edits elsewhere are not committed.
-                </p>
-              </div>
-            ) : null}
-          </section>
-
-          {!creatingNew && selectedQuest && canInspectEffectiveTasks ? (
-            <section
-              aria-labelledby="quest-revision-heading"
-              className="mb-5 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900/30"
-            >
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <h5
-                    id="quest-revision-heading"
-                    className="text-sm font-semibold text-gray-900 dark:text-white"
-                  >
-                    Quest revision workflow
-                  </h5>
-                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                    Prepare future economics in an isolated draft. The source
-                    Quest remains unchanged until a separately validated draft
-                    is published.
-                  </p>
-                </div>
-                <Badge size="sm" color={isRevisionDraft ? "warning" : "light"}>
-                  {isRevisionDraft
-                    ? "Draft"
-                    : selectedQuest.publication_status === "published"
-                      ? "Published"
-                      : "Legacy source"}
-                </Badge>
-              </div>
-
-              {isRevisionDraft ? (
-                <div className="mt-4 space-y-4">
-                  <dl className="grid gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs sm:grid-cols-2 dark:border-gray-700 dark:bg-gray-900">
-                    <div>
-                      <dt className="text-gray-500 dark:text-gray-400">
-                        Revision
-                      </dt>
-                      <dd className="mt-1 font-semibold text-gray-900 dark:text-white">
-                        #{selectedQuest.revision_number ?? "—"} ·{" "}
-                        {selectedQuest.publication_status}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-gray-500 dark:text-gray-400">
-                        Source Quest
-                      </dt>
-                      <dd className="mt-1 font-mono text-gray-900 dark:text-white">
-                        {questRevisionSourceId(selectedQuest)?.slice(-8) ?? "—"}
-                      </dd>
-                    </div>
-                    <div className="sm:col-span-2">
-                      <dt className="text-gray-500 dark:text-gray-400">
-                        Revision reason
-                      </dt>
-                      <dd className="mt-1 text-gray-900 dark:text-white">
-                        {selectedQuest.revision_reason || "No reason recorded."}
-                      </dd>
-                    </div>
-                  </dl>
-
-                  {revisionFeedback?.warnings.map((warning) => (
-                    <div
-                      key={warning.code}
-                      role="status"
-                      className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
-                    >
-                      <span className="font-semibold">{warning.code}:</span>{" "}
-                      {warning.message}
-                    </div>
-                  ))}
-
-                  {revisionBlockedDecisions.length > 0 ? (
-                    <div
-                      role="alert"
-                      className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
-                    >
-                      <p className="font-semibold">
-                        Product decisions required before publication
-                      </p>
-                      <ul className="mt-1 list-disc pl-5">
-                        {revisionBlockedDecisions.map((decision) => (
-                          <li key={decision}>
-                            <code>{decision}</code>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : null}
-
-                  {revisionWorkflow ? (
-                    revisionWorkflow.blockers.length > 0 ? (
-                      <div
-                        role="status"
-                        className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
-                      >
-                        <p className="font-semibold">Publication readiness</p>
-                        <ul className="mt-1 list-disc pl-5">
-                          {revisionWorkflow.blockers.map((blocker) => (
-                            <li key={blocker}>
-                              {revisionBlockerLabel(blocker)}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ) : (
-                      <p
-                        role="status"
-                        className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200"
-                      >
-                        Snapshot preflight passed. Publishing will revalidate
-                        the draft before committing.
-                      </p>
-                    )
-                  ) : (
-                    <p role="status" className="text-sm text-gray-500">
-                      Publication remains disabled until server readiness is
-                      available.
-                    </p>
-                  )}
-
-                  {combinedDirty ? (
-                    <p className="text-xs text-amber-700 dark:text-amber-300">
-                      Save all draft changes before publishing.
-                    </p>
-                  ) : null}
-                  {publishError ? (
-                    <p
-                      role="alert"
-                      className="text-sm text-red-600 dark:text-red-400"
-                    >
-                      {publishError}
-                    </p>
-                  ) : null}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="primary"
-                    disabled={
-                      !canPublishRevision ||
-                      publishRevisionMutation.isPending ||
-                      saveAllMutation.isPending
-                    }
-                    onClick={() => publishRevisionMutation.mutate()}
-                  >
-                    {publishRevisionMutation.isPending
-                      ? "Publishing revision…"
-                      : "Publish revision"}
-                  </Button>
-                </div>
-              ) : (
-                <div className="mt-4">
-                  <div className="grid gap-4 md:grid-cols-2">
+          {/*
+            Step 1 of the three-step editor. This block used to render
+            permanently above the tabs; it is the same JSX, only now shown
+            when its step is active. With the flag off the left side of the
+            || is always true, so the old layout is unchanged.
+          */}
+          {(!stepperEnabled || activeDetailTab === "general") && (
+            <>
+              <section className="mb-6">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div>
                     <DatePicker
-                      id="quest-revision-start-date"
-                      label="Future start date and time"
+                      id="quest-campaign-start-date"
+                      label="Start date and time"
                       required
-                      ariaLabel="Revision start date and time"
+                      ariaLabel="Quest start date and time"
                       hint={BANGKOK_TIMEZONE_LABEL}
                       enableTime
                       altInput
                       dateFormat={ADMIN_DATETIME_VALUE_FORMAT}
                       altFormat={ADMIN_DATETIME_ALT_FORMAT}
                       minuteIncrement={1}
-                      value={revisionDraft.startDate}
-                      disabled={!revisionCreationAvailable}
+                      value={campaignDraft.startDate}
+                      disabled={!canEditCampaignEconomics}
                       onValueChange={(value) =>
-                        setRevisionDraft((draft) => ({
+                        setCampaignDraft((draft) => ({
                           ...draft,
                           startDate: value,
                         }))
                       }
                     />
+                  </div>
+                  <div>
                     <DatePicker
-                      id="quest-revision-end-date"
-                      label="Future end date and time"
+                      id="quest-campaign-end-date"
+                      label="End date and time"
                       required
-                      ariaLabel="Revision end date and time"
+                      ariaLabel="Quest end date and time"
                       hint={BANGKOK_TIMEZONE_LABEL}
                       enableTime
                       altInput
                       dateFormat={ADMIN_DATETIME_VALUE_FORMAT}
                       altFormat={ADMIN_DATETIME_ALT_FORMAT}
                       minuteIncrement={1}
-                      value={revisionDraft.endDate}
-                      disabled={!revisionCreationAvailable}
+                      value={campaignDraft.endDate}
+                      disabled={!canEditCampaignEconomics}
                       onValueChange={(value) =>
-                        setRevisionDraft((draft) => ({
+                        setCampaignDraft((draft) => ({
                           ...draft,
                           endDate: value,
                         }))
                       }
                     />
-                    <div className="md:col-span-2">
-                      <Label htmlFor="quest-revision-reason">
-                        Revision reason
-                      </Label>
-                      <textarea
-                        id="quest-revision-reason"
-                        aria-label="Revision reason"
-                        rows={3}
-                        maxLength={500}
-                        value={revisionDraft.reason}
-                        disabled={!revisionCreationAvailable}
-                        onChange={(event) => {
-                          const value = event.currentTarget.value;
-                          setRevisionDraft((draft) => ({
-                            ...draft,
-                            reason: value,
-                          }));
-                        }}
-                        className="focus:border-brand-300 focus:ring-brand-500/10 dark:focus:border-brand-800 w-full rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 outline-none focus:ring-3 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:text-white/90"
-                      />
-                      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                        Explain why this future revision is needed. The reason
-                        becomes part of its lineage record.
-                      </p>
+                  </div>
+                  {scheduleValidationError ? (
+                    <p
+                      className="text-xs text-red-600 md:col-span-2 dark:text-red-400"
+                      role="alert"
+                    >
+                      {scheduleValidationError}
+                    </p>
+                  ) : null}
+                  <div>
+                    <Label>Status derived from schedule</Label>
+                    <div
+                      aria-label="Derived quest status"
+                      className="flex h-11 items-center rounded-lg border border-gray-200 bg-gray-50 px-4 dark:border-gray-700 dark:bg-gray-900"
+                    >
+                      <Badge
+                        size="sm"
+                        color={questStatusBadgeColor(derivedCampaignStatus)}
+                      >
+                        {questStatusLabel(derivedCampaignStatus)}
+                      </Badge>
                     </div>
                   </div>
-
-                  {!revisionWorkflow ? (
-                    <p role="status" className="mt-3 text-sm text-gray-500">
-                      Revision creation remains disabled until server
-                      capabilities are available.
-                    </p>
-                  ) : !revisionWorkflow.workflow_enabled ? (
-                    <p
-                      role="status"
-                      className="mt-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
-                    >
-                      {revisionBlockerLabel("QUEST_REVISION_WORKFLOW_DISABLED")}
-                    </p>
-                  ) : revisionValidationError ? (
-                    <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-                      {revisionValidationError}
-                    </p>
-                  ) : null}
-
-                  {revisionError ? (
-                    <p
-                      role="alert"
-                      className="mt-3 text-sm text-red-600 dark:text-red-400"
-                    >
-                      {revisionError}
-                    </p>
-                  ) : null}
-
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="mt-4"
-                    disabled={
-                      !canCreateRevision || createRevisionMutation.isPending
-                    }
-                    onClick={() => createRevisionMutation.mutate()}
-                  >
-                    {createRevisionMutation.isPending
-                      ? "Creating future revision…"
-                      : "Create future revision"}
-                  </Button>
+                  <div>
+                    <Label htmlFor="quest-campaign-facebook-page">
+                      Facebook page
+                    </Label>
+                    <Input
+                      id="quest-campaign-facebook-page"
+                      name="facebook_page"
+                      value={campaignDraft.facebookPage}
+                      disabled={!canEditCampaignEconomics}
+                      onChange={(e) =>
+                        setCampaignDraft((draft) => ({
+                          ...draft,
+                          facebookPage: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="quest-campaign-facebook-post">
+                      Facebook post
+                    </Label>
+                    <Input
+                      id="quest-campaign-facebook-post"
+                      name="facebook_post"
+                      value={campaignDraft.facebookPost}
+                      disabled={!canEditCampaignEconomics}
+                      onChange={(e) =>
+                        setCampaignDraft((draft) => ({
+                          ...draft,
+                          facebookPost: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="quest-campaign-line-link">LINE link</Label>
+                    <Input
+                      id="quest-campaign-line-link"
+                      name="line"
+                      value={campaignDraft.line}
+                      disabled={!canEditCampaignEconomics}
+                      onChange={(e) =>
+                        setCampaignDraft((draft) => ({
+                          ...draft,
+                          line: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
                 </div>
-              )}
-            </section>
-          ) : null}
 
-          {!creatingNew && selectedQuest && canInspectEffectiveTasks ? (
+                <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+                  {QUEST_BANNER_FIELDS.map((field) => {
+                    const resolvedBanner = pathImage(
+                      selectedQuest?.[field.slotKey],
+                      "banner",
+                    );
+                    // `pathImage` substitutes a placeholder rather than returning
+                    // nothing, so an unset slot arrives here looking like an image.
+                    const currentUrl =
+                      !creatingNew &&
+                      resolvedBanner &&
+                      !resolvedBanner.includes("placehold.co")
+                        ? resolvedBanner
+                        : null;
+                    return (
+                      <MediaSlotInput
+                        key={field.draftKey}
+                        field={field}
+                        currentUrl={currentUrl}
+                        provenance={
+                          creatingNew
+                            ? undefined
+                            : selectedQuest?.banner_asset_provenance?.[
+                                field.slotKey
+                              ]
+                        }
+                        file={campaignDraft[field.draftKey]}
+                        creatingNew={creatingNew}
+                        disabled={!canEditPresentation}
+                        onSelect={(file) =>
+                          setCampaignDraft((draft) => ({
+                            ...draft,
+                            [field.draftKey]: file,
+                          }))
+                        }
+                      />
+                    );
+                  })}
+                </div>
+                {bannerValidationError ? (
+                  <p
+                    className="mt-2 text-xs text-red-600 dark:text-red-400"
+                    role="alert"
+                  >
+                    {bannerValidationError}
+                  </p>
+                ) : null}
+                {!creatingNew && selectedQuest ? (
+                  <div className="mt-3 flex items-center gap-3">
+                    <button
+                      type="button"
+                      disabled={
+                        !canEditPresentation ||
+                        !hasPendingQuestBanner(campaignDraft) ||
+                        saveBannersMutation.isPending
+                      }
+                      onClick={() => saveBannersMutation.mutate()}
+                      className="bg-brand-500 rounded-lg px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {saveBannersMutation.isPending
+                        ? "Saving banners…"
+                        : "Save banners only"}
+                    </button>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      Uploads the images above. The schedule and links keep
+                      their saved values, so unsaved edits elsewhere are not
+                      committed.
+                    </p>
+                  </div>
+                ) : null}
+              </section>
+
+              {!creatingNew && selectedQuest && canInspectEffectiveTasks ? (
+                <section
+                  aria-labelledby="quest-revision-heading"
+                  className="mb-5 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900/30"
+                >
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <h5
+                        id="quest-revision-heading"
+                        className="text-sm font-semibold text-gray-900 dark:text-white"
+                      >
+                        Quest revision workflow
+                      </h5>
+                      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                        Prepare future economics in an isolated draft. The
+                        source Quest remains unchanged until a separately
+                        validated draft is published.
+                      </p>
+                    </div>
+                    <Badge
+                      size="sm"
+                      color={isRevisionDraft ? "warning" : "light"}
+                    >
+                      {isRevisionDraft
+                        ? "Draft"
+                        : selectedQuest.publication_status === "published"
+                          ? "Published"
+                          : "Legacy source"}
+                    </Badge>
+                  </div>
+
+                  {isRevisionDraft ? (
+                    <div className="mt-4 space-y-4">
+                      <dl className="grid gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs sm:grid-cols-2 dark:border-gray-700 dark:bg-gray-900">
+                        <div>
+                          <dt className="text-gray-500 dark:text-gray-400">
+                            Revision
+                          </dt>
+                          <dd className="mt-1 font-semibold text-gray-900 dark:text-white">
+                            #{selectedQuest.revision_number ?? "—"} ·{" "}
+                            {selectedQuest.publication_status}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-gray-500 dark:text-gray-400">
+                            Source Quest
+                          </dt>
+                          <dd className="mt-1 font-mono text-gray-900 dark:text-white">
+                            {questRevisionSourceId(selectedQuest)?.slice(-8) ??
+                              "—"}
+                          </dd>
+                        </div>
+                        <div className="sm:col-span-2">
+                          <dt className="text-gray-500 dark:text-gray-400">
+                            Revision reason
+                          </dt>
+                          <dd className="mt-1 text-gray-900 dark:text-white">
+                            {selectedQuest.revision_reason ||
+                              "No reason recorded."}
+                          </dd>
+                        </div>
+                      </dl>
+
+                      {revisionFeedback?.warnings.map((warning) => (
+                        <div
+                          key={warning.code}
+                          role="status"
+                          className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+                        >
+                          <span className="font-semibold">{warning.code}:</span>{" "}
+                          {warning.message}
+                        </div>
+                      ))}
+
+                      {revisionBlockedDecisions.length > 0 ? (
+                        <div
+                          role="alert"
+                          className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+                        >
+                          <p className="font-semibold">
+                            Product decisions required before publication
+                          </p>
+                          <ul className="mt-1 list-disc pl-5">
+                            {revisionBlockedDecisions.map((decision) => (
+                              <li key={decision}>
+                                <code>{decision}</code>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+
+                      {revisionWorkflow ? (
+                        revisionWorkflow.blockers.length > 0 ? (
+                          <div
+                            role="status"
+                            className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                          >
+                            <p className="font-semibold">
+                              Publication readiness
+                            </p>
+                            <ul className="mt-1 list-disc pl-5">
+                              {revisionWorkflow.blockers.map((blocker) => (
+                                <li key={blocker}>
+                                  {revisionBlockerLabel(blocker)}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : (
+                          <p
+                            role="status"
+                            className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200"
+                          >
+                            Snapshot preflight passed. Publishing will
+                            revalidate the draft before committing.
+                          </p>
+                        )
+                      ) : (
+                        <p role="status" className="text-sm text-gray-500">
+                          Publication remains disabled until server readiness is
+                          available.
+                        </p>
+                      )}
+
+                      {combinedDirty ? (
+                        <p className="text-xs text-amber-700 dark:text-amber-300">
+                          Save all draft changes before publishing.
+                        </p>
+                      ) : null}
+                      {publishError ? (
+                        <p
+                          role="alert"
+                          className="text-sm text-red-600 dark:text-red-400"
+                        >
+                          {publishError}
+                        </p>
+                      ) : null}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="primary"
+                        disabled={
+                          !canPublishRevision ||
+                          publishRevisionMutation.isPending ||
+                          saveAllMutation.isPending
+                        }
+                        onClick={() => publishRevisionMutation.mutate()}
+                      >
+                        {publishRevisionMutation.isPending
+                          ? "Publishing revision…"
+                          : "Publish revision"}
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="mt-4">
+                      <div className="grid gap-4 md:grid-cols-2">
+                        <DatePicker
+                          id="quest-revision-start-date"
+                          label="Future start date and time"
+                          required
+                          ariaLabel="Revision start date and time"
+                          hint={BANGKOK_TIMEZONE_LABEL}
+                          enableTime
+                          altInput
+                          dateFormat={ADMIN_DATETIME_VALUE_FORMAT}
+                          altFormat={ADMIN_DATETIME_ALT_FORMAT}
+                          minuteIncrement={1}
+                          value={revisionDraft.startDate}
+                          disabled={!revisionCreationAvailable}
+                          onValueChange={(value) =>
+                            setRevisionDraft((draft) => ({
+                              ...draft,
+                              startDate: value,
+                            }))
+                          }
+                        />
+                        <DatePicker
+                          id="quest-revision-end-date"
+                          label="Future end date and time"
+                          required
+                          ariaLabel="Revision end date and time"
+                          hint={BANGKOK_TIMEZONE_LABEL}
+                          enableTime
+                          altInput
+                          dateFormat={ADMIN_DATETIME_VALUE_FORMAT}
+                          altFormat={ADMIN_DATETIME_ALT_FORMAT}
+                          minuteIncrement={1}
+                          value={revisionDraft.endDate}
+                          disabled={!revisionCreationAvailable}
+                          onValueChange={(value) =>
+                            setRevisionDraft((draft) => ({
+                              ...draft,
+                              endDate: value,
+                            }))
+                          }
+                        />
+                        <div className="md:col-span-2">
+                          <Label htmlFor="quest-revision-reason">
+                            Revision reason
+                          </Label>
+                          <textarea
+                            id="quest-revision-reason"
+                            aria-label="Revision reason"
+                            rows={3}
+                            maxLength={500}
+                            value={revisionDraft.reason}
+                            disabled={!revisionCreationAvailable}
+                            onChange={(event) => {
+                              const value = event.currentTarget.value;
+                              setRevisionDraft((draft) => ({
+                                ...draft,
+                                reason: value,
+                              }));
+                            }}
+                            className="focus:border-brand-300 focus:ring-brand-500/10 dark:focus:border-brand-800 w-full rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 outline-none focus:ring-3 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:text-white/90"
+                          />
+                          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                            Explain why this future revision is needed. The
+                            reason becomes part of its lineage record.
+                          </p>
+                        </div>
+                      </div>
+
+                      {!revisionWorkflow ? (
+                        <p role="status" className="mt-3 text-sm text-gray-500">
+                          Revision creation remains disabled until server
+                          capabilities are available.
+                        </p>
+                      ) : !revisionWorkflow.workflow_enabled ? (
+                        <p
+                          role="status"
+                          className="mt-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                        >
+                          {revisionBlockerLabel(
+                            "QUEST_REVISION_WORKFLOW_DISABLED",
+                          )}
+                        </p>
+                      ) : revisionValidationError ? (
+                        <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+                          {revisionValidationError}
+                        </p>
+                      ) : null}
+
+                      {revisionError ? (
+                        <p
+                          role="alert"
+                          className="mt-3 text-sm text-red-600 dark:text-red-400"
+                        >
+                          {revisionError}
+                        </p>
+                      ) : null}
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="mt-4"
+                        disabled={
+                          !canCreateRevision || createRevisionMutation.isPending
+                        }
+                        onClick={() => createRevisionMutation.mutate()}
+                      >
+                        {createRevisionMutation.isPending
+                          ? "Creating future revision…"
+                          : "Create future revision"}
+                      </Button>
+                    </div>
+                  )}
+                </section>
+              ) : null}
+            </>
+          )}
+
+          {/* Server-owned task view: part of step 3, not a page header. */}
+          {(!stepperEnabled || activeDetailTab === "tasks") &&
+          !creatingNew &&
+          selectedQuest &&
+          canInspectEffectiveTasks ? (
             <section
               aria-labelledby="effective-quest-tasks-heading"
               className="mb-5 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900/40"
@@ -2370,48 +2437,84 @@ export default function QuestTable({
             </section>
           ) : null}
 
-          <div
-            role="tablist"
-            aria-label="Quest campaign management"
-            className={`mb-5 grid gap-2 rounded-xl bg-gray-100 p-1 dark:bg-gray-900 ${
-              view === "create" ? "sm:grid-cols-2" : "sm:grid-cols-3"
-            }`}
-          >
-            {QUEST_DETAIL_TABS.filter(
-              (tab) => view !== "create" || tab.key !== "leaderboard",
-            ).map((tab) => {
-              const active = activeDetailTab === tab.key;
-              const count =
-                tab.key === "tasks"
-                  ? (effectiveTaskCatalog?.effective_task_count ??
-                    taskDrafts.length)
-                  : tab.key === "leaderboard"
-                    ? leaderboardRows.length
-                    : rewardDrafts.length;
-              return (
+          {stepperEnabled ? (
+            <>
+              <QuestStepRail
+                steps={questStepperStates}
+                activeId={
+                  (activeDetailTab === "leaderboard"
+                    ? "tasks"
+                    : activeDetailTab) as QuestStepId
+                }
+                onSelect={setActiveDetailTab}
+              />
+              {/*
+                Leaderboard is not one of the three setup steps, but removing
+                its only entry point would drop a working screen. It stays
+                reachable on an existing quest until the winner flow is
+                designed.
+              */}
+              {!creatingNew ? (
                 <button
-                  key={tab.key}
-                  id={`quest-detail-tab-${tab.key}`}
                   type="button"
-                  role="tab"
-                  aria-selected={active}
-                  aria-controls={`quest-detail-panel-${tab.key}`}
-                  className={detailTabButtonClass(active)}
-                  onClick={() => setActiveDetailTab(tab.key)}
+                  onClick={() => setActiveDetailTab("leaderboard")}
+                  aria-current={
+                    activeDetailTab === "leaderboard" ? "page" : undefined
+                  }
+                  className={`focus-visible:ring-brand-500/40 mb-5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none ${
+                    activeDetailTab === "leaderboard"
+                      ? "border-brand-500 bg-brand-50 text-brand-700 dark:border-brand-500 dark:bg-brand-500/10 dark:text-brand-300"
+                      : "hover:border-brand-300 border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"
+                  }`}
                 >
-                  <span className="flex items-center justify-between gap-3">
-                    <span>{tab.label}</span>
-                    <span className="rounded-full bg-gray-200 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-300">
-                      {count}
-                    </span>
-                  </span>
-                  <span className="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400">
-                    {tab.description}
-                  </span>
+                  Leaderboard
                 </button>
-              );
-            })}
-          </div>
+              ) : null}
+            </>
+          ) : (
+            <div
+              role="tablist"
+              aria-label="Quest campaign management"
+              className={`mb-5 grid gap-2 rounded-xl bg-gray-100 p-1 dark:bg-gray-900 ${
+                view === "create" ? "sm:grid-cols-2" : "sm:grid-cols-3"
+              }`}
+            >
+              {QUEST_DETAIL_TABS.filter(
+                (tab) => view !== "create" || tab.key !== "leaderboard",
+              ).map((tab) => {
+                const active = activeDetailTab === tab.key;
+                const count =
+                  tab.key === "tasks"
+                    ? (effectiveTaskCatalog?.effective_task_count ??
+                      taskDrafts.length)
+                    : tab.key === "leaderboard"
+                      ? leaderboardRows.length
+                      : rewardDrafts.length;
+                return (
+                  <button
+                    key={tab.key}
+                    id={`quest-detail-tab-${tab.key}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-controls={`quest-detail-panel-${tab.key}`}
+                    className={detailTabButtonClass(active)}
+                    onClick={() => setActiveDetailTab(tab.key)}
+                  >
+                    <span className="flex items-center justify-between gap-3">
+                      <span>{tab.label}</span>
+                      <span className="rounded-full bg-gray-200 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-300">
+                        {count}
+                      </span>
+                    </span>
+                    <span className="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400">
+                      {tab.description}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {activeDetailTab === "tasks" && (
             <section
