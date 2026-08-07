@@ -6,10 +6,10 @@
 
 <div align="center">
 
-![release](https://img.shields.io/badge/release-v0.3.0-00B14F?style=for-the-badge)
+![release](https://img.shields.io/badge/release-v0.4.0-00B14F?style=for-the-badge)
 ![node](https://img.shields.io/badge/node-%E2%89%A524-339933?style=for-the-badge&logo=nodedotjs&logoColor=white)
 ![typescript](https://img.shields.io/badge/TypeScript-strict-3178C6?style=for-the-badge&logo=typescript&logoColor=white)
-![tests](https://img.shields.io/badge/tests-1%2C027_files-success?style=for-the-badge)
+![tests](https://img.shields.io/badge/tests-1%2C205_files-success?style=for-the-badge)
 ![CI](https://img.shields.io/badge/CI-Depot-FF6B35?style=for-the-badge)
 
 ![nestjs](https://img.shields.io/badge/NestJS-11-E0234E?logo=nestjs&logoColor=white)
@@ -25,12 +25,12 @@
 
 </div>
 
-**217 live brands.** Real money, real users, real affiliate postbacks.
+**188 live brands.** Real money, real users, real affiliate postbacks.
 `gogocash.co` and `app.gogocash.co` both serve `apps/app` through
 **Cloudflare → Railway → nginx**. This is the thing that actually pays people.
 
 ```
-Node ≥24 · npm 11.18 workspaces · Turborepo · TypeScript · 1,027 test files
+Node ≥24 · npm 12.0.1 workspaces · Turborepo · TypeScript · 1,205 test files
 ```
 
 ---
@@ -42,11 +42,11 @@ Counted from this tree, not vibes. Reproduce any of it with the one-liners in
 
 | | | | |
 |---|---|---|---|
-| **468,101** lines TS/TSX | **279,558** source | **188,543** test | **0.67:1** test-to-source |
-| **375** HTTP handlers | **46** controllers | **33** `@Module()` | **102** Mongo schemas |
-| **60** expo-router routes | **3** platforms, 1 codebase | **6** shared packages | **139** prod deps |
-| **2,401** commits | **15** contributors | **1,146** PRs | since **2025-09-13** |
-| **217** live brands | **13** categories | **92** knowledge concepts | **13** knowledge domains |
+| **553,322** lines TS/TSX | **318,998** source | **234,324** test | **0.73:1** test-to-source |
+| **407** HTTP handlers | **51** controllers | **36** `@Module()` | **111** Mongo schemas |
+| **63** expo-router routes | **3** platforms, 1 codebase | **6** shared packages | **145** prod deps |
+| **2,802** commits | **16** contributors | **1,022** PRs merged | since **2025-09-13** |
+| **188** live brands | **13** categories | **94** knowledge concepts | **13** knowledge domains |
 
 ### Test-to-source ratio, per workspace
 
@@ -54,11 +54,11 @@ The API is the money path, so it carries the heaviest coverage — nearly 1:1 wi
 its own source. Admin is the thinnest, and that's a known gap, not a boast.
 
 ```
-apps/api    ████████████████████████████████████████████  0.94:1   100,461 / 106,594
-apps/app    ███████████████████████████████████░░░░░░░░░  0.73:1    62,535 /  85,330
-apps/admin  ███████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░  0.32:1    25,547 /  80,222
+apps/api    ████████████████████████████████████████████  0.97:1   122,314 / 125,561
+apps/app    ██████████████████████████████████████░░░░░░  0.83:1    82,925 /  99,947
+apps/admin  ████████████████░░░░░░░░░░░░░░░░░░░░░░░░░░░░  0.34:1    29,085 /  84,567
 ─────────────────────────────────────────────────────────────────────────────────────
-overall     ████████████████████████████████░░░░░░░░░░░░  0.67:1   188,543 / 279,558
+overall     ██████████████████████████████████░░░░░░░░░░  0.73:1   234,324 / 318,998
 ```
 
 ---
@@ -108,12 +108,12 @@ flowchart LR
 
     subgraph railway["🚂 Railway"]
         NGX["nginx<br/>apps/app shell<br/>+ /ingest proxy"]
-        API["NestJS API<br/>33 modules · 375 handlers<br/>⚠️ 1 replica"]
+        API["NestJS API<br/>36 modules · 407 handlers<br/>⚠️ 1 replica"]
         ADM["Next.js admin"]
     end
 
     subgraph data["💾 State"]
-        MDB[("MongoDB<br/>102 schemas")]
+        MDB[("MongoDB<br/>111 schemas")]
         R2[("Cloudflare R2<br/>media + backups")]
     end
 
@@ -138,17 +138,24 @@ flowchart LR
     ADM --> API
 ```
 
-**API** — 33 `@Module()` classes across 41 top-level directories under
+**API** — 36 `*.module.ts` modules across 37 top-level directories under
 `apps/api/src`. That module boundary *is* the scaling unit: money-path modules
 (`point`, `withdraw`, `involve`, `quest-task-engine`) stay out of presentation
 concerns.
 
 **Customer app** — one Expo codebase, three platforms. Web exports static
-(`expo export --platform web`, `output: "single"`) and is served by nginx, which
-also reverse-proxies PostHog first-party on `/ingest` so telemetry survives
-blockers. The origin is intentionally frameable by **Telegram Mini App** and
-**LINE LIFF** hosts — that `frame-ancestors` CSP is load-bearing, not decoration.
-Add `X-Frame-Options: DENY` and both Mini Apps go blank.
+(`expo export --platform web`) and is served by nginx, which emits a root
+`index.html` plus a per-route `index.html`; nginx tries the file, then the
+directory index, then the SPA shell. nginx also reverse-proxies PostHog
+first-party on `/ingest` so telemetry survives blockers. The origin is
+intentionally frameable by **Telegram Mini App**, **LINE LIFF**, and
+`us.posthog.com` (in-app Heatmaps embeds this origin over its overlay) — that
+`frame-ancestors` allowlist is load-bearing, not decoration. Add
+`X-Frame-Options: DENY` and both Mini Apps go blank. Since #1264 the same policy
+drops `'unsafe-inline'` from `script-src` and carries four `sha256` pins: two for
+the inline blocks left in `public/index.html`, two for Cloudflare's edge-injected
+Google Tag Gateway inlines (#1247). A new inline `<script>` needs a new hash or
+it is refused.
 
 **Money path is R0.** Cashback mint, withdrawal, and reconciliation corrections
 are irreversible. Tests before code, no exceptions.
@@ -186,10 +193,15 @@ mint — a bad write here isn't recoverable without the offsite backup.
 
 ### ⚠️ One documented contradiction
 
-The API runs its money cron **in-process**, which pins API and admin to
+The API runs its money cron **in-process**, which pins the API to
 **1 replica** — a second would double-run the cron against the money path. So
 horizontal scaling of the API is **blocked until the cron is extracted** to a
 scheduler or a leader-elected worker.
+
+`apps/api/railway.json` pins `numReplicas: 1`, and 38 `@Cron` decorators across
+17 files under `apps/api/src` still register against `ScheduleModule.forRoot()`.
+Nothing has been extracted. (`apps/admin` and `apps/app` are also pinned to 1
+replica, but for their own reasons — neither runs a cron.)
 
 This is recorded rather than resolved, because resolving it is real work and not
 a config change. Do **not** bump the replica count to satisfy a scaling target.
@@ -201,9 +213,9 @@ a config change. Do **not** bump the replica count to satisfy a scaling target.
 ```mermaid
 flowchart TD
     DEV["👨‍💻 commit"] --> PC{{"🪝 pre-commit<br/>gitleaks"}}
-    PC --> PP{{"🪝 pre-push<br/>typecheck · lint · coverage<br/>security · delivery · dependency<br/>knip · md-links"}}
+    PC --> PP{{"🪝 pre-push<br/>typecheck · lint · coverage<br/>security · delivery · dependency<br/>knowledge · ci-workflows<br/>knip · md-links"}}
     PP --> PR["📥 Pull request"]
-    PR --> DEPOT{{"🏗️ Depot CI · 8jr212srbj<br/>9 workflows"}}
+    PR --> DEPOT{{"🏗️ Depot CI · 8jr212srbj<br/>10 workflows"}}
     DEPOT --> MAIN["🌿 main"]
     MAIN --> PROMOTE{{"⏩ promote --ff-only<br/>admin approval"}}
     PROMOTE --> DEPLOY["🚂 Railway<br/>path-matched per service"]
@@ -220,7 +232,7 @@ flowchart TD
 
 | Lane | Engine | Notes |
 |------|--------|-------|
-| **CI** | **Depot CI** (project `8jr212srbj`) | 9 workflows in `.depot/workflows/`: `ci` · `devsecops` · `docker-cache` · `images` · `native-android` · `posthog-control-plane` · `pre-deploy-verify` · `mongo-restore-drill` · `railway-config-drift` |
+| **CI** | **Depot CI** (project `8jr212srbj`) | 10 workflows in `.depot/workflows/`: `ci` · `devsecops` · `docker-cache` · `images` · `native-android` · `native-ios` · `posthog-control-plane` · `pre-deploy-verify` · `mongo-restore-drill` · `railway-config-drift` |
 | **Deploy** | **Railway** | Auto-deploys on merge to the deploy branch, path-matched per service |
 | **Native** | **EAS** | Android/iOS builds; OTA for JS-only fixes to preserve native build quota |
 | **Edge** | **Cloudflare** | TLS, image resizing on `media.gogocash.co`, cache purge |
@@ -239,7 +251,7 @@ opens PRs — gated by Depot CI + git hooks. See
 
 ## 🧪 Testing — the gates are real
 
-**1,027 test files**: `apps/api` 384 · `apps/app` 440 · `apps/admin` 203.
+**1,205 test files**: `apps/api` 465 · `apps/app` 518 · `apps/admin` 222.
 
 ```bash
 npm install          # all workspaces
@@ -253,8 +265,8 @@ npm run test
 
 | Hook | Gates |
 |------|-------|
-| `pre-commit` | **gitleaks** — the only automated secret scan in the repo |
-| `pre-push` | gitleaks · `typecheck` · `lint:ci` · unit + coverage · `test:security` · `test:delivery` · `test:dependency` · `test:knowledge` · `knip` dead-code · link check |
+| `pre-commit` | `scripts/check-legal-placeholders.sh`, then **gitleaks** on the staged diff — the only automated secret scan in the repo, and it blocks if the binary is missing |
+| `pre-push` | Path-filtered: `typecheck` · `lint:ci` · unit + coverage (api/app/admin) · `@gogocash/analytics-schema`, `@gogocash/brand-shell` and `@gogocash/gototrack-mcp` suites · `test:delivery-scripts` · `test:knowledge` + `knowledge:validate` + `knowledge:check` · `test:ci-workflows` · `test:security`. Always, unfiltered: `test:dependency-hygiene` · `knip` dead-code · `check:links`. No secret scan runs here — that is `pre-commit`'s job |
 
 TDD is the house rule: **no production code without a failing test that demanded
 it.** Red → green → refactor. Commit at green, never commit red. *"Should work
@@ -265,7 +277,14 @@ now"* is banned — show the output or it didn't happen.
 ## 📡 Observability & integrations
 
 - **PostHog** — product telemetry, first-party proxied through nginx `/ingest`.
-  There is **no Sentry** (removed in #1142) — don't write SDK calls expecting it.
+  Also OTLP logs behind `POSTHOG_LOGS_ENABLED` and consent-gated web heatmaps.
+- **Sentry** — installed and wired, deliberately dormant. `@sentry/react-native`
+  ~7.11.0 ships in `apps/app`, and `src/observability/client.ts` calls
+  `Sentry.init()` — but only when `EXPO_PUBLIC_SENTRY_DSN` resolves non-empty
+  (`env.ts:37`, `app.config.js:364`). Founder policy (#1142,
+  [`docs/sentry-native-eas.md`](docs/sentry-native-eas.md)) keeps that DSN unset
+  in every EAS and Railway profile, so nothing is captured today. Do not delete
+  the SDK, and do not switch it on without the reviewed follow-up.
 - **Firebase** — auth (admin SDK 14). `EXPO_PUBLIC_*` is inlined into the client
   bundle at build time, so **nothing secret may ever carry that prefix**.
 - **Stripe 22** — commerce checkout. `price_amount` is in **satang** (minor
@@ -304,8 +323,9 @@ When in doubt, treat it as one tier higher.
 
 - **[`AGENTS.md`](AGENTS.md)** — factual answers about the codebase (generated)
 - **[`CLAUDE.md`](CLAUDE.md)** — the agent operating mandate
-- **[`knowledge/`](knowledge/index.md)** — the canonical domain tree: cashback,
-  ledger, identity, delivery, surfaces, compliance, gototrack, practice
+- **[`knowledge/`](knowledge/index.md)** — the canonical domain tree, 13 domains:
+  admin, cashback, compliance, content, delivery, gototrack, identity, ledger,
+  platform, practice, rewards, surfaces, testing
 - **[`SECURITY_HARDENING.md`](SECURITY_HARDENING.md)** ·
   [`UPGRADE_PLAN.md`](UPGRADE_PLAN.md) ·
   [`MONOREPO_EXECUTION_PLAN.md`](MONOREPO_EXECUTION_PLAN.md)

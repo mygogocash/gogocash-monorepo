@@ -10,17 +10,23 @@ timestamp: 2026-07-27T00:00:00Z
 
 ## Decoupled architecture
 
-Clean domain boundaries so services can scale horizontally. The API's **29
-`@Module()` classes** across 30 top-level directories under `apps/api/src` are
+Clean domain boundaries so services can scale horizontally. The API's **36
+`*.module.ts` modules** across 37 top-level directories under `apps/api/src` are
 the unit of that boundary — keep money-path modules (`point`, `withdraw`,
-`involve`) from leaking into presentation concerns.
+`involve`, `quest-task-engine`) from leaking into presentation concerns.
 
 ## Telemetry & monitoring
 
 Structured error logging, metrics, and crash reporting wired in so production
-issues are instantly traceable without a repro. Sentry for crashes, PostHog for
-product telemetry — see [posthog-telemetry](../platform/posthog-telemetry.md)
-for consent, replay, tracing, and analytics-only boundaries.
+issues are instantly traceable without a repro. PostHog carries product
+telemetry — see [posthog-telemetry](../platform/posthog-telemetry.md) for
+consent, replay, tracing, and analytics-only boundaries.
+
+Sentry is installed in `apps/app` (`@sentry/react-native` ~7.11.0) and wired in
+`src/observability/client.ts`, but stays **dormant by policy**: `Sentry.init()`
+runs only when `EXPO_PUBLIC_SENTRY_DSN` resolves non-empty, and that DSN is unset
+in every EAS and Railway profile. Treat crash reporting as *available but off*,
+not as a live signal — nothing is captured today.
 
 ## ⚠️ Stateless — with a documented exception
 
