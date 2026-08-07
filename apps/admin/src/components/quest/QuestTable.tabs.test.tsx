@@ -155,24 +155,24 @@ vi.mock("./QuestTaskWordingFields", () => ({
     value: { wording_en: string; wording_th: string };
   }) => (
     <div>
-      <label htmlFor={`${idPrefix}-wording-en`}>English</label>
-      <input
-        id={`${idPrefix}-wording-en`}
-        aria-label="English"
-        disabled={disabled}
-        value={value.wording_en}
-        onChange={(event) =>
-          onChange({ ...value, wording_en: event.currentTarget.value })
-        }
-      />
-      <label htmlFor={`${idPrefix}-wording-th`}>Thai</label>
+      <label htmlFor={`${idPrefix}-wording-th`}>Thai title</label>
       <input
         id={`${idPrefix}-wording-th`}
-        aria-label="Thai"
+        aria-label="Thai title"
         disabled={disabled}
         value={value.wording_th}
         onChange={(event) =>
           onChange({ ...value, wording_th: event.currentTarget.value })
+        }
+      />
+      <label htmlFor={`${idPrefix}-wording-en`}>English title</label>
+      <input
+        id={`${idPrefix}-wording-en`}
+        aria-label="English title"
+        disabled={disabled}
+        value={value.wording_en}
+        onChange={(event) =>
+          onChange({ ...value, wording_en: event.currentTarget.value })
         }
       />
     </div>
@@ -471,6 +471,31 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+/**
+ * Reorder tasks the way the UI now allows: grab the handle, drop on a row.
+ *
+ * Up / Down buttons were removed in favour of dragging, so tests that used to
+ * click them drive the same native drag events the component listens for. For
+ * neighbouring rows a lift-and-insert lands exactly where a swap did, so the
+ * expectations these tests were written against still hold.
+ */
+const dragTask = (from: number, to: number) => {
+  const dataTransfer = {
+    effectAllowed: "",
+    dropEffect: "",
+    setData: vi.fn(),
+    getData: vi.fn(),
+  };
+  const handles = screen.getAllByRole("button", {
+    name: /Drag to reorder task/,
+  });
+  const rowOf = (index: number) => handles[index].closest("article")!;
+
+  fireEvent.dragStart(handles[from], { dataTransfer });
+  fireEvent.dragOver(rowOf(to), { dataTransfer });
+  fireEvent.drop(rowOf(to), { dataTransfer });
+};
+
 describe("QuestTable management tabs", () => {
   beforeEach(() => {
     permissions.role = "super_admin";
@@ -729,7 +754,7 @@ describe("QuestTable management tabs", () => {
       screen.getByRole("combobox", { name: "Brand" }),
       offer._id,
     );
-    await user.type(screen.getByLabelText("English"), "Buy from Klook");
+    await user.type(screen.getByLabelText("English title"), "Buy from Klook");
     await user.selectOptions(
       screen.getByRole("combobox", { name: "Quest audience" }),
       "membership_tiers",
@@ -1050,8 +1075,9 @@ describe("QuestTable management tabs", () => {
     // founder-facing change: repricing a brand mid-flight was the whole ask.
     expect(screen.getByRole("combobox", { name: "Task type" })).toBeEnabled();
     expect(screen.getByLabelText("Points")).toBeEnabled();
-    expect(screen.getByLabelText("Enabled")).toBeEnabled();
-    expect(screen.getByLabelText("English")).toBeEnabled();
+    // Enabled moved off the task frame — it belongs with the winner table.
+    expect(screen.queryByLabelText("Enabled")).toBeNull();
+    expect(screen.getByLabelText("English title")).toBeEnabled();
     expect(screen.getByLabelText("Notes")).toBeEnabled();
 
     await userEvent.click(screen.getByRole("tab", { name: /Rewards/i }));
@@ -1060,7 +1086,9 @@ describe("QuestTable management tabs", () => {
     expect(
       screen.getByRole("button", { name: "Add rank reward" }),
     ).toBeEnabled();
-    expect(screen.getByLabelText("Rank")).toBeEnabled();
+    // Rank is the row's position now, shown as a badge rather than a field —
+    // there is no control left to enable, only a number to read.
+    expect(screen.getByLabelText("Rank 1")).toBeInTheDocument();
     expect(screen.getByLabelText("Reward")).toBeEnabled();
     expect(screen.getByLabelText("Currency")).toBeEnabled();
   });
@@ -1078,7 +1106,7 @@ describe("QuestTable management tabs", () => {
     renderQuestTable();
     await waitForEffectiveCatalog();
 
-    const wording = await screen.findByLabelText("English");
+    const wording = await screen.findByLabelText("English title");
     await user.clear(wording);
     await user.type(wording, "Updated customer wording");
     await user.click(
@@ -1102,7 +1130,7 @@ describe("QuestTable management tabs", () => {
     renderQuestTable();
     await waitForEffectiveCatalog();
 
-    const wording = await screen.findByLabelText("English");
+    const wording = await screen.findByLabelText("English title");
     await user.clear(wording);
     await user.type(wording, "Updated wording for the existing quest");
     await user.click(
@@ -1731,7 +1759,7 @@ describe("QuestTable management tabs", () => {
       "friend_referral",
     );
     await user.type(
-      screen.getByLabelText("English"),
+      screen.getByLabelText("English title"),
       "Invite a friend who creates an account",
     );
     fireEvent.change(screen.getByLabelText("Quest start date and time"), {
@@ -2030,15 +2058,15 @@ describe("QuestTable management tabs", () => {
     renderQuestTable();
     await waitForEffectiveCatalog();
 
-    await user.click(screen.getAllByRole("button", { name: "Down" })[0]);
+    dragTask(0, 1);
     await user.click(screen.getByRole("button", { name: "Add task" }));
     await user.selectOptions(
       screen.getAllByRole("combobox", { name: "Task type" })[2],
       "friend_referral",
     );
-    await user.type(screen.getAllByLabelText("English")[2], "Invite a friend");
-    await user.click(screen.getAllByRole("button", { name: "Up" })[2]);
-    await user.click(screen.getAllByRole("button", { name: "Up" })[1]);
+    await user.type(screen.getAllByLabelText("English title")[2], "Invite a friend");
+    dragTask(2, 1);
+    dragTask(1, 0);
     fireEvent.change(screen.getByLabelText("Quest start date and time"), {
       target: { value: "2099-07-02T09:30" },
     });
@@ -2327,7 +2355,7 @@ describe("QuestTable management tabs", () => {
     await waitForEffectiveCatalog();
 
     const facebookPage = await screen.findByLabelText("Facebook page");
-    const englishWording = screen.getByLabelText("English");
+    const englishWording = screen.getByLabelText("English title");
     await user.clear(englishWording);
     await user.type(englishWording, "Updated brand wording");
     for (const [value, failure] of [

@@ -41,6 +41,7 @@ import {
 import { usePermissions } from "@/hooks/usePermissions";
 import Switch from "@/components/form/switch/Switch";
 import { MediaSlotInput } from "./MediaSlotInput";
+import { defaultQuestName } from "./questDefaultName";
 import {
   QUEST_BANNER_SURFACE_LABEL,
   questBannerFieldsForSurface,
@@ -105,7 +106,7 @@ import {
   buildQuestTaskPayloads,
   sameJson,
   type TaskDraft,
-  validateQuestTasks,
+  questTaskErrors,
   defaultQuestTaskPoints,
   normalizeQuestTaskPoints,
   switchQuestTaskType,
@@ -131,6 +132,8 @@ import {
 } from "./questCampaignFormData";
 
 type CampaignDraft = {
+  /** Operator label. Suggested from the start date, never forced. */
+  name: string;
   startDate: string;
   endDate: string;
   facebookPage: string;
@@ -309,6 +312,7 @@ function customerTaskWording(
 
 function makeCampaignDraft(quest?: ResponseQuestDate | null): CampaignDraft {
   return {
+    name: quest?.name ?? "",
     startDate: toBangkokDateTimeInput(quest?.start_date),
     endDate: toBangkokDateTimeInput(quest?.end_date),
     facebookPage: sanitizeQuestCampaignText(quest?.facebook_page),
@@ -705,14 +709,24 @@ function nextIdempotentQuestCommand(
   prefix: "quest-revision" | "quest-publish",
 ): IdempotentQuestCommand {
   if (current?.fingerprint === fingerprint) return current;
-  const id =
-    typeof globalThis.crypto?.randomUUID === "function"
-      ? globalThis.crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   return {
     fingerprint,
-    requestKey: `${prefix}:${id}`,
+    requestKey: `${prefix}:${uniqueDraftId()}`,
   };
+}
+
+/**
+ * A collision-proof id for a draft row's React key.
+ *
+ * Date.now() was not one: two clicks of Add task inside the same millisecond
+ * produced the same key, and React responds by duplicating or dropping a row.
+ * Easy to hit now that adding is a single wide button rather than a small one
+ * in the panel header.
+ */
+function uniqueDraftId(): string {
+  return typeof globalThis.crypto?.randomUUID === "function"
+    ? globalThis.crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
 function validateQuestRevisionDraft(
@@ -793,6 +807,9 @@ export default function QuestTable({
   // byte-identical; on, the flow starts at step 1 as an operator expects.
   const stepperEnabled = isQuestStepperEnabled();
   const [launchReviewOpen, setLaunchReviewOpen] = useState(false);
+  /** Which task is being dragged, and which row it is hovering over. */
+  const [taskDragFrom, setTaskDragFrom] = useState<number | null>(null);
+  const [taskDragOver, setTaskDragOver] = useState<number | null>(null);
   const [activeDetailTab, setActiveDetailTab] = useState<QuestDetailTab>(
     stepperEnabled ? "general" : "tasks",
   );
@@ -962,9 +979,30 @@ export default function QuestTable({
     tasksBaseline,
   );
   const rewardsDirty = !sameJson(rewardsPayload, rewardsBaseline);
-  const taskValidationError =
-    validateQuestTasks(taskDrafts, offersById) ??
-    validateTaskConfig(taskConfigDraft);
+  /*
+    The name box shows the suggestion as its value rather than as a
+    placeholder, so what an operator reads is what gets saved. No "touched"
+    flag and no effect: the draft holds only what was actually typed, and the
+    suggestion fills in whenever that is empty. A quest created before this
+    field existed therefore picks up a name the next time it is saved.
+  */
+  const suggestedQuestName = defaultQuestName(campaignDraft.startDate);
+  const questNameValue = campaignDraft.name || suggestedQuestName;
+  const questNameForSave = questNameValue.trim();
+
+  /*
+    One message per task, so a frame can state its own problem. The save gate
+    still needs a single answer, and takes the first of them — the same message
+    validateQuestTasks would have returned.
+  */
+  const taskErrors = questTaskErrors(taskDrafts, offersById);
+  /*
+    Audience and the per-user caps belong to no single task, so they keep a
+    message of their own next to the frame that sets them. Everything else
+    now reads inside the task it is about.
+  */
+  const taskConfigError = validateTaskConfig(taskConfigDraft);
+  const taskValidationError = taskErrors.find(Boolean) ?? taskConfigError;
   const rewardValidationError =
     validateQuestRewards(rewardDrafts) ??
     validateQuestRewardDistribution(rewardDistributionDraft);
@@ -1052,6 +1090,7 @@ export default function QuestTable({
           ? 0
           : (campaignIdentity?.config_revision ?? 0),
         questId: questIdForSave,
+        name: questNameForSave,
         startDate: bangkokDateTimeInputToISOString(campaignDraft.startDate),
         endDate: bangkokDateTimeInputToISOString(campaignDraft.endDate),
         facebookPage: campaignDraft.facebookPage,
@@ -1432,7 +1471,7 @@ export default function QuestTable({
     setTaskDrafts((current) => [
       ...current,
       {
-        clientId: `new-task-${Date.now()}`,
+        clientId: `new-task-${uniqueDraftId()}`,
         task_type: null,
         points: 50,
         sort_order: current.length,
@@ -1487,12 +1526,28 @@ export default function QuestTable({
     );
   };
 
-  const moveTask = (index: number, delta: -1 | 1) => {
+  /**
+   * Lift the dragged task out and insert it at the drop position.
+   *
+   * Not a swap. The Up/Down buttons this replaces swapped neighbours, which is
+   * indistinguishable from a move over one place — but dragging row 1 onto
+   * row 5 has to leave rows 2–5 in their existing order, and a swap would
+   * fling row 5 to the top instead.
+   */
+  const reorderTask = (from: number, to: number) => {
     setTaskDrafts((current) => {
-      const target = index + delta;
-      if (target < 0 || target >= current.length) return current;
+      if (
+        from === to ||
+        from < 0 ||
+        to < 0 ||
+        from >= current.length ||
+        to >= current.length
+      ) {
+        return current;
+      }
       const next = [...current];
-      [next[index], next[target]] = [next[target], next[index]];
+      const [lifted] = next.splice(from, 1);
+      next.splice(to, 0, lifted);
       return next.map((task, i) => ({ ...task, sort_order: i }));
     });
   };
@@ -1522,7 +1577,7 @@ export default function QuestTable({
       renumberRewards([
         ...current,
         {
-          clientId: `reward-new-${Date.now()}-${current.length}`,
+          clientId: `reward-new-${uniqueDraftId()}`,
           rank: current.length + 1,
           reward: 0,
           currency: "THB",
@@ -1801,6 +1856,54 @@ export default function QuestTable({
     mutationCapabilities?.can_edit_task_economics === false &&
     mutationCapabilities?.can_edit_task_economics_live !== true;
 
+  /*
+    One button, rendered in one of two places. Under the stepper it takes the
+    Next slot on the final step, so the last thing an operator clicks sits
+    where every earlier step trained them to look. With the flag off it stays
+    in its own block below the panel, exactly as before.
+  */
+  const launchButton = (
+    <Button
+      type="button"
+      size="sm"
+      variant="primary"
+      disabled={
+        !canEditCampaign ||
+        !canEditTasks ||
+        (creatingNew && !directCreateEnabled) ||
+        (!creatingNew && capabilityContractUnavailable) ||
+        !combinedDirty ||
+        !campaignDraft.startDate ||
+        !campaignDraft.endDate ||
+        Boolean(bannerValidationError) ||
+        Boolean(scheduleValidationError) ||
+        Boolean(taskValidationError) ||
+        Boolean(rewardValidationError) ||
+        saveAllMutation.isPending
+      }
+      onClick={() => {
+        // Creating goes through a review first: the artwork, the prize total
+        // and the task count are what an operator is actually committing to,
+        // and none of them are visible from step 3. Editing saves straight
+        // through — asking someone to sit through a launch summary to change
+        // one prize would be noise.
+        if (stepperEnabled && creatingNew) {
+          setLaunchReviewOpen(true);
+          return;
+        }
+        runSaveAll();
+      }}
+    >
+      {saveAllMutation.isPending
+        ? "Saving complete quest…"
+        : creatingNew
+          ? stepperEnabled
+            ? "Launch quest"
+            : "Save and create quest"
+          : "Save quest changes"}
+    </Button>
+  );
+
   return (
     <div className="min-w-0 overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
       <div className="border-t border-gray-100 dark:border-gray-700">
@@ -1905,6 +2008,41 @@ export default function QuestTable({
                   }}
                 />
               ) : null}
+              {/*
+                Quests had no name at all until now — the list read as a column
+                of date ranges, and the founder was writing "GGQ August" by hand
+                in announcements. Deliberately not gated on
+                canEditCampaignEconomics: renaming is a label change, and the
+                API keeps it out of the economic-change check, so a running
+                quest can still be relabelled.
+              */}
+              <section className="mb-6">
+                <label
+                  htmlFor="quest-campaign-name"
+                  className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Quest name
+                </label>
+                <Input
+                  id="quest-campaign-name"
+                  name="quest-campaign-name"
+                  type="text"
+                  maxLength={120}
+                  value={questNameValue}
+                  placeholder="GGQ August 2026"
+                  onChange={(event) =>
+                    setCampaignDraft((draft) => ({
+                      ...draft,
+                      name: event.target.value,
+                    }))
+                  }
+                />
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  Only your team sees this — customers never do. Filled in from
+                  the start date; change it to anything you like.
+                </p>
+              </section>
+
               <section className="mb-6">
                 <div className="grid gap-4 md:grid-cols-2">
                   <div>
@@ -2717,21 +2855,7 @@ export default function QuestTable({
                       Quest tasks
                     </h5>
                   )}
-                  {taskValidationError && (
-                    <p className="mt-1 text-sm text-red-600 dark:text-red-300">
-                      {taskValidationError}
-                    </p>
-                  )}
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={!canEditTaskEconomics}
-                  onClick={addTask}
-                >
-                  Add task
-                </Button>
               </div>
 
               {taskEconomicsFrozen && (
@@ -2933,6 +3057,14 @@ export default function QuestTable({
                 </div>
               </div>
 
+              {/* Belongs to the audience frame above, not to any one task. */}
+              {taskConfigError ? (
+                <p className="mb-4 flex items-start gap-1.5 text-sm text-red-600 dark:text-red-300">
+                  <span aria-hidden>⚠</span>
+                  <span>{taskConfigError}</span>
+                </p>
+              ) : null}
+
               <div className="space-y-4">
                 {taskDrafts.map((task, index) => {
                   const offer = task.offer
@@ -2962,261 +3094,287 @@ export default function QuestTable({
                   const typeFieldId = `${taskFieldPrefix}-type`;
                   const brandFieldId = `${taskFieldPrefix}-brand`;
                   const pointsFieldId = `${taskFieldPrefix}-points`;
-                  const enabledFieldId = `${taskFieldPrefix}-enabled`;
                   const notesFieldId = `${taskFieldPrefix}-notes`;
                   return (
                     <article
                       key={task.clientId}
-                      className="shadow-theme-xs rounded-xl border border-gray-100 bg-white p-4 dark:border-gray-700 dark:bg-gray-900/40"
+                      onDragOver={(event) => {
+                        if (taskDragFrom === null) return;
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = "move";
+                        if (taskDragOver !== index) setTaskDragOver(index);
+                      }}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        if (taskDragFrom !== null) {
+                          reorderTask(taskDragFrom, index);
+                        }
+                        setTaskDragFrom(null);
+                        setTaskDragOver(null);
+                      }}
+                      className={`shadow-theme-xs rounded-xl border bg-white p-4 transition-colors dark:bg-gray-900/40 ${
+                        taskDragFrom === index
+                          ? "border-gray-100 opacity-50 dark:border-gray-700"
+                          : taskDragFrom !== null && taskDragOver === index
+                            ? "border-brand-400 bg-brand-50 dark:bg-brand-500/10"
+                            : "border-gray-100 dark:border-gray-700"
+                      }`}
                     >
-                      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
-                        <div className="flex min-w-0 flex-1 items-start gap-3">
-                          <div className="bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold">
-                            {index + 1}
+                      {/*
+                        Grip, number, task type and Remove share one line and
+                        align on the input, so Remove reads as part of the row
+                        rather than floating against the label above it.
+                      */}
+                      <div className="flex flex-wrap items-end gap-3">
+                        {/*
+                          Drag replaces the Up / Down pair. Same handle and the
+                          same native drag the product-type table uses, so the
+                          two reorderable lists in the back office behave alike.
+                        */}
+                        <button
+                          type="button"
+                          aria-label={`Drag to reorder task ${index + 1}`}
+                          title="Drag to reorder"
+                          draggable={canEditTaskEconomics}
+                          disabled={!canEditTaskEconomics}
+                          onDragStart={(event) => {
+                            setTaskDragFrom(index);
+                            event.dataTransfer.effectAllowed = "move";
+                            event.dataTransfer.setData(
+                              "text/plain",
+                              String(index),
+                            );
+                          }}
+                          onDragEnd={() => {
+                            setTaskDragFrom(null);
+                            setTaskDragOver(null);
+                          }}
+                          className="flex h-11 w-6 shrink-0 cursor-grab items-center justify-center text-gray-400 select-none hover:text-gray-600 active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-500 dark:hover:text-gray-300"
+                        >
+                          <span aria-hidden>⠿</span>
+                        </button>
+                        <div className="bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-semibold tabular-nums">
+                          {index + 1}
+                        </div>
+                        <div className="min-w-[200px] flex-1">
+                          <QuestTaskTypeSelect
+                            id={typeFieldId}
+                            value={task.task_type}
+                            disabled={!canEditTaskEconomics}
+                            onChange={(taskType) =>
+                              updateTaskType(index, taskType)
+                            }
+                          />
+                        </div>
+                        {task.task_type === "brand_purchase" && (
+                          <div className="min-w-[180px] flex-1">
+                            <label
+                              htmlFor={brandFieldId}
+                              className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                            >
+                              Brand
+                            </label>
+                            <div className="flex items-center gap-3">
+                              <div className="min-w-0 flex-1">
+                                <QuestTaskBrandSelect
+                                  id={brandFieldId}
+                                  disabled={!canEditTaskEconomics}
+                                  valueOfferId={task.offer ?? ""}
+                                  selectedOffer={offer}
+                                  onSelect={(nextOffer) =>
+                                    updateTaskOffer(index, nextOffer)
+                                  }
+                                />
+                              </div>
+                            </div>
                           </div>
-                          <div className="min-w-0 flex-1">
-                            <QuestTaskTypeSelect
-                              id={typeFieldId}
-                              value={task.task_type}
+                        )}
+                        {task.task_type === "friend_referral" && (
+                          <div className="min-w-[180px] flex-1">
+                            <label
+                              htmlFor={`${taskFieldPrefix}-completion-rule`}
+                              className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                            >
+                              Complete invitation rule
+                            </label>
+                            <select
+                              id={`${taskFieldPrefix}-completion-rule`}
+                              aria-label="Complete invitation rule"
+                              value={task.completion_rule ?? "account_created"}
                               disabled={!canEditTaskEconomics}
-                              onChange={(taskType) =>
-                                updateTaskType(index, taskType)
+                              onChange={(event) => {
+                                // Capture synchronously — same currentTarget-nulled
+                                // crash as the spend-target field (React clears
+                                // event.currentTarget before the updater runs).
+                                const nextRule = event.target
+                                  .value as NonNullable<
+                                  TaskDraft["completion_rule"]
+                                >;
+                                setTaskDrafts((current) =>
+                                  current.map((row, i) =>
+                                    i === index
+                                      ? {
+                                          ...row,
+                                          completion_rule: nextRule,
+                                        }
+                                      : row,
+                                  ),
+                                );
+                              }}
+                              className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                            >
+                              <option value="account_created">
+                                Friend creates an account
+                              </option>
+                              <option value="first_earning_conversion">
+                                Friend completes an earning conversion
+                              </option>
+                            </select>
+                          </div>
+                        )}
+                        {task.task_type === "partner_action" && (
+                          // Self-contained field group so the partner
+                          // surface can evolve independently — see
+                          // QuestTaskPartnerActionFields for the
+                          // click ≠ mint completion-rule copy.
+                          <div className="flex min-w-[220px] flex-[2] flex-wrap items-end gap-3 [&>*]:min-w-[150px] [&>*]:flex-1">
+                            <QuestTaskPartnerActionFields
+                              idPrefix={taskFieldPrefix}
+                              disabled={!canEditTaskEconomics}
+                              value={{
+                                partner_key: task.partner_key ?? "",
+                                action_key: task.action_key ?? "",
+                              }}
+                              onChange={(next) =>
+                                setTaskDrafts((current) =>
+                                  current.map((row, i) =>
+                                    i === index
+                                      ? {
+                                          ...row,
+                                          partner_key: next.partner_key,
+                                          action_key: next.action_key,
+                                        }
+                                      : row,
+                                  ),
+                                )
                               }
                             />
-                            {task.task_type === "brand_purchase" && (
-                              <div className="mt-3">
-                                <label
-                                  htmlFor={brandFieldId}
-                                  className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
-                                >
-                                  Brand
-                                </label>
-                                <div className="flex items-center gap-3">
-                                  {offer && (
-                                    <RemoteOrBlobImage
-                                      src={offerLogo(offer)}
-                                      alt={offerLabel(offer)}
-                                      width={40}
-                                      height={40}
-                                      className="h-10 w-10 shrink-0 rounded-full object-cover"
-                                    />
-                                  )}
-                                  <div className="min-w-0 flex-1">
-                                    <QuestTaskBrandSelect
-                                      id={brandFieldId}
-                                      disabled={!canEditTaskEconomics}
-                                      valueOfferId={task.offer ?? ""}
-                                      selectedOffer={offer}
-                                      onSelect={(nextOffer) =>
-                                        updateTaskOffer(index, nextOffer)
-                                      }
-                                    />
-                                  </div>
-                                </div>
-                                {offer && (
-                                  <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-                                    <span>Offer {task.offer_id}</span>
-                                    <span>Brand {task.merchant_id}</span>
-                                  </div>
-                                )}
-                              </div>
-                            )}
                           </div>
-                        </div>
-
-                        <div className="flex flex-wrap gap-2 xl:justify-end">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={!canEditTaskEconomics || index === 0}
-                            onClick={() => moveTask(index, -1)}
-                          >
-                            Up
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={
-                              !canEditTaskEconomics ||
-                              index === taskDrafts.length - 1
-                            }
-                            onClick={() => moveTask(index, 1)}
-                          >
-                            Down
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={!canEditTaskEconomics}
-                            onClick={() => removeTask(index)}
-                          >
-                            Remove
-                          </Button>
-                        </div>
+                        )}
+                        {task.task_type === "spend_target" && (
+                          <div className="min-w-[180px] flex-1">
+                            <label
+                              htmlFor={`${taskFieldPrefix}-spend-target`}
+                              className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                            >
+                              Spend target (THB)
+                            </label>
+                            <input
+                              id={`${taskFieldPrefix}-spend-target`}
+                              aria-label="Spend target (THB)"
+                              type="number"
+                              min={0.01}
+                              step={0.01}
+                              value={Number(task.target_thb_minor ?? 0) / 100}
+                              disabled={!canEditTaskEconomics}
+                              onChange={(event) => {
+                                // Capture the value SYNCHRONOUSLY. React nulls
+                                // event.currentTarget after the handler returns, and
+                                // the setTaskDrafts functional updater runs later (in
+                                // the reducer) — reading event.currentTarget.value
+                                // there threw "Cannot read properties of null" and
+                                // crashed the editor. Guard NaN so a mid-edit value
+                                // never poisons the draft.
+                                const nextThb = Number(event.target.value);
+                                const nextMinor = Number.isFinite(nextThb)
+                                  ? Math.round(nextThb * 100)
+                                  : 0;
+                                setTaskDrafts((current) =>
+                                  current.map((row, i) =>
+                                    i === index
+                                      ? {
+                                          ...row,
+                                          target_thb_minor: nextMinor,
+                                        }
+                                      : row,
+                                  ),
+                                );
+                              }}
+                              className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                            />
+                          </div>
+                        )}
+                        {task.task_type ? (
+                          <div className="w-[110px] shrink-0">
+                            <label
+                              htmlFor={pointsFieldId}
+                              className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                            >
+                              Points
+                            </label>
+                            <input
+                              id={pointsFieldId}
+                              name={pointsFieldId}
+                              type="number"
+                              min={2}
+                              max={10000}
+                              value={task.points}
+                              disabled={!canEditTaskEconomics}
+                              onChange={(e) =>
+                                setTaskDrafts((current) =>
+                                  current.map((row, i) =>
+                                    i === index
+                                      ? {
+                                          ...row,
+                                          points: Number(e.target.value),
+                                        }
+                                      : row,
+                                  ),
+                                )
+                              }
+                              className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-center text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                            />
+                          </div>
+                        ) : null}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={!canEditTaskEconomics}
+                          onClick={() => removeTask(index)}
+                        >
+                          Remove
+                        </Button>
                       </div>
+
+                      {/*
+                        Each frame states its own problem. The panel used to
+                        carry one message for the whole list, which named the
+                        fault without naming the task.
+                      */}
+                      {taskErrors[index] ? (
+                        <p className="mt-2 flex items-start gap-1.5 text-sm text-red-600 dark:text-red-300">
+                          <span aria-hidden>⚠</span>
+                          <span>{taskErrors[index]}</span>
+                        </p>
+                      ) : null}
+
+                      {task.task_type === "brand_purchase" && offer ? (
+                        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                          <span>Offer {task.offer_id}</span>
+                          <span>Brand {task.merchant_id}</span>
+                        </div>
+                      ) : null}
 
                       {task.task_type && (
                         <>
-                          <div className="mt-4 grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-                            {task.task_type === "friend_referral" && (
-                              <div>
-                                <label
-                                  htmlFor={`${taskFieldPrefix}-completion-rule`}
-                                  className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
-                                >
-                                  Complete invitation rule
-                                </label>
-                                <select
-                                  id={`${taskFieldPrefix}-completion-rule`}
-                                  aria-label="Complete invitation rule"
-                                  value={
-                                    task.completion_rule ?? "account_created"
-                                  }
-                                  disabled={!canEditTaskEconomics}
-                                  onChange={(event) => {
-                                    // Capture synchronously — same currentTarget-nulled
-                                    // crash as the spend-target field (React clears
-                                    // event.currentTarget before the updater runs).
-                                    const nextRule = event.target
-                                      .value as NonNullable<
-                                      TaskDraft["completion_rule"]
-                                    >;
-                                    setTaskDrafts((current) =>
-                                      current.map((row, i) =>
-                                        i === index
-                                          ? {
-                                              ...row,
-                                              completion_rule: nextRule,
-                                            }
-                                          : row,
-                                      ),
-                                    );
-                                  }}
-                                  className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
-                                >
-                                  <option value="account_created">
-                                    Friend creates an account
-                                  </option>
-                                  <option value="first_earning_conversion">
-                                    Friend completes an earning conversion
-                                  </option>
-                                </select>
-                              </div>
-                            )}
-                            {task.task_type === "partner_action" && (
-                              // Self-contained field group so the partner
-                              // surface can evolve independently — see
-                              // QuestTaskPartnerActionFields for the
-                              // click ≠ mint completion-rule copy.
-                              <QuestTaskPartnerActionFields
-                                idPrefix={taskFieldPrefix}
-                                disabled={!canEditTaskEconomics}
-                                value={{
-                                  partner_key: task.partner_key ?? "",
-                                  action_key: task.action_key ?? "",
-                                }}
-                                onChange={(next) =>
-                                  setTaskDrafts((current) =>
-                                    current.map((row, i) =>
-                                      i === index
-                                        ? {
-                                            ...row,
-                                            partner_key: next.partner_key,
-                                            action_key: next.action_key,
-                                          }
-                                        : row,
-                                    ),
-                                  )
-                                }
-                              />
-                            )}
-                            {task.task_type === "spend_target" && (
-                              <div>
-                                <label
-                                  htmlFor={`${taskFieldPrefix}-spend-target`}
-                                  className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
-                                >
-                                  Spend target (THB)
-                                </label>
-                                <input
-                                  id={`${taskFieldPrefix}-spend-target`}
-                                  aria-label="Spend target (THB)"
-                                  type="number"
-                                  min={0.01}
-                                  step={0.01}
-                                  value={
-                                    Number(task.target_thb_minor ?? 0) / 100
-                                  }
-                                  disabled={!canEditTaskEconomics}
-                                  onChange={(event) => {
-                                    // Capture the value SYNCHRONOUSLY. React nulls
-                                    // event.currentTarget after the handler returns, and
-                                    // the setTaskDrafts functional updater runs later (in
-                                    // the reducer) — reading event.currentTarget.value
-                                    // there threw "Cannot read properties of null" and
-                                    // crashed the editor. Guard NaN so a mid-edit value
-                                    // never poisons the draft.
-                                    const nextThb = Number(event.target.value);
-                                    const nextMinor = Number.isFinite(nextThb)
-                                      ? Math.round(nextThb * 100)
-                                      : 0;
-                                    setTaskDrafts((current) =>
-                                      current.map((row, i) =>
-                                        i === index
-                                          ? {
-                                              ...row,
-                                              target_thb_minor: nextMinor,
-                                            }
-                                          : row,
-                                      ),
-                                    );
-                                  }}
-                                  className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
-                                />
-                              </div>
-                            )}
+                          <div className="mt-4">
                             <div>
-                              <label
-                                htmlFor={pointsFieldId}
-                                className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
-                              >
-                                Points
-                              </label>
-                              <input
-                                id={pointsFieldId}
-                                name={pointsFieldId}
-                                type="number"
-                                min={2}
-                                max={10000}
-                                value={task.points}
-                                disabled={!canEditTaskEconomics}
-                                onChange={(e) =>
-                                  setTaskDrafts((current) =>
-                                    current.map((row, i) =>
-                                      i === index
-                                        ? {
-                                            ...row,
-                                            points: Number(e.target.value),
-                                          }
-                                        : row,
-                                    ),
-                                  )
-                                }
-                                className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-center text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
-                              />
-                            </div>
-
-                            <div>
-                              <div className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">
-                                Customer wording
-                              </div>
                               <QuestTaskWordingFields
                                 idPrefix={taskFieldPrefix}
                                 disabled={!canEditTaskWording}
                                 offer={offer}
+                                logo={offer ? offerLogo(offer) : undefined}
                                 value={{
                                   wording_en: task.wording_en ?? "",
                                   wording_th: task.wording_th ?? "",
@@ -3237,44 +3395,29 @@ export default function QuestTable({
                               />
                             </div>
 
-                            <div className="rounded-lg border border-gray-100 bg-gray-50 p-3 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-800/50 dark:text-gray-300">
-                              <div className="mb-2 flex items-center justify-between gap-3">
-                                <label
-                                  htmlFor={enabledFieldId}
-                                  className="text-xs font-medium text-gray-500 uppercase dark:text-gray-400"
-                                >
-                                  Enabled
-                                </label>
-                                <input
-                                  id={enabledFieldId}
-                                  name={enabledFieldId}
-                                  type="checkbox"
-                                  checked={task.enabled !== false}
-                                  disabled={!canEditTaskEconomics}
-                                  onChange={(e) =>
-                                    setTaskDrafts((current) =>
-                                      current.map((row, i) =>
-                                        i === index
-                                          ? {
-                                              ...row,
-                                              enabled: e.target.checked,
-                                            }
-                                          : row,
-                                      ),
-                                    )
-                                  }
-                                  className="h-4 w-4 rounded border-gray-300"
-                                />
-                              </div>
-                              <div>
-                                Generated: {summary?.generated_count ?? 0}
-                              </div>
-                              <div>
-                                Latest click:{" "}
-                                {summary?.latest_click
-                                  ? formatDate(summary.latest_click)
-                                  : "—"}
-                              </div>
+                            {/*
+                              How the task is actually doing, as a footnote
+                              rather than a panel competing with the fields.
+                              The Enabled toggle that used to head this box is
+                              gone — it belongs with the winner table, and a
+                              task's saved enabled value rides through the
+                              draft untouched in the meantime.
+                            */}
+                            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-dashed border-gray-200 pt-3 text-xs text-gray-500 dark:border-gray-700 dark:text-gray-400">
+                              <span>
+                                Generated{" "}
+                                <span className="font-semibold text-gray-700 tabular-nums dark:text-gray-300">
+                                  {summary?.generated_count ?? 0}
+                                </span>
+                              </span>
+                              <span>
+                                Latest click{" "}
+                                <span className="font-semibold text-gray-700 dark:text-gray-300">
+                                  {summary?.latest_click
+                                    ? formatDate(summary.latest_click)
+                                    : "—"}
+                                </span>
+                              </span>
                               <QuestTaskInsightsStrip
                                 insight={insight}
                                 unavailable={taskInsightsUnavailable}
@@ -3289,9 +3432,9 @@ export default function QuestTable({
                                     }
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="text-brand-600 dark:text-brand-400 mt-1 inline-block hover:underline"
+                                    className="text-brand-600 dark:text-brand-400 hover:underline"
                                   >
-                                    Customer page
+                                    Customer page ↗
                                   </a>
                                 )}
                             </div>
@@ -3325,14 +3468,25 @@ export default function QuestTable({
                     </article>
                   );
                 })}
-                {taskDrafts.length === 0 && (
-                  <div className="rounded-xl border border-gray-100 dark:border-gray-700">
-                    <NoData>
-                      No quest tasks configured for this campaign.
-                    </NoData>
-                  </div>
-                )}
               </div>
+
+              {/* Same placement rule as Add rank reward on step 2. */}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!canEditTaskEconomics}
+                onClick={addTask}
+                className="mt-3 w-full border-dashed"
+              >
+                Add task
+              </Button>
+
+              {taskDrafts.length === 0 && (
+                <div className="mt-3 rounded-xl border border-gray-100 dark:border-gray-700">
+                  <NoData>No quest tasks configured for this campaign.</NoData>
+                </div>
+              )}
 
               {/*
                 Mirrors the prize total on step 2: the number an operator is
@@ -3734,62 +3888,32 @@ export default function QuestTable({
                     </p>
                   )}
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={!canEditRewards}
-                    onClick={addReward}
-                  >
-                    Add rank reward
-                  </Button>
-                </div>
               </div>
 
               <div className="space-y-3">
                 {rewardDrafts.map((reward, index) => {
                   const rewardFieldPrefix = `quest-reward-${index}`;
-                  const rankFieldId = `${rewardFieldPrefix}-rank`;
                   const rewardFieldId = `${rewardFieldPrefix}-amount`;
                   const currencyFieldId = `${rewardFieldPrefix}-currency`;
                   return (
                     <article
                       key={reward.clientId}
-                      /* First place carries a gold edge. The prize ladder is
-                         ordered but every row looked identical, so the rank
-                         that matters most read like any other line. */
-                      className={`shadow-theme-xs rounded-xl border bg-white p-4 dark:bg-gray-900/40 ${
-                        stepperEnabled && Number(reward.rank) === 1
-                          ? "border-l-4 border-gray-100 border-l-amber-400 dark:border-gray-700 dark:border-l-amber-400"
-                          : "border-gray-100 dark:border-gray-700"
-                      }`}
+                      className="shadow-theme-xs rounded-xl border border-gray-100 bg-white p-4 dark:border-gray-700 dark:bg-gray-900/40"
                     >
-                      <div className="grid gap-3 sm:grid-cols-[110px_1fr_110px_auto] sm:items-end">
-                        <div>
-                          <label
-                            htmlFor={rankFieldId}
-                            className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
-                          >
-                            Rank
-                          </label>
-                          {/*
-                            Read-only: the rank IS the row's position, kept in
-                            step by renumberRewards. Typing it in was only ever
-                            a way to create a duplicate or a gap that the API
-                            would refuse at save time.
-                          */}
-                          <input
-                            id={rankFieldId}
-                            name={rankFieldId}
-                            type="text"
-                            readOnly
-                            aria-label={`Rank ${reward.rank}`}
-                            value={reward.rank}
-                            className="h-11 w-full cursor-not-allowed rounded-lg border border-gray-200 bg-gray-100 px-3 text-center text-sm font-semibold text-gray-700 tabular-nums dark:border-gray-700 dark:bg-gray-950/40 dark:text-gray-300"
-                          />
-                        </div>
-                        <div>
+                      <div className="flex flex-wrap items-end gap-3">
+                        {/*
+                          The rank IS the row's position, kept in step by
+                          renumberRewards, so it reads as the same numbered
+                          badge the task rows use rather than as a disabled
+                          text box an operator would try to type into.
+                        */}
+                        <span
+                          aria-label={`Rank ${reward.rank}`}
+                          className="bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-semibold tabular-nums"
+                        >
+                          {reward.rank}
+                        </span>
+                        <div className="min-w-[150px] flex-1">
                           <label
                             htmlFor={rewardFieldId}
                             className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
@@ -3812,7 +3936,7 @@ export default function QuestTable({
                             className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-right text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
                           />
                         </div>
-                        <div>
+                        <div className="w-[110px]">
                           <label
                             htmlFor={currencyFieldId}
                             className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
@@ -3844,14 +3968,30 @@ export default function QuestTable({
                     </article>
                   );
                 })}
-                {rewardDrafts.length === 0 && (
-                  <div className="rounded-xl border border-gray-100 dark:border-gray-700">
-                    <NoData>
-                      No rank rewards configured for this campaign.
-                    </NoData>
-                  </div>
-                )}
               </div>
+
+              {/*
+                The add control sits directly under the rows it appends to, so
+                the button is next to its own result. With nothing added yet it
+                still reads before the empty state — there is no list for it to
+                sit under, and an empty panel should lead with the action.
+              */}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!canEditRewards}
+                onClick={addReward}
+                className="mt-3 w-full border-dashed"
+              >
+                Add rank reward
+              </Button>
+
+              {rewardDrafts.length === 0 && (
+                <div className="mt-3 rounded-xl border border-gray-100 dark:border-gray-700">
+                  <NoData>No rank rewards configured for this campaign.</NoData>
+                </div>
+              )}
 
               {/*
                 The prize pool as one number, and when it stops being editable.
@@ -3930,60 +4070,27 @@ export default function QuestTable({
                   >
                     Next
                   </Button>
-                ) : null}
+                ) : (
+                  launchButton
+                )}
               </div>
             </div>
           ) : null}
 
-          <div
-            className={`mt-8 flex flex-col items-end gap-2 border-t border-gray-200 pt-6 dark:border-gray-700 ${
-              stepperEnabled && stepperStepId !== "tasks" ? "hidden" : ""
-            }`}
-          >
-            <Button
-              type="button"
-              size="sm"
-              variant="primary"
-              disabled={
-                !canEditCampaign ||
-                !canEditTasks ||
-                (creatingNew && !directCreateEnabled) ||
-                (!creatingNew && capabilityContractUnavailable) ||
-                !combinedDirty ||
-                !campaignDraft.startDate ||
-                !campaignDraft.endDate ||
-                Boolean(bannerValidationError) ||
-                Boolean(scheduleValidationError) ||
-                Boolean(taskValidationError) ||
-                Boolean(rewardValidationError) ||
-                saveAllMutation.isPending
-              }
-              onClick={() => {
-                // Creating goes through a review first: the artwork, the prize
-                // total and the task count are what an operator is actually
-                // committing to, and none of them are visible from step 3.
-                // Editing saves straight through — asking someone to sit
-                // through a launch summary to change one prize would be noise.
-                if (stepperEnabled && creatingNew) {
-                  setLaunchReviewOpen(true);
-                  return;
-                }
-                runSaveAll();
-              }}
-            >
-              {saveAllMutation.isPending
-                ? "Saving complete quest…"
-                : creatingNew
-                  ? stepperEnabled
-                    ? "Launch quest"
-                    : "Save and create quest"
-                  : "Save quest changes"}
-            </Button>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              One action coordinates campaign, task, and reward settings. If a
-              stage fails, review the error before retrying.
-            </p>
-          </div>
+          {/*
+            The flag-off layout keeps its own save block. Under the stepper the
+            same button lives in the step bar above, so this renders nothing
+            rather than showing it twice.
+          */}
+          {stepperEnabled ? null : (
+            <div className="mt-8 flex flex-col items-end gap-2 border-t border-gray-200 pt-6 dark:border-gray-700">
+              {launchButton}
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                One action coordinates campaign, task, and reward settings. If a
+                stage fails, review the error before retrying.
+              </p>
+            </div>
+          )}
         </div>
       </div>
 

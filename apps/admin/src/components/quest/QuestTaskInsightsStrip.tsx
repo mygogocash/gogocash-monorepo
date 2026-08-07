@@ -16,27 +16,43 @@ export function QuestTaskInsightsStrip({
 }: QuestTaskInsightsStripProps) {
   if (unavailable) {
     return (
-      <div
-        className="mt-2 text-xs text-amber-700 dark:text-amber-300"
+      <span
+        className="text-xs text-amber-700 dark:text-amber-300"
         data-testid="quest-task-insights-unavailable"
       >
         Click metrics unavailable
-      </div>
+      </span>
     );
   }
 
   const clicks = insight?.clicks ?? 0;
   const people = insight?.clickPeople ?? 0;
 
+  /*
+    Inline spans, not stacked rows: these now sit in a single footnote line
+    under the task's wording rather than in a boxed panel of their own. The
+    labels stay verbose on purpose — a bare "Clicks" reads as raw taps, and
+    these are day-bucketed per person.
+  */
   return (
-    <div
-      className="mt-2 space-y-0.5 text-xs text-gray-500 dark:text-gray-400"
+    <span
+      className="contents"
       data-testid="quest-task-insights-strip"
       title="Clicks are day-bucketed per person (actor-days), not raw taps. People are distinct actors."
     >
-      <div>Clicks (per person/day): {clicks.toLocaleString()}</div>
-      <div>People: {people.toLocaleString()}</div>
-    </div>
+      <span>
+        Clicks (per person/day){" "}
+        <span className="font-semibold text-gray-700 tabular-nums dark:text-gray-300">
+          {clicks.toLocaleString()}
+        </span>
+      </span>
+      <span>
+        People{" "}
+        <span className="font-semibold text-gray-700 tabular-nums dark:text-gray-300">
+          {people.toLocaleString()}
+        </span>
+      </span>
+    </span>
   );
 }
 

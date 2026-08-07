@@ -27,9 +27,14 @@ describe("QuestTaskInsightsStrip", () => {
       />,
     );
 
-    expect(screen.getByText("Clicks (per person/day): 0")).toBeInTheDocument();
-    expect(screen.getByText("People: 0")).toBeInTheDocument();
-    expect(screen.queryByText(/^Clicks:/)).not.toBeInTheDocument();
+    // The counts sit in their own emphasised spans now that this reads as one
+    // footnote line, so the label and its number are separate text nodes.
+    const strip = screen.getByTestId("quest-task-insights-strip");
+    expect(strip).toHaveTextContent("Clicks (per person/day) 0");
+    expect(strip).toHaveTextContent("People 0");
+    // Still the point of this test: never a bare "Clicks", which would read as
+    // raw taps rather than day-bucketed actor-days.
+    expect(screen.queryByText(/^Clicks[:\s]*\d/)).not.toBeInTheDocument();
   });
 
   it("shows Click metrics unavailable when the insights query failed", () => {
