@@ -100,4 +100,64 @@ describe('reviewedMerchantAuthorities', () => {
     expect(mixed.authorities).toHaveLength(1);
     expect(mixed.discarded).toHaveLength(1);
   });
+
+  /**
+   * The one shape the diagnostic could not see. `Array.isArray` is false for a
+   * scalar, so the parsing branch was skipped entirely, `discarded` stayed
+   * empty, and the offer fell through to preview_url with nothing said — the
+   * exact silent drop this function exists to end.
+   *
+   * No in-app path produces it: the admin DTO takes a comma/newline-separated
+   * STRING and the controller splits it to an array before the service sees it,
+   * and the schema is `@Prop({ type: [String] })` so Mongoose casts a scalar on
+   * any model write. It is reachable anyway because reads are `.lean()`, which
+   * does no casting — so a raw-driver write, a manual mongosh edit, a legacy
+   * document, or the other stack on this shared database surfaces verbatim.
+   *
+   * That is the argument FOR reporting it rather than against: a shape no code
+   * path in this service can explain is the one an operator most needs named.
+   */
+  it('reports a scalar merchant_domains instead of skipping it silently', () => {
+    const result = reviewedMerchantAuthorities(
+      'involve',
+      offer({ merchant_domains: 'tiktok.com' }),
+    );
+
+    expect(result.authorities).toEqual(['https://fallback.example']);
+    expect(result.discarded).toHaveLength(1);
+    // Name the shape, so the log says why it was unusable.
+    expect(result.discarded[0]).toMatch(/string/);
+  });
+
+  /**
+   * The other half of the distinction, and the reason this is not just
+   * `!Array.isArray(...)`. Most offers legitimately have no configured domains;
+   * warning on those would fire on every mint of every such offer and bury the
+   * signal the scalar case is meant to raise.
+   */
+  it.each([
+    ['undefined', undefined],
+    ['null', null],
+  ])(
+    'stays silent when merchant_domains is simply absent (%s)',
+    (_l, value) => {
+      const result = reviewedMerchantAuthorities(
+        'involve',
+        offer({ merchant_domains: value }),
+      );
+
+      expect(result.authorities).toEqual(['https://fallback.example']);
+      expect(result.discarded).toEqual([]);
+    },
+  );
+
+  it('reports a non-array object merchant_domains too', () => {
+    const result = reviewedMerchantAuthorities(
+      'involve',
+      offer({ merchant_domains: { 0: 'tiktok.com' } }),
+    );
+
+    expect(result.discarded).toHaveLength(1);
+    expect(result.discarded[0]).toMatch(/object/);
+  });
 });

@@ -287,6 +287,59 @@ describe('AffiliateTrackingService', () => {
     }
   });
 
+  /**
+   * A malformed `merchant_domains` container must reach production logs at warn,
+   * not debug. The caller used to decide "did we fall back?" by comparing
+   * `discarded.length` against `offer.merchant_domains?.length` — which on a
+   * scalar string is the STRING length (`'tiktok.com'` → 10), never 1. So the
+   * one shape that most needs reporting scored as a partial drop and was logged
+   * at debug, i.e. invisible on Railway. The reviewed-authorities helper now
+   * reports the fallback itself instead of the caller re-deriving it from a raw
+   * value whose shape it cannot trust.
+   */
+  it('warns at warn level when merchant_domains is malformed, not debug', async () => {
+    const { service } = build({
+      offer: {
+        offer_id: 5031,
+        merchant_id: 103877,
+        source: 'optimise',
+        preview_url: 'https://merchant.example',
+        tracking_link: 'https://tracking.example/c/5031',
+        // Scalar, not an array — what a raw write or the other stack can leave.
+        merchant_domains: 'tiktok.com',
+      },
+    });
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const debug = jest
+      .spyOn(Logger.prototype, 'debug')
+      .mockImplementation(() => undefined);
+
+    try {
+      // A product URL on the merchant's own host still mints, so this asserts the
+      // diagnostic on a path that is NOT already failing.
+      await service.mintForUser(
+        {
+          source: 'optimise',
+          offer_id: 5031,
+          merchant_id: 103877,
+          deeplink: 'https://merchant.example/product/1',
+        },
+        userId,
+      );
+
+      const warned = warn.mock.calls.map((c) => String(c[0])).join('\n');
+      expect(warned).toMatch(/not an array: string/);
+      expect(warned).toMatch(/falling back to preview_url/);
+      const debugged = debug.mock.calls.map((c) => String(c[0])).join('\n');
+      expect(debugged).not.toMatch(/not an array/);
+    } finally {
+      warn.mockRestore();
+      debug.mockRestore();
+    }
+  });
+
   it('rejects an Accesstrade product target until an admin reviews its merchant domain', async () => {
     const { service, provider } = build({
       offer: {
