@@ -219,79 +219,105 @@ export function normalizeQuestTaskPoints(
   return defaultQuestTaskPoints(offer);
 }
 
+/**
+ * One message per task, positioned so each frame can state its own problem.
+ *
+ * The rules are unchanged and still short-circuit per task — the first thing
+ * wrong with a task is the thing it reports. What changed is that a bad task
+ * no longer hides the ones after it.
+ *
+ * `seen` spans the whole list because "a brand can only appear once" is a fact
+ * about a pair. It lands on the later task: the duplicate an operator would
+ * remove, not the original they meant to keep.
+ */
+export function questTaskErrors(
+  tasks: TaskDraft[],
+  offersById?: ReadonlyMap<string, OfferLike>,
+): (string | null)[] {
+  const seen = new Set<string>();
+  return tasks.map((task) => questTaskError(task, seen, offersById));
+}
+
+function questTaskError(
+  task: TaskDraft,
+  seen: Set<string>,
+  offersById?: ReadonlyMap<string, OfferLike>,
+): string | null {
+  if (!task.task_type) return "Choose a task type for every task.";
+  if (
+    !Number.isInteger(Number(task.points)) ||
+    Number(task.points) < 2 ||
+    Number(task.points) > 10000
+  ) {
+    return "Each task needs 2–10,000 points.";
+  }
+  if (task.task_type === "brand_purchase") {
+    if (!task.offer) return "Every push-on-brand task needs a brand.";
+    if (seen.has(task.offer)) return "A brand can only appear once.";
+    seen.add(task.offer);
+  }
+  if (
+    task.task_type === "friend_referral" &&
+    task.completion_rule !== "account_created" &&
+    task.completion_rule !== "first_earning_conversion"
+  ) {
+    return "Choose when the friend referral is complete.";
+  }
+  if (
+    task.task_type === "spend_target" &&
+    (!Number.isSafeInteger(Number(task.target_thb_minor)) ||
+      Number(task.target_thb_minor) < 1)
+  ) {
+    return "Reach-spend tasks need a positive spend target.";
+  }
+  if (task.task_type === "partner_action") {
+    // Same key pattern the partner registry (`PartnerAppConfig.partner_key`,
+    // `PartnerAction.action_key`) enforces — reject blanks and any character
+    // outside `[a-z0-9][a-z0-9_-]*` so the save round-trips to the API
+    // instead of failing a schema check we never surface to the admin.
+    const keyPattern = /^[a-z0-9][a-z0-9_-]*$/;
+    const partnerKey = task.partner_key?.trim() ?? "";
+    const actionKey = task.action_key?.trim() ?? "";
+    if (!partnerKey || !keyPattern.test(partnerKey)) {
+      return "Partner-action tasks need a valid partner key (lowercase letters, digits, - or _).";
+    }
+    if (!actionKey || !keyPattern.test(actionKey)) {
+      return "Partner-action tasks need a valid action key (lowercase letters, digits, - or _).";
+    }
+  }
+  const hasExplicitWording = Boolean(
+    task.wording?.trim() || task.wording_en?.trim() || task.wording_th?.trim(),
+  );
+  // Blank is allowed ONLY when a brand default can stand in (brand_purchase with an offer);
+  // referral/spend tasks have no brand, so the customer would drop them — require wording.
+  const hasBrandDefault = Boolean(
+    brandDefaultWording(task, offersById, "en") ||
+    brandDefaultWording(task, offersById, "th"),
+  );
+  if (!hasExplicitWording && !hasBrandDefault) {
+    return "Each task needs English or Thai customer wording.";
+  }
+  if ((task.wording_en?.trim().length ?? 0) > 140) {
+    return "English customer wording must be 140 characters or fewer.";
+  }
+  if ((task.wording_th?.trim().length ?? 0) > 140) {
+    return "Thai customer wording must be 140 characters or fewer.";
+  }
+  if ((task.wording?.trim().length ?? 0) > 140) {
+    return "Customer wording must be 140 characters or fewer.";
+  }
+  return null;
+}
+
+/**
+ * The first problem in the list, kept for the save gate and every caller that
+ * only needs to know whether the tasks are savable at all.
+ */
 export function validateQuestTasks(
   tasks: TaskDraft[],
   offersById?: ReadonlyMap<string, OfferLike>,
 ): string | null {
-  const seen = new Set<string>();
-  for (const task of tasks) {
-    if (!task.task_type) return "Choose a task type for every task.";
-    if (
-      !Number.isInteger(Number(task.points)) ||
-      Number(task.points) < 2 ||
-      Number(task.points) > 10000
-    ) {
-      return "Each task needs 2–10,000 points.";
-    }
-    if (task.task_type === "brand_purchase") {
-      if (!task.offer) return "Every push-on-brand task needs a brand.";
-      if (seen.has(task.offer)) return "A brand can only appear once.";
-      seen.add(task.offer);
-    }
-    if (
-      task.task_type === "friend_referral" &&
-      task.completion_rule !== "account_created" &&
-      task.completion_rule !== "first_earning_conversion"
-    ) {
-      return "Choose when the friend referral is complete.";
-    }
-    if (
-      task.task_type === "spend_target" &&
-      (!Number.isSafeInteger(Number(task.target_thb_minor)) ||
-        Number(task.target_thb_minor) < 1)
-    ) {
-      return "Reach-spend tasks need a positive spend target.";
-    }
-    if (task.task_type === "partner_action") {
-      // Same key pattern the partner registry (`PartnerAppConfig.partner_key`,
-      // `PartnerAction.action_key`) enforces — reject blanks and any character
-      // outside `[a-z0-9][a-z0-9_-]*` so the save round-trips to the API
-      // instead of failing a schema check we never surface to the admin.
-      const keyPattern = /^[a-z0-9][a-z0-9_-]*$/;
-      const partnerKey = task.partner_key?.trim() ?? "";
-      const actionKey = task.action_key?.trim() ?? "";
-      if (!partnerKey || !keyPattern.test(partnerKey)) {
-        return "Partner-action tasks need a valid partner key (lowercase letters, digits, - or _).";
-      }
-      if (!actionKey || !keyPattern.test(actionKey)) {
-        return "Partner-action tasks need a valid action key (lowercase letters, digits, - or _).";
-      }
-    }
-    const hasExplicitWording = Boolean(
-      task.wording?.trim() ||
-      task.wording_en?.trim() ||
-      task.wording_th?.trim(),
-    );
-    // Blank is allowed ONLY when a brand default can stand in (brand_purchase with an offer);
-    // referral/spend tasks have no brand, so the customer would drop them — require wording.
-    const hasBrandDefault = Boolean(
-      brandDefaultWording(task, offersById, "en") ||
-      brandDefaultWording(task, offersById, "th"),
-    );
-    if (!hasExplicitWording && !hasBrandDefault) {
-      return "Each task needs English or Thai customer wording.";
-    }
-    if ((task.wording_en?.trim().length ?? 0) > 140) {
-      return "English customer wording must be 140 characters or fewer.";
-    }
-    if ((task.wording_th?.trim().length ?? 0) > 140) {
-      return "Thai customer wording must be 140 characters or fewer.";
-    }
-    if ((task.wording?.trim().length ?? 0) > 140) {
-      return "Customer wording must be 140 characters or fewer.";
-    }
-  }
-  return null;
+  return questTaskErrors(tasks, offersById).find(Boolean) ?? null;
 }
 
 export function sameJson(a: unknown, b: unknown): boolean {
