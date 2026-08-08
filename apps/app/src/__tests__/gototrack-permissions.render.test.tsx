@@ -77,6 +77,17 @@ describe("GoGoTrack permissions screen (render)", () => {
   });
 });
 
+// A settings row renders as [Switch, [rowTitle, rowBody]] — walk from the title
+// back up to the row so the switch and its label are queried together.
+function settingRowFor(title: string) {
+  const label = screen.getByText(title);
+  const row = label.parentElement?.parentElement;
+  if (!row) {
+    throw new Error(`No setting row found for "${title}"`);
+  }
+  return row as HTMLElement;
+}
+
 function cashbackNotificationsCard() {
   const title = screen.getByText("Cashback notifications");
   return title.parentElement?.parentElement as HTMLElement;
@@ -171,5 +182,30 @@ describe("GoGoTrack settings screen (render)", () => {
     ).toBeNull();
     expect(screen.getByText("Usage access detection")).toBeTruthy();
     expect(screen.getByText("PII minimization")).toBeTruthy();
+  });
+
+  it("settings mode > off Android the Usage Access toggle writes instead of being swallowed", async () => {
+    // Regression guard for the dead-switch bug: handleSettingChange used to run
+    // the Android Usage Access gate on every platform. Off Android the detector
+    // reports the grant as permanently denied and openUsageAccessSettings is a
+    // no-op, so the handler returned before setField and the switch snapped back
+    // with no toast. This render harness aliases react-native -> react-native-web,
+    // so Platform.OS is "web" here — the exact case that used to be swallowed.
+    const detector = spyDetector();
+
+    await act(async () => {
+      renderGoGoTrackScreen({ mode: "settings", detector });
+    });
+
+    const row = settingRowFor("Usage access detection");
+    const toggle = within(row).getByRole("switch");
+    expect(toggle).toHaveProperty("checked", false);
+
+    await act(async () => {
+      fireEvent.click(toggle);
+    });
+
+    expect(detector.openUsageAccessSettings).not.toHaveBeenCalled();
+    expect(within(row).getByRole("switch")).toHaveProperty("checked", true);
   });
 });
