@@ -219,6 +219,22 @@ export function CustomerShopDetailScreen({
   const shop: ShopDetail = isMerchantOfferResponse(merchantResource.data)
     ? mapMerchantOfferToShopDetail(merchantResource.data, fixtureShop)
     : fixtureShop;
+  useEffect(() => {
+    if (
+      Platform.OS !== "web" ||
+      typeof document === "undefined" ||
+      merchantResource.status !== "ready"
+    ) {
+      return;
+    }
+
+    const previousTitle = document.title;
+    document.title = `${shop.brand} — Cashback up to ${shop.cashback}`;
+
+    return () => {
+      document.title = previousTitle;
+    };
+  }, [merchantResource.status, shop.brand, shop.cashback]);
   // Dynamic "Share & earn {n}%" copy from the live FeeRate.referral_bonus_percent
   // (single source of truth). Falls back to the fixture copy until/if the public
   // read resolves, so the card never flashes a broken or 0% bonus.

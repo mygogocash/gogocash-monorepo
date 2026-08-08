@@ -399,6 +399,29 @@ describe("CustomerShopDetailScreen (render)", () => {
     expect(screen.queryByText("Grocery Galaxy")).toBeNull();
   });
 
+  it("updates the browser tab title from the resolved merchant without a reload", async () => {
+    const homeTitle = "GoGoCash — Earn Cashback on Every Spend";
+    document.title = homeTitle;
+    merchantResourceState.data = {
+      _id: "6a49f3e6ce2e0da81d6dc375",
+      offer_name: "Shopee Affiliate Program",
+      offer_name_display: "Shopee",
+      categories: "Marketplace",
+      commissions: [{ Commission: "0.29%" }],
+      tracking_link: "https://tracking.example/shopee",
+    };
+    merchantResourceState.source = "backend";
+
+    const view = renderScreen();
+
+    await waitFor(() => {
+      expect(document.title).toBe("Shopee — Cashback up to 0.29%");
+    });
+
+    view.unmount();
+    expect(document.title).toBe(homeTitle);
+  });
+
   it("renders the active GoDaddy code-less coupon without a fake code or copy action", () => {
     merchantResourceState.data = {
       _id: "6a5647ed535424c5c9370c0a",
