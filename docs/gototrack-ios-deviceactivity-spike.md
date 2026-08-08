@@ -1,63 +1,137 @@
-# GoGoTrack iOS — DeviceActivity / Family Controls spike
+# GoGoTrack iOS — DeviceActivity / Family Controls
 
-**Status:** blocked on Apple entitlement (2026-06-30)
+**Status: REJECTED (2026-08-08). Do not request the entitlement. Do not build this.**
 
-## Goal
+Superseded status: ~~blocked on Apple entitlement (2026-06-30)~~. It was never
+"blocked" — blocked implies waiting works. It does not. Nothing in this approach
+becomes shippable by waiting, so the track is closed.
 
-Show a Live Activity / Dynamic Island “Accept to track” prompt **while the customer is still inside a merchant app** (Shopee, Lazada, etc.) — parity with the Android foreground-service notification path.
+## Original goal (abandoned)
 
-## Why UsageStats is unavailable
+Show a Live Activity / Dynamic Island "Accept to track" prompt **while the
+customer is still inside a merchant app** (Shopee, Lazada) — parity with the
+Android foreground-service notification path.
 
-iOS does not expose Android-style foreground package queries to third-party apps. The realistic Apple APIs are:
+## Why it is rejected
 
-| API | Capability | Gate |
+Four independent blockers. Any one is fatal; all four hold.
+
+### 1. Apple explicitly forbids monetizing the Screen Time APIs
+
+App Store Review Guideline **4.10**: *"You may not monetise built-in
+capabilities provided by the hardware or operating system, such as Push
+Notifications, the camera or the gyroscope; or Apple services and technologies,
+such as Apple Music access, iCloud storage or Screen Time APIs."*
+
+Screen Time APIs are named specifically. A cashback commission triggered by a
+DeviceActivity signal is the case the rule describes.
+
+### 2. The data cannot leave the device, by design
+
+- `FamilyActivitySelection` holds **opaque tokens**. They cannot be derived from
+  a bundle identifier, so we can never pre-target Shopee or Lazada — the
+  customer picks apps in Apple's own `FamilyActivityPicker`, and even then our
+  code never learns which apps they picked.
+- The `DeviceActivityReport` extension is sandboxed with **no network access**,
+  specifically so activity data cannot be exfiltrated.
+- Apple Frameworks Engineer, on the developer forums: *"The data on screen time
+  cannot be exported for privacy reasons."*
+
+Our flow is "detect Shopee → tell our backend → mint an affiliate link." That is
+an export. It cannot be built.
+
+### 3. The entitlement request asks the question we fail
+
+The Family Controls distribution request form asks whether the app will *"share
+device or usage data beyond the individual... including through means such as
+screenshots, screen recordings, or server logging."*
+
+Apple refused this for a **voluntary opt-in friends leaderboard**. A
+commission-generating server call is not a closer case.
+
+There are also no published eligibility criteria — it is a discretionary manual
+review with no appeal — and the entitlement must be granted **per bundle ID,
+including separately for every Screen Time extension**.
+
+### 4. Guideline 5.1.2(i) kills the design for a cashback product specifically
+
+*"Your app may not require users to enable system functionalities (e.g. push
+notifications, location services, tracking) in order to access functionality,
+content, use the app, or receive monetary or other compensation, including but
+not limited to gift cards and codes."*
+
+Cashback **is** that compensation, so we could not gate the reward on consent
+even if the rest were permitted.
+
+### Supporting context
+
+- **5.1.2(iv)** bans collecting information about which other apps are on a
+  device for analytics or advertising/marketing.
+- **ATT applies.** Affiliate attribution is "advertising measurement" under
+  Apple's definition, and the only exemption — on-device-only matching — is
+  incompatible with crediting a per-user cashback wallet.
+- **Precedent.** Apple pulled Facebook's Onavo Protect (2018) and revoked
+  Facebook's enterprise certificates (2019) over app-usage collection.
+- **Nobody ships it.** Rakuten, Honey, ShopBack and TopCashback do no background
+  app detection on iOS. The pattern does not exist in production.
+- **Legal tail.** ePrivacy Art 5(3) requires consent before reading anything off
+  the device; app identity leaks GDPR Art 9 / PDPA s.26 special-category data;
+  GDPR Art 35 forces a DPIA; PDPA s.41(2) forces a DPO past 100k users, with THB
+  5m fines and director criminal liability.
+
+### The iOS 26.4 sub-entitlement is not a door
+
+iOS 26.4 added `com.apple.developer.family-controls.app-and-website-usage`,
+which does expose bundle identifiers and visited domains. It sits behind the
+same discretionary Family Controls gate, is all-or-nothing for the user, and we
+found **no reported grants**. Guidelines 4.10 and 5.1.2(i) still apply
+regardless. Re-evaluate only if Apple publishes commercial eligibility criteria.
+
+## What ships instead
+
+iOS is not cashback-less. **GoLink already works there today** — paste a
+merchant URL, mint a tracking link, no platform gate — and the backend already
+matches merchants by URL: `detectionPlatforms` includes `'ios'`,
+`detectionMethods` includes `'browser_url'`, and `normalizeDomain` +
+`domainMatches` are implemented in `apps/api/src/gototrack/gototrack.service.ts`.
+
+So iOS does not need new API work. It needs **user-initiated entry points** to
+replace passive detection:
+
+| Phase | Surface | Notes |
 | --- | --- | --- |
-| **DeviceActivityMonitor** + **FamilyControls** | Observe when configured bundle IDs enter foreground | Restricted entitlement; App Store review |
-| **ActivityKit Live Activity** | System prompt UI (Dynamic Island) | Works once detection fires; needs App Intents for Accept |
-| **AppState (fallback)** | Detect when GoGoCash backgrounds/foregrounds | Cannot see merchant app; only useful after return |
+| 1 | **Share Sheet extension** | In Shopee → Share → GoGoCash → `browser_url` match → mint → open. Reuses the existing contract. No entitlement. |
+| 2 | **In-app browser** for shop click-out | We own the redirect, so attribution stops depending on system-browser cookie state. |
+| 3 | **Safari Web Extension** | Broadest coverage; requires manual user enablement, so treat as reach. |
+| 4 | **Live Activity as post-click status** | Legitimate ActivityKit use ("tracking active"), never detection. |
 
-## Spike checklist (1–2 days)
+## Current state of the code
 
-1. Request **Family Controls** capability in Apple Developer portal.
-2. Prototype `DeviceActivityMonitor` extension filtering merchant bundle IDs seeded from `GET /gototrack/merchants`.
-3. On match → call `GototrackLiveActivityModule.startActivationPrompt` with detection payload.
-4. Wire **App Intent** Accept → `gogocash://gototrack/activate?…` (same as Android notification action).
-5. Document App Store category + privacy questionnaire answers.
+GoGoTrack is gated off on iOS: `resolveGoGoTrackEnabled` returns `false` for
+`Platform.OS === "ios"` (#1576). The gate stays until a phase above ships — it
+is **not** waiting on Apple.
 
-## Shipping decision (2026-08-08): the iOS surface is HIDDEN
+Machinery that exists behind the gate, and what to do with it:
 
-GoGoTrack is gated off on iOS until the entitlement lands —
-`resolveGoGoTrackEnabled` returns `false` for `Platform.OS === "ios"`. The
-sections below describe the machinery that exists behind that gate; none of it
-is reachable by an iOS customer today.
+- `modules/gototrack-live-activity` — Swift module exposing
+  `startActivationPrompt` / `endActivationPrompt` / `updateActivationPrompt`.
+  Currently logs an ActivityKit deferral and posts a local notification when
+  permission is granted. **Keep** — Phase 4 can reuse it for post-click status.
+  Note it registers no notification-response handler, so its notification taps
+  go nowhere today.
+- `createIosAppStateFallbackDetector` — records when the app backgrounds.
+  Nothing consumes `getIosAppStateFallbackLastBackgroundAt()`. **Dead code**;
+  delete it when Phase 1 lands rather than carrying it.
+- `selectGoGoTrackDetector` keeps an unsupported detector on iOS for the
+  UsageStats-shaped API. **Keep** — it is what makes the contract total.
+- ~~Hub banner (`GoGoTrackDetectionBanner`) is the primary iOS activation UX.~~
+  **Was never true.** It renders only on `state.lastMatch`, fed by
+  `getCurrentForegroundPackage()`, which returns `null` unconditionally on iOS.
+  Believing this claim is what let an unusable surface ship.
 
-The gate was added because the "current shipping path" below never actually
-worked: `GoGoTrackDetectionBanner` was documented as the primary iOS activation
-UX, but it renders only on `state.lastMatch`, which is fed by
-`getCurrentForegroundPackage()` — permanently `null` on iOS. There was no iOS
-activation entry point at all, so the surface could only collect permissions for
-cashback it could never detect.
+## Lesson
 
-To re-enable: delete the `platformOS === "ios"` branch in
-`apps/app/src/config/featureFlags.ts`, then work the "Next steps after
-approval" list below.
-
-## Current shipping path (no entitlement)
-
-- `modules/gototrack-live-activity` exposes `startActivationPrompt` / `endActivationPrompt` / `updateActivationPrompt`.
-- **JS wiring (2026-06-30):** `GoGoTrackPromptCoordinator` `onChange` → `promptLiveActivityBridge.syncBoundLiveActivityWithPromptState()` when hub/settings mount `useGoGoTrackBackgroundPrompts`. Accept/deep-link path unchanged (`gogocash://gototrack/activate`).
-- **Native behavior today:** Swift module logs ActivityKit deferral and posts a **local notification** fallback when notification permission is granted (not Dynamic Island). True Live Activity UI still needs widget extension + entitlements after Apple approval.
-- `selectGoGoTrackDetector` keeps the unsupported detector on iOS for UsageStats-shaped APIs.
-- `createIosAppStateFallbackDetector` (optional) can nudge when the customer returns to GoGoCash after opening a merchant link — weaker than true in-app prompts.
-- ~~Hub banner (`GoGoTrackDetectionBanner`) remains the primary iOS activation UX until DeviceActivity is approved.~~ **Wrong — it can never render on iOS.** It is gated on `state.lastMatch`, which only ever comes from `getCurrentForegroundPackage()`; the iOS detector returns `null` unconditionally. This claim is what the hidden-surface decision above corrects.
-
-## Blockers
-
-- **Entitlement:** Family Controls requires Apple approval; without it, in-merchant detection cannot ship.
-- **EAS rebuild:** ActivityKit widget extension + entitlements require a new dev-client / TestFlight build after approval.
-
-## Next steps after approval
-
-1. Implement widget extension + Live Activity layout (merchant name, Accept / Dismiss).
-2. Connect DeviceActivity monitor → shared `GoGoTrackPromptCoordinator`.
-3. Extend preflight / TestFlight acceptance doc with Dynamic Island tap-through to affiliate deeplink.
+The spike documented an approach as "blocked on approval" without first checking
+whether approval was *obtainable* or the API *capable*. Both answers were
+available in Apple's own documentation the whole time. Check the guideline and
+the data-flow constraints **before** the entitlement request, not after.

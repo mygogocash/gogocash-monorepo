@@ -37,24 +37,30 @@ export function isCreditScoreEnabled(): boolean {
 }
 
 /**
- * GoGoTrack is hidden on iOS until Apple approves the DeviceActivity +
- * Family Controls entitlement (docs/gototrack-ios-deviceactivity-spike.md).
- *
- * Without it iOS has no detection and no activation entry point at all: the
- * detector is an AppState stub that never yields a foreground package, so
- * `GoGoTrackDetectionBanner` is unreachable; ActivityKit is deferred in
- * `GototrackLiveActivityModule`, so no prompt can fire; and nothing consumes the
- * local-notification tap. Shipping the surface anyway means an iOS customer
+ * GoGoTrack is hidden on iOS. iOS has no detection and no activation entry
+ * point: the detector is an AppState stub that never yields a foreground
+ * package, so `GoGoTrackDetectionBanner` is unreachable; ActivityKit is deferred
+ * in `GototrackLiveActivityModule`, so no prompt can fire; and nothing consumes
+ * the local-notification tap. Shipping the surface anyway means an iOS customer
  * completes a permission checklist and waits for cashback that can never be
  * detected — worse than not offering it.
+ *
+ * NOT waiting on an Apple approval. Background app detection on iOS is
+ * *rejected*, not pending: App Store guideline 4.10 forbids monetizing the
+ * Screen Time APIs, 5.1.2(i) forbids conditioning cashback on enabling
+ * tracking, and the Family Controls data is architecturally barred from leaving
+ * the device. Do not file the entitlement request — see
+ * docs/gototrack-ios-deviceactivity-spike.md for the full reasoning.
+ *
+ * This gate lifts when a *user-initiated* iOS entry point ships (share sheet,
+ * in-app browser, or Safari extension) — the backend already matches merchants
+ * from a URL, so that path needs no new API work. Until then iOS customers earn
+ * through GoLink, which has no platform gate.
  *
  * `platformOS` is injected rather than read here so the decision stays pure and
  * assertable per platform; the `Platform.OS` read lives in `isGoGoTrackEnabled`.
  * It is REQUIRED on purpose — an optional parameter would let a new call site
  * silently re-expose the surface on iOS by forgetting it.
- *
- * To re-enable after approval: delete the `isIosPlatform` branch below. The
- * detector, prompt coordinator and deeplink route are already platform-agnostic.
  */
 export function resolveGoGoTrackEnabled(
   value: string | undefined,
