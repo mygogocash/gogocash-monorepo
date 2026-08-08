@@ -9,6 +9,8 @@
 // process.env read (the same pattern src/config/env.ts uses) is available to
 // components at render time — no expo-constants extra plumbing needed.
 
+import { Platform } from "react-native";
+
 import {
   getMobileUpdateChannel,
   isProductionUpdateChannel,
@@ -34,10 +36,34 @@ export function isCreditScoreEnabled(): boolean {
   return resolveFeatureEnabled(process.env.EXPO_PUBLIC_ENABLE_CREDIT_SCORE);
 }
 
+/**
+ * GoGoTrack is hidden on iOS until Apple approves the DeviceActivity +
+ * Family Controls entitlement (docs/gototrack-ios-deviceactivity-spike.md).
+ *
+ * Without it iOS has no detection and no activation entry point at all: the
+ * detector is an AppState stub that never yields a foreground package, so
+ * `GoGoTrackDetectionBanner` is unreachable; ActivityKit is deferred in
+ * `GototrackLiveActivityModule`, so no prompt can fire; and nothing consumes the
+ * local-notification tap. Shipping the surface anyway means an iOS customer
+ * completes a permission checklist and waits for cashback that can never be
+ * detected — worse than not offering it.
+ *
+ * `platformOS` is injected rather than read here so the decision stays pure and
+ * assertable per platform; the `Platform.OS` read lives in `isGoGoTrackEnabled`.
+ * It is REQUIRED on purpose — an optional parameter would let a new call site
+ * silently re-expose the surface on iOS by forgetting it.
+ *
+ * To re-enable after approval: delete the `isIosPlatform` branch below. The
+ * detector, prompt coordinator and deeplink route are already platform-agnostic.
+ */
 export function resolveGoGoTrackEnabled(
   value: string | undefined,
   updateChannel: string | undefined,
+  platformOS: string,
 ): boolean {
+  if (platformOS === "ios") {
+    return false;
+  }
   if (isProductionUpdateChannel(updateChannel)) {
     return false;
   }
@@ -48,6 +74,7 @@ export function isGoGoTrackEnabled(): boolean {
   return resolveGoGoTrackEnabled(
     process.env.EXPO_PUBLIC_ENABLE_GOTOTRACK,
     getMobileUpdateChannel(),
+    Platform.OS,
   );
 }
 

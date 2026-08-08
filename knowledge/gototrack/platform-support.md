@@ -27,11 +27,32 @@ Requires:
 `POST /gototrack/settings` with `enabled: true` must run **before** detect, or
 the API returns `400 tracking disabled`.
 
+## iOS — surface hidden
+
+**GoGoTrack is hidden on iOS.** `resolveGoGoTrackEnabled` returns `false`
+whenever `Platform.OS === "ios"`, regardless of the build flag or update
+channel, so the profile entry is filtered out, every `/gototrack` route bounces
+to `/profile`, and the `gogocash://gototrack/activate` deeplink refuses to
+activate.
+
+Reason: without the DeviceActivity + Family Controls entitlement iOS has no
+detection **and no activation entry point**. The detector is an AppState stub
+that never yields a foreground package, so the hub banner is unreachable;
+ActivityKit is deferred in `GototrackLiveActivityModule`; and nothing consumes
+the local-notification tap. The surface could only collect permissions for
+cashback it can never detect.
+
+To re-enable after Apple approves: delete the `platformOS === "ios"` branch in
+`apps/app/src/config/featureFlags.ts`. Everything downstream is already
+platform-agnostic. See
+[gototrack-ios-deviceactivity-spike.md](../../docs/gototrack-ios-deviceactivity-spike.md).
+
 ## Other platforms
 
 `match_merchant` accepts `platform` values `android`, `ios`, `web`, `line`.
 Only Android has background detection; the rest rely on agent hints or manual
-selection.
+selection. The `ios` value stays valid on the API — it is the mobile *surface*
+that is hidden, not the contract.
 
 ## Source
 

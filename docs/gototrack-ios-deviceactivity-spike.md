@@ -24,6 +24,24 @@ iOS does not expose Android-style foreground package queries to third-party apps
 4. Wire **App Intent** Accept → `gogocash://gototrack/activate?…` (same as Android notification action).
 5. Document App Store category + privacy questionnaire answers.
 
+## Shipping decision (2026-08-08): the iOS surface is HIDDEN
+
+GoGoTrack is gated off on iOS until the entitlement lands —
+`resolveGoGoTrackEnabled` returns `false` for `Platform.OS === "ios"`. The
+sections below describe the machinery that exists behind that gate; none of it
+is reachable by an iOS customer today.
+
+The gate was added because the "current shipping path" below never actually
+worked: `GoGoTrackDetectionBanner` was documented as the primary iOS activation
+UX, but it renders only on `state.lastMatch`, which is fed by
+`getCurrentForegroundPackage()` — permanently `null` on iOS. There was no iOS
+activation entry point at all, so the surface could only collect permissions for
+cashback it could never detect.
+
+To re-enable: delete the `platformOS === "ios"` branch in
+`apps/app/src/config/featureFlags.ts`, then work the "Next steps after
+approval" list below.
+
 ## Current shipping path (no entitlement)
 
 - `modules/gototrack-live-activity` exposes `startActivationPrompt` / `endActivationPrompt` / `updateActivationPrompt`.
@@ -31,7 +49,7 @@ iOS does not expose Android-style foreground package queries to third-party apps
 - **Native behavior today:** Swift module logs ActivityKit deferral and posts a **local notification** fallback when notification permission is granted (not Dynamic Island). True Live Activity UI still needs widget extension + entitlements after Apple approval.
 - `selectGoGoTrackDetector` keeps the unsupported detector on iOS for UsageStats-shaped APIs.
 - `createIosAppStateFallbackDetector` (optional) can nudge when the customer returns to GoGoCash after opening a merchant link — weaker than true in-app prompts.
-- Hub banner (`GoGoTrackDetectionBanner`) remains the primary iOS activation UX until DeviceActivity is approved.
+- ~~Hub banner (`GoGoTrackDetectionBanner`) remains the primary iOS activation UX until DeviceActivity is approved.~~ **Wrong — it can never render on iOS.** It is gated on `state.lastMatch`, which only ever comes from `getCurrentForegroundPackage()`; the iOS detector returns `null` unconditionally. This claim is what the hidden-surface decision above corrects.
 
 ## Blockers
 
