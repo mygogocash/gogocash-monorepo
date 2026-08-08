@@ -3,6 +3,9 @@ import { applyManifest } from "../apply.ts";
 import { PostHogClient } from "../posthog-client.ts";
 import type { PosthogManifest } from "../types.ts";
 
+/** Every fixture manifest here uses operational-only or empty alerts, so no label needs resolving. */
+const SUBSCRIBER_IDS = new Map<string, number>([["founder", 7]]);
+
 function emptyManifest(): PosthogManifest {
   return { version: 1, actions: [], cohorts: [], insights: [], dashboards: [], alerts: [] };
 }
@@ -77,7 +80,7 @@ describe("applyManifest", () => {
     const { fetchImpl, store } = fakeProject();
     const client = new PostHogClient({ apiKey: "k", projectId: "1", fetchImpl });
 
-    const result = await applyManifest(manifest, client);
+    const result = await applyManifest(manifest, client, SUBSCRIBER_IDS);
 
     expect(store.actions).toHaveLength(1);
     expect(store.actions[0].name).toBe("Activated Shopper");
@@ -104,7 +107,7 @@ describe("applyManifest", () => {
     const { fetchImpl, store } = fakeProject();
     const client = new PostHogClient({ apiKey: "k", projectId: "1", fetchImpl });
 
-    await applyManifest(manifest, client);
+    await applyManifest(manifest, client, SUBSCRIBER_IDS);
 
     expect(store.insights).toHaveLength(1);
     const source = (store.insights[0].query as { source: { series: Array<{ id: number }> } }).source;
@@ -123,9 +126,9 @@ describe("applyManifest", () => {
     const { fetchImpl, calls } = fakeProject();
     const client = new PostHogClient({ apiKey: "k", projectId: "1", fetchImpl });
 
-    await applyManifest(manifest, client);
+    await applyManifest(manifest, client, SUBSCRIBER_IDS);
     calls.length = 0;
-    const secondResult = await applyManifest(manifest, client);
+    const secondResult = await applyManifest(manifest, client, SUBSCRIBER_IDS);
 
     const mutations = calls.filter((c) => c.method === "POST" || c.method === "PATCH");
     expect(mutations).toEqual([]);
@@ -154,7 +157,7 @@ describe("applyManifest", () => {
     const { fetchImpl, store, calls } = fakeProject();
     const client = new PostHogClient({ apiKey: "k", projectId: "1", fetchImpl });
 
-    await applyManifest(manifest, client);
+    await applyManifest(manifest, client, SUBSCRIBER_IDS);
 
     expect(store.dashboards).toHaveLength(1);
     const dashboardId = store.dashboards[0].id;
@@ -192,7 +195,7 @@ describe("applyManifest", () => {
     const { fetchImpl, store, calls } = fakeProject();
     const client = new PostHogClient({ apiKey: "k", projectId: "1", fetchImpl });
 
-    await applyManifest(manifest, client);
+    await applyManifest(manifest, client, SUBSCRIBER_IDS);
 
     const insightId = store.insights[0].id;
     const dashboardIds = store.dashboards.map((dashboard) => dashboard.id);
@@ -222,6 +225,7 @@ describe("applyManifest", () => {
         description: "d",
         syncTarget: "posthog",
         insightKey: "conversion_volume_weekly",
+        subscribers: ["founder"],
         condition: { type: "relative_decrease", threshold: 30 },
         calculationInterval: "weekly",
         runbookAnchor: "conversion-drift",
@@ -240,11 +244,74 @@ describe("applyManifest", () => {
     const { fetchImpl, store } = fakeProject();
     const client = new PostHogClient({ apiKey: "k", projectId: "1", fetchImpl });
 
-    const result = await applyManifest(manifest, client);
+    const result = await applyManifest(manifest, client, SUBSCRIBER_IDS);
 
     expect(store.alerts).toHaveLength(1);
     expect(store.alerts[0].insight).toBe(store.insights[0].id);
     expect(result.alerts.map((a) => a.key)).toEqual(["conversion_drift"]);
+    // #1501: the whole point — an applied alert carries recipients.
+    expect(store.alerts[0].subscribed_users).toEqual([7]);
+  });
+
+  it("given a remote alert in PostHog's read representation > then reports no drift and issues no write", async () => {
+    // PostHog's Alerts API is asymmetric: it accepts `subscribed_users` and
+    // `insight` as ids and returns them as expanded objects, and decorates
+    // `threshold` with server ids. Without normalization every apply would see
+    // permanent drift and PATCH all six alerts — and because `subscribed_users`
+    // is a many-to-many that PATCH REPLACES, each run would silently wipe any
+    // recipient added in the PostHog UI.
+    //
+    // fakeProject's POST handler echoes the request body verbatim, so it never
+    // models `to_representation`; no existing test can catch this.
+    const manifest = emptyManifest();
+    manifest.insights.push({
+      key: "conversion_volume_weekly",
+      name: "Conversion Volume (weekly)",
+      description: "d",
+      kind: "trends",
+      series: [{ kind: "event", ref: "conversion_recorded" }],
+      interval: "week",
+    });
+    manifest.alerts.push({
+      key: "conversion_drift",
+      name: "Conversion Drift",
+      owner: "finance",
+      description: "d",
+      syncTarget: "posthog",
+      insightKey: "conversion_volume_weekly",
+      subscribers: ["founder"],
+      condition: { type: "relative_decrease", threshold: 30 },
+      calculationInterval: "weekly",
+      runbookAnchor: "conversion-drift",
+    });
+
+    const { fetchImpl, store, calls } = fakeProject();
+    // Matched by name, like every other entity kind here. Its query need not
+    // match — this test asserts only that no ALERT write is issued.
+    store.insights.push({ id: 1, name: "Conversion Volume (weekly)" });
+    store.alerts.push({
+      id: 5,
+      name: "Conversion Drift",
+      calculation_interval: "weekly",
+      condition: { type: "relative_decrease" },
+      config: { type: "TrendsAlertConfig", series_index: 0 },
+      // read shape, as PostHog actually returns it
+      insight: { id: 1, name: "Conversion Volume (weekly)", short_id: "abc" },
+      subscribed_users: [{ id: 7, uuid: "u-7", email: "founder@example.com" }],
+      threshold: {
+        id: "srv-1",
+        created_at: "2026-08-08T00:00:00Z",
+        configuration: { type: "percentage", bounds: { lower: -30 } },
+      },
+    });
+    const client = new PostHogClient({ apiKey: "k", projectId: "1", fetchImpl });
+
+    const result = await applyManifest(manifest, client, SUBSCRIBER_IDS);
+
+    expect(result.alerts).toEqual([{ key: "conversion_drift", action: "noop", id: 5 }]);
+    expect(
+      calls.filter((call) => call.url.includes("/alerts") && call.method !== "GET"),
+    ).toEqual([]);
   });
 
   it("given a drifted remote action > then PATCHes only that action (update), leaving unrelated entities untouched", async () => {
@@ -265,7 +332,7 @@ describe("applyManifest", () => {
     });
     const client = new PostHogClient({ apiKey: "k", projectId: "1", fetchImpl });
 
-    const result = await applyManifest(manifest, client);
+    const result = await applyManifest(manifest, client, SUBSCRIBER_IDS);
 
     const patchCalls = calls.filter((c) => c.method === "PATCH" && c.url.includes("/actions/"));
     expect(patchCalls).toHaveLength(1);

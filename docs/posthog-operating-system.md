@@ -47,27 +47,27 @@ bottom for the commands.
 PostHog's own warning list under Data Management is the source; any new warning class on a given day is the stop condition. This is checked manually as part of the daily checklist, not via a PostHog Alert.
 
 ### Volume > 3x baseline
-**Owner:** finance · **Insight:** `conversion_volume_weekly` · **Condition:** +200% week-over-week (relative increase)
+**Owner:** finance · **Insight:** `conversion_volume_weekly` · **Condition:** +200% week-over-week (relative increase) · **Subscribers:** `founder` (email + in-app)
 Likely cause: fraud burst, duplicate postbacks, or an Involve-Xtra backfill re-run. Check the `source` breakdown on the Conversion, Wallet & Withdrawal dashboard first — a backfill re-run shows as a `source` shift, not organic growth.
 
 ### Activation without deeplink
-**Owner:** gototrack · **Insight:** `activation_without_deeplink_daily` · **Condition:** `affiliate_link_opened − affiliate_deeplink_generated > 50`/day
+**Owner:** gototrack · **Insight:** `activation_without_deeplink_daily` · **Condition:** `affiliate_link_opened − affiliate_deeplink_generated > 50`/day · **Subscribers:** `founder` (email + in-app)
 Opens are outrunning server-side deeplink generation. Check `apps/api` GoGoTrack activation logs for the same window.
 
 ### Conversion drift
-**Owner:** finance · **Insight:** `conversion_volume_weekly` · **Condition:** −30% week-over-week (relative decrease)
+**Owner:** finance · **Insight:** `conversion_volume_weekly` · **Condition:** −30% week-over-week (relative decrease) · **Subscribers:** `founder` (email + in-app)
 Check affiliate network status and the postback pipeline (`knowledge/ledger/postback-pipeline.md`) before assuming a demand-side drop.
 
 ### Withdraw failure spike
-**Owner:** finance · **Insight:** `withdraw_failed_weekly` · **Condition:** +100% week-over-week (relative increase)
+**Owner:** finance · **Insight:** `withdraw_failed_weekly` · **Condition:** +100% week-over-week (relative increase) · **Subscribers:** `founder` (email + in-app)
 Check the withdrawal provider/rail status and recent withdraw-path deploys.
 
 ### Error regression by release
-**Owner:** core · **Insight:** `exception_weekly_by_release` · **Condition:** +50% week-over-week (relative increase)
+**Owner:** core · **Insight:** `exception_weekly_by_release` · **Condition:** +50% week-over-week (relative increase) · **Subscribers:** `founder` (email + in-app)
 The insight is broken down by `app_version` — identify which release regressed before rolling anything back.
 
 ### Consent gate suppressing analytics
-**Owner:** finance · **Insight:** `consent_suppressed_daily` · **Condition:** >100/day (absolute threshold)
+**Owner:** finance · **Insight:** `consent_suppressed_daily` · **Condition:** >100/day (absolute threshold) · **Subscribers:** `founder` (email + in-app)
 The enforce-mode server consent gate is dropping events. Broken down by `deny_reason`.
 
 Read this BEFORE reading any funnel: a suppressed money-path event leaves a zero that is indistinguishable from "nothing happened", so an elevated count here means the funnels below it are understated by an unknown amount — not that the product went quiet.
@@ -160,6 +160,42 @@ Optional: `POSTHOG_HOST` overrides the default `https://us.posthog.com` (accepts
 `CONFIRM_POSTHOG_PROJECT_ID` match. Prefer the protected manual Depot lane in
 `.depot/workflows/posthog-control-plane.yml`; keep personal API keys out of
 Railway services. Always run `plan` first and read the diff before `apply`.
+
+### Alert recipients — `POSTHOG_ALERT_SUBSCRIBER_IDS`
+
+A PostHog alert with an empty subscriber set still evaluates and still records
+an `AlertCheck`. It just notifies nobody, and nothing in the product shows that
+it is happening (#1501).
+
+The manifest therefore carries recipient **labels**, never ids or people:
+
+```ts
+subscribers: ["founder"],   // manifest.ts, on every syncTarget: "posthog" alert
+```
+
+They resolve at plan/apply time from one variable, formatted `label=id`:
+
+```bash
+POSTHOG_ALERT_SUBSCRIBER_IDS="founder=12345"
+```
+
+Labels keep `manifest.ts` reviewable and free of personal data, and mean a
+change of recipient is an env edit rather than a code change. A missing or
+non-integer id throws **before** any network call, so a misconfiguration can
+never half-apply. `validate.ts` rejects a synced alert with no subscribers, so
+this is a failing test rather than a silent production gap.
+
+Find the numeric id without adding an API scope — `created_by` on any dashboard
+you made is already a full user object:
+
+```bash
+curl -s -H "Authorization: Bearer $POSTHOG_PERSONAL_API_KEY" \
+  "https://us.posthog.com/api/projects/$POSTHOG_PROJECT_ID/dashboards/" \
+  | jq '.results[].created_by | {id, email}' | head
+```
+
+In CI it is a repo **variable**, not a secret (`vars.POSTHOG_ALERT_SUBSCRIBER_IDS`
+in `.depot/workflows/posthog-control-plane.yml`) — a user id is not a credential.
 
 ## First apply — one-time founder sequence
 

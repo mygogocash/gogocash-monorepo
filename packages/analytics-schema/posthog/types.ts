@@ -263,6 +263,17 @@ export interface AlertDef {
   syncTarget: "posthog" | "operational";
   /** Required when `syncTarget: "posthog"` — the `InsightDef.key` this alert watches. */
   insightKey?: string;
+  /**
+   * Required when `syncTarget: "posthog"` — recipient LABELS, never people and
+   * never numeric ids. Resolved to PostHog user ids at plan/apply time from
+   * `POSTHOG_ALERT_SUBSCRIBER_IDS` (see `env.ts`), so this manifest stays
+   * env-agnostic and free of personal data.
+   *
+   * A PostHog alert with an empty subscriber set evaluates and records an
+   * AlertCheck but notifies nobody, so an alert without this is a monitor that
+   * exists only in the database (#1501).
+   */
+  subscribers?: string[];
   condition: AlertConditionDef;
   calculationInterval: AlertCalculationInterval;
   /** Anchor slug into docs/posthog-operating-system.md for the runbook response. */

@@ -105,7 +105,11 @@ function toNumericIdMap(idsByKey: Map<string, number | string>): Map<string, num
   return numeric;
 }
 
-export async function applyManifest(manifest: PosthogManifest, client: PostHogClient): Promise<ApplyResult> {
+export async function applyManifest(
+  manifest: PosthogManifest,
+  client: PostHogClient,
+  subscriberIdsByLabel: ReadonlyMap<string, number>,
+): Promise<ApplyResult> {
   const validationErrors = validateManifest(manifest);
   if (validationErrors.length > 0) {
     throw new Error(`Refusing to apply an invalid manifest:\n${validationErrors.join("\n")}`);
@@ -178,10 +182,12 @@ export async function applyManifest(manifest: PosthogManifest, client: PostHogCl
     "alert",
     posthogAlerts,
     await client.listAlerts(),
-    (alert) => alertToPayload(alert, insightIdsByKey.get(alert.insightKey as string) as number) as unknown as Record<
-      string,
-      unknown
-    >,
+    (alert) =>
+      alertToPayload(
+        alert,
+        insightIdsByKey.get(alert.insightKey as string) as number,
+        subscriberIdsByLabel,
+      ) as unknown as Record<string, unknown>,
     (payload) => client.createAlert(payload),
     (id, payload) => client.updateAlert(id, payload),
   );

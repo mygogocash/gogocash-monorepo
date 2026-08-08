@@ -194,6 +194,19 @@ describe("PH-3.3 — alerts", () => {
     }
   });
 
+  it("every posthog-synced alert declares at least one subscriber", () => {
+    // #1501: a PostHog alert with an empty subscriber set still evaluates and
+    // still records an AlertCheck — it just notifies nobody. That failure is
+    // invisible in the product, so it has to be caught here.
+    for (const alert of MANIFEST.alerts) {
+      if (alert.syncTarget !== "posthog") continue;
+      expect(
+        alert.subscribers ?? [],
+        `alert "${alert.key}" would fire and notify nobody`,
+      ).not.toHaveLength(0);
+    }
+  });
+
   it("operational alerts (no PostHog-observable insight) are marked syncTarget=operational", () => {
     const d14 = MANIFEST.alerts.find((a) => a.key === "d14_queue_sla");
     const ingestion = MANIFEST.alerts.find((a) => a.key === "ingestion_schema_warning");

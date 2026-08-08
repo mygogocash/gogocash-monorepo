@@ -5,6 +5,7 @@ import {
   cohortToPayload,
   dashboardToPayload,
   insightToPayload,
+  normalizeRemoteAlert,
   projectConfigToPayload,
   resolveInsightSeries,
 } from "../translate.ts";
@@ -290,32 +291,113 @@ describe("dashboardToPayload", () => {
 });
 
 describe("alertToPayload", () => {
-  it("given a posthog-synced alert > then maps condition/threshold to the Alerts API shape", () => {
-    const alert: AlertDef = {
+  const SUBSCRIBER_IDS = new Map<string, number>([
+    ["founder", 42],
+    ["oncall", 7],
+  ]);
+
+  function relativeAlert(): AlertDef {
+    return {
       key: "conversion_drift",
       name: "Conversion Drift",
       owner: "finance",
       description: "Weekly conversion volume dropped sharply",
       syncTarget: "posthog",
       insightKey: "conversion_volume_weekly",
+      subscribers: ["founder"],
       condition: { type: "relative_decrease", threshold: 30 },
       calculationInterval: "weekly",
       runbookAnchor: "conversion-drift",
     };
+  }
 
-    const payload = alertToPayload(alert, 99);
+  it("given a relative-decrease alert > then maps onto condition.type with percentage bounds", () => {
+    const payload = alertToPayload(relativeAlert(), 99, SUBSCRIBER_IDS);
+
     expect(payload).toEqual({
       name: "Conversion Drift",
       insight: 99,
       calculation_interval: "weekly",
-      condition: { type: "absolute_value" },
-      threshold: {
-        configuration: {
-          type: "relative_decrease",
-          value: 30,
-        },
-      },
+      // The manifest condition maps onto condition.type itself, NOT into
+      // threshold.configuration — the old shape was rejected outright.
+      condition: { type: "relative_decrease" },
+      config: { type: "TrendsAlertConfig", series_index: 0 },
+      threshold: { configuration: { type: "percentage", bounds: { lower: -30 } } },
+      subscribed_users: [42],
     });
+  });
+
+  it("given an absolute-threshold alert > then maps to an absolute upper bound", () => {
+    const alert: AlertDef = {
+      ...relativeAlert(),
+      key: "consent_gate_suppressing_analytics",
+      condition: { type: "absolute_threshold", threshold: 100 },
+      calculationInterval: "daily",
+    };
+
+    const payload = alertToPayload(alert, 12, SUBSCRIBER_IDS) as Record<string, unknown>;
+
+    expect(payload.condition).toEqual({ type: "absolute_value" });
+    expect(payload.threshold).toEqual({
+      configuration: { type: "absolute", bounds: { upper: 100 } },
+    });
+  });
+
+  it("given several subscriber labels > then resolves to sorted numeric user ids", () => {
+    const alert: AlertDef = { ...relativeAlert(), subscribers: ["founder", "oncall"] };
+
+    const payload = alertToPayload(alert, 99, SUBSCRIBER_IDS) as Record<string, unknown>;
+
+    // Sorted, because diff.ts sorts object keys but not array members.
+    expect(payload.subscribed_users).toEqual([7, 42]);
+  });
+
+  it("given a subscriber label with no configured id > then throws rather than notifying nobody", () => {
+    const alert: AlertDef = { ...relativeAlert(), subscribers: ["ghost"] };
+
+    expect(() => alertToPayload(alert, 99, SUBSCRIBER_IDS)).toThrow(
+      /subscriber label "ghost" has no id/,
+    );
+  });
+});
+
+describe("normalizeRemoteAlert", () => {
+  it("given PostHog's read representation > then collapses it to the write shape", () => {
+    const remote = {
+      id: 5,
+      name: "Conversion Drift",
+      subscribed_users: [
+        { id: 42, uuid: "u-42", email: "a@example.com" },
+        { id: 7, uuid: "u-7", email: "b@example.com" },
+      ],
+      insight: { id: 99, name: "Conversion volume", short_id: "abc" },
+      threshold: {
+        id: "srv-1",
+        created_at: "2026-08-08T00:00:00Z",
+        name: null,
+        configuration: { type: "percentage", bounds: { lower: -30 } },
+      },
+    };
+
+    expect(normalizeRemoteAlert(remote)).toEqual({
+      id: 5,
+      name: "Conversion Drift",
+      subscribed_users: [7, 42],
+      insight: 99,
+      threshold: { configuration: { type: "percentage", bounds: { lower: -30 } } },
+    });
+  });
+
+  it("given an already-normalized alert > then leaves it unchanged", () => {
+    const remote = {
+      id: 5,
+      name: "Conversion Drift",
+      subscribed_users: [7, 42],
+      insight: 99,
+      threshold: { configuration: { type: "absolute", bounds: { upper: 100 } } },
+    };
+
+    expect(normalizeRemoteAlert(remote)).toEqual(remote);
   });
 });
 

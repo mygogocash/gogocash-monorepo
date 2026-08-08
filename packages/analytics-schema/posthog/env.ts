@@ -40,6 +40,74 @@ export function loadPostHogCredentials(env: EnvLike): PostHogCredentials {
   };
 }
 
+const SUBSCRIBER_IDS_VAR = "POSTHOG_ALERT_SUBSCRIBER_IDS";
+
+/**
+ * Resolve alert recipient LABELS to PostHog numeric user ids.
+ *
+ * The manifest carries labels (`subscribers: ["founder"]`) rather than ids so
+ * it stays reviewable, env-agnostic, and free of personal data. The mapping
+ * lives in `POSTHOG_ALERT_SUBSCRIBER_IDS`, formatted `label=id[,label=id]*`:
+ *
+ *   POSTHOG_ALERT_SUBSCRIBER_IDS="founder=12345"
+ *
+ * Find an id without adding an API scope: `GET /api/projects/:id/dashboards/`
+ * already returns `created_by` as a user object carrying `id` and `email`.
+ *
+ * Returns an empty map for an empty label set, so a manifest with no synced
+ * alerts never requires the variable at all. Errors name the variable and the
+ * unresolved labels only — never an id — per this module's header contract.
+ */
+export function resolveAlertSubscriberIds(
+  env: EnvLike,
+  labels: readonly string[],
+): Map<string, number> {
+  const wanted = [...new Set(labels)];
+  if (wanted.length === 0) return new Map();
+
+  const raw = env[SUBSCRIBER_IDS_VAR];
+  if (!raw || raw.trim() === "") {
+    throw new Error(
+      `Missing required environment variable: ${SUBSCRIBER_IDS_VAR}. ` +
+        `Expected "label=id" pairs covering: ${wanted.join(", ")}.`,
+    );
+  }
+
+  const resolved = new Map<string, number>();
+  const malformed: string[] = [];
+  for (const pair of raw.split(",")) {
+    const entry = pair.trim();
+    if (entry === "") continue;
+    const at = entry.indexOf("=");
+    const label = at === -1 ? "" : entry.slice(0, at).trim();
+    const value = at === -1 ? "" : entry.slice(at + 1).trim();
+    // Integer ids only: PostHog's `subscribed_users` is a list of Django user
+    // primary keys, and a silently-NaN id would create an alert with no
+    // recipients, which is the exact failure this field exists to prevent.
+    if (label === "" || !/^\d+$/.test(value)) {
+      malformed.push(label === "" ? "(unnamed)" : label);
+      continue;
+    }
+    resolved.set(label, Number(value));
+  }
+
+  if (malformed.length > 0) {
+    throw new Error(
+      `${SUBSCRIBER_IDS_VAR} has malformed entries for: ${malformed.join(", ")}. ` +
+        'Expected comma-separated "label=<integer user id>" pairs.',
+    );
+  }
+
+  const missing = wanted.filter((label) => !resolved.has(label));
+  if (missing.length > 0) {
+    throw new Error(
+      `${SUBSCRIBER_IDS_VAR} is missing an id for alert subscriber label(s): ${missing.join(", ")}.`,
+    );
+  }
+
+  return resolved;
+}
+
 const REQUIRED_CONFIRM_VALUE = "1";
 
 /**

@@ -42,6 +42,7 @@ jobs:
     env:
       POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_PLAN_PERSONAL_API_KEY }}
       POSTHOG_PROJECT_ID: ${{ vars.POSTHOG_PROJECT_ID }}
+      POSTHOG_ALERT_SUBSCRIBER_IDS: ${{ vars.POSTHOG_ALERT_SUBSCRIBER_IDS }}
       # GoGoCash is hosted in PostHog US. Keep the privileged key's destination
       # immutable in workflow source; the client independently allowlists it.
       POSTHOG_HOST: https://us.posthog.com
@@ -77,6 +78,7 @@ jobs:
     env:
       POSTHOG_PERSONAL_API_KEY: ${{ secrets.POSTHOG_APPLY_PERSONAL_API_KEY }}
       POSTHOG_PROJECT_ID: ${{ vars.POSTHOG_PROJECT_ID }}
+      POSTHOG_ALERT_SUBSCRIBER_IDS: ${{ vars.POSTHOG_ALERT_SUBSCRIBER_IDS }}
       POSTHOG_HOST: https://us.posthog.com
       CONFIRM_POSTHOG_APPLY: "1"
       CONFIRM_POSTHOG_PROJECT_ID: ${{ inputs.confirm_project_id }}

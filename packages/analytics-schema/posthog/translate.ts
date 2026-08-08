@@ -4,8 +4,11 @@
  * does the fetching; `diff.ts` compares these payloads against live state.
  */
 
+import type { RemoteEntity } from "./diff.ts";
 import type {
   ActionDef,
+  AlertConditionDef,
+  AlertConditionType,
   AlertDef,
   CohortBehavioralFilterDef,
   CohortDef,
@@ -379,30 +382,121 @@ export function dashboardToPayload(dashboard: DashboardDef): Record<string, unkn
 // Alerts
 // ---------------------------------------------------------------------------
 
-const ALERT_CONDITION_TYPE_FOR_API = "absolute_value" as const;
+/**
+ * Manifest condition -> PostHog `condition.type` (`AlertConditionType`).
+ *
+ * The manifest's condition maps onto `condition.type` directly. An earlier
+ * comment here claimed the opposite — that every alert is `absolute_value` and
+ * the manifest type lands in `threshold.configuration` — which produced a body
+ * PostHog rejects outright: `configuration` is validated against a pydantic
+ * model with `extra="forbid"`, whose `type` is `"absolute" | "percentage"` and
+ * whose comparison lives in `bounds`. Sending `{type: "relative_decrease",
+ * value: 30}` fails on both counts, so no alert was ever creatable (#1501).
+ */
+const CONDITION_TYPE_FOR_API: Record<AlertConditionType, string> = {
+  absolute_threshold: "absolute_value",
+  relative_increase: "relative_increase",
+  relative_decrease: "relative_decrease",
+};
+
+/** Manifest condition -> PostHog `threshold.configuration.type`. */
+const THRESHOLD_TYPE_FOR_API: Record<AlertConditionType, "absolute" | "percentage"> = {
+  absolute_threshold: "absolute",
+  relative_increase: "percentage",
+  relative_decrease: "percentage",
+};
 
 /**
- * PostHog's Alerts API expresses "watch this insight, fire when the computed
- * value crosses a threshold" as `condition.type: "absolute_value"` plus a
- * `threshold.configuration` that carries the actual comparison — the
- * manifest's `AlertConditionDef.type` (`absolute_threshold` /
- * `relative_increase` / `relative_decrease`) maps onto that configuration,
- * not onto `condition.type` itself.
+ * A drop is a lower bound, a rise is an upper bound.
+ *
+ * UNVERIFIED for `percentage`: PostHog's published fixtures only cover
+ * `absolute`, so the sign/scale convention for a relative bound (is a 30% drop
+ * `-30`, `-0.3`, or `70`?) is inferred, not cited. Deliberately isolated in
+ * this one function so a correction is a single edit rather than six manifest
+ * changes. The two `absolute_threshold` alerts are unambiguous either way.
  */
+function thresholdBounds(condition: AlertConditionDef): {
+  lower?: number;
+  upper?: number;
+} {
+  return condition.type === "relative_decrease"
+    ? { lower: -condition.threshold }
+    : { upper: condition.threshold };
+}
+
 export function alertToPayload(
   alert: AlertDef,
   insightId: number,
+  subscriberIdsByLabel: ReadonlyMap<string, number>,
 ): Record<string, unknown> {
+  // Sorted so `diff.ts` compares like with like: `sortDeep` sorts object keys
+  // but NOT array members, and PostHog returns this set in its own order.
+  const subscribedUsers = (alert.subscribers ?? [])
+    .map((label) => {
+      const id = subscriberIdsByLabel.get(label);
+      if (id === undefined) {
+        throw new Error(
+          `alert "${alert.key}" subscriber label "${label}" has no id — add it to POSTHOG_ALERT_SUBSCRIBER_IDS`,
+        );
+      }
+      return id;
+    })
+    .sort((a, b) => a - b);
+
   return {
     name: alert.name,
     insight: insightId,
     calculation_interval: alert.calculationInterval,
-    condition: { type: ALERT_CONDITION_TYPE_FOR_API },
+    condition: { type: CONDITION_TYPE_FOR_API[alert.condition.type] },
+    // Which series the alert reads. PostHog's own API fixture sends this;
+    // omitting it leaves `series_index` undefined server-side.
+    config: { type: "TrendsAlertConfig", series_index: 0 },
     threshold: {
       configuration: {
-        type: alert.condition.type,
-        value: alert.condition.threshold,
+        type: THRESHOLD_TYPE_FOR_API[alert.condition.type],
+        bounds: thresholdBounds(alert.condition),
       },
     },
+    subscribed_users: subscribedUsers,
   };
+}
+
+/**
+ * Collapse PostHog's *read* representation of an alert back to the *write*
+ * shape, so `diff.ts` compares like with like.
+ *
+ * The Alerts API is asymmetric: it accepts `subscribed_users` as user ids and
+ * `insight` as an id, then returns both as expanded objects, and decorates
+ * `threshold` with server-side `id`/`created_at`/`name`. Without this, every
+ * run reports drift on three fields and PATCHes all six alerts — and because
+ * `subscribed_users` is a many-to-many that PATCH *replaces*, each apply would
+ * silently wipe any recipient added in the PostHog UI.
+ */
+export function normalizeRemoteAlert(remote: RemoteEntity): RemoteEntity {
+  const normalized: RemoteEntity = { ...remote };
+
+  const users = remote.subscribed_users;
+  if (Array.isArray(users)) {
+    normalized.subscribed_users = users
+      .map((user) =>
+        typeof user === "object" && user !== null && "id" in user
+          ? (user as { id: number }).id
+          : (user as number),
+      )
+      .sort((a, b) => a - b);
+  }
+
+  const insight = remote.insight;
+  if (typeof insight === "object" && insight !== null && "id" in insight) {
+    normalized.insight = (insight as { id: number }).id;
+  }
+
+  const threshold = remote.threshold;
+  if (typeof threshold === "object" && threshold !== null && "configuration" in threshold) {
+    normalized.threshold = {
+      configuration: (threshold as { configuration: unknown }).configuration,
+    };
+  }
+
+  return normalized;
 }
