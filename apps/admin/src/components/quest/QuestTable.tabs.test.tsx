@@ -2557,9 +2557,13 @@ describe("QuestTable management tabs", () => {
 
     renderQuestTable("list");
 
-    expect((await screen.findAllByText("Closed")).length).toBe(2);
-    expect(screen.queryByText("open")).not.toBeInTheDocument();
-    expect(screen.queryByText("close")).not.toBeInTheDocument();
+    // Scoped to the table: the status filter in the toolbar also offers a
+    // "Closed" option, and an unscoped findAllByText resolves against that
+    // option while the rows are still loading.
+    const table = within(await screen.findByRole("table"));
+    await waitFor(() => expect(table.getAllByText("Closed")).toHaveLength(2));
+    expect(table.queryByText("open")).not.toBeInTheDocument();
+    expect(table.queryByText("close")).not.toBeInTheDocument();
   });
 
   it("previews a stored banner and shows none for an empty banner slot (BUG 4)", async () => {
