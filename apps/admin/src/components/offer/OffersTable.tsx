@@ -29,6 +29,7 @@ import FormOffer from "./FormOffer";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import SearchBar from "@/components/ui/button/SearchBar";
+import { TablePagination } from "@/components/common/TablePagination";
 import SortByDropdown from "@/components/ui/button/SortByDropdown";
 import MintabilityBadge from "./MintabilityBadge";
 import { OFFER_THUMB_SIZES } from "./offerMedia";
@@ -252,9 +253,6 @@ export default function OffersTable({
   const handlePageChange = (newPage: number) => {
     setQuery((q) => ({ ...q, page: newPage }));
   };
-
-  const hasNextPage = pagination.page < pagination.totalPages;
-  const hasPrevPage = pagination.page > 1;
 
   const openEditOfferModal = (offer: Offer) => {
     setForm(offerToEditForm(offer));
@@ -817,77 +815,18 @@ export default function OffersTable({
               </div>
             )}
 
-            {/* Pagination */}
-            {pagination.totalPages > 1 && (
-              <div className="mt-6 flex items-center justify-between">
-                <div className="text-sm text-gray-500 dark:text-gray-400">
-                  Showing {(pagination.page - 1) * pagination.limit + 1} to{" "}
-                  {Math.min(
-                    pagination.page * pagination.limit,
-                    pagination.total,
-                  )}{" "}
-                  of {pagination.total} results
-                </div>
-                <div className="flex flex-wrap items-center justify-center gap-1 sm:gap-2">
-                  <button
-                    onClick={() => handlePageChange(pagination.page - 1)}
-                    disabled={!hasPrevPage}
-                    className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800/50 dark:text-gray-300 dark:hover:bg-gray-700 dark:disabled:opacity-40"
-                  >
-                    Previous
-                  </button>
-                  {(() => {
-                    const total = pagination.totalPages;
-                    const current = pagination.page;
-                    const pages: (number | "ellipsis")[] = [];
-                    if (total <= 20) {
-                      for (let i = 1; i <= total; i++) pages.push(i);
-                    } else {
-                      pages.push(1);
-                      if (current > 3) pages.push("ellipsis");
-                      for (
-                        let i = Math.max(2, current - 1);
-                        i <= Math.min(total - 1, current + 1);
-                        i++
-                      ) {
-                        if (!pages.includes(i)) pages.push(i);
-                      }
-                      if (current < total - 2) pages.push("ellipsis");
-                      if (total > 1) pages.push(total);
-                    }
-                    return pages.map((p, idx) =>
-                      p === "ellipsis" ? (
-                        <span
-                          key={`ellipsis-${idx}`}
-                          className="px-1.5 py-1 text-sm text-gray-500 dark:text-gray-400"
-                        >
-                          …
-                        </span>
-                      ) : (
-                        <button
-                          key={p}
-                          onClick={() => handlePageChange(p)}
-                          className={`min-w-[2rem] rounded border px-2.5 py-1.5 text-sm hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800/50 dark:text-gray-300 dark:hover:bg-gray-700 ${
-                            p === current
-                              ? "border-brand-500 bg-brand-50 text-brand-600 dark:border-brand-500 dark:bg-brand-500/20 dark:text-brand-400 font-medium"
-                              : "border-gray-300 dark:border-gray-600"
-                          }`}
-                        >
-                          {p}
-                        </button>
-                      ),
-                    );
-                  })()}
-                  <button
-                    onClick={() => handlePageChange(pagination.page + 1)}
-                    disabled={!hasNextPage}
-                    className="rounded border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-gray-600 dark:bg-gray-800/50 dark:text-gray-300 dark:hover:bg-gray-700 dark:disabled:opacity-40"
-                  >
-                    Next
-                  </button>
-                </div>
-              </div>
-            )}
+            <TablePagination
+              page={pagination.page}
+              totalPages={pagination.totalPages}
+              firstShown={(pagination.page - 1) * pagination.limit + 1}
+              lastShown={Math.min(
+                pagination.page * pagination.limit,
+                pagination.total,
+              )}
+              total={pagination.total}
+              noun="results"
+              onPageChange={handlePageChange}
+            />
 
             {offers.length === 0 && !offersLoading && (
               <NoData>No brands found</NoData>
