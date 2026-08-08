@@ -332,6 +332,12 @@ export interface QuestLeaderboardResponse {
 
 export interface ResponseQuestDate {
   _id: string;
+  /**
+   * Operator label, e.g. "GGQ August 2026". Admin only — the API keeps it out
+   * of the customer payload. Absent on every quest created before the field
+   * existed, so never assume it is set.
+   */
+  name?: string;
   revision_of?: string | { _id: string };
   revision_number?: number;
   revision_reason?: string;

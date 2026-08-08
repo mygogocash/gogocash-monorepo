@@ -236,6 +236,10 @@ export function CustomerGoLinkScreen({
     const outcome = await openGoLinkTracked(offer, pastedUrl, {
       apiUrl: env.apiUrl,
       requestIdentity,
+      // #1410 — the preview's redirect walk already resolved a pasted short link
+      // to the real product on this same paste. Hand that to the mint so the
+      // member lands on the product rather than the store root.
+      resolvedUrl: goLinkProductPreview?.resolvedUrl ?? null,
       userId: requestIdentity.accountId,
     });
     // #1390 — this used to exclude `terms_required` from the toast on the

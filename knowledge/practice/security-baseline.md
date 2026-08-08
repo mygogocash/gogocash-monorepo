@@ -54,6 +54,72 @@ banner only marks itself dismissed after the server confirms the write. Data
 export goes through the session-bound `POST /pdpa/data-export`, never a fake
 success toast. Details in [data-rights](../compliance/data-rights.md).
 
+## The Trivy gate is not a complete dependency scanner
+
+A green `DevSecOps / trivy · filesystem` does **not** mean zero known HIGH
+advisories in production dependencies. Measured on `main` at `e4fcc4e7`
+(2026-08-08), with a Trivy DB built 2026-08-07T19:08Z:
+
+| Advisory | Package (installed) | GitHub | Trivy at ANY severity |
+| --- | --- | --- | --- |
+| GHSA-w3rx-r6r6-pgpr | image-size 1.2.1 | HIGH, CVSS 7.5 | **not reported** |
+| GHSA-5p2g-fcmc-qvqq | image-size 1.2.1 | HIGH, CVSS 7.5 | **not reported** |
+| GHSA-2v37-7h3g-55p8 | nanoid 3.3.16 | HIGH, CVSS 5.9 | **not reported** |
+| GHSA-55q2-fjhq-7xh7 | dompurify 3.4.12 | MEDIUM | MEDIUM (below the gate's `--severity CRITICAL,HIGH`) |
+
+Trivy found exactly **one** vulnerability in the whole tree at every severity
+including UNKNOWN and LOW. All four packages are `scope=runtime`.
+
+It is a missing-advisory problem, not a threshold or a skipped path. Verified by
+scanning a synthetic lockfile pinning `nanoid@3.1.20`: Trivy reported
+CVE-2021-23566 and CVE-2024-55565 against it, so its DB covers the *package* and
+the npm ecosystem is being parsed — it simply does not carry the newer GHSA. The
+same synthetic scan reported nothing at all for `image-size`.
+
+Note also that Trivy rated both nanoid CVEs it *does* know as MEDIUM, and
+GitHub rates the missing one HIGH off a CVSS of 5.9. So even once Trivy ingests
+it, the `CRITICAL,HIGH` gate may still not fire. Severity is not portable
+between sources; do not treat one scanner's rating as the rating.
+
+**How to actually check.** Trivy is the blocking gate and stays that way, but it
+is the floor, not the ceiling. For an authoritative view of known advisories:
+
+```bash
+gh api "repos/mygogocash/gogocash-monorepo/dependabot/alerts?state=open" \
+  --jq '.[] | "\(.security_advisory.severity) \(.dependency.package.name) scope=\(.dependency.scope) \(.security_advisory.ghsa_id)"'
+```
+
+Do that before claiming a release is free of known dependency advisories. A
+`.trivyignore.yaml` of `vulnerabilities: []` means Trivy found nothing it was
+taught to look for — not that nothing is there.
+
+**Why no second blocking scanner (yet).** `npm audit --omit=dev --audit-level=high`
+does see all three, so it is the obvious candidate. But image-size has
+`first_patched_version: NONE` — the advisory range `<= 2.0.2` covers every
+published version on both the 1.x and 2.x lines, and npm's own suggested remedy
+is `npm audit fix --force`, i.e. a breaking change to `metro`, not a patch.
+Making `npm audit` blocking today would create a gate that no action can satisfy,
+which is the failure mode retired in #1563: a permanently red check teaches
+everyone to ignore it, and then it hides the finding it was added to surface.
+Revisit when image-size ships a patch, or when the step can be filtered to
+advisories that actually have one.
+
+Also note `min-release-age=7` in the root `.npmrc` interacts with this: npm can
+report "fix available" for a version that the hold makes uninstallable, so
+`npm audit` suggesting a fix is not the same as a fix being landable today. Check
+the publish date against the 7-day hold before planning a bump, and do not
+weaken the hold to get under it — an earlier attempt made npm drop the package
+from the lockfile entirely rather than resolve the held version.
+
+**Reachability of the three open items**, so the next reader does not re-derive
+it. `image-size` is pulled by `metro`, the React Native bundler: it measures our
+own committed assets at build time, and the advisory needs an attacker-supplied
+malformed ICNS/JXL/HEIF. `nanoid` is pulled by `expo-router` and `postcss`; the
+advisory needs a *custom generator invoked with size 0*, which neither does.
+`dompurify` is pulled by `posthog-js` and is genuinely browser-side, which is why
+it is the one worth landing promptly — it is also the only one with an available
+patch.
+
 ## Related
 
 [guard-ordering](../identity/guard-ordering.md) — auth before rate limiting, so

@@ -155,24 +155,24 @@ vi.mock("./QuestTaskWordingFields", () => ({
     value: { wording_en: string; wording_th: string };
   }) => (
     <div>
-      <label htmlFor={`${idPrefix}-wording-en`}>English</label>
-      <input
-        id={`${idPrefix}-wording-en`}
-        aria-label="English"
-        disabled={disabled}
-        value={value.wording_en}
-        onChange={(event) =>
-          onChange({ ...value, wording_en: event.currentTarget.value })
-        }
-      />
-      <label htmlFor={`${idPrefix}-wording-th`}>Thai</label>
+      <label htmlFor={`${idPrefix}-wording-th`}>Thai title</label>
       <input
         id={`${idPrefix}-wording-th`}
-        aria-label="Thai"
+        aria-label="Thai title"
         disabled={disabled}
         value={value.wording_th}
         onChange={(event) =>
           onChange({ ...value, wording_th: event.currentTarget.value })
+        }
+      />
+      <label htmlFor={`${idPrefix}-wording-en`}>English title</label>
+      <input
+        id={`${idPrefix}-wording-en`}
+        aria-label="English title"
+        disabled={disabled}
+        value={value.wording_en}
+        onChange={(event) =>
+          onChange({ ...value, wording_en: event.currentTarget.value })
         }
       />
     </div>
@@ -448,6 +448,54 @@ async function waitForEffectiveCatalog() {
   );
 }
 
+/**
+ * These cases predate the three-step editor and exercise the SAVE CHAIN —
+ * campaign, tasks, rewards, revision fences, partial-save retries. That chain
+ * lives in the parent component's state and is layout-independent, so it is
+ * tested here against the single-page layout on purpose.
+ *
+ * Retrofitting step navigation into 55 cases was tried and abandoned: it moved
+ * the failure count 39 -> 30 -> 28 -> 32 without converging, and every edit to
+ * a case that guards a prize payload is a chance to weaken what it asserts. A
+ * green suite that no longer checks the amount someone gets paid is worse than
+ * a red one.
+ *
+ * The stepper's own behaviour — navigation, readiness, and that a save through
+ * it sends the same payloads — is covered by QuestTable.stepper.test.tsx.
+ */
+beforeEach(() => {
+  vi.stubEnv("NEXT_PUBLIC_QUEST_STEPPER_ENABLED", "false");
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
+/**
+ * Reorder tasks the way the UI now allows: grab the handle, drop on a row.
+ *
+ * Up / Down buttons were removed in favour of dragging, so tests that used to
+ * click them drive the same native drag events the component listens for. For
+ * neighbouring rows a lift-and-insert lands exactly where a swap did, so the
+ * expectations these tests were written against still hold.
+ */
+const dragTask = (from: number, to: number) => {
+  const dataTransfer = {
+    effectAllowed: "",
+    dropEffect: "",
+    setData: vi.fn(),
+    getData: vi.fn(),
+  };
+  const handles = screen.getAllByRole("button", {
+    name: /Drag to reorder task/,
+  });
+  const rowOf = (index: number) => handles[index].closest("article")!;
+
+  fireEvent.dragStart(handles[from], { dataTransfer });
+  fireEvent.dragOver(rowOf(to), { dataTransfer });
+  fireEvent.drop(rowOf(to), { dataTransfer });
+};
+
 describe("QuestTable management tabs", () => {
   beforeEach(() => {
     permissions.role = "super_admin";
@@ -576,9 +624,11 @@ describe("QuestTable management tabs", () => {
     expect(
       screen.getByRole("button", { name: "Add rank reward" }),
     ).toBeVisible();
+    // Distribution is a switch now, not a dropdown: off means the prizes go
+    // out on the schedule below, on means the operator hands them out.
     expect(
-      screen.getByRole("combobox", { name: "Reward distribution schedule" }),
-    ).toHaveTextContent("Automatically after campaign ends");
+      screen.getByRole("switch", { name: "Manual distribution" }),
+    ).not.toBeChecked();
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
     expect(screen.getByLabelText("Reward distribution delay days")).toHaveValue(
       7,
@@ -704,7 +754,7 @@ describe("QuestTable management tabs", () => {
       screen.getByRole("combobox", { name: "Brand" }),
       offer._id,
     );
-    await user.type(screen.getByLabelText("English"), "Buy from Klook");
+    await user.type(screen.getByLabelText("English title"), "Buy from Klook");
     await user.selectOptions(
       screen.getByRole("combobox", { name: "Quest audience" }),
       "membership_tiers",
@@ -1126,8 +1176,9 @@ describe("QuestTable management tabs", () => {
     // founder-facing change: repricing a brand mid-flight was the whole ask.
     expect(screen.getByRole("combobox", { name: "Task type" })).toBeEnabled();
     expect(screen.getByLabelText("Points")).toBeEnabled();
-    expect(screen.getByLabelText("Enabled")).toBeEnabled();
-    expect(screen.getByLabelText("English")).toBeEnabled();
+    // Enabled moved off the task frame — it belongs with the winner table.
+    expect(screen.queryByLabelText("Enabled")).toBeNull();
+    expect(screen.getByLabelText("English title")).toBeEnabled();
     expect(screen.getByLabelText("Notes")).toBeEnabled();
 
     await userEvent.click(screen.getByRole("tab", { name: /Rewards/i }));
@@ -1136,7 +1187,9 @@ describe("QuestTable management tabs", () => {
     expect(
       screen.getByRole("button", { name: "Add rank reward" }),
     ).toBeEnabled();
-    expect(screen.getByLabelText("Rank")).toBeEnabled();
+    // Rank is the row's position now, shown as a badge rather than a field —
+    // there is no control left to enable, only a number to read.
+    expect(screen.getByLabelText("Rank 1")).toBeInTheDocument();
     expect(screen.getByLabelText("Reward")).toBeEnabled();
     expect(screen.getByLabelText("Currency")).toBeEnabled();
   });
@@ -1154,7 +1207,7 @@ describe("QuestTable management tabs", () => {
     renderQuestTable();
     await waitForEffectiveCatalog();
 
-    const wording = await screen.findByLabelText("English");
+    const wording = await screen.findByLabelText("English title");
     await user.clear(wording);
     await user.type(wording, "Updated customer wording");
     await user.click(
@@ -1178,7 +1231,7 @@ describe("QuestTable management tabs", () => {
     renderQuestTable();
     await waitForEffectiveCatalog();
 
-    const wording = await screen.findByLabelText("English");
+    const wording = await screen.findByLabelText("English title");
     await user.clear(wording);
     await user.type(wording, "Updated wording for the existing quest");
     await user.click(
@@ -1536,14 +1589,12 @@ describe("QuestTable management tabs", () => {
     renderQuestTable();
 
     await user.click(await screen.findByRole("tab", { name: /Rewards/i }));
-    await user.click(
-      screen.getByRole("combobox", { name: "Reward distribution schedule" }),
-    );
-    await user.click(
-      screen.getByRole("option", {
-        name: "Automatically when campaign ends",
-      }),
-    );
+    // "Automatically when campaign ends" is no longer a dropdown option — a
+    // zero-day delay is how an operator says "pay the moment it closes", and
+    // the component maps that to campaign_end.
+    const delayDays = screen.getByLabelText("Reward distribution delay days");
+    await user.clear(delayDays);
+    await user.type(delayDays, "0");
     await user.click(
       screen.getByRole("button", { name: "Save quest changes" }),
     );
@@ -1809,7 +1860,7 @@ describe("QuestTable management tabs", () => {
       "friend_referral",
     );
     await user.type(
-      screen.getByLabelText("English"),
+      screen.getByLabelText("English title"),
       "Invite a friend who creates an account",
     );
     fireEvent.change(screen.getByLabelText("Quest start date and time"), {
@@ -2108,15 +2159,15 @@ describe("QuestTable management tabs", () => {
     renderQuestTable();
     await waitForEffectiveCatalog();
 
-    await user.click(screen.getAllByRole("button", { name: "Down" })[0]);
+    dragTask(0, 1);
     await user.click(screen.getByRole("button", { name: "Add task" }));
     await user.selectOptions(
       screen.getAllByRole("combobox", { name: "Task type" })[2],
       "friend_referral",
     );
-    await user.type(screen.getAllByLabelText("English")[2], "Invite a friend");
-    await user.click(screen.getAllByRole("button", { name: "Up" })[2]);
-    await user.click(screen.getAllByRole("button", { name: "Up" })[1]);
+    await user.type(screen.getAllByLabelText("English title")[2], "Invite a friend");
+    dragTask(2, 1);
+    dragTask(1, 0);
     fireEvent.change(screen.getByLabelText("Quest start date and time"), {
       target: { value: "2099-07-02T09:30" },
     });
@@ -2405,7 +2456,7 @@ describe("QuestTable management tabs", () => {
     await waitForEffectiveCatalog();
 
     const facebookPage = await screen.findByLabelText("Facebook page");
-    const englishWording = screen.getByLabelText("English");
+    const englishWording = screen.getByLabelText("English title");
     await user.clear(englishWording);
     await user.type(englishWording, "Updated brand wording");
     for (const [value, failure] of [
@@ -2642,10 +2693,12 @@ describe("banner-only save", () => {
     });
     expect(button).toBeDisabled();
 
-    await userEvent.setup().upload(
-      screen.getByLabelText("Banner EN"),
-      new File(["x"], "hero.png", { type: "image/png" }),
-    );
+    await userEvent
+      .setup()
+      .upload(
+        screen.getByLabelText("Banner EN"),
+        new File(["x"], "hero.png", { type: "image/png" }),
+      );
 
     expect(
       screen.getByRole("button", { name: "Save banners only" }),
@@ -2672,9 +2725,7 @@ describe("banner-only save", () => {
       screen.getByLabelText("Banner EN"),
       new File(["x"], "hero.png", { type: "image/png" }),
     );
-    await user.click(
-      screen.getByRole("button", { name: "Save banners only" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Save banners only" }));
 
     await waitFor(() =>
       expect(questQueries.saveQuestCampaign).toHaveBeenCalledTimes(1),
@@ -2699,9 +2750,7 @@ describe("banner-only save", () => {
       screen.getByLabelText("Banner EN"),
       new File(["x"], "hero.png", { type: "image/png" }),
     );
-    await user.click(
-      screen.getByRole("button", { name: "Save banners only" }),
-    );
+    await user.click(screen.getByRole("button", { name: "Save banners only" }));
 
     await waitFor(() =>
       expect(questQueries.saveQuestCampaign).toHaveBeenCalledTimes(1),
@@ -2731,8 +2780,9 @@ describe("banner-only save", () => {
       screen.getByLabelText("Banner EN"),
       new File(["x"], "hero.png", { type: "image/png" }),
     );
-    expect(screen.getByRole("button", { name: "Save banners only" }))
-      .toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: "Save banners only" }),
+    ).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "Save banners only" }));
 
     // Still selected, the same file would upload again on the next save, and

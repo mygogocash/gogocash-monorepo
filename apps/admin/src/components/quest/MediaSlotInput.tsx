@@ -6,7 +6,10 @@ import Label from "@/components/form/Label";
 import { useObjectUrl } from "@/hooks/useObjectUrl";
 import type { QuestBannerAssetProvenance } from "@/types/quest";
 
-import { QUEST_BANNER_SURFACE_LABEL, type QuestBannerField } from "./questBannerFields";
+import {
+  QUEST_BANNER_SURFACE_LABEL,
+  type QuestBannerField,
+} from "./questBannerFields";
 
 type SlotProvenance = QuestBannerAssetProvenance[string];
 
@@ -93,8 +96,7 @@ export function MediaSlotInput({
     width: number;
     height: number;
   } | null>(null);
-  const pendingSize =
-    measured && measured.url === previewUrl ? measured : null;
+  const pendingSize = measured && measured.url === previewUrl ? measured : null;
 
   const state = mediaSlotState(currentUrl, provenance);
   const fieldId = `quest-campaign-${field.draftKey}`;
@@ -123,7 +125,7 @@ export function MediaSlotInput({
           </span>
         )}
         <span
-          className={`ml-2 rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide ${STATE_STYLE[state]}`}
+          className={`ml-2 rounded px-1.5 py-0.5 text-[10px] font-medium tracking-wide uppercase ${STATE_STYLE[state]}`}
         >
           {STATE_LABEL[state]}
         </span>
@@ -136,7 +138,8 @@ export function MediaSlotInput({
             <img
               src={currentUrl}
               alt={`Current ${field.label}`}
-              className="h-20 w-full rounded-lg border border-gray-200 object-cover dark:border-gray-700"
+              style={{ aspectRatio: `${field.width} / ${field.height}` }}
+              className="w-full rounded-lg border border-gray-200 object-cover dark:border-gray-700"
             />
             <figcaption className="mt-1 truncate text-xs text-gray-500 dark:text-gray-400">
               {provenanceCaption(state, provenance)}
@@ -156,19 +159,31 @@ export function MediaSlotInput({
                   height: event.currentTarget.naturalHeight,
                 })
               }
-              className="h-20 w-full rounded-lg border-2 border-brand-500 object-cover"
+              style={{ aspectRatio: `${field.width} / ${field.height}` }}
+              className="border-brand-500 w-full rounded-lg border-2 object-cover"
             />
-            <figcaption className="mt-1 truncate text-xs text-brand-600 dark:text-brand-400">
+            <figcaption className="text-brand-600 dark:text-brand-400 mt-1 truncate text-xs">
               Replacing on save
             </figcaption>
           </figure>
         ) : null}
       </div>
 
+      {/*
+        An empty slot used to be a line of grey text. A slot that looks like the
+        thing it will hold makes the four required images countable at a glance
+        — GGQ August launched with artwork nobody had checked, and "No image
+        set." six times over is easy to read past.
+      */}
       {state === "unset" && !previewUrl ? (
-        <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
-          {provenanceCaption(state, provenance)}
-        </p>
+        <div
+          style={{ aspectRatio: `${field.width} / ${field.height}` }}
+          className="mb-2 grid w-full place-items-center rounded-lg border border-dashed border-gray-300 bg-gray-50 px-3 text-center dark:border-gray-700 dark:bg-gray-900/40"
+        >
+          <span className="text-xs text-gray-500 dark:text-gray-400">
+            {provenanceCaption(state, provenance)}
+          </span>
+        </div>
       ) : null}
 
       <input

@@ -230,6 +230,9 @@ export function CustomerHomeScreen() {
     void openGoLinkTracked(offer, pastedUrl, {
       apiUrl: getMobileEnv().apiUrl,
       requestIdentity,
+      // #1410 — same resolved-product hand-off as the GoGoLink sheet; this hero
+      // shares the resolution hook, so it must not regress to the short link.
+      resolvedUrl: goLinkProductPreview?.resolvedUrl ?? null,
       userId: requestIdentity.accountId,
     }).then((outcome) => {
       // #1390 — see `goLinkFailureRemedy`. Excluding `terms_required` from the

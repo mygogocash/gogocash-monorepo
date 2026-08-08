@@ -3,6 +3,14 @@ export type GoLinkProductPreview = {
   imageUrl: string | null;
   description: string | null;
   price: string | null;
+  /**
+   * #1410 — where the pasted link finally lands, from the server's redirect
+   * walk. A pasted short link (`s.shopee.co.th/3LPkLZg1iP`) carries no product
+   * identity, so the mint needs this to target the product rather than the
+   * store root. Null whenever the walk did not complete; callers fall back to
+   * the pasted URL.
+   */
+  resolvedUrl: string | null;
 };
 
 const EMPTY_PREVIEW: GoLinkProductPreview = {
@@ -10,6 +18,7 @@ const EMPTY_PREVIEW: GoLinkProductPreview = {
   imageUrl: null,
   description: null,
   price: null,
+  resolvedUrl: null,
 };
 
 /**
@@ -57,6 +66,8 @@ export async function fetchGoLinkPreview({
       imageUrl: typeof payload.imageUrl === "string" ? payload.imageUrl : null,
       description: typeof payload.description === "string" ? payload.description : null,
       price: typeof payload.price === "string" ? payload.price : null,
+      resolvedUrl:
+        typeof payload.resolvedUrl === "string" ? payload.resolvedUrl : null,
     };
   } catch {
     return EMPTY_PREVIEW;

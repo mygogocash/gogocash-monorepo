@@ -116,7 +116,13 @@ export function QuestTaskBrandSelect({
         isFetching ? "Loading brands…" : "No active brands found"
       }
       slotProps={offerAutocompletePopperSlotProps}
-      sx={{ width: "100%" }}
+      // 44px is the height every other control on the task row uses. MUI's
+      // outlined default is 56, which made Brand the one box standing taller
+      // than Task type and Points beside it.
+      sx={{
+        width: "100%",
+        "& .MuiOutlinedInput-root": { height: 44, borderRadius: "8px" },
+      }}
       renderInput={(params) => (
         <TextField
           {...params}

@@ -39,10 +39,14 @@ import {
   questStatusLabel,
 } from "@/lib/questStatus";
 import { usePermissions } from "@/hooks/usePermissions";
+import Switch from "@/components/form/switch/Switch";
 import { MediaSlotInput } from "./MediaSlotInput";
+import { defaultQuestName } from "./questDefaultName";
 import {
-  QUEST_BANNER_FIELDS,
+  QUEST_BANNER_SURFACE_LABEL,
+  questBannerFieldsForSurface,
 } from "./questBannerFields";
+import { QUEST_BANNER_FIELDS } from "./questBannerFields";
 import { fetchOffersList, offersListQueryKey } from "@/lib/query/offersQueries";
 import {
   createQuestRevision,
@@ -102,7 +106,7 @@ import {
   buildQuestTaskPayloads,
   sameJson,
   type TaskDraft,
-  validateQuestTasks,
+  questTaskErrors,
   defaultQuestTaskPoints,
   normalizeQuestTaskPoints,
   switchQuestTaskType,
@@ -111,6 +115,9 @@ import { QuestTaskBrandSelect } from "./QuestTaskBrandSelect";
 import { QuestTaskPartnerActionFields } from "./QuestTaskPartnerActionFields";
 import { QuestTaskTypeSelect } from "./QuestTaskTypeSelect";
 import { QuestTaskWordingFields } from "./QuestTaskWordingFields";
+import QuestStepRail from "./QuestStepRail";
+import { isQuestStepperEnabled } from "./questStepperFlag";
+import { questStepStates, type QuestStepId } from "./questStepState";
 import {
   bannerOnlyCampaignInput,
   buildQuestCampaignFormData,
@@ -125,6 +132,8 @@ import {
 } from "./questCampaignFormData";
 
 type CampaignDraft = {
+  /** Operator label. Suggested from the start date, never forced. */
+  name: string;
   startDate: string;
   endDate: string;
   facebookPage: string;
@@ -158,24 +167,19 @@ const EMPTY_QUESTS: ResponseQuestDate[] = [];
 const EMPTY_OFFERS: Offer[] = [];
 const EMPTY_MEMBERSHIP_TIERS: MembershipTier[] = [];
 
-type QuestDetailTab = "tasks" | "leaderboard" | "rewards";
+/**
+ * "general" is the campaign block (dates, banners, links) that used to sit
+ * permanently above the tabs. Under the three-step editor it becomes a pane
+ * like the others, so the operator meets one decision at a time.
+ */
+type QuestDetailTab = "general" | "tasks" | "leaderboard" | "rewards";
 
-const REWARD_DISTRIBUTION_OPTIONS: {
-  value: RewardDistributionDraft["mode"];
-  label: string;
-}[] = [
-  {
-    value: "campaign_end",
-    label: "Automatically when campaign ends",
-  },
-  {
-    value: "after_days",
-    label: "Automatically after campaign ends",
-  },
-  {
-    value: "manual",
-    label: "Manual distribution",
-  },
+/** Flow order for Go back / Next. Leaderboard is not a setup step. */
+const STEPPER_ORDER: QuestStepId[] = ["general", "rewards", "tasks"];
+
+/** Banner surfaces in the order they appear to a customer. */
+const QUEST_BANNER_SURFACES = [
+  ...new Set(QUEST_BANNER_FIELDS.map((field) => field.surface)),
 ];
 
 const QUEST_DETAIL_TABS: {
@@ -200,117 +204,75 @@ const QUEST_DETAIL_TABS: {
   },
 ];
 
+/**
+ * Header for a step's panel: what this step is for, and its live status.
+ *
+ * Each step is its own screen now, so it needs to say what it is. The one-line
+ * explanation also carries the rule an operator most needs at that moment —
+ * that the campaign window locks once entrants join, for instance — instead of
+ * leaving it to be discovered when a save is refused.
+ */
+type QuestPillTone = "info" | "ok" | "warn";
+
+/**
+ * The status tag used across the quest editor.
+ *
+ * Extracted so the step header and the distribution card share one element
+ * rather than two copies of the same class string that drift the first time
+ * one of them is touched.
+ */
+function QuestStatusPill({
+  label,
+  tone = "info",
+}: {
+  label: string;
+  tone?: QuestPillTone;
+}) {
+  const toneClass =
+    tone === "ok"
+      ? "bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-400"
+      : tone === "warn"
+        ? "bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400"
+        : "bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300";
+  return (
+    <span
+      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold tracking-wide uppercase ${toneClass}`}
+    >
+      {label}
+    </span>
+  );
+}
+
+function QuestStepHeader({
+  title,
+  blurb,
+  pill,
+}: {
+  title: string;
+  blurb: string;
+  pill?: { label: string; tone: "info" | "ok" | "warn" } | null;
+}) {
+  return (
+    <div className="mb-6 flex flex-wrap items-start justify-between gap-4 border-b border-gray-100 pb-5 dark:border-gray-800">
+      <div className="min-w-0">
+        <h5 className="text-base font-semibold text-gray-900 dark:text-white">
+          {title}
+        </h5>
+        <p className="mt-1 max-w-prose text-sm text-gray-500 dark:text-gray-400">
+          {blurb}
+        </p>
+      </div>
+      {pill ? <QuestStatusPill label={pill.label} tone={pill.tone} /> : null}
+    </div>
+  );
+}
+
 function detailTabButtonClass(active: boolean): string {
   return `min-w-[150px] rounded-lg px-4 py-3 text-left text-sm font-semibold transition ${
     active
       ? "bg-white text-gray-900 shadow-theme-xs dark:bg-gray-800 dark:text-white"
       : "text-gray-500 hover:bg-white/70 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800/70 dark:hover:text-white"
   }`;
-}
-
-function rewardDistributionLabel(
-  mode: RewardDistributionDraft["mode"],
-): string {
-  return (
-    REWARD_DISTRIBUTION_OPTIONS.find((option) => option.value === mode)
-      ?.label ?? REWARD_DISTRIBUTION_OPTIONS[0].label
-  );
-}
-
-function RewardDistributionSelect({
-  disabled,
-  onChange,
-  value,
-}: {
-  disabled: boolean;
-  onChange: (mode: RewardDistributionDraft["mode"]) => void;
-  value: RewardDistributionDraft["mode"];
-}) {
-  const [open, setOpen] = useState(false);
-  const listboxId = "quest-reward-distribution-options";
-
-  return (
-    <div
-      className="relative"
-      onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-          setOpen(false);
-        }
-      }}
-    >
-      <button
-        type="button"
-        role="combobox"
-        aria-controls={listboxId}
-        aria-expanded={open}
-        aria-haspopup="listbox"
-        aria-label="Reward distribution schedule"
-        disabled={disabled}
-        onClick={() => setOpen((current) => !current)}
-        onKeyDown={(event) => {
-          if (event.key === "Escape") setOpen(false);
-          if (event.key === "ArrowDown") {
-            event.preventDefault();
-            setOpen(true);
-          }
-        }}
-        className="focus:border-brand-300 focus:ring-brand-500/10 shadow-theme-xs flex h-11 w-full items-center justify-between gap-3 rounded-lg border border-gray-300 bg-white px-4 text-left text-sm text-gray-800 transition hover:border-gray-400 focus:ring-3 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90 dark:hover:border-gray-600"
-      >
-        <span className="truncate">{rewardDistributionLabel(value)}</span>
-        <svg
-          className={`h-4 w-4 shrink-0 text-gray-500 transition dark:text-gray-400 ${
-            open ? "rotate-180" : ""
-          }`}
-          fill="none"
-          viewBox="0 0 20 20"
-          aria-hidden="true"
-        >
-          <path
-            d="M5 7.5 10 12.5 15 7.5"
-            stroke="currentColor"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            strokeWidth="1.7"
-          />
-        </svg>
-      </button>
-
-      {open && !disabled && (
-        <div
-          id={listboxId}
-          role="listbox"
-          className="absolute z-40 mt-2 w-full overflow-hidden rounded-xl border border-gray-200 bg-white p-1 shadow-lg dark:border-gray-700 dark:bg-gray-950"
-        >
-          {REWARD_DISTRIBUTION_OPTIONS.map((option) => {
-            const selected = option.value === value;
-            return (
-              <button
-                key={option.value}
-                type="button"
-                role="option"
-                aria-selected={selected}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => {
-                  onChange(option.value);
-                  setOpen(false);
-                }}
-                className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition ${
-                  selected
-                    ? "bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300"
-                    : "text-gray-700 hover:bg-gray-50 hover:text-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white"
-                }`}
-              >
-                <span>{option.label}</span>
-                {selected && (
-                  <span className="bg-brand-500 h-2 w-2 shrink-0 rounded-full" />
-                )}
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </div>
-  );
 }
 
 function getTaskOfferId(task: QuestTask): string {
@@ -350,6 +312,7 @@ function customerTaskWording(
 
 function makeCampaignDraft(quest?: ResponseQuestDate | null): CampaignDraft {
   return {
+    name: quest?.name ?? "",
     startDate: toBangkokDateTimeInput(quest?.start_date),
     endDate: toBangkokDateTimeInput(quest?.end_date),
     facebookPage: sanitizeQuestCampaignText(quest?.facebook_page),
@@ -511,45 +474,87 @@ function makeRewardDrafts(quest?: ResponseQuestDate | null): RewardDraft[] {
     }));
 }
 
+/**
+ * A new quest defaults to paying seven days after it ends.
+ *
+ * That is the existing month-end rhythm, not a round number: a quest closes on
+ * the last of the month, late-approved conversions keep landing against it for
+ * seven more days, and the rank-payout cron fires on the 7th. Defaulting to 0
+ * would pay from standings still taking arrivals.
+ *
+ * An existing quest keeps whatever it was saved with.
+ */
+const DEFAULT_REWARD_DELAY_DAYS = 7;
+
 function makeRewardDistributionDraft(
   quest?: ResponseQuestDate | null,
 ): RewardDistributionDraft {
-  const mode = quest?.reward_distribution_mode ?? "campaign_end";
+  if (!quest) {
+    return {
+      mode: "after_days",
+      delayDays: DEFAULT_REWARD_DELAY_DAYS,
+    };
+  }
+  const mode = quest.reward_distribution_mode ?? "campaign_end";
   return {
     mode,
     delayDays:
       mode === "after_days"
-        ? Math.max(1, Number(quest?.reward_distribution_delay_days ?? 7))
+        ? Math.max(
+            1,
+            Number(
+              quest.reward_distribution_delay_days ?? DEFAULT_REWARD_DELAY_DAYS,
+            ),
+          )
         : 0,
   };
 }
 
-function formatBangkokSchedule(value?: Date | string | null): string {
-  const inputValue = toBangkokDateTimeInput(value);
-  if (!inputValue) return "Not scheduled";
-  const [date, time] = inputValue.split("T");
-  const [year, month, day] = date.split("-");
-  return `${day}/${month}/${year} ${time} Bangkok time`;
-}
-
-function rewardDistributionPreview(
+/**
+ * The payout instant, split into the date and the time an operator reads
+ * separately.
+ *
+ * Both are derived, never entered. The server computes the instant as
+ * `end_date + N days` and the time component comes from the campaign's own end
+ * time — there is no field for an arbitrary one. A typed time would therefore
+ * display a promise the payout cron does not keep, which on a prize is the one
+ * disagreement that must never exist.
+ */
+function rewardDistributionParts(
   endDateInput: string,
   distribution: RewardDistributionDraft,
-): string {
+): { date: string; time: string; note: string | null } {
   if (distribution.mode === "manual") {
-    return "Admin will distribute rewards manually.";
+    return { date: "—", time: "—", note: "No schedule: you distribute these." };
   }
-
   const endDateIso = bangkokDateTimeInputToISOString(endDateInput);
   const endTime = new Date(endDateIso).getTime();
   if (!endDateIso || Number.isNaN(endTime)) {
-    return "Set a campaign end time to calculate the payout schedule.";
+    return {
+      date: "—",
+      time: "—",
+      note: "Set the campaign end date first.",
+    };
   }
-
   const delayDays =
     distribution.mode === "after_days" ? Number(distribution.delayDays) : 0;
-  const scheduledAt = new Date(endTime + delayDays * 86_400_000);
-  return `Scheduled for ${formatBangkokSchedule(scheduledAt)}`;
+  const at = new Date(endTime + delayDays * 86_400_000);
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone: "Asia/Bangkok",
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(at);
+  const get = (type: string) =>
+    parts.find((part) => part.type === type)?.value ?? "";
+  return {
+    date: `${get("day")}/${get("month")}/${get("year")}`,
+    time: `${get("hour")}:${get("minute")}`,
+    note: null,
+  };
 }
 
 function rewardForRank(
@@ -704,14 +709,24 @@ function nextIdempotentQuestCommand(
   prefix: "quest-revision" | "quest-publish",
 ): IdempotentQuestCommand {
   if (current?.fingerprint === fingerprint) return current;
-  const id =
-    typeof globalThis.crypto?.randomUUID === "function"
-      ? globalThis.crypto.randomUUID()
-      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   return {
     fingerprint,
-    requestKey: `${prefix}:${id}`,
+    requestKey: `${prefix}:${uniqueDraftId()}`,
   };
+}
+
+/**
+ * A collision-proof id for a draft row's React key.
+ *
+ * Date.now() was not one: two clicks of Add task inside the same millisecond
+ * produced the same key, and React responds by duplicating or dropping a row.
+ * Easy to hit now that adding is a single wide button rather than a small one
+ * in the panel header.
+ */
+function uniqueDraftId(): string {
+  return typeof globalThis.crypto?.randomUUID === "function"
+    ? globalThis.crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
 function validateQuestRevisionDraft(
@@ -788,8 +803,16 @@ export default function QuestTable({
   const [hasIncompleteSettingsSave, setHasIncompleteSettingsSave] =
     useState(false);
   const [offerLookup, setOfferLookup] = useState<Record<string, Offer>>({});
-  const [activeDetailTab, setActiveDetailTab] =
-    useState<QuestDetailTab>("tasks");
+  // Flag off keeps the historical landing tab so the old layout is
+  // byte-identical; on, the flow starts at step 1 as an operator expects.
+  const stepperEnabled = isQuestStepperEnabled();
+  const [launchReviewOpen, setLaunchReviewOpen] = useState(false);
+  /** Which task is being dragged, and which row it is hovering over. */
+  const [taskDragFrom, setTaskDragFrom] = useState<number | null>(null);
+  const [taskDragOver, setTaskDragOver] = useState<number | null>(null);
+  const [activeDetailTab, setActiveDetailTab] = useState<QuestDetailTab>(
+    stepperEnabled ? "general" : "tasks",
+  );
   const campaignRequestRef = useRef<QuestCampaignRequest | null>(null);
   // A separate key series from `campaignRequestRef`: a banner-only save and a
   // full save are different requests, and sharing one key would let the
@@ -956,9 +979,30 @@ export default function QuestTable({
     tasksBaseline,
   );
   const rewardsDirty = !sameJson(rewardsPayload, rewardsBaseline);
-  const taskValidationError =
-    validateQuestTasks(taskDrafts, offersById) ??
-    validateTaskConfig(taskConfigDraft);
+  /*
+    The name box shows the suggestion as its value rather than as a
+    placeholder, so what an operator reads is what gets saved. No "touched"
+    flag and no effect: the draft holds only what was actually typed, and the
+    suggestion fills in whenever that is empty. A quest created before this
+    field existed therefore picks up a name the next time it is saved.
+  */
+  const suggestedQuestName = defaultQuestName(campaignDraft.startDate);
+  const questNameValue = campaignDraft.name || suggestedQuestName;
+  const questNameForSave = questNameValue.trim();
+
+  /*
+    One message per task, so a frame can state its own problem. The save gate
+    still needs a single answer, and takes the first of them — the same message
+    validateQuestTasks would have returned.
+  */
+  const taskErrors = questTaskErrors(taskDrafts, offersById);
+  /*
+    Audience and the per-user caps belong to no single task, so they keep a
+    message of their own next to the frame that sets them. Everything else
+    now reads inside the task it is about.
+  */
+  const taskConfigError = validateTaskConfig(taskConfigDraft);
+  const taskValidationError = taskErrors.find(Boolean) ?? taskConfigError;
   const rewardValidationError =
     validateQuestRewards(rewardDrafts) ??
     validateQuestRewardDistribution(rewardDistributionDraft);
@@ -973,6 +1017,53 @@ export default function QuestTable({
           bangkokDateTimeInputToISOString(campaignDraft.endDate),
         )
       : null;
+  /**
+   * Readiness for the three-step rail. Derived from the same drafts the save
+   * chain reads, so an amber step always reflects what would actually be sent.
+   *
+   * Banners count only while creating: on an existing quest the artwork is
+   * already stored and is not a browser File, so requiring one would leave
+   * every edit permanently amber.
+   */
+  const stepperStepId: QuestStepId =
+    activeDetailTab === "leaderboard"
+      ? "tasks"
+      : (activeDetailTab as QuestStepId);
+
+  const runSaveAll = () => {
+    if (rewardsNeedLiveAcknowledgement && rewardsDirty) {
+      setLiveRewardPromptOpen(true);
+      return;
+    }
+    liveRewardChangeConfirmedRef.current = false;
+    saveAllMutation.mutate();
+  };
+
+  const questStepperStates = useMemo(
+    () =>
+      questStepStates({
+        startDate: campaignDraft.startDate,
+        endDate: campaignDraft.endDate,
+        banners: {
+          mainEn: creatingNew ? hasCompleteQuestBannerSet(campaignDraft) : true,
+          mainTh: creatingNew ? hasCompleteQuestBannerSet(campaignDraft) : true,
+          subLeftEn: creatingNew
+            ? hasCompleteQuestBannerSet(campaignDraft)
+            : true,
+          subLeftTh: creatingNew
+            ? hasCompleteQuestBannerSet(campaignDraft)
+            : true,
+        },
+        rewardTierCount: rewardDrafts.length,
+        // sumRewardTotal formats for display; readiness needs the number.
+        rewardTotalTHB: rewardsPayload.rewards.reduce(
+          (total, tier) => total + Number(tier.reward ?? 0),
+          0,
+        ),
+        taskCount: taskDrafts.length,
+      }),
+    [campaignDraft, creatingNew, rewardDrafts, rewardsPayload, taskDrafts],
+  );
   const combinedDirty =
     campaignDirty || tasksDirty || rewardsDirty || hasIncompleteSettingsSave;
   const derivedCampaignStatus =
@@ -999,6 +1090,7 @@ export default function QuestTable({
           ? 0
           : (campaignIdentity?.config_revision ?? 0),
         questId: questIdForSave,
+        name: questNameForSave,
         startDate: bangkokDateTimeInputToISOString(campaignDraft.startDate),
         endDate: bangkokDateTimeInputToISOString(campaignDraft.endDate),
         facebookPage: campaignDraft.facebookPage,
@@ -1379,7 +1471,7 @@ export default function QuestTable({
     setTaskDrafts((current) => [
       ...current,
       {
-        clientId: `new-task-${Date.now()}`,
+        clientId: `new-task-${uniqueDraftId()}`,
         task_type: null,
         points: 50,
         sort_order: current.length,
@@ -1434,12 +1526,28 @@ export default function QuestTable({
     );
   };
 
-  const moveTask = (index: number, delta: -1 | 1) => {
+  /**
+   * Lift the dragged task out and insert it at the drop position.
+   *
+   * Not a swap. The Up/Down buttons this replaces swapped neighbours, which is
+   * indistinguishable from a move over one place — but dragging row 1 onto
+   * row 5 has to leave rows 2–5 in their existing order, and a swap would
+   * fling row 5 to the top instead.
+   */
+  const reorderTask = (from: number, to: number) => {
     setTaskDrafts((current) => {
-      const target = index + delta;
-      if (target < 0 || target >= current.length) return current;
+      if (
+        from === to ||
+        from < 0 ||
+        to < 0 ||
+        from >= current.length ||
+        to >= current.length
+      ) {
+        return current;
+      }
       const next = [...current];
-      [next[index], next[target]] = [next[target], next[index]];
+      const [lifted] = next.splice(from, 1);
+      next.splice(to, 0, lifted);
       return next.map((task, i) => ({ ...task, sort_order: i }));
     });
   };
@@ -1452,19 +1560,30 @@ export default function QuestTable({
     );
   };
 
+  /**
+   * Rank is the row's position, not a typed value.
+   *
+   * A prize ladder is ordered by definition, so letting the number be edited
+   * only created ways to break it — two rank 1s, or a gap at 3 — which the API
+   * then rejected at save time with "a reward rank can only appear once".
+   * Renumbering on every change means the field can be read-only and the
+   * saved payload always matches what is on screen.
+   */
+  const renumberRewards = (rewards: RewardDraft[]): RewardDraft[] =>
+    rewards.map((reward, index) => ({ ...reward, rank: index + 1 }));
+
   const addReward = () => {
-    const usedRanks = new Set(rewardDrafts.map((reward) => reward.rank));
-    let nextRank = rewardDrafts.length + 1;
-    while (usedRanks.has(nextRank)) nextRank += 1;
-    setRewardDrafts((current) => [
-      ...current,
-      {
-        clientId: `reward-new-${Date.now()}`,
-        rank: nextRank,
-        reward: 0,
-        currency: "THB",
-      },
-    ]);
+    setRewardDrafts((current) =>
+      renumberRewards([
+        ...current,
+        {
+          clientId: `reward-new-${uniqueDraftId()}`,
+          rank: current.length + 1,
+          reward: 0,
+          currency: "THB",
+        },
+      ]),
+    );
   };
 
   const updateReward = (
@@ -1479,7 +1598,11 @@ export default function QuestTable({
   };
 
   const removeReward = (index: number) => {
-    setRewardDrafts((current) => current.filter((_, i) => i !== index));
+    // Closing the gap keeps the ladder contiguous: removing 2nd place must
+    // promote 3rd, not leave rank 3 with nothing above it.
+    setRewardDrafts((current) =>
+      renumberRewards(current.filter((_, i) => i !== index)),
+    );
   };
 
   if (view === "list") {
@@ -1733,6 +1856,54 @@ export default function QuestTable({
     mutationCapabilities?.can_edit_task_economics === false &&
     mutationCapabilities?.can_edit_task_economics_live !== true;
 
+  /*
+    One button, rendered in one of two places. Under the stepper it takes the
+    Next slot on the final step, so the last thing an operator clicks sits
+    where every earlier step trained them to look. With the flag off it stays
+    in its own block below the panel, exactly as before.
+  */
+  const launchButton = (
+    <Button
+      type="button"
+      size="sm"
+      variant="primary"
+      disabled={
+        !canEditCampaign ||
+        !canEditTasks ||
+        (creatingNew && !directCreateEnabled) ||
+        (!creatingNew && capabilityContractUnavailable) ||
+        !combinedDirty ||
+        !campaignDraft.startDate ||
+        !campaignDraft.endDate ||
+        Boolean(bannerValidationError) ||
+        Boolean(scheduleValidationError) ||
+        Boolean(taskValidationError) ||
+        Boolean(rewardValidationError) ||
+        saveAllMutation.isPending
+      }
+      onClick={() => {
+        // Creating goes through a review first: the artwork, the prize total
+        // and the task count are what an operator is actually committing to,
+        // and none of them are visible from step 3. Editing saves straight
+        // through — asking someone to sit through a launch summary to change
+        // one prize would be noise.
+        if (stepperEnabled && creatingNew) {
+          setLaunchReviewOpen(true);
+          return;
+        }
+        runSaveAll();
+      }}
+    >
+      {saveAllMutation.isPending
+        ? "Saving complete quest…"
+        : creatingNew
+          ? stepperEnabled
+            ? "Launch quest"
+            : "Save and create quest"
+          : "Save quest changes"}
+    </Button>
+  );
+
   return (
     <div className="min-w-0 overflow-hidden rounded-2xl border border-gray-200 bg-white dark:border-gray-800 dark:bg-white/[0.03]">
       <div className="border-t border-gray-100 dark:border-gray-700">
@@ -1773,460 +1944,704 @@ export default function QuestTable({
             </div>
           )}
 
-          <section className="mb-6">
-            <div className="grid gap-4 md:grid-cols-2">
-              <div>
-                <DatePicker
-                  id="quest-campaign-start-date"
-                  label="Start date and time"
-                  required
-                  ariaLabel="Quest start date and time"
-                  hint={BANGKOK_TIMEZONE_LABEL}
-                  enableTime
-                  altInput
-                  dateFormat={ADMIN_DATETIME_VALUE_FORMAT}
-                  altFormat={ADMIN_DATETIME_ALT_FORMAT}
-                  minuteIncrement={1}
-                  value={campaignDraft.startDate}
-                  disabled={!canEditCampaignEconomics}
-                  onValueChange={(value) =>
-                    setCampaignDraft((draft) => ({
-                      ...draft,
-                      startDate: value,
-                    }))
-                  }
-                />
-              </div>
-              <div>
-                <DatePicker
-                  id="quest-campaign-end-date"
-                  label="End date and time"
-                  required
-                  ariaLabel="Quest end date and time"
-                  hint={BANGKOK_TIMEZONE_LABEL}
-                  enableTime
-                  altInput
-                  dateFormat={ADMIN_DATETIME_VALUE_FORMAT}
-                  altFormat={ADMIN_DATETIME_ALT_FORMAT}
-                  minuteIncrement={1}
-                  value={campaignDraft.endDate}
-                  disabled={!canEditCampaignEconomics}
-                  onValueChange={(value) =>
-                    setCampaignDraft((draft) => ({
-                      ...draft,
-                      endDate: value,
-                    }))
-                  }
-                />
-              </div>
-              {scheduleValidationError ? (
-                <p
-                  className="text-xs text-red-600 md:col-span-2 dark:text-red-400"
-                  role="alert"
-                >
-                  {scheduleValidationError}
-                </p>
-              ) : null}
-              <div>
-                <Label>Status derived from schedule</Label>
-                <div
-                  aria-label="Derived quest status"
-                  className="flex h-11 items-center rounded-lg border border-gray-200 bg-gray-50 px-4 dark:border-gray-700 dark:bg-gray-900"
-                >
-                  <Badge
-                    size="sm"
-                    color={questStatusBadgeColor(derivedCampaignStatus)}
-                  >
-                    {questStatusLabel(derivedCampaignStatus)}
-                  </Badge>
-                </div>
-              </div>
-              <div>
-                <Label htmlFor="quest-campaign-facebook-page">
-                  Facebook page
-                </Label>
-                <Input
-                  id="quest-campaign-facebook-page"
-                  name="facebook_page"
-                  value={campaignDraft.facebookPage}
-                  disabled={!canEditCampaignEconomics}
-                  onChange={(e) =>
-                    setCampaignDraft((draft) => ({
-                      ...draft,
-                      facebookPage: e.target.value,
-                    }))
-                  }
-                />
-              </div>
-              <div>
-                <Label htmlFor="quest-campaign-facebook-post">
-                  Facebook post
-                </Label>
-                <Input
-                  id="quest-campaign-facebook-post"
-                  name="facebook_post"
-                  value={campaignDraft.facebookPost}
-                  disabled={!canEditCampaignEconomics}
-                  onChange={(e) =>
-                    setCampaignDraft((draft) => ({
-                      ...draft,
-                      facebookPost: e.target.value,
-                    }))
-                  }
-                />
-              </div>
-              <div>
-                <Label htmlFor="quest-campaign-line-link">LINE link</Label>
-                <Input
-                  id="quest-campaign-line-link"
-                  name="line"
-                  value={campaignDraft.line}
-                  disabled={!canEditCampaignEconomics}
-                  onChange={(e) =>
-                    setCampaignDraft((draft) => ({
-                      ...draft,
-                      line: e.target.value,
-                    }))
-                  }
-                />
-              </div>
-            </div>
-
-            <div className="mt-4 grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {QUEST_BANNER_FIELDS.map((field) => {
-                const resolvedBanner = pathImage(
-                  selectedQuest?.[field.slotKey],
-                  "banner",
-                );
-                // `pathImage` substitutes a placeholder rather than returning
-                // nothing, so an unset slot arrives here looking like an image.
-                const currentUrl =
-                  !creatingNew &&
-                  resolvedBanner &&
-                  !resolvedBanner.includes("placehold.co")
-                    ? resolvedBanner
-                    : null;
-                return (
-                  <MediaSlotInput
-                    key={field.draftKey}
-                    field={field}
-                    currentUrl={currentUrl}
-                    provenance={
-                      creatingNew
-                        ? undefined
-                        : selectedQuest?.banner_asset_provenance?.[
-                            field.slotKey
-                          ]
-                    }
-                    file={campaignDraft[field.draftKey]}
-                    creatingNew={creatingNew}
-                    disabled={!canEditPresentation}
-                    onSelect={(file) =>
-                      setCampaignDraft((draft) => ({
-                        ...draft,
-                        [field.draftKey]: file,
-                      }))
-                    }
-                  />
-                );
-              })}
-            </div>
-            {bannerValidationError ? (
-              <p
-                className="mt-2 text-xs text-red-600 dark:text-red-400"
-                role="alert"
-              >
-                {bannerValidationError}
-              </p>
-            ) : null}
-            {!creatingNew && selectedQuest ? (
-              <div className="mt-3 flex items-center gap-3">
+          {/*
+            The step rail leads the editor: an operator picks a step, then
+            fills it. Rendering it below the fields (where the old tab strip
+            sat) put the navigation after the thing it navigates.
+          */}
+          {stepperEnabled ? (
+            <>
+              <QuestStepRail
+                steps={questStepperStates}
+                activeId={
+                  (activeDetailTab === "leaderboard"
+                    ? "tasks"
+                    : activeDetailTab) as QuestStepId
+                }
+                onSelect={setActiveDetailTab}
+              />
+              {/*
+                Leaderboard is not one of the three setup steps, but removing
+                its only entry point would drop a working screen. It stays
+                reachable on an existing quest until the winner flow is
+                designed.
+              */}
+              {!creatingNew ? (
                 <button
                   type="button"
-                  disabled={
-                    !canEditPresentation ||
-                    !hasPendingQuestBanner(campaignDraft) ||
-                    saveBannersMutation.isPending
+                  onClick={() => setActiveDetailTab("leaderboard")}
+                  aria-current={
+                    activeDetailTab === "leaderboard" ? "page" : undefined
                   }
-                  onClick={() => saveBannersMutation.mutate()}
-                  className="rounded-lg bg-brand-500 px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+                  className={`focus-visible:ring-brand-500/40 mb-5 rounded-lg border px-3 py-2 text-sm font-medium transition-colors focus-visible:ring-2 focus-visible:outline-none ${
+                    activeDetailTab === "leaderboard"
+                      ? "border-brand-500 bg-brand-50 text-brand-700 dark:border-brand-500 dark:bg-brand-500/10 dark:text-brand-300"
+                      : "hover:border-brand-300 border-gray-200 text-gray-600 dark:border-gray-800 dark:text-gray-300"
+                  }`}
                 >
-                  {saveBannersMutation.isPending
-                    ? "Saving banners…"
-                    : "Save banners only"}
+                  Leaderboard
                 </button>
-                <p className="text-xs text-gray-500 dark:text-gray-400">
-                  Uploads the images above. The schedule and links keep their
-                  saved values, so unsaved edits elsewhere are not committed.
+              ) : null}
+            </>
+          ) : null}
+
+          {/*
+            Step 1 of the three-step editor. This block used to render
+            permanently above the tabs; it is the same JSX, only now shown
+            when its step is active. With the flag off the left side of the
+            || is always true, so the old layout is unchanged.
+          */}
+          {(!stepperEnabled || activeDetailTab === "general") && (
+            <>
+              {stepperEnabled ? (
+                <QuestStepHeader
+                  title="General"
+                  blurb="When the quest runs, and what customers see. These are the terms people enter under, so they lock once it starts."
+                  pill={{
+                    label:
+                      derivedCampaignStatus === "scheduled"
+                        ? "Scheduled"
+                        : derivedCampaignStatus === "open"
+                          ? "Running"
+                          : "Ended",
+                    tone: derivedCampaignStatus === "open" ? "ok" : "info",
+                  }}
+                />
+              ) : null}
+              {/*
+                Quests had no name at all until now — the list read as a column
+                of date ranges, and the founder was writing "GGQ August" by hand
+                in announcements. Deliberately not gated on
+                canEditCampaignEconomics: renaming is a label change, and the
+                API keeps it out of the economic-change check, so a running
+                quest can still be relabelled.
+              */}
+              <section className="mb-6">
+                <label
+                  htmlFor="quest-campaign-name"
+                  className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                >
+                  Quest name
+                </label>
+                <Input
+                  id="quest-campaign-name"
+                  name="quest-campaign-name"
+                  type="text"
+                  maxLength={120}
+                  value={questNameValue}
+                  placeholder="GGQ August 2026"
+                  onChange={(event) =>
+                    setCampaignDraft((draft) => ({
+                      ...draft,
+                      name: event.target.value,
+                    }))
+                  }
+                />
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  Only your team sees this — customers never do. Filled in from
+                  the start date; change it to anything you like.
                 </p>
-              </div>
-            ) : null}
-          </section>
+              </section>
 
-          {!creatingNew && selectedQuest && canInspectEffectiveTasks ? (
-            <section
-              aria-labelledby="quest-revision-heading"
-              className="mb-5 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900/30"
-            >
-              <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <h5
-                    id="quest-revision-heading"
-                    className="text-sm font-semibold text-gray-900 dark:text-white"
-                  >
-                    Quest revision workflow
-                  </h5>
-                  <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                    Prepare future economics in an isolated draft. The source
-                    Quest remains unchanged until a separately validated draft
-                    is published.
-                  </p>
-                </div>
-                <Badge size="sm" color={isRevisionDraft ? "warning" : "light"}>
-                  {isRevisionDraft
-                    ? "Draft"
-                    : selectedQuest.publication_status === "published"
-                      ? "Published"
-                      : "Legacy source"}
-                </Badge>
-              </div>
-
-              {isRevisionDraft ? (
-                <div className="mt-4 space-y-4">
-                  <dl className="grid gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs sm:grid-cols-2 dark:border-gray-700 dark:bg-gray-900">
-                    <div>
-                      <dt className="text-gray-500 dark:text-gray-400">
-                        Revision
-                      </dt>
-                      <dd className="mt-1 font-semibold text-gray-900 dark:text-white">
-                        #{selectedQuest.revision_number ?? "—"} ·{" "}
-                        {selectedQuest.publication_status}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt className="text-gray-500 dark:text-gray-400">
-                        Source Quest
-                      </dt>
-                      <dd className="mt-1 font-mono text-gray-900 dark:text-white">
-                        {questRevisionSourceId(selectedQuest)?.slice(-8) ?? "—"}
-                      </dd>
-                    </div>
-                    <div className="sm:col-span-2">
-                      <dt className="text-gray-500 dark:text-gray-400">
-                        Revision reason
-                      </dt>
-                      <dd className="mt-1 text-gray-900 dark:text-white">
-                        {selectedQuest.revision_reason || "No reason recorded."}
-                      </dd>
-                    </div>
-                  </dl>
-
-                  {revisionFeedback?.warnings.map((warning) => (
-                    <div
-                      key={warning.code}
-                      role="status"
-                      className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
-                    >
-                      <span className="font-semibold">{warning.code}:</span>{" "}
-                      {warning.message}
-                    </div>
-                  ))}
-
-                  {revisionBlockedDecisions.length > 0 ? (
-                    <div
-                      role="alert"
-                      className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
-                    >
-                      <p className="font-semibold">
-                        Product decisions required before publication
-                      </p>
-                      <ul className="mt-1 list-disc pl-5">
-                        {revisionBlockedDecisions.map((decision) => (
-                          <li key={decision}>
-                            <code>{decision}</code>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : null}
-
-                  {revisionWorkflow ? (
-                    revisionWorkflow.blockers.length > 0 ? (
-                      <div
-                        role="status"
-                        className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
-                      >
-                        <p className="font-semibold">Publication readiness</p>
-                        <ul className="mt-1 list-disc pl-5">
-                          {revisionWorkflow.blockers.map((blocker) => (
-                            <li key={blocker}>
-                              {revisionBlockerLabel(blocker)}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ) : (
-                      <p
-                        role="status"
-                        className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200"
-                      >
-                        Snapshot preflight passed. Publishing will revalidate
-                        the draft before committing.
-                      </p>
-                    )
-                  ) : (
-                    <p role="status" className="text-sm text-gray-500">
-                      Publication remains disabled until server readiness is
-                      available.
-                    </p>
-                  )}
-
-                  {combinedDirty ? (
-                    <p className="text-xs text-amber-700 dark:text-amber-300">
-                      Save all draft changes before publishing.
-                    </p>
-                  ) : null}
-                  {publishError ? (
-                    <p
-                      role="alert"
-                      className="text-sm text-red-600 dark:text-red-400"
-                    >
-                      {publishError}
-                    </p>
-                  ) : null}
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="primary"
-                    disabled={
-                      !canPublishRevision ||
-                      publishRevisionMutation.isPending ||
-                      saveAllMutation.isPending
-                    }
-                    onClick={() => publishRevisionMutation.mutate()}
-                  >
-                    {publishRevisionMutation.isPending
-                      ? "Publishing revision…"
-                      : "Publish revision"}
-                  </Button>
-                </div>
-              ) : (
-                <div className="mt-4">
-                  <div className="grid gap-4 md:grid-cols-2">
+              <section className="mb-6">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div>
                     <DatePicker
-                      id="quest-revision-start-date"
-                      label="Future start date and time"
+                      id="quest-campaign-start-date"
+                      label="Start date and time"
                       required
-                      ariaLabel="Revision start date and time"
+                      ariaLabel="Quest start date and time"
                       hint={BANGKOK_TIMEZONE_LABEL}
                       enableTime
                       altInput
                       dateFormat={ADMIN_DATETIME_VALUE_FORMAT}
                       altFormat={ADMIN_DATETIME_ALT_FORMAT}
                       minuteIncrement={1}
-                      value={revisionDraft.startDate}
-                      disabled={!revisionCreationAvailable}
+                      value={campaignDraft.startDate}
+                      disabled={!canEditCampaignEconomics}
                       onValueChange={(value) =>
-                        setRevisionDraft((draft) => ({
+                        setCampaignDraft((draft) => ({
                           ...draft,
                           startDate: value,
                         }))
                       }
                     />
+                  </div>
+                  <div>
                     <DatePicker
-                      id="quest-revision-end-date"
-                      label="Future end date and time"
+                      id="quest-campaign-end-date"
+                      label="End date and time"
                       required
-                      ariaLabel="Revision end date and time"
+                      ariaLabel="Quest end date and time"
                       hint={BANGKOK_TIMEZONE_LABEL}
                       enableTime
                       altInput
                       dateFormat={ADMIN_DATETIME_VALUE_FORMAT}
                       altFormat={ADMIN_DATETIME_ALT_FORMAT}
                       minuteIncrement={1}
-                      value={revisionDraft.endDate}
-                      disabled={!revisionCreationAvailable}
+                      value={campaignDraft.endDate}
+                      disabled={!canEditCampaignEconomics}
                       onValueChange={(value) =>
-                        setRevisionDraft((draft) => ({
+                        setCampaignDraft((draft) => ({
                           ...draft,
                           endDate: value,
                         }))
                       }
                     />
+                  </div>
+                  {scheduleValidationError ? (
+                    <p
+                      className="text-xs text-red-600 md:col-span-2 dark:text-red-400"
+                      role="alert"
+                    >
+                      {scheduleValidationError}
+                    </p>
+                  ) : null}
+                  {/*
+                    GGQ August 2026 was created 1h41m AFTER its own start
+                    instant, so it was born already-running and locked its own
+                    setup on the spot. The server guard that now refuses that is
+                    silent until you hit it; saying so here turns a refused save
+                    into something visible while there is still time to fix it.
+                  */}
+                  {stepperEnabled &&
+                  !scheduleValidationError &&
+                  campaignDraft.startDate &&
+                  campaignDraft.endDate ? (
                     <div className="md:col-span-2">
-                      <Label htmlFor="quest-revision-reason">
-                        Revision reason
-                      </Label>
-                      <textarea
-                        id="quest-revision-reason"
-                        aria-label="Revision reason"
-                        rows={3}
-                        maxLength={500}
-                        value={revisionDraft.reason}
-                        disabled={!revisionCreationAvailable}
-                        onChange={(event) => {
-                          const value = event.currentTarget.value;
-                          setRevisionDraft((draft) => ({
-                            ...draft,
-                            reason: value,
-                          }));
-                        }}
-                        className="focus:border-brand-300 focus:ring-brand-500/10 dark:focus:border-brand-800 w-full rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 outline-none focus:ring-3 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:text-white/90"
-                      />
-                      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                        Explain why this future revision is needed. The reason
-                        becomes part of its lineage record.
-                      </p>
+                      {derivedCampaignStatus === "scheduled" ? (
+                        <div className="border-success-200 border-l-success-500 bg-success-50 dark:border-success-800 dark:border-l-success-500 dark:bg-success-500/10 rounded-lg border border-l-4 px-4 py-3 text-sm">
+                          <p className="text-success-800 dark:text-success-300 font-semibold">
+                            Starts in the future — everything stays editable.
+                          </p>
+                          <p className="text-success-700 dark:text-success-400 mt-0.5">
+                            Prizes and tasks can be changed freely until the
+                            start time. After that the campaign window locks,
+                            because entrants have already joined under it.
+                          </p>
+                        </div>
+                      ) : (
+                        <div className="border-warning-200 border-l-warning-500 bg-warning-50 dark:border-warning-800 dark:border-l-warning-500 dark:bg-warning-500/10 rounded-lg border border-l-4 px-4 py-3 text-sm">
+                          <p className="text-warning-800 dark:text-warning-300 font-semibold">
+                            This start time is not in the future.
+                          </p>
+                          <p className="text-warning-700 dark:text-warning-400 mt-0.5">
+                            A quest that begins already-running locks its own
+                            campaign window immediately. Choose a later start.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
+                  <div>
+                    <Label>Status derived from schedule</Label>
+                    <div
+                      aria-label="Derived quest status"
+                      className="flex h-11 items-center rounded-lg border border-gray-200 bg-gray-50 px-4 dark:border-gray-700 dark:bg-gray-900"
+                    >
+                      <Badge
+                        size="sm"
+                        color={questStatusBadgeColor(derivedCampaignStatus)}
+                      >
+                        {questStatusLabel(derivedCampaignStatus)}
+                      </Badge>
                     </div>
                   </div>
-
-                  {!revisionWorkflow ? (
-                    <p role="status" className="mt-3 text-sm text-gray-500">
-                      Revision creation remains disabled until server
-                      capabilities are available.
-                    </p>
-                  ) : !revisionWorkflow.workflow_enabled ? (
-                    <p
-                      role="status"
-                      className="mt-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
-                    >
-                      {revisionBlockerLabel("QUEST_REVISION_WORKFLOW_DISABLED")}
-                    </p>
-                  ) : revisionValidationError ? (
-                    <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
-                      {revisionValidationError}
-                    </p>
-                  ) : null}
-
-                  {revisionError ? (
-                    <p
-                      role="alert"
-                      className="mt-3 text-sm text-red-600 dark:text-red-400"
-                    >
-                      {revisionError}
-                    </p>
-                  ) : null}
-
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    className="mt-4"
-                    disabled={
-                      !canCreateRevision || createRevisionMutation.isPending
-                    }
-                    onClick={() => createRevisionMutation.mutate()}
-                  >
-                    {createRevisionMutation.isPending
-                      ? "Creating future revision…"
-                      : "Create future revision"}
-                  </Button>
+                  <div>
+                    <Label htmlFor="quest-campaign-facebook-page">
+                      Facebook page
+                    </Label>
+                    <Input
+                      id="quest-campaign-facebook-page"
+                      name="facebook_page"
+                      value={campaignDraft.facebookPage}
+                      disabled={!canEditCampaignEconomics}
+                      onChange={(e) =>
+                        setCampaignDraft((draft) => ({
+                          ...draft,
+                          facebookPage: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="quest-campaign-facebook-post">
+                      Facebook post
+                    </Label>
+                    <Input
+                      id="quest-campaign-facebook-post"
+                      name="facebook_post"
+                      value={campaignDraft.facebookPost}
+                      disabled={!canEditCampaignEconomics}
+                      onChange={(e) =>
+                        setCampaignDraft((draft) => ({
+                          ...draft,
+                          facebookPost: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="quest-campaign-line-link">LINE link</Label>
+                    <Input
+                      id="quest-campaign-line-link"
+                      name="line"
+                      value={campaignDraft.line}
+                      disabled={!canEditCampaignEconomics}
+                      onChange={(e) =>
+                        setCampaignDraft((draft) => ({
+                          ...draft,
+                          line: e.target.value,
+                        }))
+                      }
+                    />
+                  </div>
                 </div>
-              )}
-            </section>
-          ) : null}
 
-          {!creatingNew && selectedQuest && canInspectEffectiveTasks ? (
+                {/*
+                  The artwork is the only part of a quest a customer actually
+                  sees, and it was presented as six identical file rows reading
+                  "No image set". Naming the section and how many are required
+                  makes the outstanding work countable at a glance.
+                */}
+                {stepperEnabled ? (
+                  <div className="mt-8 mb-3 flex flex-wrap items-baseline justify-between gap-3">
+                    <p className="text-[11px] font-semibold tracking-wider text-gray-500 uppercase dark:text-gray-400">
+                      Banners ·{" "}
+                      {QUEST_BANNER_FIELDS.filter((f) => f.required).length}{" "}
+                      required
+                    </p>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      Uploaded artwork shows here so you can check it before
+                      launch
+                    </p>
+                  </div>
+                ) : null}
+
+                {/*
+                  Grouped by the surface a customer sees, with English and Thai
+                  side by side, because the realistic mistake is uploading one
+                  language and forgetting the other. Six independent slots gave
+                  that away only by counting; a half-filled pair now reads amber
+                  from across the room.
+                */}
+                <div className="mt-4 flex flex-col gap-3">
+                  {QUEST_BANNER_SURFACES.map((surface) => {
+                    const surfaceFields = questBannerFieldsForSurface(surface);
+                    if (surfaceFields.length === 0) return null;
+                    const spec = surfaceFields[0];
+                    const isRequired = surfaceFields.some((f) => f.required);
+                    const filled = surfaceFields.filter((f) => {
+                      const resolved = pathImage(
+                        selectedQuest?.[f.slotKey],
+                        "banner",
+                      );
+                      const saved =
+                        !creatingNew &&
+                        resolved &&
+                        !resolved.includes("placehold.co");
+                      return Boolean(campaignDraft[f.draftKey] || saved);
+                    }).length;
+                    const tone = !isRequired
+                      ? "req"
+                      : filled === surfaceFields.length
+                        ? "ok"
+                        : "warn";
+                    const pillLabel = !isRequired
+                      ? "Optional"
+                      : filled === surfaceFields.length
+                        ? "Both set"
+                        : filled === 0
+                          ? "Not set"
+                          : `${filled} of ${surfaceFields.length}`;
+                    const pillClass =
+                      tone === "ok"
+                        ? "bg-success-50 text-success-700 dark:bg-success-500/15 dark:text-success-400"
+                        : tone === "warn"
+                          ? "bg-warning-50 text-warning-700 dark:bg-warning-500/15 dark:text-warning-400"
+                          : "bg-brand-50 text-brand-700 dark:bg-brand-500/15 dark:text-brand-300";
+
+                    return (
+                      <div
+                        key={surface}
+                        className="rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-800 dark:bg-white/[0.02]"
+                      >
+                        <div className="mb-3 flex flex-wrap items-baseline justify-between gap-3">
+                          <span>
+                            <span className="text-sm font-semibold text-gray-900 dark:text-white">
+                              {QUEST_BANNER_SURFACE_LABEL[surface]}
+                            </span>
+                            <span className="ml-2 text-xs text-gray-500 dark:text-gray-400">
+                              {spec.width}×{spec.height} ·{" "}
+                              {isRequired ? "required" : "optional"}
+                            </span>
+                          </span>
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wide uppercase ${pillClass}`}
+                          >
+                            {pillLabel}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap gap-4">
+                          {surfaceFields.map((field) => {
+                            const resolvedBanner = pathImage(
+                              selectedQuest?.[field.slotKey],
+                              "banner",
+                            );
+                            // `pathImage` substitutes a placeholder rather than returning
+                            // nothing, so an unset slot arrives here looking like an image.
+                            const currentUrl =
+                              !creatingNew &&
+                              resolvedBanner &&
+                              !resolvedBanner.includes("placehold.co")
+                                ? resolvedBanner
+                                : null;
+                            return (
+                              <div
+                                key={field.draftKey}
+                                className="w-full min-w-0 sm:w-[260px]"
+                              >
+                                <MediaSlotInput
+                                  field={field}
+                                  currentUrl={currentUrl}
+                                  provenance={
+                                    creatingNew
+                                      ? undefined
+                                      : selectedQuest
+                                          ?.banner_asset_provenance?.[
+                                          field.slotKey
+                                        ]
+                                  }
+                                  file={campaignDraft[field.draftKey]}
+                                  creatingNew={creatingNew}
+                                  disabled={!canEditPresentation}
+                                  onSelect={(file) =>
+                                    setCampaignDraft((draft) => ({
+                                      ...draft,
+                                      [field.draftKey]: file,
+                                    }))
+                                  }
+                                />
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                {bannerValidationError ? (
+                  <p
+                    className="mt-2 text-xs text-red-600 dark:text-red-400"
+                    role="alert"
+                  >
+                    {bannerValidationError}
+                  </p>
+                ) : null}
+                {!creatingNew && selectedQuest ? (
+                  <div className="mt-3 flex items-center gap-3">
+                    <button
+                      type="button"
+                      disabled={
+                        !canEditPresentation ||
+                        !hasPendingQuestBanner(campaignDraft) ||
+                        saveBannersMutation.isPending
+                      }
+                      onClick={() => saveBannersMutation.mutate()}
+                      className="bg-brand-500 rounded-lg px-4 py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {saveBannersMutation.isPending
+                        ? "Saving banners…"
+                        : "Save banners only"}
+                    </button>
+                    <p className="text-xs text-gray-500 dark:text-gray-400">
+                      Uploads the images above. The schedule and links keep
+                      their saved values, so unsaved edits elsewhere are not
+                      committed.
+                    </p>
+                  </div>
+                ) : null}
+              </section>
+
+              {!creatingNew && selectedQuest && canInspectEffectiveTasks ? (
+                <section
+                  aria-labelledby="quest-revision-heading"
+                  className="mb-5 rounded-xl border border-gray-200 bg-white p-4 dark:border-gray-700 dark:bg-gray-900/30"
+                >
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+                    <div>
+                      <h5
+                        id="quest-revision-heading"
+                        className="text-sm font-semibold text-gray-900 dark:text-white"
+                      >
+                        Quest revision workflow
+                      </h5>
+                      <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                        Prepare future economics in an isolated draft. The
+                        source Quest remains unchanged until a separately
+                        validated draft is published.
+                      </p>
+                    </div>
+                    <Badge
+                      size="sm"
+                      color={isRevisionDraft ? "warning" : "light"}
+                    >
+                      {isRevisionDraft
+                        ? "Draft"
+                        : selectedQuest.publication_status === "published"
+                          ? "Published"
+                          : "Legacy source"}
+                    </Badge>
+                  </div>
+
+                  {isRevisionDraft ? (
+                    <div className="mt-4 space-y-4">
+                      <dl className="grid gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 text-xs sm:grid-cols-2 dark:border-gray-700 dark:bg-gray-900">
+                        <div>
+                          <dt className="text-gray-500 dark:text-gray-400">
+                            Revision
+                          </dt>
+                          <dd className="mt-1 font-semibold text-gray-900 dark:text-white">
+                            #{selectedQuest.revision_number ?? "—"} ·{" "}
+                            {selectedQuest.publication_status}
+                          </dd>
+                        </div>
+                        <div>
+                          <dt className="text-gray-500 dark:text-gray-400">
+                            Source Quest
+                          </dt>
+                          <dd className="mt-1 font-mono text-gray-900 dark:text-white">
+                            {questRevisionSourceId(selectedQuest)?.slice(-8) ??
+                              "—"}
+                          </dd>
+                        </div>
+                        <div className="sm:col-span-2">
+                          <dt className="text-gray-500 dark:text-gray-400">
+                            Revision reason
+                          </dt>
+                          <dd className="mt-1 text-gray-900 dark:text-white">
+                            {selectedQuest.revision_reason ||
+                              "No reason recorded."}
+                          </dd>
+                        </div>
+                      </dl>
+
+                      {revisionFeedback?.warnings.map((warning) => (
+                        <div
+                          key={warning.code}
+                          role="status"
+                          className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+                        >
+                          <span className="font-semibold">{warning.code}:</span>{" "}
+                          {warning.message}
+                        </div>
+                      ))}
+
+                      {revisionBlockedDecisions.length > 0 ? (
+                        <div
+                          role="alert"
+                          className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+                        >
+                          <p className="font-semibold">
+                            Product decisions required before publication
+                          </p>
+                          <ul className="mt-1 list-disc pl-5">
+                            {revisionBlockedDecisions.map((decision) => (
+                              <li key={decision}>
+                                <code>{decision}</code>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ) : null}
+
+                      {revisionWorkflow ? (
+                        revisionWorkflow.blockers.length > 0 ? (
+                          <div
+                            role="status"
+                            className="rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                          >
+                            <p className="font-semibold">
+                              Publication readiness
+                            </p>
+                            <ul className="mt-1 list-disc pl-5">
+                              {revisionWorkflow.blockers.map((blocker) => (
+                                <li key={blocker}>
+                                  {revisionBlockerLabel(blocker)}
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        ) : (
+                          <p
+                            role="status"
+                            className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200"
+                          >
+                            Snapshot preflight passed. Publishing will
+                            revalidate the draft before committing.
+                          </p>
+                        )
+                      ) : (
+                        <p role="status" className="text-sm text-gray-500">
+                          Publication remains disabled until server readiness is
+                          available.
+                        </p>
+                      )}
+
+                      {combinedDirty ? (
+                        <p className="text-xs text-amber-700 dark:text-amber-300">
+                          Save all draft changes before publishing.
+                        </p>
+                      ) : null}
+                      {publishError ? (
+                        <p
+                          role="alert"
+                          className="text-sm text-red-600 dark:text-red-400"
+                        >
+                          {publishError}
+                        </p>
+                      ) : null}
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="primary"
+                        disabled={
+                          !canPublishRevision ||
+                          publishRevisionMutation.isPending ||
+                          saveAllMutation.isPending
+                        }
+                        onClick={() => publishRevisionMutation.mutate()}
+                      >
+                        {publishRevisionMutation.isPending
+                          ? "Publishing revision…"
+                          : "Publish revision"}
+                      </Button>
+                    </div>
+                  ) : (
+                    <div className="mt-4">
+                      <div className="grid gap-4 md:grid-cols-2">
+                        <DatePicker
+                          id="quest-revision-start-date"
+                          label="Future start date and time"
+                          required
+                          ariaLabel="Revision start date and time"
+                          hint={BANGKOK_TIMEZONE_LABEL}
+                          enableTime
+                          altInput
+                          dateFormat={ADMIN_DATETIME_VALUE_FORMAT}
+                          altFormat={ADMIN_DATETIME_ALT_FORMAT}
+                          minuteIncrement={1}
+                          value={revisionDraft.startDate}
+                          disabled={!revisionCreationAvailable}
+                          onValueChange={(value) =>
+                            setRevisionDraft((draft) => ({
+                              ...draft,
+                              startDate: value,
+                            }))
+                          }
+                        />
+                        <DatePicker
+                          id="quest-revision-end-date"
+                          label="Future end date and time"
+                          required
+                          ariaLabel="Revision end date and time"
+                          hint={BANGKOK_TIMEZONE_LABEL}
+                          enableTime
+                          altInput
+                          dateFormat={ADMIN_DATETIME_VALUE_FORMAT}
+                          altFormat={ADMIN_DATETIME_ALT_FORMAT}
+                          minuteIncrement={1}
+                          value={revisionDraft.endDate}
+                          disabled={!revisionCreationAvailable}
+                          onValueChange={(value) =>
+                            setRevisionDraft((draft) => ({
+                              ...draft,
+                              endDate: value,
+                            }))
+                          }
+                        />
+                        <div className="md:col-span-2">
+                          <Label htmlFor="quest-revision-reason">
+                            Revision reason
+                          </Label>
+                          <textarea
+                            id="quest-revision-reason"
+                            aria-label="Revision reason"
+                            rows={3}
+                            maxLength={500}
+                            value={revisionDraft.reason}
+                            disabled={!revisionCreationAvailable}
+                            onChange={(event) => {
+                              const value = event.currentTarget.value;
+                              setRevisionDraft((draft) => ({
+                                ...draft,
+                                reason: value,
+                              }));
+                            }}
+                            className="focus:border-brand-300 focus:ring-brand-500/10 dark:focus:border-brand-800 w-full rounded-lg border border-gray-300 bg-transparent px-4 py-2.5 text-sm text-gray-800 outline-none focus:ring-3 disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:text-white/90"
+                          />
+                          <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                            Explain why this future revision is needed. The
+                            reason becomes part of its lineage record.
+                          </p>
+                        </div>
+                      </div>
+
+                      {!revisionWorkflow ? (
+                        <p role="status" className="mt-3 text-sm text-gray-500">
+                          Revision creation remains disabled until server
+                          capabilities are available.
+                        </p>
+                      ) : !revisionWorkflow.workflow_enabled ? (
+                        <p
+                          role="status"
+                          className="mt-3 rounded-lg border border-gray-200 bg-gray-50 px-3 py-2 text-sm text-gray-700 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200"
+                        >
+                          {revisionBlockerLabel(
+                            "QUEST_REVISION_WORKFLOW_DISABLED",
+                          )}
+                        </p>
+                      ) : revisionValidationError ? (
+                        <p className="mt-3 text-xs text-gray-500 dark:text-gray-400">
+                          {revisionValidationError}
+                        </p>
+                      ) : null}
+
+                      {revisionError ? (
+                        <p
+                          role="alert"
+                          className="mt-3 text-sm text-red-600 dark:text-red-400"
+                        >
+                          {revisionError}
+                        </p>
+                      ) : null}
+
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        className="mt-4"
+                        disabled={
+                          !canCreateRevision || createRevisionMutation.isPending
+                        }
+                        onClick={() => createRevisionMutation.mutate()}
+                      >
+                        {createRevisionMutation.isPending
+                          ? "Creating future revision…"
+                          : "Create future revision"}
+                      </Button>
+                    </div>
+                  )}
+                </section>
+              ) : null}
+            </>
+          )}
+
+          {/* Server-owned task view: part of step 3, not a page header. */}
+          {(!stepperEnabled || activeDetailTab === "tasks") &&
+          !creatingNew &&
+          selectedQuest &&
+          canInspectEffectiveTasks ? (
             <section
               aria-labelledby="effective-quest-tasks-heading"
               className="mb-5 rounded-xl border border-gray-200 bg-gray-50 p-4 dark:border-gray-700 dark:bg-gray-900/40"
@@ -2385,49 +2800,62 @@ export default function QuestTable({
             </section>
           ) : null}
 
-          <div
-            role="tablist"
-            aria-label="Quest campaign management"
-            className={`mb-5 grid gap-2 rounded-xl bg-gray-100 p-1 dark:bg-gray-900 ${
-              view === "create" ? "sm:grid-cols-2" : "sm:grid-cols-3"
-            }`}
-          >
-            {QUEST_DETAIL_TABS.filter(
-              (tab) => view !== "create" || tab.key !== "leaderboard",
-            ).map((tab) => {
-              const active = activeDetailTab === tab.key;
-              const count =
-                tab.key === "tasks"
-                  ? (effectiveTaskCatalog?.effective_task_count ??
-                    taskDrafts.length)
-                  : tab.key === "leaderboard"
-                    ? leaderboardRows.length
-                    : rewardDrafts.length;
-              return (
-                <button
-                  key={tab.key}
-                  id={`quest-detail-tab-${tab.key}`}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  aria-controls={`quest-detail-panel-${tab.key}`}
-                  className={detailTabButtonClass(active)}
-                  onClick={() => setActiveDetailTab(tab.key)}
-                >
-                  <span className="flex items-center justify-between gap-3">
-                    <span>{tab.label}</span>
-                    <span className="rounded-full bg-gray-200 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-300">
-                      {count}
+          {!stepperEnabled ? (
+            <div
+              role="tablist"
+              aria-label="Quest campaign management"
+              className={`mb-5 grid gap-2 rounded-xl bg-gray-100 p-1 dark:bg-gray-900 ${
+                view === "create" ? "sm:grid-cols-2" : "sm:grid-cols-3"
+              }`}
+            >
+              {QUEST_DETAIL_TABS.filter(
+                (tab) => view !== "create" || tab.key !== "leaderboard",
+              ).map((tab) => {
+                const active = activeDetailTab === tab.key;
+                const count =
+                  tab.key === "tasks"
+                    ? (effectiveTaskCatalog?.effective_task_count ??
+                      taskDrafts.length)
+                    : tab.key === "leaderboard"
+                      ? leaderboardRows.length
+                      : rewardDrafts.length;
+                return (
+                  <button
+                    key={tab.key}
+                    id={`quest-detail-tab-${tab.key}`}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    aria-controls={`quest-detail-panel-${tab.key}`}
+                    className={detailTabButtonClass(active)}
+                    onClick={() => setActiveDetailTab(tab.key)}
+                  >
+                    <span className="flex items-center justify-between gap-3">
+                      <span>{tab.label}</span>
+                      <span className="rounded-full bg-gray-200 px-2 py-0.5 text-xs text-gray-600 dark:bg-gray-700 dark:text-gray-300">
+                        {count}
+                      </span>
                     </span>
-                  </span>
-                  <span className="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400">
-                    {tab.description}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                    <span className="mt-1 block text-xs font-normal text-gray-500 dark:text-gray-400">
+                      {tab.description}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
 
+          {activeDetailTab === "tasks" && stepperEnabled ? (
+            <QuestStepHeader
+              title="Tasks"
+              blurb="Which brands earn quest points, and how many. Editable all month — swap out an offer whenever a merchant pauses one."
+              pill={
+                taskDrafts.length > 0
+                  ? { label: `${taskDrafts.length} tasks`, tone: "ok" }
+                  : { label: "No tasks yet", tone: "warn" }
+              }
+            />
+          ) : null}
           {activeDetailTab === "tasks" && (
             <section
               id="quest-detail-panel-tasks"
@@ -2436,24 +2864,13 @@ export default function QuestTable({
             >
               <div className="mb-3 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h5 className="text-base font-semibold text-gray-900 dark:text-white">
-                    Quest tasks
-                  </h5>
-                  {taskValidationError && (
-                    <p className="mt-1 text-sm text-red-600 dark:text-red-300">
-                      {taskValidationError}
-                    </p>
+                  {/* Named by the step header already. */}
+                  {stepperEnabled ? null : (
+                    <h5 className="text-base font-semibold text-gray-900 dark:text-white">
+                      Quest tasks
+                    </h5>
                   )}
                 </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={!canEditTaskEconomics}
-                  onClick={addTask}
-                >
-                  Add task
-                </Button>
               </div>
 
               {taskEconomicsFrozen && (
@@ -2655,6 +3072,14 @@ export default function QuestTable({
                 </div>
               </div>
 
+              {/* Belongs to the audience frame above, not to any one task. */}
+              {taskConfigError ? (
+                <p className="mb-4 flex items-start gap-1.5 text-sm text-red-600 dark:text-red-300">
+                  <span aria-hidden>⚠</span>
+                  <span>{taskConfigError}</span>
+                </p>
+              ) : null}
+
               <div className="space-y-4">
                 {taskDrafts.map((task, index) => {
                   const offer = task.offer
@@ -2684,261 +3109,287 @@ export default function QuestTable({
                   const typeFieldId = `${taskFieldPrefix}-type`;
                   const brandFieldId = `${taskFieldPrefix}-brand`;
                   const pointsFieldId = `${taskFieldPrefix}-points`;
-                  const enabledFieldId = `${taskFieldPrefix}-enabled`;
                   const notesFieldId = `${taskFieldPrefix}-notes`;
                   return (
                     <article
                       key={task.clientId}
-                      className="shadow-theme-xs rounded-xl border border-gray-100 bg-white p-4 dark:border-gray-700 dark:bg-gray-900/40"
+                      onDragOver={(event) => {
+                        if (taskDragFrom === null) return;
+                        event.preventDefault();
+                        event.dataTransfer.dropEffect = "move";
+                        if (taskDragOver !== index) setTaskDragOver(index);
+                      }}
+                      onDrop={(event) => {
+                        event.preventDefault();
+                        if (taskDragFrom !== null) {
+                          reorderTask(taskDragFrom, index);
+                        }
+                        setTaskDragFrom(null);
+                        setTaskDragOver(null);
+                      }}
+                      className={`shadow-theme-xs rounded-xl border bg-white p-4 transition-colors dark:bg-gray-900/40 ${
+                        taskDragFrom === index
+                          ? "border-gray-100 opacity-50 dark:border-gray-700"
+                          : taskDragFrom !== null && taskDragOver === index
+                            ? "border-brand-400 bg-brand-50 dark:bg-brand-500/10"
+                            : "border-gray-100 dark:border-gray-700"
+                      }`}
                     >
-                      <div className="flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
-                        <div className="flex min-w-0 flex-1 items-start gap-3">
-                          <div className="bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-sm font-semibold">
-                            {index + 1}
+                      {/*
+                        Grip, number, task type and Remove share one line and
+                        align on the input, so Remove reads as part of the row
+                        rather than floating against the label above it.
+                      */}
+                      <div className="flex flex-wrap items-end gap-3">
+                        {/*
+                          Drag replaces the Up / Down pair. Same handle and the
+                          same native drag the product-type table uses, so the
+                          two reorderable lists in the back office behave alike.
+                        */}
+                        <button
+                          type="button"
+                          aria-label={`Drag to reorder task ${index + 1}`}
+                          title="Drag to reorder"
+                          draggable={canEditTaskEconomics}
+                          disabled={!canEditTaskEconomics}
+                          onDragStart={(event) => {
+                            setTaskDragFrom(index);
+                            event.dataTransfer.effectAllowed = "move";
+                            event.dataTransfer.setData(
+                              "text/plain",
+                              String(index),
+                            );
+                          }}
+                          onDragEnd={() => {
+                            setTaskDragFrom(null);
+                            setTaskDragOver(null);
+                          }}
+                          className="flex h-11 w-6 shrink-0 cursor-grab items-center justify-center text-gray-400 select-none hover:text-gray-600 active:cursor-grabbing disabled:cursor-not-allowed disabled:opacity-40 dark:text-gray-500 dark:hover:text-gray-300"
+                        >
+                          <span aria-hidden>⠿</span>
+                        </button>
+                        <div className="bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-semibold tabular-nums">
+                          {index + 1}
+                        </div>
+                        <div className="min-w-[200px] flex-1">
+                          <QuestTaskTypeSelect
+                            id={typeFieldId}
+                            value={task.task_type}
+                            disabled={!canEditTaskEconomics}
+                            onChange={(taskType) =>
+                              updateTaskType(index, taskType)
+                            }
+                          />
+                        </div>
+                        {task.task_type === "brand_purchase" && (
+                          <div className="min-w-[180px] flex-1">
+                            <label
+                              htmlFor={brandFieldId}
+                              className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                            >
+                              Brand
+                            </label>
+                            <div className="flex items-center gap-3">
+                              <div className="min-w-0 flex-1">
+                                <QuestTaskBrandSelect
+                                  id={brandFieldId}
+                                  disabled={!canEditTaskEconomics}
+                                  valueOfferId={task.offer ?? ""}
+                                  selectedOffer={offer}
+                                  onSelect={(nextOffer) =>
+                                    updateTaskOffer(index, nextOffer)
+                                  }
+                                />
+                              </div>
+                            </div>
                           </div>
-                          <div className="min-w-0 flex-1">
-                            <QuestTaskTypeSelect
-                              id={typeFieldId}
-                              value={task.task_type}
+                        )}
+                        {task.task_type === "friend_referral" && (
+                          <div className="min-w-[180px] flex-1">
+                            <label
+                              htmlFor={`${taskFieldPrefix}-completion-rule`}
+                              className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                            >
+                              Complete invitation rule
+                            </label>
+                            <select
+                              id={`${taskFieldPrefix}-completion-rule`}
+                              aria-label="Complete invitation rule"
+                              value={task.completion_rule ?? "account_created"}
                               disabled={!canEditTaskEconomics}
-                              onChange={(taskType) =>
-                                updateTaskType(index, taskType)
+                              onChange={(event) => {
+                                // Capture synchronously — same currentTarget-nulled
+                                // crash as the spend-target field (React clears
+                                // event.currentTarget before the updater runs).
+                                const nextRule = event.target
+                                  .value as NonNullable<
+                                  TaskDraft["completion_rule"]
+                                >;
+                                setTaskDrafts((current) =>
+                                  current.map((row, i) =>
+                                    i === index
+                                      ? {
+                                          ...row,
+                                          completion_rule: nextRule,
+                                        }
+                                      : row,
+                                  ),
+                                );
+                              }}
+                              className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                            >
+                              <option value="account_created">
+                                Friend creates an account
+                              </option>
+                              <option value="first_earning_conversion">
+                                Friend completes an earning conversion
+                              </option>
+                            </select>
+                          </div>
+                        )}
+                        {task.task_type === "partner_action" && (
+                          // Self-contained field group so the partner
+                          // surface can evolve independently — see
+                          // QuestTaskPartnerActionFields for the
+                          // click ≠ mint completion-rule copy.
+                          <div className="flex min-w-[220px] flex-[2] flex-wrap items-end gap-3 [&>*]:min-w-[150px] [&>*]:flex-1">
+                            <QuestTaskPartnerActionFields
+                              idPrefix={taskFieldPrefix}
+                              disabled={!canEditTaskEconomics}
+                              value={{
+                                partner_key: task.partner_key ?? "",
+                                action_key: task.action_key ?? "",
+                              }}
+                              onChange={(next) =>
+                                setTaskDrafts((current) =>
+                                  current.map((row, i) =>
+                                    i === index
+                                      ? {
+                                          ...row,
+                                          partner_key: next.partner_key,
+                                          action_key: next.action_key,
+                                        }
+                                      : row,
+                                  ),
+                                )
                               }
                             />
-                            {task.task_type === "brand_purchase" && (
-                              <div className="mt-3">
-                                <label
-                                  htmlFor={brandFieldId}
-                                  className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
-                                >
-                                  Brand
-                                </label>
-                                <div className="flex items-center gap-3">
-                                  {offer && (
-                                    <RemoteOrBlobImage
-                                      src={offerLogo(offer)}
-                                      alt={offerLabel(offer)}
-                                      width={40}
-                                      height={40}
-                                      className="h-10 w-10 shrink-0 rounded-full object-cover"
-                                    />
-                                  )}
-                                  <div className="min-w-0 flex-1">
-                                    <QuestTaskBrandSelect
-                                      id={brandFieldId}
-                                      disabled={!canEditTaskEconomics}
-                                      valueOfferId={task.offer ?? ""}
-                                      selectedOffer={offer}
-                                      onSelect={(nextOffer) =>
-                                        updateTaskOffer(index, nextOffer)
-                                      }
-                                    />
-                                  </div>
-                                </div>
-                                {offer && (
-                                  <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-                                    <span>Offer {task.offer_id}</span>
-                                    <span>Brand {task.merchant_id}</span>
-                                  </div>
-                                )}
-                              </div>
-                            )}
                           </div>
-                        </div>
-
-                        <div className="flex flex-wrap gap-2 xl:justify-end">
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={!canEditTaskEconomics || index === 0}
-                            onClick={() => moveTask(index, -1)}
-                          >
-                            Up
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={
-                              !canEditTaskEconomics ||
-                              index === taskDrafts.length - 1
-                            }
-                            onClick={() => moveTask(index, 1)}
-                          >
-                            Down
-                          </Button>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={!canEditTaskEconomics}
-                            onClick={() => removeTask(index)}
-                          >
-                            Remove
-                          </Button>
-                        </div>
+                        )}
+                        {task.task_type === "spend_target" && (
+                          <div className="min-w-[180px] flex-1">
+                            <label
+                              htmlFor={`${taskFieldPrefix}-spend-target`}
+                              className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                            >
+                              Spend target (THB)
+                            </label>
+                            <input
+                              id={`${taskFieldPrefix}-spend-target`}
+                              aria-label="Spend target (THB)"
+                              type="number"
+                              min={0.01}
+                              step={0.01}
+                              value={Number(task.target_thb_minor ?? 0) / 100}
+                              disabled={!canEditTaskEconomics}
+                              onChange={(event) => {
+                                // Capture the value SYNCHRONOUSLY. React nulls
+                                // event.currentTarget after the handler returns, and
+                                // the setTaskDrafts functional updater runs later (in
+                                // the reducer) — reading event.currentTarget.value
+                                // there threw "Cannot read properties of null" and
+                                // crashed the editor. Guard NaN so a mid-edit value
+                                // never poisons the draft.
+                                const nextThb = Number(event.target.value);
+                                const nextMinor = Number.isFinite(nextThb)
+                                  ? Math.round(nextThb * 100)
+                                  : 0;
+                                setTaskDrafts((current) =>
+                                  current.map((row, i) =>
+                                    i === index
+                                      ? {
+                                          ...row,
+                                          target_thb_minor: nextMinor,
+                                        }
+                                      : row,
+                                  ),
+                                );
+                              }}
+                              className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                            />
+                          </div>
+                        )}
+                        {task.task_type ? (
+                          <div className="w-[110px] shrink-0">
+                            <label
+                              htmlFor={pointsFieldId}
+                              className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                            >
+                              Points
+                            </label>
+                            <input
+                              id={pointsFieldId}
+                              name={pointsFieldId}
+                              type="number"
+                              min={2}
+                              max={10000}
+                              value={task.points}
+                              disabled={!canEditTaskEconomics}
+                              onChange={(e) =>
+                                setTaskDrafts((current) =>
+                                  current.map((row, i) =>
+                                    i === index
+                                      ? {
+                                          ...row,
+                                          points: Number(e.target.value),
+                                        }
+                                      : row,
+                                  ),
+                                )
+                              }
+                              className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-center text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                            />
+                          </div>
+                        ) : null}
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={!canEditTaskEconomics}
+                          onClick={() => removeTask(index)}
+                        >
+                          Remove
+                        </Button>
                       </div>
+
+                      {/*
+                        Each frame states its own problem. The panel used to
+                        carry one message for the whole list, which named the
+                        fault without naming the task.
+                      */}
+                      {taskErrors[index] ? (
+                        <p className="mt-2 flex items-start gap-1.5 text-sm text-red-600 dark:text-red-300">
+                          <span aria-hidden>⚠</span>
+                          <span>{taskErrors[index]}</span>
+                        </p>
+                      ) : null}
+
+                      {task.task_type === "brand_purchase" && offer ? (
+                        <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                          <span>Offer {task.offer_id}</span>
+                          <span>Brand {task.merchant_id}</span>
+                        </div>
+                      ) : null}
 
                       {task.task_type && (
                         <>
-                          <div className="mt-4 grid gap-4 lg:grid-cols-2 xl:grid-cols-3">
-                            {task.task_type === "friend_referral" && (
-                              <div>
-                                <label
-                                  htmlFor={`${taskFieldPrefix}-completion-rule`}
-                                  className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
-                                >
-                                  Complete invitation rule
-                                </label>
-                                <select
-                                  id={`${taskFieldPrefix}-completion-rule`}
-                                  aria-label="Complete invitation rule"
-                                  value={
-                                    task.completion_rule ?? "account_created"
-                                  }
-                                  disabled={!canEditTaskEconomics}
-                                  onChange={(event) => {
-                                    // Capture synchronously — same currentTarget-nulled
-                                    // crash as the spend-target field (React clears
-                                    // event.currentTarget before the updater runs).
-                                    const nextRule = event.target
-                                      .value as NonNullable<
-                                      TaskDraft["completion_rule"]
-                                    >;
-                                    setTaskDrafts((current) =>
-                                      current.map((row, i) =>
-                                        i === index
-                                          ? {
-                                              ...row,
-                                              completion_rule: nextRule,
-                                            }
-                                          : row,
-                                      ),
-                                    );
-                                  }}
-                                  className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
-                                >
-                                  <option value="account_created">
-                                    Friend creates an account
-                                  </option>
-                                  <option value="first_earning_conversion">
-                                    Friend completes an earning conversion
-                                  </option>
-                                </select>
-                              </div>
-                            )}
-                            {task.task_type === "partner_action" && (
-                              // Self-contained field group so the partner
-                              // surface can evolve independently — see
-                              // QuestTaskPartnerActionFields for the
-                              // click ≠ mint completion-rule copy.
-                              <QuestTaskPartnerActionFields
-                                idPrefix={taskFieldPrefix}
-                                disabled={!canEditTaskEconomics}
-                                value={{
-                                  partner_key: task.partner_key ?? "",
-                                  action_key: task.action_key ?? "",
-                                }}
-                                onChange={(next) =>
-                                  setTaskDrafts((current) =>
-                                    current.map((row, i) =>
-                                      i === index
-                                        ? {
-                                            ...row,
-                                            partner_key: next.partner_key,
-                                            action_key: next.action_key,
-                                          }
-                                        : row,
-                                    ),
-                                  )
-                                }
-                              />
-                            )}
-                            {task.task_type === "spend_target" && (
-                              <div>
-                                <label
-                                  htmlFor={`${taskFieldPrefix}-spend-target`}
-                                  className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
-                                >
-                                  Spend target (THB)
-                                </label>
-                                <input
-                                  id={`${taskFieldPrefix}-spend-target`}
-                                  aria-label="Spend target (THB)"
-                                  type="number"
-                                  min={0.01}
-                                  step={0.01}
-                                  value={
-                                    Number(task.target_thb_minor ?? 0) / 100
-                                  }
-                                  disabled={!canEditTaskEconomics}
-                                  onChange={(event) => {
-                                    // Capture the value SYNCHRONOUSLY. React nulls
-                                    // event.currentTarget after the handler returns, and
-                                    // the setTaskDrafts functional updater runs later (in
-                                    // the reducer) — reading event.currentTarget.value
-                                    // there threw "Cannot read properties of null" and
-                                    // crashed the editor. Guard NaN so a mid-edit value
-                                    // never poisons the draft.
-                                    const nextThb = Number(event.target.value);
-                                    const nextMinor = Number.isFinite(nextThb)
-                                      ? Math.round(nextThb * 100)
-                                      : 0;
-                                    setTaskDrafts((current) =>
-                                      current.map((row, i) =>
-                                        i === index
-                                          ? {
-                                              ...row,
-                                              target_thb_minor: nextMinor,
-                                            }
-                                          : row,
-                                      ),
-                                    );
-                                  }}
-                                  className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
-                                />
-                              </div>
-                            )}
+                          <div className="mt-4">
                             <div>
-                              <label
-                                htmlFor={pointsFieldId}
-                                className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
-                              >
-                                Points
-                              </label>
-                              <input
-                                id={pointsFieldId}
-                                name={pointsFieldId}
-                                type="number"
-                                min={2}
-                                max={10000}
-                                value={task.points}
-                                disabled={!canEditTaskEconomics}
-                                onChange={(e) =>
-                                  setTaskDrafts((current) =>
-                                    current.map((row, i) =>
-                                      i === index
-                                        ? {
-                                            ...row,
-                                            points: Number(e.target.value),
-                                          }
-                                        : row,
-                                    ),
-                                  )
-                                }
-                                className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-center text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
-                              />
-                            </div>
-
-                            <div>
-                              <div className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">
-                                Customer wording
-                              </div>
                               <QuestTaskWordingFields
                                 idPrefix={taskFieldPrefix}
                                 disabled={!canEditTaskWording}
                                 offer={offer}
+                                logo={offer ? offerLogo(offer) : undefined}
                                 value={{
                                   wording_en: task.wording_en ?? "",
                                   wording_th: task.wording_th ?? "",
@@ -2959,44 +3410,29 @@ export default function QuestTable({
                               />
                             </div>
 
-                            <div className="rounded-lg border border-gray-100 bg-gray-50 p-3 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-800/50 dark:text-gray-300">
-                              <div className="mb-2 flex items-center justify-between gap-3">
-                                <label
-                                  htmlFor={enabledFieldId}
-                                  className="text-xs font-medium text-gray-500 uppercase dark:text-gray-400"
-                                >
-                                  Enabled
-                                </label>
-                                <input
-                                  id={enabledFieldId}
-                                  name={enabledFieldId}
-                                  type="checkbox"
-                                  checked={task.enabled !== false}
-                                  disabled={!canEditTaskEconomics}
-                                  onChange={(e) =>
-                                    setTaskDrafts((current) =>
-                                      current.map((row, i) =>
-                                        i === index
-                                          ? {
-                                              ...row,
-                                              enabled: e.target.checked,
-                                            }
-                                          : row,
-                                      ),
-                                    )
-                                  }
-                                  className="h-4 w-4 rounded border-gray-300"
-                                />
-                              </div>
-                              <div>
-                                Generated: {summary?.generated_count ?? 0}
-                              </div>
-                              <div>
-                                Latest click:{" "}
-                                {summary?.latest_click
-                                  ? formatDate(summary.latest_click)
-                                  : "—"}
-                              </div>
+                            {/*
+                              How the task is actually doing, as a footnote
+                              rather than a panel competing with the fields.
+                              The Enabled toggle that used to head this box is
+                              gone — it belongs with the winner table, and a
+                              task's saved enabled value rides through the
+                              draft untouched in the meantime.
+                            */}
+                            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-dashed border-gray-200 pt-3 text-xs text-gray-500 dark:border-gray-700 dark:text-gray-400">
+                              <span>
+                                Generated{" "}
+                                <span className="font-semibold text-gray-700 tabular-nums dark:text-gray-300">
+                                  {summary?.generated_count ?? 0}
+                                </span>
+                              </span>
+                              <span>
+                                Latest click{" "}
+                                <span className="font-semibold text-gray-700 dark:text-gray-300">
+                                  {summary?.latest_click
+                                    ? formatDate(summary.latest_click)
+                                    : "—"}
+                                </span>
+                              </span>
                               <QuestTaskInsightsStrip
                                 insight={insight}
                                 unavailable={taskInsightsUnavailable}
@@ -3011,9 +3447,9 @@ export default function QuestTable({
                                     }
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="text-brand-600 dark:text-brand-400 mt-1 inline-block hover:underline"
+                                    className="text-brand-600 dark:text-brand-400 hover:underline"
                                   >
-                                    Customer page
+                                    Customer page ↗
                                   </a>
                                 )}
                             </div>
@@ -3047,14 +3483,47 @@ export default function QuestTable({
                     </article>
                   );
                 })}
-                {taskDrafts.length === 0 && (
-                  <div className="rounded-xl border border-gray-100 dark:border-gray-700">
-                    <NoData>
-                      No quest tasks configured for this campaign.
-                    </NoData>
-                  </div>
-                )}
               </div>
+
+              {/* Same placement rule as Add rank reward on step 2. */}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!canEditTaskEconomics}
+                onClick={addTask}
+                className="mt-3 w-full border-dashed"
+              >
+                Add task
+              </Button>
+
+              {taskDrafts.length === 0 && (
+                <div className="mt-3 rounded-xl border border-gray-100 dark:border-gray-700">
+                  <NoData>No quest tasks configured for this campaign.</NoData>
+                </div>
+              )}
+
+              {/*
+                Mirrors the prize total on step 2: the number an operator is
+                committing to, stated once, rather than left to be counted off
+                a list. The five-task minimum is the founder's, and it is the
+                line the rail turns amber on.
+              */}
+              {stepperEnabled && taskDrafts.length > 0 ? (
+                <div className="mt-4 flex items-baseline justify-between gap-4 border-t border-dashed border-gray-200 pt-4 dark:border-gray-700">
+                  <span className="text-sm text-gray-500 dark:text-gray-400">
+                    Brands earning points
+                  </span>
+                  <span className="text-2xl font-semibold text-gray-900 tabular-nums dark:text-white">
+                    {taskDrafts.length}
+                    {taskDrafts.length < 5 ? (
+                      <span className="text-warning-600 dark:text-warning-500 ml-2 text-sm font-medium">
+                        needs at least 5
+                      </span>
+                    ) : null}
+                  </span>
+                </div>
+              ) : null}
             </section>
           )}
 
@@ -3183,122 +3652,262 @@ export default function QuestTable({
             </section>
           )}
 
+          {activeDetailTab === "rewards" && stepperEnabled ? (
+            <QuestStepHeader
+              title="Rewards"
+              blurb="What each rank wins when the month ends. Paid into the winner's wallet on the 7th of the following month."
+              pill={
+                rewardDrafts.length > 0
+                  ? { label: `${rewardDrafts.length} ranks`, tone: "ok" }
+                  : { label: "No prizes yet", tone: "warn" }
+              }
+            />
+          ) : null}
           {activeDetailTab === "rewards" && (
             <section
               id="quest-detail-panel-rewards"
               role="tabpanel"
               aria-labelledby="quest-detail-tab-rewards"
             >
+              {/*
+                Distribution leads the step: how the prizes get paid is the
+                decision that gates setting the amounts, so it reads before
+                the Add button rather than after it.
+              */}
+              <article className="mb-4 rounded-xl border border-gray-100 bg-white p-4 dark:border-gray-700 dark:bg-gray-900/40">
+                <div className="grid gap-4">
+                  <div>
+                    {/*
+                      The saved schedule is a state, not a field, so it reads as
+                      the card's tag rather than a boxed value competing with
+                      the controls that set it. Same pill the step header uses.
+                    */}
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <h6 className="text-sm font-semibold text-gray-900 dark:text-white">
+                        Reward distribution
+                      </h6>
+                      {/*
+                        Reads the draft, not the saved value. It previously
+                        showed "Not scheduled" while a payout date and time sat
+                        directly beneath it — the tag describing the quest as
+                        unscheduled and the fields describing when it pays.
+                      */}
+                      <QuestStatusPill
+                        label={
+                          rewardDistributionDraft.mode === "manual"
+                            ? "Manual"
+                            : rewardDistributionParts(
+                                  campaignDraft.endDate,
+                                  rewardDistributionDraft,
+                                ).note === null
+                              ? "Scheduled"
+                              : "Not scheduled"
+                        }
+                        tone={
+                          rewardDistributionDraft.mode === "manual"
+                            ? "info"
+                            : rewardDistributionParts(
+                                  campaignDraft.endDate,
+                                  rewardDistributionDraft,
+                                ).note === null
+                              ? "ok"
+                              : "warn"
+                        }
+                      />
+                    </div>
+                    {/*
+                      One decision — do you hand the prizes out yourself, or
+                      does the system — instead of a three-way enum an operator
+                      had to decode. The API stores the payout instant as
+                      "campaign end + N days", so the resulting date is shown
+                      computed and read-only: editable text here could disagree
+                      with what actually fires, which on a payout is the one
+                      thing that must never happen.
+                    */}
+                    <div className="mt-3 flex flex-col gap-4">
+                      {/*
+                        The shared Switch, laid out the way the Offers editor
+                        lays out "All product types": control, then title, then
+                        the sentence explaining what the current position means.
+                        A bare checkbox read as a form field rather than a mode
+                        chooser, and this is a mode chooser.
+                      */}
+                      <div className="flex min-w-0 items-start gap-3 sm:max-w-md">
+                        <Switch
+                          label=""
+                          /* The visible "Manual distribution" title sits in a
+                             sibling <p>, so without this the control announced
+                             as an unnamed checkbox. */
+                          ariaLabel="Manual distribution"
+                          checked={rewardDistributionDraft.mode === "manual"}
+                          disabled={!canEditRewards}
+                          onChange={(checked) => {
+                            // Flipping the switch IS the decision, so it opens
+                            // the prize editor the same way entering a delay
+                            // does.
+                            setRewardDistributionDraft((draft) => {
+                              if (checked) {
+                                // Keep the delay so switching back restores the
+                                // operator's schedule rather than dropping to 0.
+                                return {
+                                  mode: "manual",
+                                  delayDays: draft.delayDays,
+                                };
+                              }
+                              const days =
+                                draft.delayDays > 0
+                                  ? draft.delayDays
+                                  : DEFAULT_REWARD_DELAY_DAYS;
+                              return {
+                                mode:
+                                  days === 0 ? "campaign_end" : "after_days",
+                                delayDays: days,
+                              };
+                            });
+                          }}
+                        />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-gray-800 dark:text-gray-200">
+                            Manual distribution
+                          </p>
+                          <p className="text-theme-xs text-gray-500 dark:text-gray-400">
+                            {rewardDistributionDraft.mode === "manual" ? (
+                              <>
+                                On — you hand these out yourself, any time, on
+                                the{" "}
+                                <Link
+                                  href="/reward"
+                                  className="text-brand-600 dark:text-brand-400 underline underline-offset-2"
+                                >
+                                  Create Reward
+                                </Link>{" "}
+                                page. Still add the ranks below so the prize
+                                ladder is recorded.
+                              </>
+                            ) : (
+                              "Off — the system pays the winners automatically at the scheduled time."
+                            )}
+                          </p>
+                        </div>
+                      </div>
+
+                      {rewardDistributionDraft.mode !== "manual" ? (
+                        <div className="grid gap-3 md:grid-cols-2">
+                          <div>
+                            <label
+                              htmlFor="quest-reward-distribution-delay-days"
+                              className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
+                            >
+                              Days after the quest ends
+                            </label>
+                            <input
+                              id="quest-reward-distribution-delay-days"
+                              name="quest-reward-distribution-delay-days"
+                              type="number"
+                              min={0}
+                              max={365}
+                              aria-label="Reward distribution delay days"
+                              value={rewardDistributionDraft.delayDays}
+                              disabled={!canEditRewards}
+                              onChange={(e) => {
+                                // Setting the delay is itself the decision, so
+                                // it satisfies the gate the same way the switch
+                                // does — otherwise an operator who goes straight
+                                // for the days box stays locked out of prizes.
+                                const days = Math.max(
+                                  0,
+                                  Math.min(365, Number(e.target.value) || 0),
+                                );
+                                setRewardDistributionDraft(() => ({
+                                  // 0 days is "the moment it ends", which the
+                                  // API models as campaign_end rather than
+                                  // after_days — that rejects a delay below 1.
+                                  mode:
+                                    days === 0 ? "campaign_end" : "after_days",
+                                  delayDays: days,
+                                }));
+                              }}
+                              className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+                            />
+                            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                              0 pays the moment the quest closes
+                            </p>
+                          </div>
+                          <div className="grid grid-cols-2 gap-3">
+                            <div>
+                              <span className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">
+                                Payout date
+                              </span>
+                              <input
+                                type="text"
+                                readOnly
+                                aria-label="Computed payout date"
+                                value={
+                                  rewardDistributionParts(
+                                    campaignDraft.endDate,
+                                    rewardDistributionDraft,
+                                  ).date
+                                }
+                                className="h-11 w-full cursor-not-allowed rounded-lg border border-gray-200 bg-gray-100 px-3 text-sm text-gray-600 tabular-nums dark:border-gray-700 dark:bg-gray-950/40 dark:text-gray-300"
+                              />
+                            </div>
+                            <div>
+                              <span className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">
+                                Payout time
+                              </span>
+                              <input
+                                type="text"
+                                readOnly
+                                aria-label="Computed payout time"
+                                value={
+                                  rewardDistributionParts(
+                                    campaignDraft.endDate,
+                                    rewardDistributionDraft,
+                                  ).time
+                                }
+                                className="h-11 w-full cursor-not-allowed rounded-lg border border-gray-200 bg-gray-100 px-3 text-sm text-gray-600 tabular-nums dark:border-gray-700 dark:bg-gray-950/40 dark:text-gray-300"
+                              />
+                            </div>
+                            <p className="col-span-2 mt-1 text-xs text-gray-500 dark:text-gray-400">
+                              {rewardDistributionParts(
+                                campaignDraft.endDate,
+                                rewardDistributionDraft,
+                              ).note ??
+                                "Calculated from the end date — Bangkok time, not editable"}
+                            </p>
+                          </div>
+                        </div>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              </article>
               <div className="mb-3 flex flex-col gap-2 xl:flex-row xl:items-center xl:justify-between">
                 <div>
-                  <h5 className="text-base font-semibold text-gray-900 dark:text-white">
-                    Rewards
-                  </h5>
-                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                    Configure the reward amount for each leaderboard rank in
-                    this Quest campaign.
-                  </p>
+                  {/* The step header already names this pane; repeating it
+                      here printed "Rewards" twice under the stepper. */}
+                  {stepperEnabled ? null : (
+                    <>
+                      <h5 className="text-base font-semibold text-gray-900 dark:text-white">
+                        Rewards
+                      </h5>
+                      <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
+                        Configure the reward amount for each leaderboard rank in
+                        this Quest campaign.
+                      </p>
+                    </>
+                  )}
                   {rewardValidationError && (
                     <p className="mt-1 text-sm text-red-600 dark:text-red-300">
                       {rewardValidationError}
                     </p>
                   )}
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={!canEditRewards}
-                    onClick={addReward}
-                  >
-                    Add rank reward
-                  </Button>
-                </div>
               </div>
-
-              <article className="mb-4 rounded-xl border border-gray-100 bg-white p-4 dark:border-gray-700 dark:bg-gray-900/40">
-                <div className="grid gap-4 xl:grid-cols-[1fr_180px] xl:items-end">
-                  <div>
-                    <h6 className="text-sm font-semibold text-gray-900 dark:text-white">
-                      Reward distribution
-                    </h6>
-                    <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                      {rewardDistributionPreview(
-                        campaignDraft.endDate,
-                        rewardDistributionDraft,
-                      )}
-                    </p>
-                    <div className="mt-3 grid gap-3 md:grid-cols-2">
-                      <div>
-                        <div className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">
-                          Distribution schedule
-                        </div>
-                        <RewardDistributionSelect
-                          value={rewardDistributionDraft.mode}
-                          disabled={!canEditRewards}
-                          onChange={(mode) => {
-                            setRewardDistributionDraft((draft) => ({
-                              mode,
-                              delayDays:
-                                mode === "after_days"
-                                  ? Math.max(1, Number(draft.delayDays || 7))
-                                  : 0,
-                            }));
-                          }}
-                        />
-                      </div>
-                      {rewardDistributionDraft.mode === "after_days" && (
-                        <div>
-                          <label
-                            htmlFor="quest-reward-distribution-delay-days"
-                            className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
-                          >
-                            Delay after end date
-                          </label>
-                          <div className="flex items-center gap-2">
-                            <input
-                              id="quest-reward-distribution-delay-days"
-                              name="quest-reward-distribution-delay-days"
-                              type="number"
-                              min={1}
-                              max={365}
-                              aria-label="Reward distribution delay days"
-                              value={rewardDistributionDraft.delayDays}
-                              disabled={!canEditRewards}
-                              onChange={(e) =>
-                                setRewardDistributionDraft((draft) => ({
-                                  ...draft,
-                                  delayDays: Number(e.target.value),
-                                }))
-                              }
-                              className="h-11 w-28 rounded-lg border border-gray-300 bg-white px-3 text-center text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
-                            />
-                            <span className="text-sm text-gray-500 dark:text-gray-400">
-                              days
-                            </span>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                  <div className="rounded-lg border border-gray-100 bg-gray-50 p-3 text-sm dark:border-gray-700 dark:bg-gray-950/30">
-                    <div className="text-xs font-medium text-gray-500 uppercase dark:text-gray-400">
-                      Saved schedule
-                    </div>
-                    <div className="mt-1 font-semibold text-gray-900 dark:text-white">
-                      {formatBangkokSchedule(
-                        selectedQuest?.reward_distribution_scheduled_at,
-                      )}
-                    </div>
-                  </div>
-                </div>
-              </article>
 
               <div className="space-y-3">
                 {rewardDrafts.map((reward, index) => {
                   const rewardFieldPrefix = `quest-reward-${index}`;
-                  const rankFieldId = `${rewardFieldPrefix}-rank`;
                   const rewardFieldId = `${rewardFieldPrefix}-amount`;
                   const currencyFieldId = `${rewardFieldPrefix}-currency`;
                   return (
@@ -3306,31 +3915,20 @@ export default function QuestTable({
                       key={reward.clientId}
                       className="shadow-theme-xs rounded-xl border border-gray-100 bg-white p-4 dark:border-gray-700 dark:bg-gray-900/40"
                     >
-                      <div className="grid gap-3 sm:grid-cols-[110px_1fr_110px_auto] sm:items-end">
-                        <div>
-                          <label
-                            htmlFor={rankFieldId}
-                            className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
-                          >
-                            Rank
-                          </label>
-                          <input
-                            id={rankFieldId}
-                            name={rankFieldId}
-                            type="number"
-                            min={1}
-                            max={1000}
-                            value={reward.rank}
-                            disabled={!canEditRewards}
-                            onChange={(e) =>
-                              updateReward(index, {
-                                rank: Number(e.target.value),
-                              })
-                            }
-                            className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-center text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
-                          />
-                        </div>
-                        <div>
+                      <div className="flex flex-wrap items-end gap-3">
+                        {/*
+                          The rank IS the row's position, kept in step by
+                          renumberRewards, so it reads as the same numbered
+                          badge the task rows use rather than as a disabled
+                          text box an operator would try to type into.
+                        */}
+                        <span
+                          aria-label={`Rank ${reward.rank}`}
+                          className="bg-brand-50 text-brand-600 dark:bg-brand-500/10 dark:text-brand-300 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-sm font-semibold tabular-nums"
+                        >
+                          {reward.rank}
+                        </span>
+                        <div className="min-w-[150px] flex-1">
                           <label
                             htmlFor={rewardFieldId}
                             className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
@@ -3353,7 +3951,7 @@ export default function QuestTable({
                             className="h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-right text-sm disabled:cursor-not-allowed disabled:opacity-60 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
                           />
                         </div>
-                        <div>
+                        <div className="w-[110px]">
                           <label
                             htmlFor={currencyFieldId}
                             className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400"
@@ -3385,56 +3983,129 @@ export default function QuestTable({
                     </article>
                   );
                 })}
-                {rewardDrafts.length === 0 && (
-                  <div className="rounded-xl border border-gray-100 dark:border-gray-700">
-                    <NoData>
-                      No rank rewards configured for this campaign.
-                    </NoData>
-                  </div>
-                )}
               </div>
+
+              {/*
+                The add control sits directly under the rows it appends to, so
+                the button is next to its own result. With nothing added yet it
+                still reads before the empty state — there is no list for it to
+                sit under, and an empty panel should lead with the action.
+              */}
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!canEditRewards}
+                onClick={addReward}
+                className="mt-3 w-full border-dashed"
+              >
+                Add rank reward
+              </Button>
+
+              {rewardDrafts.length === 0 && (
+                <div className="mt-3 rounded-xl border border-gray-100 dark:border-gray-700">
+                  <NoData>No rank rewards configured for this campaign.</NoData>
+                </div>
+              )}
+
+              {/*
+                The prize pool as one number, and when it stops being editable.
+                A rank list answers "what does 3rd get"; it does not answer
+                "what is this month costing me", which is the figure an
+                operator is actually approving.
+              */}
+              {stepperEnabled ? (
+                <>
+                  {rewardDrafts.length > 0 ? (
+                    <div className="mt-4 flex items-baseline justify-between gap-4 border-t border-dashed border-gray-200 pt-4 dark:border-gray-700">
+                      <span className="text-sm text-gray-500 dark:text-gray-400">
+                        Total prize pool
+                      </span>
+                      <span className="text-2xl font-semibold text-gray-900 tabular-nums dark:text-white">
+                        {sumRewardTotal(rewardsPayload.rewards)}
+                      </span>
+                    </div>
+                  ) : null}
+                  <div className="border-success-200 border-l-success-500 bg-success-50 dark:border-success-800 dark:border-l-success-500 dark:bg-success-500/10 mt-4 rounded-lg border border-l-4 px-4 py-3 text-sm">
+                    <p className="text-success-800 dark:text-success-300 font-semibold">
+                      Change these any time before the quest starts.
+                    </p>
+                    <p className="text-success-700 dark:text-success-400 mt-0.5">
+                      Once it is running, editing a prize asks you to confirm
+                      first — entrants are already competing for these amounts.
+                    </p>
+                  </div>
+                </>
+              ) : null}
             </section>
           )}
 
-          <div className="mt-8 flex flex-col items-end gap-2 border-t border-gray-200 pt-6 dark:border-gray-700">
-            <Button
-              type="button"
-              size="sm"
-              variant="primary"
-              disabled={
-                !canEditCampaign ||
-                !canEditTasks ||
-                (creatingNew && !directCreateEnabled) ||
-                (!creatingNew && capabilityContractUnavailable) ||
-                !combinedDirty ||
-                !campaignDraft.startDate ||
-                !campaignDraft.endDate ||
-                Boolean(bannerValidationError) ||
-                Boolean(scheduleValidationError) ||
-                Boolean(taskValidationError) ||
-                Boolean(rewardValidationError) ||
-                saveAllMutation.isPending
-              }
-              onClick={() => {
-                if (rewardsNeedLiveAcknowledgement && rewardsDirty) {
-                  setLiveRewardPromptOpen(true);
-                  return;
-                }
-                liveRewardChangeConfirmedRef.current = false;
-                saveAllMutation.mutate();
-              }}
-            >
-              {saveAllMutation.isPending
-                ? "Saving complete quest…"
-                : creatingNew
-                  ? "Save and create quest"
-                  : "Save quest changes"}
-            </Button>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              One action coordinates campaign, task, and reward settings. If a
-              stage fails, review the error before retrying.
-            </p>
-          </div>
+          {/*
+            Go back / Next. The rail already allows jumping anywhere, so this
+            exists for the operator who just wants to be walked through it —
+            the guided path the founder asked for, without blocking the
+            unguided one. Neither control is ever disabled on the strength of
+            an incomplete step; only "back" from step 1 has nowhere to go.
+          */}
+          {stepperEnabled ? (
+            <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-gray-200 pt-6 dark:border-gray-700">
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                {STEPPER_ORDER.indexOf(stepperStepId) + 1 > 0
+                  ? `Step ${STEPPER_ORDER.indexOf(stepperStepId) + 1} of 3`
+                  : "Leaderboard"}
+                {creatingNew ? " · nothing is live yet" : ""}
+              </p>
+              <div className="ml-auto flex gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={STEPPER_ORDER.indexOf(stepperStepId) <= 0}
+                  onClick={() =>
+                    setActiveDetailTab(
+                      STEPPER_ORDER[
+                        Math.max(0, STEPPER_ORDER.indexOf(stepperStepId) - 1)
+                      ],
+                    )
+                  }
+                >
+                  Go back
+                </Button>
+                {STEPPER_ORDER.indexOf(stepperStepId) <
+                STEPPER_ORDER.length - 1 ? (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="primary"
+                    onClick={() =>
+                      setActiveDetailTab(
+                        STEPPER_ORDER[STEPPER_ORDER.indexOf(stepperStepId) + 1],
+                      )
+                    }
+                  >
+                    Next
+                  </Button>
+                ) : (
+                  launchButton
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          {/*
+            The flag-off layout keeps its own save block. Under the stepper the
+            same button lives in the step bar above, so this renders nothing
+            rather than showing it twice.
+          */}
+          {stepperEnabled ? null : (
+            <div className="mt-8 flex flex-col items-end gap-2 border-t border-gray-200 pt-6 dark:border-gray-700">
+              {launchButton}
+              <p className="text-xs text-gray-500 dark:text-gray-400">
+                One action coordinates campaign, task, and reward settings. If a
+                stage fails, review the error before retrying.
+              </p>
+            </div>
+          )}
         </div>
       </div>
 
@@ -3498,6 +4169,86 @@ export default function QuestTable({
               }}
             >
               Change prize tiers
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {/*
+        Launch review. Everything below is on a different step from the button
+        that commits it, so an operator would otherwise confirm a month's
+        campaign without seeing its dates, prize pool or task count together.
+        GGQ August launched with an empty prize table; a summary is the cheapest
+        place to notice that.
+      */}
+      <Modal
+        isOpen={launchReviewOpen}
+        onClose={() => setLaunchReviewOpen(false)}
+      >
+        <div className="p-5">
+          <h4 className="mb-1 text-lg font-semibold text-gray-900 dark:text-white">
+            Ready to launch?
+          </h4>
+          <p className="mb-4 text-sm text-gray-500 dark:text-gray-400">
+            The quest opens by itself at the start time, and closes by itself at
+            the end time. You do not need to come back.
+          </p>
+          <dl className="mb-4 divide-y divide-gray-200 text-sm dark:divide-gray-700">
+            <div className="flex justify-between gap-4 py-2">
+              <dt className="text-gray-500 dark:text-gray-400">Runs</dt>
+              <dd className="font-medium text-gray-900 tabular-nums dark:text-white">
+                {campaignDraft.startDate || "—"} →{" "}
+                {campaignDraft.endDate || "—"}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4 py-2">
+              <dt className="text-gray-500 dark:text-gray-400">Prize pool</dt>
+              <dd className="font-medium text-gray-900 tabular-nums dark:text-white">
+                {sumRewardTotal(rewardsPayload.rewards)} across{" "}
+                {rewardDrafts.length} rank
+                {rewardDrafts.length === 1 ? "" : "s"}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4 py-2">
+              <dt className="text-gray-500 dark:text-gray-400">Tasks</dt>
+              <dd className="font-medium text-gray-900 tabular-nums dark:text-white">
+                {taskDrafts.length} brand
+                {taskDrafts.length === 1 ? "" : "s"}
+              </dd>
+            </div>
+          </dl>
+          {questStepperStates.some((step) => step.status === "incomplete") ? (
+            <div className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+              Some steps are still marked as needing attention:{" "}
+              {questStepperStates
+                .filter((step) => step.status === "incomplete")
+                .map((step) => step.label)
+                .join(" · ")}
+            </div>
+          ) : null}
+          <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">
+            Once it starts, the dates and audience lock. Prizes and tasks stay
+            editable while it runs.
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setLaunchReviewOpen(false)}
+            >
+              Keep editing
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                setLaunchReviewOpen(false);
+                runSaveAll();
+              }}
+            >
+              Launch quest
             </Button>
           </div>
         </div>

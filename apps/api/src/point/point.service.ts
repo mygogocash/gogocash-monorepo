@@ -2618,6 +2618,16 @@ export class PointService {
       line: createQuestDto.line,
       ...rewardDistribution,
     };
+    /*
+      A rename is a label change, not an economic one — it stays out of
+      campaignEconomicChange on purpose, so correcting a typo on a running
+      quest cannot trip the config-revision fence. Only written when the
+      request carries one, so an older admin build that does not send the
+      field cannot blank an existing name.
+    */
+    if (createQuestDto.name !== undefined) {
+      questPatch.name = createQuestDto.name;
+    }
     if (isCreateRequest) {
       questPatch.status = deriveQuestStatus(
         createQuestDto.start_date,

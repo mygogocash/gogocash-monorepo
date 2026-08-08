@@ -59,6 +59,12 @@ export class CreateQuestDto {
   @MaxLength(256)
   qa_cleanup_nonce?: string;
 
+  @ApiProperty({ example: 'GGQ August 2026', required: false })
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  name?: string;
+
   @ApiProperty({ example: '2024-01-01' })
   @Type(() => Date)
   @IsDate()

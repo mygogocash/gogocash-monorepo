@@ -460,6 +460,43 @@ describe("banner slots track QUEST_MEDIA_SLOTS", () => {
     },
   );
 
+  /**
+   * The name is what an operator types to tell two campaigns apart, so a
+   * rename has to travel and has to count as a different request.
+   *
+   * Leaving it out of the fingerprint is the subtle half: the request key is
+   * derived from it, so a rename-only save would reuse the previous key, the
+   * API would recognise a replay, and the new name would never land — with
+   * the admin reporting a successful save.
+   */
+  it("sends the quest name", () => {
+    const form = buildQuestCampaignFormData({
+      ...BASE_TEXT,
+      ...NO_SLOTS,
+      name: "GGQ August 2026",
+    });
+
+    expect(form.get("name")).toBe("GGQ August 2026");
+  });
+
+  it("omits the name entirely when the operator left it blank", () => {
+    const form = buildQuestCampaignFormData({
+      ...BASE_TEXT,
+      ...NO_SLOTS,
+      name: "   ",
+    });
+
+    expect(form.has("name")).toBe(false);
+  });
+
+  it("changes the request fingerprint when only the name changes", () => {
+    const base = { ...BASE_TEXT, ...NO_SLOTS, questId: "quest-1" };
+
+    expect(questCampaignFingerprint({ ...base, name: "GGQ July 2026" })).not.toBe(
+      questCampaignFingerprint({ ...base, name: "GGQ August 2026" }),
+    );
+  });
+
   // The post-save reset in QuestTable used to restate the six keys inline.
   // Spreading the draft first meant a seventh slot typechecked while never
   // being cleared, so its file stayed selected and re-uploaded on the next save.

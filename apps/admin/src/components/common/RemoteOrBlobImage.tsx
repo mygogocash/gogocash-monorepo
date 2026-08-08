@@ -14,6 +14,8 @@ type RemoteOrBlobImageProps = {
   priority?: boolean;
   /** Merged onto the underlying `Image` (e.g. `{ width: "auto", height: "auto" }` when CSS resizes). */
   style?: CSSProperties;
+  /** Fires when the remote image fails to load, so a caller can fall back. */
+  onError?: () => void;
 };
 
 export function RemoteOrBlobImage({
@@ -24,6 +26,7 @@ export function RemoteOrBlobImage({
   height,
   sizes,
   priority,
+  onError,
   style,
 }: RemoteOrBlobImageProps) {
   const trimmed = typeof src === "string" ? src.trim() : "";
@@ -31,7 +34,13 @@ export function RemoteOrBlobImage({
     return (
       <span
         className={className}
-        style={{ width, height, display: "inline-block", verticalAlign: "middle", ...style }}
+        style={{
+          width,
+          height,
+          display: "inline-block",
+          verticalAlign: "middle",
+          ...style,
+        }}
         aria-hidden
       />
     );
@@ -47,6 +56,7 @@ export function RemoteOrBlobImage({
       sizes={sizes}
       priority={priority}
       style={style}
+      onError={onError}
       unoptimized={shouldUseUnoptimizedImageSrc(trimmed)}
     />
   );

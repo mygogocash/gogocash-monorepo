@@ -17,6 +17,7 @@ import {
   defaultQuestTaskPoints,
   normalizeQuestTaskPoints,
   switchQuestTaskType,
+  questTaskErrors,
   validateQuestTasks,
 } from "./questTaskEditor";
 
@@ -224,6 +225,71 @@ describe("QuestTable task helpers", () => {
         notes: "",
       },
     ]);
+  });
+
+  /**
+   * The panel used to print one message for the whole list, so an operator
+   * with nine tasks was told "choose a task type" and left to find which one.
+   * These pin the per-task view the frames render from; validateQuestTasks
+   * stays as-is and is now the first entry of this array.
+   */
+  describe("questTaskErrors", () => {
+    const good = (over: Record<string, unknown> = {}) => ({
+      clientId: "ok",
+      task_type: "brand_purchase" as const,
+      offer: "offer-a",
+      points: 50,
+      sort_order: 0,
+      enabled: true,
+      wording: "Buy from offer A",
+      notes: "",
+      ...over,
+    });
+
+    it("given every task valid > then nothing is flagged", () => {
+      expect(
+        questTaskErrors([good(), good({ clientId: "b", offer: "offer-b" })]),
+      ).toEqual([null, null]);
+    });
+
+    it("given one bad task among good ones > then only that one is flagged", () => {
+      const errors = questTaskErrors([
+        good(),
+        good({ clientId: "b", offer: "offer-b", task_type: undefined }),
+        good({ clientId: "c", offer: "offer-c" }),
+      ]);
+
+      expect(errors[0]).toBeNull();
+      expect(errors[1]).toContain("task type");
+      expect(errors[2]).toBeNull();
+    });
+
+    /**
+     * A duplicate is a fact about a pair, and only one of them can carry the
+     * message. It goes on the later task — the one an operator would remove.
+     */
+    it("given a duplicated brand > then the later task carries it, not the first", () => {
+      const errors = questTaskErrors([good(), good({ clientId: "b" })]);
+
+      expect(errors[0]).toBeNull();
+      expect(errors[1]).toContain("only appear once");
+    });
+
+    it("given several bad tasks > then each states its own problem", () => {
+      const errors = questTaskErrors([
+        good({ points: 1 }),
+        good({ clientId: "b", offer: "offer-b", task_type: undefined }),
+      ]);
+
+      expect(errors[0]).toContain("2–10,000");
+      expect(errors[1]).toContain("task type");
+    });
+
+    it("given errors deeper in the list > then validateQuestTasks still reports the first", () => {
+      const tasks = [good(), good({ clientId: "b", task_type: undefined })];
+
+      expect(validateQuestTasks(tasks)).toBe(questTaskErrors(tasks)[1]);
+    });
   });
 
   it("validateQuestTasks validates each variant without requiring a brand globally", () => {

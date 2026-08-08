@@ -3749,6 +3749,42 @@ describe('PointService', () => {
       expect(questModel.findOneAndUpdate).not.toHaveBeenCalled();
     });
 
+    /**
+     * Quests carried no name at all until now — the admin listed them by date
+     * range, so two campaigns a month apart read as two date ranges. The name
+     * is an operator label; the customer payload must not gain a field.
+     */
+    it('saves the operator-facing quest name', async () => {
+      questModel.findById.mockResolvedValue(null);
+      questMediaWrite.execute.mockResolvedValue({
+        _id: 'named-quest',
+        campaign_revision: 1,
+      });
+
+      await service.createQuest(dto({ name: 'GGQ August 2026' }), allFiles());
+
+      expect(questMediaWrite.execute).toHaveBeenCalledWith(
+        expect.objectContaining({
+          questPatch: expect.objectContaining({ name: 'GGQ August 2026' }),
+        }),
+      );
+    });
+
+    it('leaves the name untouched when the request omits one', async () => {
+      questModel.findById.mockResolvedValue(null);
+      questMediaWrite.execute.mockResolvedValue({
+        _id: 'unnamed-quest',
+        campaign_revision: 1,
+      });
+
+      await service.createQuest(dto(), allFiles());
+
+      const [{ questPatch }] = questMediaWrite.execute.mock.calls[0] as [
+        { questPatch: Record<string, unknown> },
+      ];
+      expect(questPatch).not.toHaveProperty('name');
+    });
+
     it('keeps an id-less create replay hash stable after later reward settings mutate the quest', async () => {
       const committedQuest = {
         _id: new Types.ObjectId(),

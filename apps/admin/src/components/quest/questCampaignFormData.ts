@@ -18,6 +18,8 @@ export type QuestCampaignFormInput = QuestCampaignBannerDraft & {
   campaignRevision: number;
   configRevision: number;
   questId?: string | null;
+  /** Operator label, e.g. "GGQ August 2026". Never shown to customers. */
+  name?: string;
   startDate: string;
   endDate: string;
   facebookPage: string;
@@ -175,6 +177,9 @@ export function questCampaignFingerprint(
     questId: input.questId ?? null,
     campaignRevision: input.campaignRevision,
     configRevision: input.configRevision,
+    // Without this a rename-only save reuses the previous request key and the
+    // API discards it as a replay.
+    name: input.name?.trim() ?? "",
     startDate: input.startDate,
     endDate: input.endDate,
     facebookPage: input.facebookPage,
@@ -204,6 +209,10 @@ export function buildQuestCampaignFormData(
   form.append("request_key", input.requestKey);
   form.append("campaign_revision", String(input.campaignRevision));
   form.append("expected_config_revision", String(input.configRevision));
+  // Left off entirely when blank rather than sent as "", so the API's
+  // `!== undefined` guard treats "no opinion" as "leave the name alone".
+  const name = input.name?.trim();
+  if (name) form.append("name", name);
   form.append("start_date", input.startDate);
   form.append("end_date", input.endDate);
   form.append("facebook_page", sanitizeQuestCampaignText(input.facebookPage));

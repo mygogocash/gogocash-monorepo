@@ -1,45 +1,13 @@
-vulnerabilities:
-  - id: GHSA-5p4m-2wfm-xmqj
-    purls:
-      - "pkg:npm/js-yaml@4.3.0"
-    expired_at: 2026-08-10
-    statement: >-
-      Security/CTO temporary exception, same shape and same reasoning as the
-      CVE-2026-69152 and CVE-2026-18446 entries it replaces (both retired in
-      this change, because the versions they waived are no longer in the tree).
-
-      CVE-2026-59870 — quadratic CPU consumption resolving YAML `!!omap` keys.
-      Patched in 4.3.1 and 3.15.1, both published 2026-07-31. The root .npmrc
-      sets min-release-age=7, a deliberate supply-chain control holding newly
-      published versions for seven days, so both become resolvable on
-      2026-08-07. Weakening that control to pull a six-day-old package would
-      trade a real supply-chain defence for a CPU-exhaustion fix, which is the
-      wrong direction — the same judgement applied to the two entries above.
-
-      Attempted once and deliberately abandoned: relaxing the hold for a single
-      lockfile resolution did not work. npm dropped js-yaml from the lockfile
-      entirely rather than resolving the held version, producing an invalid
-      tree. That attempt was reverted in full.
-
-      Why 4.3.0 is the version present at all: every remaining dependent
-      requires ^4.1.0 or ^3.13.1, and 4.3.0 is the newest installable 4.x while
-      4.3.1 is held. So this copy cannot be moved forward today by any override.
-      `@nestjs/swagger` is NOT affected — it already resolves its own nested
-      js-yaml to 5.2.2, which this advisory does not cover.
-
-      Reachability, verified against package-lock.json rather than assumed. Of
-      the five dependents, four are dev-only — @apidevtools/json-schema-ref-parser,
-      cosmiconfig, firebase-tools and @istanbuljs/load-nyc-config. The single
-      non-dev dependent is @expo/xcpretty, which formats Xcode build output
-      during native builds. The YAML it parses is our own build log, not member
-      input, and the advisory requires attacker-controlled YAML to trigger the
-      quadratic path. No money-path or member-facing code parses YAML from
-      untrusted input.
-
-      Residual risk accepted: @expo/xcpretty is marked as a production
-      dependency by Expo, so this is narrower than "dev tooling only" — the
-      acceptance rests on the input being our own build output, not on the
-      package being absent from the production tree.
-
-      Expires 2026-08-10, three days after the patched versions age in. Replace
-      this entry with an override bump to 4.3.1 then — do not extend it.
+vulnerabilities: []
+# Empty is the goal state.
+#
+# GHSA-5p4m-2wfm-xmqj (js-yaml 4.3.0, CVE-2026-59870) retired 2026-08-07. Its
+# own statement said the patch was held only by min-release-age=7 and that both
+# patched versions become resolvable on 2026-08-07 — "replace this entry with an
+# override bump to 4.3.1 then, do not extend it." That is exactly what happened:
+# 4.3.1 aged in, the overrides block now pins the 4.x line to ^4.3.1, and the
+# single hoisted copy resolves to 4.3.1.
+#
+# A waiver for a version that is no longer in the tree is not harmless. Trivy
+# matches by purl, so a stale entry silently widens the gate the day some other
+# dependency reintroduces that version. Delete entries as the pins land.

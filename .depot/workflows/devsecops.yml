@@ -106,6 +106,44 @@ jobs:
           printf '%s  %s\n' 'bbb64b9695866ce4a7a8f5c9592002c5961cab378577fa3f8a040df362b9b2ea' /tmp/trivy.tgz | sha256sum -c -
           tar -xzf /tmp/trivy.tgz -C /tmp trivy
           sudo mv /tmp/trivy /usr/local/bin/trivy
+      # The actual remedy for the 2026-08-07 outage. Retries only make the gate
+      # more patient with a broken registry; a restored DB that is still current
+      # means the registry is never contacted at all.
+      #
+      # Verified against trivy 0.72.0, not assumed: with a fresh cache present,
+      # `trivy image --download-db-only --cache-dir <warm>` exits 0 immediately
+      # and leaves metadata.json's DownloadedAt untouched — even when every
+      # --db-repository points at a nonexistent host. Trivy's own NextUpdate
+      # check short-circuits before any network call, so attempt 1 of the loop
+      # below is the cache fast path. There is no separate probe: --skip-db-update
+      # and --download-db-only are mutually exclusive in 0.72.0 ("can not be
+      # specified both", exit 1 on warm AND cold), so a probe combining them can
+      # never report a hit. An earlier revision of this block did exactly that,
+      # with 2>/dev/null hiding the FATAL — inert code behind a confident comment.
+      #
+      # Keyed by UTC day, not run id. trivy-db is ~104 MiB on the wire, and a
+      # per-run key writes a new entry for every PR, push and scheduled run,
+      # churning Depot Cache quota for no benefit. One entry per day matches how
+      # often trivy-db is republished; `restore-keys` falls back to the newest
+      # prior day, and attempt 1 refreshes it if NextUpdate has passed.
+      #
+      # Note the ceiling this has: actions/cache v6.1.0 declares
+      # `post-if: success()` (verified in action.yml at the pinned SHA), so only
+      # a GREEN trivy-fs run saves. A run that could not fetch a DB has nothing
+      # new to save anyway, but a stretch of runs red on FINDINGS also stops
+      # refreshing the cache — so this reduces exposure to a CDN outage, it does
+      # not eliminate it. Version is in the key: a trivy upgrade must not inherit
+      # the old DB layout.
+      - name: Resolve cache day (UTC)
+        id: cache-day
+        run: echo "utc=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+      - name: Restore Trivy DB cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.TRIVY_CACHE_DIR }}
+          key: trivy-db-0.72.0-${{ steps.cache-day.outputs.utc }}
+          restore-keys: |
+            trivy-db-0.72.0-
       - name: Warm Trivy vulnerability database
         run: |
           set -euo pipefail
@@ -116,7 +154,17 @@ jobs:
           #
           # Fetching the DB in its own step is the point: it keeps a registry
           # outage from being reported as a HIGH/CRITICAL security finding.
-          for attempt in 1 2 3 4; do
+          #
+          # Attempt 1 doubles as the cache fast path: if the step above restored
+          # a DB whose NextUpdate has not passed, trivy returns instantly without
+          # touching either --db-repository, so a CDN outage is invisible here.
+          #
+          # Six attempts, not four: the 2026-08-07 outage exhausted four while
+          # mirror.gcr.io was intermittently 404ing a layer mid-download, and it
+          # took main red along with every open PR. The backoff is capped so the
+          # extra attempts add patience without unbounded job time —
+          # 5/20/45/60/60 = 190s worst case before failing.
+          for attempt in 1 2 3 4 5 6; do
             if trivy image --download-db-only \
               --cache-dir "$TRIVY_CACHE_DIR" \
               --db-repository mirror.gcr.io/aquasec/trivy-db:2 \
@@ -124,18 +172,33 @@ jobs:
               echo "trivy-db ready (attempt ${attempt})"
               exit 0
             fi
-            if [ "$attempt" -eq 4 ]; then
+            if [ "$attempt" -eq 6 ]; then
               break
             fi
             delay=$((attempt * attempt * 5))
+            if [ "$delay" -gt 60 ]; then delay=60; fi
             echo "trivy-db fetch failed; retrying in ${delay}s"
             sleep "$delay"
           done
-          echo "::error::Trivy vulnerability database could not be downloaded after 4 attempts. This is a registry/CDN failure, not a scan finding — re-run this job."
+          echo "::error::Trivy vulnerability database could not be downloaded after 6 attempts. This is a registry/CDN failure, not a scan finding — re-run this job."
           exit 1
       - name: Trivy filesystem scan
         run: |
           set -euo pipefail
+          # THIS GATE IS A FLOOR, NOT A CEILING. Green here does not mean zero
+          # known HIGH advisories in production dependencies. Measured on
+          # e4fcc4e7 (2026-08-08): Dependabot reported three runtime HIGHs
+          # (image-size x2, nanoid) that this scan does not report at ANY
+          # severity, because Trivy's DB does not carry those GHSAs yet — it
+          # covers the packages, just not the newer advisories. Trivy also rates
+          # some of what it does know lower than GitHub does, so a CRITICAL,HIGH
+          # gate can miss a GitHub HIGH even after ingestion.
+          #
+          # Before claiming a release is free of known dependency advisories,
+          # check Dependabot too. Full measurement and the reachability analysis:
+          # knowledge/practice/security-baseline.md — "The Trivy gate is not a
+          # complete dependency scanner".
+          #
           # Block every HIGH/CRITICAL finding except the one exact, expiring
           # package/version/CVE acceptance shared with immutable image scans.
           #

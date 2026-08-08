@@ -18,6 +18,10 @@ const EMPTY_PREVIEW: GoLinkOpenGraphPreview = {
   imageUrl: null,
   description: null,
   price: null,
+  // Null, not the requested URL: every path that returns this one failed the
+  // walk or the safety boundary, so we do not know where the link lands. The
+  // caller falls back to what the member pasted (#1410).
+  resolvedUrl: null,
 };
 
 export type GoLinkPreviewResolvedAddress = {
@@ -260,7 +264,14 @@ export async function fetchGoLinkPreview(
         return EMPTY_PREVIEW;
       }
 
-      return extractOpenGraphPreview(buffer.toString('utf8'));
+      // #1410 — `currentUrl` is where the walk actually ended, and until now it
+      // died with this stack frame. It is safe to hand back: every hop, this one
+      // included, went through `parseGoLinkPreviewUrl`, so it is https, has no
+      // credentials or port, and sits on an allow-listed marketplace host.
+      return {
+        ...extractOpenGraphPreview(buffer.toString('utf8')),
+        resolvedUrl: currentUrl.toString(),
+      };
     }
   } finally {
     clearTimeout(timer);

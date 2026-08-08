@@ -192,12 +192,29 @@ jobs:
           if [ "$ENVIRONMENT" = "preview" ]; then
             [ "$API_CHANGED" = "true" ] && contracts+=("gogocash-api|gogocash-api-preview|github")
             [ "$ADMIN_CHANGED" = "true" ] && contracts+=("gogocash-admin|gogocash-admin-preview|github")
+            # Preview app delivery is image-pinned, so a push cannot deliver it:
+            # Images publishes a scanned digest, then Railway must be repinned and
+            # this workflow dispatched with that exact digest. That makes the
+            # condition below unconditional on a push — and the app filter matches
+            # package-lock.json, so ANY dependency bump tripped it.
+            #
+            # It used to `exit 1` here, which is why this is now a notice. The
+            # exit happened BEFORE `contracts` was built, so the Railway wait loop
+            # never ran and the api/admin that really did deploy went unverified.
+            # A gate that can only ever fail on the normal path is not a gate; it
+            # trains everyone to ignore a red that was also hiding real
+            # regressions. The 04afdfcc promotion produced no preview health
+            # evidence at all for exactly this reason.
+            #
+            # The manual dispatch path is unchanged and still verifies the exact
+            # image digest — deferral only ever SKIPS the app contract, it never
+            # fabricates a pass for one.
             if [ "$APP_CHANGED" = "true" ]; then
-              [ "$EVENT_NAME" = "workflow_dispatch" ] || {
-                echo "::error::Preview app delivery is deferred until Images publishes a scanned digest, Railway is repinned, and this workflow is manually dispatched."
-                exit 1
-              }
-              contracts+=("gogocash-app|gogocash-app-preview|image")
+              if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+                contracts+=("gogocash-app|gogocash-app-preview|image")
+              else
+                echo "::notice::Preview app delivery is deferred and this push delivered no app bundle to preview. To deliver it: take the scanned digest Images published for this SHA, repin the Railway gogocash-app-preview service to it, then re-run this workflow via workflow_dispatch with that app_image_ref. The api/admin verification below still runs."
+              fi
             fi
           else
             [ "$API_CHANGED" = "true" ] && contracts+=("gogocash-api|gogocash-api|github")
