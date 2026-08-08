@@ -123,6 +123,80 @@ describe("openGoLinkTracked", () => {
     expect(result.attributed).toBe(true);
   });
 
+  /**
+   * #1410 — the reported repro. A pasted short link carries no product identity
+   * in its path, so minting against `s.shopee.co.th/3LPkLZg1iP` hands the
+   * provider a bare host and the member lands on the Shopee homepage. The
+   * redirect walk behind the preview already resolved it to the real product on
+   * this very paste; the mint has to use that, not the short form.
+   *
+   * This pins the deeplink we SEND. It cannot prove where the provider finally
+   * lands the member — that needs the production capture the ticket specifies.
+   */
+  it("given a resolved short link > then mints against the product URL, not the short one", async () => {
+    const offer: GoLinkOfferLike = {
+      tracking_link: "https://invl.me/aff_m?offer_id=7",
+      merchant_id: 103876,
+      offer_id: 5030,
+    };
+    mintUserTrackingLink.mockResolvedValueOnce(
+      "https://invl.me/aff_m?offer_id=5030&aff_sub=user_id%3A660f0000abc",
+    );
+
+    await openGoLinkTracked(offer, "https://s.shopee.co.th/3LPkLZg1iP", {
+      ...CALL_ARGS,
+      resolvedUrl: "https://shopee.co.th/opaanlp/33910323/46611519741",
+    });
+
+    expect(mintUserTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        deeplink: "https://shopee.co.th/opaanlp/33910323/46611519741",
+      }),
+    );
+  });
+
+  it("given no resolved URL > then mints against the pasted URL unchanged", async () => {
+    const offer: GoLinkOfferLike = {
+      tracking_link: "https://invl.me/aff_m?offer_id=7",
+      merchant_id: 103876,
+      offer_id: 5030,
+    };
+    mintUserTrackingLink.mockResolvedValueOnce(
+      "https://invl.me/aff_m?offer_id=5030&aff_sub=user_id%3A660f0000abc",
+    );
+
+    await openGoLinkTracked(offer, PASTED_URL, CALL_ARGS);
+
+    expect(mintUserTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({ deeplink: PASTED_URL }),
+    );
+  });
+
+  /**
+   * The resolved URL crosses the network as JSON, so it is treated as untrusted
+   * even though the API allow-lists marketplace hosts on every redirect hop.
+   * A non-http(s) value must never reach the provider as a destination.
+   */
+  it("given an unsafe resolved URL > then falls back to the pasted URL", async () => {
+    const offer: GoLinkOfferLike = {
+      tracking_link: "https://invl.me/aff_m?offer_id=7",
+      merchant_id: 103876,
+      offer_id: 5030,
+    };
+    mintUserTrackingLink.mockResolvedValueOnce(
+      "https://invl.me/aff_m?offer_id=5030&aff_sub=user_id%3A660f0000abc",
+    );
+
+    await openGoLinkTracked(offer, PASTED_URL, {
+      ...CALL_ARGS,
+      resolvedUrl: "javascript:alert(1)",
+    });
+
+    expect(mintUserTrackingLink).toHaveBeenCalledWith(
+      expect.objectContaining({ deeplink: PASTED_URL }),
+    );
+  });
+
   it("given a mint timeout and an intent:// fallback tracking_link > then Linking.openURL is never called", async () => {
     openURL.mockClear();
     mintUserTrackingLink.mockResolvedValueOnce(null);

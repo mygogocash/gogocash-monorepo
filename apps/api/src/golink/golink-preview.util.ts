@@ -261,11 +261,29 @@ export function isPublicGoLinkPreviewAddress(address: string): boolean {
   return false;
 }
 
-export type GoLinkOpenGraphPreview = {
+/** What the page's markup alone can tell us. */
+export type GoLinkOpenGraphFields = {
   title: string | null;
   imageUrl: string | null;
   description: string | null;
   price: string | null;
+};
+
+/**
+ * The preview as the API answers it: the Open Graph fields, plus the URL the
+ * redirect walk finally landed on.
+ *
+ * `resolvedUrl` is separate from the fields above because the markup cannot
+ * know it — only the walk can. It exists for #1410: a pasted short link
+ * (`s.shopee.co.th/3LPkLZg1iP`) carries no product identity, so minting against
+ * it hands the provider a bare host and the member lands on the store root. The
+ * walk already resolves it on every paste; before this it was discarded here.
+ *
+ * Null whenever the walk did not complete — callers must fall back to the URL
+ * the member actually pasted rather than treat null as "no destination".
+ */
+export type GoLinkOpenGraphPreview = GoLinkOpenGraphFields & {
+  resolvedUrl: string | null;
 };
 
 function metaContent(html: string, property: string): string | null {
@@ -282,7 +300,7 @@ function metaContent(html: string, property: string): string | null {
   return value || null;
 }
 
-export function extractOpenGraphPreview(html: string): GoLinkOpenGraphPreview {
+export function extractOpenGraphPreview(html: string): GoLinkOpenGraphFields {
   const title = metaContent(html, 'og:title');
   const imageUrl = metaContent(html, 'og:image');
   const description = metaContent(html, 'og:description');

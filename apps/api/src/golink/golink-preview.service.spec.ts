@@ -17,6 +17,9 @@ const EMPTY_PREVIEW = {
   imageUrl: null,
   description: null,
   price: null,
+  // #1410 — null on every failure path, so a caller can tell "we never found
+  // out where this lands" apart from "it lands here".
+  resolvedUrl: null,
 };
 
 function response(
@@ -103,6 +106,8 @@ describe('fetchGoLinkPreview', () => {
       imageUrl: null,
       description: null,
       price: null,
+      // No redirect on this path, so the walk ends where it started.
+      resolvedUrl: 'https://s.shopee.co.th/product/1',
     });
     expect(previewNetwork.resolve).toHaveBeenCalledWith('s.shopee.co.th');
     expect(previewNetwork.request).toHaveBeenCalledWith(
@@ -126,6 +131,51 @@ describe('fetchGoLinkPreview', () => {
       fetchGoLinkPreview('https://s.shopee.co.th/product/1', previewNetwork),
     ).resolves.toEqual(EMPTY_PREVIEW);
     expect(previewNetwork.request).not.toHaveBeenCalled();
+  });
+
+  /**
+   * #1410 — the redirect walk already knows where a short link lands, and threw
+   * it away. A pasted `s.shopee.co.th/...` reaches the mint un-expanded, so the
+   * provider is handed a host with no product identity in it and the member is
+   * dropped on the store root. Nothing here proves the member reaches the
+   * product — that is the provider's answer to give — but the walk must stop
+   * discarding the one URL that carries the product.
+   */
+  it('reports the product URL a short link finally resolved to (#1410)', async () => {
+    const redirect = response(302, {
+      location: 'https://shopee.co.th/opaanlp/33910323/46611519741',
+    });
+    const success = response(200, {
+      chunks: [Buffer.from('<meta property="og:title" content="Product" />')],
+    });
+    const previewNetwork = network({ responses: [redirect, success] });
+
+    await expect(
+      fetchGoLinkPreview('https://s.shopee.co.th/3LPkLZg1iP', previewNetwork),
+    ).resolves.toEqual(
+      expect.objectContaining({
+        resolvedUrl: 'https://shopee.co.th/opaanlp/33910323/46611519741',
+        title: 'Product',
+      }),
+    );
+  });
+
+  it('reports the requested URL as resolved when nothing redirected (#1410)', async () => {
+    const success = response(200, {
+      chunks: [Buffer.from('<meta property="og:title" content="Direct" />')],
+    });
+    const previewNetwork = network({ responses: [success] });
+
+    await expect(
+      fetchGoLinkPreview(
+        'https://shopee.co.th/opaanlp/33910323/46611519741',
+        previewNetwork,
+      ),
+    ).resolves.toEqual(
+      expect.objectContaining({
+        resolvedUrl: 'https://shopee.co.th/opaanlp/33910323/46611519741',
+      }),
+    );
   });
 
   it('revalidates and pins every safe redirect before requesting it', async () => {

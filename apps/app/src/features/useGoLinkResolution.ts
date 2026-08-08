@@ -57,6 +57,8 @@ const EMPTY_PRODUCT_PREVIEW: GoLinkProductPreview = {
   imageUrl: null,
   description: null,
   price: null,
+  // #1410 — no walk, no destination. The mint falls back to the pasted URL.
+  resolvedUrl: null,
 };
 
 /**
@@ -209,10 +211,24 @@ export async function openGoLinkTracked(
   {
     apiUrl,
     requestIdentity,
+    resolvedUrl,
   }: {
     apiUrl: string;
     requestIdentity: MobileSessionIdentity;
     userId?: string | null;
+    /**
+     * #1410 — where the pasted link actually lands, from the preview's redirect
+     * walk. A short link (`s.shopee.co.th/3LPkLZg1iP`) has no product identity
+     * in its path, so minting against it hands the provider a bare host and the
+     * member arrives at the store root instead of the product they pasted.
+     *
+     * Optional and untrusted: it arrives as JSON from the preview endpoint, so
+     * it is re-checked with `safeHttpUrl` below rather than taken on faith, and
+     * anything missing or unsafe falls back to what the member pasted — which
+     * is exactly today's behaviour, so this can only add product identity, never
+     * remove it.
+     */
+    resolvedUrl?: string | null;
   },
 ): Promise<GoLinkOpenOutcome> {
   const brandId = goLinkBrandId(offer);
@@ -343,9 +359,15 @@ export async function openGoLinkTracked(
   }
 
   let fallbackReason: string | undefined;
+  // #1410 — the destination the provider mints against. `buildGoLinkTrackingUrl`
+  // below still appends the PASTED url: #1451 established with a production
+  // capture across three networks that the provider ignores that param, so it
+  // is display/parity only and changing it would move nothing. The deeplink
+  // here is the one input that decides where the member lands.
+  const mintTarget = safeHttpUrl(resolvedUrl ?? "") ?? pastedUrl;
   const minted = await mintUserTrackingLink({
     apiUrl,
-    deeplink: pastedUrl,
+    deeplink: mintTarget,
     merchantId: offer.merchant_id,
     offerId: offer.offer_id,
     requestIdentity,
