@@ -9,6 +9,7 @@ import {
   WithdrawQuery,
 } from "@/types/api";
 import ModalWithdraw from "./ModalWithdraw";
+import WithdrawAmountCell from "./WithdrawAmountCell";
 import { useRouter, useSearchParams } from "next/navigation";
 import CopyButton from "@/components/ui/CopyButton";
 import NoData from "@/components/common/NoData";
@@ -175,15 +176,6 @@ export default function WithdrawTable() {
 
   // Format date as dd/mm/yyyy HH:mm:ss
   const formatDate = (dateString: string) => formatDateTime(dateString);
-
-  // Format price
-  const formatPrice = (price?: number) => {
-    if (price == null || Number.isNaN(price)) return "N/A";
-    return price.toLocaleString("en-US", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-  };
 
   const hasNextPage = pagination.page < pagination.totalPages;
   const hasPrevPage = pagination.page > 1;
@@ -432,8 +424,19 @@ export default function WithdrawTable() {
                           Created At: {formatDate(list.createdAt.toString())}
                         </div>
                         <div className="text-xs text-gray-500 dark:text-gray-400">
+                          {/*
+                            Keyed off `mycashback_id`, not `conversion_id`: the
+                            MyCashback companion builder is the only writer of
+                            `mycashback_id`, whereas a GoGoCash row may carry no
+                            conversion ids at all. Inferring from `conversion_id`
+                            printed such a row as "MCB", so a GGC+MCB pair read
+                            as two MyCashback requests to the operator releasing
+                            the payout.
+                          */}
                           ORDER:{" "}
-                          {list?.conversion_id?.length > 0 ? "GGC" : "MCB"}
+                          {(list?.mycashback_id?.length ?? 0) > 0
+                            ? "MCB"
+                            : "GGC"}
                         </div>
                         <div className="max-w-[300px] overflow-auto text-xs text-gray-500 dark:text-gray-400">
                           {(list.conversion_id?.length ?? 0) > 0
@@ -442,16 +445,7 @@ export default function WithdrawTable() {
                         </div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
-                        <p className="text-sm text-gray-900 dark:text-gray-100">
-                          (Net): {formatPrice(list.amount_net)} {list.currency}
-                        </p>
-                        <p className="text-sm text-gray-900 dark:text-gray-100">
-                          Total: {formatPrice(list.amount_total)}{" "}
-                          {list.currency}
-                        </p>
-                        <p className="text-sm text-gray-900 dark:text-gray-100">
-                          (Fee): {list.percent_fee}%
-                        </p>
+                        <WithdrawAmountCell row={list} />
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="text-sm font-medium text-gray-900 dark:text-gray-100">
