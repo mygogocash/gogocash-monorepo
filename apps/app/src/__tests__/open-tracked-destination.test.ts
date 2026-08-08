@@ -60,23 +60,28 @@ describe("openTrackedDestination (#1405) > web branch", () => {
   });
 
   it("reports open_url_failed when assign throws (sandboxed/framed top-level nav)", async () => {
+    const error = new Error("SecurityError");
     const assign = vi.fn(() => {
-      throw new Error("SecurityError");
+      throw error;
     });
 
     const outcome = await openTrackedDestination("https://invl.me/minted", {
       win: { location: { assign } },
     });
 
-    expect(outcome).toEqual({ ok: false, reason: "open_url_failed" });
+    expect(outcome).toEqual({
+      ok: false,
+      reason: "open_url_failed",
+      cause: error,
+    });
   });
 
-  it("reports open_url_failed rather than throwing when there is no navigable window", async () => {
+  it("reports no_window rather than hiding a broken web environment as an open failure", async () => {
     const outcome = await openTrackedDestination("https://invl.me/minted", {
       win: null,
     });
 
-    expect(outcome).toEqual({ ok: false, reason: "open_url_failed" });
+    expect(outcome).toEqual({ ok: false, reason: "no_window" });
   });
 
   it.each([
@@ -116,12 +121,17 @@ describe("openTrackedDestination (#1405) > native branch", () => {
     expect(outcome).toEqual({ ok: true, method: "external" });
   });
 
-  it("maps a real openURL rejection to open_url_failed", async () => {
-    openURL.mockRejectedValue(new Error("no handler"));
+  it("maps a real openURL rejection to open_url_failed without losing its cause", async () => {
+    const error = new Error("no handler");
+    openURL.mockRejectedValue(error);
 
     const outcome = await openTrackedDestination("https://invl.me/minted");
 
-    expect(outcome).toEqual({ ok: false, reason: "open_url_failed" });
+    expect(outcome).toEqual({
+      ok: false,
+      reason: "open_url_failed",
+      cause: error,
+    });
   });
 
   it("still gates the destination before handing it to openURL", async () => {

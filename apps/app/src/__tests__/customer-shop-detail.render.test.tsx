@@ -12,7 +12,19 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { Linking } from "react-native";
+import { AppState, Linking } from "react-native";
+
+const platformState = { OS: "web" as "web" | "ios" | "android" };
+
+vi.mock("react-native", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("react-native")>();
+  return {
+    ...actual,
+    get Platform() {
+      return { ...actual.Platform, OS: platformState.OS };
+    },
+  };
+});
 
 const couponRedirectMocks = vi.hoisted(() => ({
   auth: { isAuthed: true, ready: true },
@@ -281,6 +293,7 @@ function renderScreen(props: { isXtra?: boolean; xtraShopId?: number } = {}) {
 
 describe("CustomerShopDetailScreen (render)", () => {
   beforeEach(() => {
+    platformState.OS = "web";
     vi.restoreAllMocks();
     // Installed for EVERY test, not just the ones that assert on it: without a
     // stub a real happy-dom top-level navigation would fire mid-suite. The
@@ -1383,6 +1396,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
   const capture = vi.fn();
 
   beforeEach(async () => {
+    platformState.OS = "web";
     vi.restoreAllMocks();
     // #1405 — same-tab navigation seam + the popup anti-regression lock; see
     // createNavigationSpy above.
@@ -1435,6 +1449,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     unregisterAnalyticsAdapter("PH");
   });
 
@@ -2089,8 +2104,11 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
   it("#1405 > a failed navigation raises the wall, holds single-flight, and Try again recovers", async () => {
     mountMerchant("Blocked Nav Merchant", "merchant-open-failed");
     const navigate = webNavigationSpy();
+    const navigationError = new Error(
+      "SecurityError: sandboxed top-level navigation",
+    );
     navigate.mockImplementationOnce(() => {
-      throw new Error("SecurityError: sandboxed top-level navigation");
+      throw navigationError;
     });
 
     renderScreen();
@@ -2113,6 +2131,7 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     expect(captureHandledException).toHaveBeenCalledWith(
       expect.objectContaining({
         message: "affiliate_open_failed:open_url_failed",
+        cause: navigationError,
       }),
       expect.objectContaining({
         merchantId: 7339,
@@ -2375,4 +2394,173 @@ describe("CustomerShopDetailScreen D9 affiliate click-out analytics", () => {
     );
     await screen.findByText("Accept the updated Terms");
   }
+
+  describe("#1405 > salvaged click-out guards", () => {
+    function deferMint() {
+      let settle: (value: string | null) => void = () => {};
+      couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+        () =>
+          new Promise<string | null>((resolve) => {
+            settle = resolve;
+          }),
+      );
+      return (value: string | null) => settle(value);
+    }
+
+    it("lets the member leave a same-tab redirect that never commits", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      mountMerchant("Stalled Merchant", "merchant-stalled");
+
+      renderScreen();
+      clickShopNow("Stalled Merchant");
+      await waitFor(() => expect(webNavigationSpy()).toHaveBeenCalledWith(MINTED));
+
+      expect(
+        screen.queryByRole("button", { name: "Stay on GoGoCash" }),
+      ).toBeNull();
+      await act(async () => vi.advanceTimersByTime(12_000));
+
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Stay on GoGoCash" }),
+      );
+      expect(
+        screen.queryByRole("alert", { name: "Moving to Stalled Merchant" }),
+      ).toBeNull();
+      expect(
+        capture.mock.calls.some(
+          (call) =>
+            call[0] === "cashback_activation_abandoned" &&
+            call[1].last_stage === "redirect_stalled",
+        ),
+      ).toBe(true);
+    });
+
+    it("never navigates after the member leaves the shop screen", async () => {
+      mountMerchant("Orphan Merchant", "merchant-orphan");
+      const settleMint = deferMint();
+      const navigate = webNavigationSpy();
+
+      const view = renderScreen();
+      clickShopNow("Orphan Merchant");
+      await screen.findByRole("alert", { name: "Moving to Orphan Merchant" });
+      view.unmount();
+      await act(async () => settleMint(MINTED));
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(
+        capture.mock.calls.some(
+          (call) =>
+            call[0] === "cashback_activation_abandoned" &&
+            call[1].last_stage === "redirect_left_screen",
+        ),
+      ).toBe(true);
+    });
+
+    it("clears rather than hijacks a shop route that changes during mint", async () => {
+      mountMerchant("Route Merchant", "merchant-route");
+      const settleMint = deferMint();
+      const navigate = webNavigationSpy();
+      const startedAt = `${window.location.pathname}${window.location.search}`;
+
+      renderScreen();
+      clickShopNow("Route Merchant");
+      await screen.findByRole("alert", { name: "Moving to Route Merchant" });
+      window.history.replaceState({}, "", "/shop/some-other-shop");
+      await act(async () => settleMint(MINTED));
+      window.history.replaceState({}, "", startedAt);
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(
+        screen.queryByRole("alert", { name: "Moving to Route Merchant" }),
+      ).toBeNull();
+    });
+
+    it("reports an account switch that refuses the previous member's link", async () => {
+      mountMerchant("Switched Merchant", "merchant-switched");
+      const settleMint = deferMint();
+      const navigate = webNavigationSpy();
+
+      renderScreen();
+      clickShopNow("Switched Merchant");
+      await screen.findByRole("alert", { name: "Moving to Switched Merchant" });
+      couponRedirectMocks.session.current = {
+        access_token: "someone-elses-jwt",
+        _id: "6a49f3e6ce2e0da81d6dc999",
+      };
+      await act(async () => settleMint(MINTED));
+
+      expect(navigate).not.toHaveBeenCalled();
+      expect(
+        capture.mock.calls.some(
+          (call) =>
+            call[0] === "affiliate_link_failed" &&
+            call[1].failure_stage === "open" &&
+            call[1].failure_reason === "session_identity_changed",
+        ),
+      ).toBe(true);
+      expect(captureHandledException).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "affiliate_open_failed:session_identity_changed",
+        }),
+        expect.objectContaining({
+          $exception_fingerprint:
+            "affiliate_open_failed:session_identity_changed",
+        }),
+      );
+    });
+  });
+
+  describe("#1405 > native foreground safety net", () => {
+    function captureAppStateHandler() {
+      let handler: ((next: string) => void) | null = null;
+      vi.spyOn(AppState, "addEventListener").mockImplementation(((
+        type: string,
+        next: (state: string) => void,
+      ) => {
+        if (type === "change") handler = next;
+        return { remove: () => {} };
+      }) as never);
+      return (next: string) => handler?.(next);
+    }
+
+    beforeEach(() => {
+      platformState.OS = "ios";
+    });
+
+    it("clears a handed-off overlay when the app returns active", async () => {
+      mountMerchant("Return Merchant", "merchant-native-return");
+      const getHandler = captureAppStateHandler();
+      vi.spyOn(Linking, "openURL").mockImplementation(
+        () => new Promise<boolean>(() => {}),
+      );
+
+      renderScreen();
+      clickShopNow("Return Merchant");
+      await screen.findByRole("alert", { name: "Moving to Return Merchant" });
+      act(() => getHandler("active"));
+
+      await waitFor(() => {
+        expect(
+          screen.queryByRole("alert", { name: "Moving to Return Merchant" }),
+        ).toBeNull();
+      });
+    });
+
+    it("does not cancel a mint that has not handed off yet", async () => {
+      mountMerchant("Inflight Merchant", "merchant-native-inflight");
+      const getHandler = captureAppStateHandler();
+      couponRedirectMocks.mintUserTrackingLink.mockImplementation(
+        () => new Promise<string>(() => {}),
+      );
+
+      renderScreen();
+      clickShopNow("Inflight Merchant");
+      await screen.findByRole("alert", { name: "Moving to Inflight Merchant" });
+      act(() => getHandler("active"));
+
+      expect(
+        screen.getByRole("alert", { name: "Moving to Inflight Merchant" }),
+      ).toBeTruthy();
+    });
+  });
 });

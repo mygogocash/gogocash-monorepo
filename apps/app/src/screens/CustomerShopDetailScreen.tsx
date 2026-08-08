@@ -12,6 +12,7 @@ import {
   Share2 as ShareIcon,
 } from "@mobile/theme/icons";
 import {
+  AppState,
   Image,
   Platform,
   RefreshControl,
@@ -167,6 +168,13 @@ type ShopDetail = Omit<
 };
 type TrackingStep = ShopDetail["trackingPeriod"][number];
 
+/** Route identity for cancelling a web click-out that outlives its shop screen. */
+function currentClickoutRoute(): string | null {
+  if (Platform.OS !== "web") return null;
+  if (typeof window === "undefined" || !window.location) return null;
+  return `${window.location.pathname}${window.location.search}`;
+}
+
 export function CustomerShopDetailScreen({
   shopId,
   isXtra = false,
@@ -265,7 +273,11 @@ export function CustomerShopDetailScreen({
   if (!screenOwnerRef.current && snapshotIdentity) {
     screenOwnerRef.current = snapshotIdentity;
   }
-  const clickoutOwnerRef = useRef<MobileSessionIdentity | null>(null);
+  type ClickoutAttempt = {
+    identity: MobileSessionIdentity;
+    route: string | null;
+  };
+  const clickoutAttemptRef = useRef<ClickoutAttempt | null>(null);
   const mintedLinkRef = useRef<Promise<string | null> | null>(null);
   const clickoutInFlightRef = useRef(false);
   // Guards a double-open when the awaited mint and an explicit fallback race.
@@ -274,18 +286,43 @@ export function CustomerShopDetailScreen({
   // Activation funnel timing for D9 affiliate click-out telemetry.
   const activationStartedAtRef = useRef<number | null>(null);
 
+  const isStaleClickout = (attempt: ClickoutAttempt) =>
+    clickoutAttemptRef.current !== attempt ||
+    currentClickoutRoute() !== attempt.route;
+
+  const abandonStaleClickout = () => {
+    setRedirecting(false);
+    setRedirectFailed(false);
+    setFailureKind(null);
+    redirectOpenedRef.current = false;
+    clickoutInFlightRef.current = false;
+    if (activationStartedAtRef.current !== null) {
+      trackCashbackActivationAbandoned(null, {
+        brandId: shop.id,
+        lastStage: "redirect_left_screen",
+        elapsedMs: Date.now() - activationStartedAtRef.current,
+      });
+    }
+  };
+
   // Navigate to one already-resolved, already-minted destination exactly once.
   // Reached only with a non-null mint receipt (`openMerchantUrl` below), so the
   // fail-closed invariant holds by construction: no navigation primitive is
   // invoked anywhere else, and nothing is pre-opened that a mint failure would
   // have to clean up.
-  const openDestination = async (destination: string | null) => {
+  const openDestination = async (
+    destination: string | null,
+    attempt: ClickoutAttempt,
+  ) => {
     if (redirectOpenedRef.current) return;
     if (!destination) return;
-    const requestIdentity = clickoutOwnerRef.current;
+    if (isStaleClickout(attempt)) {
+      abandonStaleClickout();
+      return;
+    }
+    const requestIdentity = attempt.identity;
     const sessionStore = await getSharedSessionStore();
     if (
-      !requestIdentity ||
       !sessionStore ||
       !mobileSessionMatchesIdentity(
         await sessionStore.getSession(),
@@ -295,6 +332,22 @@ export function CustomerShopDetailScreen({
       setRedirectFailed(true);
       setFailureKind("unrecoverable");
       clickoutInFlightRef.current = false;
+      trackAffiliateLinkFailed(null, {
+        brandId: shop.id,
+        failureStage: "open",
+        failureReason: "session_identity_changed",
+      });
+      const identityFingerprint =
+        "affiliate_open_failed:session_identity_changed";
+      captureHandledException(new Error(identityFingerprint), {
+        offerId: shop.offerId,
+        merchantId: shop.merchantId,
+        $exception_fingerprint: identityFingerprint,
+      });
+      return;
+    }
+    if (isStaleClickout(attempt)) {
+      abandonStaleClickout();
       return;
     }
     redirectOpenedRef.current = true;
@@ -344,19 +397,26 @@ export function CustomerShopDetailScreen({
     // An open-stage failure on a money path must reach error tracking, not only
     // the funnel — same precedent as reportMintFallback below.
     const openFingerprint = `affiliate_open_failed:${outcome.reason}`;
-    captureHandledException(new Error(openFingerprint), {
-      offerId: shop.offerId,
-      merchantId: shop.merchantId,
-      $exception_fingerprint: openFingerprint,
-    });
+    captureHandledException(
+      new Error(openFingerprint, { cause: outcome.cause }),
+      {
+        offerId: shop.offerId,
+        merchantId: shop.merchantId,
+        $exception_fingerprint: openFingerprint,
+      },
+    );
   };
 
   // Redirect the moment the mint resolves. A failed/slow mint holds the overlay
   // in its disclosed fail-closed state; it never opens the raw link by default.
-  const openMerchantUrl = async () => {
+  const openMerchantUrl = async (attempt: ClickoutAttempt) => {
     const minted = await (mintedLinkRef.current ?? Promise.resolve(null));
     if (minted) {
-      await openDestination(minted);
+      await openDestination(minted, attempt);
+      return;
+    }
+    if (isStaleClickout(attempt)) {
+      abandonStaleClickout();
       return;
     }
     if (!redirectOpenedRef.current) {
@@ -414,7 +474,11 @@ export function CustomerShopDetailScreen({
     ) {
       return;
     }
-    clickoutOwnerRef.current = requestIdentity;
+    const attempt: ClickoutAttempt = {
+      identity: requestIdentity,
+      route: currentClickoutRoute(),
+    };
+    clickoutAttemptRef.current = attempt;
     clickoutInFlightRef.current = true;
     redirectOpenedRef.current = false;
     setRedirectFailed(false);
@@ -435,7 +499,7 @@ export function CustomerShopDetailScreen({
         requestIdentity,
       });
       setRedirecting(true);
-      void openMerchantUrl();
+      void openMerchantUrl(attempt);
       return;
     }
     // #711 REQ-ATTR-1/2 — an Involve Xtra shop reuses its pre-minted `trackingUrl`
@@ -479,7 +543,7 @@ export function CustomerShopDetailScreen({
         return attributed;
       });
       setRedirecting(true);
-      void openMerchantUrl();
+      void openMerchantUrl(attempt);
       return;
     }
     mintedLinkRef.current = mintUserTrackingLink({
@@ -495,7 +559,7 @@ export function CustomerShopDetailScreen({
           : "involve",
     });
     setRedirecting(true);
-    void openMerchantUrl();
+    void openMerchantUrl(attempt);
   };
 
   const beginCouponRedirect = (coupon: ShopCoupon) => {
@@ -508,7 +572,11 @@ export function CustomerShopDetailScreen({
     ) {
       return;
     }
-    clickoutOwnerRef.current = requestIdentity;
+    const attempt: ClickoutAttempt = {
+      identity: requestIdentity,
+      route: currentClickoutRoute(),
+    };
+    clickoutAttemptRef.current = attempt;
     clickoutInFlightRef.current = true;
     redirectOpenedRef.current = false;
     setRedirectFailed(false);
@@ -533,7 +601,7 @@ export function CustomerShopDetailScreen({
           : "involve",
     });
     setRedirecting(true);
-    void openMerchantUrl();
+    void openMerchantUrl(attempt);
   };
 
   const handleShopNow = () => {
@@ -627,6 +695,7 @@ export function CustomerShopDetailScreen({
   };
 
   const cancelFailedRedirect = () => finishFailedRedirect("mint_failed");
+  const stopWaitingForRedirect = () => finishFailedRedirect("redirect_stalled");
 
   /**
    * #1398 — the member tapped "Review Terms now" on a 428 consent wall.
@@ -699,6 +768,26 @@ export function CustomerShopDetailScreen({
     window.addEventListener("pageshow", handlePageShow);
     return () => window.removeEventListener("pageshow", handlePageShow);
   }, []);
+
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    const subscription = AppState.addEventListener("change", (next) => {
+      if (next !== "active" || !redirectOpenedRef.current) return;
+      setRedirecting(false);
+      setRedirectFailed(false);
+      setFailureKind(null);
+      redirectOpenedRef.current = false;
+      clickoutInFlightRef.current = false;
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(
+    () => () => {
+      clickoutAttemptRef.current = null;
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!authReady || !isAuthed || merchantResource.status !== "ready") {
@@ -857,6 +946,7 @@ export function CustomerShopDetailScreen({
             failed={redirectFailed}
             logoUri={shop.logoUri}
             onCancel={cancelFailedRedirect}
+            onCancelPending={stopWaitingForRedirect}
             onRetry={
               isRetryableMintFailureKind(failureKind)
                 ? retryFailedRedirect
@@ -909,6 +999,7 @@ export function CustomerShopDetailScreen({
           failed={redirectFailed}
           logoUri={shop.logoUri}
           onCancel={cancelFailedRedirect}
+          onCancelPending={stopWaitingForRedirect}
           onRetry={
             isRetryableMintFailureKind(failureKind)
               ? retryFailedRedirect

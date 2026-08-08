@@ -201,3 +201,49 @@ describe("ShopRedirectOverlay consent gate (#1398)", () => {
     ).toBeTruthy();
   });
 });
+
+describe("ShopRedirectOverlay pending escape (#1405)", () => {
+  it("keeps the escape hidden while a redirect is still within its normal bound", () => {
+    renderOverlay({
+      failed: false,
+      onCancelPending: vi.fn(),
+      pendingEscapeAfterMs: 10_000,
+    });
+
+    expect(
+      screen.queryByRole("button", { name: "Stay on GoGoCash" }),
+    ).toBeNull();
+  });
+
+  it("reveals a working escape after a redirect has stalled", async () => {
+    const onCancelPending = vi.fn();
+    renderOverlay({
+      failed: false,
+      onCancelPending,
+      pendingEscapeAfterMs: 10,
+    });
+
+    const escape = await screen.findByRole("button", {
+      name: "Stay on GoGoCash",
+    });
+    fireEvent.click(escape);
+
+    expect(onCancelPending).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not add a second escape to an existing failure wall", async () => {
+    renderOverlay({
+      failed: true,
+      failureKind: "unrecoverable",
+      onCancel: vi.fn(),
+      onCancelPending: vi.fn(),
+      pendingEscapeAfterMs: 10,
+    });
+
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(
+      screen.getAllByRole("button", { name: "Stay on GoGoCash" }),
+    ).toHaveLength(1);
+  });
+});

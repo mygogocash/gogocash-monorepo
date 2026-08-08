@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -24,6 +24,7 @@ import { radii, typography } from "@mobile/theme/tokens";
 // not expose an untracked merchant bypass. The GoGoCash -> brand logo pair
 // signals the hand-off.
 const REDIRECT_BRAND_GREEN = "#00B14F";
+const PENDING_ESCAPE_AFTER_MS = 12_000;
 
 /**
  * What the member is told, keyed on the failure itself.
@@ -64,8 +65,10 @@ export function ShopRedirectOverlay({
   failureKind = "unrecoverable",
   logoUri,
   onCancel,
+  onCancelPending,
   onRetry,
   onReviewTerms,
+  pendingEscapeAfterMs = PENDING_ESCAPE_AFTER_MS,
 }: {
   brand: string;
   /** A failed mint stays closed until the member explicitly chooses a path. */
@@ -79,6 +82,8 @@ export function ShopRedirectOverlay({
   /** Brand-partner square logo (shop.logoUri); falls back to the initial. */
   logoUri?: string;
   onCancel?: () => void;
+  /** Lets a member leave a redirect that never commits navigation. */
+  onCancelPending?: () => void;
   /**
    * Offered ONLY for transient mint failures (#1251). The caller decides
    * retryability; passing this for a deterministic failure would promise a
@@ -91,10 +96,13 @@ export function ShopRedirectOverlay({
    * remedy is to surface the Terms prompt, not to try harder.
    */
   onReviewTerms?: () => void;
+  /** Test seam for the pending-redirect bound. */
+  pendingEscapeAfterMs?: number;
 }) {
   const styles = useThemedStyles(createShopRedirectOverlayStyles);
   const tc = useCopy();
   const fade = useRef(new Animated.Value(0)).current;
+  const [escapeVisible, setEscapeVisible] = useState(false);
 
   useEffect(() => {
     Animated.timing(fade, {
@@ -104,6 +112,16 @@ export function ShopRedirectOverlay({
       useNativeDriver: motion.useNativeDriver,
     }).start();
   }, [fade]);
+
+  useEffect(() => {
+    setEscapeVisible(false);
+    if (failed || !onCancelPending) return;
+    const timer = setTimeout(
+      () => setEscapeVisible(true),
+      pendingEscapeAfterMs,
+    );
+    return () => clearTimeout(timer);
+  }, [failed, onCancelPending, pendingEscapeAfterMs]);
 
   /*
    * The interstitial heading paints the brand in the partner green, so it needs
@@ -233,6 +251,21 @@ export function ShopRedirectOverlay({
                 "Securing your cashback tracking link. Please keep this page open.",
               )}
             </Text>
+            {onCancelPending && escapeVisible ? (
+              <Pressable
+                accessibilityRole="button"
+                onPress={onCancelPending}
+                style={[
+                  styles.failureButton,
+                  styles.cancelButton,
+                  styles.pendingCancel,
+                ]}
+              >
+                <Text style={styles.cancelButtonText}>
+                  {tc("Stay on GoGoCash")}
+                </Text>
+              </Pressable>
+            ) : null}
           </>
         )}
       </View>
@@ -357,6 +390,10 @@ function createShopRedirectOverlayStyles(colors: ThemeColors) {
     cancelButton: {
       borderColor: colors.border,
       borderWidth: 1,
+    },
+    pendingCancel: {
+      marginTop: 28,
+      width: "100%",
     },
     cancelButtonText: {
       color: colors.ink,
