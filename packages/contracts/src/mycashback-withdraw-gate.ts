@@ -5,7 +5,11 @@
  * - Unlock metric = currently available / withdrawable GGC (POST /withdraw/check)
  * - Toggle stays opt-in; server enforces when include_mycashback is true
  * - Pairing: MCB included ≤ GGC withdraw amount
- * - B3 floors when MCB on: available GGC ≥ 50, GGC withdraw ≥ 25, MCB ≥ 25 (THB)
+ * - B3 floors when MCB on: available GGC ≥ 50, GGC withdraw ≥ 25 (THB).
+ *   Founder-locked 2026-08-08: the 50 THB floor is a GGC-side rule ONLY. MCB
+ *   carries no minimum of its own — whatever is available rides along at
+ *   min(GGC withdraw amount, available MCB), so a small MyCashback balance is
+ *   paid out instead of blocking the whole withdrawal.
  * - 1A: available GGC ≥ MCB included
  * - Fee: Admin FeeRate on GGC only; MCB fee = 0; block if GGC amount < fee
  * - THB only (MCB product is THB-denominated)
@@ -13,7 +17,6 @@
 
 export const MCB_WITHDRAW_MIN_AVAILABLE_GGC_THB = 50;
 export const MCB_WITHDRAW_MIN_GGC_AMOUNT_THB = 25;
-export const MCB_WITHDRAW_MIN_MCB_INCLUDED_THB = 25;
 
 export type MyCashbackWithdrawGateReason =
   | 'mcb_off'
@@ -22,7 +25,6 @@ export type MyCashbackWithdrawGateReason =
   | 'no_mcb_available'
   | 'available_ggc_below_floor'
   | 'ggc_withdraw_below_floor'
-  | 'mcb_below_floor'
   | 'available_ggc_below_mcb'
   | 'ggc_cannot_cover_fee';
 
@@ -138,15 +140,6 @@ export function evaluateMyCashbackWithdrawGate(
   }
 
   const paired = Math.min(ggcWithdraw, availableMcb);
-
-  if (paired < MCB_WITHDRAW_MIN_MCB_INCLUDED_THB) {
-    return {
-      ok: false,
-      includedMcbThb: 0,
-      reason: 'mcb_below_floor',
-      message: `When including MyCashback, include at least ${MCB_WITHDRAW_MIN_MCB_INCLUDED_THB} THB from MyCashback.`,
-    };
-  }
 
   // 1A — available GGC must cover the MCB amount being unlocked.
   if (availableGgc < paired) {

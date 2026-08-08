@@ -5,24 +5,39 @@
 import {
   MCB_WITHDRAW_MIN_AVAILABLE_GGC_THB as CONTRACT_MIN_AVAILABLE,
   MCB_WITHDRAW_MIN_GGC_AMOUNT_THB as CONTRACT_MIN_GGC,
-  MCB_WITHDRAW_MIN_MCB_INCLUDED_THB as CONTRACT_MIN_MCB,
   evaluateMyCashbackWithdrawGate as contractEvaluate,
 } from '../../../../packages/contracts/src/mycashback-withdraw-gate';
 import {
   MCB_WITHDRAW_MIN_AVAILABLE_GGC_THB as API_MIN_AVAILABLE,
   MCB_WITHDRAW_MIN_GGC_AMOUNT_THB as API_MIN_GGC,
-  MCB_WITHDRAW_MIN_MCB_INCLUDED_THB as API_MIN_MCB,
   evaluateMyCashbackWithdrawGate as apiEvaluate,
 } from './mycashback-withdraw-gate';
 
 describe('mycashback withdraw gate contract parity', () => {
-  it('shares the same B3 floor constants', () => {
+  // Both floors are GGC-side. There is deliberately no MCB-side floor
+  // (founder-locked 2026-08-08) — MCB rides along at min() with no minimum.
+  it('shares the same GGC-side floor constants', () => {
     expect(API_MIN_AVAILABLE).toBe(CONTRACT_MIN_AVAILABLE);
     expect(API_MIN_GGC).toBe(CONTRACT_MIN_GGC);
-    expect(API_MIN_MCB).toBe(CONTRACT_MIN_MCB);
     expect(API_MIN_AVAILABLE).toBe(50);
     expect(API_MIN_GGC).toBe(25);
-    expect(API_MIN_MCB).toBe(25);
+  });
+
+  it('includes a sub-floor MCB balance identically on both copies', () => {
+    const smallMcb = {
+      includeMyCashback: true,
+      currency: 'THB',
+      availableGgcThb: 2233.94,
+      ggcWithdrawAmountThb: 2233.94,
+      availableMcbThb: 58.29,
+      ggcWithdrawFeeThb: 20,
+    };
+    expect(apiEvaluate(smallMcb)).toEqual(contractEvaluate(smallMcb));
+    expect(apiEvaluate(smallMcb)).toEqual({
+      ok: true,
+      includedMcbThb: 58.29,
+      reason: 'allowed',
+    });
   });
 
   it('evaluates the founder example identically on both copies', () => {

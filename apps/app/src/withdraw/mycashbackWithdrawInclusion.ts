@@ -12,7 +12,6 @@ import { evaluateMyCashbackWithdrawGate } from "@gogocash/contracts";
 export {
   MCB_WITHDRAW_MIN_AVAILABLE_GGC_THB,
   MCB_WITHDRAW_MIN_GGC_AMOUNT_THB,
-  MCB_WITHDRAW_MIN_MCB_INCLUDED_THB,
   evaluateMyCashbackWithdrawGate,
 } from "@gogocash/contracts";
 

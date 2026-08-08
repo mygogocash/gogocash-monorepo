@@ -1,7 +1,6 @@
 import {
   MCB_WITHDRAW_MIN_AVAILABLE_GGC_THB,
   MCB_WITHDRAW_MIN_GGC_AMOUNT_THB,
-  MCB_WITHDRAW_MIN_MCB_INCLUDED_THB,
   evaluateMyCashbackWithdrawGate,
 } from './mycashback-withdraw-gate';
 
@@ -65,18 +64,49 @@ describe('evaluateMyCashbackWithdrawGate > given B3 floors and 1A', () => {
     });
   });
 
-  it('given paired MCB below 25 floor > then blocks', () => {
-    const result = evaluateMyCashbackWithdrawGate({
-      ...base,
-      availableMcbThb: 20,
-    });
-    expect(result.ok).toBe(false);
-    expect(result).toMatchObject({
-      reason: 'mcb_below_floor',
-      message: expect.stringContaining(
-        String(MCB_WITHDRAW_MIN_MCB_INCLUDED_THB),
-      ),
-    });
+  // Founder-locked 2026-08-08: the 50 THB floor is a GGC-side rule ONLY. MCB
+  // carries no minimum of its own — it rides along at
+  // min(GGC withdraw amount, available MCB). A small MyCashback balance is
+  // therefore paid out instead of blocking the entire withdrawal, which is what
+  // the old 25 THB `mcb_below_floor` rule did.
+  it('given available MCB below the old 25 floor > then includes the full MCB balance', () => {
+    expect(
+      evaluateMyCashbackWithdrawGate({ ...base, availableMcbThb: 20 }),
+    ).toEqual({ ok: true, includedMcbThb: 20, reason: 'allowed' });
+  });
+
+  it('given available MCB of 1 THB > then includes 1 THB rather than blocking', () => {
+    expect(
+      evaluateMyCashbackWithdrawGate({ ...base, availableMcbThb: 1 }),
+    ).toEqual({ ok: true, includedMcbThb: 1, reason: 'allowed' });
+  });
+
+  // The founder's two worked examples (1,000 THB GGC / 100 THB MCB), locked in
+  // so the pairing rule cannot silently drift again.
+  it('given 1000 GGC and 100 MCB > when withdrawing 500 GGC > then includes 100 MCB', () => {
+    expect(
+      evaluateMyCashbackWithdrawGate({
+        includeMyCashback: true,
+        currency: 'THB',
+        availableGgcThb: 1000,
+        ggcWithdrawAmountThb: 500,
+        availableMcbThb: 100,
+        ggcWithdrawFeeThb: 20,
+      }),
+    ).toEqual({ ok: true, includedMcbThb: 100, reason: 'allowed' });
+  });
+
+  it('given 1000 GGC and 100 MCB > when withdrawing 80 GGC > then includes 80 MCB', () => {
+    expect(
+      evaluateMyCashbackWithdrawGate({
+        includeMyCashback: true,
+        currency: 'THB',
+        availableGgcThb: 1000,
+        ggcWithdrawAmountThb: 80,
+        availableMcbThb: 100,
+        ggcWithdrawFeeThb: 20,
+      }),
+    ).toEqual({ ok: true, includedMcbThb: 80, reason: 'allowed' });
   });
 
   it('given available GGC below paired MCB (1A) > then blocks', () => {
