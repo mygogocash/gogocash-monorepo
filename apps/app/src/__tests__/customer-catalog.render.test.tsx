@@ -16,6 +16,15 @@ const catalogSource = readFileSync(
   "utf8",
 );
 
+/**
+ * Comments stripped, for assertions about what the module DOES. The #1517
+ * comments explain the `Linking.openURL` defect by name, and a bare source grep
+ * cannot tell an explanation of a defect from the defect.
+ */
+const catalogCode = catalogSource
+  .replace(/\/\*[\s\S]*?\*\//g, "")
+  .replace(/(^|[^:])\/\/.*$/gm, "$1");
+
 vi.mock("expo-router", () => ({
   router: {
     push: vi.fn(),
@@ -68,5 +77,56 @@ describe("CustomerCatalogScreens", () => {
     expect(catalogSource).not.toMatch(
       /Linking\.openURL\(session\.checkout_url\)/,
     );
+  });
+
+  /**
+   * #1517 — this file's existing checkout assertion is a source grep, which is
+   * exactly why it stayed green while `Linking.openURL(target)` sat on the next
+   * line: it only forbade the literal `Linking.openURL(session.checkout_url)`.
+   * Forbid the API in this module outright instead of one spelling of it.
+   *
+   * Why it matters here specifically: react-native-web's `Linking.open()` calls
+   * `window.open(...)` and discards the result, and a blocked `window.open`
+   * returns null rather than throwing — so `openURL` resolves and the catch
+   * never fires. On the money path that is a member who paid nothing, saw no
+   * error, and left no Sentry event.
+   */
+  it("checkout > no Linking.openURL survives anywhere in this module (#1517)", () => {
+    expect(catalogCode).not.toMatch(/Linking\.openURL\(/);
+    expect(catalogCode).not.toMatch(/\bLinking\b\s*,/);
+    expect(catalogCode).toContain("openTrackedDestination(");
+  });
+
+  it("checkout > a failed open tells the member and records it (#1517)", () => {
+    const checkout = catalogSource.slice(
+      catalogSource.indexOf("async function checkout()"),
+      catalogSource.indexOf("} finally {", catalogSource.indexOf("async function checkout()")),
+    );
+    expect(checkout).toContain("if (!outcome.ok)");
+    // Both halves: the member sees it AND it is observable.
+    expect(checkout).toContain("toastErrorMessages.checkoutOpenFailed");
+    expect(checkout).toContain("captureHandledException");
+    // The reason has to reach Sentry, or every failure looks identical.
+    expect(checkout).toMatch(/Commerce checkout open failed: \$\{outcome\.reason\}/);
+  });
+
+  it("checkout > keeps the created session for the retry (#1517)", () => {
+    // A checkout session is created server-side BEFORE the open, so minting a
+    // new one per attempt strands the previous one with no payment against it.
+    expect(catalogSource).toContain("pendingCheckoutTargetRef");
+    const checkout = catalogSource.slice(
+      catalogSource.indexOf("async function checkout()"),
+      catalogSource.indexOf("} finally {", catalogSource.indexOf("async function checkout()")),
+    );
+    expect(checkout).toContain("let target = pendingCheckoutTargetRef.current");
+    // Cleared only once the open actually succeeded.
+    expect(checkout).toMatch(/outcome\.ok[\s\S]*pendingCheckoutTargetRef\.current = null/);
+  });
+
+  it("banner > a url action no longer opens through a blockable popup (#1517)", () => {
+    const banner = catalogCode.slice(catalogCode.indexOf("function followBanner("));
+    expect(banner).not.toMatch(/Linking\.openURL/);
+    expect(banner).toContain("openTrackedDestination(value)");
+    expect(banner).toContain("commerce.banner.open");
   });
 });

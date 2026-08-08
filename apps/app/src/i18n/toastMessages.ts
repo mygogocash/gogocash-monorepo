@@ -9,6 +9,9 @@ export const toastErrorMessages = {
   submitRequestFailed: "Could not submit your request. Please try again.",
   withdrawalFailed: "Could not complete withdrawal. Please try again.",
   cashbackActivationFailed: "Could not activate cashback. Please try again.",
+  // #1517 — a blocked checkout open used to say nothing at all. "Please try
+  // again" is honest here: the session is kept, so the retry reuses it.
+  checkoutOpenFailed: "Could not open checkout. Please try again.",
   signInFailed: "Could not sign in. Please try again.",
   verificationFailed: "Could not complete verification. Please try again.",
   saveEmailFailed: "Could not save your email. Please try again.",
