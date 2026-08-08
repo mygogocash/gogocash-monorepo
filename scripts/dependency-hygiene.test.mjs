@@ -14,6 +14,8 @@
 //   #73/#74 brace-expansion < 1.1.17 / 2.1.3 (GHSA-mh99-v99m-4gvg)
 //   npm audit uuid < 11.1.1 (GHSA-w5hq-g745-h8pq)
 //   #43 sharp    < 0.35.0             (libvips CVE-2026-33327/33328/35590/35591)
+//   #82/#83/#84 undici < 6.28.0       (CVE-2026-16728/-16729/-15157)
+//   #87 re2      < 1.26.1             (GHSA-j4r3-hg7j-8chg / CVE-2026-71498)
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -431,6 +433,190 @@ test("lockfile > exact optional-dependency pins agree with the tree (#790)", () 
     contradictions,
     [],
     "a package pins an optional dependency to an exact version the tree does not provide — npm will SILENTLY skip that subtree, so the binary goes missing only at runtime in the --ignore-scripts api image. Regenerate the affected subtree with npm instead of editing package-lock.json by hand (see #785, #788, #790)",
+  );
+});
+
+// ROT DETECTION — the entry that quietly stopped doing its job (#1568).
+//
+// This repo has now shipped the same class of bug three times: b94c861d9
+// (undici), 412c6a0a (brace-expansion/postcss) and #1568 (js-yaml/undici/re2).
+// Every time, our own overrides block was holding the vulnerable version, and
+// `npm audit fix` was powerless because the override beat everything downstream.
+//
+// The floors above catch a bad VERSION. They cannot catch a pin that has gone
+// inert — and an inert pin looks exactly like a healthy one until an advisory
+// lands. These four tests catch the inert case.
+
+function installedVersions() {
+  const byName = new Map();
+  for (const [path, meta] of Object.entries(lock.packages ?? {})) {
+    const at = path.lastIndexOf("node_modules/");
+    if (at === -1 || !meta?.version) continue;
+    const name = path.slice(at + "node_modules/".length);
+    if (!byName.has(name)) byName.set(name, new Set());
+    byName.get(name).add(meta.version);
+  }
+  return byName;
+}
+
+// An override key shaped "name@1.2.3" only fires while that exact parent version
+// is installed. Bump the parent and npm applies NOTHING — no warning, no error,
+// no log line. "@nestjs/swagger@11.4.5" sat dead that way while swagger moved to
+// 11.4.6, which is how its js-yaml pin silently stopped applying and #86 stayed
+// open. Range keys ("brace-expansion@<2", "js-yaml@>=4 <5") are deliberately
+// version-independent and cannot rot, so they are not checked.
+//
+// Do not mis-generalise this test: npm's real matcher (OverrideSet.getEdgeRule)
+// intersects the key spec against the DECLARED edge spec, not against the
+// installed version. "@nestjs/swagger@11.4.5" was dead because
+// intersects("^11.4.6", "11.4.5") is false, not because 11.4.6 was installed.
+// Checking installed versions is a sound rot DETECTOR with no false positives on
+// this tree, but it is a proxy for npm's rule, not a reimplementation of it.
+test("manifest > no override key pins a parent version that is not installed", () => {
+  const installed = installedVersions();
+  const rotted = [];
+  const walk = (node) => {
+    for (const [key, value] of Object.entries(node)) {
+      const exact = /^(.+)@(\d+\.\d+\.\d+)$/.exec(key);
+      if (exact) {
+        const [, name, version] = exact;
+        const present = installed.get(name);
+        if (!present?.has(version)) {
+          rotted.push({
+            key,
+            treeHas: present ? [...present].sort().join(", ") : "(absent)",
+          });
+        }
+      }
+      if (value && typeof value === "object") walk(value);
+    }
+  };
+  walk(manifest.overrides ?? {});
+
+  assert.deepEqual(
+    rotted,
+    [],
+    "an override key names a parent version that is no longer installed, so npm applies nothing and the pin is silently inert — re-key it to the installed version, or delete it if the parent now resolves correctly on its own",
+  );
+});
+
+// Same rot, different field, and this one fails CLOSED in a way that hides.
+//
+// Under npm 12 an install script that is not covered by allowScripts is BLOCKED,
+// not merely warned about (@npmcli/arborist rebuild.js: scriptsAllowed gates the
+// run). For an OPTIONAL native package that produces no error at all — just a
+// missing binary. Observed live in #1568: the key still read "re2@1.26.0" while
+// the tree carried 1.26.1, npm printed "install scripts blocked", and re2 shipped
+// without build/Release/re2.node. A version-only check passes in that state.
+test("manifest > every approved install-script key matches an installed version", () => {
+  const installed = installedVersions();
+  const rotted = [];
+  for (const [key, approved] of Object.entries(manifest.allowScripts ?? {})) {
+    if (approved !== true) continue; // deny entries are bare names by design
+    const at = key.lastIndexOf("@");
+    if (at <= 0) continue; // bare name: not version-pinned, cannot rot
+    const name = key.slice(0, at);
+    const wanted = key
+      .slice(at + 1)
+      .split("||")
+      .map((part) => part.trim());
+    const present = installed.get(name);
+    if (wanted.some((version) => present?.has(version))) continue;
+    rotted.push({
+      key,
+      treeHas: present ? [...present].sort().join(", ") : "(absent)",
+    });
+  }
+
+  assert.deepEqual(
+    rotted,
+    [],
+    "an allowScripts key names a version that is not installed — under npm 12 the install script is BLOCKED rather than warned about, and for an optional native package (re2) that fails silently: no error, just a missing binary. Move the key in the same commit as the version",
+  );
+});
+
+// COHERENCE for required dependencies, widening the #790 rule beyond optional.
+//
+// #790 covers optionalDependencies because npm skips those subtrees silently.
+// Required deps fail louder, but an exact pin that disagrees with the tree is
+// still a landmine: the edge is invalid, so the NEXT regeneration is free to
+// "fix" it by pulling the version back down. That is precisely how retiring the
+// js-yaml 5.x override would have reopened #68 while closing #86.
+//
+// Every entry below is an override we applied deliberately, on purpose, to move
+// a parent off a version its own manifest pins exactly. The allowlist IS the
+// review record: an entry here says "we know this edge is incoherent and we made
+// it so." An entry that cannot state why does not belong here.
+const OVERRIDE_EXPLAINED = [
+  {
+    requiredBy: "apps/admin/node_modules/next",
+    dependency: "postcss",
+    wants: "8.5.19",
+    reason:
+      "next pins postcss to exactly 8.5.19, which is inside CVE-2026-69153. The root override forces ^8.5.24 so it dedupes onto the patched copy already in the tree. Deleting the override silently reopens the CVE (the 8.5.10 floor above stays green).",
+  },
+  {
+    requiredBy: "node_modules/@nestjs/swagger",
+    dependency: "js-yaml",
+    wants: "5.2.1",
+    reason:
+      "@nestjs/swagger pins js-yaml to exactly 5.2.1, which is the top of Dependabot #68 (flow-collection exponential parse). The root override forces the 5.x line to ^5.2.2. Without it a regeneration drops this edge back to 5.2.1 and reopens #68.",
+  },
+];
+
+test("lockfile > exact dependency pins agree with the tree, or are explained (#1568)", () => {
+  const installed = installedVersions();
+  const contradictions = [];
+  for (const [path, meta] of Object.entries(lock.packages ?? {})) {
+    for (const [dep, spec] of Object.entries(meta?.dependencies ?? {})) {
+      if (!/^\d+\.\d+\.\d+$/.test(spec)) continue; // exact pins only
+      const present = installed.get(dep);
+      if (!present || present.has(spec)) continue;
+      const explained = OVERRIDE_EXPLAINED.some(
+        (entry) =>
+          entry.requiredBy === (path || "(root)") &&
+          entry.dependency === dep &&
+          entry.wants === spec,
+      );
+      if (explained) continue;
+      contradictions.push({
+        requiredBy: path || "(root)",
+        dependency: dep,
+        wants: spec,
+        treeHas: [...present].sort().join(", "),
+      });
+    }
+  }
+
+  assert.deepEqual(
+    contradictions,
+    [],
+    "a package pins a required dependency to an exact version the tree does not provide. If our overrides block did this on purpose, add it to OVERRIDE_EXPLAINED with the reason — that list is the review record. If not, the lockfile is incoherent and the next regeneration may quietly undo the pin",
+  );
+});
+
+// Floors for the packages #1568 closed. Neither had ANY assertion before, in
+// either direction, which is why three moderate alerts sat open behind a caret
+// that already admitted the fix.
+test("lockfile > undici > every copy is >= 6.28.0 (Dependabot #82/#83/#84)", () => {
+  const stale = lockEntriesFor("undici").filter(
+    ({ version }) => compareVersions(version, "6.28.0") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "undici below 6.28.0 — CVE-2026-16728 (retry-interceptor response desync), CVE-2026-16729 (cookie attribute injection) and CVE-2026-15157 (CRLF via blob type). Raise the floor in the root overrides block; a caret that already admits the fix will NOT move it",
+  );
+});
+
+test("lockfile > re2 > every copy is >= 1.26.1 (Dependabot #87)", () => {
+  const stale = lockEntriesFor("re2").filter(
+    ({ version }) => compareVersions(version, "1.26.1") < 0,
+  );
+  assert.deepEqual(
+    stale,
+    [],
+    "re2 below 1.26.1 — CVE-2026-71498, out-of-bounds heap read in replace/split. Bump the superstatic-scoped override AND the matching allowScripts key in the same commit, or the native build is skipped silently",
   );
 });
 

@@ -139,9 +139,6 @@
     "@istanbuljs/load-nyc-config": {
       "js-yaml": "^4.3.1"
     },
-    "@nestjs/platform-express@11.1.27": {
-      "multer": "2.2.0"
-    },
     "gaxios@6.7.1": {
       "uuid": "11.1.1"
     },
@@ -153,9 +150,6 @@
     },
     "xcode@3.0.1": {
       "uuid": "11.1.1"
-    },
-    "viem@2.33.1": {
-      "ws": "8.21.0"
     },
     "next": {
       "postcss": "^8.5.24"
