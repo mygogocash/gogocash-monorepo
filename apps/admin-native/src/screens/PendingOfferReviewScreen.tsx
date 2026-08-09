@@ -124,6 +124,7 @@ export function PendingOfferReviewScreen() {
 
       <ConfirmWriteSheet
         error={mutation.error}
+        failure={mutation.failure}
         intent={mutation.pendingIntent}
         isRunning={mutation.status === "running"}
         onCancel={() => {

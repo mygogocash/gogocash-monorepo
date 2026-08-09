@@ -125,7 +125,13 @@ describe("useConfirmedMutation", () => {
     await act(async () => result.current.confirm());
 
     expect(result.current.status).toBe("error");
-    expect(result.current.error).toBe("gateway timeout");
+    // The raw message is replaced by one that says whether the write landed.
+    // "gateway timeout" tells an operator nothing about the wallet.
+    expect(result.current.error).toMatch(/may or may not have been applied/i);
+    expect(result.current.failure).toMatchObject({
+      certainty: "unknown",
+      retryWarning: expect.stringMatching(/twice/i),
+    });
     // Rebuilding a payout approval from memory is how the wrong one gets sent.
     expect(result.current.pendingIntent).toEqual(APPROVE);
   });
@@ -259,6 +265,45 @@ describe("ConfirmWriteSheet", () => {
       />,
     );
     expect(screen.getByText("gateway timeout")).toBeTruthy();
+    expect(screen.getByText("Try again")).toBeTruthy();
+  });
+
+  it("labels the retry SEND AGAIN when the outcome is unknown", () => {
+    // "Try again" is the wording that produces a double credit.
+    render(
+      <ConfirmWriteSheet
+        error="The server did not confirm this."
+        failure={{
+          certainty: "unknown",
+          message: "The server did not confirm this.",
+          retryWarning: "Check whether it went through before trying again.",
+        }}
+        intent={APPROVE}
+        isRunning={false}
+        onCancel={noop}
+        onConfirm={noop}
+      />,
+    );
+    expect(screen.getByText("Send again")).toBeTruthy();
+    expect(screen.queryByText("Try again")).toBeNull();
+    // Its own line, so it survives skimming.
+    expect(screen.getByText(/Check whether it went through/)).toBeTruthy();
+  });
+
+  it("keeps TRY AGAIN when the write definitely did not happen", () => {
+    render(
+      <ConfirmWriteSheet
+        error="Your role cannot do this. Nothing was changed."
+        failure={{
+          certainty: "did-not-happen",
+          message: "Your role cannot do this. Nothing was changed.",
+        }}
+        intent={APPROVE}
+        isRunning={false}
+        onCancel={noop}
+        onConfirm={noop}
+      />,
+    );
     expect(screen.getByText("Try again")).toBeTruthy();
   });
 });

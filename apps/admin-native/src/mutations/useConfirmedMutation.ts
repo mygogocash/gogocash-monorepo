@@ -23,6 +23,11 @@
  */
 import { useCallback, useMemo, useRef, useState } from "react";
 
+import {
+  type WriteFailure,
+  describeWriteFailure,
+} from "./describeWriteFailure";
+
 export type MutationBand = "catalog" | "money-path";
 
 export type MutationIntent = {
@@ -83,6 +88,12 @@ export type UseConfirmedMutation<TResult> = {
   /** Populated ONLY from what `run` resolved. Never predicted. */
   result: TResult | null;
   error: string | null;
+  /**
+   * Whether the write definitely did not happen, or might have. Null until a
+   * failure. On the money path this is the difference between "try again" and
+   * "go and check first".
+   */
+  failure: WriteFailure | null;
   /** The intent awaiting confirmation, for the dialog to render. */
   pendingIntent: MutationIntent | null;
   /** Stage a write. Does not perform it. */
@@ -101,6 +112,7 @@ export function useConfirmedMutation<TResult>(
   const [pendingIntent, setPendingIntent] = useState<MutationIntent | null>(
     null,
   );
+  const [failure, setFailure] = useState<WriteFailure | null>(null);
   // Guards a double-tap on Confirm. Two approvals of one withdrawal is the
   // failure this prevents, and state alone is too slow to stop it.
   const inFlight = useRef(false);
@@ -111,6 +123,7 @@ export function useConfirmedMutation<TResult>(
     assertSpecificEffect(intent.effect);
     setPendingIntent(intent);
     setError(null);
+    setFailure(null);
     setStatus("confirming");
   }, []);
 
@@ -125,6 +138,7 @@ export function useConfirmedMutation<TResult>(
     setStatus("running");
     try {
       const value = await run(pendingIntent);
+      setFailure(null);
       // Set from the resolved value only. On the money path an optimistic
       // balance that later reverts is a number an operator already acted on.
       setResult(value);
@@ -132,7 +146,9 @@ export function useConfirmedMutation<TResult>(
       setStatus("done");
       setPendingIntent(null);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Write failed.");
+      const described = describeWriteFailure(caught, pendingIntent.band);
+      setFailure(described);
+      setError(described.message);
       setStatus("error");
       // The intent is KEPT so the dialog can offer a retry of the same write
       // rather than making the operator rebuild it from memory.
@@ -142,7 +158,16 @@ export function useConfirmedMutation<TResult>(
   }, [pendingIntent, run]);
 
   return useMemo(
-    () => ({ status, result, error, pendingIntent, request, confirm, cancel }),
-    [status, result, error, pendingIntent, request, confirm, cancel],
+    () => ({
+      status,
+      result,
+      error,
+      failure,
+      pendingIntent,
+      request,
+      confirm,
+      cancel,
+    }),
+    [status, result, error, failure, pendingIntent, request, confirm, cancel],
   );
 }

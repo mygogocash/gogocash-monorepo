@@ -14,12 +14,15 @@ import {
   View,
 } from "react-native";
 
+import type { WriteFailure } from "./describeWriteFailure";
 import type { MutationIntent } from "./useConfirmedMutation";
 
 export type ConfirmWriteSheetProps = {
   intent: MutationIntent | null;
   isRunning: boolean;
   error: string | null;
+  /** Present after a failure. Says whether the write might have landed. */
+  failure?: WriteFailure | null;
   onConfirm(): void;
   onCancel(): void;
 };
@@ -28,6 +31,7 @@ export function ConfirmWriteSheet({
   intent,
   isRunning,
   error,
+  failure,
   onConfirm,
   onCancel,
 }: ConfirmWriteSheetProps) {
@@ -62,6 +66,14 @@ export function ConfirmWriteSheet({
         </Text>
       ) : null}
 
+      {/* The retry warning is separate from the message on purpose: an operator
+          skimming an error needs "do not just tap again" to be its own line. */}
+      {failure?.retryWarning ? (
+        <Text accessibilityRole="alert" style={styles.retryWarning}>
+          {failure.retryWarning}
+        </Text>
+      ) : null}
+
       {isRunning ? (
         <ActivityIndicator accessibilityLabel="Saving" />
       ) : (
@@ -73,7 +85,15 @@ export function ConfirmWriteSheet({
           </Pressable>
           <Pressable accessibilityRole="button" onPress={onConfirm}>
             <Text style={styles.confirm}>
-              {error ? "Try again" : isMoney ? "Approve" : "Save"}
+              {/* Never "Try again" when the outcome is unknown — that is the
+                  wording that produces a double credit. */}
+              {failure?.certainty === "unknown"
+                ? "Send again"
+                : error
+                  ? "Try again"
+                  : isMoney
+                    ? "Approve"
+                    : "Save"}
             </Text>
           </Pressable>
         </View>
@@ -89,6 +109,7 @@ const styles = StyleSheet.create({
   consequence: { fontSize: 14 },
   irreversible: { fontSize: 13, fontWeight: "500" },
   error: { fontSize: 13 },
+  retryWarning: { fontSize: 13, fontWeight: "600" },
   actions: { flexDirection: "row", gap: 24, justifyContent: "flex-end" },
   cancel: { fontSize: 15, paddingVertical: 8 },
   confirm: { fontSize: 15, fontWeight: "600", paddingVertical: 8 },
