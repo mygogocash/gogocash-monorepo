@@ -71,8 +71,10 @@ describe("the money-path screen module", () => {
     // somewhere with confirmation, not here, where a test asserts no module
     // member mutates.
     expect(moneyPathScreens).not.toHaveProperty("WithdrawDetailScreen");
+    // It IS ported now — as a write screen living outside this module, which is
+    // what keeps this module's reads-only export guarantee meaningful.
     const entry = SCREEN_REGISTRY.find((e) => e.route === "/withdraw/[id]");
-    expect(entry?.status).toBe("pending");
+    expect(entry?.status).toBe("ported");
   });
 });
 

@@ -146,7 +146,11 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   {
     route: "/withdraw/[id]",
     band: "money-path",
-    status: "pending",
+    status: "ported",
+    // Ported NARROWER than the web screen, on purpose. Cashback approve/reject
+    // is here; manual mark-paid and profile editing are not. Mark-paid needs a
+    // 66-character on-chain txHash, and a hand-transcribed hash is what someone
+    // later reconciles against the chain. See cashbackRequestApi.
   },
   { route: "/coupon/withdraw-fee", band: "money-path", status: "ported" },
   { route: "/transactions", band: "money-path", status: "ported" },

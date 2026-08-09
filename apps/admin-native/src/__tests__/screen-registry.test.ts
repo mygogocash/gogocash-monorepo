@@ -33,7 +33,7 @@ describe("Phase 3 progress", () => {
     const progress = migrationProgress();
     expect(progress["read-only"].ported).toBe(14);
     expect(progress.catalog.ported).toBe(20);
-    expect(progress["money-path"].ported).toBe(11);
+    expect(progress["money-path"].ported).toBe(12);
   });
 });
 
@@ -73,7 +73,7 @@ describe("Phase 4 parallel run", () => {
     const ported = SCREEN_REGISTRY.filter(
       (e) => e.band === "money-path" && e.status === "ported",
     );
-    expect(ported).toHaveLength(11);
+    expect(ported).toHaveLength(12);
     for (const entry of ported) {
       expect(resolveScreenTarget(entry.route), entry.route).toMatchObject({
         target: "web",
@@ -96,9 +96,9 @@ describe("Phase 5 decommission gate", () => {
     const verdict = canDecommissionWebAdmin();
     expect(verdict.canDecommission).toBe(false);
     if (!verdict.canDecommission) {
-      expect(verdict.blockedBy).toContain("/withdraw/[id]");
-      // 50 total minus the 45 ported so far.
-      expect(verdict.blockedBy.length).toBe(5);
+      expect(verdict.blockedBy).toContain("/conversion/add");
+      // 50 total minus the 46 ported so far.
+      expect(verdict.blockedBy.length).toBe(4);
     }
   });
 
@@ -145,7 +145,7 @@ describe("blocked screens", () => {
     const verdict = canDecommissionWebAdmin();
     expect(verdict.canDecommission).toBe(false);
     if (!verdict.canDecommission) {
-      expect(verdict.blockedBy).toContain("/withdraw/[id]");
+      expect(verdict.blockedBy).toContain("/conversion/add");
     }
   });
 
@@ -198,7 +198,7 @@ describe("backlog after the mobile-mutation decision", () => {
     // be ported must have a screen behind it, so this number only falls when a
     // screen is actually written.
     expect(SCREEN_REGISTRY.filter((e) => e.status === "pending")).toHaveLength(
-      1,
+      0,
     );
   });
 
@@ -210,14 +210,21 @@ describe("backlog after the mobile-mutation decision", () => {
     }
   });
 
-  it("still counts pending screens against decommissioning", () => {
-    // Phase 5 can now complete in principle. It must not complete YET — twelve
-    // mutation surfaces exist only in the web admin.
+  it("still refuses decommission with nothing pending left", () => {
+    // Every screen that could be built has been. Phase 5 must STILL refuse:
+    // four routes exist only in the web admin, and each waits on a decision
+    // rather than on work — three on a media picker, one on /conversion/add
+    // having a real endpoint.
+    //
+    // This is the distinction the gate exists to hold. "No work left" and "safe
+    // to delete the web admin" are not the same statement.
+    expect(SCREEN_REGISTRY.filter((e) => e.status === "pending")).toEqual([]);
+
     const verdict = canDecommissionWebAdmin();
     expect(verdict.canDecommission).toBe(false);
     if (!verdict.canDecommission) {
-      expect(verdict.blockedBy).toHaveLength(5);
-      expect(verdict.blockedBy).toContain("/withdraw/[id]");
+      expect(verdict.blockedBy).toHaveLength(4);
+      expect(verdict.blockedBy).toContain("/conversion/add");
     }
   });
 });
