@@ -59,3 +59,15 @@ export function roleAtLeast(
 export function canApprove(role: string | undefined | null): boolean {
   return roleAtLeast(role, "approver");
 }
+
+/**
+ * Quest writes and brand-integration attachment are `superadmin` ONLY on the
+ * server — stricter than everything canApprove covers.
+ *
+ * Gating those screens on canApprove would show an `approver` controls that
+ * 403, which is the exact "refusal you were invited into" this app already
+ * fixed once for viewers.
+ */
+export function canAdminister(role: string | undefined | null): boolean {
+  return roleAtLeast(role, "superadmin");
+}

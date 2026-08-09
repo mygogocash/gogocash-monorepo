@@ -119,16 +119,19 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   {
     route: "/quest/create",
     band: "catalog",
-    status: "blocked",
-    blockedReason:
-      "Hard-requires image upload, so a port without a media picker is a form that always fails its own validation. BrandFirstCreateForm refuses without a canonical square logo ('Upload the canonical square logo. It will be stored in R2.'); QuestTable refuses without all four Quest banner assets (QUEST_REVISION_MEDIA_REQUIRED). Both upload multipart to R2. This is NOT the mobile-mutation decision, which is settled — it is a separate call about adding expo-image-picker to the admin app: a native module, camera and photo-library permissions on an operator device, and a native-change boundary that ends OTA delivery for this app. Unblock by deciding whether the admin app may pick and upload media.",
+    status: "ported",
+    // Capability-driven: GET /point/admin-quest-capabilities decides
+    // whether the form renders or an explanation does. Direct creation is off
+    // on preview (QUEST_REVISION_WORKFLOW_ENABLED), and a form that always 409s
+    // would be worse than saying so.
   },
   {
     route: "/quest/[questId]/edit",
     band: "catalog",
-    status: "blocked",
-    blockedReason:
-      "Hard-requires image upload, so a port without a media picker is a form that always fails its own validation. BrandFirstCreateForm refuses without a canonical square logo ('Upload the canonical square logo. It will be stored in R2.'); QuestTable refuses without all four Quest banner assets (QUEST_REVISION_MEDIA_REQUIRED). Both upload multipart to R2. This is NOT the mobile-mutation decision, which is settled — it is a separate call about adding expo-image-picker to the admin app: a native module, camera and photo-library permissions on an operator device, and a native-change boundary that ends OTA delivery for this app. Unblock by deciding whether the admin app may pick and upload media.",
+    status: "ported",
+    // Never flag-blocked: the direct-create refusal only fires when
+    // `_id` is absent, so PATCH campaign works regardless. Bundling it with
+    // /quest/create in the old blocked reason was an error.
   },
   { route: "/discover", band: "catalog", status: "ported" },
   { route: "/search-config", band: "catalog", status: "ported" },
@@ -216,9 +219,18 @@ export type ScreenTarget =
  */
 export function resolveScreenTarget(
   route: string,
-  options: { parallelRunApproved?: ReadonlySet<string> } = {},
+  options: {
+    parallelRunApproved?: ReadonlySet<string>;
+    /**
+     * Override the registry. Production never passes this; tests do, because
+     * every route is ported now and the not-yet-ported RULE still has to be
+     * assertable. Mirrors canDecommissionWebAdmin, which already takes one.
+     */
+    registry?: readonly ScreenEntry[];
+  } = {},
 ): ScreenTarget {
-  const entry = SCREEN_REGISTRY.find((candidate) => candidate.route === route);
+  const registry = options.registry ?? SCREEN_REGISTRY;
+  const entry = registry.find((candidate) => candidate.route === route);
   if (!entry) {
     return { target: "web", reason: "route is not in the migration registry" };
   }

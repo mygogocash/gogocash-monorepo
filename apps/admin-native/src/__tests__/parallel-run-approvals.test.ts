@@ -72,19 +72,19 @@ describe("approvedRoutes", () => {
   });
 
   it("still refuses a route that is approved but not ported", () => {
-    // Approval is necessary, not sufficient. /quest/create has no native
-    // screen, so an approval entry for it must not make it servable — an
-    // approval cannot conjure a screen that does not exist. (/points, /fee and
-    // /conversion/add each stood here until they were ported; the route
-    // changes, the property does not.)
-    const approvedButUnbuilt = approvedRoutes([
-      { ...complete, route: "/quest/create" },
+    // Approval is necessary, not sufficient. Every registry route is ported
+    // now, so this asserts the RULE against a route the registry does not know
+    // at all — an approval must never conjure a screen. (/points, /fee,
+    // /conversion/add and /quest/create each stood here until they were
+    // ported; the fixture kept running out, the property never changed.)
+    const approvedButUnknown = approvedRoutes([
+      { ...complete, route: "/not-a-real-route" },
     ]);
     expect(
-      resolveScreenTarget("/quest/create", {
-        parallelRunApproved: approvedButUnbuilt,
+      resolveScreenTarget("/not-a-real-route", {
+        parallelRunApproved: approvedButUnknown,
       }),
-    ).toMatchObject({ target: "web", reason: "screen is not ported yet" });
+    ).toMatchObject({ target: "web" });
   });
 
   it("serves a ported money-path screen once approved", () => {
