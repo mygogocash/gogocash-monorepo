@@ -32,7 +32,7 @@ describe("Phase 3 progress", () => {
   it("is countable rather than asserted", () => {
     const progress = migrationProgress();
     expect(progress["read-only"].ported).toBe(14);
-    expect(progress.catalog.ported).toBe(20);
+    expect(progress.catalog.ported).toBe(21);
     expect(progress["money-path"].ported).toBe(12);
   });
 });
@@ -97,8 +97,8 @@ describe("Phase 5 decommission gate", () => {
     expect(verdict.canDecommission).toBe(false);
     if (!verdict.canDecommission) {
       expect(verdict.blockedBy).toContain("/conversion/add");
-      // 50 total minus the 46 ported so far.
-      expect(verdict.blockedBy.length).toBe(4);
+      // 50 total minus the 47 ported so far.
+      expect(verdict.blockedBy.length).toBe(3);
     }
   });
 
@@ -153,7 +153,7 @@ describe("blocked screens", () => {
     // read-only is fully ported now, so assert against catalog, which still
     // carries 7 blocked entries against 16 ported.
     const catalog = migrationProgress().catalog;
-    expect(catalog.ported).toBe(20);
+    expect(catalog.ported).toBe(21);
     expect(catalog.total).toBe(23);
   });
 });
@@ -166,17 +166,16 @@ describe("backlog after the mobile-mutation decision", () => {
     // without creating anything, so there is nothing correct to port against.
     const blocked = SCREEN_REGISTRY.filter((e) => e.status === "blocked");
     expect(blocked.map((e) => e.route).sort()).toEqual([
-      "/brands/create-brand",
       "/conversion/add",
       "/quest/[questId]/edit",
       "/quest/create",
     ]);
-    // Two distinct causes, neither of them the mobile-mutation decision:
-    // /conversion/add has no working surface to port from, and the three
-    // creation forms hard-require a media picker the app does not have.
+    // /brands/create-brand left this list when the founder approved the media
+    // picker (2026-08-09) and the screen shipped. The two quest routes keep a
+    // media-picker-era reason only until their port lands in this same effort.
     expect(
       blocked.filter((e) => /media picker/i.test(e.blockedReason ?? "")),
-    ).toHaveLength(3);
+    ).toHaveLength(2);
     expect(
       blocked.filter((e) => /mock/i.test(e.blockedReason ?? "")),
     ).toHaveLength(1);
@@ -223,7 +222,7 @@ describe("backlog after the mobile-mutation decision", () => {
     const verdict = canDecommissionWebAdmin();
     expect(verdict.canDecommission).toBe(false);
     if (!verdict.canDecommission) {
-      expect(verdict.blockedBy).toHaveLength(4);
+      expect(verdict.blockedBy).toHaveLength(3);
       expect(verdict.blockedBy).toContain("/conversion/add");
     }
   });

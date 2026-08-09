@@ -24,10 +24,27 @@ module.exports = ({ config }) => ({
   orientation: "portrait",
   userInterfaceStyle: "light",
   newArchEnabled: true,
-  ios: { bundleIdentifier: appIdentity.iosBundleIdentifier, supportsTablet: true },
+  ios: {
+    bundleIdentifier: appIdentity.iosBundleIdentifier,
+    supportsTablet: true,
+  },
   android: { package: appIdentity.androidPackage },
   web: { bundler: "metro", output: "single" },
-  plugins: ["expo-router", "expo-secure-store"],
+  plugins: [
+    "expo-router",
+    "expo-secure-store",
+    [
+      "expo-image-picker",
+      {
+        // Library only — no camera permission requested. Brand logos and quest
+        // banners are prepared assets, not photos taken in the moment.
+        photosPermission:
+          "GoGoCash Admin uploads brand logos and quest banners from your photo library.",
+        cameraPermission: false,
+        microphonePermission: false,
+      },
+    ],
+  ],
   extra: {
     apiUrl: process.env.EXPO_PUBLIC_API_URL,
     appEnv: process.env.EXPO_PUBLIC_APP_ENV,
