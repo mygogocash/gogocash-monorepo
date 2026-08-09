@@ -32,7 +32,7 @@ describe("Phase 3 progress", () => {
   it("is countable rather than asserted", () => {
     const progress = migrationProgress();
     expect(progress["read-only"].ported).toBe(14);
-    expect(progress.catalog.ported).toBe(17);
+    expect(progress.catalog.ported).toBe(18);
     expect(progress["money-path"].ported).toBe(10);
   });
 });
@@ -97,8 +97,8 @@ describe("Phase 5 decommission gate", () => {
     expect(verdict.canDecommission).toBe(false);
     if (!verdict.canDecommission) {
       expect(verdict.blockedBy).toContain("/withdraw/[id]");
-      // 50 total minus the 41 ported so far.
-      expect(verdict.blockedBy.length).toBe(9);
+      // 50 total minus the 42 ported so far.
+      expect(verdict.blockedBy.length).toBe(8);
     }
   });
 
@@ -153,7 +153,7 @@ describe("blocked screens", () => {
     // read-only is fully ported now, so assert against catalog, which still
     // carries 7 blocked entries against 16 ported.
     const catalog = migrationProgress().catalog;
-    expect(catalog.ported).toBe(17);
+    expect(catalog.ported).toBe(18);
     expect(catalog.total).toBe(23);
   });
 });
@@ -185,7 +185,7 @@ describe("backlog after the mobile-mutation decision", () => {
     // be ported must have a screen behind it, so this number only falls when a
     // screen is actually written.
     expect(SCREEN_REGISTRY.filter((e) => e.status === "pending")).toHaveLength(
-      8,
+      7,
     );
   });
 
@@ -203,7 +203,7 @@ describe("backlog after the mobile-mutation decision", () => {
     const verdict = canDecommissionWebAdmin();
     expect(verdict.canDecommission).toBe(false);
     if (!verdict.canDecommission) {
-      expect(verdict.blockedBy).toHaveLength(9);
+      expect(verdict.blockedBy).toHaveLength(8);
       expect(verdict.blockedBy).toContain("/withdraw/[id]");
     }
   });

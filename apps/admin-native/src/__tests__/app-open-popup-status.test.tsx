@@ -58,15 +58,11 @@ describe("registry correction", () => {
     });
   });
 
-  it("did not port the banner EDITORS along with it", () => {
-    // The correction was about ONE route. The editors were unblocked later by
-    // the mobile-mutation decision, but unblocked is not ported — each still
-    // needs a screen written.
-    for (const route of [
-      "/banner",
-      "/banner/all-brand-page",
-      "/banner/modal-popups",
-    ]) {
+  it("did not port the slot-keyed banner EDITORS along with it", () => {
+    // The correction was about ONE route. /banner/modal-popups has since been
+    // ported separately — it is a replace-set popup form, not a slot-keyed
+    // BannerData editor, which is why it moved first.
+    for (const route of ["/banner", "/banner/all-brand-page"]) {
       expect(
         SCREEN_REGISTRY.find((e) => e.route === route)?.status,
         route,

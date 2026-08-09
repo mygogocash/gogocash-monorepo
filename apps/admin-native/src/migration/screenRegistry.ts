@@ -104,11 +104,7 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
     band: "catalog",
     status: "pending",
   },
-  {
-    route: "/banner/modal-popups",
-    band: "catalog",
-    status: "pending",
-  },
+  { route: "/banner/modal-popups", band: "catalog", status: "ported" },
   {
     route: "/banner/popup-history",
     band: "catalog",
