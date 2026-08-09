@@ -75,8 +75,24 @@ export function CustomerReferralScreen() {
   const isDesktop = width >= mobileShellLayout.desktopBreakpoint;
   const session = useMobileSessionSnapshot();
   const mobileEnv = getMobileEnv();
+  // The short referral code rides on the profile document once allocated
+  // (backfill / registration). Until then the link falls back to the legacy
+  // id form — both resolve server-side, so sharing never breaks either way.
+  const profileResource = useCustomerAccountResource({
+    fixtureData: null,
+    resourceId: "profile",
+  });
+  const profileReferralCode =
+    profileResource.status === "ready" &&
+    typeof profileResource.data === "object" &&
+    profileResource.data !== null &&
+    typeof (profileResource.data as { referral_code?: unknown }).referral_code ===
+      "string"
+      ? ((profileResource.data as { referral_code: string }).referral_code)
+      : "";
   const inviteLink = resolveReferralInviteLink({
     frontendUrl: mobileEnv.frontendUrl,
+    referralCode: profileReferralCode,
     userId: typeof session?._id === "string" ? session._id : null,
     useFixtures: mobileEnv.accountDataSource === "fixtures",
   });

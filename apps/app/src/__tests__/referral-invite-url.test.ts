@@ -57,3 +57,41 @@ describe("isReferralResourceBlocking", () => {
     expect(isReferralResourceBlocking("error")).toBe(true);
   });
 });
+
+describe("resolveReferralInviteLink — short referral code", () => {
+  it("resolveReferralInviteLink > given the user's short code > then builds the pretty ?ref link", () => {
+    const resolved = resolveReferralInviteLink({
+      frontendUrl: "https://app.gogocash.co",
+      referralCode: "K7M2QX",
+      userId: "6a488baece2e0da81d6dc255",
+      useFixtures: false,
+    });
+
+    expect(resolved.inviteUrl).toBe("https://app.gogocash.co/?ref=K7M2QX");
+    expect(resolved.referralCode).toBe("K7M2QX");
+    // No raw database id anywhere in what gets shared.
+    expect(resolved.inviteUrl).not.toContain("6a488baece2e0da81d6dc255");
+  });
+
+  it("resolveReferralInviteLink > given no code yet (pre-backfill user) > then falls back to the legacy id link", () => {
+    const resolved = resolveReferralInviteLink({
+      frontendUrl: "https://app.gogocash.co",
+      referralCode: "",
+      userId: "6a488baece2e0da81d6dc255",
+      useFixtures: false,
+    });
+
+    expect(resolved.inviteUrl).toContain("referral_id=6a488baece2e0da81d6dc255");
+  });
+
+  it("resolveReferralInviteLink > given a whitespace-padded code > then trims it", () => {
+    const resolved = resolveReferralInviteLink({
+      frontendUrl: "https://app.gogocash.co",
+      referralCode: "  K7M2QX ",
+      userId: "6a488baece2e0da81d6dc255",
+      useFixtures: false,
+    });
+
+    expect(resolved.inviteUrl).toBe("https://app.gogocash.co/?ref=K7M2QX");
+  });
+});
