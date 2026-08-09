@@ -126,9 +126,17 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
   {
     route: "/banner/popup-history",
     band: "catalog",
-    status: "blocked",
-    blockedReason:
-      "Slot-keyed config editor, not a list. BannerData is a single object with per-slot suffixed fields (image_1, enabled_1, start_date_1, ...), so there is no row shape to render. The web surface is an editor, so this also carries the mobile-mutation decision above.",
+    status: "ported",
+    // WAS blocked, with the slot-keyed-editor reason copied from the rest of
+    // the /banner group. That reason was false here: this page renders status
+    // sections, its only buttons refetch, and its only navigation points at a
+    // different route. Found by auditing the classifications rather than
+    // trusting them.
+    //
+    // Ported WITHOUT the inactive-slots section: that half derives from
+    // apps/admin/src/lib/bannerSlotStatus.ts (221 lines, admin-local) and
+    // copying it would fork the derivation that decides whether a slot is live.
+    // Sharing it is a separate change.
   },
   { route: "/quest", band: "catalog", status: "ported" },
   {

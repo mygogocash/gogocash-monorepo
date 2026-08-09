@@ -32,7 +32,7 @@ describe("Phase 3 progress", () => {
   it("is countable rather than asserted", () => {
     const progress = migrationProgress();
     expect(progress["read-only"].ported).toBe(14);
-    expect(progress.catalog.ported).toBe(15);
+    expect(progress.catalog.ported).toBe(16);
     expect(progress["money-path"].ported).toBe(8);
   });
 });
@@ -97,8 +97,8 @@ describe("Phase 5 decommission gate", () => {
     expect(verdict.canDecommission).toBe(false);
     if (!verdict.canDecommission) {
       expect(verdict.blockedBy).toContain("/withdraw/[id]");
-      // 50 total minus the 37 ported so far.
-      expect(verdict.blockedBy.length).toBe(13);
+      // 50 total minus the 38 ported so far.
+      expect(verdict.blockedBy.length).toBe(12);
     }
   });
 
@@ -151,9 +151,9 @@ describe("blocked screens", () => {
 
   it("does not count a blocked screen as ported progress", () => {
     // read-only is fully ported now, so assert against catalog, which still
-    // carries 8 blocked entries against 15 ported.
+    // carries 7 blocked entries against 16 ported.
     const catalog = migrationProgress().catalog;
-    expect(catalog.ported).toBe(15);
+    expect(catalog.ported).toBe(16);
     expect(catalog.total).toBe(23);
   });
 });
@@ -181,7 +181,7 @@ describe("backlog is decision-ready", () => {
       0,
     );
     expect(SCREEN_REGISTRY.filter((e) => e.status === "blocked")).toHaveLength(
-      13,
+      12,
     );
   });
 
@@ -201,12 +201,19 @@ describe("backlog is decision-ready", () => {
     }
   });
 
-  it("blocks the banner family as slot-config, not as lists", () => {
+  it("blocks the banner EDITORS as slot-config, not as lists", () => {
+    // /banner/popup-history is deliberately absent. It used to be in this list,
+    // and that is how a false reason survived: the assertion was written from
+    // the same assumption as the classification, so it confirmed the mistake
+    // instead of catching it. The route is a status page — its only buttons
+    // refetch — and it is now ported.
+    //
+    // A route belongs here only if its WEB surface is an editor. Do not re-add
+    // one because it shares a URL prefix with these.
     for (const route of [
       "/banner",
       "/banner/all-brand-page",
       "/banner/modal-popups",
-      "/banner/popup-history",
     ]) {
       const entry = SCREEN_REGISTRY.find((e) => e.route === route);
       expect(entry?.status, route).toBe("blocked");
