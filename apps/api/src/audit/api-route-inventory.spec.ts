@@ -152,13 +152,17 @@ describe('API route inventory', () => {
     // native operator at 15 minutes. Public for the same reason /admin/login is:
     // the credentials ARE the authentication. Returns both tokens in the body
     // and takes no @Res(), so it cannot set a cookie.
+    // +1 role-gated path 2026-08-09: POST /admin/add-conversion,
+    // @Roles('superadmin'). Replaces a Next.js mock that reported success and
+    // created nothing; matches the authority of the other conversion-MINTING
+    // route rather than the 'approver' tier used for status edits.
     expect(inventory.counts).toEqual({
-      total: 403,
+      total: 404,
       controllers: 55,
-      paths: 349,
+      paths: 350,
       public: 64,
       authenticated: 90,
-      role_gated: 242,
+      role_gated: 243,
       partner_scoped: 1,
       internal: 6,
     });

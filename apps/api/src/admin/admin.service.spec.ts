@@ -29,6 +29,7 @@ import { Deeplink } from 'src/involve/schemas/deeplink.schema';
 import { StoredMediaService } from 'src/media/stored-media.service';
 import { MEDIA_FOLDER } from 'src/media/media-folders.config';
 import { InvolveService } from 'src/involve/involve.service';
+import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
 import { UserService } from 'src/user/user.service';
 import { JobService } from 'src/withdraw/cronjob/job.service';
 import { CategoryIntegrityService } from 'src/policy/category-integrity.service';
@@ -390,6 +391,15 @@ describe('AdminService', () => {
         { provide: getModelToken(Deeplink.name), useValue: deeplinkModel },
         { provide: StoredMediaService, useValue: storedMediaService },
         { provide: InvolveService, useValue: involveService },
+        // addManualConversion writes through this rather than the model, so
+        // the stub is a jest.fn: any spec that calls it asserts on the call.
+        {
+          provide: ConversionIngestService,
+          useValue: {
+            upsertConversion: jest.fn(),
+            resolveMerchantId: jest.fn(),
+          },
+        },
         { provide: UserService, useValue: userService },
         { provide: JobService, useValue: jobService },
         { provide: CategoryIntegrityService, useValue: categoryIntegrity },

@@ -67,6 +67,7 @@ import { buildAdminRefreshCookie } from './session/admin-session-cookie';
 import { RolesGuard } from './roles.guard';
 import { Roles } from './roles.decorator';
 import { requireAdminActor } from './activity/admin-activity.actor';
+import { AddConversionAdminDto } from './dto/add-conversion.dto';
 import { Public } from './public.decorator';
 import { RateLimitGuard } from 'src/auth/rate-limit.guard';
 import { RateLimit } from 'src/auth/rate-limit.decorator';
@@ -1058,5 +1059,26 @@ export class AdminController {
   getDeepLinkList() {
     // console.log('Updating conversion data for ID:', id);
     return this.adminService.getDeepLinkList();
+  }
+
+  /**
+   * Record a manual conversion.
+   *
+   * @Roles('superadmin') matches the other conversion-MINTING route
+   * (POST /withdraw/create-conversion-reward, "Reward minting is
+   * superadmin-only") rather than the 'approver' tier used for status edits —
+   * creating value from nothing is a strictly larger authority than moving an
+   * existing row between states.
+   *
+   * Replaces a Next.js mock that returned success and wrote nothing.
+   */
+  @Roles('superadmin')
+  @Post('add-conversion')
+  async addConversion(
+    @Body() body: AddConversionAdminDto,
+    @Req() request: Request,
+  ) {
+    const actor = requireAdminActor(request);
+    return this.adminService.addManualConversion(body, actor);
   }
 }

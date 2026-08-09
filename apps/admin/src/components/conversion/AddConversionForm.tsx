@@ -4,18 +4,15 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import Label from "@/components/form/Label";
 import Input from "@/components/form/input/InputField";
+import toast from "react-hot-toast";
+import { getApiErrorMessage } from "@/lib/getApiErrorMessage";
+import { apiClient } from "@/lib/api";
 
 const OFFER_OPTIONS = [
   { value: "1001", label: "Banana IT TH - CPS" },
   { value: "1002", label: "Adidas TH - CPS" },
   { value: "1003", label: "AirAsia Travel - CPS" },
   { value: "1004", label: "Banana IT TH Food - CPS" },
-];
-
-const STATUS_OPTIONS = [
-  { value: "pending", label: "Pending" },
-  { value: "approved", label: "Approved" },
-  { value: "rejected", label: "Rejected" },
 ];
 
 export default function AddConversionForm() {
@@ -26,7 +23,6 @@ export default function AddConversionForm() {
   const [saleAmount, setSaleAmount] = useState("");
   const [payout, setPayout] = useState("");
   const [currency, setCurrency] = useState("THB");
-  const [status, setStatus] = useState("pending");
   const [orderId, setOrderId] = useState("");
   const [remark, setRemark] = useState("");
 
@@ -36,7 +32,11 @@ export default function AddConversionForm() {
       alert("Please enter User ID");
       return;
     }
-    if (!saleAmount.trim() || isNaN(Number(saleAmount)) || Number(saleAmount) <= 0) {
+    if (
+      !saleAmount.trim() ||
+      isNaN(Number(saleAmount)) ||
+      Number(saleAmount) <= 0
+    ) {
       alert("Please enter a valid Sale amount");
       return;
     }
@@ -46,28 +46,38 @@ export default function AddConversionForm() {
     }
     setSubmitting(true);
     try {
-      const res = await fetch("/api/mock/admin/add-conversion", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          offer_id: Number(offerId),
-          aff_sub1: userId.trim(),
-          sale_amount: Number(saleAmount).toFixed(2),
-          payout: Number(payout).toFixed(2),
-          currency,
-          conversion_status: status,
-          adv_sub2: orderId.trim() || `order_${Date.now()}`,
-          remark: remark.trim() || undefined,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.message || "Failed to add conversion");
+      // Real endpoint. This form used to POST to /api/mock/admin/add-conversion
+      // — a Next route that fabricated a response and reported success while
+      // creating nothing. See PR that added POST /admin/add-conversion.
+      //
+      // The server assigns identity and forces `pending`; conversion_status is
+      // deliberately no longer sent. Order id is REQUIRED now: it is the dedup
+      // key that stops this double-paying a member when the affiliate network
+      // later postbacks the same order.
+      const trimmedOrder = orderId.trim();
+      if (!trimmedOrder) {
+        alert("Please enter the merchant Order ID");
+        setSubmitting(false);
+        return;
       }
-      alert(data?.message || "Conversion added successfully.");
+      const created = await apiClient.addManualConversion({
+        offer_id: Number(offerId),
+        user: userId.trim(),
+        sale_amount: Number(saleAmount),
+        payout: Number(payout),
+        currency,
+        order_id: trimmedOrder,
+        remark: remark.trim() || undefined,
+      });
+      toast.success(
+        `Conversion recorded as ${created.conversion_status} for ${created.offer_name}. ` +
+          `Approve it from Created Conversion when verified.`,
+      );
       router.push("/conversion");
     } catch (err) {
-      alert(err instanceof Error ? err.message : "Failed to add conversion");
+      // Surface the server's message: a 409 here means the order id already
+      // exists, which the operator must see rather than retry blindly.
+      toast.error(getApiErrorMessage(err, "Failed to add conversion"));
     } finally {
       setSubmitting(false);
     }
@@ -80,12 +90,14 @@ export default function AddConversionForm() {
           Add conversion
         </h3>
         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-          Create a new conversion record. Enter the offer, user, order and amount details below. The record will appear in Created Conversion for status updates.
+          Create a new conversion record. Enter the offer, user, order and
+          amount details below. The record will appear in Created Conversion for
+          status updates.
         </p>
       </div>
       <form
         onSubmit={handleSubmit}
-        className="border-t border-gray-100 px-4 py-6 dark:border-gray-800 sm:px-6"
+        className="border-t border-gray-100 px-4 py-6 sm:px-6 dark:border-gray-800"
       >
         <div className="grid max-w-2xl grid-cols-1 gap-6 sm:grid-cols-2">
           <div className="sm:col-span-2">
@@ -98,7 +110,7 @@ export default function AddConversionForm() {
             <select
               value={offerId}
               onChange={(e) => setOfferId(e.target.value)}
-              className="mt-1 h-11 w-full rounded-lg border border-gray-200 bg-transparent px-4 py-2.5 text-sm text-gray-800 focus:outline-none focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+              className="focus:ring-brand-500/10 mt-1 h-11 w-full rounded-lg border border-gray-200 bg-transparent px-4 py-2.5 text-sm text-gray-800 focus:ring-3 focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
             >
               {OFFER_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>
@@ -124,11 +136,10 @@ export default function AddConversionForm() {
             />
           </div>
           <div>
-            <Label>
-              Order ID
-            </Label>
+            <Label>Order ID</Label>
             <p className="mt-0.5 mb-1 text-xs text-gray-500 dark:text-gray-400">
-              Optional reference (e.g. merchant order ID). Auto-generated if left blank.
+              Optional reference (e.g. merchant order ID). Auto-generated if
+              left blank.
             </p>
             <Input
               placeholder="e.g. order_001"
@@ -182,7 +193,7 @@ export default function AddConversionForm() {
             <select
               value={currency}
               onChange={(e) => setCurrency(e.target.value)}
-              className="mt-1 h-11 w-full rounded-lg border border-gray-200 bg-transparent px-4 py-2.5 text-sm text-gray-800 focus:outline-none focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
+              className="focus:ring-brand-500/10 mt-1 h-11 w-full rounded-lg border border-gray-200 bg-transparent px-4 py-2.5 text-sm text-gray-800 focus:ring-3 focus:outline-none dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
             >
               <option value="THB">THB</option>
               <option value="USD">USD</option>
@@ -191,19 +202,10 @@ export default function AddConversionForm() {
           <div>
             <Label>Status</Label>
             <p className="mt-0.5 mb-1 text-xs text-gray-500 dark:text-gray-400">
-              Initial status (e.g. Pending until verified). You can change it later in Created Conversion.
+              Always created as <strong>pending</strong>. An approved conversion
+              is immediately withdrawable, so approval is a separate step in
+              Created Conversion.
             </p>
-            <select
-              value={status}
-              onChange={(e) => setStatus(e.target.value)}
-              className="mt-1 h-11 w-full rounded-lg border border-gray-200 bg-transparent px-4 py-2.5 text-sm text-gray-800 focus:outline-none focus:ring-3 focus:ring-brand-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-white/90"
-            >
-              {STATUS_OPTIONS.map((s) => (
-                <option key={s.value} value={s.value}>
-                  {s.label}
-                </option>
-              ))}
-            </select>
           </div>
           <div className="sm:col-span-2">
             <Label>Remark</Label>
@@ -223,14 +225,14 @@ export default function AddConversionForm() {
           <button
             type="submit"
             disabled={submitting}
-            className="rounded-lg border border-brand-500 bg-brand-500 px-5 py-2.5 text-sm font-medium text-white shadow-theme-xs hover:bg-brand-600 disabled:opacity-60 dark:border-brand-500 dark:bg-brand-500 dark:hover:bg-brand-600"
+            className="border-brand-500 bg-brand-500 shadow-theme-xs hover:bg-brand-600 dark:border-brand-500 dark:bg-brand-500 dark:hover:bg-brand-600 rounded-lg border px-5 py-2.5 text-sm font-medium text-white disabled:opacity-60"
           >
             {submitting ? "Adding…" : "Add conversion"}
           </button>
           <button
             type="button"
             onClick={() => router.push("/conversion")}
-            className="rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 shadow-theme-xs hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
+            className="shadow-theme-xs rounded-lg border border-gray-300 bg-white px-5 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200 dark:hover:bg-gray-700"
           >
             Cancel
           </button>

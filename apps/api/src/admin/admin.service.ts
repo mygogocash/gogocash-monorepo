@@ -53,6 +53,9 @@ import {
 import { AdminActivityService } from './activity/admin-activity.service';
 import type { AdminActor } from './activity/admin-activity.actor';
 import { InvolveService } from 'src/involve/involve.service';
+import { ConversionIngestService } from 'src/involve/conversion-ingest.service';
+import { affSub1ForUserId } from 'src/withdraw/conversion-user-id.util';
+
 import { User } from 'src/user/schemas/user.schema';
 import { FeeRate } from 'src/withdraw/schemas/feeRate.schema';
 import { REFERRAL_BONUS_DEFAULT_PERCENT } from 'src/point/referral-bonus';
@@ -336,6 +339,7 @@ export class AdminService {
 
     private readonly storedMediaService: StoredMediaService,
     private involveService: InvolveService,
+    private readonly conversionIngest: ConversionIngestService,
     private userService: UserService,
     private readonly jobService: JobService,
     private readonly categoryIntegrity: CategoryIntegrityService,
@@ -3088,5 +3092,160 @@ export class AdminService {
       return false;
     }
     return 'buffer' in value || 'path' in value;
+  }
+
+  /**
+   * Record a manual conversion, authored by an admin.
+   *
+   * REPLACES A MOCK. The web /conversion/add posted to a Next.js route that
+   * fabricated a response and told the operator "Conversion added
+   * successfully." while creating nothing. This is the real write.
+   *
+   * Everything here routes through ConversionIngestService.upsertConversion
+   * with `adapter: 'admin'` — the sanctioned admin path, already used by the
+   * status-remediation sweep. It must NEVER become a direct conversionModel
+   * write: the legacy createConversionReward does that and bypasses the
+   * lifecycle journal, quest outbox, dedup fences and money-authoritative
+   * analytics entirely.
+   *
+   * FOUR SAFETY DECISIONS, EACH ANSWERING A REAL FAILURE
+   *
+   * 1. Status is forced to `pending`. An `approved` conversion is immediately
+   *    withdrawable — checkWithdraw computes balance as an aggregation over
+   *    approved rows, so writing one IS the credit. Approval stays a separate,
+   *    already-audited action.
+   * 2. Identity is server-generated and NAMESPACED:
+   *    provider_conversion_id = `admin:<ObjectId>`. The conversion_id index is
+   *    non-unique after the provider-identity migration, and
+   *    canonicalConversionAddress falls back to conversion_id when
+   *    provider_conversion_id is absent — so an un-namespaced admin row could
+   *    merge into, or overwrite, a real member's Involve conversion.
+   * 3. The order id is REQUIRED and deduped. If Involve later postbacks the
+   *    same order, the two rows carry different conversion_ids and nothing
+   *    else would catch it: the member gets paid twice, in cashback AND in
+   *    legacy points. This check is the only thing standing in the way.
+   * 4. offer_name and merchant_id come from the offers catalogue, never from
+   *    the operator. `reward_conversion_quest` is a reserved sentinel that
+   *    changes fee maths and excludes the row from the legacy point writer.
+   */
+  async addManualConversion(
+    input: {
+      offer_id: number;
+      user: string;
+      sale_amount: number;
+      payout: number;
+      currency?: string;
+      order_id: string;
+      remark?: string;
+    },
+    actor: { id: string; label: string },
+  ) {
+    const orderId = input.order_id.trim();
+    if (!orderId) {
+      throw new BadRequestException('An order id is required.');
+    }
+
+    const user = await this.userModel.findById(input.user).lean();
+    if (!user) {
+      throw new BadRequestException('That member does not exist.');
+    }
+
+    const offer = await this.offerModel
+      .findOne({ offer_id: input.offer_id })
+      .select('offer_name merchant_id')
+      .lean();
+    if (!offer) {
+      throw new BadRequestException('That offer does not exist.');
+    }
+
+    // Dedup on the merchant order id. Checked across ALL sources, because the
+    // row this collides with is precisely the automated one we are trying not
+    // to duplicate.
+    const existing = await this.conversionModel
+      .findOne({ adv_sub2: orderId })
+      .select('_id conversion_id conversion_status')
+      .lean();
+    if (existing) {
+      throw new ConflictException({
+        message:
+          'A conversion already exists for that order id. Recording another ' +
+          'would pay the member twice.',
+        conversion_id: (existing as { conversion_id?: unknown }).conversion_id,
+        conversion_status: (existing as { conversion_status?: unknown })
+          .conversion_status,
+      });
+    }
+
+    const providerConversionId = `admin:${new Types.ObjectId().toString()}`;
+    const payload = {
+      conversion_id: Date.now(),
+      // Namespaced so this row can never share canonical identity with a real
+      // Involve conversion.
+      provider_conversion_id: providerConversionId,
+      provider_account: 'default',
+      // `source` stays 'involve': the schema enum has no 'admin' member, and
+      // createConversionReward sets it the same way. The admin authorship is
+      // recorded in `raw` and in the activity log, not by inventing an enum
+      // value the read models do not understand.
+      source: 'involve',
+      offer_id: input.offer_id,
+      offer_name: offer.offer_name,
+      merchant_id: offer.merchant_id ?? 0,
+      aff_sub1: affSub1ForUserId(String(user._id)),
+      adv_sub2: orderId,
+      sale_amount: input.sale_amount,
+      payout: input.payout,
+      base_payout: input.payout,
+      bonus_payout: 0,
+      currency: (input.currency ?? 'THB').trim().toUpperCase(),
+      // Always pending. See the header.
+      conversion_status: 'pending',
+      datetime_conversion: new Date(),
+      affiliate_remarks: input.remark?.trim() ?? '',
+      raw: {
+        source: 'admin_manual',
+        admin_actor_id: actor.id,
+        admin_actor_label: actor.label,
+        remark: input.remark?.trim() ?? '',
+      },
+    };
+
+    const outcome = await this.conversionIngest.upsertConversion(payload, {
+      adapter: 'admin',
+      authoritative: true,
+    });
+    if (!outcome) {
+      throw new ServiceUnavailableException(
+        'The conversion could not be recorded. Nothing was created.',
+      );
+    }
+
+    // Durable append, after the write. `append` propagates failures on purpose
+    // — a privileged money-path action must never report success while losing
+    // its forensic record.
+    await this.adminActivity.append({
+      actor_type: 'admin',
+      actor_id: actor.id,
+      actor_label: actor.label,
+      action: 'conversion.create',
+      entity_type: 'conversion',
+      entity_id: providerConversionId,
+      summary: `Recorded a manual ${payload.currency} ${input.payout} conversion for order ${orderId}`,
+      metadata: {
+        offer_id: input.offer_id,
+        offer_name: offer.offer_name,
+        user_id: String(user._id),
+        sale_amount: input.sale_amount,
+        payout: input.payout,
+        order_id: orderId,
+      },
+    });
+
+    return {
+      provider_conversion_id: providerConversionId,
+      conversion_id: payload.conversion_id,
+      conversion_status: payload.conversion_status,
+      offer_name: offer.offer_name,
+    };
   }
 }

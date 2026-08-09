@@ -33,7 +33,7 @@ describe("Phase 3 progress", () => {
     const progress = migrationProgress();
     expect(progress["read-only"].ported).toBe(14);
     expect(progress.catalog.ported).toBe(21);
-    expect(progress["money-path"].ported).toBe(12);
+    expect(progress["money-path"].ported).toBe(13);
   });
 });
 
@@ -73,7 +73,7 @@ describe("Phase 4 parallel run", () => {
     const ported = SCREEN_REGISTRY.filter(
       (e) => e.band === "money-path" && e.status === "ported",
     );
-    expect(ported).toHaveLength(12);
+    expect(ported).toHaveLength(13);
     for (const entry of ported) {
       expect(resolveScreenTarget(entry.route), entry.route).toMatchObject({
         target: "web",
@@ -96,9 +96,9 @@ describe("Phase 5 decommission gate", () => {
     const verdict = canDecommissionWebAdmin();
     expect(verdict.canDecommission).toBe(false);
     if (!verdict.canDecommission) {
-      expect(verdict.blockedBy).toContain("/conversion/add");
-      // 50 total minus the 47 ported so far.
-      expect(verdict.blockedBy.length).toBe(3);
+      expect(verdict.blockedBy).toContain("/quest/create");
+      // 50 total minus the 48 ported so far.
+      expect(verdict.blockedBy.length).toBe(2);
     }
   });
 
@@ -145,7 +145,7 @@ describe("blocked screens", () => {
     const verdict = canDecommissionWebAdmin();
     expect(verdict.canDecommission).toBe(false);
     if (!verdict.canDecommission) {
-      expect(verdict.blockedBy).toContain("/conversion/add");
+      expect(verdict.blockedBy).toContain("/quest/create");
     }
   });
 
@@ -166,19 +166,15 @@ describe("backlog after the mobile-mutation decision", () => {
     // without creating anything, so there is nothing correct to port against.
     const blocked = SCREEN_REGISTRY.filter((e) => e.status === "blocked");
     expect(blocked.map((e) => e.route).sort()).toEqual([
-      "/conversion/add",
       "/quest/[questId]/edit",
       "/quest/create",
     ]);
-    // /brands/create-brand left this list when the founder approved the media
-    // picker (2026-08-09) and the screen shipped. The two quest routes keep a
-    // media-picker-era reason only until their port lands in this same effort.
+    // /brands/create-brand left when the media picker shipped; /conversion/add
+    // left when POST /admin/add-conversion replaced the mock it would have
+    // been ported from. Only the quest routes remain.
     expect(
       blocked.filter((e) => /media picker/i.test(e.blockedReason ?? "")),
     ).toHaveLength(2);
-    expect(
-      blocked.filter((e) => /mock/i.test(e.blockedReason ?? "")),
-    ).toHaveLength(1);
   });
 
   it("says how to clear every blocked entry", () => {
@@ -210,10 +206,9 @@ describe("backlog after the mobile-mutation decision", () => {
   });
 
   it("still refuses decommission with nothing pending left", () => {
-    // Every screen that could be built has been. Phase 5 must STILL refuse:
-    // four routes exist only in the web admin, and each waits on a decision
-    // rather than on work — three on a media picker, one on /conversion/add
-    // having a real endpoint.
+    // Phase 5 must STILL refuse: two quest routes exist only in the web
+    // admin. Both are blocked on preview by QUEST_REVISION_WORKFLOW_ENABLED
+    // rather than on porting effort.
     //
     // This is the distinction the gate exists to hold. "No work left" and "safe
     // to delete the web admin" are not the same statement.
@@ -222,8 +217,8 @@ describe("backlog after the mobile-mutation decision", () => {
     const verdict = canDecommissionWebAdmin();
     expect(verdict.canDecommission).toBe(false);
     if (!verdict.canDecommission) {
-      expect(verdict.blockedBy).toHaveLength(3);
-      expect(verdict.blockedBy).toContain("/conversion/add");
+      expect(verdict.blockedBy).toHaveLength(2);
+      expect(verdict.blockedBy).toContain("/quest/create");
     }
   });
 });

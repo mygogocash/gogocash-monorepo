@@ -72,16 +72,16 @@ describe("approvedRoutes", () => {
   });
 
   it("still refuses a route that is approved but not ported", () => {
-    // Approval is necessary, not sufficient. /conversion/add has no native
+    // Approval is necessary, not sufficient. /quest/create has no native
     // screen, so an approval entry for it must not make it servable — an
-    // approval cannot conjure a screen that does not exist. (/points then /fee
-    // stood here until each was ported; the route changes, the property does
-    // not.)
+    // approval cannot conjure a screen that does not exist. (/points, /fee and
+    // /conversion/add each stood here until they were ported; the route
+    // changes, the property does not.)
     const approvedButUnbuilt = approvedRoutes([
-      { ...complete, route: "/conversion/add" },
+      { ...complete, route: "/quest/create" },
     ]);
     expect(
-      resolveScreenTarget("/conversion/add", {
+      resolveScreenTarget("/quest/create", {
         parallelRunApproved: approvedButUnbuilt,
       }),
     ).toMatchObject({ target: "web", reason: "screen is not ported yet" });
