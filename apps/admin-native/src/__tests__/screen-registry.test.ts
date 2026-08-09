@@ -185,20 +185,22 @@ describe("backlog is decision-ready", () => {
     );
   });
 
-  it("blocks every catalogue mutation surface on one stated decision", () => {
-    const mutating = [
-      "/brands/create-brand",
-      "/brands/pending/[id]",
-      "/quest/create",
-      "/quest/[questId]/edit",
-    ];
-    for (const route of mutating) {
-      const entry = SCREEN_REGISTRY.find((e) => e.route === route);
-      expect(entry?.status, route).toBe("blocked");
-      expect(entry?.blockedReason, route).toMatch(
-        /product decision|read-only/i,
-      );
-    }
+  it("names the unblocking decision on EVERY blocked entry", () => {
+    // Asserted over the derived set, not a hand-written list. A literal list
+    // only checks the routes someone remembered to add — which is exactly how
+    // /banner/popup-history sat misclassified behind a passing test.
+    //
+    // The invariant is that a reader can tell what each blocked screen is
+    // waiting for without asking anyone. All 12 currently wait on the same
+    // decision; if that ever stops being true, this failing is the prompt to
+    // widen it deliberately rather than by accident.
+    const blocked = SCREEN_REGISTRY.filter((e) => e.status === "blocked");
+    expect(blocked.length).toBeGreaterThan(0);
+
+    const silent = blocked
+      .filter((e) => !/mobile-mutation decision/i.test(e.blockedReason ?? ""))
+      .map((e) => e.route);
+    expect(silent).toEqual([]);
   });
 
   it("blocks the banner EDITORS as slot-config, not as lists", () => {
@@ -210,15 +212,23 @@ describe("backlog is decision-ready", () => {
     //
     // A route belongs here only if its WEB surface is an editor. Do not re-add
     // one because it shares a URL prefix with these.
-    for (const route of [
-      "/banner",
-      "/banner/all-brand-page",
-      "/banner/modal-popups",
-    ]) {
+    // Only /banner and /banner/all-brand-page are slot-keyed BannerData
+    // editors. /banner/modal-popups is a replace-set AppOpenPopup form and is
+    // asserted separately — the old shared regex forced the slot-keyed wording
+    // onto it, which is how a second false reason survived alongside the
+    // popup-history one.
+    for (const route of ["/banner", "/banner/all-brand-page"]) {
       const entry = SCREEN_REGISTRY.find((e) => e.route === route);
       expect(entry?.status, route).toBe("blocked");
       expect(entry?.blockedReason, route).toMatch(/slot-keyed|not a list/i);
     }
+
+    const modal = SCREEN_REGISTRY.find(
+      (e) => e.route === "/banner/modal-popups",
+    );
+    expect(modal?.status).toBe("blocked");
+    // The danger is the replace-set write, not the field shape.
+    expect(modal?.blockedReason).toMatch(/replace-set/i);
   });
 
   it("still counts every blocked screen against decommissioning", () => {

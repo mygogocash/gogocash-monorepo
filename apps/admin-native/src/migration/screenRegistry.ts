@@ -82,14 +82,14 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
     band: "catalog",
     status: "blocked",
     blockedReason:
-      "These are catalogue MUTATION surfaces, not lists. Porting them means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Unblock by deciding whether mobile admin is read-only.",
+      "A catalogue MUTATION surface, not a list. Porting it means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Needs the mobile-mutation decision.",
   },
   {
     route: "/brands/pending/[id]",
     band: "catalog",
     status: "blocked",
     blockedReason:
-      "These are catalogue MUTATION surfaces, not lists. Porting them means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Unblock by deciding whether mobile admin is read-only.",
+      "Offer approval queue. PendingOfferReviewRouteClient calls POST /admin/offer/:id/approve and /reject — this decides what customers see, from a phone, with no undo in the UI. A catalogue MUTATION surface, so it needs the mobile-mutation decision, same reasoning that deferred seedMiniPay and the partner credential flows.",
   },
   { route: "/catalog", band: "catalog", status: "ported" },
   { route: "/catalog/banners", band: "catalog", status: "ported" },
@@ -121,7 +121,7 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
     band: "catalog",
     status: "blocked",
     blockedReason:
-      "Slot-keyed config editor, not a list. BannerData is a single object with per-slot suffixed fields (image_1, enabled_1, start_date_1, ...), so there is no row shape to render. The web surface is an editor, so this also carries the mobile-mutation decision above.",
+      "Replace-set editor for app-open popups. NOT slot-keyed BannerData — an earlier reason here said that and was wrong; the surface is AppOpenPopupSettingsForm over the AppOpenPopup[] contract, saved through saveAdminAppOpenPopups, which rewrites the WHOLE set in one call. A partial or stale write therefore deletes popups rather than editing one, which is why this needs the mobile-mutation decision rather than just a form. Its read half is already ported at /banner/popup-history.",
   },
   {
     route: "/banner/popup-history",
@@ -144,14 +144,14 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
     band: "catalog",
     status: "blocked",
     blockedReason:
-      "These are catalogue MUTATION surfaces, not lists. Porting them means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Unblock by deciding whether mobile admin is read-only.",
+      "A catalogue MUTATION surface, not a list. Porting it means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Needs the mobile-mutation decision.",
   },
   {
     route: "/quest/[questId]/edit",
     band: "catalog",
     status: "blocked",
     blockedReason:
-      "These are catalogue MUTATION surfaces, not lists. Porting them means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Unblock by deciding whether mobile admin is read-only.",
+      "A catalogue MUTATION surface, not a list. Porting it means an admin phone can create or alter what customers see. That is a product decision about mobile authority, not an engineering one, and it is the same reasoning that already deferred seedMiniPay and the partner credential flows. Needs the mobile-mutation decision.",
   },
   { route: "/discover", band: "catalog", status: "ported" },
   { route: "/search-config", band: "catalog", status: "ported" },
