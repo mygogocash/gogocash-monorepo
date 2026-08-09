@@ -36,7 +36,10 @@ function renderWithdrawScreen() {
 // The Expo /withdraw screen (mode="withdraw") must mirror the web MyWalletWithdraw form step:
 // a centered amount with a green underline + "Available Amount", a "Withdrawal Method" + a
 // bank selector hydrated from the saved default, "Minimum withdrawal" + "Manage Method", and a
-// "Total Withdrawal Amount" breakdown (Active Balance / Withdraw Fee / You will receive).
+// "Total Withdrawal Amount" breakdown, which now lists only what this
+// withdrawal moves: GoGoCash amount / MyCashback amount (when included) /
+// Withdraw fee / You will receive. The wallet-describing rows (Active
+// Balance, Remaining cashback) were removed deliberately.
 // CTA is "Withdraw".
 describe("CustomerMoneyActionScreen — withdraw web parity (form step)", () => {
   beforeEach(() => {
@@ -62,10 +65,12 @@ describe("CustomerMoneyActionScreen — withdraw web parity (form step)", () => 
     expect(screen.getByText(/Minimum withdrawal/)).toBeTruthy();
     expect(screen.getByText("Manage Method")).toBeTruthy();
     expect(screen.getByText("Total Withdrawal Amount")).toBeTruthy();
-    expect(screen.getByText("Active Balance")).toBeTruthy();
-    expect(screen.getByText("Withdraw Fee")).toBeTruthy();
+    expect(screen.getByText("Withdraw fee")).toBeTruthy();
     expect(screen.getByText("You will receive")).toBeTruthy();
-    expect(screen.getByText("Remaining cashback")).toBeTruthy();
+    // The balance rows moved out: "Available Amount" above the form is the
+    // only place the wallet itself is stated.
+    expect(screen.queryByText("Active Balance")).toBeNull();
+    expect(screen.queryByText("Remaining cashback")).toBeNull();
     expect(screen.getByText("Discount code")).toBeTruthy();
     expect(screen.getByText("Optional")).toBeTruthy();
     expect(screen.getByTestId("withdraw-coupon-input")).toBeTruthy();
@@ -95,15 +100,17 @@ describe("CustomerMoneyActionScreen — withdraw web parity (form step)", () => 
 
     // Withdraw fee is 20.00 → user receives 980.00 THB.
     expect(screen.getByText("980.00 THB")).toBeTruthy();
-    // Fixture balance 3180.24 − 1000 = 2180.24 remaining.
-    expect(screen.getByText("2,180.24 THB")).toBeTruthy();
+    // The entered amount is stated as its own line.
+    expect(screen.getByText("1,000.00 THB")).toBeTruthy();
+    // The after-balance is no longer shown anywhere in the summary.
+    expect(screen.queryByText("2,180.24 THB")).toBeNull();
   });
 
   it("withdraw form > given no amount entered > then 'You will receive' shows an em dash, not 0.00", () => {
     renderWithdrawScreen();
 
     // The empty form must not imply a 0.00 payout before anything is typed.
-    // Both "You will receive" and "Remaining cashback" show an em dash when empty.
+    // "You will receive" shows an em dash until a valid amount is entered.
     expect(screen.getAllByText("—").length).toBeGreaterThanOrEqual(1);
   });
 });
