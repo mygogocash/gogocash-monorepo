@@ -165,16 +165,8 @@ export const SCREEN_REGISTRY: readonly ScreenEntry[] = [
     band: "money-path",
     status: "pending",
   },
-  {
-    route: "/points",
-    band: "money-path",
-    status: "pending",
-  },
-  {
-    route: "/reward",
-    band: "money-path",
-    status: "pending",
-  },
+  { route: "/points", band: "money-path", status: "ported" },
+  { route: "/reward", band: "money-path", status: "ported" },
   {
     route: "/fee",
     band: "money-path",
